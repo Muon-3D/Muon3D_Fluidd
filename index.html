@@ -114,6 +114,27 @@
       .muon-loader__error { position: absolute; bottom: 24px; font: 14px sans-serif; color: inherit; opacity: 0.8; }
       .muon-loader__error a { color: var(--muon-loader-accent); }
 
+      /* KAN-14243: a start that never finishes says what to do. Markup and CSS
+         alone, so it needs no file and no script: the words become visible after
+         the delay below (longer than a slow, healthy start), and only while the
+         loader is in the page. It stands beside the loader, not in it, whose
+         role hides its children from screen readers. */
+      .muon-stuck { display: none; }
+      #muon-loader ~ .muon-stuck {
+        display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10000;
+        max-height: 100%; overflow: auto; pointer-events: none;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Helvetica Neue', Arial, sans-serif;
+        font-size: medium; line-height: 1.5; text-align: center; color: #f5f5f7;
+      }
+      #muon-loader.muon-loader--gone ~ .muon-stuck { display: none; }
+      .muon-stuck__box { visibility: hidden; pointer-events: auto; background: #141414; padding: 1em 20px 1.5em; animation: muon-stuck 0s linear 25s forwards; }
+      @keyframes muon-stuck { to { visibility: visible; } }
+      .muon-stuck p { margin: 0 auto; max-width: 30em; }
+      .muon-stuck a { display: inline-block; padding: 0.6em 1em; color: #80d6d1; text-decoration: underline; }
+      html[data-muon-theme=light] #muon-loader ~ .muon-stuck { color: #1d1d1f; }
+      html[data-muon-theme=light] .muon-stuck__box { background: #f2f2f7; }
+      html[data-muon-theme=light] .muon-stuck a { color: #1f6e6a; }
+
       /* The last-known state, drawn in plain DOM while the socket connects. */
       .muon-loader__cached { display: none; position: absolute; inset: 0; padding: 56px 20px 20px; overflow: auto; }
       #muon-loader.muon-loader--cached .muon-loader__cached { display: block; }
@@ -179,6 +200,12 @@
       </div>
       <div class="muon-loader__cached"></div>
       <p class="muon-loader__error" hidden>Muon3D couldn't load. <a href="">Reload</a></p>
+    </div>
+    <div class="muon-stuck" role="alert">
+      <div class="muon-stuck__box">
+        <p>Control isn't loading. To stop a printer, use its own screen or unplug it.</p>
+        <a href="">Load again</a>
+      </div>
     </div>
     <div id="app"></div>
     <!-- built files will be auto injected -->
