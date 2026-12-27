@@ -46,6 +46,9 @@ const FRAME_MS = 1000 / 30
 const CALM_MS = 1000 / 20
 /** A computer without a graphics chip: this many a second at most. */
 const SOFT_MS = 1000 / 16
+/** Such a computer, while a print's lines arrive: a picture this often, and this long at most. */
+const HELD_GAP_MS = 500
+const HELD_MS = 15_000
 const ENTER_MS = 1300
 const PULSE_MS = 900
 /** A lost graphics context gets this long to come back. */
@@ -130,6 +133,29 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let printPath: Toolpath | null = null
   let printWhole: Float32Array | null = null
   let thinner: Worker | null = null
+  /**
+   * A print's lines are on their way to this page, or being sorted out. Without a graphics chip the drawing takes every core,
+   * and whatever the page has to wait for then, a press on the emergency stop waits for too. So it is held: the first picture
+   * comes after the lines, one that is shown moves twice a second, and no shader is built. Never for longer than HELD_MS.
+   */
+  let arriving = false
+  let thinning = false
+  let holding = false
+  let heldTimer = 0
+  function hold () {
+    const on = arriving || thinning
+    if (on === holding) return
+    if (!on) return letGo()
+    holding = true
+    heldTimer = window.setTimeout(letGo, HELD_MS)
+    tell({ t: 'hold', on })
+  }
+  function letGo () {
+    holding = false
+    clearTimeout(heldTimer)
+    tell({ t: 'hold', on: false })
+    invalidate()
+  }
   let printNo = 0
   let traceVersion = -1
   let traceCount = -1
@@ -329,12 +355,18 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const no = ++printNo
     thinner?.terminate()
     thinner = null
+    thinning = false
     const whole = printWhole
     const give = (positions: Float32Array | null, before: Uint32Array | null) => {
       tell({ t: 'print', positions, before }, [positions, before].filter(a => !!a).map(a => a!.buffer))
       invalidate()
     }
-    if (!whole || whole.length / 6 <= (soft ? THIN_SOFT : THIN_CHIP)) return give(whole && whole.slice(), null)
+    if (!whole || whole.length / 6 <= (soft ? THIN_SOFT : THIN_CHIP)) {
+      hold()
+      return give(whole && whole.slice(), null)
+    }
+    thinning = true
+    hold()
     give(null, null)
     performance.mark('m1:thin')
     const { default: Thinner } = await import('./thin.worker.ts?worker')
@@ -342,7 +374,10 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     const own = thinner = new Thinner()
     const done = () => {
       own.terminate()
-      if (thinner === own) thinner = null
+      if (thinner !== own) return
+      thinner = null
+      thinning = false
+      hold()
     }
     own.onmessage = (e: MessageEvent<Thin>) => {
       done()
@@ -368,6 +403,12 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     }
     if (awaiting) {
       again = true
+      return
+    }
+    if (soft && holding && (!shown || now - asked < HELD_GAP_MS)) {
+      clearTimeout(holdTimer)
+      // The first picture: letGo asks for it.
+      if (shown) holdTimer = window.setTimeout(invalidate, HELD_GAP_MS - (now - asked))
       return
     }
     const gap = soft ? SOFT_MS : FRAME_MS
@@ -804,6 +845,10 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       tell({ t: 'screen', screen })
       invalidate()
     },
+    setArriving (on) {
+      arriving = on
+      hold()
+    },
     setLeds (left: LedStrip, right: LedStrip) {
       // As the printer reports them; a white channel adds to all three. How bright they look is the shader's affair (glsl.ts led).
       const strip = (l: LedStrip) => (l ?? []).map(px => [0, 1, 2].map(i => Math.min(1, (px[i] ?? 0) + (px[3] ?? 0) * WHITE[i])) as V3)
@@ -894,6 +939,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       clearTimeout(goneTimer)
       clearTimeout(silentTimer)
       thinner?.terminate()
+      clearTimeout(heldTimer)
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('dblclick', onReset)
       if (worker) {

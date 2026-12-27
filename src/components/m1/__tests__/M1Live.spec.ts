@@ -130,7 +130,7 @@ describe('M1Live arming (KAN-525)', () => {
 describe('M1Live when the live view stops (KAN-13957)', () => {
   type Made = { onFrame: null | (() => void), onStall: null | (() => void), onGone: null | ((forGood: boolean) => void) }
   let made: Made[] = []
-  const calls = ['setActive', 'restyle', 'setShift', 'follow', 'wake', 'setPrint', 'setScreen', 'setLeds', 'setTaps', 'dispose']
+  const calls = ['setActive', 'restyle', 'setShift', 'follow', 'wake', 'setPrint', 'setScreen', 'setLeds', 'setTaps', 'setArriving', 'dispose']
   const viewer = () => Object.assign(Object.fromEntries(calls.map(c => [c, vi.fn()])), { onFrame: null, onStall: null, onGone: null, onDraw: null, alive: () => true }) as unknown as Made
   const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 

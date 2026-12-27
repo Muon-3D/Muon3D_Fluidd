@@ -77,6 +77,41 @@ describe('the live view, while whoever draws is silent', () => {
     expect(heard.frame).toHaveBeenCalled()
   }
 
+  it('without a graphics chip, holds its drawing while a print’s lines arrive, and draws as soon as they are here', async () => {
+    const holds = () => drawer.asked.filter(a => a.t === 'hold').map(a => (a as Extract<Ask, { t: 'hold' }>).on)
+    view.setArriving(true)
+    expect(holds()).toEqual([true])
+    drawer.say({ t: 'ready', soft: true, renderer: 'SwiftShader', ms: 1 })
+    await pass(3000)
+    expect(frames()).toBe(0)
+    view.setArriving(false)
+    await pass(100)
+    expect(holds()).toEqual([true, false])
+    expect(frames()).toBe(1)
+    drawer.say({ t: 'drawn', ms: 5, how: 'over', whole: true })
+    // One that is shown goes on, twice a second.
+    view.setArriving(true)
+    const had = frames()
+    for (let i = 0; i < 40; i++) {
+      change(i % 2 ? 'on' : 'off')
+      await pass(50)
+      drawer.say({ t: 'drawn', ms: 5, how: 'over', whole: true })
+    }
+    expect(frames() - had).toBeGreaterThanOrEqual(2)
+    expect(frames() - had).toBeLessThanOrEqual(5)
+    // It never waits for lines that don't come.
+    await pass(15_000)
+    expect(holds()).toEqual([true, false, true, false])
+  })
+
+  it('with a graphics chip, draws on while a print’s lines arrive', async () => {
+    view.setArriving(true)
+    await begin()
+    change('off')
+    await pass(100)
+    expect(frames()).toBeGreaterThan(1)
+  })
+
   it('hands on the strips light by light as the printer reports them, neither darker nor in another colour', async () => {
     await begin()
     view.setLeds([[0.4, 0.3, 0.2], [1, 0, 0]], [[0.3, 0.5, 0.12, 0]])

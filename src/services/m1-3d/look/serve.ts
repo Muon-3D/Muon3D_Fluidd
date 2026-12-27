@@ -20,6 +20,8 @@ export type Ask =
   /** `before`: which lines of the whole print these are (thin.ts). */
   | { t: 'print', positions: Float32Array | null, before: Uint32Array | null }
   | { t: 'loose', positions: Float32Array }
+  /** Without a graphics chip: build nothing for a while, the page needs the processor (look-viewer.ts hold). */
+  | { t: 'hold', on: boolean }
   | { t: 'screen', screen: ScreenState | null }
   | { t: 'stop' }
 export type Answer =
@@ -44,6 +46,8 @@ const SCREEN_MS = 4000
 /** The plate has to move this many pixels before the kept picture is drawn afresh; and this many before it is no longer shown at all. */
 const REDRAW_PX = 0.8
 const STALE_PX = 5
+/** While the drawing is held, what is still to be built asks this often whether it may go on. */
+const HELD_AGAIN_MS = 100
 
 /** The parts that stand still while a print runs: they are in the kept picture, and so are the lights on them. */
 const STANDING: Part[] = ['base', 'spine', 'bed', 'knob', 'socket', 'lever', 'spool', 'screen']
@@ -75,6 +79,14 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   /** What is still to be built of the shaders: for a moving camera first, then for the kept picture. */
   let warm: 0 | 1 | 2 = 0
   let warming = false
+  let held = false
+  /** Whether a piece of building has to wait; it is tried again a little later, and says meanwhile that it is at work. */
+  function waits (go: () => void): boolean {
+    if (!held || !soft) return false
+    answer({ t: 'busy' })
+    setTimeout(go, HELD_AGAIN_MS)
+    return true
+  }
   const rest = new SpoolRest()
   /** Counts the contexts: work begun for one that was lost is not gone on with. */
   let turn = 0
@@ -230,7 +242,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     // A lost context ends it: what is built then is built anew.
     const mine = turn
     const next = () => guarded(() => {
-      if (!engine || mine !== turn) return
+      if (!engine || mine !== turn || waits(next)) return
       const from = performance.now()
       const { done } = run.next()
       engine.settle()
@@ -255,7 +267,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   const strip = () => guarded(stripNow)
   function stripNow () {
     const m = making
-    if (!m || !engine) return
+    if (!m || !engine || waits(strip)) return
     const from = performance.now()
     const r = m.begun ? m.run.next(m.rows) : m.run.next()
     m.begun = true
@@ -379,6 +391,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
           kept = making = null
         } else if (ask.t === 'loose') {
           engine.setLoose(ask.positions)
+        } else if (ask.t === 'hold') {
+          held = ask.on
         } else if (ask.t === 'screen') {
           if (engine.setScreen(ask.screen)) screenNo++
         }

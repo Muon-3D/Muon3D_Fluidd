@@ -106,6 +106,32 @@ describe('the live M1 opened part-way through a print', () => {
     wrapper.destroy()
   })
 
+  it('tells the view that a print’s lines are coming, from the first request for them until they are here or don’t come', async () => {
+    const text = gcode(40, 17 * 1024 * 1024)
+    let answer: (v: unknown) => void = () => {}
+    http.serverFilesGet.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    const { wrapper } = mount({ size: text.length }, text)
+    const vm = wrapper.vm as any
+    const told: boolean[] = []
+    vm.viewer = new Proxy({}, { get: (_, key) => key === 'setArriving' ? (on: boolean) => told.push(on) : () => {} })
+    const loading = vm.loadJob()
+    await wrapper.vm.$nextTick()
+    expect(told).toEqual([true])
+    answer({ data: new TextEncoder().encode(text).buffer })
+    await loading
+    await wrapper.vm.$nextTick()
+    expect(told).toEqual([true, false])
+
+    http.serverFilesGet.mockRejectedValue(new Error('no answer'))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vm.printPathFor = vm.partOnlyFor = ''
+    await vm.loadJob()
+    await wrapper.vm.$nextTick()
+    expect(told.at(-1)).toBe(false)
+    vm.viewer = null
+    wrapper.destroy()
+  })
+
   it('reads the job over the cloud too, as it does on this network', async () => {
     // Through Muon3D the stage never read the file, and laid the part only
     // from the reports after the page opened.

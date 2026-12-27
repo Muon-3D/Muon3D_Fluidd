@@ -421,6 +421,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       this.onScreen(this.screen)
       this.onLeds()
       viewer.setTaps(this.tapsShown)
+      viewer.setArriving(this.linesArriving)
     } catch (e) {
       console.warn('[m1] the live M1 could not start; showing its picture', e)
       this.stop()
@@ -677,6 +678,16 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   @Watch('partColour')
   onPartColour () {
     this.drawPrint()
+  }
+
+  /** The job's file is being fetched or read: its lines come to this page in a moment, and it needs the processor for them. */
+  get linesArriving (): boolean {
+    return !!this.loadingFor || !!this.$store.state.gcodePreview.parserWorker
+  }
+
+  @Watch('linesArriving')
+  onLinesArriving (on: boolean) {
+    this.viewer?.setArriving(on)
   }
 
   drawPrint () {

@@ -94,6 +94,24 @@ describe('without a graphics chip', () => {
     expect(engine.drawStrips.mock.calls[0][3]).toBe(false)
   })
 
+  it('builds nothing while it is held, says that it is at work, and goes on afterwards', async () => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    const { serve } = await import('../serve')
+    said = []
+    take = serve(a => said.push(a))
+    take({ t: 'start', canvas: new Canvas() as unknown as OffscreenCanvas, model: new ArrayBuffer(0), soft: null, low: false, glass: 'auto' })
+    take({ t: 'hold', on: true })
+    await vi.advanceTimersByTimeAsync(50)
+    await show(frame(0.4))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect([engine.drawQuick, engine.drawOver, engine.keep].map(f => f.mock.calls.length)).toEqual([0, 0, 0])
+    expect(said.filter(a => a.t === 'busy').length).toBeGreaterThan(10)
+    take({ t: 'hold', on: false })
+    for (let i = 0; i < 6; i++) await show(frame(0.4))
+    expect(engine.keep).toHaveBeenCalledTimes(1)
+  })
+
   it('doesn’t take an old picture for the new print', async () => {
     await show(frame(0.5))
     expect(how()).toBe('strips')
