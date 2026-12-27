@@ -81,6 +81,16 @@ if (directory) {
         await capture(page, '3-1', theme)
       })
 
+      test('3.2 · Waiting for a passkey', async ({ page }) => {
+        await serveAccounts(page, returning())
+        await waitForPasskey(page)
+        await page.goto('/signin?client=fluidd')
+        await page.locator('.known-choice').first().click()
+        await expect(page.getByRole('heading', { name: 'Waiting for your passkey…' })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Use password instead' })).toBeVisible()
+        await capture(page, '3-2', theme)
+      })
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account
