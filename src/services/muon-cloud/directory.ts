@@ -87,6 +87,8 @@ export interface DirectorySources {
   local: LocalLive | null;
   /** The search is still running, so a printer with no answer may yet answer. */
   searching: boolean;
+  /** That search asked the printers known and listed, not the whole network: no more than that is said (KAN-14152). */
+  askedOnlyListed?: boolean;
   /** The time to judge Bluetooth sightings against; now when omitted. */
   now?: number;
   foreign?: Array<{ record: ForeignPrinterRecord, status: ForeignStatus | null }>;
@@ -432,7 +434,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       detail = NEARBY_DETAIL
     } else {
       health = src.searching ? 'searching' : 'offline'
-      detail = src.searching ? 'Looking for it on this network…' : 'Not found on this network'
+      detail = src.searching ? 'Looking for it on this network…' : src.askedOnlyListed ? 'Not found here' : 'Not found on this network'
     }
     if (active !== 'cloud') ({ health, detail } = settled(health, detail, lan, besideBrowser(endpointId)))
     local.push({

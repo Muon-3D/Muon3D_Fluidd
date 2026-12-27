@@ -17,7 +17,7 @@ const cloud = vi.hoisted(() => ({
   cloudState: { activePrinterId: null, printers: [] as { id: string }[] }
 }))
 vi.mock('../state', () => cloud)
-vi.mock('../discovery', () => ({ pageReach: vi.fn(async () => 'reached'), isOwnHotspot: vi.fn(() => false), discoverPrinters: vi.fn(async () => {}) }))
+vi.mock('../discovery', () => ({ pageReach: vi.fn(async () => 'reached'), isOwnHotspot: vi.fn(() => false), discoverPrinters: vi.fn(async () => {}), lookingAgain: () => '' }))
 vi.mock('../wt-route', () => ({ holdLanSession: vi.fn(), plainBarred: vi.fn(async () => false) }))
 const binding = vi.hoisted(() => ({ release: vi.fn(), bind: vi.fn() }))
 vi.mock('@/services/managed-session/httpTransportBinding', () => ({

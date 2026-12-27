@@ -52,7 +52,7 @@ export interface FindStatus {
   detail: string;
 }
 
-export function findStatus (phase: FindPhase, o: { network?: string, found?: number, names?: string[] } = {}): FindStatus {
+export function findStatus (phase: FindPhase, o: { unfinished?: string, network?: string, found?: number, names?: string[] } = {}): FindStatus {
   if (phase === 'searching') {
     return { title: 'Searching nearby and on this network…', detail: o.network ? `Bluetooth and Wi-Fi · ${o.network}` : 'Bluetooth and Wi-Fi' }
   }
@@ -63,6 +63,7 @@ export function findStatus (phase: FindPhase, o: { network?: string, found?: num
       ? { title: `Found ${names[0] ?? 'a printer'}`, detail: 'On this network' }
       : { title: `Found ${n} printers`, detail: 'On this network' }
   }
+  if (o.unfinished) return { title: 'Nothing found yet', detail: `${o.unfinished} Work down the checks, or search again.` }
   return { title: 'Nothing found yet', detail: 'Searched Bluetooth and this network. Work down the checks, then search again.' }
 }
 

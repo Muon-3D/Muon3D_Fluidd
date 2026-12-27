@@ -1,5 +1,14 @@
 e2e/connections/after-a-move.spec.ts :: KAN-13917: a drop just after Auto moves to the local network is said at once
+e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a listed printer is found, and no other address is asked
+e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a printer that keeps no list is searched around as before
+e2e/connections/ask-the-printer.spec.ts :: KAN-14152: an empty list is said as what it is, and a press goes through the whole network
+e2e/connections/back-elsewhere.spec.ts :: KAN-14142: a printer that comes back at another address is found by its name and opened there
 e2e/connections/closed.spec.ts :: no address outside this computer is reached, by a request or a WebSocket: refused at once
+e2e/connections/free-connection.spec.ts :: KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one
+e2e/connections/free-connection.spec.ts :: KAN-14142: a press reaches the printer in time while pages of three origins search
+e2e/connections/free-connection.spec.ts :: KAN-14142: a press reaches the printer in time while two tabs search and its own ways to other addresses are silent
+e2e/connections/free-connection.spec.ts :: KAN-14142: a reload in the middle of a search opens the printer again, and the search keeps to its share of the connections
+e2e/connections/free-connection.spec.ts :: KAN-14142: two tabs that ask in the same moment share what is left
 e2e/connections/no-own-address.spec.ts :: KAN-14059: a press on its card that fails leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the printer’s page that could not open it leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the signed-out page that could not open it leads to no address of the printer’s own
@@ -261,6 +270,13 @@ src/components/connection/__tests__/connection-rows.spec.ts :: reads Connecting,
 src/components/connection/__tests__/connection-rows.spec.ts :: says it of a way chosen by hand too, which stays the one chosen
 src/components/connection/__tests__/connection-rows.spec.ts :: uses only fallback routes the controller can reach and never promises one on a hold
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: HTTP answers but the socket never opens: the move is not a success, and nothing re-opens in 20 s
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: a page that no longer tries by itself is opened anew at that address
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: back at a new address, it is opened there
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: back at the address the page still tries, the page is kept: its own reconnecting goes on at once
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: heard there, but its socket never opens: another way is taken, not the same one anew
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: it is still looked for when the search has let go of it and no entry is left that has its id
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: nothing opens it anew while its restart is waited for, and it is opened once that is over
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: one that is away and was last seen before the loss is not opened
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a move is dropped when another open begins while the name is asked (KAN-9748)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a real drop (the socket gone and not coming back) is recovered within 30 s
@@ -279,10 +295,12 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: fails a way t
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: fails a way that is gone when judged late, though the socket never closed
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: forgets a move once it is over, and leaves a newer one in place
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: forgets the dropped routes of other printers when the person opens a different printer
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: is over after its time
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps Cloud available across the socket gap of a deliberate LAN upgrade
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps looking after a printer in auto mode when its dead session cleared the open printer (KAN-1913)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps the earlier wait when another open takes the session
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: keeps the sheet when the printer is no longer the open one, so a failed try never dead-ends
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: lasts while the printer goes away and comes back, for that printer alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: lets the time a move may take run out while the looks are held off
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: makes one connect probe per backoff step, not one per tick
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: nothing is moved while an open is running elsewhere, and it is once that ends (KAN-12763)
@@ -313,6 +331,7 @@ src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: says the page
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: shows the open printer on its own page
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: shows the page's printer, and nothing of the open one's print, on another printer's page
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: the printer button (phone %s)
+src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts :: KAN-14142: the link dialog, when the search %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": Connect anyway is offered: %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": never says that it can be opened
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: %s
@@ -392,6 +411,8 @@ src/mixins/__tests__/printer-entries-plain-only.spec.ts :: the nearby secure nam
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: the secure name blocked and Muon3D failing too: only then its plain address (KAN-6283)
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: the secure name blocked: Muon3D carries it, and its plain address is never asked (no downgrade)
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: where a page cannot be gone to (the print picker), the same sentence and "Connect anyway" there
+src/mixins/__tests__/printer-entries-search-14142.spec.ts :: KAN-14142: a saved printer that does not answer, when the search %s
+src/mixins/__tests__/printer-entries-search-14142.spec.ts :: KAN-14142: two entries of one printer are put together once a search was through, and no later search takes them apart
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a Remove during the probe: the stale result also stops tryNow
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a list open during its wait: no socket retry and no reconnect (nothing falls through)
 src/mixins/__tests__/reconnect-secure-name.spec.ts :: a network error (no local refusal) does not touch the account route
@@ -1119,11 +1140,51 @@ src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: that never g
 src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: when another printer's plain address does not answer
 src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: when opening it again can not dial
 src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: while another printer is being opened over the cloud
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: %s counts on, and ends too
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: %s ends it, and it asks no further address
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a known printer that got no place to be asked is the first the next time
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a name counts for more and for longer than an address, as it can stand for several
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a permission that was not used is given back
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a search that could not ask a known printer was not through
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: a whole search that starts with a nearly full count stays within it
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: another tab books the last place in the same moment, and is seen a little later; %s
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: counts what the page before a reload left, and what another tab holds
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: every address of the page's own network is asked, a printer near its end is found, and it is said how far it is
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: frees nothing at once, and what is booked ends after the full time from then on
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: is never more than its share in a network where nobody answers, with the printers asked again beside it
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: leaves room in the smallest total for pages of three origins
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: never fills one address: the printer that stopped answering can still be reached there
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: one that starts by itself waits until the open printer is connected; a person's own press does not
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: searches nothing where the count cannot be read
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: sixteen in one go, with room for one, are one
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: takes a count that makes no sense for a full one, and is over it after the longest time
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: the addresses next to the page's own printer are asked first
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: the network changed: the search of the one before is none for this one
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: the page says that it is looking again only where it does
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: two different callers in the same moment share what is left
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: what is said where nothing was found is true: waiting, not finished, or through
+src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts :: KAN-14142: while a stop is on its way none of these asks starts, and afterwards they do
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: another printer’s answer is none of its own
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: never asks a plain address, nor an account that does not hold it
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: no, where every way of its own is silent
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: waits three seconds at most
 src/services/muon-cloud/__tests__/ask-old-key.spec.ts :: yes, %s
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a person's own press goes through the whole network, list or not
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a printer whose ask was cut short is not taken for one that did not answer
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a saved printer is asked at once, while the list is still being read; the search is through only after it
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: a search a person started is not cut short by one that starts by itself
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: an empty list is never called "none there"; only a whole search may say that it found none
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: an old list, whose printers are still known, does not make the next search one that was through
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: does not send a press through a network for each of its entries
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: never takes the place of a saved printer: that one is asked first, however many silent ones are listed
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: nor does a list that cannot be read, or is none
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: nor does the list of another network
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: silent ones for whom there is no place neither keep the search from being through nor count as known here
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the list is read again at every search
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the name in the list is not taken for the printer that answers
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: the serving printer itself, in its own list, is not another one
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: with a list, a search that starts by itself asks nobody but the known and the listed printers
+src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts :: KAN-14152: without a list everything is as before
 src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts :: are still known after the page is reloaded
 src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts :: keep nothing but ids and names, and ignore storage that is not that
 src/services/muon-cloud/__tests__/bluetooth-way.spec.ts :: a printer known by its name alone is told by its whole name, and one with only an address is not offered
@@ -1556,6 +1617,12 @@ src/services/muon-cloud/__tests__/one-entry-13412.spec.ts :: two printers of one
 src/services/muon-cloud/__tests__/one-entry-13412.spec.ts :: unanswered: the key is kept for the stop alone, and the stop goes by it on another network after a reload
 src/services/muon-cloud/__tests__/one-entry-13412.spec.ts :: until the answer it is one entry, and its stop goes by the key and to the address, as before
 src/services/muon-cloud/__tests__/one-entry-13412.spec.ts :: yes: one entry, under the name the person gave it, also in the account and on another network
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: a silent one is no longer said to be here, and nobody else on the network is asked
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: another printer at the new address is not taken for it
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: back at a new address, it is found: %s
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: heard again at its address, it is there again, since now
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: the question that is out ends when %s, and says nothing of the printer
+src/services/muon-cloud/__tests__/open-printer-away-14142.spec.ts :: KAN-14142: where nothing but the search knew its name, it is still asked for by that name after `found` let go of it
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks a printer saved by IP at its .local name when the page may not reach IPs
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks once per page
 src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts :: asks saved printers at the address they were saved at

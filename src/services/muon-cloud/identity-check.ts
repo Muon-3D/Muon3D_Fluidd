@@ -12,7 +12,7 @@
  * and a Bluetooth device is chosen by that id, so no other printer can answer there. A printer that gives no id (an
  * older image), or a question nothing answers, is never called a mismatch: there is nothing to hold it to.
  */
-import { lanFetch } from './discovery'
+import { lanFetch, lookingAgain } from './discovery'
 import { provesItself } from './ways-in'
 import { noteSeen } from '@/services/control/connection-proof'
 
@@ -122,7 +122,7 @@ export function mismatchLine (label: string, foundName: string | null): string {
   const who = sameName
     ? ` Another printer also called ${label} answered instead of the one you picked.`
     : foundName ? ` ${foundName} answered instead of ${label}.` : ''
-  return `${DIFFERENT_PRINTER_LINE}${who} Looking for ${label} on this network again.`
+  return `${DIFFERENT_PRINTER_LINE}${who}${lookingAgain(label)}`
 }
 
 const sameLabel = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase()

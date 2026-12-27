@@ -646,7 +646,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
+  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took,
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
@@ -792,6 +792,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.runs = {}
     }
     this.shownFor = slug
+    // Said before the printer was opened again: nobody may go on believing that it switches itself off.
+    const line = this.runs.shutdown ? null : unsentLine(isActiveSlug)
+    if (line) this.$set(this.runs, 'shutdown', { phase: 'failed', title: RESTART_WORDS.notOff, line, startedAt: Date.now() })
   }
 
   /** Whether this is still the printer that was open; one that is just out of reach is. */
@@ -980,6 +983,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.untrack(id)
     this.$delete(this.runs, id)
     clearHostOff()
+    awaitPrinterOver()
   }
 
   svcKey (name: string): string {
@@ -1138,6 +1142,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         this.coolingFor = null
         this.untrack('shutdown')
         this.sayShutdown('failed', RESTART_WORDS.notOff, why)
+        if (!this.shutdownAsking) keepUnsent(this.shownFor, why)
         return
       }
       // Nothing is sent while the question about leaving is open, nor once "Leave" was chosen.
@@ -1174,6 +1179,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       })
     }
     this.untrack('shutdown')
+    keepUnsent(null, '')
     this.coolingFor = bound
     this.leaveChosenAt = 0
     this.lastLookAt = Date.now()
@@ -1190,9 +1196,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   sayWaitLost () {
     const name = this.waitingName()
     if (!name) return
-    if (this.coolingFor?.target !== this.target) return this.warn(RESTART_WORDS.notSent(name, this.printerName))
-    if (this.shutdownAsking) return this.warn(RESTART_WORDS.askedAlready(name))
-    if (!this.leaveChosenAt) this.warn(RESTART_WORDS.leftPage(name))
+    const changed = this.coolingFor?.target !== this.target
+    if (!changed && this.shutdownAsking) return this.warn(RESTART_WORDS.askedAlready(name))
+    if (!changed && this.leaveChosenAt) return
+    const words = changed ? RESTART_WORDS.notSent(name, this.printerName) : RESTART_WORDS.leftPage(name)
+    this.warn(words)
+    if (!this.shutdownAsking) keepUnsent(this.shownFor, words)
   }
 
   /** A gap between two looks means the page slept: what it reads may be from before. The wait ends, unsent. */
@@ -1204,6 +1213,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // A computer doesn't sleep a page: its browser holds it back while it is not looked at.
     const words = this.isMobileUserAgent ? RESTART_WORDS.slept(name) : RESTART_WORDS.backgrounded(name)
     this.sayShutdown('failed', RESTART_WORDS.notOff, words)
+    keepUnsent(this.shownFor, words)
     this.warn(words)
     return true
   }
@@ -1314,6 +1324,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   sayShutdown (phase: RowRun['phase'], title: string, line: string) {
+    keepUnsent(null, '')
     this.$set(this.runs, 'shutdown', { phase, title, line, startedAt: Date.now() })
   }
 
@@ -1351,6 +1362,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (answer.kind === 'silent') return this.sayShutdown('failed', RESTART_WORDS.noAnswer, RESTART_WORDS.noAnswerLine)
     this.sayShutdown('running', RESTART_WORDS.goingOff, RESTART_WORDS.goingOffLine)
     markHostOff()
+    this.awaitBack()
     const since = Date.now()
     this.timers.shutdown = window.setInterval(() => {
       if (this.socketConnected && Date.now() - since < NOT_STARTED_AFTER_S * 1000) return
@@ -1358,8 +1370,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       // Gone: the page says "Off" now. Still here: it was called off at the last look.
       if (!this.socketConnected) return this.$delete(this.runs, 'shutdown')
       clearHostOff()
+      awaitPrinterOver()
       this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.notOffLine)
     }, 500)
+  }
+
+  /**
+   * The printer is away because it was asked to restart or go off: nothing opens it anew meanwhile (KAN-14142). Until "Not
+   * back yet" at the longest: from then on it may be somewhere else.
+   */
+  awaitBack () {
+    awaitPrinter(this.$store.state?.config?.apiUrl ?? '', Date.now() + NOT_BACK_AFTER_S * 1000)
   }
 
   untrack (key: string) {
@@ -1390,8 +1411,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       else if (Date.now() - upSince > PROOF_WITHIN_MS) finish('failed', RESTART_WORDS.connectedAgain, RESTART_WORDS.connectedAgainLine)
     }
     this.$set(this.runs, key, { phase: 'running', title: run.running, line: run.runningLine ?? runningLine(run.eta), startedAt })
+    const awaits = key === 'computer'
     const finish = (phase: 'back' | 'failed', title: string, line: string) => {
       this.untrack(key)
+      if (awaits) awaitPrinterOver()
       this.$set(this.runs, key, { phase, title, line, startedAt })
     }
     const tick = () => {
@@ -1413,6 +1436,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       // Says what to do and keeps looking: a printer switched off and on comes back too.
       if (this.runs[key]?.phase === 'running') this.$set(this.runs, key, { phase: 'failed', title: run.failed, line: run.failedLine, startedAt })
     }
+    if (awaits) this.awaitBack()
     this.timers[key] = window.setInterval(tick, 500)
   }
 

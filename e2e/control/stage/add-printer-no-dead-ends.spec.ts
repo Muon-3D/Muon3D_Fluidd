@@ -165,12 +165,12 @@ test.describe('Bluetooth and network search in the Add sheet', () => {
     await expect(sheet.getByTestId('look-nearby')).toHaveCount(0)
   })
 
-  test('the network row has a Search this network button that searches again', async ({ page }) => {
+  test('the network row has a button that searches the whole network, on a page a printer serves (KAN-14152)', async ({ page }) => {
     await openPrinters(page)
     await page.getByTestId('find-printer-link').click()
     await page.getByTestId('find-setup').click()
     const button = page.getByTestId('add-printer-sheet').getByTestId('search-again')
-    await expect(button).toHaveText('Search this network')
+    await expect(button).toHaveText('Search the whole network')
     await expect(button).toBeVisible()
   })
 })
