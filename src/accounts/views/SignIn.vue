@@ -73,6 +73,43 @@
           </InlineAlert>
         </template>
       </TwoStepScreen>
+      <template v-else-if="screen === 'known'">
+        <AccountChooser
+          :accounts="knownAccounts"
+          :client="clientName"
+          :disabled="busy || needsHandoff"
+          @select="selectAccount($event, show)"
+          @remove="removeAccount"
+          @another="anotherAccount(show)"
+        />
+        <InlineAlert
+          v-if="notice || issue"
+          variant="danger"
+        >
+          {{ notice?.text || (issue?.kind === 'offline' ? offlineCopy : serverCopy) }}
+          <AuthButton
+            v-if="needsHandoff"
+            variant="link"
+            :disabled="busy"
+            @click="retry(fadeOutAndGo)"
+          >
+            Try again
+          </AuthButton>
+        </InlineAlert>
+        <template v-if="hasWebAuthn">
+          <OrDivider />
+          <AuthButton
+            variant="secondary"
+            :disabled="busy || needsHandoff"
+            @click="passkey(fadeOutAndGo)"
+          >
+            <template #icon>
+              <AIcon name="key-round" />
+            </template>
+            Sign in with a passkey
+          </AuthButton>
+        </template>
+      </template>
       <template v-else-if="screen === 'choose'">
         <h1
           class="auth-h1"
@@ -375,6 +412,8 @@ import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBefo
 import type { Dictionary, NavigationGuardNext, Route } from 'vue-router/types/router'
 import { cancelledPasskey } from '@/services/account/webauthn'
 import AccountChip from '../components/AccountChip.vue'
+import AccountChooser from '../components/screens/AccountChooser.vue'
+import AIcon from '../ui/AIcon.vue'
 import SpamHint from '../components/SpamHint.vue'
 import type { ArtStep } from '../components/ArtPanel.vue'
 import AuthButton from '../components/AuthButton.vue'
@@ -395,7 +434,7 @@ import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
 import { signInWithPasskey } from '../services/passkey'
-import { getProviders, providerIds, type Provider } from '../services/providers'
+import { getProviders, providerIds, startProvider, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
 import { clientIdOf, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
 import {
@@ -425,6 +464,7 @@ export const signInHooks: InjectionKey<SignInHooks> = Symbol('SignIn hooks')
 
 const headings: Record<string, string> = {
   choose: 'Sign in',
+  known: 'Welcome back',
   password: 'Enter your password',
   'link-sent': 'Check your email',
   'link-limit': 'Too many sign-in links',
@@ -448,6 +488,8 @@ export default defineComponent({
   components: {
     SpamHint,
     AccountChip,
+    AccountChooser,
+    AIcon,
     AuthButton,
     AuthField,
     AuthLayout,
@@ -478,18 +520,19 @@ export default defineComponent({
     const clientId = clientIdOf(query)
     // "Other ways to sign in" of the staff page (KAN-13151): its drawing and heading, and no new accounts.
     const staff = staffSite(clientId)
-    const initialScreen = query.reset === '1' ? 'forgot' : 'choose'
-    const resetAddressEntry = ref(initialScreen === 'forgot')
+    const initialScreen = ref<string>(query.reset === '1' ? 'forgot' : 'choose')
+    const knownAccounts = ref<KnownAccount[]>([])
+    const resetAddressEntry = ref(initialScreen.value === 'forgot')
     const forgotFromPassword = ref(false)
     const focusHeadingNext = ref(false)
     const focusEmailOnReturn = ref(false)
     let pendingChangeEmail = false
-    const screenName = ref(initialScreen)
+    const screenName = ref(initialScreen.value)
     const screens = ref<InstanceType<typeof AuthScreens>>()
     const scene = computed(() => scenes[screenName.value] ?? 'choose')
     const desktop = ref(false)
     provide(signInFocus, desktop)
-    const loadingChoices = ref(initialScreen === 'choose')
+    const loadingChoices = ref(initialScreen.value === 'choose')
     const configuredProviders = ref<Provider[]>()
     const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
     const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
@@ -513,7 +556,7 @@ export default defineComponent({
     const password = ref('')
     const fieldError = ref('')
     const issue = ref<SignInIssue | null>(null)
-    const notice = ref<Notice | null>(initialScreen === 'choose'
+    const notice = ref<Notice | null>(initialScreen.value === 'choose'
       ? (query.verify === '1'
           ? { text: 'Sign in to finish verifying your email.', variant: 'info' }
           : takeDoneNotice() ?? queryNotice(query.error, query.provider))
@@ -539,8 +582,8 @@ export default defineComponent({
     }
 
     function focusInitialEmail () {
-      if (desktop.value || (initialScreen === 'choose' && query.error === 'provider_email_unverified')) {
-        const field = document.getElementById(initialScreen === 'choose' ? 'accounts-signin-email' : 'accounts-reset-email')
+      if (desktop.value || (initialScreen.value === 'choose' && query.error === 'provider_email_unverified')) {
+        const field = document.getElementById(initialScreen.value === 'choose' ? 'accounts-signin-email' : 'accounts-reset-email')
         field?.focus()
       }
     }
@@ -604,12 +647,27 @@ export default defineComponent({
         if (!mounted || !loadingChoices.value) return
         window.clearTimeout(knownTimer)
         loadingChoices.value = false
-        if (accounts.length && performance.now() < expiresAt) hooks.known?.(accounts)
+        if (Array.isArray(accounts) && accounts.length && performance.now() < expiresAt) {
+          hooks.known?.(accounts)
+          if (!notice.value && (!staff || query.switch === '1')) {
+            const handles = new Set<string>()
+            for (const account of accounts) {
+              if (!account?.handle || typeof account.handle !== 'string' || !account.email || typeof account.email !== 'string' || handles.has(account.handle)) continue
+              handles.add(account.handle)
+              knownAccounts.value.push(account)
+              if (knownAccounts.value.length === 4) break
+            }
+            if (knownAccounts.value.length) {
+              initialScreen.value = screenName.value = 'known'
+              setTitle()
+            }
+          }
+        }
         nextTick(focusInitialEmail)
       }
       knownTimer = window.setTimeout(showChoices, 800)
       apiFetch<{ accounts: KnownAccount[] }>('/v1/auth/known').then(
-        result => showChoices(result.accounts),
+        result => showChoices(result?.accounts),
         () => showChoices()
       )
       if (!loadingChoices.value) nextTick(focusInitialEmail)
@@ -643,6 +701,10 @@ export default defineComponent({
       password.value = ''
       screenName.value = next
 
+      if (next === 'known' && !knownAccounts.value.length) {
+        screens.value?.replace('choose')
+        return
+      }
       if (next === 'choose') forgotFromPassword.value = false
       if ((next === 'link-sent' && !linkRequest.value) || (next === 'link-limit' && !email.value)) {
         screens.value?.replace(email.value ? 'password' : 'choose')
@@ -661,6 +723,41 @@ export default defineComponent({
       setTitle()
     }
 
+    function anotherAccount (show: Show) {
+      email.value = ''
+      show('choose')
+    }
+
+    function selectAccount (account: KnownAccount, show: Show) {
+      if (busy.value || needsHandoff.value) return
+      email.value = account.email
+      const provider = providerIds.find(id => id === account.last_method)
+      if (provider && providers.value?.some(entry => entry.id === provider && entry.enabled)) {
+        busy.value = true
+        startProvider(provider, 'signin', { returnTo: validReturn.value, loginHint: account.email })
+        return
+      }
+      if (account.has_password) show('password')
+      else show('choose')
+    }
+
+    async function removeAccount (account: KnownAccount) {
+      if (busy.value || needsHandoff.value) return
+      const started = beginAction()
+      try {
+        await apiFetch('/v1/auth/known', { method: 'DELETE', body: { handle: account.handle } })
+        if (version !== started) return
+        knownAccounts.value = knownAccounts.value.filter(row => row.handle !== account.handle)
+        if (email.value === account.email) email.value = ''
+        if (!knownAccounts.value.length) screens.value?.replace('choose')
+        else nextTick(() => (vm.$el.querySelector('h1') as HTMLElement | null)?.focus())
+      } catch {
+        if (version === started) notice.value = { text: "We couldn't remove this account. Try again.", variant: 'danger' }
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
     function changeEmail (show: Show) {
       if (busy.value) return
       pendingChangeEmail = true
@@ -668,6 +765,7 @@ export default defineComponent({
     }
 
     function backTarget (current: string) {
+      if (current === 'password' && knownAccounts.value.some(row => row.email === email.value)) return 'known'
       if (current === 'forgot-sent') return 'forgot'
       if (current === 'forgot') return forgotFromPassword.value && email.value ? 'password' : 'choose'
       return 'choose'
@@ -922,6 +1020,10 @@ export default defineComponent({
     }
 
     return {
+      anotherAccount,
+      knownAccounts,
+      removeAccount,
+      selectAccount,
       enterCode,
       backToSignIn,
       cancelChallenge,

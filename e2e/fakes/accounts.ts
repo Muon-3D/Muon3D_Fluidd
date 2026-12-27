@@ -517,11 +517,11 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
         ...(me
           ? {
               sign_in: {
-                password: Boolean(state.signedIn.password),
-                passkeys: state.signedIn.passkeys.length,
+                password: Boolean(me.password),
+                passkeys: me.passkeys.length,
                 identities: state.identities.map(i => String(i.provider ?? '')),
-                two_step: state.signedIn.twoStep,
-                recovery_left: state.signedIn.twoStep ? 8 : 0,
+                two_step: me.twoStep,
+                recovery_left: me.twoStep ? 8 : 0,
                 email_links: true
               },
               passkey_prompt: state.passkeyPrompt
@@ -592,6 +592,10 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(200, { id: 'accounts', name: 'your MUON3D account', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
     case 'GET /v1/auth/providers':
       return json(200, { providers: state.providers })
+    case 'DELETE /v1/auth/known':
+      if (!state.known.some(row => row.handle === data.handle)) return errorResponse(false, 404, 'not_found', 'Not found')
+      state.known = state.known.filter(row => row.handle !== data.handle)
+      return { status: 204 }
     case 'GET /v1/auth/known':
       return json(200, { accounts: state.known })
     default:

@@ -24,6 +24,22 @@ function fixture () {
   return { account, state }
 }
 
+function returning () {
+  const { account, state } = fixture()
+  state.known = [account, { name: 'Account B', email: '••••@•••' }].map((row, i) => ({
+    name: row.name,
+    email: row.email,
+    handle: 'choice-' + i,
+    initial: row.name.slice(-1),
+    avatar_url: null,
+    last_method: i === 0 ? 'passkey' : 'google',
+    has_password: i === 0,
+    has_passkey: i === 0,
+    last_used: i === 0
+  }))
+  return state
+}
+
 async function capture (page: Page, frame: string, theme: 'light' | 'dark') {
   await expectTheme(page, theme)
   await page.evaluate(async () => {
@@ -54,6 +70,15 @@ if (directory) {
         await page.setViewportSize(info.project.name === 'host-phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 })
         await setTheme(page, theme)
         await page.clock.setFixedTime(now)
+      })
+
+      test('3.1 · Choose an account', async ({ page }) => {
+        await serveAccounts(page, returning())
+        await page.goto('/signin?client=fluidd')
+        await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+        await page.getByRole('button', { name: /Options for/ }).last().click()
+        await expect(page.getByRole('menuitem', { name: 'Remove from this device' })).toBeVisible()
+        await capture(page, '3-1', theme)
       })
 
       test('8.8 · Staff session ended', async ({ page }) => {
