@@ -377,6 +377,14 @@ if (directory) {
         })
       }
 
+      test('6.2 · Sign-in & security', async ({ page }) => {
+        await openAccount(page, member(), '/security')
+        await expect(page.locator('[data-tid="passkey-card"]')).toHaveCount(2)
+        await expect(page.getByRole('switch', { name: 'Emailed sign-in links' })).toBeChecked()
+        await expect(page.locator('[data-tid="security-providers"]')).toContainText('1 linked')
+        await capture(page, page.viewportSize()!.width === 390 ? '6-2b' : '6-2', theme)
+      })
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account

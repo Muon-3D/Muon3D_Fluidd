@@ -283,6 +283,7 @@ export function redirectToSignIn (go: (url: string) => void = url => window.loca
 
 /** What sign-in says after a change that ended this session. */
 const doneTexts = {
+  email_links: 'Emailed sign-in links changed. Sign in again.',
   password: 'Password changed. Sign in with your new password.',
   two_step_on: 'Two-step verification is on. Sign in again with a code from your app.',
   two_step_off: 'Two-step verification is off. Sign in again.',
@@ -421,6 +422,8 @@ export const accountsApi = {
     req<{ ok: boolean }>('POST', '/v1/me/reauth/passkey', { ceremony_id: ceremonyId, credential }),
 
   identities: async () => (await req<{ identities: AccountIdentity[] }>('GET', '/v1/me/identities')).identities ?? [],
+  setEmailLinks: (emailLinks: boolean, reauth: ReauthBody = {}) =>
+    req<{ ok: boolean, email_links: boolean, signed_out?: boolean }>('PUT', '/v1/me/sign-in-options', { email_links: emailLinks, ...reauth }),
   unlinkIdentity: (provider: string, reauth: ReauthBody = {}) =>
     req<{ ok: boolean, signed_out?: boolean }>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
 

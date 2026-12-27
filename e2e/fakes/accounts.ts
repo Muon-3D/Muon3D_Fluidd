@@ -109,6 +109,7 @@ export class AccountsFake {
   clientEvents: unknown[] = []
 
   // Account page state (V3-SPEC §6)
+  emailLinks: boolean | undefined = true
   printers: Array<Record<string, unknown>> = []
   sharesByPrinter: Record<string, { shares: Array<Record<string, unknown>>, invites: Array<Record<string, unknown>> }> = {}
   events: Array<Record<string, unknown>> = []
@@ -634,12 +635,23 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
                 identities: state.identities.map(i => String(i.provider ?? '')),
                 two_step: me.twoStep,
                 recovery_left: me.twoStep ? 8 : 0,
-                email_links: true
+                email_links: state.emailLinks
               },
               passkey_prompt: state.passkeyPrompt
             }
           : {})
       })
+    }
+    case 'PUT /v1/me/sign-in-options': {
+      const me = state.signedIn
+      if (!me) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
+      if (state.emailLinks === undefined) return errorResponse(false, 404, 'not_found', 'Unavailable')
+      if (typeof data.email_links !== 'boolean') return errorResponse(false, 400, 'bad_request', 'Choose on or off')
+      if (!data.email_links && !me.password && !me.passkeys.length && !state.identities.length) {
+        return errorResponse(false, 409, 'last_sign_in_method', 'Add another way to sign in')
+      }
+      state.emailLinks = data.email_links
+      return json(200, { ok: true, email_links: state.emailLinks })
     }
     case 'PATCH /v1/me':
       if (!state.signedIn) return errorResponse(false, 401, 'unauthorized', 'Sign in required')

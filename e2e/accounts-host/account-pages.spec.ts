@@ -210,11 +210,27 @@ forEachTheme(theme => {
   })
 
   test(`6.2 Sign-in & security lists passkeys, methods and Signed in with (${theme})`, async ({ page }, info) => {
-    await openAccount(page, '/account/security')
+    await openAccount(page, '/account/security', state => { state.emailLinks = undefined })
+    await expect(page.locator('[data-tid="security-methods"]')).toContainText('Unavailable')
     await expect(page.locator('[data-tid="passkey-card"]')).toHaveCount(2)
     await expect(page.locator('[data-tid="security-methods"]')).toContainText('Two-step verification')
     await expect(page.locator('[data-tid="email-links-switch"]')).toHaveAttribute('aria-disabled', 'true')
     await attachShot(page, info, `account-security-${theme}`)
+  })
+
+  test(`6.2 Emailed links on an account that offers the setting (${theme})`, async ({ page }) => {
+    const state = await openAccount(page, '/account/security')
+    const toggle = page.getByRole('switch', { name: 'Emailed sign-in links' })
+    await expect(toggle).toBeChecked()
+    await expect(toggle).toBeEnabled()
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    expect(state.emailLinks).toBe(false)
+    await page.reload()
+    await expect(toggle).not.toBeChecked()
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    expect(state.emailLinks).toBe(true)
   })
 
   test(`6.3 Devices & sessions lists This device and other devices (${theme})`, async ({ page }, info) => {

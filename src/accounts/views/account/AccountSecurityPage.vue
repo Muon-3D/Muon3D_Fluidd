@@ -178,7 +178,6 @@
             </AButton>
           </ARow>
 
-          <!-- PUT /v1/me/sign-in-options does not exist yet on console: disabled state -->
           <ARow
             title="Emailed sign-in links"
             :help="emailLinksLine"
@@ -186,8 +185,11 @@
             <ASwitch
               :value="emailLinksOn"
               label="Emailed sign-in links"
-              disabled
+              write
+              :disabled="emailLinksDisabled"
+              :pending="emailLinksBusy"
               data-tid="email-links-switch"
+              @input="setEmailLinks"
             />
           </ARow>
         </ACard>
@@ -656,7 +658,9 @@ export default defineComponent({
 
     const hasPassword = computed(() => Boolean(page.me.value?.sign_in?.password ?? page.me.value?.account.has_password))
     const twoStepOn = computed(() => Boolean(page.me.value?.sign_in?.two_step ?? page.me.value?.account.two_step))
-    const emailLinksOn = computed(() => page.me.value?.sign_in?.email_links !== false)
+    const emailLinksOn = computed(() => page.me.value?.sign_in?.email_links === true)
+    const emailLinksBusy = ref(false)
+    const linksUnavailable = ref(false)
     const ways = computed(() => (hasPassword.value ? 1 : 0) + passkeys.value.length + identities.value.length)
 
     const passwordLine = computed(() => {
@@ -665,9 +669,40 @@ export default defineComponent({
       return ts ? `Last changed ${dayText(ts)}` : 'Set'
     })
 
-    const emailLinksLine = computed(() => emailLinksOn.value
-      ? 'On · links work once, for 15 minutes (changing this option is coming soon)'
-      : 'Off · links work once, for 15 minutes (changing this option is coming soon)')
+    const canChangeLinks = computed(() => !linksUnavailable.value && typeof page.me.value?.sign_in?.email_links === 'boolean')
+    const emailLinksDisabled = computed(() => !canChangeLinks.value || (emailLinksOn.value && !ways.value))
+    const addMethod = 'Add a passkey or a password first.'
+    const emailLinksLine = computed(() => {
+      if (!canChangeLinks.value) return 'Unavailable for this account'
+      if (emailLinksDisabled.value) return `On · ${addMethod}`
+      return emailLinksOn.value ? 'On · links work once, for 15 minutes' : 'Off · use another way to sign in'
+    })
+
+    async function setEmailLinks (next: boolean) {
+      if (emailLinksBusy.value || emailLinksDisabled.value || page.writesDisabled.value) return
+      emailLinksBusy.value = true
+      try {
+        const res = await page.withReauth(reauth => accountsApi.setEmailLinks(next, reauth), 'Confirm it’s you to change emailed sign-in links.')
+        if (!res) return
+        if (res.signed_out) return signInAfter('email_links')
+        await page.refreshMe()
+        if (!res.ok || res.email_links !== next || emailLinksOn.value !== next) {
+          showToast({ kind: 'error', text: "Couldn't confirm the change to emailed sign-in links." })
+          return
+        }
+        showToast({ kind: 'success', text: `Emailed sign-in links turned ${next ? 'on' : 'off'}.` })
+      } catch (err) {
+        if (err instanceof ApiProblem && err.status === 409 && err.code === 'last_sign_in_method') {
+          showToast({ kind: 'error', text: addMethod })
+          await page.refreshMe()
+        } else {
+          linksUnavailable.value = isMissingEndpoint(err)
+          showToast({ kind: 'error', text: "Couldn't change emailed sign-in links." })
+        }
+      } finally {
+        emailLinksBusy.value = false
+      }
+    }
 
     const twoStepLine = computed(() => {
       if (!twoStepOn.value) return 'Off'
@@ -1015,6 +1050,9 @@ export default defineComponent({
       twoStepOn,
       emailLinksOn,
       emailLinksLine,
+      emailLinksBusy,
+      emailLinksDisabled,
+      setEmailLinks,
       passwordLine,
       twoStepLine,
       providerRows,
