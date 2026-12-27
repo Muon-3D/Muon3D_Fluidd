@@ -449,6 +449,42 @@ if (directory) {
         await capture(page, '6-4b', theme)
       })
 
+      test('6.1″ · View all printers as a list', async ({ page }) => {
+        await openAccount(page, member(12))
+        await page.locator('[data-tid="overview-printers-more"]').click()
+        const rows = page.locator('[data-tid="printers-list-row"]')
+        await expect(rows).toHaveCount(12)
+        await expect(rows.first().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '64')
+        await expect(rows.first().locator('[data-tid="printer-row-link"]')).toContainText('Wi-Fi')
+        await expect(rows.first().locator('[data-tid="printer-row-link"]')).toHaveAttribute('href', /^https:\/\/control\.muon3d\.com\//)
+        await capture(page, '6-1-double-prime', theme)
+        await page.getByLabel('Filter by connection').selectOption('cloud')
+        await page.getByLabel('Search printers and jobs').fill('bracket')
+        await expect(rows).toHaveCount(1)
+        await rows.first().getByRole('button', { name: /More for/ }).click()
+        await expect(page.getByRole('menu')).toContainText('Manage sharing')
+      })
+
+      test('6.5 · Printer cards', async ({ page }) => {
+        const state = member(3)
+        state.printers[1] = { ...state.printers[1], shared: false, shared_by: null }
+        await openAccount(page, state, '/printers')
+        const cards = page.locator('[data-tid="printer-card"]')
+        await expect(cards).toHaveCount(3)
+        await expect(cards.first()).toContainText('Printing')
+        await expect(cards.last()).toContainText('Offline')
+        await capture(page, '6-5', theme)
+      })
+
+      test('6.6 · Privacy & data', async ({ page }) => {
+        await openAccount(page, member(), '/privacy')
+        await expect(page.locator('[data-tid="privacy-auto-reports"]')).toBeChecked()
+        await expect(page.locator('[data-tid="privacy-email-news"]')).toBeEnabled()
+        await expect(page.locator('[data-tid="privacy-download-card"]')).toBeVisible()
+        await expect(page.locator('[data-tid="privacy-delete-card"]')).toBeVisible()
+        await capture(page, '6-6', theme)
+      })
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account

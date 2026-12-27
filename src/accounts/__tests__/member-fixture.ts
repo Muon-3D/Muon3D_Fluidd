@@ -53,7 +53,7 @@ export async function memberPage (
       context = provideAccountPage()
       context.refreshMe()
       context.refreshPrinters()
-      return () => context.me.value && context.printersLoaded.value ? h(Page as ComponentOptions<Vue>) : h('div')
+      return () => context.me.value ? h(Page as ComponentOptions<Vue>) : h('div')
     }
   })
   const page = mount(Host as unknown as ComponentOptions<Vue>, {
