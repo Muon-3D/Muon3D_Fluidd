@@ -51,7 +51,7 @@ vec3 withStrips(vec3 c,vec3 p,float w,float dim){
 /** The lights and what they do to a surface. Every shader that is lit has this in it. TAPS 0: no soft shadow (moving fast on a slow computer). */
 const LIGHT = `
 uniform vec3 uEye,uKey,uFill,uRimA,uRimB,uTop,uRim,uEnvHi,uEnvLo,uAmb,uHeat,uNoz;
-uniform mat4 uSun;uniform sampler2DShadow uShadow;uniform sampler2D uDepth;
+uniform float uFront;uniform mat4 uSun;uniform sampler2DShadow uShadow;uniform sampler2D uDepth;
 // Lobe of a light with a given size on a surface with a given roughness, both as round soft lobes.
 float lobe(float c,float size,float a,float nv){float m=2./(a*a)/(4.*max(nv,.3)),l=2./(size*size),s=m*l/(m+l);return m/(m+l)*exp(s*(c-1.));}
 // A tall strip: the nearest point of it to the reflected ray.
@@ -87,14 +87,14 @@ vec3 lit(vec3 p,vec3 n,vec3 v,Mat m,vec4 vis,float sh){
   float vr=open(vis,r);vr=mix(vr,vr*vr,.5);
   // What shines back.
   c+=f*uTop*3.0*lobe(dot(r,k),.36,m.a,nv)*vr*mix(sh,1.,.35);
-  c+=f*uTop*.55*lobe(dot(r,l),.46,m.a,nv)*vr;
+  c+=f*uTop*uFront*3.4375*lobe(dot(r,l),.46,m.a,nv)*vr;
   c+=f*uRim*(4.6*lobe(dot(r,ra),.13,m.a,nv)*open(vis,ra)+4.0*lobe(dot(r,rb),.13,m.a,nv)*open(vis,rb));
   // The room itself: a little light from above, less from the table.
   float av=clamp(vis.x+.5*dot(vis.yzw,n),0.,1.);av=mix(av,sqrt(av),uDay*.6);
   c+=f*mix(uEnvLo,uEnvHi,smoothstep(-.5,.9,r.y))*mix(av,vr,.5);
   // What scatters.
   vec3 ka=normalize(uRimA-p),kb=normalize(uRimB-p);
-  vec3 d=uTop*(max(dot(n,k)*.85+.15,0.)*.95*open(vis,k)*sh+max(dot(n,l)*.7+.3,0.)*.16*open(vis,l))+uAmb*av*(.75+.25*n.y)
+  vec3 d=uTop*(max(dot(n,k)*.85+.15,0.)*.95*open(vis,k)*sh+max(dot(n,l)*.7+.3,0.)*uFront*open(vis,l))+uAmb*av*(.75+.25*n.y)
         +uRim*(max(dot(n,ka)*.8+.2,0.)*.42*open(vis,ka)+max(dot(n,kb)*.8+.2,0.)*.36*open(vis,kb));
   c+=m.base*d;
   // The nozzle's heat falls on what is near it.

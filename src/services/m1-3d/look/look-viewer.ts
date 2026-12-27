@@ -25,7 +25,7 @@ import { WALL_HOLE } from './shapes'
 import type { Frame } from './engine'
 import { serve, type Answer, type Ask } from './serve'
 import { breath, edgeLight, nozzleGlow, plateWarmth, warming } from './warmth'
-import { softChoice, workerDraws } from './choice'
+import { cutChoice, keyChoice, softChoice, workerDraws } from './choice'
 import { restAfter } from './pace'
 import { THIN_CHIP, THIN_SOFT, type Thin } from './thin'
 
@@ -138,6 +138,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
    * and whatever the page has to wait for then, a press on the emergency stop waits for too. So it is held: the first picture
    * comes after the lines, one that is shown moves twice a second, and no shader is built. Never for longer than HELD_MS.
    */
+  const [cut, key] = [cutChoice(), keyChoice()]
   let arriving = false
   let thinning = false
   let holding = false
@@ -558,6 +559,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       look
     }
     awaiting = true
+    if (cut !== undefined) frame.cut = cut
+    if (key !== undefined) frame.key = key
     tell({ t: 'frame', f: frame, still })
     listen()
     const at = cam && nozzleKnown && look.headAside === 0 ? project(cam, nozzleAt) : null

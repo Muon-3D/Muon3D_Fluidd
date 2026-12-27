@@ -12,6 +12,9 @@ import { paintPlate } from './plate-print'
 import type { ScreenState } from '../live-state'
 import type { Heights, Look, Part } from './clips/look'
 
+/** The soft light from the front, against the main one. */
+const FRONT = 0.16
+
 /**
  * Draws the live M1 in its studio: plain WebGL 2, no library, no DOM beyond the canvas it is given, so it runs in a worker.
  * It draws only when asked, and what it draws depends only on the frame it is given.
@@ -48,6 +51,10 @@ export interface Frame {
   look: Look;
   /** The print's colours by the line each holds from; empty: all in `look.ink`. */
   inks?: Array<[number, V3]>;
+  /** Without its studio: nothing behind the machine but this grey, 0 to 1 (choice.ts cutChoice). */
+  cut?: number;
+  /** So many times the main light and the soft one from the front on the machine, if told (choice.ts keyChoice). */
+  key?: [number, number];
 }
 
 type Values = Record<string, number | ArrayLike<number>>
@@ -522,6 +529,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     hang: Mat;
     spoolAt: Mat;
     lights: Values;
+    /** Where the soft light from the front stands. */
+    fill: V3;
     noz: V3;
     sun: Mat;
     key: V3;
@@ -576,13 +585,16 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       r[0] * k, u[0] * k, -s[0] / 420, 0, r[1] * k, u[1] * k, -s[1] / 420, 0, r[2] * k, u[2] * k, -s[2] / 420, 0,
       -dot(r, c) * k, -dot(u, c) * k, dot(s, c) / 420, 1
     ])
+    const fill = R(-760, 180, 620)
     const lights: Values = {
       uEye: cam.eye,
       uKey: key,
-      uFill: R(-760, 180, 620),
+      // For a picture with more of it, it stands low before the machine: only from there does it shine back off the base's front.
+      uFill: f.key ? R(-260, -300, 900) : fill,
       uRimA: R(500, 60, -380),
       uRimB: R(-540, 40, -300),
-      uTop: top,
+      uTop: by(top, f.key?.[0] ?? 1),
+      uFront: FRONT * (f.key ? f.key[1] / f.key[0] : 1),
       uRim: rim,
       uEnvHi: f.day ? [1.02, 1.08, 1.10] : add(by(top, 0.034), by(rim, 0.014)),
       uEnvLo: f.day ? [0.09, 0.14, 0.15] : add(by(rim, 0.010), by(top, 0.004)),
@@ -612,6 +624,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       hang,
       sun,
       lights,
+      fill,
       noz,
       key,
       heat,
@@ -793,6 +806,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   }
 
   function room (s: Scene, g: Programs) {
+    if (s.f.cut !== undefined) return
     const day = s.f.day
     gl.disable(gl.DEPTH_TEST)
     gl.enable(gl.BLEND)
@@ -803,6 +817,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     g.room({
       ...s.lights,
       uBack: invert(s.cam.view),
+      uTop: by(s.lights.uTop as V3, 1 / (s.f.key?.[0] ?? 1)),
+      uFront: FRONT,
+      uFill: s.fill,
       uHeadBox: s.headBox,
       uWide: Math.max(0.75, (s.f.w / s.f.h) * 0.8),
       // By day the colours of the paper as they show; by night the dark's own light, before the film.
@@ -928,7 +945,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   }
 
   /** The dark table is polished; by day the machine stands on paper. */
-  const mirrored = (s: Scene) => !s.f.day && s.cam.eye[1] > -157
+  const mirrored = (s: Scene) => !s.f.day && s.f.cut === undefined && s.cam.eye[1] > -157
 
   // ---- all of it, every frame
   function draw (f: Frame, to: WebGLFramebuffer | null, w: number, h: number, ratio: number, g: Programs = fine) {
@@ -952,7 +969,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     clear(s, g, ratio)
   }
   function backdrop (f: Frame) {
-    const c = f.day ? [0.9, 0.93, 0.93] : [0, 0, 0]
+    const c = f.cut !== undefined ? [f.cut, f.cut, f.cut] : f.day ? [0.9, 0.93, 0.93] : [0, 0, 0]
     gl.clearColor(c[0], c[1], c[2], 1)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     gl.enable(gl.DEPTH_TEST)

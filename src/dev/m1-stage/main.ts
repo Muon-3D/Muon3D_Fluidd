@@ -15,7 +15,8 @@ import { lookAt } from '@/services/m1-3d/look/clips/status-lights'
  *   ?play=plate    this state (clips/examples.ts), again and again; loop=0 once
  *   ?theme=light   by day; ?reduced=1 as for a person who asked for less motion; ?bare=1 the picture alone
  *   ?m1soft=1      as on a computer without a graphics chip
- *   ?still=idle    the machine as the page's still picture shows it, or still=printing from lower down (tools/m1-stage-stills.mjs)
+ *   ?still=idle    the machine as the page's still picture shows it, or still=printing from lower down, or still=part with a
+ *                  print hanging there (tools/m1-stage-stills.mjs); &m1cut=0 without its studio, before black, 1 before white
  * window.m1Stage is there for tests: play(name), set({ plate: 'off' }), and what was drawn last.
  */
 const query = new URLSearchParams(location.search)
@@ -176,8 +177,11 @@ const ready = new Promise<void>(resolve => {
 const still = query.get('still')
 if (still) {
   // Nothing is claimed: no axis has a place, no filament a colour, and the screen is empty.
+  const part = still === 'part'
   sync.clips.set({ ...FITTED, filament: 'unsensed', connector: 'unsensed', colour: 'unknown', homed: { x: false, y: false, z: false }, nozzle: 'unknown', bed: 'unknown' }, 0)
-  viewer.setPrint(null, NO_COLOUR)
+  // A print of no colour hangs there, for the pictures that say no more than "it is printing".
+  viewer.setPrint(part ? path : null, NO_COLOUR)
+  if (part) sync.setFileDone(path.count)
   viewer.setScreen({ status: still === 'printing' ? 'printing' : 'idle', progress: 0, nozzleTemp: 0, nozzleTarget: 0, bedTemp: 0, bedTarget: 0, jobName: '', connected: false })
 } else {
   tell(machine, { x: 100, y: 90, z: 40 })
