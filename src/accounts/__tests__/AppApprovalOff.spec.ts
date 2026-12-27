@@ -16,3 +16,8 @@ it('defaults to the existing six boxes even when the fake offers an app request'
     expect(state.seen.join(' ')).not.toContain('/approval')
   } finally { page.destroy() }
 })
+
+it('leaves the simulated phone route out by default', async () => {
+  const { default: router } = await import('../router')
+  expect(router.resolve('/__approval').route.name).toBe('NotFound')
+})

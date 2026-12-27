@@ -5,6 +5,7 @@ import { addVirtualAuthenticator } from './webauthn'
 import { expectTheme, setTheme } from './themes'
 
 // Set ACCOUNTS_FRAMES to the output folder and run both accounts-host projects.
+// Set VITE_ACCOUNTS_PHONE_APPROVAL=true to include the E2E-only phone pages.
 // All identities, dates and requests in this capture are fixtures.
 const directory = process.env.ACCOUNTS_FRAMES
 const now = Date.UTC(2026, 0, 1, 12)
@@ -108,6 +109,50 @@ if (directory) {
         await expect(page.getByLabel('Digit 5 of 6')).toBeFocused()
         await capture(page, '2-5', theme)
       })
+
+      if (process.env.VITE_ACCOUNTS_PHONE_APPROVAL === 'true') {
+        test('2.5a–d · Match the number on a separate phone', async ({ page, context }) => {
+          const { state, account } = passwordFixture()
+          account.twoStep = true
+          account.passkeys = [{ id: 'test', name: 'Passkey', created_at: 0 }]
+          state.phoneApproval = { now: () => now }
+          await serveAccounts(page, state)
+          await page.goto('/signin?client=fluidd')
+          await enterPassword(page, state)
+          await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+          await expect(page.locator('.approval-number b')).toHaveText('47')
+          await capture(page, '2-5a', theme)
+          await page.getByRole('button', { name: 'Use another way' }).click()
+          await expect(page.locator('.approval-method')).toHaveCount(4)
+          await capture(page, '2-5d', theme)
+          await page.getByRole('button', { name: 'Back', exact: true }).click()
+          await expect(page.locator('.approval-number b')).toHaveText('47')
+
+          const phone = await context.newPage()
+          try {
+            await phone.setViewportSize(page.viewportSize()!)
+            await setTheme(phone, theme)
+            await phone.clock.setFixedTime(now)
+            await serveAccounts(phone, state)
+            await phone.goto('/__approval')
+            const approve = phone.getByRole('button', { name: 'Approve', exact: true })
+            await expect(approve).toBeDisabled()
+            await phone.getByRole('button', { name: '47' }).click()
+            await expect(approve).toBeEnabled()
+            await capture(phone, '2-5b', theme)
+            await approve.click()
+            await expect(phone.getByRole('heading', { name: 'Sign-in approved' })).toBeVisible()
+          } finally {
+            await phone.close()
+          }
+
+          await expect(page.getByRole('heading', { name: 'Approved on your phone' })).toBeVisible()
+          await capture(page, '2-5c', theme)
+          expect(state.handoffs).toHaveLength(0)
+          await page.getByRole('button', { name: 'Continue to Control' }).click()
+          await expect.poll(() => state.handoffs.length).toBe(1)
+        })
+      }
 
       test('2.6 · Offer a passkey', async ({ page }) => {
         const { state } = passwordFixture()
