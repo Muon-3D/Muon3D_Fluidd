@@ -131,51 +131,87 @@ describe('the second press where a menu\'s dots were', () => {
 })
 
 describe('the second press where a stop was pressed in a menu', () => {
-  const pressed = vi.fn()
   const place = { left: 1100, right: 1300, top: 430, bottom: 470 }
-  let dots: HTMLElement
+  const pressed = vi.fn()
+  const byId = (id: string) => document.getElementById(id)!
 
-  const click = (x: number, y: number, detail = 1) =>
-    dots.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX: x, clientY: y }))
+  /** A press at `id`, which lies where the pointer is. Whether it did something. */
+  const press = (id: string, x = 1255, y = 449, detail = 1) => {
+    pressed.mockClear()
+    byId(id).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX: x, clientY: y }))
+    return pressed.mock.calls.length > 0
+  }
+  const elsewhere = () => press('page', 1388, 616)
 
   beforeEach(() => {
     vi.useFakeTimers()
-    document.body.innerHTML = '<button id="dots">More</button>'
-    dots = document.getElementById('dots')!
-    dots.addEventListener('click', pressed)
+    // What may lie under a menu that has closed, and the three dots of a card, of a row and of the header.
+    document.body.innerHTML = `<div id="page"></div><button id="entry">Emergency stop</button>
+      <button id="resume">Resume</button><a id="link" href="#">Birch</a><button id="more">More</button>
+      <button class="hcard__more printer-more" id="card">⋯</button><button class="printer-more"><svg id="row"></svg></button><button data-stop-menu id="header"></button>`
+    document.body.addEventListener('click', pressed)
   })
   afterEach(() => {
     vi.runAllTimers()
     vi.useRealTimers()
+    document.body.removeEventListener('click', pressed)
     document.body.innerHTML = ''
-    pressed.mockClear()
   })
 
-  it('presses nothing that lies there now, however often it is pressed there, and is over by itself', () => {
+  it('presses nothing that lies there now, however often it is pressed there', () => {
     dropPressAt(place)
-    click(1205, 450)
-    vi.advanceTimersByTime(200)
-    click(1255, 449)
-    expect(pressed).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(400)
-    click(1255, 449)
-    expect(pressed).toHaveBeenCalledTimes(1)
+    for (const id of ['resume', 'card', 'link', 'row']) {
+      vi.advanceTimersByTime(100)
+      expect(press(id), id).toBe(false)
+    }
   })
 
-  it('KAN-14142: is over once something was pressed elsewhere: another printer\'s dots that come to lie there take their press', () => {
+  it('KAN-14142: the press that sent the stop, let go a few pixels beside its entry, lets no second one through', () => {
+    const entry = byId('entry')
+    const sent = vi.fn(() => dropPressAt(place))
+    stopPress.bind!(entry, { value: () => sent } as never, {} as never, {} as never)
+    entry.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 1255, clientY: 468 }))
+    expect(sent).toHaveBeenCalledTimes(1)
+    // Its own click, on what holds both the entry and the place it was let go at.
+    press('page', 1255, 474)
+    vi.advanceTimersByTime(200)
+    expect(press('resume')).toBe(false)
+    vi.advanceTimersByTime(200)
+    expect(press('resume')).toBe(false)
+    stopPress.unbind!(entry, {} as never, {} as never, {} as never)
+  })
+
+  it.each(['link', 'resume', 'more'])('KAN-14142: after a press elsewhere, what is no three dots of a printer still takes none there: %s', id => {
+    dropPressAt(place)
+    expect(elsewhere()).toBe(true)
+    vi.advanceTimersByTime(100)
+    expect(press(id)).toBe(false)
+  })
+
+  it.each(['card', 'row', 'header'])('KAN-14142: after a press elsewhere, another printer\'s three dots that lie there take theirs: %s', id => {
     dropPressAt(place)
     vi.advanceTimersByTime(100)
-    click(1388, 616)
+    elsewhere()
     vi.advanceTimersByTime(200)
-    click(1255, 449)
-    expect(pressed).toHaveBeenCalledTimes(2)
+    expect(press(id)).toBe(true)
+    // That was all it was let go for.
+    expect(press('resume')).toBe(false)
   })
 
   it('KAN-14142: a key in between is no press elsewhere', () => {
     dropPressAt(place)
-    click(0, 0, 0)
-    pressed.mockClear()
-    click(1255, 449)
-    expect(pressed).not.toHaveBeenCalled()
+    press('page', 0, 0, 0)
+    expect(press('card')).toBe(false)
+  })
+
+  it('KAN-14142: after half a second everything there takes its press again', () => {
+    for (const between of [() => {}, elsewhere]) {
+      dropPressAt(place)
+      between()
+      vi.advanceTimersByTime(499)
+      expect(press('resume')).toBe(false)
+      vi.advanceTimersByTime(1)
+      for (const id of ['resume', 'link', 'more', 'card']) expect(press(id), id).toBe(true)
+    }
   })
 })
