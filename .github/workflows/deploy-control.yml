@@ -28,21 +28,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Check and build control
+  # KAN-14368: the commit is chosen and checked here, once; every other job takes this answer.
+  target:
+    name: Choose the commit for control
     if: vars.WEB_CD_ENABLED == 'true' && github.ref == 'refs/heads/develop'
-    # Do not set LINUX_RUNS_ON to an Ubicloud label for this workflow: Ubicloud redirects actions/cache to
-    # its own storage, so the upload machine could not find the release.
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 5
     outputs:
       commit: ${{ steps.target.outputs.commit }}
       rollback: ${{ steps.target.outputs.rollback }}
-      handover-key: ${{ steps.handover.outputs.key }}
-      sha256: ${{ steps.handover.outputs.sha256 }}
-    env:
-      NODE_OPTIONS: --experimental-websocket
-      SITE: control
     steps:
       - name: Verify the deployment ref
         # Actions compares strings case-insensitively. Bash enforces the exact ref.
@@ -80,10 +74,24 @@ jobs:
           echo "commit=${commit}" >> "$GITHUB_OUTPUT"
           echo "rollback=${rollback}" >> "$GITHUB_OUTPUT"
 
+  # KAN-14368: in three shards beside the build (as in build.yml), because one worker took most of the old limit.
+  # The limit leaves room for a machine twice as slow as usual.
+  unit:
+    name: Unit tests for control (shard ${{ matrix.shard }}/3)
+    needs: target
+    runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      NODE_OPTIONS: --experimental-websocket
+    steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ steps.target.outputs.commit }}
+          ref: ${{ needs.target.outputs.commit }}
 
       - uses: actions/setup-node@v4
         with:
@@ -92,10 +100,42 @@ jobs:
 
       - run: npm ci
 
-      # The same checks as BUILD (build.yml).
+      - run: npm run test:unit -- --run --shard="${SHARD}/3"
+        env:
+          SHARD: ${{ matrix.shard }}
+
+  build:
+    name: Check and build control
+    needs: target
+    # Do not set LINUX_RUNS_ON to an Ubicloud label for this workflow: Ubicloud redirects actions/cache to
+    # its own storage, so the upload machine could not find the release.
+    runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
+    # KAN-14368: without the unit tests this is about 5 minutes on a usual machine.
+    timeout-minutes: 15
+    outputs:
+      commit: ${{ needs.target.outputs.commit }}
+      rollback: ${{ needs.target.outputs.rollback }}
+      handover-key: ${{ steps.handover.outputs.key }}
+      sha256: ${{ steps.handover.outputs.sha256 }}
+    env:
+      NODE_OPTIONS: --experimental-websocket
+      SITE: control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      # The same checks as BUILD (build.yml); the unit tests are in the job "unit".
       - run: npm run lint -- --no-fix
       - run: npm run type-check
-      - run: npm run test:unit -- --run
       - run: npm run circular-check
 
       - run: npm run build
@@ -130,7 +170,7 @@ jobs:
 
       - name: Mark the release and pack it
         env:
-          COMMIT: ${{ steps.target.outputs.commit }}
+          COMMIT: ${{ needs.target.outputs.commit }}
         run: |
           set -euo pipefail
           test -f dist/index.html
@@ -177,7 +217,8 @@ jobs:
   # A try that fails for any other reason ends the chain and the run stays red.
   deploy:
     name: Deploy control, try 1
-    needs: build
+    # KAN-14368: no `if`, so this starts only when the build and all three shards succeeded.
+    needs: [build, unit]
     uses: ./.github/workflows/deploy-upload.yml
     permissions:
       contents: read
@@ -198,8 +239,8 @@ jobs:
 
   deploy_2:
     name: Deploy control, try 2
-    needs: [build, deploy]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.unreachable == 'true' }}
+    needs: [build, unit, deploy]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.unit.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.unreachable == 'true' }}
     uses: ./.github/workflows/deploy-upload.yml
     permissions:
       contents: read
@@ -220,8 +261,8 @@ jobs:
 
   deploy_3:
     name: Deploy control, try 3
-    needs: [build, deploy_2]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.deploy_2.result == 'success' && needs.deploy_2.outputs.unreachable == 'true' }}
+    needs: [build, unit, deploy_2]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.unit.result == 'success' && needs.deploy_2.result == 'success' && needs.deploy_2.outputs.unreachable == 'true' }}
     uses: ./.github/workflows/deploy-upload.yml
     permissions:
       contents: read
@@ -240,12 +281,12 @@ jobs:
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
 
-  # A run is green only if the site was deployed, the build was skipped by its gate, or deploying would
+  # A run is green only if the site was deployed, the run was skipped by its gate, or deploying would
   # have put an older commit over a newer one.
   # This catches a later try that never started, also after "Re-run failed jobs".
   confirm:
     name: Confirm control was deployed
-    needs: [build, deploy, deploy_2, deploy_3]
+    needs: [target, build, deploy, deploy_2, deploy_3]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -253,12 +294,13 @@ jobs:
     steps:
       - name: Require a deploy
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
+          # KAN-14368: the first job, not the build, which is also skipped when choosing the commit fails.
+          TARGET_RESULT: ${{ needs.target.result }}
           DEPLOYED: ${{ needs.deploy.outputs.deployed }} ${{ needs.deploy_2.outputs.deployed }} ${{ needs.deploy_3.outputs.deployed }}
           SUPERSEDED: ${{ needs.deploy.outputs.superseded }}${{ needs.deploy_2.outputs.superseded }}${{ needs.deploy_3.outputs.superseded }}
         run: |
           set -euo pipefail
-          if [ "$BUILD_RESULT" = skipped ]; then echo "nothing to deploy: deploys are switched off, or this is not develop"; exit 0; fi
+          if [ "$TARGET_RESULT" = skipped ]; then echo "nothing to deploy: deploys are switched off, or this is not develop"; exit 0; fi
           if grep -qw true <<< "$DEPLOYED"; then echo "a try deployed"; exit 0; fi
           if [ -n "$SUPERSEDED" ]; then
             echo "::notice::${SUPERSEDED}"

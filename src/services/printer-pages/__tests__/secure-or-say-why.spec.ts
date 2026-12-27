@@ -105,7 +105,35 @@ const page = (slug = SLUG) => { route.params = { printer: slug } }
 const press = () => sendStop(openPrinter(store as never))
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+/**
+ * The waits here are seconds long, so the clock is simulated (KAN-14368). It moves by itself, a small step for each turn
+ * of the real event loop, so that everything already under way gets its turn before more time passes.
+ */
+const realTurn = globalThis.setImmediate
+const clock = { ticking: false }
+let ticked: Promise<void> = Promise.resolve()
+const startClock = () => {
+  vi.useFakeTimers()
+  clock.ticking = true
+  ticked = (async () => {
+    while (clock.ticking) {
+      await new Promise(resolve => realTurn(resolve))
+      if (clock.ticking) await vi.advanceTimersByTimeAsync(10)
+    }
+  })()
+}
+const stopClock = async () => {
+  clock.ticking = false
+  await ticked
+}
+/** For a case that moves the clock itself. */
+const clockByHand = async () => {
+  await stopClock()
+  vi.useFakeTimers()
+}
+
 beforeEach(async () => {
+  startClock()
   noteOpenStarted()
   stopAsking()
   forgetLanMemory()
@@ -156,7 +184,8 @@ beforeEach(async () => {
   page()
   await refreshCloudNearby()
 })
-afterEach(() => {
+afterEach(async () => {
+  await stopClock()
   noteOpenStarted()
   net.release?.()
   delete (window as any).WebTransport
@@ -382,7 +411,7 @@ describe('a secure way that answers later', () => {
   }, 45000)
 
   it('goes on for half an hour at most, waiting included, then says so; "Try again" starts anew', async () => {
-    vi.useFakeTimers()
+    await clockByHand()
     const open = async (clicked = false) => {
       const opening = openPrinterAt(SLUG, clicked)
       await vi.advanceTimersByTimeAsync(8000)
@@ -475,8 +504,8 @@ describe('one reason per case, and none guessed', () => {
       return { answer: () => end.answer(), fail: () => end.fail() }
     }
     const status = (over: object = {}) => { cloudState.status = { [ID]: { reachable: true, via: 'relay', lastContactAt: Date.now(), ...over } } as never }
-    beforeEach(() => {
-      vi.useFakeTimers()
+    beforeEach(async () => {
+      await clockByHand()
       cloudState.printers = [{ id: ID, name: 'Maple e5ca', online: true, secure_name: NAME }] as never
       cloudState.status = {}
     })
