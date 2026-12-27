@@ -197,6 +197,9 @@ Newest first.
   trying until its time is over: six more requests, all to its own address. The new name says why.
 - KAN-14331, `stop-right-printer.spec.ts`: in the tests of a printer saved without an id that is confirmed over the open connection,
   the printer now calls itself by the name it is saved under. What they check is as it was; another name has tests of its own.
+- KAN-14331, `new-identity-13215.spec.ts`, "two printers name themselves at Hazel's address, ${how}: never "Stopped" (KAN-14154)":
+  never "Stopped", as before. The notice now has a sentence of its own for a printer nobody here knows, "Another printer answered at
+  its address too. Hazel: not confirmed.", so the test takes "not confirmed" in either spelling and asks for that sentence as well.
 - KAN-14331, `identity-check.spec.ts`, "cannot tell when nothing is known of either side, and never calls that a mismatch": still
   "unknown", and the name that came without an id is kept beside it, because it can say who a printer is not.
 - KAN-14142, `ask-budget-14142.spec.ts`, "KAN-14142: one that starts by itself waits until the open printer is connected; a
