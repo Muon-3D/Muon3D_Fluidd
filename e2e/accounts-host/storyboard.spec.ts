@@ -405,6 +405,50 @@ if (directory) {
         })
       }
 
+      test('6.3 · Devices & sessions', async ({ page }) => {
+        const state = member()
+        state.sessions = ['Chrome on Windows', 'Muon app on phone', 'Safari on Mac', 'Edge on Windows'].map((label, i) => ({
+          id: 'session-' + i,
+          current: !i,
+          device_label: label,
+          kind: i === 1 ? 'app' : 'browser',
+          created_at: stamp(90 * 1440),
+          last_used_at: stamp([1, 60, 4320, 17280][i])
+        }))
+        state.rememberedBrowsers = [
+          { id: 'a', device_label: 'Chrome on Windows', current: true },
+          { id: 'b', device_label: 'Safari on Mac', current: false }
+        ]
+        await openAccount(page, state, '/sessions')
+        await expect(page.locator('[data-tid="session-row"]')).toHaveCount(4)
+        await expect(page.locator('[data-tid="remembered-browser"]')).toHaveCount(2)
+        await expect(page.getByText('This browser', { exact: true })).toBeVisible()
+        await capture(page, '6-3', theme)
+        await page.getByRole('button', { name: 'Forget on Safari on Mac' }).click()
+        await expect(page.locator('[data-tid="remembered-browser"]')).toHaveCount(1)
+        await expect(page.locator('[data-tid="session-row"]')).toHaveCount(4)
+      })
+
+      test('6.4a and 6.4b · Connected apps', async ({ page }) => {
+        const state = member()
+        state.connectedApps = [{ client_id: 'fluidd', name: 'Control', first_party: true, scopes: ['printers:read'] }]
+        await openAccount(page, state, '/apps')
+        await expect(page.locator('[data-tid="apps-coming-soon"]')).toBeVisible()
+        await expect(page.locator('[data-tid="own-apps-note"]')).toBeVisible()
+        await capture(page, '6-4a', theme)
+        state.connectedApps.push(...['Print planner', 'Print archive'].map((name, i) => ({
+          client_id: 'external-' + i,
+          name,
+          publisher: 'Publisher ' + (i + 1),
+          scopes: i ? ['files:read'] : ['printers:read', 'printers:camera'],
+          approved_at: stamp(30 * 1440),
+          last_used_at: stamp(15 + i * 1440)
+        })))
+        await page.reload()
+        await expect(page.locator('[data-tid="external-app-card"]')).toHaveCount(2)
+        await capture(page, '6-4b', theme)
+      })
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account

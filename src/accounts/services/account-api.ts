@@ -139,6 +139,12 @@ export interface AccountIdentity {
   created_at: number
 }
 
+export interface RememberedBrowser {
+  id: string
+  device_label: string
+  current?: boolean
+}
+
 export interface AccountSession {
   id: string
   device: string
@@ -465,6 +471,18 @@ export const accountsApi = {
   newRecoveryCodes: (reauth: ReauthBody = {}) =>
     req<{ ok: boolean, recovery_codes: string[], signed_out?: boolean }>('POST', '/v1/me/totp/recovery-codes', reauth),
 
+  rememberedBrowsers: async () => {
+    const result = await optionalReq<{ browsers: RememberedBrowser[] }>('GET', '/v1/me/remembered-browsers')
+    if (!result) return null
+    if (!Array.isArray(result.browsers) || !result.browsers.every(row =>
+      typeof row?.id === 'string' && row.id && row.id !== '..' && row.id !== '.' && typeof row.device_label === 'string'
+    )) throw new Error('Unexpected browser list')
+    return result.browsers
+  },
+  forgetBrowser: async (id: string, reauth: ReauthBody) => {
+    const res = await req<{ ok: boolean } | undefined>('DELETE', `/v1/me/remembered-browsers/${encodeURIComponent(id)}`, reauth)
+    return res === undefined || res.ok
+  },
   sessions: async () => (await req<{ sessions: AccountSession[] }>('GET', '/v1/me/sessions')).sessions ?? [],
   endDevice: (id: string) => req<{ ok: boolean, ended?: number }>('DELETE', `/v1/me/devices/${encodeURIComponent(id)}`),
   endSession: (id: string) => req<{ ok: boolean }>('DELETE', `/v1/me/sessions/${encodeURIComponent(id)}`),

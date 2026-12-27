@@ -121,6 +121,7 @@ export class AccountsFake {
   events: Array<Record<string, unknown>> = []
   identities: Array<Record<string, unknown>> = []
   sessions: Array<Record<string, unknown>> = []
+  rememberedBrowsers?: Array<{ id: string, device_label: string, current: boolean }>
   connectedApps: Array<Record<string, unknown>> = []
   preferences: Record<string, unknown> = {
     email_security: true,
@@ -720,6 +721,10 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(200, { events: state.events })
     case 'GET /v1/me/activity':
       return state.activity ? json(200, state.activity) : errorResponse(false, 404, 'not_found', 'Not found')
+    case 'GET /v1/me/remembered-browsers':
+      return state.rememberedBrowsers
+        ? json(200, { browsers: state.rememberedBrowsers })
+        : errorResponse(false, 404, 'not_found', 'Unavailable')
     case 'GET /v1/me/sessions':
       return json(200, { sessions: state.sessions })
     case 'DELETE /v1/me/sessions?scope=others': {
@@ -774,6 +779,15 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
   }
 
   // Dynamic paths for account actions
+  const browserMatch = /^\/v1\/me\/remembered-browsers\/([^/]+)$/.exec(path)
+  if (browserMatch && method === 'DELETE' && state.signedIn && state.rememberedBrowsers) {
+    const browser = state.rememberedBrowsers.find(row => row.id === decodeURIComponent(browserMatch[1]))
+    if (!browser) return errorResponse(false, 404, 'not_found', 'Browser not found')
+    state.rememberedBrowsers = state.rememberedBrowsers.filter(row => row !== browser)
+    if (browser.current) state.known = state.known.filter(row => row.email !== state.signedIn?.email)
+    return { status: 204 }
+  }
+
   const passkeyMatch = /^\/v1\/me\/passkeys\/([^/]+)$/.exec(path)
   if (passkeyMatch && state.signedIn) {
     const id = decodeURIComponent(passkeyMatch[1])
