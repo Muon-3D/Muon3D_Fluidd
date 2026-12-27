@@ -403,7 +403,7 @@
           data-tid="tokens-copy-status"
         >{{ copied ? 'Token copied' : `Press ${copyKey} to copy` }}</span>
         <p class="tok-warn">
-          If you lose it, it can't be shown again. Revoke it and make another.
+          If you lose it, it can't be shown again. Rotate the token to get a new secret.
         </p>
         <dl class="tok-dl">
           <dt>Name</dt>
@@ -432,7 +432,10 @@
             {{ chosenPermissions.length }} {{ chosenPermissions.length === 1 ? 'permission' : 'permissions' }}
             <template v-if="!customError"> · {{ noExpiry ? 'No expiry' : 'ends ' + endDate }}</template>
           </span>
-          <AButton @click="sheetClose">
+          <AButton
+            :disabled="making"
+            @click="sheetClose"
+          >
             Cancel
           </AButton>
           <AButton
@@ -485,31 +488,75 @@
     <ADialog
       :open="rotating !== null"
       eyebrow="Rotate token"
+      :persistent="rotatingBusy"
       :title="rotating ? `Rotate “${rotating.name}”?` : ''"
       @close="rotating = null"
     >
       <p>You get a new secret, shown once. The token keeps its name, what it can do and when it ends.</p>
-      <label
-        class="tok-label"
-        for="tok-grace"
-      >Keep the old secret working for (hours)</label>
-      <input
-        id="tok-grace"
-        v-model="grace"
-        class="tok-input"
-        type="number"
-        min="0"
-        :max="graceMax"
-        inputmode="numeric"
-        data-tid="tokens-grace"
-      >
-      <span
-        class="tok-note"
-        data-tid="tokens-grace-help"
-      >{{ graceFieldError || 'Gives you time to change it in your scripts. 0 stops the old secret now.' }}</span>
+      <fieldset class="tok-field tok-grace">
+        <legend class="tok-label">
+          The old secret keeps working for
+        </legend>
+        <label
+          class="tok-radio"
+          :class="{ 'tok-radio--on': grace === '24' }"
+        >
+          <input
+            v-model="grace"
+            type="radio"
+            name="grace"
+            value="24"
+            data-tid="tokens-grace-day"
+          >
+          <span>
+            <b>24 hours</b>
+            <span>{{ tomorrow }} so you have time to update your scripts.</span>
+          </span>
+        </label>
+        <label
+          class="tok-radio"
+          :class="{ 'tok-radio--on': grace === '0' }"
+        >
+          <input
+            v-model="grace"
+            type="radio"
+            name="grace"
+            value="0"
+            data-tid="tokens-grace-now"
+          >
+          <span>
+            <b>No grace period</b>
+            <span>Stop the old secret now.</span>
+          </span>
+        </label>
+        <details>
+          <summary>{{ grace === '24' || grace === '0' || graceFieldError ? 'Custom hours' : grace + ' hours' }}</summary>
+          <label
+            class="tok-label"
+            for="tok-grace"
+          >Hours</label>
+          <input
+            id="tok-grace"
+            v-model="grace"
+            class="tok-input tok-input--short"
+            type="number"
+            min="0"
+            :max="graceMax"
+            inputmode="numeric"
+            data-tid="tokens-grace"
+          >
+        </details>
+        <span
+          v-if="graceFieldError"
+          class="tok-error"
+          role="alert"
+          data-tid="tokens-grace-help"
+        >{{ graceFieldError }}</span>
+      </fieldset>
       <template #actions>
         <AButton
           data-dialog-cancel
+          :disabled="rotatingBusy"
           @click="rotating = null"
         >
           Cancel
@@ -671,6 +718,7 @@ export default defineComponent({
     /** Set while the sheet shows a rotated secret rather than a new token. */
     const rotatedName = ref('')
     const graceLine = ref('')
+    const tomorrow = ref('')
     const graceFieldError = computed(() => graceError(grace.value.trim() === '' ? Number.NaN : Number(grace.value)))
 
     const newId = ref('')
@@ -861,11 +909,12 @@ export default defineComponent({
     }
 
     function sheetClose () {
-      closeSheet()
+      if (!making.value) closeSheet()
     }
 
     /** ×, Escape and the scrim ask first while a secret is on screen (E04 11.2). */
     function beforeClose (): boolean {
+      if (making.value) return false
       if (!fresh.value) return true
       confirmingClose.value = true
       return false
@@ -893,6 +942,7 @@ export default defineComponent({
 
     function openRotate (token: AccountToken) {
       grace.value = String(GRACE_DEFAULT_HOURS)
+      tomorrow.value = graceEndText(Math.floor(Date.now() / 1000) + GRACE_DEFAULT_HOURS * 3600)
       rotating.value = token
     }
 
@@ -1014,6 +1064,7 @@ export default defineComponent({
       graceFieldError,
       rotatedName,
       graceLine,
+      tomorrow,
       openRotate,
       rotate,
       revoking,
@@ -1209,6 +1260,28 @@ export default defineComponent({
 }
 .tok-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .tok-check em { color: var(--m3d-text-muted); font-style: normal; }
+.tok-grace { gap: 10px; }
+.tok-grace legend { padding: 0 0 8px; color: var(--m3d-text); }
+.tok-grace summary { color: var(--m3d-accent-text); cursor: pointer; }
+.tok-grace .tok-input { margin: 8px 0 0 8px; }
+.tok-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  cursor: pointer;
+  border-radius: var(--m3d-radius-md);
+  border: 1px solid var(--m3d-border);
+}
+
+.tok-radio--on {
+  background: var(--m3d-accent-soft);
+  border-color: var(--m3d-accent);
+}
+
+.tok-radio input { accent-color: var(--m3d-accent); }
+.tok-radio b { display: block; color: var(--m3d-text); }
+
 .tok-summary { margin: 0; padding: 10px 12px; border-radius: var(--m3d-radius-sm); background: var(--m3d-surface-2); font-size: 13px; }
 
 /* The secret: a read-only block, not a text box, so nothing keeps it for autofill or form history. */

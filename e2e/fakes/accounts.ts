@@ -54,6 +54,7 @@ export class AccountsFake {
   tokens: Record<string, unknown>[] = []
   tokenOptions?: { grantable_permissions: string[], allow_no_expiry: boolean }
   tokenNow?: number
+  tokenSequence = 0
   known: KnownAccount[] = []
   // Mirrors GET /v1/auth/providers today: only Google has a console adapter
   // (Apple is draft muon-link-cloud #236; GitHub and Microsoft have none).
@@ -268,7 +269,7 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     const path = url.pathname === '/v1/me/sessions' && request.method() === 'DELETE' ? url.pathname + url.search : url.pathname
     return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
   })
-  for (const pattern of ['/v1/tokens', '/v1/printers', '/v1/printers/**']) {
+  for (const pattern of ['/v1/tokens', '/v1/tokens/**', '/v1/printers', '/v1/printers/**']) {
     await page.route(pattern, route => {
       const request = route.request()
       const path = new URL(request.url()).pathname
@@ -470,6 +471,15 @@ function approvalResponse (state: AccountsFake, call: string, data: Record<strin
   return json(200, { ok: true })
 }
 
+function tokenEvent (state: AccountsFake, kind: string, row: Record<string, unknown>) {
+  state.events.unshift({
+    id: 'change-' + state.events.length,
+    kind,
+    at: state.tokenNow ?? Math.floor(Date.now() / 1000),
+    detail: { name: row.name }
+  })
+}
+
 /** The response used by the route handler, including the same wire format in unit tests. */
 export function accountsResponse (state: AccountsFake, method: string, path: string, body?: unknown) {
   const call = `${method} ${path}`
@@ -641,7 +651,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
         apps: data.apps,
         permissions: data.permissions,
         printer_ids: data.printer_ids,
-        id: 'fixture-' + state.tokens.length,
+        id: 'fixture-' + ++state.tokenSequence,
         prefix: 'demo',
         last4: 'once',
         status: 'active',
@@ -650,6 +660,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
         last_used_at: null
       }
       state.tokens.push(row)
+      tokenEvent(state, 'token_created', row)
       return json(200, { ...row, token: 'fixture-shown-once' })
     }
     case 'GET /v1/me': {
@@ -802,6 +813,28 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
   }
 
   // Dynamic paths for account actions
+  const tokenMatch = /^\/v1\/tokens\/([^/]+)(\/rotate)?$/.exec(path)
+  if (tokenMatch) {
+    const record = state.tokens.find(t => t.id === decodeURIComponent(tokenMatch[1]))
+    if (!record) return errorResponse(false, 404, 'not_found', 'Token not found')
+    if (method === 'POST' && tokenMatch[2] && record.status === 'active') {
+      const hours = data.grace_hours
+      if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 0 || hours > 168) {
+        return errorResponse(false, 400, 'invalid_grace', 'Choose a grace period')
+      }
+      const now = state.tokenNow ?? Math.floor(Date.now() / 1000)
+      record.last4 = String(++state.tokenSequence).padStart(4, '•').slice(-4)
+      record.grace_until = hours ? now + hours * 3600 : null
+      tokenEvent(state, 'token_rotated', record)
+      return json(200, { ...record, token: '•'.repeat(24) + record.last4 })
+    }
+    if (method === 'DELETE' && !tokenMatch[2]) {
+      state.tokens = state.tokens.filter(row => row !== record)
+      tokenEvent(state, 'token_revoked', record)
+      return json(200, { id: record.id, revoked: true })
+    }
+  }
+
   const browserMatch = /^\/v1\/me\/remembered-browsers\/([^/]+)$/.exec(path)
   if (browserMatch && method === 'DELETE' && state.signedIn && state.rememberedBrowsers) {
     const browser = state.rememberedBrowsers.find(row => row.id === decodeURIComponent(browserMatch[1]))

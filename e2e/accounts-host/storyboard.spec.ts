@@ -550,6 +550,21 @@ if (directory) {
         await expect(page.locator('[data-tid="token-row"]')).toHaveCount(5)
       })
 
+      test('6.7‴ · Rotate a token', async ({ page }) => {
+        const state = tokensFixture()
+        await openAccount(page, state, '/tokens')
+        await page.locator('[data-tid="token-rotate-record-0"]').click()
+        await expect(page.locator('[data-tid="tokens-grace-day"]')).toBeChecked()
+        await expect(page.locator('[data-tid="tokens-grace-now"]')).not.toBeChecked()
+        await capture(page, '6-7-triple-prime', theme)
+        await page.locator('[data-tid="tokens-rotate-confirm"]').click()
+        await expect(page.locator('[data-tid="tokens-old-secret"]')).toContainText('tomorrow')
+        await capture(page, '6-7-rotated', theme)
+        await page.locator('[data-tid="tokens-done"]').click()
+        await expect(page.locator('[data-tid="tokens-secret"]')).toHaveCount(0)
+        expect(state.events[0].kind).toBe('token_rotated')
+      })
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account

@@ -129,3 +129,68 @@ describe('Token options (6.7′)', () => {
     expect((await submit()).printer_ids).toEqual(['b'])
   })
 })
+
+describe('Token replacement (6.7″ and 6.7‴)', () => {
+  it.each([24, 0, 4])('keeps the chosen %i hour grace period and the token details', async hours => {
+    const state = memberState()
+    const now = Math.floor(Date.now() / 1000)
+    state.tokenNow = now
+    const row = {
+      id: 'a',
+      name: 'Tool',
+      prefix: 'demo',
+      last4: '•••A',
+      status: 'active',
+      created_at: now - 320,
+      last_used_at: null,
+      expires_at: now + 300000,
+      apps: ['cli'],
+      permissions: ['files:read']
+    }
+    state.tokens = [{ ...row }]
+    const { page, calls, settle } = await memberPage(AccountTokensPage, state)
+    await page.get('[data-tid="token-rotate-a"]').trigger('click')
+    const preset = page.get(tid('grace-day'))
+    expect((preset.element as HTMLInputElement).checked).toBe(true)
+    expect(page.get('[role="dialog"]').text()).toContain('tomorrow')
+    if (!hours) await page.get(tid('grace-now')).setChecked(true)
+    if (hours === 4) {
+      await page.get('details summary').trigger('click')
+      await page.get(tid('grace')).setValue(String(hours))
+      expect((preset.element as HTMLInputElement).checked).toBe(false)
+    }
+    await page.get(tid('rotate-confirm')).trigger('click')
+    await settle()
+    const call = calls('/v1/tokens/a/rotate')
+    expect(call).toHaveLength(1)
+    expect(call[0].method).toBe('POST')
+    expect(JSON.parse(String(call[0].body))).toEqual({ grace_hours: hours })
+    expect(page.get(tid('fresh')).text()).toContain('Copy')
+    expect(page.get(tid('fresh')).text()).toContain('Rotate')
+    expect(page.get(tid('old-secret')).text()).toContain(hours ? 'Works until' : 'Stopped')
+    await page.get(tid('done')).trigger('click')
+    expect(page.find(tid('secret')).exists()).toBe(false)
+    expect(state.tokens[0]).toMatchObject({ name: row.name, apps: row.apps, permissions: row.permissions, expires_at: row.expires_at })
+    expect(state.tokens[0].last4).not.toBe(row.last4)
+    expect(state.tokens[0]).not.toHaveProperty('token')
+    expect(state.events[0]).toMatchObject({ kind: 'token_rotated', detail: { name: row.name } })
+  })
+
+  it('keeps the one-time value out of the list, activity and subsequent removal', async () => {
+    const { page, input, state, submit, settle } = await createPage()
+    await submit()
+    expect(state.events[0]).toMatchObject({ kind: 'token_created' })
+    const shown = input('secret').text()
+    await input('done').trigger('click')
+    expect(page.text()).not.toContain(shown)
+    expect(JSON.stringify(state.tokens)).not.toContain(shown)
+    expect(state.tokens[0]).not.toHaveProperty('reauth')
+    await page.get('[data-tid^="token-revoke-"]').trigger('click')
+    expect(state.tokens).toHaveLength(1)
+    await input('revoke-confirm').trigger('click')
+    await settle()
+    expect(state.tokens).toHaveLength(0)
+    expect(state.events[0]).toMatchObject({ kind: 'token_revoked' })
+    expect(JSON.stringify(state.events)).not.toContain(shown)
+  })
+})

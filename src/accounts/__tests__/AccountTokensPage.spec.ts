@@ -269,6 +269,25 @@ describe('API & tokens page', () => {
     })
   })
 
+  it('keeps the sheet open while waiting to show the one-time result', async () => {
+    let finish!: (made: CreatedAccountToken) => void
+    api.createToken.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const w = await mountPage()
+    await startMaking(w)
+    await w.get('form').trigger('submit')
+    const cancel = w.findAll('button').wrappers.find(b => b.text().trim() === 'Cancel')!
+    expect(cancel.attributes('aria-disabled')).toBe('true')
+    await w.get('[aria-label="Close"]').trigger('click')
+    await settle()
+    expect(w.get('form').exists()).toBe(true)
+    finish({ ...token(), token: SECRET })
+    await settle()
+    expect(w.get(tid('tokens-secret')).text()).toBe(SECRET)
+    await w.get('[aria-label="Close"]').trigger('click')
+    await settle()
+    expect(w.get(tid('tokens-close-guard')).exists()).toBe(true)
+  })
+
   it('revokes after a confirm, and says so', async () => {
     const w = await mountPage()
     await w.find(tid('token-revoke-t1')).trigger('click')
