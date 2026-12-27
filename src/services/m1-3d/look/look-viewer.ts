@@ -17,7 +17,7 @@ import { modelDetail, modelGlass } from '../render-options'
 import { LEAN_LIMIT, NO_LEAN, PART_IDS, leanToward, type Lean, type LightMode, type PartId } from '../parts'
 import { HOLD_MS, stopUnderWay } from '../slow-graphics'
 import { stopState } from '@/services/control/emergency-stop'
-import { corners, HOSE_CARRIED, LYING } from './framing'
+import { corners, DIST, HOME, HOME_PRINT, HOSE_CARRIED, LYING } from './framing'
 import { camera, fit, project, sight, type Camera, type Shot } from './camera'
 import { FALL_MS } from './fall'
 import { along, ASIDE, at, dot, GLASS, hosePath, KNOB, NOZZLE, SCREEN, SEAT, SPOOL, sub, type V3 } from './rig'
@@ -25,6 +25,7 @@ import { WALL_HOLE } from './shapes'
 import type { Frame } from './engine'
 import { serve, type Answer, type Ask } from './serve'
 import { breath, edgeLight, nozzleGlow, plateWarmth, warming } from './warmth'
+import { Arrival } from './arrival'
 import { cutChoice, keyChoice, softChoice, workerDraws } from './choice'
 import { restAfter } from './pace'
 import { THIN_CHIP, THIN_SOFT, type Thin } from './thin'
@@ -36,11 +37,7 @@ import { THIN_CHIP, THIN_SOFT, type Thin } from './thin'
  * It shows only what the printer reports: the head and the plate where it says they are, the nozzle's glow by its
  * temperature, the print as far as the file has got. What isn't known stays where it was, dark.
  */
-/** Seen from the left of the front, from above; lower while a print hangs from the glass, so that it can be seen. */
-const HOME = { yaw: -0.50, pitch: 0.43 }
-const HOME_PRINT = { yaw: -0.60, pitch: 0.215 }
 const PITCH = [-0.045, 0.86]
-const DIST = 1100
 const FRAME_MS = 1000 / 30
 /** Only breathing: slow enough for fewer frames. */
 const CALM_MS = 1000 / 20
@@ -49,7 +46,6 @@ const SOFT_MS = 1000 / 16
 /** Such a computer, while a print's lines arrive: a picture this often, and this long at most. */
 const HELD_GAP_MS = 500
 const HELD_MS = 15_000
-const ENTER_MS = 1300
 const PULSE_MS = 900
 /** A lost graphics context gets this long to come back. */
 const GIVE_UP_MS = 4000
@@ -61,7 +57,6 @@ const STARTING_S = 45
 const SCREEN_FILL = 0.62
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
-const ease = (t: number) => 1 - (1 - t) ** 3
 /** 0 to 1, softly at both ends. */
 const smoothly = (t: number) => {
   const k = Math.min(1, Math.max(0, t))
@@ -79,8 +74,6 @@ const WHITE: V3 = [1, 0.86, 0.68]
 const LAMP: V3 = [0.6, 0.45, 0.3]
 /** What lights up when a person points at a part. */
 const POINTED: Record<PartId, Part[]> = { plate: ['glass'], toolhead: ['head', 'connector'], filament: ['spool', 'hose'], screen: ['screen', 'knob'] }
-
-let entered = false
 
 export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<ArrayBuffer>): M1Viewer {
   performance.mark('m1:create')
@@ -122,6 +115,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   // ---- what is shown
   let sync: LiveSync | null = null
   const smoother = new PlacementSmoother()
+  /** From the still picture's place to the reported one, when this view takes over from it. */
+  const arrival = new Arrival()
   let screen: ScreenState | null = null
   let leds: { left: V3[], right: V3[] } | null = null
   let day = false
@@ -215,8 +210,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let plateAt = plateTopAt(0.42)
   let nozzleAt: V3 = [NOZZLE.x, NOZZLE.y, NOZZLE.z]
   let nozzleKnown = false
-  let enter = 1
-  let enterAt = 0
 
   // ---- the knob, only ever turned and pushed by the page
   /** How far the page has turned it, and is on its way to; drawn, it never turns by more than half a ridge. */
@@ -247,11 +240,10 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
 
   /** Looks where a clip has asked to while something moves (`wished`), as far as `k`. */
   function aim (): Shot {
-    const e = 1 - ease(enter)
     const [watch, k] = [wished, wished ? heed : 0]
     const towards = (from: number, to: number | undefined) => to === undefined ? from : from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k
-    const yaw = towards(view.yaw + lean.theta - 0.20 * e, watch?.yaw)
-    const pitch = clamp(towards(view.pitch - lean.phi + 0.06 * e, watch?.pitch), mode === 'free' ? PITCH[0] : -1, Math.PI / 2 - 0.0015)
+    const yaw = towards(view.yaw + lean.theta, watch?.yaw)
+    const pitch = clamp(towards(view.pitch - lean.phi, watch?.pitch), mode === 'free' ? PITCH[0] : -1, Math.PI / 2 - 0.0015)
     const look = { at: [0, -30, 0] as V3, yaw, pitch, dist: DIST }
     const level = clamp(plateDrawn, -76, 74)
     const spool = mode !== 'top'
@@ -315,7 +307,10 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   /** Where the head and the plate are drawn: they glide to where the printer says, and stay while it doesn't know. True while they do. */
   function place (pose: ModelPose, guided: boolean, now: number): boolean {
     const known = { headX: pose.x !== null, headZ: pose.y !== null, z: pose.z !== null }
-    const placed = smoother.step(placeAccurate(pose), known, now)
+    const reported = placeAccurate(pose)
+    const told = sync?.clips.last
+    const may = !guided && !soft && animate() && !!told?.heard && (told.activity === 'idle' || told.activity === 'printing')
+    const placed = arrival.step(smoother.step(reported, known, now), reported, may, shown, now)
     // On its way through a homing it is drawn somewhere, but nobody has said where it is.
     const state = !guided && known.headX && known.headZ && known.z ? 'known' : 'unknown'
     if (canvas.dataset.place !== state) canvas.dataset.place = state
@@ -323,7 +318,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     nozzleAt = [w.x, w.y, w.z]
     nozzleKnown = !guided && known.headX && known.headZ
     plateAt = plateTopAt(placed.z)
-    return smoother.moving
+    return smoother.moving || arrival.moving
   }
 
   /** The lines the printer laid that no file drew, when there are new ones. */
@@ -492,10 +487,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       }
       if (!touched) free = { ...home() }
     }
-    if (enter < 1) {
-      enter = moves ? Math.min(1, (now - enterAt) / ENTER_MS) : 1
-      moving = true
-    }
     const turnBy = moves ? share(dt, drag ? 45 : 150) : 1
     const go = (v: number, to: number, k: number, near: number) => Math.abs(to - v) < near ? to : v + (to - v) * k
     view.yaw = go(view.yaw, view.toYaw, turnBy, 4e-4)
@@ -548,7 +539,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       shot,
       pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + ((i ? ASIDE.head[1] : ASIDE.head[0] + (ASIDE.flush - ASIDE.head[0]) * look.headFlush) - nozzleAt[i * 2]) * look.headAside) as [number, number], off: look.plateOff, over: look.plateOver, since: pull === null ? undefined : now - pull, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
-      dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
       done: Math.min(printed.done, printCount),
       inks: f.inks.map(i => [i.from, linear(i.colour)]),
       fresh,
@@ -640,11 +630,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       soft = a.soft
       canvas.dataset.draws = soft ? 'soft' : 'chip'
       performance.mark(`m1:look-ready:${soft ? 'soft' : 'chip'}`)
-      if (!entered && animate() && !soft) {
-        enter = 0
-        enterAt = performance.now()
-      }
-      entered = true
       if (soft) canvas.style.imageRendering = 'auto'
       // What it was told before a context was lost, it still has.
       if (!handed) sendPrint().catch(e => console.warn('[m1] the print is not shown', e))

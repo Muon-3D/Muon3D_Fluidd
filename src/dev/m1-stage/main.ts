@@ -1,6 +1,7 @@
 import { LiveSync } from '@/services/m1-3d/live-sync'
 import { createLookViewer } from '@/services/m1-3d/look/look-viewer'
 import { loadModel } from '@/services/m1-3d/look/model'
+import { stillHeight, stillPicture } from '@/services/m1-3d/look/still'
 import { modelSettings } from '@/services/m1-3d/device-settings'
 import type { DrawnState } from '@/services/m1-3d/m1-viewer'
 import { NO_COLOUR, type Toolpath } from '@/services/m1-3d/toolpath'
@@ -168,13 +169,22 @@ viewer.onDraw = state => {
   frames++
   out.textContent = Object.entries(state.clips ?? {}).map(([k, v]) => `${k}: ${v.move ?? v.state}`).join('   ') + (lit && `   status lights: ${lit}`) + (sync.clips.words ? `   “${sync.clips.words}”` : '')
 }
+const stage = document.querySelector<HTMLElement>('.stage')!
 const ready = new Promise<void>(resolve => {
   viewer.onFrame = () => {
     viewer.onFrame = null
+    stage.classList.add('drawn')
     resolve()
   }
 })
 const still = query.get('still')
+if (!still) {
+  // Until then a still picture stands there, as on the Overview.
+  const first = exampleOf(query.get('play') ?? 'plate')
+  const img = stage.querySelector('img')!
+  img.src = stillPicture(query.get('theme') !== 'light', !!first?.printed || !!first?.prints)
+  img.style.height = stillHeight(!!first?.printed || !!first?.prints)
+}
 if (still) {
   // Nothing is claimed: no axis has a place, no filament a colour, and the screen is empty.
   const part = still === 'part'

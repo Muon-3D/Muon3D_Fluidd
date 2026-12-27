@@ -1,5 +1,11 @@
 import { at, GLASS, glassAt, HOSE_END, HOSE_ROOT, hosePath, id, plugAt, rootAt, SPOOL, type V3 } from './rig'
 
+/** Seen from the left of the front, from above; lower while a print hangs from the glass, so that it can be seen. */
+export const HOME = { yaw: -0.50, pitch: 0.43 }
+export const HOME_PRINT = { yaw: -0.60, pitch: 0.215 }
+/** From so far away. */
+export const DIST = 1100
+
 /** What the stage has to show whole: the base, the column, the glass, the head's reach and the hose. The spool may touch the edge. */
 export interface Shown { plate: number, spool: boolean, /** Beside the machine lie the plate, and the hose. */ laid: boolean, unplugged: boolean, /** The spine is folded: all of it is low, and the machine can come nearer. */ folded: boolean }
 export function corners ({ plate, spool, laid, unplugged, folded }: Shown): V3[] {

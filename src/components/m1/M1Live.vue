@@ -1,8 +1,9 @@
 <template>
   <stage-still
     class="m1-live"
-    :class="{ 'm1-live--on': shown, 'm1-live--still': !viewerSettings.animate }"
-    :state="state"
+    :class="{ 'm1-live--on': shown }"
+    :state="stillState"
+    :shift="shift"
     data-tid="m1-live"
     :data-live="shown ? 'on' : 'off'"
     :data-state-source="stateSource"
@@ -198,6 +199,11 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   /** The print so far on the model's plate, unless Settings turned that off. */
   get shownPrintPath (): Readonly<Toolpath> | null {
     return modelSettings.printGrowing ? this.printPath : null
+  }
+
+  /** The still picture looks from lower down when the live view will: while a print runs, and when one still hangs there. */
+  get stillState (): ThumbState {
+    return this.state === 'idle' && this.shownPrintPath?.count ? 'printing' : this.state
   }
 
   @Watch('shownPrintPath')
@@ -860,18 +866,15 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     white-space: nowrap;
   }
 
-  .m1-live--still :deep(.m1-live__canvas) {
-    transition: none;
-  }
-
   .m1-live--on {
     :deep(.m1-live__canvas) {
       opacity: 1;
     }
 
+    /* It stays under the live one until that is all there: both half there would let the ground through. */
     :deep(.stage-still__m1) {
       opacity: 0;
-      transition: opacity 0.4s ease;
+      transition: opacity 0s linear 0.4s;
     }
   }
 </style>

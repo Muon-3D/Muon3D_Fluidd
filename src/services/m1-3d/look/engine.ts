@@ -33,8 +33,6 @@ export interface Frame {
   shot: Shot;
   pose: Pose;
   day: boolean;
-  /** How far the lights are up, 0 to 1. */
-  dim: number;
   /** How many of the print's lines are on the plate, and whether the last is being laid now with a hot nozzle, 0 to 1. */
   done: number;
   fresh: number;
@@ -605,7 +603,6 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       uSun: sun,
       uStep: shape.steps,
       uView: cam.view,
-      uDim: f.dim,
       uApart: 0,
       uPale: f.look.pale,
       uInk: f.look.ink,
@@ -855,7 +852,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   /** What is seen through or shines: the glass, the light round the nozzle, the line still hot, the marks. */
   /** The strips' light in the satin glass. */
   function shines (s: Scene) {
-    const seen = s.f.look.plateSeen * s.f.dim
+    const seen = s.f.look.plateSeen
     if (seen <= 0 || !(s.f.look.ledLeft.length + s.f.look.ledRight.length)) return
     const m = s.P.glass
     gl.enable(gl.BLEND)
@@ -889,7 +886,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     }
     if (seen <= 0) hot()
     else {
-      g.glass({ ...s.lights, uHeat: by(s.lights.uHeat as V3, ON_GLASS * (f.day ? 1 : BY_NIGHT)), uFlip: 0, uAt: s.P.glass, uHeadBox: s.headBox, uPx: f.shot.scale * ratio, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
+      g.glass({ ...s.lights, uHeat: by(s.lights.uHeat as V3, ON_GLASS * (f.day ? 1 : BY_NIGHT)), uFlip: 0, uAt: s.P.glass, uHeadBox: s.headBox, uPx: f.shot.scale * ratio, uK: seen, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
       glass.draw()
       if (!apart) {
         shines(s)
@@ -901,7 +898,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       hot()
       const h = heightsNow
       if (h && h.amount > 0) {
-        heights_({ uView: s.cam.view, uPale: f.look.pale, uRight: across, uUpward: deep, uAt: on((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2, 0.1), uSize: [(h.x1 - h.x0) / 2, (h.y1 - h.y0) / 2], uTint: [1, 1, 1, h.amount * seen * f.dim] })
+        heights_({ uView: s.cam.view, uPale: f.look.pale, uRight: across, uUpward: deep, uAt: on((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2, 0.1), uSize: [(h.x1 - h.x0) / 2, (h.y1 - h.y0) / 2], uTint: [1, 1, 1, h.amount * seen] })
         quad.draw()
       }
       for (const r of f.look.rings) {
@@ -912,7 +909,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     }
     if (f.look.tip && f.head > 0.5) {
       const { colour, amount, spread } = f.look.tip
-      const e = amount * f.dim * (1 - f.look.pale)
+      const e = amount * (1 - f.look.pale)
       const p = along(s.noz, s.cam.back, 6)
       const facing = { uView: s.cam.view, uRight: s.cam.right, uUpward: s.cam.up, uAt: p }
       // In front of the glass it touches from below; by day a light has to cover to be seen.
@@ -927,7 +924,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       }
     }
     if (s.heat > 0.01 && f.head > 0.5) {
-      const e = Math.min(1.3, s.heat) * f.dim * (1 - f.look.pale)
+      const e = Math.min(1.3, s.heat) * (1 - f.look.pale)
       const over = f.day ? 0.85 : 0
       const spot = (p: V3, size: number, tint: V3, sharp: number, cover: number) => {
         glow({ uView: s.cam.view, uRight: s.cam.right, uUpward: s.cam.up, uAt: p, uSize: [size, size], uTint: [...by(tint, e), cover * e], uSharp: sharp })
@@ -1087,7 +1084,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.bindTexture(gl.TEXTURE_2D, t.pic)
     gl.activeTexture(gl.TEXTURE5)
     gl.bindTexture(gl.TEXTURE_2D, t.deep)
-    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uDim: s.f.dim, uStrips: strips ? 1 : 0, uLit: s.heat * s.f.head * THROUGH * (s.f.day ? 1 : BY_NIGHT) })
+    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uStrips: strips ? 1 : 0, uLit: s.heat * s.f.head * THROUGH * (s.f.day ? 1 : BY_NIGHT) })
     quad.draw()
     gl.depthFunc(gl.LEQUAL)
   }

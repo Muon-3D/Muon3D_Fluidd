@@ -207,7 +207,7 @@ test('with reduce motion set, Like this device doesn\'t animate; On does, and is
   await usePrinter(page, PRESETS.idleHomed(), { database: true })
   await open('/')
   await expect(stage(page)).toHaveAttribute('data-animations', 'off')
-  await expect(stage(page)).toHaveClass(/m1-live--still/)
+  await expect(stage(page)).toHaveAttribute('data-animations', 'off')
 
   await openPreviewSettings(page, open)
   await page.getByTestId('model-animations-on').click()
@@ -216,20 +216,20 @@ test('with reduce motion set, Like this device doesn\'t animate; On does, and is
   await expect(page.getByTestId('model-animations-on')).toHaveClass(active, { timeout: 60_000 })
   await open('/')
   await expect(stage(page)).toHaveAttribute('data-animations', 'on')
-  await expect(stage(page)).not.toHaveClass(/m1-live--still/)
+  await expect(stage(page)).toHaveAttribute('data-animations', 'on')
 })
 
 test('animations Off stops the model animating with full motion too: the stage is marked still, and says so', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed(), { database: true })
   await open('/')
   await expect(stage(page)).toHaveAttribute('data-animations', 'on')
-  await expect(stage(page)).not.toHaveClass(/m1-live--still/)
+  await expect(stage(page)).toHaveAttribute('data-animations', 'on')
   await openPreviewSettings(page, open)
   await page.getByTestId('model-animations-off').click()
   await expect.poll(() => kept(page)).toMatchObject({ animations: false })
   await open('/')
   await expect(stage(page)).toHaveAttribute('data-animations', 'off')
-  await expect(stage(page)).toHaveClass(/m1-live--still/)
+  await expect(stage(page)).toHaveAttribute('data-animations', 'off')
   await expect(stage(page)).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
 })
 
