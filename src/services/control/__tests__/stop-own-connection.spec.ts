@@ -12,6 +12,7 @@ import { CANCEL_AFTER_MS, FAIL_AFTER_MS, dismissStop, markStopped, sendStop, sto
 import { noteAnotherThere } from '../connection-proof'
 import { BESIDE_AT_ONCE, HANGS_AFTER_MS, SAYS_WITHIN_MS, openLine } from '../stop-socket'
 import { stopRoutes } from '../stop-ways'
+import { agreedWords } from '@/components/layout/stop-words'
 import { FakeSocket, names, useFakeSockets } from './own-connection'
 
 /** `after`: how long a request takes. `only`: the one address where any is answered. `answered: 'who'`: only who is there is answered, no stop. */
@@ -19,6 +20,8 @@ const requests = vi.hoisted(() => ({
   answered: false as boolean | 'who',
   stops: [] as string[],
   who: 'hazel',
+  /** What it calls itself, where that is not its id. */
+  called: null as string | null,
   after: 0,
   only: '',
   /** One address by one: who is there at each question, one after the other, and how long its stop takes, null for never. */
@@ -62,7 +65,7 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
     }
     if (!requests.answered || !url.startsWith(requests.only)) return waits(init?.signal)
     if (requests.after) await new Promise(resolve => setTimeout(resolve, requests.after))
-    if (init?.method !== 'POST') return new Response(JSON.stringify({ result: { endpoint_id: requests.who, name: requests.who } }))
+    if (init?.method !== 'POST') return new Response(JSON.stringify({ result: { endpoint_id: requests.who, name: requests.called ?? requests.who } }))
     if (requests.answered === 'who') return waits(init?.signal)
     requests.stops.push(url)
     return new Response('{"result":"ok"}')
@@ -93,7 +96,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('navigator', { userAgent: CHROMIUM })
   useFakeSockets()
-  Object.assign(requests, { answered: false, stops: [], who: 'hazel', after: 0, only: '', at: {} })
+  Object.assign(requests, { answered: false, stops: [], who: 'hazel', called: null, after: 0, only: '', at: {} })
   page.listed = []
   discoveryState.cloud = []
   Object.assign(page.config, { apiUrl: '', instances: [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }] })
@@ -558,6 +561,54 @@ describe('a further press', () => {
     await past(20)
     expect(sent()).toEqual([SOCKET])
     expect(stopState.phase).toBe('stopped')
+  })
+})
+
+describe('a printer that was set up afresh: a new id, at its own address and by its own name (KAN-14344)', () => {
+  /** What answers at the address now, over both ways. */
+  const answers = (id: string, name: string) => {
+    Object.assign(requests, { answered: true, who: id, called: name })
+    at(SOCKET, names(id, name))
+  }
+  const oldStillListed: Array<[string, () => void]> = [
+    ['a search on this page found it under its old id before', () => { discoveryState.found = [{ endpointId: 'hazel', host: 'hazel.local', aliases: [] }] as never }],
+    ['the nearby list still has its old id', () => { discoveryState.cloud = [{ printerId: 'hazel', name: 'Hazel', localAddrs: [] }] as never }],
+    ['the account still lists its old id as online', () => { cloudState.printers = [{ id: 'hazel', name: 'Hazel', online: true }] as never }]
+  ]
+  afterEach(() => {
+    discoveryState.found = []
+    cloudState.printers = []
+  })
+
+  it.each<[string, Partial<StopTarget>, () => void]>([
+    ['its card, and nothing shows the old id', { moved: true }, () => {}],
+    ['its page, connected to that address', {}, () => {}],
+    ...oldStillListed.map(([how, list]): [string, Partial<StopTarget>, () => void] => [`its card, though ${how}`, { moved: true }, list]),
+    ['its page, not connected', { apiUrl: '' }, () => {}]
+  ])('%s: the stop goes there by both ways, and it is not called stopped', async (_, over, list) => {
+    answers('new-id', 'Hazel')
+    list()
+    const outcome = press(over)
+    await past(CANCEL_AFTER_MS)
+    expect(requests.stops).toEqual([`${HERE}/printer/emergency_stop`])
+    expect(sent()).toEqual([SOCKET])
+    expect(outcome.is).toBe('failed')
+    const words = agreedWords({ ...stopState })
+    expect(`${words?.title} ${words?.detail}`).toBe("Hazel: not confirmed. Stop it on the printer's screen, or unplug it. It may have been set up afresh: add it again afterwards.")
+  })
+
+  it.each([
+    ['by another name', 'new-id', 'Birch', () => {}],
+    ['by no name', 'new-id', '', () => {}],
+    ['by its own name, with an id that is known here', 'new-id', 'Hazel', () => { cloudState.printers.push({ id: 'new-id', name: 'Hazel' } as never) }]
+  ])('one that answers there %s, while the old id is still listed: nothing goes there, as before', async (_, id, name, know) => {
+    answers(id, name)
+    cloudState.printers = [{ id: 'hazel', name: 'Hazel', online: true }] as never
+    know()
+    press({ moved: true })
+    await past(CANCEL_AFTER_MS)
+    expect(requests.stops).toEqual([])
+    expect(sent()).toEqual([])
   })
 })
 
