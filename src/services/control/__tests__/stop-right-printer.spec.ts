@@ -64,6 +64,10 @@ const w = vi.hoisted(() => ({
   silent: false,
   /** What the open connection calls the printer, null for its id. */
   calls: null as string | null,
+  /** What a printer calls itself, over every way it is asked: its id where nothing is set. */
+  names: {} as Record<string, string>,
+  /** Every address the page's own request took a stop to. */
+  posts: [] as string[],
   /** An address still says who it is, and a stop sent there is lost. */
   deaf: false,
   /** How many of the next stops through Muon3D leave and are lost on the way. */
@@ -121,13 +125,13 @@ vi.mock('@/services/printer-pages', () => ({
   unsavedFor: () => null
 }))
 vi.mock('@/api/socketActions', () => ({
-  SocketActions: { serverMuonIdentity: vi.fn(async () => w.socketOf && !w.mute ? { endpoint_id: w.socketOf, name: w.calls ?? w.socketOf } : undefined), printerEmergencyStop: vi.fn(async () => { const taken = w.socketOf ? await reach('socket', w.socketOf) : undefined; return taken ? { result: 'ok' } : undefined }) }
+  SocketActions: { serverMuonIdentity: vi.fn(async () => w.socketOf && !w.mute ? { endpoint_id: w.socketOf, name: w.calls ?? w.names[w.socketOf] ?? w.socketOf } : undefined), printerEmergencyStop: vi.fn(async () => { const taken = w.socketOf ? await reach('socket', w.socketOf) : undefined; return taken ? { result: 'ok' } : undefined }) }
 }))
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
     get defaults () { return { baseURL: w.baseURL, headers: { common: {} } } },
     get: async () => w.locked === null ? { status: 404 } : { status: w.locked },
-    post: async (_url: string, _data: unknown, o: { signal: AbortSignal }) => { await reach('http', w.at[w.baseURL], o.signal); return { status: 200, data: { result: 'ok' } } }
+    post: async (_url: string, _data: unknown, o: { signal: AbortSignal }) => { w.posts.push(w.baseURL); await reach('http', w.at[w.baseURL], o.signal); return { status: 200, data: { result: 'ok' } } }
   }
 }))
 vi.mock('@/services/muon-cloud/state', () => ({
@@ -168,7 +172,7 @@ vi.mock('@/services/muon-cloud/identity-check', () => ({
     if (w.silent) await never()
     if (w.locked !== null) return { verdict: 'refused' }
     const found = w.at[originOf(url)]
-    return !found ? { verdict: 'unknown' } : ids.includes(found) ? { verdict: 'match' } : { verdict: 'mismatch', foundId: found, foundName: found }
+    return !found ? { verdict: 'unknown' } : ids.includes(found) ? { verdict: 'match' } : { verdict: 'mismatch', foundId: found, foundName: w.names[found] ?? found }
   }
 }))
 vi.mock('@/services/muon-cloud/iroh', () => ({
@@ -230,7 +234,7 @@ beforeEach(() => {
   // Nothing an earlier test's socket said at an address carries over.
   noteOpenStarted()
   Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false, noticeBroken: false, interruptBroken: false, brokenBuilder: false })
-  Object.assign(w, { calls: null, lost: false, silent: false, deaf: false, losing: 0, refuses: '', refusals: 0 })
+  Object.assign(w, { calls: null, names: {}, posts: [], lost: false, silent: false, deaf: false, losing: 0, refuses: '', refusals: 0 })
   Object.assign(w.lists, { found: [], cloud: [], cloudAt: 0 })
   w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
@@ -498,7 +502,7 @@ describe('an open socket that has itself named another printer', () => {
   it.each([
     ['no address', { apiUrl: undefined, name: 'Walnut' }],
     ['a name and a network name that are not text', { apiUrl: OAK, name: 42, mdnsHost: 7 }]
-  ])('with no id, a damaged saved entry with %s costs no stop over the socket', async (_, damage) => {
+  ])('with no id, a damaged saved entry with %s costs no stop over the socket, and what it holds is not called stopped (KAN-14331)', async (_, damage) => {
     onLocal(null, HAZEL, 'oak')
     w.config.instances.push({ ...saved('oak', OAK), ...damage })
     askWhoTheSocketIs(HAZEL)
@@ -508,18 +512,19 @@ describe('an open socket that has itself named another printer', () => {
     expect(overSocket()).toHaveBeenCalledOnce()
     await run(100)
     expect(socket.close).not.toHaveBeenCalled()
-    await expect(outcome).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(outcome).resolves.toBe('failed')
   })
 
-  it('with no id, a damaged entry at the address itself costs no stop over the socket', async () => {
+  it('with no id, a damaged entry at the address itself costs no stop over the socket, and an id another entry holds is not called stopped (KAN-14331)', async () => {
     onLocal(null, HAZEL, 'oak')
     w.config.instances = [{ ...saved(null, HAZEL, true), name: 42, mdnsHost: 7 }, saved('oak', OAK)]
     askWhoTheSocketIs(HAZEL)
     await run(0)
     const outcome = press()
     expect(overSocket()).toHaveBeenCalledOnce()
-    await run(100)
-    await expect(outcome).resolves.toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    await expect(outcome).resolves.toBe('failed')
   })
 
   it('with no id, a printer that is not saved: sent as before', async () => {
@@ -545,6 +550,8 @@ describe('with no id, only what this press hears counts', () => {
   const seenEarlier = async () => {
     const at = `http://remembered-${n++}.local`
     onLocal(null, at, 'hazel')
+    // It calls itself by the name the entry is saved under.
+    w.names.hazel = 'x'
     w.config.instances.push(saved('oak', OAK))
     askWhoTheSocketIs(at)
     await run(0)
@@ -839,14 +846,21 @@ describe('a connection a press has left', () => {
     expect(socket.close).toHaveBeenCalledTimes(times ? 0 : 1)
   })
 
-  it('is judged afresh by a new press', async () => {
+  it('is judged afresh by a new press. The one before has heard two printers there, so that does not settle it: six more requests, all to the entry\'s own address (KAN-14331)', async () => {
     await pressedOnOak()
     socket.connection!.readyState = 1
     w.socketOf = 'hazel'
+    w.names.hazel = 'x'
     askWhoTheSocketIs(HAZEL)
     await run(0)
-    press()
+    expect(w.posts).toEqual([HAZEL])
+    const outcome = press()
     expect(overSocket()).toHaveBeenCalledOnce()
+    await expect(outcome).resolves.toBe('stopped')
+    // One of the new press, and what the one before repeats until its time is over, as every press does that is not confirmed.
+    await run(CANCEL_AFTER_MS)
+    expect(w.posts).toEqual(Array(1 + 1 + 6).fill(HAZEL))
+    expect(w.stops).toEqual(['hazel'])
   })
 })
 
@@ -873,10 +887,20 @@ describe('the connection that counts is the one open at the press', () => {
 
   it('no id, open at the press: its answer is the proof', async () => {
     onLocal(null, `http://fresh-${n++}.local`, 'hazel')
+    w.names.hazel = 'x'
     w.mute = true
     press()
     await run(100)
     expect(stopState.phase).toBe('stopped')
+  })
+
+  it('the address calls itself by another real name than the entry: that answer is no proof any more (KAN-14331)', async () => {
+    onLocal(null, `http://fresh-${n++}.local`, 'hazel')
+    w.mute = true
+    press()
+    await run(CANCEL_AFTER_MS)
+    expect(overSocket()).toHaveBeenCalledOnce()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
   it('no id, made again during the press and silent: never "Stopped"', async () => {
@@ -1008,8 +1032,10 @@ describe('a socket that names a printer after the stop left and before its answe
     expect(stopState.why).toBe('unconfirmed')
   })
 
-  it('no id, the same name: stopped, as usual', async () => {
-    expect(await namedMidway(null, 'x')).toContain('stopped')
+  it('no id, and another saved entry of the same name holds that id: it gets the stop, and is not called stopped (KAN-14331)', async () => {
+    expect(await namedMidway(null, 'x')).not.toContain('stopped')
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
   it('with an id: as before', async () => {
@@ -1637,7 +1663,23 @@ describe('an id learned while the press lasts (KAN-13549)', () => {
     late = 'hazel'
     await run(150)
     expect(w.stops).toEqual(['the door', 'hazel'])
-    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
+    // That one has stopped, by its own key. Only an id fixed at the press confirms it (KAN-14331).
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', learnedStopped: '', printerName: 'Hazel' })
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).toEqual(['the door', 'hazel'])
+  })
+
+  it('another printer\'s id: that one is said to have stopped, and never the one that was pressed (KAN-14331)', async () => {
+    account('hazel', 'oak')
+    const outcome = pressed()
+    await run(1000)
+    late = 'oak'
+    const phases = new Set<string>()
+    for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) { await run(50); phases.add(stopState.phase) }
+    expect(w.stops).toEqual(['the door', 'oak'])
+    expect(phases).not.toContain('stopped')
+    await expect(outcome).resolves.toBe('failed')
+    expect(agreedWords({ ...stopState })?.title).toBe('Oak stopped. Hazel: not confirmed.')
   })
 
   it('opens them once, and not after the press has ended', async () => {
@@ -2246,7 +2288,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
         workshop.active = false
         w.config.instances.push({ name: 'Garage', apiUrl: SHARED, active: true })
         socket.connection = { readyState: 1 }
-        Object.assign(w, { name: 'Garage', socketOf: 'hazel' })
+        Object.assign(w, { name: 'Garage', socketOf: 'hazel', names: { hazel: 'Garage' } })
         press()
         await run(100)
         expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Garage' })
@@ -2265,7 +2307,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
         workshop.active = false
         w.config.instances.push({ name: 'Garage', apiUrl: SHARED, active: true })
         socket.connection = { readyState: 1 }
-        Object.assign(w, { name: 'Garage', socketOf: 'hazel' })
+        Object.assign(w, { name: 'Garage', socketOf: 'hazel', names: { hazel: 'Garage' } })
         press()
         await run(100)
         expect(stopState.phase).toBe('stopped')
@@ -2335,7 +2377,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
       it('the open connection takes the stop, and never says who it is: not called stopped until Oak has stopped too', async () => {
         await unansweredBefore()
         socket.connection = { readyState: 1 }
-        Object.assign(w, { socketOf: 'hazel', mute: true })
+        Object.assign(w, { socketOf: 'hazel', mute: true, names: { hazel: 'Workshop' } })
         press()
         await run(3000)
         expect(w.stops).toContain('hazel')
@@ -2347,9 +2389,10 @@ describe('an entry saved without a key (KAN-13412)', () => {
         expect(stopState.phase).toBe('stopped')
       })
 
-      describe('the connection open at the press takes the stop and has said it is Hazel', () => {
+      describe('the connection open at the press takes the stop and has said it is Hazel, by the entry\'s own name', () => {
         const pressOpen = async (before = true) => {
           await unansweredBefore()
+          w.names.hazel = 'Workshop'
           socket.connection = { readyState: 1 }
           w.socketOf = 'hazel'
           if (before) await askWhoTheSocketIs(SHARED)
@@ -2377,6 +2420,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
         it('the entry keeps Hazel\'s key as well: no stop goes to Hazel by it once Hazel has stopped', async () => {
           await unansweredBefore({ stopId: 'hazel' })
           account('oak', 'hazel')
+          w.names.hazel = 'Workshop'
           socket.connection = { readyState: 1 }
           w.socketOf = 'hazel'
           press()
@@ -2620,11 +2664,12 @@ describe('an entry saved without a key (KAN-13412)', () => {
       ['calls itself Hazel: Workshop is never called stopped (KAN-14192)', 'Hazel', 'failed']
     ])('the connection comes back, and the printer that stops on it %s', async (_, calls, phase) => {
       back()
+      w.names.hazel = calls
       w.losing = Infinity
       press()
       await run(100)
       socket.connection = { readyState: 1 }
-      Object.assign(w, { socketOf: 'hazel', calls })
+      w.socketOf = 'hazel'
       await run(1000)
       expect(w.stops).toContain('hazel')
       expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', alsoSent: 'oak' })
@@ -3184,7 +3229,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
       })
 
       it.each([['before the press', true], ['only during it', false]])('only the open connection took it, and it named Oak %s: the next one leaves Oak alone', async (_, before) => {
-        await overOpenConnection({ socketOf: 'oak' })
+        await overOpenConnection({ socketOf: 'oak', names: { oak: 'Workshop' } })
         if (before) await askWhoTheSocketIs(SHARED)
         press()
         await run(CANCEL_AFTER_MS + 1000)
@@ -3234,6 +3279,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
       // Oak's comes from another entry, and the address names exactly Oak.
       Object.assign(w.config.instances[0], { stopId: 'oak', stopGuess: true })
       w.at[SHARED] = 'oak'
+      w.names.oak = 'Workshop'
       socket.connection = { readyState: 1 }
       w.socketOf = 'oak'
       await askWhoTheSocketIs(SHARED)
@@ -3334,6 +3380,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
 
     it('the header over the open connection, before the printer has said who it is: Hazel stops, and Oak at most as well', async () => {
       back('hazel')
+      w.names.hazel = 'Workshop'
       press()
       await run(CANCEL_AFTER_MS + 1000)
       expect(w.stops).toContain('hazel')
@@ -3366,7 +3413,7 @@ describe('an entry saved without a key (KAN-13412)', () => {
   it.each(['Room 1234', 'Office 2026', 'Maple · 1A2B'])('called "%s": the printer at its address gets the stop, from the header and from its card', async name => {
     onLocal(null, HAZEL, 'hazel')
     w.config.instances = [{ name, apiUrl: HAZEL, active: true }]
-    w.name = name
+    Object.assign(w, { name, names: { hazel: name } })
     press()
     await run(100)
     expect(new Set(w.stops)).toEqual(new Set(['hazel']))

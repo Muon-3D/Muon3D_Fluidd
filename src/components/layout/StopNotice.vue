@@ -23,7 +23,7 @@
         data-tid="stop-silent"
       >Another printer saved for this entry hasn't answered.</span>
       <span v-if="said.detail">{{ said.detail }}</span>
-      <span v-if="state.socketOther && state.why !== 'taken'">{{ otherThere }}</span>
+      <span v-if="state.socketOther && state.why !== 'taken' && !strangerSaid">{{ otherThere }}</span>
       <span
         v-if="also"
         data-tid="stop-also"
@@ -70,7 +70,7 @@ import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress from '@/directives/stop-press'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
-import { agreedWords, notConfirmedYet, otherAtAddress } from './stop-words'
+import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress } from './stop-words'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { allowsCredentialsTo } from '@/services/printer-credentials'
 
@@ -160,8 +160,13 @@ export default class StopNotice extends Vue {
     return agreedWords({ ...this.state, signIn: this.signInOffered }) ?? { title: this.title, detail: this.detail }
   }
 
+  /** The headline has said it already. */
+  get strangerSaid (): boolean {
+    return this.state.stranger && this.said.title.includes(STRANGER_THERE)
+  }
+
   get otherThere (): string {
-    return otherAtAddress(this.state.printerName, this.state.there)
+    return this.state.stranger ? STRANGER_THERE : otherAtAddress(this.state.printerName, this.state.there)
   }
 
   /** Whether the failed press can still get there: never left to wonder about. */
