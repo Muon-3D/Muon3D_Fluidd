@@ -165,6 +165,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   const halo = await made(G.pathV, G.haloF)
   const glow = await made(G.glowV, G.glowF)
   const ring = await made(G.glowV, G.ringF)
+  const shine = await made(G.shineV, G.shineF)
   const heights_ = await made(G.glowV, G.heightsF)
   const bodyDepth = await made(G.bodyDepthV, G.noneF)
   const thingDepth = await made(G.thingDepthV, G.noneF)
@@ -831,7 +832,21 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
    */
   const [NEAR, LOST] = quality === 'fine' ? [9, 2.6] : [1, 0.4]
   /** What is seen through or shines: the glass, the light round the nozzle, the line still hot, the marks. */
-  function clear (s: Scene, g: Programs, ratio: number) {
+  /** The strips' light in the satin glass. */
+  function shines (s: Scene) {
+    const seen = s.f.look.plateSeen * s.f.dim
+    if (seen <= 0 || !(s.f.look.ledLeft.length + s.f.look.ledRight.length)) return
+    const m = s.P.glass
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.depthMask(false)
+    shine({ uView: s.cam.view, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uAt: at(m, [0, 0.15, 0]), uRight: [m[0], m[1], m[2]], uUpward: [m[8], m[9], m[10]], uSize: [100, 90], uHeadBox: s.headBox, uSeen: seen })
+    quad.draw()
+    gl.depthMask(true)
+    gl.disable(gl.BLEND)
+  }
+  /** `apart`: without the strips' light, which is laid on by itself then. */
+  function clear (s: Scene, g: Programs, ratio: number, apart = false) {
     const f = s.f
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -855,6 +870,11 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     else {
       g.glass({ ...s.lights, uHeat: by(s.lights.uHeat as V3, ON_GLASS * (f.day ? 1 : BY_NIGHT)), uFlip: 0, uAt: s.P.glass, uHeadBox: s.headBox, uPx: f.shot.scale * ratio, uK: seen * f.dim, uWarm: f.look.edge, uGlowOne: glowOf(f.look, 'glass') })
       glass.draw()
+      if (!apart) {
+        shines(s)
+        gl.enable(gl.BLEND)
+        gl.depthMask(false)
+      }
       // Looked at from above, what is printed on its underside is seen through it: the first layers clear, the rest as satin glass shows it.
       if (dot(sub(s.cam.eye, at(s.P.glass, [0, 0, 0])), [s.P.glass[4], s.P.glass[5], s.P.glass[6]]) > 0) lines(s, g, 0, linesTo(Math.min(f.done, print.count), NEAR), ratio, true, LOST)
       hot()
@@ -1106,18 +1126,18 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     }
     solids(s, quick, 'moves', 0)
     lines(s, quick, Math.min(since, f.done), Math.min(f.done, print.count), f.ratio, true)
-    clear(s, quick, f.ratio)
+    clear(s, quick, f.ratio, apart)
     // First its four points a pixel into one, then onto the canvas: a canvas without alpha takes only the second kind of copy.
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, over.to)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.to)
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, apart ? gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT, gl.NEAREST)
   }
 
-  /** A picture as it is, onto another or, with none, onto the canvas. */
+  /** A picture as it is, onto another, with its depth, or with none onto the canvas. */
   function copy ({ to, w, h }: Target, onto: Target | null) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, to)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, onto && onto.to)
-    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, onto ? gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT, gl.NEAREST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
 
@@ -1145,14 +1165,17 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     flat = sized(flat, w, h)
     copy(calm, flat)
     const [x0, y0, x1, y1] = boundsOf(s.cam.view, STRIPS_LIGHT.from, STRIPS_LIGHT.to, w, h)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, flat.to)
+    gl.viewport(0, 0, w, h)
     if (x1 > x0 && y1 > y0) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, flat.to)
-      gl.viewport(0, 0, w, h)
       gl.enable(gl.SCISSOR_TEST)
       gl.scissor(x0, y0, x1 - x0, y1 - y0)
       putBack(calm, { ...s, heat: 0 })
       gl.disable(gl.SCISSOR_TEST)
     }
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    shines(s)
     copy(flat, null)
   }
 

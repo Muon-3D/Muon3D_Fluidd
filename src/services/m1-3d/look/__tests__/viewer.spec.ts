@@ -77,6 +77,19 @@ describe('the live view, while whoever draws is silent', () => {
     expect(heard.frame).toHaveBeenCalled()
   }
 
+  it('hands on the strips light by light as the printer reports them, neither darker nor in another colour', async () => {
+    await begin()
+    view.setLeds([[0.4, 0.3, 0.2], [1, 0, 0]], [[0.3, 0.5, 0.12, 0]])
+    await pass(100)
+    const { look } = lastFrame().f
+    expect([look.ledLeft, look.ledRight]).toEqual([[[0.4, 0.3, 0.2], [1, 0, 0]], [[0.3, 0.5, 0.12]]])
+    drawn()
+    // A strip with a white light of its own: that is in all three.
+    view.setLeds([[0, 0, 0, 0.5]], [])
+    await pass(100)
+    expect(lastFrame().f.look.ledLeft[0].every(v => v > 0.3 && v <= 0.5)).toBe(true)
+  })
+
   it('says that what it shows is no longer now, and after a while that it is gone', async () => {
     await begin()
     change('off')

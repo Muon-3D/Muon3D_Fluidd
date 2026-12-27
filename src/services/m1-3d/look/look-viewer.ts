@@ -73,7 +73,7 @@ const linear = (hex: number): V3 => [16, 8, 0].map(s => (((hex >> s) & 255) / 25
 
 /** The strips' white pixel as a colour, and the light with no pixels reported: a warm white. */
 const WHITE: V3 = [1, 0.86, 0.68]
-const LAMP: V3 = [0.34, 0.265, 0.177]
+const LAMP: V3 = [0.6, 0.45, 0.3]
 /** What lights up when a person points at a part. */
 const POINTED: Record<PartId, Part[]> = { plate: ['glass'], toolhead: ['head', 'connector'], filament: ['spool', 'hose'], screen: ['screen', 'knob'] }
 
@@ -805,8 +805,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       invalidate()
     },
     setLeds (left: LedStrip, right: LedStrip) {
-      // A white channel adds to all three; the light guides over the pixels take a little of the brightness.
-      const strip = (l: LedStrip) => (l ?? []).map(px => [0, 1, 2].map(i => Math.min(1, (px[i] ?? 0) + (px[3] ?? 0) * WHITE[i]) ** 1.6 * 0.5) as V3)
+      // As the printer reports them; a white channel adds to all three. How bright they look is the shader's affair (glsl.ts led).
+      const strip = (l: LedStrip) => (l ?? []).map(px => [0, 1, 2].map(i => Math.min(1, (px[i] ?? 0) + (px[3] ?? 0) * WHITE[i])) as V3)
       leds = left || right ? { left: strip(left), right: strip(right) } : null
       invalidate()
     },

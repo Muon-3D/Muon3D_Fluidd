@@ -34,8 +34,19 @@ const vec3 HOT=vec3(1.,.42,.075),WARM=vec3(1.,.62,.26),TEAL=vec3(.30,.95,.90);
 `
 /** The strips under the deck: what shines there now. */
 const LED = `uniform sampler2D uLeds;
-// The strips under the deck, pixel by pixel along the trough; x below 0 is the left one.
-vec3 led(vec3 p){vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;return c*c;}
+// The strips under the deck, pixel by pixel along the trough; x below 0 is the left one. As a real one looks: several times as
+// bright as the room, so that the strip itself is nearly white and its colour lies on what is round it; and its blue lights
+// are stronger to the eye than their number, which makes the printer's warm white a pink one.
+vec3 led(vec3 p){
+  vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;c*=c;float m=max(c.r,max(c.g,c.b));if(m<.002)return vec3(0.);
+  vec3 q=pow(c,vec3(2.2))*vec3(1.,1.,3.6);return q*(3.*m/max(q.r,max(q.g,q.b)));
+}
+// Their light on a surface as it is without it; w: how much of it that sends on, dim: how far all lights are up. By day light
+// alone is lost on a white shell, so there the surface takes its colour too.
+vec3 withStrips(vec3 c,vec3 p,float w,float dim){
+  vec3 l=led(p);float m=max(l.r,max(l.g,l.b));if(w<=0.||m<=0.)return c;
+  return c*mix(vec3(1.),l/m,uDay*min(w*m*.6,.85))+(l*w+m*w*w*.015)*dim;
+}
 `
 /** The lights and what they do to a surface. Every shader that is lit has this in it. TAPS 0: no soft shadow (moving fast on a slow computer). */
 const LIGHT = `
@@ -64,7 +75,7 @@ ${LED}// How much of their light comes up out of the trough onto what is over it
 // (engine.ts STRIPS_LIGHT).
 vec3 spill(vec3 p,vec3 n,Mat m){
   vec3 to=vec3(clamp(p.x,-13.,13.),-119.,clamp(p.z,-98.,122.))-p;float far=length(to);
-  return (m.base*1.6+m.f0*.10)*max(dot(n,to/far)+.12,0.)*exp(-max(far-12.,0.)*.030)*(1.-smoothstep(38.,62.,far))*.95;
+  return (m.base*1.6+m.f0*.10)*max(dot(n,to/far)+.12,0.)*exp(-max(far-12.,0.)*.030)*(1.-smoothstep(38.,62.,far))*1.5;
 }
 /** x: openness at rest, yzw: towards where. */
 float open(vec4 v,vec3 d){return clamp(v.x+dot(v.yzw,d),0.,1.);}
@@ -177,7 +188,7 @@ void main(){
   // strips: how much of the strips' light it sends on. (The table's reflection looks up at the base from below: nothing.)
   vec3 strips=vec3(0.);
   if(uFlip>0.);
-  else if(vK==5)strips=vec3((.5+.5*smoothstep(.1,.9,n.y))*(vO.y<-100.?1.:0.));
+  else if(vK==5)strips=vec3((.8+.2*smoothstep(.1,.9,n.y))*(vO.y<-100.?1.:0.));
   else if(vPart==3||vPart==4)strips=spill(vP,n,m);
   if(vK!=5&&uFlip<=0.&&vO.y<-104.&&vP.y<-100.){
     // Light from the two guides in the trough falls on what is beside them.
@@ -188,7 +199,7 @@ void main(){
       vec2 h=abs(vec2(vO.x+vO.z-2.83,vO.x-vO.z+2.83)*.7071)-69.;float rim=length(max(h,0.))+min(max(h.x,h.y),0.)-31.;
       s.x=(s.x+.2)*(1.-smoothstep(-3.4,-2.4,rim))*(vO.y>-108.6?smoothstep(.5,.9,n.y):step(abs(vO.x),21.5)*smoothstep(-136.,-134.5,vO.y))-.2;
     }
-    strips=max(strips,(m.base*1.6+m.f0*.10)*clamp(s.x+.2,0.,1.)*exp(-(dx+dz)*.09)*(vO.y<-108.6?1.1:.35));
+    strips=max(strips,(m.base*1.6+m.f0*.10)*clamp(s.x+.2,0.,1.)*(vO.y<-108.6?1.5*exp(-(dx+dz)*.09):.45*exp(-(dx+dz)*.055)*(1.-smoothstep(38.,58.,dx+dz))));
   }
   if(vK==7){
     // The round screen under its window.
@@ -200,8 +211,8 @@ void main(){
   if(vK==7){float a=max(uGlowScreen.r,max(uGlowScreen.g,uGlowScreen.b));if(a>0.)c*=mix(vec3(1.),uGlowScreen/a,min(a,1.)*.16);}
   else c=glowing(c,uGlow[vPart],dot(n,v));
   // In a picture that is kept their light is not laid on but told, as what is missing in alpha: it breathes all the time (keptF).
-  if(uApart<=0.)glow+=led(vP)*strips;
-  c=grade((c+glow)*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.-uApart*min(dot(strips,vec3(.3333)),1.));
+  float sent=min(dot(strips,vec3(.3333)),1.);c=(c+glow)*uDim;if(uApart<=0.)c=withStrips(c,vP,sent,uDim);
+  c=grade(c);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.-uApart*sent);
 }`
 export const bodyDepthV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in uint id;uniform mat4 uSun,uPart[11];uniform vec3 uStep;
@@ -366,9 +377,9 @@ void main(){
   if(vC.w>5.5&&vC.w<6.5)c+=vC.rgb*uLamp*(uDay>.5?1.6:1.);
   // The belts and the toolhead's front stand over the strips.
   vec3 strips=uFlip<=0.&&(vC.w>9.5||(vC.w>6.5&&vC.w<8.5))?spill(vP,n,m):vec3(0.);
-  if(uApart<=0.)c+=led(vP)*strips;
   c=glowing(c,uGlowOne,dot(n,v));
-  c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.-uApart*min(dot(strips,vec3(.3333)),1.));
+  float sent=min(dot(strips,vec3(.3333)),1.);c*=uDim;if(uApart<=0.)c=withStrips(c,vP,sent,uDim);
+  c=grade(c);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.-uApart*sent);
 }`
 
 /** The room and its table, behind everything. What stands on the table is drawn mirrored first. */
@@ -515,6 +526,28 @@ void main(){
     o=vec4(c*a*(1.-mark.a)+mark.rgb*(uDay>.5?1.:.42),a*(1.-mark.a)+mark.a)*uK;
   }
 }`
+/**
+ * The strips' light in the plate's satin glass: two broad bands over the trough, the broader and the weaker the higher the
+ * plate is, with the toolhead's shadow in them. Laid over the glass, so that it can change alone. uSeen: how much of it shows.
+ */
+export const shineV = `${HEAD}
+layout(location=0) in vec2 q;uniform mat4 uView;uniform vec3 uAt,uRight,uUpward;uniform vec2 uSize;out vec2 v;out vec3 vP;
+void main(){v=q*2.-1.;vP=uAt+uRight*v.x*uSize.x+uUpward*v.y*uSize.y;gl_Position=uView*vec4(vP,1.);}`
+export const shineF = `${HEAD}${LED}
+in vec2 v;in vec3 vP;out vec4 o;uniform vec4 uHeadBox;uniform float uSeen;uniform sampler2D uMark;
+void main(){
+  float high=max(vP.y+107.,1.),z=clamp(vP.z,-104.,127.),wide=9.+high*.22,past=(vP.z-z)/(wide*1.6);
+  vec3 l=vec3(0.);
+  for(float side=-1.;side<2.;side+=2.){float x=(vP.x-side*15.)/wide;l+=led(vec3(side,0.,z))*exp(-x*x);}
+  l*=exp(-past*past)/(1.+high*.009)*(.86+.28*noise(v*vec2(230.,207.)));
+  // The toolhead stands in it, softer the further it is from the glass.
+  vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.);float d=length(max(q,0.))+min(max(q.x,q.y),0.);
+  l*=mix(1.,smoothstep(-14.-high*.12,10.+high*.12,d),uHeadBox.w);
+  // What is printed on the glass stays dark, and its rim is left free.
+  l*=(1.-.8*texture(uMark,v*.5+.5).a)*(1.-smoothstep(.95,.995,max(abs(v.x),abs(v.y))))*uSeen*(1.-uPale);
+  float m=max(l.r,max(l.g,l.b));if(m<.004)discard;
+  float k=1.-exp(-m*(uDay>.5?.55:.42));o=vec4(pow(l/m,vec3(.56))*k,uDay>.5?k:k*.6);
+}`
 /** Round soft light, added on top. */
 export const glowV = `${HEAD}
 layout(location=0) in vec2 q;uniform mat4 uView;uniform vec3 uAt,uRight,uUpward;uniform vec2 uSize;out vec2 v;
@@ -561,8 +594,8 @@ void main(){
   o=texture(uPic,v);float d=texture(uDeep,v).r;gl_FragDepth=d;
   if(d>=1.)return;
   vec4 a=uBack*vec4(vec3(v,d)*2.-1.,1.);vec3 at=a.xyz/a.w;
-  // Only where the light can fall (engine.ts STRIPS_LIGHT): alpha says something else on the table and the wall.
-  if(uStrips>0.&&o.a<.998&&at.y>-137.&&at.y<-57.&&abs(at.x)<75.&&at.z>-160.&&at.z<184.)o.rgb=grade(ungraded(o.rgb)+led(at)*(1.-o.a)*uDim);
+  // Only where the light can fall (engine.ts STRIPS_LIGHT).
+  if(uStrips>0.&&o.a<.998&&at.y>-137.&&at.y<-57.&&abs(at.x)<75.&&at.z>-160.&&at.z<184.)o.rgb=grade(withStrips(ungraded(o.rgb),at,1.-o.a,uDim));
   if(uLit<=0.)return;
   vec3 T=uNoz-at;float q=dot(T,T);if(q>14000.)return;
   float e=1./(1.+q*.00075),over=-T.y,up=max(44.-over,0.)/44.;
