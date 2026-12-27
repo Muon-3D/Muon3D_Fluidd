@@ -23,7 +23,7 @@
         data-tid="stop-silent"
       >Another printer saved for this entry hasn't answered.</span>
       <span v-if="said.detail">{{ said.detail }}</span>
-      <span v-if="state.socketOther && state.why !== 'taken' && !strangerSaid">{{ otherThere }}</span>
+      <span v-if="state.socketOther && state.why !== 'taken'">{{ otherThere }}</span>
       <span
         v-if="also"
         data-tid="stop-also"
@@ -160,13 +160,9 @@ export default class StopNotice extends Vue {
     return agreedWords({ ...this.state, signIn: this.signInOffered }) ?? { title: this.title, detail: this.detail }
   }
 
-  /** The headline has said it already. */
-  get strangerSaid (): boolean {
-    return this.state.stranger && this.said.title.includes(STRANGER_THERE)
-  }
-
   get otherThere (): string {
-    return this.state.stranger ? STRANGER_THERE : otherAtAddress(this.state.printerName, this.state.there)
+    if (this.state.stranger && this.state.phase === 'stopped') return STRANGER_THERE
+    return otherAtAddress(this.state.printerName, this.state.stranger ? '' : this.state.there)
   }
 
   /** Whether the failed press can still get there: never left to wonder about. */
