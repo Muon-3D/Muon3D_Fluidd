@@ -797,6 +797,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.disable(gl.DEPTH_TEST)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.SRC_ALPHA)
+    // Its alpha says how much it mirrors. It doesn't stay in the picture: there it means the strips' light (glsl.ts keptF), and
+    // where the machine's outline meets the table, one pixel holds a little of both.
+    gl.colorMask(true, true, true, false)
     g.room({
       ...s.lights,
       uBack: invert(s.cam.view),
@@ -807,6 +810,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       uHalo: day ? [0.972, 0.985, 0.984] : [0.0022, 0.0062, 0.0068]
     })
     quad.draw()
+    gl.colorMask(true, true, true, true)
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
   }

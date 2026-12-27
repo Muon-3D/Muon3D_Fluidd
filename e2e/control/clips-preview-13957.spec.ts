@@ -169,7 +169,8 @@ const bright = (page: Page, png: Buffer, places: Array<{ x: number, y: number }>
 for (const theme of ['dark', 'light'] as const) {
   test(`the strips light the trough they are in, and nothing of the base’s outside (${theme})`, async ({ page }) => {
     test.setTimeout(120_000)
-    await page.goto(`${PAGE}?play=nothing&loop=0&bare=1&theme=${theme}`)
+    // A machine of which everything is known: one that nobody hears from is drawn paler, and its lights with it.
+    await page.goto(`${PAGE}?play=status-lights&loop=0&bare=1&theme=${theme}`)
     await page.evaluate(() => window.m1Stage.ready)
     const seen = async (on: boolean) => {
       // The plate and the hose lie beside the machine, so that its front is free.
@@ -211,7 +212,7 @@ for (const theme of ['dark', 'light'] as const) {
 
 test('strips that breathe leave the fine picture as it is', async ({ page }) => {
   test.setTimeout(120_000)
-  await page.goto(`${PAGE}?play=nothing&loop=0&bare=1`)
+  await page.goto(`${PAGE}?play=status-lights&loop=0&bare=1`)
   await page.evaluate(() => window.m1Stage.ready)
   await page.evaluate(() => window.m1Stage.set({ plate: 'on' }))
   const canvas = page.locator('.stage canvas')
@@ -237,9 +238,10 @@ test('strips that breathe leave the fine picture as it is', async ({ page }) => 
   })
   // With a graphics chip all of it is drawn each time; without one never the quick, coarse picture.
   expect(ways).not.toContain('quick')
-  // Away from the light everything is as it was, to the pixel: the spool's top, the table with what it mirrors.
+  // Away from the light everything is as it was, to the pixel: the spool's top; the base's front, the hose, the table with what
+  // it mirrors, and every outline against it.
   const { width, height } = page.viewportSize()!
-  const clips = [{ x: 0, y: 0, width, height: Math.round(height * 0.3) }, { x: 0, y: Math.round(height * 0.86), width, height: Math.round(height * 0.14) }]
+  const clips = [{ x: 0, y: 0, width, height: Math.round(height * 0.28) }, { x: 0, y: Math.round(height * 0.66), width, height: Math.round(height * 0.34) }]
   const same = await page.evaluate(async ({ a, b, clips }) => {
     const pixels = async (png: string) => {
       const image = new Image()
