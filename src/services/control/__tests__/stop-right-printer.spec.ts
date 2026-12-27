@@ -1637,7 +1637,23 @@ describe('an id learned while the press lasts (KAN-13549)', () => {
     late = 'hazel'
     await run(150)
     expect(w.stops).toEqual(['the door', 'hazel'])
-    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
+    // That one has stopped, by its own key. Only an id fixed at the press confirms it (KAN-14331).
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', learnedStopped: '', printerName: 'Hazel' })
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).toEqual(['the door', 'hazel'])
+  })
+
+  it('another printer\'s id: that one is said to have stopped, and never the one that was pressed (KAN-14331)', async () => {
+    account('hazel', 'oak')
+    const outcome = pressed()
+    await run(1000)
+    late = 'oak'
+    const phases = new Set<string>()
+    for (let i = 0; i < CANCEL_AFTER_MS / 50; i++) { await run(50); phases.add(stopState.phase) }
+    expect(w.stops).toEqual(['the door', 'oak'])
+    expect(phases).not.toContain('stopped')
+    await expect(outcome).resolves.toBe('failed')
+    expect(agreedWords({ ...stopState })?.title).toBe('Oak stopped. Hazel: not confirmed.')
   })
 
   it('opens them once, and not after the press has ended', async () => {

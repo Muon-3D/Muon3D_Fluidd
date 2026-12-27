@@ -84,4 +84,12 @@ describe('a card with no id, and another printer\'s confirmation at its address 
     await expect(emergencyStop({ $store: nothingOpen }, { id: 'hazel', apiUrl, name: 'Hazel', store: null })).resolves.toBe('stopped')
     expect(stopMarks.failed).toHaveProperty('shared')
   })
+
+  it('keeps it also when that printer confirmed at the address (KAN-14331)', async () => {
+    const apiUrl = 'http://shared-too.local'
+    stopMarks.failed.shared = { id: null, apiUrl, name: 'Garage', store: null }
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [{ address: apiUrl, send: async () => 'stopped' }] })
+    await expect(emergencyStop({ $store: nothingOpen }, { id: 'hazel', apiUrl, name: 'Hazel', store: null })).resolves.toBe('stopped')
+    expect(stopMarks.failed).toHaveProperty('shared')
+  })
 })

@@ -4,7 +4,7 @@
  * socket's own word does (emergency-stop.ts).
  */
 import Vue from 'vue'
-import { noteAnotherThere, noteKept, noteSeen } from './connection-proof'
+import { noteAnotherThere, noteKept, noteNamed, noteSeen } from './connection-proof'
 import { signInFor } from './sign-in'
 import { knownPrinter } from './stop-ways'
 import { noteDifferentPrinter } from '@/services/muon-cloud/activate'
@@ -27,6 +27,9 @@ type Knows = (id: string) => boolean
 
 async function ask (open: OpenPrinter, id: string, knows: Knows = () => true): Promise<IdentityVerdict> {
   const found = await verifyLocalIdentity(open.apiUrl, [id], ASK_MS, signInFor(open.apiUrl))
+  // A stop under way counts who is there (KAN-14331).
+  if (found.verdict === 'match') noteNamed(open.apiUrl, id)
+  if (found.verdict === 'mismatch') noteNamed(open.apiUrl, found.foundId, found.foundName)
   if (found.verdict === 'mismatch' && knows(found.foundId)) {
     noteDifferentPrinter(open.name || 'the printer', id.toLowerCase(), new URL(open.apiUrl).hostname, found.foundId, found.foundName)
   }

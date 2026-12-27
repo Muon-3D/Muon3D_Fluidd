@@ -70,7 +70,7 @@ import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress from '@/directives/stop-press'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
-import { agreedWords, notConfirmedYet, otherAtAddress } from './stop-words'
+import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress } from './stop-words'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { allowsCredentialsTo } from '@/services/printer-credentials'
 
@@ -161,7 +161,7 @@ export default class StopNotice extends Vue {
   }
 
   get otherThere (): string {
-    return otherAtAddress(this.state.printerName, this.state.there)
+    return this.state.stranger ? STRANGER_THERE : otherAtAddress(this.state.printerName, this.state.there)
   }
 
   /** Whether the failed press can still get there: never left to wonder about. */
