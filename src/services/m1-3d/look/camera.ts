@@ -55,3 +55,22 @@ export function fit (points: V3[], look: { at: V3, yaw: number, pitch: number, d
   const scale = Math.min((w * fill) / (x1 - x0), (h * fill) / (y1 - y0))
   return { ...look, scale, x: w / 2 - ((x0 + x1) / 2) * scale, y: h / 2 - ((y0 + y1) / 2) * scale }
 }
+
+/** Where a box in the scene is in a picture of w by h pixels, counted from below: its edges, whole pixels, one to spare. */
+export function boundsOf (view: Mat, from: V3, to: V3, w: number, h: number): [number, number, number, number] {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < 8; i++) {
+    const [x, y, z] = [i & 1 ? to[0] : from[0], i & 2 ? to[1] : from[1], i & 4 ? to[2] : from[2]]
+    const at = (row: number) => view[row] * x + view[row + 4] * y + view[row + 8] * z + view[row + 12]
+    const d = at(3)
+    // A corner beside or behind the camera has no place in the picture: all of it then.
+    if (d <= 1e-3) return [0, 0, w, h]
+    const [px, py] = [(at(0) / d * 0.5 + 0.5) * w, (at(1) / d * 0.5 + 0.5) * h]
+    x0 = Math.min(x0, px)
+    x1 = Math.max(x1, px)
+    y0 = Math.min(y0, py)
+    y1 = Math.max(y1, py)
+  }
+  const inside = (v: number, most: number) => Math.min(most, Math.max(0, v))
+  return [inside(Math.floor(x0) - 1, w), inside(Math.floor(y0) - 1, h), inside(Math.ceil(x1) + 1, w), inside(Math.ceil(y1) + 1, h)]
+}

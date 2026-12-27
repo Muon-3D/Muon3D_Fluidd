@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import * as G from './glsl'
-import { camera, type Camera, type Shot } from './camera'
+import { boundsOf, camera, type Camera, type Shot } from './camera'
 import { bodyOf, fallOf, poseAt, type Track } from './fall'
 import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, spoolTurn, sub, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
 import { beltPlaces, beltShape, marksSeen } from './belts'
@@ -64,6 +64,8 @@ const smoothly = (t: number) => {
   return k * k * (3 - 2 * k)
 }
 const STILL = move(0, 0, 0)
+/** Nothing outside of this shows the strips' light (glsl.ts: spill ends 62 mm from the trough): from here to there, mm. */
+const STRIPS_LIGHT = { from: [-75, -137, -160] as V3, to: [75, -57, 184] as V3 }
 /** The fans, found on the model: under the round opening in the deck beside the screen, and behind the grille in the head's left wall. */
 const BASE_FAN = { at: [-51, -109.4, 3] as V3, r: 11.4 }
 const HEAD_FAN = { at: [-18.9, -87.2, 28] as V3, r: 10.5 }
@@ -591,6 +593,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       uStep: shape.steps,
       uView: cam.view,
       uDim: f.dim,
+      uApart: 0,
       uPale: f.look.pale,
       uInk: f.look.ink,
       uInkWas: f.look.inkBefore,
@@ -961,6 +964,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   let strip: Target | null = null
   let small: Target | null = null
   let flat: Target | null = null
+  let calm: Target | null = null
   let over_: { to: WebGLFramebuffer, pic: WebGLRenderbuffer, deep: WebGLRenderbuffer, w: number, h: number } | null = null
 
   /**
@@ -970,9 +974,10 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   function * keep (f: Frame, head: boolean): Generator<number, void, number> {
     const s = scene(f)
     if (!head) s.headBox[3] = 0
-    // The nozzle's light comes and goes with every frame over it.
+    // The nozzle's light comes and goes with every frame over it, and so does the strips', which breathes all the time.
     s.heat = 0
     s.lights.uHeat = [0, 0, 0]
+    s.lights.uApart = 1
     const n = Math.min(f.done, print.count)
     const [w, h] = [Math.round(f.w * f.ratio), Math.round(f.h * f.ratio)]
     bend(s.P.head[0], s.P.head[1], f.look.hoseOff)
@@ -1031,8 +1036,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, over_.deep)
     return over_
   }
-  /** The kept picture with its depth, under what comes next. */
-  function putBack (t: Target, s: Scene) {
+  /** The kept picture with its depth, under what comes next. `strips`: with their light. */
+  function putBack (t: Target, s: Scene, strips = true) {
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
     gl.depthMask(true)
@@ -1041,7 +1046,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     gl.bindTexture(gl.TEXTURE_2D, t.pic)
     gl.activeTexture(gl.TEXTURE5)
     gl.bindTexture(gl.TEXTURE_2D, t.deep)
-    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uLit: s.heat * s.f.head * THROUGH * (s.f.day ? 1 : BY_NIGHT) })
+    kept({ uBack: invert(s.cam.view), uNoz: s.noz, uInk: s.f.look.ink, uPale: s.f.look.pale, uDay: s.f.day ? 1 : 0, uDim: s.f.dim, uStrips: strips ? 1 : 0, uLit: s.heat * s.f.head * THROUGH * (s.f.day ? 1 : BY_NIGHT) })
     quad.draw()
     gl.depthFunc(gl.LEQUAL)
   }
@@ -1061,7 +1066,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const over = sizeOver(t.w, t.h)
     gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
     gl.viewport(0, 0, t.w, t.h)
-    putBack(t, { ...s, heat: 0 })
+    putBack(t, { ...s, heat: 0 }, false)
     spools(s, quick)
     spun = sized(spun, t.w, t.h)
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, over.to)
@@ -1077,19 +1082,19 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
 
   /**
    * A frame over the kept picture: the head, the hose, the lines laid since, and all that shines. `since`: the lines in the
-   * kept picture; `shade`: that picture has no shadow of the head, so a soft one goes under it.
+   * kept picture; `shade`: that picture has no shadow of the head, so a soft one goes under it. `apart`: without the strips'
+   * light, which alpha tells then. It ends in `to`, one point a pixel, with its depth if the strips' light is to be laid on.
    */
-  function drawOver (f: Frame, since: number, shade: boolean) {
-    if (!front) return
-    const s = scene(f)
+  function over (front: Target, s: Scene, since: number, shade: boolean, apart: boolean, to: Target) {
+    const { f } = s
     const { w, h } = front
+    s.lights.uApart = apart ? 1 : 0
     bend(s.P.head[0], s.P.head[1], f.look.hoseOff)
-    flat = sized(flat, w, h)
     const base = f.reeling ? reelOver(front, s) : front
     const over = sizeOver(w, h)
     gl.bindFramebuffer(gl.FRAMEBUFFER, over.to)
     gl.viewport(0, 0, w, h)
-    putBack(base, s)
+    putBack(base, s, !apart)
     if (shade && f.head > 0.5) {
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -1104,12 +1109,51 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     clear(s, quick, f.ratio)
     // First its four points a pixel into one, then onto the canvas: a canvas without alpha takes only the second kind of copy.
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, over.to)
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, flat.to)
-    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, flat.to)
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.to)
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, apart ? gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT, gl.NEAREST)
+  }
+
+  /** A picture as it is, onto another or, with none, onto the canvas. */
+  function copy ({ to, w, h }: Target, onto: Target | null) {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, to)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, onto && onto.to)
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
+  /** A frame over the kept picture. */
+  function drawOver (f: Frame, since: number, shade: boolean) {
+    if (!front) return
+    flat = sized(flat, front.w, front.h)
+    over(front, scene(f), since, shade, false, flat)
+    copy(flat, null)
+  }
+
+  /**
+   * The same where nothing moves, and only the strips' light changes: on a real printer that breathes all the time. The
+   * picture without it is put aside once; `again`: that one still holds. Then the light is laid on where it falls, no more.
+   */
+  function drawStrips (f: Frame, since: number, shade: boolean, again: boolean) {
+    if (!front) return
+    const s = scene(f)
+    const { w, h } = front
+    if (!again || calm?.w !== w || calm.h !== h) {
+      calm = sized(calm, w, h)
+      over(front, s, since, shade, true, calm)
+    }
+    // Not on the canvas itself: a browser empties that before the first thing drawn on it, also after something was copied there.
+    flat = sized(flat, w, h)
+    copy(calm, flat)
+    const [x0, y0, x1, y1] = boundsOf(s.cam.view, STRIPS_LIGHT.from, STRIPS_LIGHT.to, w, h)
+    if (x1 > x0 && y1 > y0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, flat.to)
+      gl.viewport(0, 0, w, h)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(x0, y0, x1 - x0, y1 - y0)
+      putBack(calm, { ...s, heat: 0 })
+      gl.disable(gl.SCISSOR_TEST)
+    }
+    copy(flat, null)
   }
 
   /** All of it with the plain light at a share of the size, put up large: for a camera that moves. */
@@ -1215,6 +1259,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     draw: (f: Frame, w: number, h: number) => draw(f, null, w, h, f.ratio),
     drawQuick,
     drawOver,
+    drawStrips,
     keep,
     warm,
     setScreen,

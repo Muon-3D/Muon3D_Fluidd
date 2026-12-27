@@ -30,8 +30,8 @@ export type Answer =
   /** `forGood`: whoever is made next could not draw either. */
   | { t: 'failed', why: string, forGood?: boolean }
   | { t: 'lost' }
-/** How a frame was drawn: all of it, over the kept picture, or quickly while the camera moves. */
-export type How = 'all' | 'over' | 'quick'
+/** How a frame was drawn: all of it, over the kept picture, only where the strips' light falls, or quickly while the camera moves. */
+export type How = 'all' | 'over' | 'strips' | 'quick'
 
 /** A strip of the kept picture should take about this long (ms), so nothing else that needs the processor waits longer. */
 const STRIP_MS = 26
@@ -68,6 +68,10 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
   let screenTimer: ReturnType<typeof setTimeout> | undefined
   let making: { run: Generator<number, void, number>, key: string, plate: number, done: number, shade: string, screen: number, rows: number, begun: boolean } | null = null
   let lastKey = ''
+  /** All of the last frame over a kept picture but its strips' light; empty: another picture, or something was told since. */
+  let overKey = ''
+  /** The same of the one that was put aside without that light (engine.ts drawStrips). */
+  let calmKey = ''
   /** What is still to be built of the shaders: for a moving camera first, then for the kept picture. */
   let warm: 0 | 1 | 2 = 0
   let warming = false
@@ -95,14 +99,17 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     return [w, h]
   }
 
-  /** Everything the kept picture depends on, but the height of the plate, how much is printed and what the small screen says. */
+  /**
+   * Everything the kept picture depends on, but the height of the plate, how much is printed and what the small screen says.
+   * The strips' light isn't in it: on a real printer it breathes all the time, and is laid over the picture (engine.ts putBack).
+   */
   function keyOf (f: Frame): string {
     const s = f.shot
     const n = (v: number) => v.toFixed(3)
     const { look } = f
     const lights = STANDING.map(p => look.lights[p]).map(l => l ? [...l.colour, l.amount].map(n) : '')
     return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.fold), n(f.pose.unplugged), n(f.pose.lever), n(f.pose.turn), n(f.pose.push),
-      ...look.ledLeft.flat().map(n), '|', ...look.ledRight.flat().map(n), n(look.partSeen), n(look.plateSeen), look.plateOver, n(look.partFallen ?? 0), n(f.head) === '1.000', look.spool, n(look.spoolOff), n(look.strand), look.strandDoubt, look.tail > 0, f.reeling ? 'reels' : n(look.reel), ...look.ink.map(n), ...look.inkBefore.map(n),
+      n(look.partSeen), n(look.plateSeen), look.plateOver, n(look.partFallen ?? 0), n(f.head) === '1.000', look.spool, n(look.spoolOff), n(look.strand), look.strandDoubt, look.tail > 0, f.reeling ? 'reels' : n(look.reel), ...look.ink.map(n), ...look.inkBefore.map(n),
       n(Math.min(0.36, look.inkAt)), n(look.pale), ...lights, ...(f.inks ?? []).flat(2)].join()
   }
 
@@ -166,9 +173,16 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const px = (plate: number) => Math.abs(plate - f.pose.plate) * f.shot.scale
     const usable = kept && kept.key === key && px(kept.plate) < STALE_PX && kept.done <= f.done
     let how: How
+    const overWas = overKey
+    overKey = ''
     if (usable) {
-      engine.drawOver(f, kept!.done, !kept!.shade)
-      how = 'over'
+      // The strips of a real printer breathe all the time. When nothing else is new, only their light is drawn anew.
+      const now = f.reeling ? '' : [keptAt, kept!.shade, screenNo, JSON.stringify({ ...f, look: { ...f.look, ledLeft: 0, ledRight: 0 } })].join()
+      how = now !== '' && now === overWas ? 'strips' : 'over'
+      if (how === 'strips') engine.drawStrips(f, kept!.done, !kept!.shade, now === calmKey)
+      else engine.drawOver(f, kept!.done, !kept!.shade)
+      overKey = now
+      calmKey = how === 'strips' ? now : ''
       if (f.reeling) rest.took(engine.reelTook(), f)
     } else {
       // While the fine picture's shaders are being built, what stands is not drawn over and over: that would hold them up.
@@ -207,7 +221,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       making = { run: engine.keep({ ...f, fresh: 0, nib: null }, !!shade), key, plate: f.pose.plate, done: f.done, shade, screen: screenNo, rows: 24, begun: false }
       setTimeout(strip, 0)
     }
-    answer({ t: 'drawn', ms, how, whole: how === 'over' })
+    answer({ t: 'drawn', ms, how, whole: how !== 'quick' })
   }
 
   /** Builds shaders one at a time, with the page's turn between them, then draws what has been asked for meanwhile. */
@@ -220,6 +234,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       const from = performance.now()
       const { done } = run.next()
       engine.settle()
+      overKey = ''
       if (!done) {
         answer({ t: 'busy' })
         // On a slow computer as long again for the page; the still picture stands there meanwhile.
@@ -332,6 +347,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     }
   }
   function takeNow (ask: Ask) {
+    if (ask.t !== 'frame' && ask.t !== 'screen') overKey = ''
     switch (ask.t) {
       case 'start':
         start(ask).catch(failed)

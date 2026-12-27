@@ -32,6 +32,11 @@ vec3 glowing(vec3 c,vec3 g,float nv){
 }
 const vec3 HOT=vec3(1.,.42,.075),WARM=vec3(1.,.62,.26),TEAL=vec3(.30,.95,.90);
 `
+/** The strips under the deck: what shines there now. */
+const LED = `uniform sampler2D uLeds;
+// The strips under the deck, pixel by pixel along the trough; x below 0 is the left one.
+vec3 led(vec3 p){vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;return c*c;}
+`
 /** The lights and what they do to a surface. Every shader that is lit has this in it. TAPS 0: no soft shadow (moving fast on a slow computer). */
 const LIGHT = `
 uniform vec3 uEye,uKey,uFill,uRimA,uRimB,uTop,uRim,uEnvHi,uEnvLo,uAmb,uHeat,uNoz;
@@ -55,13 +60,11 @@ float sun(vec3 p,vec3 n){
 #endif
 }
 struct Mat{vec3 base,f0;float a,metal;};
-uniform sampler2D uLeds;
-// The strips under the deck, pixel by pixel along the trough; x below 0 is the left one.
-vec3 led(vec3 p){vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;return c*c;}
-// What of their light comes up out of the trough onto what is over it: the toolhead, the rail, the belts.
+${LED}// How much of their light comes up out of the trough onto what is over it: the toolhead, the rail, the belts. It ends at 62 mm
+// (engine.ts STRIPS_LIGHT).
 vec3 spill(vec3 p,vec3 n,Mat m){
   vec3 to=vec3(clamp(p.x,-13.,13.),-119.,clamp(p.z,-98.,122.))-p;float far=length(to);
-  return led(p)*(m.base*1.6+m.f0*.10)*max(dot(n,to/far)+.12,0.)*exp(-max(far-12.,0.)*.030)*.95;
+  return (m.base*1.6+m.f0*.10)*max(dot(n,to/far)+.12,0.)*exp(-max(far-12.,0.)*.030)*(1.-smoothstep(38.,62.,far))*.95;
 }
 /** x: openness at rest, yzw: towards where. */
 float open(vec4 v,vec3 d){return clamp(v.x+dot(v.yzw,d),0.,1.);}
@@ -108,7 +111,7 @@ void main(){
 }`
 export const bodyF = (light: string) => `${HEAD}${light}
 in vec3 vP,vN,vO;in vec4 vS;flat in int vK,vPart;out vec4 o;
-uniform float uFlip,uDim,uHeadSeen,uPlateSeen,uAcross;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uMark;
+uniform float uFlip,uDim,uHeadSeen,uPlateSeen,uAcross,uApart;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uMark;
 // The materials by their number in the model: how much they shine back and how rough they are; their own colour and whether they are metal.
 // A table, not branches: without a graphics chip each branch makes the shader slower to build. 8 is the black behind openings.
 const vec4 F0_A[12]=vec4[12](vec4(.56,.585,.60,.40),vec4(.50,.53,.555,.30),vec4(.76,.775,.77,.15),vec4(.04,.04,.04,.30),vec4(.04,.04,.04,.46),vec4(.04,.04,.04,.30),
@@ -171,11 +174,12 @@ void main(){
   // The head hangs close over the deck and keeps light off it.
   if(vP.y<-104.&&vO.y>-108.5&&vO.y<-106.&&uHeadBox.w>0.){vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;s*=mix(1.,mix(.28,1.,smoothstep(-16.,20.,d)),uHeadBox.w);}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
-  // (The table's reflection looks up at the base from below, where that is closed.)
+  // strips: how much of the strips' light it sends on. (The table's reflection looks up at the base from below: nothing.)
+  vec3 strips=vec3(0.);
   if(uFlip>0.);
-  else if(vK==5)glow=led(vP)*(.5+.5*smoothstep(.1,.9,n.y))*(vO.y<-100.?1.:0.);
-  else if(vPart==3||vPart==4)c+=spill(vP,n,m);
-  else if(vO.y<-104.&&vP.y<-100.){
+  else if(vK==5)strips=vec3((.5+.5*smoothstep(.1,.9,n.y))*(vO.y<-100.?1.:0.));
+  else if(vPart==3||vPart==4)strips=spill(vP,n,m);
+  if(vK!=5&&uFlip<=0.&&vO.y<-104.&&vP.y<-100.){
     // Light from the two guides in the trough falls on what is beside them.
     float dx=max(abs(vP.x)-15.,0.),dz=max(max(-104.-vP.z,vP.z-127.),0.);
     if(vPart==0){
@@ -184,7 +188,7 @@ void main(){
       vec2 h=abs(vec2(vO.x+vO.z-2.83,vO.x-vO.z+2.83)*.7071)-69.;float rim=length(max(h,0.))+min(max(h.x,h.y),0.)-31.;
       s.x=(s.x+.2)*(1.-smoothstep(-3.4,-2.4,rim))*(vO.y>-108.6?smoothstep(.5,.9,n.y):step(abs(vO.x),21.5)*smoothstep(-136.,-134.5,vO.y))-.2;
     }
-    c+=led(vP)*(m.base*1.6+m.f0*.10)*clamp(s.x+.2,0.,1.)*exp(-(dx+dz)*.09)*(vO.y<-108.6?1.1:.35);
+    strips=max(strips,(m.base*1.6+m.f0*.10)*clamp(s.x+.2,0.,1.)*exp(-(dx+dz)*.09)*(vO.y<-108.6?1.1:.35));
   }
   if(vK==7){
     // The round screen under its window.
@@ -195,7 +199,9 @@ void main(){
   // A light on the round screen tints its paper; what is written on it stays dark.
   if(vK==7){float a=max(uGlowScreen.r,max(uGlowScreen.g,uGlowScreen.b));if(a>0.)c*=mix(vec3(1.),uGlowScreen/a,min(a,1.)*.16);}
   else c=glowing(c,uGlow[vPart],dot(n,v));
-  c=grade((c+glow)*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
+  // In a picture that is kept their light is not laid on but told, as what is missing in alpha: it breathes all the time (keptF).
+  if(uApart<=0.)glow+=led(vP)*strips;
+  c=grade((c+glow)*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.-uApart*min(dot(strips,vec3(.3333)),1.));
 }`
 export const bodyDepthV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in uint id;uniform mat4 uSun,uPart[11];uniform vec3 uStep;
@@ -263,7 +269,7 @@ export const thingV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const thingF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp;
+in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp,uApart;
 uniform vec3 uInk,uInkWas,uGlowOne,uMarks;uniform vec2 uSpool,uRun;
 // The openings in the toolhead's housing (fittings.ts OPENINGS): how far outside of one of them a point is, seen along the way
 // it is cut in: x and y for the first three, z and y for the screw's hole; below 0 it is in it.
@@ -359,9 +365,10 @@ void main(){
   if(vC.w<.5)c+=vec3(.034,.10,.11)*(1.-uDay)*smoothstep(97.4,99.,length(vO.xy));
   if(vC.w>5.5&&vC.w<6.5)c+=vC.rgb*uLamp*(uDay>.5?1.6:1.);
   // The belts and the toolhead's front stand over the strips.
-  if(uFlip<=0.&&(vC.w>9.5||(vC.w>6.5&&vC.w<8.5)))c+=spill(vP,n,m);
+  vec3 strips=uFlip<=0.&&(vC.w>9.5||(vC.w>6.5&&vC.w<8.5))?spill(vP,n,m):vec3(0.);
+  if(uApart<=0.)c+=led(vP)*strips;
   c=glowing(c,uGlowOne,dot(n,v));
-  c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
+  c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.-uApart*min(dot(strips,vec3(.3333)),1.));
 }`
 
 /** The room and its table, behind everything. What stands on the table is drawn mirrored first. */
@@ -538,15 +545,26 @@ void main(){float r=length(v);if(r>1.)discard;
 /**
  * The kept picture with its depth, put back under what moves. The nozzle's light is not in it, since that moves too: it is
  * laid on here, by how far each point is from the nozzle, most on what hangs above it. uLit: how much, uHigh: the nozzle.
+ * Nor is the strips' light in it, which breathes: alpha says how much of it a point sends on (bodyF). uStrips: lay it on.
  */
 export const keptV = `${HEAD}
 layout(location=0) in vec2 q;out vec2 v;void main(){v=q;gl_Position=vec4(q*2.-1.,0.,1.);}`
 export const keptF = `${HEAD}
-in vec2 v;out vec4 o;uniform sampler2D uPic,uDeep;uniform mat4 uBack;uniform vec3 uNoz,uInk;uniform float uLit;
+${LED}in vec2 v;out vec4 o;uniform sampler2D uPic,uDeep;uniform mat4 uBack;uniform vec3 uNoz,uInk;uniform float uLit,uStrips,uDim;
+// What grade makes of light, back to the light.
+vec3 ungraded(vec3 y){
+  if(uPale>0.){float g=(dot(y,vec3(.3,.59,.11))-uPale*(uDay>.5?.50:.075))/(1.-.55*uPale);y=(y-uPale*(g*.45+(uDay>.5?.50:.075)))/max(1.-uPale,.05);}
+  y=pow(clamp(y,0.,.995),vec3(2.2));vec3 a=2.51-2.43*y,b=.59*y-.03;
+  return (b+sqrt(b*b+.56*a*y))/(2.*a);
+}
 void main(){
   o=texture(uPic,v);float d=texture(uDeep,v).r;gl_FragDepth=d;
-  if(uLit<=0.||d>=1.)return;
-  vec4 a=uBack*vec4(vec3(v,d)*2.-1.,1.);vec3 T=uNoz-a.xyz/a.w;float q=dot(T,T);if(q>14000.)return;
+  if(d>=1.)return;
+  vec4 a=uBack*vec4(vec3(v,d)*2.-1.,1.);vec3 at=a.xyz/a.w;
+  // Only where the light can fall (engine.ts STRIPS_LIGHT): alpha says something else on the table and the wall.
+  if(uStrips>0.&&o.a<.998&&at.y>-137.&&at.y<-57.&&abs(at.x)<75.&&at.z>-160.&&at.z<184.)o.rgb=grade(ungraded(o.rgb)+led(at)*(1.-o.a)*uDim);
+  if(uLit<=0.)return;
+  vec3 T=uNoz-at;float q=dot(T,T);if(q>14000.)return;
   float e=1./(1.+q*.00075),over=-T.y,up=max(44.-over,0.)/44.;
   vec3 g=over>-3.?mix(uInk*1.4+.06,vec3(.95,.56,.30),smoothstep(.10,.8,e))*e*up*up*.85:vec3(.07)/(1.+q*.0042);
   o.rgb=1.-(1.-o.rgb)*(1.-grade(WARM*uLit*g));

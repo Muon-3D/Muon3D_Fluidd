@@ -173,16 +173,24 @@ for (const theme of ['dark', 'light'] as const) {
     await page.evaluate(() => window.m1Stage.ready)
     const seen = async (on: boolean) => {
       // The plate and the hose lie beside the machine, so that its front is free.
-      await page.evaluate(on => {
-        const strip = on ? Array.from({ length: 40 }, () => [1, 1, 1]) : Array.from({ length: 40 }, () => [0, 0, 0])
+      const tell = (light: number) => page.evaluate(light => {
+        const strip = Array.from({ length: 40 }, () => [light, light, light])
         window.m1Stage.set({ plate: 'off', connector: 'off', laid: true, leds: { left: strip, right: strip } })
-      }, on)
+      }, light)
+      await tell(on ? 0.4 : 0.6)
       const frames = () => page.evaluate(() => window.m1Stage.frames())
       await expect.poll(async () => {
         const before = await frames()
         await page.waitForTimeout(3000)
         return await frames() - before
       }, { timeout: 40_000 }).toBe(0)
+      // As a real printer's, they go on changing; without a graphics chip that alone is laid over the finished picture.
+      for (const light of [0.7, 0.5, on ? 1 : 0]) {
+        await tell(light)
+        await page.waitForTimeout(400)
+      }
+      const how = await page.locator('.stage canvas').getAttribute('data-how')
+      expect(['all', 'strips'], 'the way it is drawn').toContain(how)
       const box = (await page.locator('.stage canvas').boundingBox())!
       const at = (places: number[][]) => page.evaluate(places => places.map(([x, y, z]) => window.m1Stage.viewer.project({ x, y, z })!), places)
       const png = await page.screenshot()
@@ -200,3 +208,50 @@ for (const theme of ['dark', 'light'] as const) {
     expect(Math.max(...on.trough.map((v, i) => v - off.trough[i])), 'in the trough').toBeGreaterThan(25)
   })
 }
+
+test('strips that breathe leave the fine picture as it is', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto(`${PAGE}?play=nothing&loop=0&bare=1`)
+  await page.evaluate(() => window.m1Stage.ready)
+  await page.evaluate(() => window.m1Stage.set({ plate: 'on' }))
+  const canvas = page.locator('.stage canvas')
+  await expect.poll(async () => {
+    const before = await page.evaluate(() => window.m1Stage.frames())
+    await page.waitForTimeout(3000)
+    return await page.evaluate(() => window.m1Stage.frames()) - before
+  }, { timeout: 40_000 }).toBe(0)
+  const calm = await page.screenshot()
+  // Four reports a second, for a breath of the printer's own "ready"; every way a picture was drawn meanwhile.
+  const ways = await canvas.evaluate(async canvas => {
+    const seen = new Set<string>()
+    const watch = new MutationObserver(() => seen.add(canvas.dataset.how!))
+    watch.observe(canvas, { attributeFilter: ['data-ms', 'data-how'] })
+    for (let i = 0; i <= 20; i++) {
+      const light = 0.2 * Math.sin(i / 20 * Math.PI)
+      const strip = Array.from({ length: 40 }, () => [0.4 + light, 0.3 + light * 0.75, 0.2 + light * 0.5])
+      window.m1Stage.set({ leds: { left: strip, right: strip } })
+      await new Promise(resolve => setTimeout(resolve, 250))
+    }
+    watch.disconnect()
+    return [...seen]
+  })
+  // With a graphics chip all of it is drawn each time; without one never the quick, coarse picture.
+  expect(ways).not.toContain('quick')
+  // Away from the light everything is as it was, to the pixel: the spool's top, the table with what it mirrors.
+  const { width, height } = page.viewportSize()!
+  const clips = [{ x: 0, y: 0, width, height: Math.round(height * 0.3) }, { x: 0, y: Math.round(height * 0.86), width, height: Math.round(height * 0.14) }]
+  const same = await page.evaluate(async ({ a, b, clips }) => {
+    const pixels = async (png: string) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${png}`
+      await image.decode()
+      const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
+      c.drawImage(image, 0, 0)
+      const k = image.width / innerWidth
+      return clips.map(p => c.getImageData(p.x * k, p.y * k, p.width * k, p.height * k).data)
+    }
+    const [was, is] = [await pixels(a), await pixels(b)]
+    return was.map((part, i) => part.reduce((most, v, n) => Math.max(most, Math.abs(v - is[i][n])), 0))
+  }, { a: calm.toString('base64'), b: (await page.screenshot()).toString('base64'), clips })
+  expect(same, 'the largest difference above and below, of 255').toEqual([0, 0])
+})
