@@ -111,9 +111,15 @@ describe('who draws', () => {
 describe('the rest between two pieces of drawing, without a graphics chip', () => {
   it('leaves the page more of the time the slower the computer is', () => {
     const left = (ms: number) => restAfter(ms) / (ms + restAfter(ms))
-    expect(left(10)).toBeCloseTo(0.375)
-    expect(left(60)).toBeCloseTo(0.5)
+    // Never less than 60 %: a computer with two or four cores has nothing else to give.
+    for (const ms of [5, 10, 20, 40, 60, 90]) expect(left(ms)).toBeCloseTo(0.6)
     expect(left(300)).toBeCloseTo(2 / 3)
-    for (const ms of [5, 20, 40, 80, 160]) expect(left(ms * 2)).toBeGreaterThanOrEqual(left(ms))
+    for (const ms of [5, 20, 40, 80, 160]) expect(left(ms * 2)).toBeGreaterThanOrEqual(left(ms) - 1e-9)
+  })
+
+  it('still shows about 16 pictures a second where one takes 25 ms, and about 4 where it takes 100', () => {
+    const perSecond = (ms: number) => 1000 / (ms + restAfter(ms))
+    expect(perSecond(25)).toBeCloseTo(16)
+    expect(perSecond(100)).toBeGreaterThan(3.7)
   })
 })
