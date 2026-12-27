@@ -345,6 +345,7 @@ if (directory) {
         await serveAccounts(page, passwordFixture().state)
         await page.goto('/link#token=used')
         await expect(page.getByRole('heading', { name: 'This link has already been used' })).toBeVisible()
+        await expect(page.locator('.link-lights')).toBeVisible()
         await capture(page, '4-3-used', theme)
       })
 
@@ -354,6 +355,7 @@ if (directory) {
         await serveAccounts(page, state)
         await page.goto('/link#token=expired')
         await expect(page.getByRole('heading', { name: 'This link has expired' })).toBeVisible()
+        await expect(page.locator('.link-lights')).toBeVisible()
         await capture(page, '4-3', theme)
         await page.getByRole('button', { name: 'Send a new link' }).click()
         await expect(page.locator('.link-wait-art text')).toHaveText('4:59')

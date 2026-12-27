@@ -132,11 +132,24 @@ function linkCases () {
   })
 
   test('4.3 expired, used and unknown links say so and offer a new one only when the email is known', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     await open(page, '/link#token=expired')
     await expect(title(page, 'This link has expired')).toBeVisible({ timeout: 12_000 })
     await expect(page.getByText('It goes to t•••@example.test.')).toBeVisible()
+    const lights = page.locator('.link-lights')
+    await expect(lights).toBeVisible()
+    await expect(lights.locator('path')).toHaveCount(10)
+    await expect(lights.locator('rect')).toHaveCount(6)
+    await expect(lights.locator('path').first()).toHaveCSS('animation-duration', '0.9s')
+    await expect(page.locator('img.art-still')).toHaveCSS('object-position', '50% 50%')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(lights).toBeHidden()
+    await expect(lights.locator('rect').first()).toHaveCSS('animation-name', 'none')
+    await expect(page.locator('img.art-still')).toBeVisible()
     await button(page, 'Send a new link').click()
     await expect(page.getByText("We've sent a new link to t•••@example.test.")).toBeVisible()
+    await expect(lights).toHaveCount(0)
+    await expect(page.locator('muon-scene')).toHaveAttribute('step', 'code')
   })
 
   test('4.3 an unknown link has no resend', async ({ page }) => {
