@@ -73,6 +73,63 @@
           </InlineAlert>
         </template>
       </TwoStepScreen>
+      <template v-else-if="screen === 'passkey-cancelled'">
+        <h1
+          class="auth-h1"
+          tabindex="-1"
+        >
+          Passkey cancelled
+        </h1>
+        <AccountChip
+          v-if="selected"
+          :name="selected.name"
+          :email="selected.email"
+          @change="leavePasskey('known')"
+        />
+        <p class="auth-text">
+          Nothing was signed in. Try again, or use another way.
+        </p>
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+        >
+          {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+        </InlineAlert>
+        <AuthButton
+          :disabled="busy"
+          @click="needsHandoff ? retry(fadeOutAndGo) : passkey(fadeOutAndGo, selected)"
+        >
+          <template #icon>
+            <AIcon name="key-round" />
+          </template>
+          Try again
+        </AuthButton>
+        <AuthButton
+          v-if="selected?.has_password"
+          variant="secondary"
+          :disabled="busy"
+          @click="leavePasskey('password')"
+        >
+          Use password instead
+        </AuthButton>
+        <AuthButton
+          v-if="selected"
+          class="signin-alternative auth-small"
+          variant="link"
+          :disabled="busy"
+          @click="emailLink(show)"
+        >
+          Email me a link
+        </AuthButton>
+        <AuthButton
+          v-else
+          variant="secondary"
+          :disabled="busy"
+          @click="leavePasskey(knownAccounts.length ? 'known' : 'choose')"
+        >
+          Use another way
+        </AuthButton>
+      </template>
       <template v-else-if="screen === 'passkey' && selected">
         <h1
           class="auth-h1 s"
@@ -518,6 +575,7 @@ const headings: Record<string, string> = {
   choose: 'Sign in',
   known: 'Welcome back',
   passkey: 'Waiting for your passkey…',
+  'passkey-cancelled': 'Passkey cancelled',
   password: 'Enter your password',
   'link-sent': 'Check your email',
   'link-limit': 'Too many sign-in links',
@@ -748,7 +806,7 @@ export default defineComponent({
       if (next !== 'passkey') {
         keyRequest?.abort()
         keyRequest = undefined
-        selected.value = undefined
+        if (next !== 'passkey-cancelled') selected.value = undefined
       } else if (!keyRequest || !selected.value) {
         screens.value?.replace('known')
         return
@@ -991,7 +1049,7 @@ export default defineComponent({
       if (challenge.value) return finishFactor(session, challenge.value.method, go)
     }
 
-    function leavePasskey (screen: 'password' | 'known') {
+    function leavePasskey (screen: 'password' | 'known' | 'choose') {
       screens.value?.replace(screen)
     }
 
@@ -1004,7 +1062,8 @@ export default defineComponent({
       const request = keyRequest = new AbortController()
       if (account) {
         selected.value = account
-        screens.value?.show('passkey')
+        if (screenName.value === 'passkey-cancelled') screens.value?.replace('passkey')
+        else screens.value?.show('passkey')
       }
       const started = beginAction()
       try {
@@ -1013,7 +1072,7 @@ export default defineComponent({
       } catch (error) {
         if (version !== started || request.signal.aborted) return
         if (!cancelledPasskey(error)) fail(error)
-        else if (account) leavePasskey('known')
+        else screens.value?.replace('passkey-cancelled')
       } finally {
         if (keyRequest === request) keyRequest = undefined
         if (version === started) busy.value = false

@@ -91,6 +91,17 @@ if (directory) {
         await capture(page, '3-2', theme)
       })
 
+      test('3.5 · Passkey cancelled', async ({ page }) => {
+        await serveAccounts(page, returning())
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator.credentials, 'get', { value: () => Promise.reject(new DOMException('', 'NotAllowedError')) })
+        })
+        await page.goto('/signin?client=fluidd')
+        await page.locator('.known-choice').first().click()
+        await expect(page.getByRole('heading', { name: 'Passkey cancelled' })).toBeVisible()
+        await capture(page, '3-5', theme)
+      })
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account

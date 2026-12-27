@@ -127,3 +127,62 @@ it('finishes through the existing passkey and handoff requests with the checked 
     ])
   } finally { page.destroy() }
 })
+
+it('closing the browser sheet returns the scene to choose and retry asks for the same account', async () => {
+  const get = vi.fn(pending).mockRejectedValueOnce(new DOMException('', 'NotAllowedError'))
+  const { state } = setup(get)
+  const { page, button, fetch } = await signInPage(state)
+  try {
+    await page.get('.known-choice').trigger('click')
+    await settle()
+    expect(page.get('h1').text()).toBe('Passkey cancelled')
+    expect(page.get('artpanel-stub').attributes('step')).toBe('choose')
+    expect(page.get('.account-chip__email').text()).toBe(row.email)
+    expect(page.text()).toContain('Nothing was signed in. Try again, or use another way.')
+    expect(page.find('[role=alert]').exists()).toBe(false)
+    await button('Try again').trigger('click')
+    await settle()
+    expect(page.get('h1').text()).toBe('Waiting for your passkey…')
+    const options = fetch.mock.calls.filter(([path]) => path.endsWith('passkey/options'))
+    expect(options.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ handle: row.handle }, { handle: row.handle }])
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(state.seen).not.toContain('POST /v1/handoff')
+  } finally { page.destroy() }
+})
+
+it.each(['Use password instead', 'Email me a link', 'Change'])('after cancelling the sheet offers %s without a second credential request', async action => {
+  const { state, get } = setup(vi.fn().mockResolvedValue(null))
+  const { page, button } = await signInPage(state)
+  try {
+    await page.get('.known-choice').trigger('click')
+    await settle()
+    await button(action).trigger('click')
+    await settle()
+    if (action === 'Use password instead') {
+      expect(page.get('h1').text()).toBe('Enter your password')
+      expect(page.get('.account-chip__email').text()).toBe(row.email)
+    } else if (action === 'Change') {
+      expect(page.get('h1').text()).toBe('Welcome back')
+    } else {
+      expect(page.get('h1').text()).toBe('Check your email')
+      expect(state.linkEmail).toBe(row.email)
+    }
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(state.seen).not.toContain('POST /v1/handoff')
+  } finally { page.destroy() }
+})
+
+it('offers another way after an unscoped cancellation without guessing an account', async () => {
+  const { state } = setup(vi.fn().mockRejectedValue(new DOMException('', 'NotAllowedError')))
+  state.known = []
+  const { page, button } = await signInPage(state)
+  try {
+    await button('Sign in with a passkey').trigger('click')
+    await settle()
+    expect(page.get('h1').text()).toBe('Passkey cancelled')
+    expect(page.find('.account-chip').exists()).toBe(false)
+    expect(page.text()).not.toMatch(/Email me a link|Use password instead/)
+    await button('Use another way').trigger('click')
+    expect(page.get('h1').text()).toBe('Sign in')
+  } finally { page.destroy() }
+})
