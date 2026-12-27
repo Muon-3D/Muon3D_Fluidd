@@ -611,6 +611,7 @@ src/services/control/__tests__/stop-own-word.spec.ts :: an address that says it 
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer from before it opened confirms nothing
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer that takes longer than a second changes nothing any more
 src/services/control/__tests__/stop-own-word.spec.ts :: and after it: taken back
+src/services/control/__tests__/stop-own-word.spec.ts :: and no try waits for the question of who took the one before, whether that %s
 src/services/control/__tests__/stop-own-word.spec.ts :: another one has named itself there before the answer came: never "Stopped"
 src/services/control/__tests__/stop-own-word.spec.ts :: another press for the learned one is confirmed at the address: no word of this one
 src/services/control/__tests__/stop-own-word.spec.ts :: another press stops that printer: its ways end here too, and the address gets nothing more either, as ever

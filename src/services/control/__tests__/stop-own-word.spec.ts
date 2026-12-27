@@ -459,6 +459,15 @@ describe('a press that is not confirmed goes on trying', () => {
     expect(left.filter(([to]) => to === 'its key').length).toBeGreaterThan(times)
   })
 
+  it.each([['is answered at once', 0], ['is never answered', 100_000]])('and no try waits for the question of who took the one before, whether that %s', async (_, takes) => {
+    ways = [noting('address', request([10, 'lost'], [10, 'stopped']))]
+    answers = [[20, THIS], [takes, NOBODY]]
+    press()
+    await run(1000)
+    expect(left.map(([, at]) => at)).toEqual([0, 310, 920])
+    expect(stopState.phase).not.toBe('stopped')
+  })
+
   it('only the ways it had at the press, and each of them at once', async () => {
     const asked = vi.fn(() => [noting('address', request([10, 'stopped'])), noting('its key', { send: () => later(10, 'lost' as const) })])
     useStopRoutes({ connected: () => ({ id: 'hazel' }), pagePrinter: () => undefined, knows: () => true, whoIsAt: async () => NOBODY, ways: asked })

@@ -1643,15 +1643,19 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       if (!address) return at && !ownId ? notConfirmedAt(at) : confirmed(ownId, false, at)
       unproven = address
       if (address === target.apiUrl) tookThere()
-      const holds = !doubted.has(address) && (!!said || !askedBefore(address, sentAt))
+      const anew = !said && askedBefore(address, sentAt)
       const question = said ? whoIsAt(address, said) : whoSince(address, sentAt)
       // An address that could not be told once holds the other ways up no more: it gets no entry in `questions`, so
       // nothing waits for it to answer a second time. Its answer is still judged below when it comes.
-      if (holds) questions.add(question)
+      if (!doubted.has(address) && !anew) questions.add(question)
       reword()
-      const found = await question
-      questions.delete(question)
-      judge(address, found, true)
+      const judged = question.then(found => {
+        questions.delete(question)
+        judge(address, found, true)
+      })
+      // Asked again for this stop alone: nor does this way's own next try wait for that.
+      if (anew) judged.catch(error => { console.error('Emergency stop: an answer could not be judged', error) })
+      else await judged
     }
 
     /**
