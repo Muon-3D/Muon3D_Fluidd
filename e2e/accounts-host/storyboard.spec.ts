@@ -89,6 +89,26 @@ if (directory) {
         await page.clock.setFixedTime(now)
       })
 
+      test('2.3–2.5 · Sign in using a password and code', async ({ page }) => {
+        const { state, account } = passwordFixture()
+        account.twoStep = true
+        await serveAccounts(page, state)
+        await page.goto('/signin?client=fluidd')
+        await expect(page.getByRole('link', { name: 'Create account', exact: true })).toBeVisible()
+        await expect(page.locator('.provider-control')).toHaveCount(4)
+        await capture(page, '2-3', theme)
+        await enterPassword(page, state)
+        await expect(page.locator('.account-chip__email')).toHaveText(account.email)
+        await capture(page, '2-4', theme)
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+        await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible()
+        await expect(page.locator('.account-chip__email')).toHaveText(account.email)
+        await page.getByLabel('Digit 1 of 6').focus()
+        await page.keyboard.type('4829')
+        await expect(page.getByLabel('Digit 5 of 6')).toBeFocused()
+        await capture(page, '2-5', theme)
+      })
+
       test('2.6 · Offer a passkey', async ({ page }) => {
         const { state } = passwordFixture()
         state.passkeyPrompt = 'show'

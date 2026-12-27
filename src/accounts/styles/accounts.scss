@@ -26,8 +26,13 @@ body {
 .auth-h1 {
   margin: 0;
   color: var(--m3d-text);
-  font: 400 26px / 32px var(--m3d-font-display);
-  letter-spacing: -0.005em;
+  font: 700 28px / 32px var(--m3d-font-sans);
+  letter-spacing: -0.015em;
+
+  @media (width < 768px) {
+    font-size: 24px;
+    line-height: 30px;
+  }
 
   &.s {
     font-size: 20px;
@@ -38,8 +43,8 @@ body {
 .auth-sub {
   margin: -8px 0 8px;
   color: var(--m3d-text-muted);
-  font-size: 15px;
-  line-height: 24px;
+  font-size: 14px;
+  line-height: 22px;
 
   b {
     color: var(--m3d-text);

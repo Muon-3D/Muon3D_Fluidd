@@ -66,7 +66,7 @@ export default defineComponent({
   gap: 9px;
   width: 100%;
   min-width: 96px;
-  height: 48px;
+  height: 44px;
   padding: 0 18px;
   border: 0;
   border-radius: var(--m3d-radius-pill);
@@ -75,6 +75,11 @@ export default defineComponent({
   font: 600 14px / 20px var(--m3d-font-sans);
   cursor: pointer;
   transition: transform var(--m3d-motion-press-out) var(--m3d-ease-standard);
+
+  @media (width < 768px) {
+    height: 50px;
+    font-size: 15px;
+  }
 
   .auth-row > & {
     width: auto;
@@ -89,6 +94,11 @@ export default defineComponent({
     transform: scale(var(--m3d-motion-press-scale));
     transition-duration: var(--m3d-motion-press-in);
   }
+}
+
+.theme--light .auth-button--primary:not([aria-disabled]) {
+  background: color-mix(in srgb, var(--m3d-accent) 96%, black);
+  color: white;
 }
 
 .auth-button--secondary {

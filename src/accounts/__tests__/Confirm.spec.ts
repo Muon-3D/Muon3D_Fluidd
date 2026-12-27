@@ -63,7 +63,7 @@ describe('staff confirmation', () => {
     expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
     expect(wrapper.findComponent(RouterLinkStub).text()).toBe('Other ways to sign in')
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/signin', query: { client, return: target, other: '1' } })
-    expect(wrapper.text()).not.toMatch(/Create an account|Google/)
+    expect(wrapper.text()).not.toMatch(/Create (?:an )?account|Google/)
     expect(replace).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledWith(`/v1/auth/confirm-context?client=${client}`, expect.objectContaining({
       credentials: 'same-origin',

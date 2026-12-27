@@ -116,8 +116,8 @@ export default defineComponent({
   margin-bottom: 32px;
   border-radius: 4px;
   color: var(--m3d-text);
-  font: 18px / 20px var(--m3d-font-display);
-  letter-spacing: 0;
+  font: 400 15px / 16px var(--m3d-font-display);
+  letter-spacing: 0.24em;
   text-decoration: none;
 }
 
@@ -129,56 +129,20 @@ export default defineComponent({
   line-height: 16px;
 }
 
-.theme--light .auth-page--gate {
-  ::v-deep .auth-button--primary:not([aria-disabled]),
-  ::v-deep .a-btn--primary {
-    background: color-mix(in srgb, var(--m3d-accent) 96%, black);
-    color: white;
-  }
+.theme--light .auth-page--gate ::v-deep .a-btn--primary {
+  background: color-mix(in srgb, var(--m3d-accent) 96%, black);
+  color: white;
 }
 
 .auth-page--gate {
-  .auth-wordmark {
-    font-size: 15px;
-    line-height: 16px;
-    letter-spacing: 0.24em;
-  }
-
   .auth-foot-arrow {
     display: none;
   }
 
-  ::v-deep .auth-h1 {
-    font: 700 28px / 32px var(--m3d-font-sans);
-    letter-spacing: -0.015em;
-  }
-
-  ::v-deep .account-chip {
-    min-height: 44px;
-    background: var(--m3d-surface);
-  }
-
-  ::v-deep .account-chip__email {
-    font-size: 14px;
-  }
-
-  ::v-deep .account-chip__avatar {
-    color: var(--m3d-accent-text);
-  }
-
-  ::v-deep .auth-button:not(.auth-button--link),
   ::v-deep .a-btn {
     height: 44px;
-  }
 
-  @media (width < 768px) {
-    ::v-deep .auth-h1 {
-      font-size: 24px;
-      line-height: 30px;
-    }
-
-    ::v-deep .auth-button:not(.auth-button--link),
-    ::v-deep .a-btn {
+    @media (width < 768px) {
       height: 50px;
       font-size: 15px;
     }

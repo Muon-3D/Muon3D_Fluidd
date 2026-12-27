@@ -91,7 +91,7 @@ test('other ways to sign in: the ordinary choices for this site, and the way bac
   await page.getByRole('link', { name: 'Other ways to sign in' }).click()
   await expect(heading(page, 'Sign in to Admin')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Email' })).toBeVisible()
-  await expect(page.getByText('Create an account')).toHaveCount(0)
+  await expect(page.getByText(/Create (?:an )?account/)).toHaveCount(0)
   await page.getByRole('link', { name: 'Back to your passkey' }).click()
   await expect(page.getByRole('button', { name: 'Use your passkey' })).toBeVisible()
   await expect(page).toHaveURL(url => url.pathname === '/confirm' && url.searchParams.get('return') === target)

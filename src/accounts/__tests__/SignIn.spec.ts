@@ -247,7 +247,7 @@ it('"Other ways to sign in" for staff: the site by name, the way back to the pas
     await vi.waitFor(() => expect(wrapper.find('#accounts-signin-email').exists()).toBe(true))
     expect(wrapper.find('h1').text()).toBe('Sign in to Fleet')
     expect(wrapper.text()).toContain('Then you confirm with your passkey.')
-    expect(wrapper.text()).not.toMatch(/Create an account|Sign in with a passkey/)
+    expect(wrapper.text()).not.toMatch(/Create (?:an )?account|Sign in with a passkey/)
     await vi.waitFor(() => expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({
       path: '/confirm', query: { client: 'fleet', return: query.return }
     }))

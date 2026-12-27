@@ -28,6 +28,10 @@ it('offers at most four different remembered accounts, with the last one marked 
     await button('Use another account').trigger('click')
     expect(page.get('h1').text()).toBe('Sign in')
     expect(page.get<HTMLInputElement>('#accounts-signin-email').element.value).toBe('')
+    expect(page.get('.auth-small').text().replace(/\s+/g, ' ')).toBe('New here? Create account')
+    const link = page.get('.auth-small a')
+    expect(link.text()).toBe('Create account')
+    expect(link.element.compareDocumentPosition(button('Continue').element)).toBe(Node.DOCUMENT_POSITION_PRECEDING)
   } finally { page.destroy() }
 })
 

@@ -335,14 +335,14 @@
           v-else
           class="auth-text auth-small"
         >
-          New to MUON3D? <router-link
+          New here? <router-link
             v-if="clientChecked"
             class="auth-link"
             :to="{ path: '/signup', query: forwardQuery }"
           >
-            Create an account
+            Create account
           </router-link>
-          <span v-else>Create an account</span>
+          <span v-else>Create account</span>
         </p>
       </template>
       <template v-else-if="screen === 'link-sent' && linkRequest">
@@ -1302,8 +1302,8 @@ a.auth-link {
 }
 
 .signin-skeleton span {
-  height: 48px;
-  border-radius: var(--m3d-radius-sm);
+  height: 52px;
+  border-radius: 14px;
   background: var(--m3d-fill-2);
 }
 
