@@ -182,7 +182,7 @@ export default defineComponent({
       polling = new AbortController()
       try {
         const state = await linkStatus(asked, polling.signal)
-        if (asked === current.value && mounted) onState(state)
+        if (asked === current.value && mounted && !stopped) onState(state)
       } catch { /* a missed poll is retried; the code still works */ }
       schedule()
     }
@@ -208,7 +208,7 @@ export default defineComponent({
       codeError.value = ''
       issue.value = null
       try {
-        const answer = await redeemCode(current.value.requestId, code)
+        const answer = await redeemCode(current.value.requestId, code, current.value.pollProof)
         if (!mounted) return
         stopPolling()
         if (answer.kind === 'mfa') emit('mfa', answer.token)
@@ -218,11 +218,13 @@ export default defineComponent({
         if (error instanceof ApiProblem && error.status === 429) {
           emit('limit', error.retryAfterS ?? 60)
         } else if (error instanceof ApiProblem && error.status === 401) {
-          if (error.code === 'magic_code_burned') {
+          if (error.code === 'code_invalid') {
+            reject("That code didn't work. Check it and try again.")
+          } else {
             reject("That code can't be used any more. Send a new one.")
             waiting.value = false
-          } else {
-            reject("That code didn't work. Check it and try again.")
+            otherDevice.value = false
+            stopPolling()
           }
         } else {
           issue.value = signInIssue(error, false)

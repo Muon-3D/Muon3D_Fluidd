@@ -49,6 +49,7 @@ function linkCases () {
   test('4.1 asks for the link, shows the chip, code boxes and a disabled resend countdown', async ({ page }) => {
     const state = await askForLink(page)
     await expect(title(page, 'Check your email')).toBeVisible()
+    await expect(page.locator('.link-sent .auth-button--secondary')).toHaveCSS('height', page.viewportSize()!.width < 768 ? '50px' : '44px')
     expect(state.linkRequests).toEqual([{ email: account.email, client_id: 'fluidd' }])
     await expect(page.getByText(account.email)).toBeVisible()
     await expect(page.getByText('We sent a sign-in link and a 6-digit code. The link works once, for 15 minutes.')).toBeVisible()

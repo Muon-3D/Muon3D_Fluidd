@@ -203,6 +203,23 @@ if (directory) {
         await capture(page, '3-5', theme)
       })
 
+      test('4.1 and 4.5b · Check the email or sign in here too', async ({ page }, info) => {
+        const { state, account } = passwordFixture()
+        account.email = '•••@gmail.com'
+        await serveAccounts(page, state)
+        await page.goto('/signin?client=fluidd')
+        await enterPassword(page, state)
+        await page.getByRole('button', { name: 'Email me a sign-in link instead' }).click()
+        await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+        await expect(page.getByRole('link', { name: /Open Gmail/ })).toHaveCount(info.project.name === 'host-phone' ? 0 : 1)
+        await expect(page.getByRole('group', { name: '6-digit code' })).toBeVisible()
+        await capture(page, '4-1', theme)
+        state.linkState = 'used'
+        await expect(page.getByRole('heading', { name: 'Signed in on another device' })).toBeVisible()
+        await expect(page.getByRole('group', { name: '6-digit code' })).toBeVisible()
+        await capture(page, '4-5b', theme)
+      })
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account
