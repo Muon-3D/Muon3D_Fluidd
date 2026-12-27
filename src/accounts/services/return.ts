@@ -45,8 +45,8 @@ export function parseReturn (query: SignInQuery): string | null {
 }
 
 /** Optional setup is skipped on a request for fresh authentication. */
-export function isStepUp (query: SignInQuery & { flow?: unknown }): boolean {
-  if (query.flow) return true
+export function isStepUp (query: SignInQuery & { flow?: unknown, prompt?: unknown, max_age?: unknown }): boolean {
+  if (query.flow || query.max_age != null || (typeof query.prompt === 'string' && query.prompt.split(' ').includes('login'))) return true
   const target = parseReturn(query)
   if (!target?.startsWith('/authorize?')) return false
   const params = new URLSearchParams(target.slice('/authorize?'.length))

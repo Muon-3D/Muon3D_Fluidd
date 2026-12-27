@@ -61,6 +61,10 @@
         :method="challenge.method"
         :origin="challenge.method"
         :email="email"
+        :approval="challenge.approval"
+        :client="clientId === 'fluidd' ? 'Control' : clientName"
+        @scene="challenge.scene = $event"
+        @passkey="startPasskeyInstead(fadeOutAndGo)"
         @back="endChallenge"
         @cancel="cancelChallenge"
         @change="changeEmail(show)"
@@ -559,6 +563,8 @@ import PasskeyOffer from '../components/screens/PasskeyOffer.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
 import { ApiProblem, apiFetch, clearTokensNow } from '../services/api'
+import { readApproval, type AppApproval } from '../services/app-approval'
+import { phoneApprovalEnabled } from '../services/phone-feature'
 import { getClient } from '../services/clients'
 import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
@@ -611,7 +617,13 @@ const serverCopy = 'Something went wrong on our side. Try again.'
 const CLIENT_LOOKUP_TIMEOUT_MS = 5000
 type Show = (screen: string, direction?: 'forward' | 'back') => void
 type Go = (url: string) => void
-type Challenge = { token: string, receivedAt: number, method: 'password' | 'link' }
+type Challenge = {
+  token: string
+  receivedAt: number
+  method: 'password' | 'link'
+  approval?: AppApproval
+  scene: ArtStep
+}
 type SignInIssue = AuthIssue | { kind: 'expired', restartUrl: string | null, code?: string, requestId?: string | null }
 const unavailableProviders = providerIds.map(id => ({ id, enabled: false }))
 
@@ -664,7 +676,6 @@ export default defineComponent({
     let pendingChangeEmail = false
     const screenName = ref(initialScreen.value)
     const screens = ref<InstanceType<typeof AuthScreens>>()
-    const scene = computed(() => scenes[screenName.value] ?? 'choose')
     const desktop = ref(false)
     provide(signInFocus, desktop)
     const loadingChoices = ref(initialScreen.value === 'choose')
@@ -697,6 +708,7 @@ export default defineComponent({
           : takeDoneNotice() ?? queryNotice(query.error, query.provider))
       : null)
     const challenge = ref<Challenge | null>(null)
+    const scene = computed(() => challenge.value?.scene ?? scenes[screenName.value] ?? 'choose')
     const linkRequest = ref<LinkRequest | null>(null)
     const linkSeconds = ref(60)
     const limits = ref(0)
@@ -979,8 +991,8 @@ export default defineComponent({
       show('forgot')
     }
 
-    function startChallenge (token: string, method: Challenge['method'], show: Show, receivedAt = Date.now()) {
-      challenge.value = { token, method, receivedAt }
+    function startChallenge (token: string, method: Challenge['method'], show: Show, approval?: AppApproval) {
+      challenge.value = { token, method, receivedAt: Date.now(), approval, scene: 'code' }
       show('code')
     }
 
@@ -1086,7 +1098,8 @@ export default defineComponent({
             return
           }
           if (error.status === 403 && typeof error.ext.mfa_token === 'string' && error.ext.mfa_token) {
-            startChallenge(error.ext.mfa_token, 'password', show)
+            const offer = phoneApprovalEnabled && !staff && !isStepUp(query) ? readApproval(error.ext.app_approval) : undefined
+            startChallenge(error.ext.mfa_token, 'password', show, offer)
             return
           }
         }
@@ -1098,6 +1111,11 @@ export default defineComponent({
 
     function finishMfa (session: SignInSession, go: Go) {
       if (challenge.value) return finishFactor(session, challenge.value.method, go)
+    }
+
+    function startPasskeyInstead (go: Go) {
+      screens.value?.replace('choose')
+      return passkey(go)
     }
 
     function leavePasskey (screen: 'password' | 'known' | 'choose') {
@@ -1238,6 +1256,7 @@ export default defineComponent({
       linkRequest,
       linkSeconds,
       startChallenge,
+      startPasskeyInstead,
       clientId,
       fieldError,
       finishMfa,

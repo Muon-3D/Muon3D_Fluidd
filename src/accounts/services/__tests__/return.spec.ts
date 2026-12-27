@@ -33,6 +33,9 @@ describe('sign-in return', () => {
   it('skips optional enrollment during fresh authentication', () => {
     expect(isStepUp({ return: target })).toBe(false)
     expect(isStepUp({ flow: 'test' })).toBe(true)
+    expect(isStepUp({ prompt: 'login' })).toBe(true)
+    expect(isStepUp({ max_age: '0' })).toBe(true)
+    expect(isStepUp({ prompt: 'consent' })).toBe(false)
     expect(isStepUp({ return: target + '&max_age=0' })).toBe(true)
     expect(isStepUp({ return: target + '&prompt=consent+login' })).toBe(true)
   })
