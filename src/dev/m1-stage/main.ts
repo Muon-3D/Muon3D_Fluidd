@@ -6,7 +6,8 @@ import type { DrawnState } from '@/services/m1-3d/m1-viewer'
 import { NO_COLOUR, type Toolpath } from '@/services/m1-3d/toolpath'
 import { motionPathFrom } from '@/services/m1-3d/motion'
 import type { MachineState } from '@/services/m1-3d/look/clips/state'
-import { axesAt, EXAMPLES, exampleOf, FITTED, M1_ENDS, stateAt, type Example } from '@/services/m1-3d/look/clips/examples'
+import { axesAt, EXAMPLES, exampleOf, FITTED, lastOf, M1_ENDS, stateAt, type Example } from '@/services/m1-3d/look/clips/examples'
+import { lookAt } from '@/services/m1-3d/look/clips/status-lights'
 
 /**
  * The live printer in every state it can be in, without a printer. Run the page (npm run dev) and open
@@ -77,6 +78,9 @@ let drawn: DrawnState | null = null
 let frames = 0
 let machine: MachineState = { ...FITTED }
 let story: { example: Example, from: number } | null = null
+/** Which of the printer's status lights a story shows now, by name. */
+let lit = ''
+const lessMotion = () => !modelSettings.animations || matchMedia('(prefers-reduced-motion: reduce)').matches
 const loops = query.get('loop') !== '0'
 
 function tell (next: MachineState, axes: { x: number, y: number, z: number }) {
@@ -121,13 +125,15 @@ function tick () {
   if (story) {
     const at = performance.now() - story.from
     const { example } = story
-    const ends = Math.max(1500, ...example.steps.map(s => s.at), ...(example.axes ?? []).map(s => s.at)) + 3000
+    const ends = Math.max(1500, lastOf(example)) + 3000
     if (example.grows && sync.setFileDone(Math.round((example.printed! + example.grows * Math.min(1, at / 8000)) * path.count))) viewer.wake()
     if (example.prints) follow(example.printed!, at, performance.now())
-    tell(stateAt(example, at), example.prints ? axesNow : axesAt(example, at))
+    lit = lookAt(example.lights ?? [], at) ?? ''
+    tell(stateAt(example, at, !lessMotion()), example.prints ? axesNow : axesAt(example, at))
     if (at > ends && !example.prints) {
       if (loops) play(example.name)
-      else story = null
+      // Its status lights go on breathing; for somebody who wants less motion they stand still.
+      else if (!example.lights || lessMotion()) story = null
     }
   }
   requestAnimationFrame(tick)
@@ -136,6 +142,7 @@ function tick () {
 /** One state by hand, without a story: set({ plate: 'off' }). A printer that says something has been heard. */
 function set (part: Partial<MachineState>) {
   story = null
+  lit = ''
   tell({ ...machine, heard: true, ...part }, { x: 100, y: 90, z: 40 })
 }
 
@@ -158,7 +165,7 @@ viewer.follow(sync)
 viewer.onDraw = state => {
   drawn = state
   frames++
-  out.textContent = Object.entries(state.clips ?? {}).map(([k, v]) => `${k}: ${v.move ?? v.state}`).join('   ') + (sync.clips.words ? `   “${sync.clips.words}”` : '')
+  out.textContent = Object.entries(state.clips ?? {}).map(([k, v]) => `${k}: ${v.move ?? v.state}`).join('   ') + (lit && `   status lights: ${lit}`) + (sync.clips.words ? `   “${sync.clips.words}”` : '')
 }
 const ready = new Promise<void>(resolve => {
   viewer.onFrame = () => {

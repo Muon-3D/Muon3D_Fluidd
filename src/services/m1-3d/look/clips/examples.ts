@@ -1,5 +1,6 @@
 import { NOTHING_KNOWN, type MachineState } from './state'
 import type { HomingEnds } from '../../homing-glide'
+import { FLASH, lightsAt, type Lights, type StatusLook } from './status-lights'
 
 /**
  * Every state the 3D view can show, without a printer: for the preview (src/dev/m1-stage), the tests and the pictures.
@@ -20,6 +21,8 @@ export interface Example {
   grows?: number;
   /** It is being printed: the head goes along its lines, as reports from a printer would have it. */
   prints?: boolean;
+  /** What a real M1's status lights show meanwhile (status-lights.ts). None: the printer says nothing about them. */
+  lights?: Lights;
 }
 
 /** Where an M1 finds the ends of its axes, as its configuration says. */
@@ -65,6 +68,17 @@ const POINTS = PLAN.map((_, i) => PLAN[(i >> 2) % 2 ? (i | 3) - (i & 3) : i]).ma
 const POINT_MS = 720
 const rainbow = (shift: number, n = 14) => Array.from({ length: n }, (_, i) => [0, 1, 2].map(k => 0.5 + 0.5 * Math.cos((i / n + shift + k / 3) * Math.PI * 2)))
 
+/** The printer's own look when it waits for something to do; most of what happens doesn't change it. */
+const READY: Lights = [{ at: 0, look: 'ready' }]
+/** A flash as a part comes off or goes on, then the look that was on record. */
+const flash = (at: number, then: StatusLook): Lights => [{ at, look: 'connected' }, { at: at + FLASH * 1000, look: then }]
+const printed = (progress: number, at = 0): Lights => [{ at, look: 'printing', progress }]
+/** The eight looks, one after the other, for the story that shows them all; the flash goes back to "ready" each time. */
+const EIGHT: Lights = [
+  ...READY, ...flash(3000, 'ready'), ...flash(4500, 'ready'), { at: 6000, look: 'setup', perSecond: 34 }, { at: 9000, look: 'printing', perSecond: 34 },
+  { at: 12000, look: 'info' }, { at: 15000, look: 'warning' }, { at: 18000, look: 'error' }, { at: 21000, look: 'complete' }
+]
+
 export const EXAMPLES: readonly Example[] = [
   {
     name: 'homing',
@@ -77,14 +91,16 @@ export const EXAMPLES: readonly Example[] = [
       { at: 3700, set: { homing: 'z', homed: { x: true, y: true, z: false } } },
       { at: 9400, set: { homing: 'none', homed: { x: true, y: true, z: true }, activity: 'idle' } }
     ],
-    axes: [{ at: 0, x: 200, y: 180, z: 0 }, { at: 1900, y: 170 }, { at: 3700, x: 100, y: 66, ms: 900 }, { at: 9400, z: 10, ms: 600 }, { at: 10100, x: 195, y: 175, z: 60, ms: 1800 }]
+    axes: [{ at: 0, x: 200, y: 180, z: 0 }, { at: 1900, y: 170 }, { at: 3700, x: 100, y: 66, ms: 900 }, { at: 9400, z: 10, ms: 600 }, { at: 10100, x: 195, y: 175, z: 60, ms: 1800 }],
+    lights: READY
   },
   {
     name: 'touch',
     title: 'One touch of the plate',
     before: { activity: 'moving' },
     steps: [{ at: 700, set: { touch: { x: 100, y: 90, z: 0.012, no: 1, homing: true } } }, { at: 1700, set: { touch: { x: 100, y: 90, z: 0.010, no: 2, homing: true } } }],
-    axes: [{ at: 0, x: 100, y: 90, z: 8 }, { at: 450, z: 0.2 }, { at: 900, z: 4 }, { at: 1450, z: 0.2 }, { at: 1900, z: 8 }]
+    axes: [{ at: 0, x: 100, y: 90, z: 8 }, { at: 450, z: 0.2 }, { at: 900, z: 4 }, { at: 1450, z: 0.2 }, { at: 1900, z: 8 }],
+    lights: READY
   },
   {
     name: 'mesh',
@@ -95,52 +111,57 @@ export const EXAMPLES: readonly Example[] = [
       { at: 700 + POINTS.length * POINT_MS, set: { touch: null, mesh: { points: POINTS, planned: PLAN, over: true }, activity: 'idle' as const } }
     ],
     // Off to the next place, down onto the glass for the touch, and off it again.
-    axes: POINTS.flatMap((p, i) => [{ at: i * POINT_MS, x: p.x, y: p.y, z: 3, ms: 330 }, { at: i * POINT_MS + 330, z: 0, ms: 70 }, { at: i * POINT_MS + 470, z: 3, ms: 100 }])
+    axes: POINTS.flatMap((p, i) => [{ at: i * POINT_MS, x: p.x, y: p.y, z: 3, ms: 330 }, { at: i * POINT_MS + 330, z: 0, ms: 70 }, { at: i * POINT_MS + 470, z: 3, ms: 100 }]),
+    lights: READY
   },
-  { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true },
-  { name: 'plate', title: 'The plate comes off and goes back', steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }] },
-  { name: 'plate-with-print', title: 'A finished print is taken off with the plate, and the plate goes back without it', before: { part: 'unsensed' }, steps: [{ at: 300, set: { plate: 'off' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4 },
-  { name: 'plate-mid-print', title: 'The plate comes off in the middle of a print, and goes back with it', before: PRINTING, steps: [{ at: 300, set: { plate: 'off', activity: 'paused', pauseReason: 'plate_removed' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4 },
-  { name: 'plate-unknown', title: 'The printer can’t say whether the plate is on', steps: [{ at: 300, set: { plate: 'unknown' } }, { at: 3000, set: { plate: 'on' } }] },
-  { name: 'part', title: 'A finished print, until somebody says the plate is clear', before: PRINTING, steps: [{ at: 600, set: { activity: 'idle', part: 'left', fan: 0, nozzle: { now: 200, target: 0 }, bed: { now: 58, target: 0 } } }, { at: 4000, set: { part: 'none' } }], printed: 1 },
-  { name: 'part-unknown', title: 'After a restart: is there still a print?', before: { part: 'unknown' }, steps: [] },
-  { name: 'both-off', title: 'A printer whose plate is off and whose toolhead is disconnected, as the page opens', before: { plate: 'off', connector: 'off', laid: true }, steps: [{ at: 3000, set: { connector: 'on' } }, { at: 5600, set: { plate: 'on' } }], printed: 0.25 },
-  { name: 'belts-sideways', title: 'The toolhead goes from side to side: the belt in the channel runs both ways', before: { plate: 'off', laid: true }, steps: [], axes: [{ at: 0, x: 55, y: 145 }, ...[0, 1, 2].flatMap(i => [{ at: 400 + i * 2600, x: 150, ms: 1300 }, { at: 1700 + i * 2600, x: 55, ms: 1300 }])] },
-  { name: 'belts-back-and-forth', title: 'The rail goes back and forth: both strands in the channel run with it', before: { plate: 'off', laid: true }, steps: [], axes: [{ at: 0, x: 150, y: 60 }, ...[0, 1, 2].flatMap(i => [{ at: 400 + i * 2600, y: 155, ms: 1300 }, { at: 1700 + i * 2600, y: 60, ms: 1300 }])] },
-  { name: 'belts-round', title: 'The toolhead goes round: the belt does both at once', before: { plate: 'off', laid: true }, steps: [], axes: [{ at: 0, x: 145, y: 115 }, ...Array.from({ length: 49 }, (_, i) => ({ at: 400 + i * 160, x: 105 + 40 * Math.cos((i + 1) * Math.PI / 8), y: 115 + 40 * Math.sin((i + 1) * Math.PI / 8), ms: 160 }))] },
-  { name: 'connector', title: 'The hose’s connector comes off and goes on', steps: [{ at: 300, set: { connector: 'unlocking' } }, { at: 1100, set: { connector: 'off' } }, { at: 4700, set: { connector: 'on' } }] },
-  { name: 'connector-unknown', title: 'The printer can’t say whether the toolhead is there', steps: [{ at: 300, set: { connector: 'unknown' } }] },
-  { name: 'lever', title: 'The lever at the back opens and closes', steps: [{ at: 300, set: { lever: 'open' } }, { at: 2400, set: { lever: 'closed' } }] },
-  { name: 'spine', title: 'The spine is folded down, with everything still on it', before: { laid: true }, steps: [{ at: 400, set: { spine: 'folded', lever: 'unknown', plate: 'unknown', homed: { x: false, y: false, z: false } } }], printed: 0.25 },
-  { name: 'spine-up', title: 'The spine comes up again, is locked, and the plate goes on', before: { spine: 'folded', lever: 'unknown', plate: 'unknown', homed: { x: false, y: false, z: false } }, steps: [{ at: 500, set: { spine: 'up', lever: 'open' } }, { at: 3900, set: { lever: 'closed' } }, { at: 8000, set: { plate: 'on' } }] },
-  { name: 'spine-flush', title: 'Folded and its hose unplugged: the toolhead lies against the spine, and clears the way before that comes up', before: { spine: 'folded', lever: 'unknown', plate: 'unknown', homed: { x: false, y: false, z: false } }, steps: [{ at: 700, set: { connector: 'off' } }, { at: 5200, set: { spine: 'up', lever: 'open' } }] },
-  { name: 'spine-cleared', title: 'The spine is folded down after everything has been taken off it', before: { plate: 'off', filament: 'empty', lever: 'open' }, steps: [{ at: 400, set: { spine: 'folded', lever: 'unknown', homed: { x: false, y: false, z: false } } }, { at: 7500, set: { spine: 'up', lever: 'open' } }] },
-  { name: 'filament', title: 'Filament loaded, then taken out', before: { filament: 'empty', colour: 'unknown', material: 'unknown' }, steps: [{ at: 300, set: { feed: 'loading' } }, { at: 900, set: { filament: 'loaded', colour: 0x0f9a8e, material: 'PLA' } }, { at: 3600, set: { feed: 'still' } }, { at: 4600, set: { feed: 'unloading' } }, { at: 5000, set: { filament: 'empty' } }, { at: 7200, set: { feed: 'still' } }] },
-  { name: 'grab', title: 'The toolhead takes hold of the filament, or doesn’t', before: { filament: 'empty' }, steps: [{ at: 300, set: { feed: 'loading' } }, { at: 1500, set: { feed: 'failed' } }, { at: 3200, set: { feed: 'loading' } }, { at: 4400, set: { feed: 'grabbed', filament: 'loaded' } }] },
-  { name: 'run-out', title: 'The filament has run out', before: PRINTING, steps: [{ at: 800, set: { runOut: true, filament: 'empty', activity: 'paused', pauseReason: 'filament_out' } }], printed: 0.4 },
-  { name: 'change', title: 'Another filament: the old one out, its spool off, a new spool on, the new one in', steps: [{ at: 500, set: { colour: 0xe8622c, material: 'PETG' } }] },
-  { name: 'change-by-hand', title: 'The same by hand: the sensor sees the old one go and the new one come', steps: [{ at: 400, set: { feed: 'unloading' } }, { at: 700, set: { filament: 'empty' } }, { at: 3600, set: { feed: 'loading', filament: 'loaded', colour: 0x3b6fe0, material: 'PETG' } }, { at: 9000, set: { feed: 'still' } }] },
-  { name: 'colour', title: 'Another colour, in the middle of a print', before: PRINTING, steps: [{ at: 600, set: { colour: 0xe8622c, material: 'PETG' } }, { at: 4600, set: { colour: 0x3b6fe0 } }], printed: 0.15, grows: 0.55 },
-  { name: 'heating', title: 'Heating up, then cooling down', steps: [...[24, 60, 110, 160, 200, 219].map((now, i) => ({ at: 300 + i * 600, set: { nozzle: { now, target: 220 }, bed: { now: 23 + i * 7, target: 60 } } })), { at: 4200, set: { ...HOT } }, { at: 5600, set: { nozzle: { now: 190, target: 0 }, bed: { now: 55, target: 0 } } }, { at: 7000, set: { nozzle: { now: 60, target: 0 }, bed: { now: 35, target: 0 } } }] },
-  { name: 'fans', title: 'The fans, and one that fails', before: { ...HOT, activity: 'printing', part: 'growing' }, steps: [{ at: 300, set: { fan: 0.4 } }, { at: 1500, set: { fan: 1 } }, { at: 3600, set: { fan: 0, fanFault: true, faults: ['fan_fault'], activity: 'paused', pauseReason: 'fan_fault' } }], printed: 0.2 },
-  { name: 'pause', title: 'Paused, then going on', before: PRINTING, steps: [{ at: 600, set: { activity: 'paused', pauseReason: 'user', cooling: true, nozzle: { now: 180, target: 0 } } }, { at: 3600, set: { ...PRINTING, pauseReason: null, cooling: false } }], printed: 0.4 },
-  { name: 'fault-bed', title: 'The bed has no power', before: PRINTING, steps: [{ at: 600, set: { activity: 'paused', faults: ['bed_power_fault'], pauseReason: 'bed_power_fault' } }], printed: 0.4 },
-  { name: 'fault-hotend', title: 'The hot end’s sensor fails', steps: [{ at: 600, set: { activity: 'fault', faults: ['hotend_failed'] } }] },
-  { name: 'stopped', title: 'An emergency stop', before: PRINTING, steps: [{ at: 900, set: { activity: 'stopped' } }], axes: [{ at: 0, x: 60, y: 60, z: 30 }, { at: 100, x: 150 }, { at: 700, x: 60 }], printed: 0.4 },
-  { name: 'offline', title: 'No connection', before: PRINTING, steps: [{ at: 600, set: { ...NOTHING_KNOWN, activity: 'offline' } }, { at: 4000, set: { ...FITTED, ...PRINTING } }], printed: 0.4 },
+  { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true, lights: printed(30) },
+  { name: 'plate', title: 'The plate comes off and goes back', steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }], lights: [...READY, ...flash(300, 'ready'), ...flash(3000, 'ready')] },
+  { name: 'plate-with-print', title: 'A finished print is taken off with the plate, and the plate goes back without it', before: { part: 'unsensed' }, steps: [{ at: 300, set: { plate: 'off' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4, lights: [{ at: 0, look: 'complete' }, ...flash(300, 'ready'), ...flash(3200, 'ready')] },
+  { name: 'plate-mid-print', title: 'The plate comes off in the middle of a print, and goes back with it', before: PRINTING, steps: [{ at: 300, set: { plate: 'off', activity: 'paused', pauseReason: 'plate_removed' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4, lights: [...printed(40), ...flash(300, 'warning'), ...flash(3200, 'warning')] },
+  { name: 'plate-unknown', title: 'The printer can’t say whether the plate is on', steps: [{ at: 300, set: { plate: 'unknown' } }, { at: 3000, set: { plate: 'on' } }], lights: READY },
+  { name: 'part', title: 'A finished print, until somebody says the plate is clear', before: PRINTING, steps: [{ at: 600, set: { activity: 'idle', part: 'left', fan: 0, nozzle: { now: 200, target: 0 }, bed: { now: 58, target: 0 } } }, { at: 4000, set: { part: 'none' } }], printed: 1, lights: [...printed(100), { at: 600, look: 'complete' }, { at: 4000, look: 'ready' }] },
+  { name: 'part-unknown', title: 'After a restart: is there still a print?', before: { part: 'unknown' }, steps: [], lights: READY },
+  { name: 'both-off', title: 'A printer whose plate is off and whose toolhead is disconnected, as the page opens', before: { plate: 'off', connector: 'off', laid: true }, steps: [{ at: 3000, set: { connector: 'on' } }, { at: 5600, set: { plate: 'on' } }], printed: 0.25, lights: [...READY, ...flash(3000, 'ready'), ...flash(5600, 'ready')] },
+  { name: 'belts-sideways', title: 'The toolhead goes from side to side: the belt in the channel runs both ways', before: { plate: 'off', laid: true }, steps: [], axes: [{ at: 0, x: 55, y: 145 }, ...[0, 1, 2].flatMap(i => [{ at: 400 + i * 2600, x: 150, ms: 1300 }, { at: 1700 + i * 2600, x: 55, ms: 1300 }])], lights: READY },
+  { name: 'belts-back-and-forth', title: 'The rail goes back and forth: both strands in the channel run with it', before: { plate: 'off', laid: true }, steps: [], axes: [{ at: 0, x: 150, y: 60 }, ...[0, 1, 2].flatMap(i => [{ at: 400 + i * 2600, y: 155, ms: 1300 }, { at: 1700 + i * 2600, y: 60, ms: 1300 }])], lights: READY },
+  { name: 'belts-round', title: 'The toolhead goes round: the belt does both at once', before: { plate: 'off', laid: true }, steps: [], axes: [{ at: 0, x: 145, y: 115 }, ...Array.from({ length: 49 }, (_, i) => ({ at: 400 + i * 160, x: 105 + 40 * Math.cos((i + 1) * Math.PI / 8), y: 115 + 40 * Math.sin((i + 1) * Math.PI / 8), ms: 160 }))], lights: READY },
+  { name: 'connector', title: 'The hose’s connector comes off and goes on', steps: [{ at: 300, set: { connector: 'unlocking' } }, { at: 1100, set: { connector: 'off' } }, { at: 4700, set: { connector: 'on' } }], lights: [...READY, ...flash(300, 'ready'), ...flash(1100, 'ready'), ...flash(4700, 'ready')] },
+  { name: 'connector-unknown', title: 'The printer can’t say whether the toolhead is there', steps: [{ at: 300, set: { connector: 'unknown' } }], lights: READY },
+  { name: 'lever', title: 'The lever at the back opens and closes', steps: [{ at: 300, set: { lever: 'open' } }, { at: 2400, set: { lever: 'closed' } }], lights: READY },
+  { name: 'spine', title: 'The spine is folded down, with everything still on it', before: { laid: true }, steps: [{ at: 400, set: { spine: 'folded', lever: 'unknown', plate: 'unknown', homed: { x: false, y: false, z: false } } }], printed: 0.25, lights: READY },
+  { name: 'spine-up', title: 'The spine comes up again, is locked, and the plate goes on', before: { spine: 'folded', lever: 'unknown', plate: 'unknown', homed: { x: false, y: false, z: false } }, steps: [{ at: 500, set: { spine: 'up', lever: 'open' } }, { at: 3900, set: { lever: 'closed' } }, { at: 8000, set: { plate: 'on' } }], lights: [...READY, ...flash(8000, 'ready')] },
+  { name: 'spine-flush', title: 'Folded and its hose unplugged: the toolhead lies against the spine, and clears the way before that comes up', before: { spine: 'folded', lever: 'unknown', plate: 'unknown', homed: { x: false, y: false, z: false } }, steps: [{ at: 700, set: { connector: 'off' } }, { at: 5200, set: { spine: 'up', lever: 'open' } }], lights: [...READY, ...flash(700, 'ready')] },
+  { name: 'spine-cleared', title: 'The spine is folded down after everything has been taken off it', before: { plate: 'off', filament: 'empty', lever: 'open' }, steps: [{ at: 400, set: { spine: 'folded', lever: 'unknown', homed: { x: false, y: false, z: false } } }, { at: 7500, set: { spine: 'up', lever: 'open' } }], lights: READY },
+  { name: 'filament', title: 'Filament loaded, then taken out', before: { filament: 'empty', colour: 'unknown', material: 'unknown' }, steps: [{ at: 300, set: { feed: 'loading' } }, { at: 900, set: { filament: 'loaded', colour: 0x0f9a8e, material: 'PLA' } }, { at: 3600, set: { feed: 'still' } }, { at: 4600, set: { feed: 'unloading' } }, { at: 5000, set: { filament: 'empty' } }, { at: 7200, set: { feed: 'still' } }], lights: [...READY, { at: 300, look: 'info' }, { at: 3600, look: 'ready' }, ...printed(0, 4600), { at: 7200, look: 'info' }] },
+  { name: 'grab', title: 'The toolhead takes hold of the filament, or doesn’t', before: { filament: 'empty' }, steps: [{ at: 300, set: { feed: 'loading' } }, { at: 1500, set: { feed: 'failed' } }, { at: 3200, set: { feed: 'loading' } }, { at: 4400, set: { feed: 'grabbed', filament: 'loaded' } }], lights: [...READY, { at: 300, look: 'info' }, { at: 4400, look: 'ready' }] },
+  { name: 'run-out', title: 'The filament has run out', before: PRINTING, steps: [{ at: 800, set: { runOut: true, filament: 'empty', activity: 'paused', pauseReason: 'filament_out' } }], printed: 0.4, lights: [...printed(40), { at: 800, look: 'warning' }] },
+  { name: 'change', title: 'Another filament: the old one out, its spool off, a new spool on, the new one in', steps: [{ at: 500, set: { colour: 0xe8622c, material: 'PETG' } }], lights: [...READY, ...printed(0, 500), { at: 2100, look: 'info' }, { at: 8500, look: 'ready' }] },
+  { name: 'change-by-hand', title: 'The same by hand: the sensor sees the old one go and the new one come', steps: [{ at: 400, set: { feed: 'unloading' } }, { at: 700, set: { filament: 'empty' } }, { at: 3600, set: { feed: 'loading', filament: 'loaded', colour: 0x3b6fe0, material: 'PETG' } }, { at: 9000, set: { feed: 'still' } }], lights: [...READY, ...printed(0, 400), { at: 2000, look: 'info' }, { at: 9000, look: 'ready' }] },
+  { name: 'colour', title: 'Another colour, in the middle of a print', before: PRINTING, steps: [{ at: 600, set: { colour: 0xe8622c, material: 'PETG' } }, { at: 4600, set: { colour: 0x3b6fe0 } }], printed: 0.15, grows: 0.55, lights: [{ at: 0, look: 'printing', progress: 15, perSecond: 6.9 }, { at: 600, look: 'info' }, { at: 2400, look: 'printing', progress: 31, perSecond: 6.9 }, { at: 4600, look: 'info' }, { at: 6400, look: 'printing', progress: 59, perSecond: 6.9 }] },
+  { name: 'heating', title: 'Heating up, then cooling down', steps: [...[24, 60, 110, 160, 200, 219].map((now, i) => ({ at: 300 + i * 600, set: { nozzle: { now, target: 220 }, bed: { now: 23 + i * 7, target: 60 } } })), { at: 4200, set: { ...HOT } }, { at: 5600, set: { nozzle: { now: 190, target: 0 }, bed: { now: 55, target: 0 } } }, { at: 7000, set: { nozzle: { now: 60, target: 0 }, bed: { now: 35, target: 0 } } }], lights: READY },
+  { name: 'fans', title: 'The fans, and one that fails', before: { ...HOT, activity: 'printing', part: 'growing' }, steps: [{ at: 300, set: { fan: 0.4 } }, { at: 1500, set: { fan: 1 } }, { at: 3600, set: { fan: 0, fanFault: true, faults: ['fan_fault'], activity: 'paused', pauseReason: 'fan_fault' } }], printed: 0.2, lights: [...printed(20), { at: 3600, look: 'warning' }] },
+  { name: 'pause', title: 'Paused, then going on', before: PRINTING, steps: [{ at: 600, set: { activity: 'paused', pauseReason: 'user', cooling: true, nozzle: { now: 180, target: 0 } } }, { at: 3600, set: { ...PRINTING, pauseReason: null, cooling: false } }], printed: 0.4, lights: [...printed(40), { at: 600, look: 'info' }, ...printed(40, 3600)] },
+  { name: 'fault-bed', title: 'The bed has no power', before: PRINTING, steps: [{ at: 600, set: { activity: 'paused', faults: ['bed_power_fault'], pauseReason: 'bed_power_fault' } }], printed: 0.4, lights: [...printed(40), { at: 600, look: 'error' }, { at: 3000, look: 'warning' }] },
+  { name: 'fault-hotend', title: 'The hot end’s sensor fails', steps: [{ at: 600, set: { activity: 'fault', faults: ['hotend_failed'] } }], lights: READY },
+  { name: 'stopped', title: 'An emergency stop', before: PRINTING, steps: [{ at: 900, set: { activity: 'stopped' } }], axes: [{ at: 0, x: 60, y: 60, z: 30 }, { at: 100, x: 150 }, { at: 700, x: 60 }], printed: 0.4, lights: [...printed(40), { at: 900, look: 'error' }] },
+  { name: 'offline', title: 'No connection', before: PRINTING, steps: [{ at: 600, set: { ...NOTHING_KNOWN, activity: 'offline' } }, { at: 4000, set: { ...FITTED, ...PRINTING } }], printed: 0.4, lights: [...printed(40), { at: 600, look: null }, ...printed(40, 4000)] },
   { name: 'leds', title: 'The light under the deck, pixel by pixel', steps: Array.from({ length: 24 }, (_, i) => ({ at: 200 + i * 160, set: { leds: { left: rainbow(i / 24), right: rainbow(0.5 - i / 24) } } })) },
-  { name: 'update', title: 'The printer updates itself', steps: [{ at: 300, set: { activity: 'updating' } }, { at: 4300, set: { activity: 'idle' } }] },
-  { name: 'restart', title: 'The printer’s firmware starts again: nothing is heard for a moment', before: { ...PRINTING }, steps: [{ at: 600, set: { ...NOTHING_KNOWN } }, { at: 4000, set: { ...FITTED, nozzle: { now: 196, target: 0 }, bed: { now: 57, target: 0 }, part: 'unknown' } }], printed: 0.4 },
-  { name: 'heat-unknown', title: 'Hot, and then the temperatures don’t come any more', before: { nozzle: { now: 215, target: 215 }, bed: { now: 60, target: 60 } }, steps: [{ at: 1200, set: { nozzle: 'unknown', bed: 'unknown' } }, { at: 4200, set: { nozzle: { now: 205, target: 0 }, bed: { now: 58, target: 0 } } }] },
+  { name: 'status-lights', title: 'The printer’s eight status lights, three seconds each', before: { plate: 'off', laid: true }, steps: [], axes: [{ at: 0, x: 150, y: 120 }], lights: EIGHT },
+  { name: 'update', title: 'The printer updates itself', steps: [{ at: 300, set: { activity: 'updating' } }, { at: 4300, set: { activity: 'idle' } }], lights: [...READY, { at: 3000, look: 'dark' }, { at: 4300, look: 'ready' }] },
+  { name: 'restart', title: 'The printer’s firmware starts again: nothing is heard for a moment', before: { ...PRINTING }, steps: [{ at: 600, set: { ...NOTHING_KNOWN } }, { at: 4000, set: { ...FITTED, nozzle: { now: 196, target: 0 }, bed: { now: 57, target: 0 }, part: 'unknown' } }], printed: 0.4, lights: [...printed(40), { at: 600, look: null }, { at: 4000, look: 'ready' }] },
+  { name: 'heat-unknown', title: 'Hot, and then the temperatures don’t come any more', before: { nozzle: { now: 215, target: 215 }, bed: { now: 60, target: 60 } }, steps: [{ at: 1200, set: { nozzle: 'unknown', bed: 'unknown' } }, { at: 4200, set: { nozzle: { now: 205, target: 0 }, bed: { now: 58, target: 0 } } }], lights: READY },
   { name: 'nothing', title: 'Nothing is known yet', before: { ...NOTHING_KNOWN }, steps: [] }
 ]
 
 export const exampleOf = (name: string | null): Example | undefined => EXAMPLES.find(e => e.name === name)
 
-/** The machine's state in a story, `at` ms after its start. */
-export function stateAt (e: Example, at: number): MachineState {
-  return Object.assign({}, FITTED, e.before, ...e.steps.filter(s => s.at <= at).map(s => s.set))
+/** The machine's state in a story, `at` ms after its start. Without motion its status lights stand still. */
+export function stateAt (e: Example, at: number, moves = true): MachineState {
+  return Object.assign({}, FITTED, e.before, ...e.steps.filter(s => s.at <= at).map(s => s.set), e.lights && { leds: lightsAt(e.lights, at, moves) })
 }
+
+/** When the last thing happens in a story, ms from its start. */
+export const lastOf = (e: Example) => Math.max(0, ...[e.steps, e.axes ?? [], e.lights ?? []].flatMap(list => list.map(s => s.at)))
 
 /** Where its axes are then: each goes from one place to the next at an even speed, as a printer's do. */
 export function axesAt (e: Example, at: number): { x: number, y: number, z: number } {

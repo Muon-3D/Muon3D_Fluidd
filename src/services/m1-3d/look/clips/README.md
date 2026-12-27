@@ -18,6 +18,7 @@ live look (look-viewer.ts) ─────────────────�
 | `index.ts` | The list of clips, in the order they are laid on the picture |
 | `fold.ts` | The timetable for folding the spine down: what goes first |
 | `examples.ts` | A short story for every state, for the preview, the tests and the pictures |
+| `status-lights.ts` | What a real M1's two light strips show in those stories. Live they come from the printer's own report, and nothing of this is asked |
 
 ## Add one
 
