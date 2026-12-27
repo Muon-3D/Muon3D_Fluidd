@@ -208,8 +208,7 @@ export default defineComponent({
         } else if (reason) mode.value = 'ended'
         else if (query.error === 'stale_passkey') mode.value = 'stale'
         else if (target || !result.passkey_fresh) {
-          // A sign-in that waits was sent here because the site wants a newer passkey, and it may ask for less than the five
-          // minutes that this page calls fresh. So it always gets one: "Continue" could lead back here.
+          // A waiting sign-in can request a new tap even when the server reports a fresh passkey.
           mode.value = 'confirm'
           const sent = target && !query.ended && !query.confirmed && !result.passkey_fresh && result.has_passkey
           if (sent && lookedAt() && passkeysSupported() && firstArrival()) confirmPasskey()
