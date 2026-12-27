@@ -364,6 +364,7 @@ describe('a printer saved without an id, and what names itself on the connection
     ['no name', '', ENTRY],
     ['a name every printer has', 'Muon M1', ENTRY],
     ['any name, where the entry has none of its own', 'Oak', { name: 'Muon3D', apiUrl: HERE }],
+    ['any name, where the entry still has the app\'s own', 'Oak', { name: 'fluidd', apiUrl: HERE }],
     ['any name, where the entry goes by its address', 'Oak', { name: 'hazel.local', apiUrl: HERE }]
   ])('it calls itself by %s: stopped, as ever', async (_, name, entry) => {
     expect((await pressed('birch', name, [], entry)).is).toBe('stopped')

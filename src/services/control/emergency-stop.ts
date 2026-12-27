@@ -544,6 +544,12 @@ export function namesDiffer (a: SavedEntry | undefined, b: SavedEntry | undefine
   return !!one && !!two && one !== two
 }
 
+/** A real name for the word "Stopped": nor the app's own, which an entry is called until its printer has given it one (KAN-14331). */
+function provingName (entry: SavedEntry | undefined): string {
+  const name = realName(entry)
+  return name === Globals.APP_NAME.toLowerCase() ? '' : name
+}
+
 /** The name as the header says it, from `slug` too. The product's own name is no printer's. */
 export function stopName (name: string | null | undefined, slug?: string): string {
   // Saved data may be damaged, and a name is read before the first send: nothing here may throw.
@@ -832,8 +838,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const isStrange = (id: string | null, name?: string | null): boolean => {
       if (ownId) return false
       try {
-        return (!!id && savedPrinters().some(i => sameId(typeof i.endpointId === 'string' ? i.endpointId : null, id))) ||
-          namesDiffer(ownEntry(), { apiUrl, name: name ?? '' })
+        const [own, called] = [provingName(ownEntry()), provingName({ apiUrl, name: name ?? '' })]
+        return (!!own && !!called && own !== called) ||
+          (!!id && savedPrinters().some(i => sameId(typeof i.endpointId === 'string' ? i.endpointId : null, id)))
       } catch {
         return false
       }
@@ -1584,7 +1591,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const isByName = (said: Said): boolean => {
       const { apiUrl } = target
       const entry = ownEntry() ?? { apiUrl, name: target.savedName ?? target.name }
-      const [saved, called] = [realName(entry), realName({ apiUrl, name: said.name })]
+      const [saved, called] = [provingName(entry), provingName({ apiUrl, name: said.name })]
       if (saved && saved === called) return true
       const name = stopName(said.name)
       if (shown === press) stopState.answersAs = name === NO_NAME ? '' : name
