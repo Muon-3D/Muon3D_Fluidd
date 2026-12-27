@@ -403,6 +403,7 @@ function json (status: number, body: unknown, headers: Record<string, string> = 
 const choices = ['12', '47', '83']
 const approvalDevice = 'iPhone'
 const approvalBrowser = 'Chrome on Windows'
+const approvalPlace = 'Local area'
 
 function sendApproval (state: AccountsFake, previous?: AccountsFake['approval']) {
   const sent = Math.floor(state.phoneApproval!.now() / 1000)
@@ -445,6 +446,15 @@ function approvalResponse (state: AccountsFake, call: string, data: Record<strin
     if (now >= request.expires) return json(200, { state: 'expired' })
     if (request.state === 'pending') return json(200, { state: 'pending' })
     const session = JSON.parse(signIn(state, account).body)
+    state.sessions = [{
+      id: 'approved-browser-' + state.phoneSequence,
+      current: true,
+      kind: 'browser',
+      device_label: approvalBrowser,
+      place: approvalPlace,
+      created_at: request.approvedAt,
+      last_used_at: now
+    }, ...state.sessions.map(row => ({ ...row, current: false }))]
     return json(200, { state: 'approved', approved_at: request.approvedAt, session })
   }
   if (request.state !== 'pending' || now >= request.expires) return unavailable()
@@ -455,7 +465,7 @@ function approvalResponse (state: AccountsFake, call: string, data: Record<strin
       email: account.email,
       client: 'Muon Control',
       browser: approvalBrowser,
-      place: 'Local area',
+      place: approvalPlace,
       sent_at: request.sent,
       expires_at: request.expires
     })

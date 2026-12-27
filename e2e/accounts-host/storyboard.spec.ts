@@ -247,6 +247,12 @@ if (directory) {
           expect(state.handoffs).toHaveLength(0)
           await page.getByRole('button', { name: 'Continue to Control' }).click()
           await expect.poll(() => state.handoffs.length).toBe(1)
+          await page.goto('/account/sessions')
+          const current = page.locator('[data-tid="session-row"]')
+          await expect(current).toHaveCount(1)
+          await expect(current).toContainText('This device')
+          await expect(current).toContainText('Chrome')
+          await expect(current).toContainText('Local area')
         })
       }
 

@@ -59,6 +59,34 @@ it('keeps the offered number on the computer and returns a session only to its m
   expect(post('/v1/auth/mfa', { mfa_token: challenge.mfa_token, code: '123456' }).ok).toBe(false)
 })
 
+it('lists the browser in Devices & sessions once the computer receives its approval', async () => {
+  const { state, challenge, poll, request, decide } = await fixture()
+  const previous = { id: 'older', device_label: 'Other browser', current: true }
+  state.sessions = [previous]
+  const phone = await request()
+  expect(decide(phone.id, 'approve', '47').ok).toBe(true)
+  expect((await poll('other')).ok).toBe(false)
+  expect(state.sessions).toEqual([previous])
+  vi.advanceTimersByTime(3000)
+  expect((await poll(challenge.mfa_token)).ok).toBe(true)
+  expect((await poll(challenge.mfa_token)).ok).toBe(false)
+  const list = () => answer(state, '/v1/me/sessions').json()
+  const { sessions } = await list()
+  expect(sessions).toHaveLength(2)
+  expect(sessions[0]).toMatchObject({
+    current: true,
+    kind: 'browser',
+    device_label: phone.browser,
+    place: phone.place,
+    created_at: now / 1000,
+    last_used_at: now / 1000 + 3
+  })
+  expect(sessions[1]).toEqual({ ...previous, current: false })
+  expect(JSON.stringify(sessions)).not.toContain(challenge.mfa_token)
+  expect(answer(state, '/v1/me/sessions?scope=others', { method: 'DELETE' }).ok).toBe(true)
+  expect((await list()).sessions).toEqual([sessions[0]])
+})
+
 it('resends a different number and retires both the old decision and the earlier attempt', async () => {
   const { challenge, request, post, signIn, decide, poll } = await fixture()
   const old = await request()
@@ -81,6 +109,7 @@ it('closes the whole attempt on denial, including code entry', async () => {
   expect(post('/v1/auth/mfa', { mfa_token: challenge.mfa_token, code: '123456' }).ok).toBe(false)
   expect(await (await poll(challenge.mfa_token)).json()).toEqual({ state: 'denied' })
   expect(state.signedIn).toBeUndefined()
+  expect(state.sessions).toEqual([])
 })
 
 it('expires a phone request at two minutes and keeps the original code deadline on resend', async () => {
