@@ -34,7 +34,8 @@ export const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 export async function signInPage (
   state: AccountsFake,
   query: Record<string, string> = { client: 'fluidd' },
-  reply = (path: string, init?: RequestInit) => Promise.resolve(answer(state, path, init))
+  reply = (path: string, init?: RequestInit) => Promise.resolve(answer(state, path, init)),
+  params: Record<string, string> = {}
 ) {
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   const fetch = vi.fn(reply)
@@ -43,7 +44,7 @@ export async function signInPage (
   vi.stubGlobal('PublicKeyCredential', class {})
   vi.stubGlobal('location', { ...window.location, assign: go })
   const page = mount(SignIn as unknown as ComponentOptions<Vue>, {
-    mocks: { $route: { query }, $router: { getRoutes: () => [{ name: 'SignInFinish' }] } },
+    mocks: { $route: { query, params }, $router: { getRoutes: () => [{ name: 'SignInFinish' }] } },
     stubs: { ArtPanel: true, RouterLink: RouterLinkStub }
   })
   await settle()

@@ -104,6 +104,7 @@ export class AccountsFake {
   /** What GET /v1/auth/magic-link/status answers. */
   linkState: 'pending' | 'used' | 'cancelled' | 'expired' = 'pending'
   linkRequests: unknown[] = []
+  linkRequestedAt?: string
   seen: string[] = []
   clientEvents: unknown[] = []
 
@@ -578,7 +579,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
           masked_email: 't•••@example.test',
           client_id: 'fluidd',
           client_name: 'Muon3D Control',
-          requested_at: new Date(Date.now() - 120_000).toISOString(),
+          requested_at: state.linkRequestedAt ?? new Date(Date.now() - 120_000).toISOString(),
           requested_from: { label: 'Chrome on Windows', place: 'London' }
         })
       }

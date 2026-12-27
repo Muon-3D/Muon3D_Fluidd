@@ -12,23 +12,7 @@
 <script lang="ts">
 import { defineComponent } from 'vue'
 
-function retryDuration (seconds: number): number {
-  return Number.isFinite(seconds) ? Math.max(0, seconds) : 0
-}
-
-function announcementMilestone (seconds: number): number {
-  if (seconds > 60) return Math.ceil(seconds / 60) * 60
-  return Math.ceil(seconds / 15) * 15
-}
-
-function announce (seconds: number): string {
-  if (seconds <= 0) return ''
-  if (seconds >= 60) {
-    const minutes = Math.ceil(seconds / 60)
-    return minutes === 1 ? '1 minute left' : `${minutes} minutes left`
-  }
-  return seconds === 1 ? '1 second left' : `${seconds} seconds left`
-}
+import { announce, announcementMilestone, clockText, retryDuration } from '../services/countdown'
 
 export default defineComponent({
   name: 'AuthCountdown',
@@ -47,7 +31,7 @@ export default defineComponent({
   },
   computed: {
     time (): string {
-      return `${Math.floor(this.seconds / 60)}:${String(this.seconds % 60).padStart(2, '0')}`
+      return clockText(this.seconds)
     }
   },
   watch: {

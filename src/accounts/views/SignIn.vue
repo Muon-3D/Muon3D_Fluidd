@@ -1,8 +1,10 @@
 <template>
   <AuthLayout
+    ref="layout"
     v-slot="{ fadeOutAndGo }"
     :art="staff ? 'gate' : 'signin'"
     :step="scene"
+    :wait="wait"
   >
     <div
       v-if="loadingChoices"
@@ -243,15 +245,25 @@
           </AuthButton>
         </template>
       </template>
-      <template v-else-if="screen === 'choose'">
+      <template v-else-if="screen === 'choose' || screen === 'email'">
+        <BackButton
+          v-if="screen === 'email'"
+          @click="show('choose', 'back')"
+        />
         <h1
           class="auth-h1"
           tabindex="-1"
         >
-          {{ staff ? 'Sign in to ' + staff : 'Sign in' }}
+          {{ screen === 'email' ? headings.email : staff ? 'Sign in to ' + staff : 'Sign in' }}
         </h1>
         <p
-          v-if="staff"
+          v-if="screen === 'email'"
+          class="auth-sub"
+        >
+          Then enter your password to continue to <b>{{ clientName }}</b>.
+        </p>
+        <p
+          v-else-if="staff"
           class="auth-sub"
         >
           Then you confirm with your passkey.
@@ -269,7 +281,7 @@
           {{ notice.text }}
         </InlineAlert>
         <AuthButton
-          v-if="hasWebAuthn && !staff"
+          v-if="screen === 'choose' && hasWebAuthn && !staff"
           :disabled="busy || needsHandoff"
           :loading="busy"
           @click="passkey(fadeOutAndGo)"
@@ -294,12 +306,13 @@
           </AuthButton>
         </InlineAlert>
         <ProviderGrid
+          v-if="screen === 'choose'"
           aria-label="Sign-in providers"
           :providers="providers"
           intent="signin"
           :return-to="validReturn || undefined"
         />
-        <OrDivider />
+        <OrDivider v-if="screen === 'choose'" />
         <form
           class="signin-form"
           novalidate
@@ -336,7 +349,7 @@
           </router-link>
         </p>
         <p
-          v-else
+          v-else-if="screen === 'choose'"
           class="auth-text auth-small"
         >
           New here? <router-link
@@ -371,13 +384,29 @@
       </template>
       <template v-else-if="screen === 'link-limit'">
         <LinkLimitScreen
-          :seconds="linkSeconds"
+          :wait="wait"
+          :busy="busy"
           :passkey="hasWebAuthn"
           :password="!!email"
           @passkey="passkey(fadeOutAndGo)"
           @password="show('password')"
           @resend="emailLink(show)"
-        />
+        >
+          <InlineAlert
+            v-if="issue"
+            variant="danger"
+          >
+            {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+            <AuthButton
+              v-if="needsHandoff"
+              variant="link"
+              :disabled="busy"
+              @click="retry(fadeOutAndGo)"
+            >
+              Try again
+            </AuthButton>
+          </InlineAlert>
+        </LinkLimitScreen>
       </template>
       <template v-else-if="screen !== 'code'">
         <BackButton
@@ -557,6 +586,7 @@ import BackButton from '../components/BackButton.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import LinkLimitScreen from '../components/screens/LinkLimitScreen.vue'
+import { useLinkWait } from '../components/screens/link-wait'
 import LinkSentScreen from '../components/screens/LinkSentScreen.vue'
 import OrDivider from '../components/OrDivider.vue'
 import PasskeyOffer from '../components/screens/PasskeyOffer.vue'
@@ -600,6 +630,7 @@ export const signInHooks: InjectionKey<SignInHooks> = Symbol('SignIn hooks')
 
 const headings: Record<string, string> = {
   choose: 'Sign in',
+  email: 'Enter your email',
   known: 'Welcome back',
   passkey: 'Waiting for your passkey…',
   'passkey-cancelled': 'Passkey cancelled',
@@ -665,7 +696,10 @@ export default defineComponent({
     const clientId = clientIdOf(query)
     // "Other ways to sign in" of the staff page (KAN-13151): its drawing and heading, and no new accounts.
     const staff = staffSite(clientId)
-    const initialScreen = ref<string>(query.reset === '1' ? 'forgot' : 'choose')
+    // An in-app choice from the link page, never read from the URL.
+    const method = !staff && vm.$route.params?.method
+    const initialScreen = ref<string>(query.reset === '1' ? 'forgot' : method === 'password' ? 'email' : 'choose')
+    const layout = ref<InstanceType<typeof AuthLayout>>()
     const knownAccounts = ref<KnownAccount[]>([])
     const selected = ref<KnownAccount>()
     let keyRequest: AbortController | undefined
@@ -678,7 +712,7 @@ export default defineComponent({
     const screens = ref<InstanceType<typeof AuthScreens>>()
     const desktop = ref(false)
     provide(signInFocus, desktop)
-    const loadingChoices = ref(initialScreen.value === 'choose')
+    const loadingChoices = ref(initialScreen.value === 'choose' && method !== 'passkey')
     const configuredProviders = ref<Provider[]>()
     const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
     const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
@@ -710,7 +744,7 @@ export default defineComponent({
     const challenge = ref<Challenge | null>(null)
     const scene = computed(() => challenge.value?.scene ?? scenes[screenName.value] ?? 'choose')
     const linkRequest = ref<LinkRequest | null>(null)
-    const linkSeconds = ref(60)
+    const { startWait, wait } = useLinkWait()
     const limits = ref(0)
     const limited = computed(() => issue.value?.kind === 'limited')
     const retryUntil = new Map<string, number>()
@@ -810,6 +844,10 @@ export default defineComponent({
       lookupClient()
       getProviders().then(value => { configuredProviders.value = value }).catch(() => {})
 
+      if (method === 'passkey' && hasWebAuthn && layout.value) {
+        passkey(layout.value.fadeOutAndGo)
+        return
+      }
       const expiresAt = performance.now() + 800
       function showChoices (accounts: KnownAccount[] = []) {
         if (!mounted || !loadingChoices.value) return
@@ -1187,7 +1225,7 @@ export default defineComponent({
     }
 
     function linkLimit (seconds: number, show: Show) {
-      linkSeconds.value = seconds
+      startWait(seconds)
       show('link-limit')
     }
 
@@ -1254,7 +1292,8 @@ export default defineComponent({
       finishFactor,
       linkLimit,
       linkRequest,
-      linkSeconds,
+      layout,
+      wait,
       startChallenge,
       startPasskeyInstead,
       clientId,

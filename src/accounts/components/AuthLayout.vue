@@ -4,8 +4,12 @@
     class="auth-page"
     :class="{ 'auth-page--form-only': !showArt, 'auth-page--gate': art === 'gate' }"
   >
+    <LinkWaitArt
+      v-if="showArt && art === 'signin' && step === 'wait' && wait"
+      :wait="wait"
+    />
     <ArtPanel
-      v-if="showArt"
+      v-else-if="showArt"
       :family="art"
       :step="step"
     />
@@ -46,6 +50,8 @@
 <script lang="ts">
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
 import ArtPanel, { type ArtFamily, type ArtStep } from './ArtPanel.vue'
+import LinkWaitArt from './LinkWaitArt.vue'
+import type { LinkWait } from './screens/link-wait'
 import { useAuthHandoff } from './AuthScreens.vue'
 import { HELP_URL, HOME_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
 
@@ -57,7 +63,7 @@ const links = [
 
 export default defineComponent({
   name: 'AuthLayout',
-  components: { ArtPanel },
+  components: { ArtPanel, LinkWaitArt },
   props: {
     /** `gate`: a staff page. It shows the workshop, and on a phone only the form. */
     art: {
@@ -68,6 +74,7 @@ export default defineComponent({
       type: String as PropType<ArtStep>,
       default: 'choose'
     },
+    wait: { type: Object as PropType<LinkWait>, default: undefined },
     dense: Boolean
   },
   setup (props) {

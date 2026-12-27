@@ -220,6 +220,50 @@ if (directory) {
         await capture(page, '4-5b', theme)
       })
 
+      test('4.2 and 4.5 · Open and confirm a sign-in link', async ({ page }) => {
+        const { state } = passwordFixture()
+        state.linkRequestedAt = ago(2)
+        await serveAccounts(page, state)
+        await page.goto('/link#token=good')
+        await expect(page.getByText('Requested from')).toBeVisible()
+        expect(state.seen).not.toContain('POST /v1/auth/magic-link/redeem')
+        await expect(page).toHaveURL(/\/link$/)
+        await capture(page, '4-2', theme)
+        await page.getByRole('button', { name: 'Continue', exact: true }).click()
+        await expect(page.getByText('You can close this tab.')).toBeVisible()
+        await capture(page, '4-5', theme)
+      })
+
+      test('4.2b · Cancel the link', async ({ page }) => {
+        const { state } = passwordFixture()
+        await serveAccounts(page, state)
+        await page.goto('/link#token=good')
+        await page.getByRole('button', { name: "This wasn't me" }).click()
+        await expect(page.getByRole('heading', { name: "We've cancelled this link" })).toBeVisible()
+        await capture(page, '4-2b', theme)
+      })
+
+      test('4.3 · Already used link', async ({ page }) => {
+        await serveAccounts(page, passwordFixture().state)
+        await page.goto('/link#token=used')
+        await expect(page.getByRole('heading', { name: 'This link has already been used' })).toBeVisible()
+        await capture(page, '4-3-used', theme)
+      })
+
+      test('4.3 and 4.4 · Expired and waiting for a new link', async ({ page }) => {
+        const { state } = passwordFixture()
+        state.limits['POST /v1/auth/magic-link/resend'] = { remaining: 0, retry_after_s: 299 }
+        await serveAccounts(page, state)
+        await page.goto('/link#token=expired')
+        await expect(page.getByRole('heading', { name: 'This link has expired' })).toBeVisible()
+        await capture(page, '4-3', theme)
+        await page.getByRole('button', { name: 'Send a new link' }).click()
+        await expect(page.locator('.link-wait-art text')).toHaveText('4:59')
+        await capture(page, '4-4', theme)
+        await page.getByRole('button', { name: 'Use your password' }).click()
+        await expect(page.getByRole('heading', { name: 'Enter your email' })).toBeVisible()
+      })
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account
