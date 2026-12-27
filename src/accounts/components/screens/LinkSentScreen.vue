@@ -54,7 +54,7 @@
     <template v-if="!otherDevice">
       <a
         v-if="mail"
-        class="link-sent__mail"
+        class="auth-mail"
         :href="mail.url"
         target="_blank"
         rel="noopener"
@@ -286,22 +286,5 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: var(--auth-gap, 16px);
-}
-
-.link-sent__mail {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  height: 48px;
-  border-radius: var(--m3d-radius-pill);
-  background: var(--m3d-fill);
-  color: var(--m3d-text);
-  font: 600 14px var(--m3d-font-sans);
-  text-decoration: none;
-}
-
-.link-sent__mail:hover {
-  background: var(--m3d-fill-strong);
 }
 </style>

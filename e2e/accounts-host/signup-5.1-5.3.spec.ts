@@ -12,7 +12,7 @@ async function open (page: Page, query = '?client=fluidd', setup?: (state: Accou
   setup?.(state)
   await serveAccounts(page, state)
   await page.goto('/signup' + query)
-  await expect(title(page, 'Create your account')).toBeVisible({ timeout: 12_000 })
+  await expect(title(page, 'Create an account')).toBeVisible({ timeout: 12_000 })
   return state
 }
 
@@ -36,9 +36,13 @@ function signUpCases () {
     await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
   })
 
-  test('5.1 shows no step label, a 2 × 2 provider grid, the fields, the terms box and Sign in', async ({ page }) => {
+  test('5.1 shows no step label, a 2 × 2 provider grid, the fields, the terms box and Sign in instead', async ({ page }) => {
     await open(page)
     await expect(page.getByText(/Step \d of 3|Layer 0\d/)).toHaveCount(0)
+    await expect(page.locator('.auth-col')).toHaveCSS('row-gap', '16px')
+    await expect(page.locator('.signup-form')).toHaveCSS('row-gap', '16px')
+    await expect(page.locator('.auth-field').first()).toHaveCSS('row-gap', '8px')
+    await expect(page.getByText(/Already have an account/)).toHaveText('Already have an account? Sign in instead')
     const boxes = await Promise.all(['Google', 'GitHub', 'Microsoft', 'Apple'].map(async provider =>
       (await page.getByRole('group', { name: 'Sign-up providers' }).getByRole('button', { name: `Continue with ${provider}`, exact: true }).boundingBox())!
     ))
@@ -53,7 +57,7 @@ function signUpCases () {
     await expect(field(page, 'Age')).toHaveCount(0)
     await expect(page.locator('form').getByRole('link', { name: /Terms/ })).toHaveAttribute('href', '/legal/terms?from=signup')
     await expect(page.locator('form').getByRole('link', { name: /Privacy notice/ })).toHaveAttribute('href', '/legal/privacy?from=signup')
-    await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', '/signin?client=fluidd')
+    await expect(page.getByRole('link', { name: 'Sign in instead', exact: true })).toHaveAttribute('href', '/signin?client=fluidd')
   })
 
   test('5.1 names every missing field and sends nothing', async ({ page }) => {
@@ -139,7 +143,7 @@ function signUpCases () {
     await open(page)
     await createAccount(page)
     await page.getByRole('button', { name: 'Change', exact: true }).click()
-    await expect(title(page, 'Create your account')).toBeVisible()
+    await expect(title(page, 'Create an account')).toBeVisible()
     await expect(field(page, 'Name')).toHaveValue('Nova Person')
     await expect(field(page, 'Email')).toHaveValue('new@example.test')
     await field(page, 'Email').fill('other@example.test')

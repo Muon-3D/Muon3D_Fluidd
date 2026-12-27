@@ -85,6 +85,23 @@ body {
   }
 }
 
+.auth-mail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 44px;
+  border-radius: var(--m3d-radius-pill);
+  background: var(--m3d-fill);
+  color: var(--m3d-text);
+  font: 600 14px var(--m3d-font-sans);
+  text-decoration: none;
+}
+
+.auth-mail:hover {
+  background: var(--m3d-fill-strong);
+}
+
 .auth-page--leaving {
   opacity: 0;
   transition: opacity 240ms var(--m3d-ease-standard);

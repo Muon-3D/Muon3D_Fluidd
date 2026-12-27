@@ -2,26 +2,20 @@
   <AuthLayout
     v-slot="{ fadeOutAndGo }"
     step="create"
-    dense
   >
-    <template v-if="pendingProvider">
-      <h1
-        class="auth-h1"
-        tabindex="-1"
-      >
-        Create your account
-      </h1>
-      <p class="auth-text">
-        One more thing before we create your account with {{ pendingName }}.
-      </p>
-    </template>
+    <h1
+      class="auth-h1"
+      tabindex="-1"
+    >
+      Create an account
+    </h1>
+    <p
+      v-if="pendingProvider"
+      class="auth-text"
+    >
+      One more thing before we create your account with {{ pendingName }}.
+    </p>
     <template v-else>
-      <h1
-        class="auth-h1"
-        tabindex="-1"
-      >
-        Create your account
-      </h1>
       <InlineAlert
         v-if="notice"
         :variant="notice.variant"
@@ -175,14 +169,14 @@
       </AuthButton>
     </form>
     <p
-      v-if="!pendingProvider"
+      v-if="!pendingProvider && !emailTaken"
       class="auth-text auth-small"
     >
       Already have an account? <router-link
         class="auth-link"
         :to="{ path: '/signin', query: forwardQuery }"
       >
-        Sign in
+        Sign in instead
       </router-link>
     </p>
   </AuthLayout>
@@ -279,7 +273,7 @@ export default defineComponent({
     }
 
     onMounted(() => {
-      document.title = 'Create your account · MUON3D'
+      document.title = 'Create an account · MUON3D'
       window.addEventListener('online', online)
       getProviders().then(value => { configuredProviders.value = value }).catch(() => {})
       apiFetch<{ signup_age?: string }>('/v1/config').then(config => {
