@@ -12,11 +12,6 @@ import { test, expect } from '../../fixtures'
 import type { Page } from '@playwright/test'
 import { overlay, usePrinter, PRESETS, type PrinterHandle } from '../printer'
 
-// The photoreal M1 stalls software WebGL for seconds a frame (see overview-parts.spec.ts).
-test.beforeEach(async ({ page }) => {
-  if (process.platform !== 'win32') await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
-
 const M1_MACROS = {
   'gcode_macro M600': {},
   'gcode_macro LOAD_FILAMENT': {},

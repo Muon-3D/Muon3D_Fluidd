@@ -59,7 +59,8 @@ test('a press on the header STOP is heard at every moment of the 3D view\'s star
       if (await marked('m1:first-frame') === null) beforeThePicture++
       else shownAt = Date.now()
     }
-    await page.waitForTimeout(20)
+    // Without a pause until the picture is there: as many presses as fit.
+    if (shownAt) await page.waitForTimeout(20)
   }
   expect(shownAt, 'the view never showed').toBeGreaterThan(0)
   expect(beforeThePicture, 'presses before the first picture').toBeGreaterThan(5)

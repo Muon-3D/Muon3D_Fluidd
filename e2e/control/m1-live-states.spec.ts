@@ -6,10 +6,6 @@
  * The stage's element marks what the model last drew (M1Live.markDrawn):
  * data-plate, data-toolhead and data-column hold the clip's name while it
  * plays (remove, detach, fit…) and the state once it ends.
- *
- * The accurate model hangs headless Chromium's software WebGL, so on Windows
- * the browser gets the real GPU; elsewhere (CI) the page asks for the simple
- * model, which draws the same accessory timeline.
  */
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
@@ -17,8 +13,7 @@ import { usePrinter, PRESETS } from './printer'
 // About the 3D stage: it needs WebGL, which the e2e fixtures turn off by default (KAN-2781).
 test.use({ webgl: true })
 
-// E2E_M1_SIMPLE=1 tries the simple model's path on Windows too.
-const GPU = process.platform === 'win32' && process.env.E2E_M1_SIMPLE !== '1'
+const GPU = process.platform === 'win32'
 
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
@@ -52,10 +47,6 @@ function machine (conditions: Conditions = {}) {
   }
 }
 
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
-
 // On CI's phone project the stage never appears within 60 s (software WebGL); it passes locally on phone.
 // Quarantined there until that is found (proj-3d, 7 Nov); desktop CI still runs both tests.
 test.fixme(({ isMobile }) => isMobile && !!process.env.CI, 'the stage never appears on CI phone (software WebGL); passes locally')
@@ -68,7 +59,6 @@ test('the model plays the column, plate and toolhead as m1_machine reports them,
 
   const stage = page.getByTestId('m1-live')
   await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
-  await expect(stage).toHaveAttribute('data-model', GPU ? 'accurate' : 'simple')
   await expect(stage).toHaveAttribute('data-state-source', 'm1_machine')
   await expect(stage).toHaveAttribute('data-column', 'locked')
   await expect(stage).toHaveAttribute('data-plate', 'on')

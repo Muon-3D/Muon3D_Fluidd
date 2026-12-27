@@ -17,7 +17,7 @@ const zlib = require('zlib')
 
 const SETUP_BUDGET_KB = 670
 const PRINTERS_BUDGET_KB = 740
-const FORBIDDEN = [/monaco/i, /PrinterModel3d/i, /three/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
+const FORBIDDEN = [/monaco/i, /look-viewer/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 
 const dist = path.resolve(process.argv[2] || 'dist')
 const assets = path.join(dist, 'assets')

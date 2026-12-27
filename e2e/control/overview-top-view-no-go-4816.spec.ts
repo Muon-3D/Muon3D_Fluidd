@@ -6,8 +6,7 @@
  * 2. The no-go zone (the M1's front notch) is drawn in the top view whatever the height, as it was before #506 (KAN-5119:
  *    it is more to do with the nozzle than the toolhead). The Z gate and the red label of #506 are gone.
  *
- * Every script the page sends is answered by usePrinter, so nothing reaches a real printer. Like the other top-down
- * specs this needs the accurate model, which only the GPU draws (software WebGL stalls on it), so it is skipped in CI.
+ * Every script the page sends is answered by usePrinter, so nothing reaches a real printer.
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
@@ -18,7 +17,6 @@ test.use({ webgl: true })
 const GPU = process.platform === 'win32' && !process.env.E2E_NO_GPU
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.skip(!GPU, 'the top-down view needs the accurate model, which software WebGL stalls on')
 
 const at = (position: [number, number, number], busy = false) => ({
   ...PRESETS.idleHomed({ position }),

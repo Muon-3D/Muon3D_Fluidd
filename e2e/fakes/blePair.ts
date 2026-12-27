@@ -352,8 +352,6 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     config.endpoints = []
     await route.fulfill({ response, json: config })
   })
-  // Nothing here is about the 3D model; the photoreal M1 stalls software WebGL.
-  await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await page.addInitScript(([printers, id, advertise, panel, approval, granted, ownerOnly]) => {
     const state: any = {
       events: [] as string[],

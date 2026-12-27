@@ -34,11 +34,10 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
-  '.glb': 'model/gltf-binary',
+  '.bin': 'application/octet-stream',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json'
 }
-const GPU = process.platform === 'win32'
 
 function walk (dir: string, base = dir): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory()
@@ -118,8 +117,8 @@ test('with the site unreachable, a visited Control is styled and draws the M1', 
 
   await site.off()
   const failed = watchFailures(page, site.origin)
-  const glbs: string[] = []
-  page.on('response', r => { if (/\.glb$/.test(new URL(r.url()).pathname)) glbs.push(`${r.status()} ${r.fromServiceWorker()}`) })
+  const models: string[] = []
+  page.on('response', r => { if (/m1-look[^/]*\.bin$/.test(new URL(r.url()).pathname)) models.push(`${r.status()} ${r.fromServiceWorker()}`) })
 
   // Offline, every page the app has: loaded from the worker, styled, no file missing.
   for (const route of ['', '/jobs', '/control', '/history', '/settings']) {
@@ -147,15 +146,17 @@ test('with the site unreachable, a visited Control is styled and draws the M1', 
   await page.goto(`${site.origin}${PRINTER}/`)
   const stage = page.getByTestId('m1-live')
   await expect(stage).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
-  if (GPU) {
-    await expect(stage).toHaveAttribute('data-model', 'accurate', { timeout: 60_000 })
-    expect(glbs.length).toBeGreaterThan(0)
-    expect(glbs.every(g => g === '200 true')).toBe(true)
-    const painted = await page.evaluate(() => {
-      const canvas = document.querySelector('[data-tid="m1-live"] canvas') as HTMLCanvasElement | null
-      return !!canvas && canvas.width > 0 && canvas.height > 0
-    })
-    expect(painted).toBe(true)
-  }
+  expect(models.length).toBeGreaterThan(0)
+  expect(models.every(m => m === '200 true')).toBe(true)
+  // And it is painted: a picture with light and dark in it, not an empty canvas.
+  const painted = await page.evaluate(() => {
+    const small = Object.assign(document.createElement('canvas'), { width: 48, height: 40 }).getContext('2d')!
+    small.drawImage(document.querySelector('.m1-live__canvas') as HTMLCanvasElement, 0, 0, 48, 40)
+    const px = small.getImageData(0, 0, 48, 40).data
+    const bright = Array.from({ length: px.length / 4 }, (_, i) => (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3)
+    return { from: Math.min(...bright), to: Math.max(...bright), solid: px.filter((_, i) => i % 4 === 3).every(a => a === 255) }
+  })
+  expect(painted.solid).toBe(true)
+  expect(painted.to - painted.from).toBeGreaterThan(40)
   expect(failed, 'same-origin requests that failed offline').toEqual([])
 })

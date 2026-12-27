@@ -30,6 +30,7 @@ import {
   parseProbeLine,
   planFrom,
   planFromSettings,
+  type MeshPlan,
   type MeshPoint,
   type MeshProgress,
   type ProbeTouch
@@ -38,6 +39,8 @@ import {
 /** A bed measurement under way, as far as it has got. */
 export interface MeshRun {
   points: MeshPoint[];
+  /** Every point it will touch, or null when the printer doesn't say. */
+  plan: MeshPlan | null;
   /** Rows by Y ascending, cells by X ascending; null where not touched yet. */
   grid: Array<Array<number | null>>;
   progress: MeshProgress;
@@ -297,6 +300,7 @@ export default class MaintenanceMixin extends Mixins(ControlMixin, DevGuardMixin
     const bed = this.$store.state.printer.printer.heater_bed
     return {
       points,
+      plan,
       grid: liveGrid(points, layout),
       touches,
       progress: meshProgress({

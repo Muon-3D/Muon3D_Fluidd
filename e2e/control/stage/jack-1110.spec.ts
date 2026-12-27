@@ -107,8 +107,6 @@ test('KAN-1955: Home all is the first action under the trackpad header, and send
 
 test.describe('KAN-1956 / KAN-1957 / KAN-1958: edit mode', () => {
   test.beforeEach(async ({ page }) => {
-    // The photoreal M1 stalls software WebGL for seconds a frame; the simple model keeps a drag quick.
-    await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
     // Counts every spring the page starts, so a short one cannot finish before it is looked at.
     await page.addInitScript(() => {
       const w = window as unknown as { springs: number }

@@ -178,7 +178,7 @@ import { PART_IDS, PART_NAMES, type PartId } from '@/services/m1-3d/parts'
 import { axisEdges, boundCorners } from '@/services/m1-3d/drag-bounds'
 import { KnobWheel } from '@/services/m1-3d/knob'
 import { HEAD_PLANE_Y, clampMm, headToWorld, plateDragZ, plateTopForZ, releasePlace, ticks, worldToHead, zForPlateTop } from '@/services/m1-3d/drag-map'
-import type { M1Viewer } from '@/services/m1-3d/viewer'
+import type { M1Viewer } from '@/services/m1-3d/m1-viewer'
 import { modelAnimates } from '@/services/m1-3d/render-options'
 import { modelSettings } from '@/services/m1-3d/device-settings'
 
@@ -321,10 +321,10 @@ export default class M1Parts extends Mixins(ControlMixin) {
     return this.interactive || this.busyHere
   }
 
-  /** The selected part can be dragged: the toolhead in X and Y, the plate in Z, once homed, on the accurate model (whose millimetres the drag is read in). */
+  /** The selected part can be dragged: the toolhead in X and Y, the plate in Z, once homed. */
   get movable (): 'toolhead' | 'plate' | null {
     const part = this.selected
-    if (!this.interactive || !this.viewer?.accurate) return null
+    if (!this.interactive || !this.viewer) return null
     if (part === 'toolhead' && this.isHomed('XY')) return 'toolhead'
     if (part === 'plate' && this.isHomed('Z')) return 'plate'
     return null
@@ -332,7 +332,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
 
   /** The toolhead selected: look straight down for clear axes, the plate out of the way. */
   get topView (): boolean {
-    return this.selected === 'toolhead' && this.holdsPart && !!this.viewer?.accurate
+    return this.selected === 'toolhead' && this.holdsPart && !!this.viewer
   }
 
   get dragHint (): string {
