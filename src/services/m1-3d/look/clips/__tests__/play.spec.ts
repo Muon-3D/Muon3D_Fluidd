@@ -92,6 +92,36 @@ describe('a clip', () => {
     expect(at(p, 70_000)).toMatchObject({ moving: false, look: { plateOff: 1 } })
   })
 
+  // Somebody presses stop and unplugs the printer, as the page tells them to; later its firmware starts again.
+  it('stands still after a stop also while nothing is heard any more, until the printer says itself that it runs again', () => {
+    const p = player()
+    p.set(machine({ plate: 'off' }), 0)
+    const there = off(p, 900)
+    const still = (from: number, to: number) => {
+      for (const now of [from, from + 400, to]) expect(off(p, now), `at ${now}`).toBeCloseTo(there, 9)
+      expect(at(p, to)).toMatchObject({ moving: false, looping: false })
+    }
+    p.set(machine({ plate: 'off', activity: 'stopped' }), 900)
+    p.set({ ...NOTHING_KNOWN, activity: 'offline' }, 5000)
+    still(5000, 20_000)
+    p.set({ ...NOTHING_KNOWN }, 20_000)
+    still(20_000, 30_000)
+    // Heard again, but it doesn't say yet what it is doing, nor whether its plate is on.
+    p.set(machine({ plate: 'unknown', activity: 'unknown' }), 30_000)
+    still(30_000, 40_000)
+    p.set(machine({ plate: 'off' }), 40_000)
+    expect(off(p, 40_000)).toBeCloseTo(there)
+    expect(off(p, 40_300)).toBeGreaterThan(there)
+    expect(at(p, 60_000)).toMatchObject({ moving: false, look: { plateOff: 1 } })
+  })
+
+  it('goes on at once after a lost connection without a stop, as before', () => {
+    const p = player()
+    p.set(machine({ plate: 'off' }), 0)
+    p.set({ ...NOTHING_KNOWN, activity: 'offline' }, 900)
+    expect(at(p, 900 + PLATE_OFF_MS)).toMatchObject({ moving: false, look: { plateOff: 1 } })
+  })
+
   it('happens anew each time where it says so, and goes on by itself only while its state lasts', () => {
     const touch: Clip<number, { ring: number }> = {
       name: 'touch',

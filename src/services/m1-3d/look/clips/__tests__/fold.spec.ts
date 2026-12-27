@@ -1,7 +1,7 @@
 import { at, machine, player, reported } from './helpers'
 import { FLUSH_MS, FOLD_MS, foldPlan, LEVER_MS, LOCK_MS, UNFOLD_MS } from '../fold'
 import type { Look } from '../look'
-import type { MachineState } from '../state'
+import { NOTHING_KNOWN, type MachineState } from '../state'
 
 const none = { x: false, y: false, z: false }
 /** Folded: as the printer has it then. Its connector has let go, the lever and the plate can't be read, nothing is homed. */
@@ -80,6 +80,28 @@ it('a stop in the middle of folding: nothing goes on, above all not the toolhead
     // Running again, it goes on in the same order and comes to its end.
     p.set(folded(), stop + 20_000)
     expect(at(p, stop + 45_000)).toMatchObject({ moving: false, look: { spineFold: 1, headAside: 1, spoolOff: 1, plateOff: 1 } })
+  }
+})
+
+it.each([
+  ['the plate with its print', {}, { plate: 'off' }],
+  ['the hose', {}, { connector: 'off' }],
+  ['the spine, with everything on it', {}, { spine: 'folded', lever: 'unknown', plate: 'unknown' }],
+  ['the filament coming in', { filament: 'empty', feed: 'loading' }, { filament: 'loaded', feed: 'loading' }],
+  ['the part fan', { fan: 1 }, { fan: 1 }]
+] as Array<[string, Partial<MachineState>, Partial<MachineState>]>)('%s: after a stop nothing of it moves while the printer is away or starts again', (_, before, after) => {
+  const what = ['plateOff', 'partFallen', 'hoseOff', 'spineFold', 'headAside', 'topAside', 'leverOpen', 'spoolOff', 'strand', 'tail', 'headFan'] as const
+  const seen = (p: ReturnType<typeof player>, ms: number) => { const { look } = at(p, ms); return what.map(k => Number(look[k] ?? 0)) }
+  for (const stop of [300, 1200, 2600]) {
+    const p = player(machine({ laid: true, ...before }))
+    p.set(machine({ laid: true, ...after }), 0)
+    p.set(machine({ laid: true, ...after, activity: 'stopped' }), stop)
+    const then = seen(p, stop)
+    const same = (from: number) => { for (let ms = from; ms < from + 9000; ms += 750) seen(p, ms).forEach((v, i) => expect(v, `${what[i]}, stop at ${stop}, ${ms}`).toBeCloseTo(then[i], 6)) }
+    p.set({ ...NOTHING_KNOWN, activity: 'offline' }, 4000)
+    same(4000)
+    p.set(machine({ laid: true, ...after, activity: 'unknown' }), 14_000)
+    same(14_000)
   }
 })
 

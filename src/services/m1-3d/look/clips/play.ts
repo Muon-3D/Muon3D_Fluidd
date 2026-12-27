@@ -132,7 +132,9 @@ export class ClipPlayer {
     const machine: MachineState = told.heard || !this.known ? told : { ...this.known, activity: told.activity, heard: false }
     const first = !this.machine
     if (machine.activity === 'stopped') this.stoppedAt ??= now
-    else if (this.stoppedAt !== null) this.goOn(now)
+    // Only the printer itself can end it, by saying that it runs: not that it isn't heard any more (unplugged after its stop),
+    // nor that it is starting and can't say yet what it is doing.
+    else if (this.stoppedAt !== null && machine.heard && machine.activity !== 'unknown') this.goOn(now)
     const around = { was: this.machine ?? machine, now: machine, busy: (name: string) => this.busy(name, now), since: (name: string) => now - (this.tracks.find(t => t.clip.name === name)?.since ?? now) }
     this.machine = machine
     for (const t of this.tracks) {
@@ -143,7 +145,7 @@ export class ClipPlayer {
       }
       const next = clip.of(machine)
       if (!first && (clip.same ? clip.same(t.now, next) : t.now === next)) continue
-      const drawn = first ? null : this.valuesOf(t, now)
+      const drawn = first ? null : this.valuesOf(t, this.standsAt(t, now))
       const to = clip.rest(next, drawn)
       const move = first || this.reducedMotion ? null : clip.move(t.now, next, { ...around, drawn: drawn! })
       // How much of the way there is still to go: from where it is drawn, against the whole way between the two.
@@ -181,8 +183,8 @@ export class ClipPlayer {
     if (this.machine) {
       for (const t of this.tracks) {
         // A stop: what was on its way stays where it was at that moment. Nothing may look as if the machine still moved.
-        const held = this.stoppedAt !== null && t.clip.name !== 'activity'
-        const at = held ? Math.min(now, this.stoppedAt!) : now
+        const at = this.standsAt(t, now)
+        const held = this.halted && t.clip.name !== 'activity'
         const values = this.valuesOf(t, at)
         const under = this.runs(t, at)
         if (under) moving ||= !held
@@ -204,6 +206,16 @@ export class ClipPlayer {
   /** The newest sentence for a screen reader; the page says it when it changes. */
   get words (): string {
     return this.told
+  }
+
+  /** The machine has been stopped, and hasn't said since that it runs again. */
+  get halted (): boolean {
+    return this.stoppedAt !== null
+  }
+
+  /** The moment a clip is drawn at: after a stop, that of the stop; not for the word of the stop itself. */
+  private standsAt (t: Track, now: number): number {
+    return this.stoppedAt !== null && t.clip.name !== 'activity' ? Math.min(now, this.stoppedAt) : now
   }
 
   /** The machine is no longer stopped: what stood still goes on from there. */

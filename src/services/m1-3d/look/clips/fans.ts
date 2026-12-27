@@ -5,7 +5,7 @@ import type { MachineState } from './state'
 /**
  * The part fan in the head turns while the printer reports it on, at its speed. The base's fan, which runs while the printer
  * is cooling down in a pause, lies under black foam: of that only the word is told. A latched fan fault is red on the head, and needs a hand. Nothing turns on a printer that has
- * stopped or is out of reach.
+ * stopped, is out of reach or doesn't say what it is doing.
  */
 type FanState = { fan: MachineState['fan'], cooling: boolean, fault: boolean }
 type Drawn = { head: number, red: number, doubt: number, headSpin?: number }
@@ -28,7 +28,7 @@ export const fans: Clip<FanState, Drawn> = {
     light(look, 'head', GREY, doubt * (0.15 + head * 0.18))
   },
   loop: ({ fan, fault }, ms, machine) => {
-    if (machine.activity === 'stopped' || machine.activity === 'offline') return null
+    if (machine.activity === 'stopped' || machine.activity === 'offline' || machine.activity === 'unknown') return null
     const head = fan !== 'unknown' && !fault ? fan : 0
     return head ? { headSpin: (ms / 1000) * TURN * (0.35 + 0.65 * head) } : null
   },

@@ -2,7 +2,7 @@ import { HomingGlide, homingEnds } from '../homing-glide'
 import { LiveSync } from '../live-sync'
 import { PlacementSmoother } from '../smooth-placement'
 import { FITTED } from '../look/clips/examples'
-import type { Axis } from '../look/clips/state'
+import { NOTHING_KNOWN, type Axis } from '../look/clips/state'
 
 /** As an M1's configuration comes with configfile.settings. */
 const SETTINGS = {
@@ -206,6 +206,15 @@ describe('a homing', () => {
     const at = sync.frame(700).drawn.y!
     sync.setMachine({ ...FITTED, activity: 'stopped' }, 700)
     expect(sync.frame(3000)).toMatchObject({ drawn: { y: at }, guided: true })
+    // Unplugged, and later starting again: it stands there until the printer says that it runs.
+    sync.setMachine({ ...NOTHING_KNOWN, activity: 'offline' }, 4000)
+    expect(sync.frame(6000)).toMatchObject({ drawn: { y: at }, guided: true })
+    sync.setMachine({ ...FITTED, activity: 'unknown' }, 7000)
+    for (const now of [7000, 7500, 9000]) expect(sync.frame(now)).toMatchObject({ drawn: { y: at }, guided: true })
+    // Then it glides from there to where the printer says it is.
+    sync.setMachine({ ...FITTED }, 10_000)
+    expect(sync.frame(10_000).drawn.y).toBeCloseTo(at)
+    expect(sync.frame(20_000)).toMatchObject({ drawn: { y: 90 }, guided: false })
   })
 
   it('a touch that failed is not taken for the plate being found', () => {

@@ -167,9 +167,10 @@ export class LiveSync {
     const plate = machine.spine === 'folded' ? 'off' : machine.plate
     if (this.plate === 'off' && plate === 'on' && machine.part !== 'growing') this.partGone = true
     if (plate === 'on' || plate === 'off') this.plate = plate
-    this.homing.freeze(machine.activity === 'stopped' || !machine.heard)
     this.setInk(machine, now)
     this.clips.set({ ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0), change: this.changed(machine) }, now)
+    // The same end of a stop for the axes: the printer's own word.
+    this.homing.freeze(this.clips.halted || !machine.heard)
   }
 
   /** What is to be shown when the record of the loaded filament changes. The sensor may have told its part before that. */
