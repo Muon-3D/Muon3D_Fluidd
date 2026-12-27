@@ -695,9 +695,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   /**
-   * A move's new way is noted the moment its socket opens, not at the next look: one that opens and closes between two
-   * looks was still there, so its closing is a drop like any other. Until it has opened, the gap is the move itself,
-   * for as long as `expireMoves` allows.
+   * A socket can open and close between looks. Record it on open even when the person chose Auto themselves
+   * and there is no automatic move waiting for it. Until it opens, a move still has the time expireMoves allows. (KAN-14549)
    */
   @Watch('sessionOpen')
   onSessionOpen (open: boolean) {
@@ -716,7 +715,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     // The way the last look saw is left behind now: a drop before the next look is this way's, not the relay's (KAN-13944).
     this.lastLook = { id, route: this.currentRoute(id) }
     if (move && this.currentRoute(id) === move.to) Object.assign(move, { liveAt: Date.now(), dropped: false })
-    if (this.awaitingLive[key]) this.routeForAuto(id, Date.now())
+    this.routeForAuto(id, Date.now())
   }
 
   /** The session is live on `route`: a move that was waiting for it has worked, or (another route) has not. */

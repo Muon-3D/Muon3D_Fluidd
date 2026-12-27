@@ -290,6 +290,7 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: an auto move 
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: an in-place LAN session whose socket blips for 5 s while it reconnects itself is never re-activated
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: backs off automatic retries: 30 s, then longer after each failure, reset by a success
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts a move as worked once its session has lived a while, and starts the waits afresh
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts down a LAN loss between looks after the person chooses Auto (KAN-14549)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts down to the actual cloud dial after LAN loss (${delay}s including backoff)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts the shorter settle period when a better route is ready
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: does not take the relay it left itself for lost (KAN-13944)

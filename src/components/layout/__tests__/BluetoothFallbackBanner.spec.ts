@@ -569,6 +569,25 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
   }
   const lost = { id: EID, route: 'lan', fallback: ['cloud'] }
 
+  it('counts down a LAN loss between looks after the person chooses Auto (KAN-14549)', async () => {
+    vi.useFakeTimers()
+    store.state.socket = Vue.observable({ open: false, apiConnected: false })
+    store.state.config.apiUrl = location.origin
+    const vm = mount(BluetoothFallbackBanner, { computed: { localOpenId: () => EID } }).vm as any
+    banners.push(vm)
+    vm.availability = () => ({ lan: false, cloud: true, ble: true })
+    // The person's open has no pending automatic move. The socket lives for less than one look.
+    await socket(true)
+    await socket(false)
+    await seconds(1)
+    expect(autoRetry.current).toEqual({ ...lost, secondsLeft: 14, fallback: ['cloud', 'ble'] })
+    await seconds(1)
+    expect(autoRetry.current?.secondsLeft).toBe(13)
+    await socket(true)
+    await seconds(1)
+    expect(autoRetry.current).toBeNull()
+  })
+
   it('says the loss at the next look, and goes on by its usual wait', async () => {
     const { connectLocal, answer } = await moveToLan()
     await answer()
