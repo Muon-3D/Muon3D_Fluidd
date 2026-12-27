@@ -121,6 +121,14 @@ export default defineComponent({
   text-decoration: none;
 }
 
+.auth-page--gate ::v-deep .staff-place {
+  margin: 0 0 -8px;
+  color: var(--m3d-accent-text);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .theme--light .auth-page--gate {
   ::v-deep .auth-button--primary:not([aria-disabled]),
   ::v-deep .a-btn--primary {

@@ -56,6 +56,17 @@ if (directory) {
         await page.clock.setFixedTime(now)
       })
 
+      test('7.5 · Staff only', async ({ page }) => {
+        const { account, state } = fixture()
+        account.staff = false
+        state.signedIn = account
+        state.signedInWith = 'passkey'
+        await serveAccounts(page, state)
+        await page.goto('/confirm?client=fleet')
+        await expect(page.getByText('not on this account')).toBeVisible()
+        await capture(page, '7-5', theme)
+      })
+
       for (const [client, label] of [['fleet', 'Fleet'], ['admin', 'Admin'], ['observe', 'Observability']]) {
         test(`7.2 and 7.3 · ${label}`, async ({ page }) => {
           const { account, state } = fixture()

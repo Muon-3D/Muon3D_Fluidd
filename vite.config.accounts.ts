@@ -157,10 +157,11 @@ export default defineConfig(() => {
       rollupOptions: {
         input: path.resolve(__dirname, 'accounts.html'),
         output: {
-          // Share one lazy request across the sign-in pages. Each separate chunk also costs
+          // Group the sign-in and email helpers by task. Each separate chunk also costs
           // a preload entry in the initial script, even for people who never visit these pages.
           manualChunks (id) {
-            if (/\/src\/accounts\/services\/(clients|providers|return|confirm)\.ts$/.test(id)) return 'sign-in'
+            if (/\/src\/accounts\/services\/(clients|providers|return|confirm|notices|passkey)\.ts$/.test(id)) return 'sign-in'
+            if (/\/src\/accounts\/services\/(mail-apps|signup|reset|verify-email)\.ts$/.test(id)) return 'email'
           }
         }
       }

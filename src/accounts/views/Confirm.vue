@@ -2,7 +2,7 @@
   <AuthLayout art="gate">
     <p
       v-if="app"
-      class="confirm-place"
+      class="staff-place"
     >
       MUON3D staff · {{ app }}
     </p>
@@ -310,14 +310,6 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
-.confirm-place {
-  margin: 0 0 -8px;
-  color: var(--m3d-accent-text);
-  font-weight: 500;
-  font-size: 12px;
-  line-height: 16px;
-}
-
 .confirm-who {
   margin-top: -8px;
 }

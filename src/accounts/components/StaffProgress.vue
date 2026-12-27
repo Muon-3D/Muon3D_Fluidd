@@ -13,6 +13,7 @@
       masked
     />
     <ol
+      v-if="mode !== 'staff-only' || context"
       class="staff-steps"
       aria-label="Staff sign-in"
     >
@@ -21,16 +22,26 @@
         <b>{{ context ? 'Signed in as ' + (context.account.display_name || context.account.email) : 'Signed in with MUON3D' }}</b>
         <span>{{ context ? signedIn : 'needed now' }}</span>
       </li>
-      <li :aria-current="context && mode !== 'fresh' ? 'step' : undefined">
-        <i aria-hidden="true">{{ mode === 'fresh' ? '✓' : '2' }}</i>
-        <b>Passkey in the last 15 minutes</b>
-        <span role="status">{{ passkey }}</span>
+      <li
+        v-if="mode === 'staff-only'"
+        class="ended"
+      >
+        <i aria-hidden="true">✕</i>
+        <b>A Muon3D staff account</b>
+        <span>not on this account</span>
       </li>
-      <li class="pending">
-        <i aria-hidden="true">3</i>
-        <b>Live staff session</b>
-        <span>{{ mode === 'fresh' ? 'starts when you continue' : 'starts when you confirm' }}</span>
-      </li>
+      <template v-else>
+        <li :aria-current="context && mode !== 'fresh' ? 'step' : undefined">
+          <i aria-hidden="true">{{ mode === 'fresh' ? '✓' : '2' }}</i>
+          <b>Passkey in the last 15 minutes</b>
+          <span role="status">{{ passkey }}</span>
+        </li>
+        <li class="pending">
+          <i aria-hidden="true">3</i>
+          <b>Live staff session</b>
+          <span>{{ mode === 'fresh' ? 'starts when you continue' : 'starts when you confirm' }}</span>
+        </li>
+      </template>
     </ol>
   </div>
 </template>
@@ -64,7 +75,7 @@ export default defineComponent({
   name: 'StaffProgress',
   components: { AccountChip },
   props: {
-    app: { type: String, required: true },
+    app: { type: String, default: '' },
     mode: { type: String, required: true },
     context: { type: Object as PropType<ConfirmContext>, default: undefined },
     busy: Boolean
@@ -76,6 +87,11 @@ export default defineComponent({
     onBeforeUnmount(() => window.clearInterval(clock))
 
     const sentence = computed(() => {
+      if (props.mode === 'staff-only') {
+        const name = props.context?.account.display_name || props.context?.account.email
+        const intro = name ? `You're signed in as ${name}, which isn't a Muon3D staff account. ` : ''
+        return intro + 'Your own printers, files and sharing are all in Control.'
+      }
       if (props.mode === 'fresh') return ''
       const age = elapsed(props.context?.last_passkey_at, now.value, true)
       const intro = props.mode === 'stale' ? 'Your last passkey sign-in was too long ago. ' : ''
@@ -86,7 +102,8 @@ export default defineComponent({
     const signedIn = computed(() => {
       const signIn = props.context?.signed_in
       const method = signIn && methods.get(signIn.method)
-      return [method && 'with ' + method, elapsed(signIn?.at, now.value)].filter(Boolean).join(' · ') || 'signed in'
+      const age = props.mode === 'staff-only' ? '' : elapsed(signIn?.at, now.value)
+      return [method && 'with ' + method, age].filter(Boolean).join(' · ') || 'signed in'
     })
     const passkey = computed(() => {
       if (props.mode === 'fresh') return ['confirmed', elapsed(props.context?.last_passkey_at, now.value)].filter(Boolean).join(' · ')
@@ -104,6 +121,10 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.staff-progress {
+  overflow-wrap: anywhere;
 }
 
 .staff-steps {
@@ -141,6 +162,11 @@ export default defineComponent({
     font: 600 10px / 1 var(--m3d-font-sans);
     color: var(--m3d-accent-text);
     background: var(--m3d-accent-soft);
+  }
+
+  .ended i {
+    color: var(--m3d-danger);
+    background: color-mix(in srgb, var(--m3d-danger) 12%, transparent);
   }
 
   [aria-current] i {
