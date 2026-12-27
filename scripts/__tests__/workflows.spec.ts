@@ -122,14 +122,14 @@ describe('GitHub workflows', () => {
 
   it('deploy-accounts is gated by ACCOUNTS_CD_ENABLED and the develop ref', () => {
     const workflow = readWorkflow('deploy-accounts.yml')
-    const build = workflow.jobs?.build
+    const target = workflow.jobs?.target
 
     expect(workflow.name).toBe('Deploy accounts')
     expect(Object.keys(workflow.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch'])
     expect(workflow.on?.push?.branches).toEqual(['develop'])
-    expect(Object.keys(workflow.jobs ?? {})).toEqual(['build', 'deploy', 'deploy_2', 'deploy_3', 'confirm'])
-    expect(build?.if).toBe("vars.ACCOUNTS_CD_ENABLED == 'true' && github.ref == 'refs/heads/develop'")
-    expect(build?.steps?.[0]?.run).toBe('test "$GITHUB_REF" = refs/heads/develop')
+    expect(Object.keys(workflow.jobs ?? {})).toEqual(['target', 'unit', 'build', 'deploy', 'deploy_2', 'deploy_3', 'confirm'])
+    expect(target?.if).toBe("vars.ACCOUNTS_CD_ENABLED == 'true' && github.ref == 'refs/heads/develop'")
+    expect(target?.steps?.[0]?.run).toBe('test "$GITHUB_REF" = refs/heads/develop')
     expect(workflow.concurrency?.group).toBe('deploy-accounts')
   })
 
@@ -358,6 +358,7 @@ describe('GitHub workflows', () => {
     interface Job {
       if?: string
       needs?: string | string[]
+      strategy?: { 'fail-fast'?: boolean, matrix?: { shard?: number[] } }
       uses?: string
       'runs-on'?: string
       permissions?: Record<string, string>
@@ -387,17 +388,21 @@ describe('GitHub workflows', () => {
       ['deploy-accounts.yml', 'accounts', "vars.ACCOUNTS_CD_ENABLED == 'true' && github.ref == 'refs/heads/develop'", 'GITHUB_SHA="$COMMIT" npm run build:accounts', 'accounts.muon3d.com']
     ])('%s', (file, site, gate, buildCommand, host) => {
       const workflow = doc(file)
-      const build = workflow.jobs.build
+      const { target, unit, build } = workflow.jobs
       const steps = build.steps ?? []
+      const checkouts = (job: Job) => (job.steps ?? []).filter(s => s.uses?.startsWith('actions/checkout@'))
 
       it('decides whether to deploy, and checks before building', () => {
-        expect(steps[0].run).toBe('test "$GITHUB_REF" = refs/heads/develop')
+        expect(target.steps?.[0].run).toBe('test "$GITHUB_REF" = refs/heads/develop')
         expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch'])
         expect(workflow.on.push?.branches).toEqual(['develop'])
         expect(workflow.permissions).toEqual({ contents: 'read' })
         expect(workflow.concurrency).toEqual({ group: `deploy-${site}`, 'cancel-in-progress': false })
-        expect(build.if).toBe(gate)
-        expect(build['runs-on']).toBe("${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}")
+        expect(target.if).toBe(gate)
+        for (const job of [target, unit, build]) {
+          expect(job['runs-on']).toBe("${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}")
+          expect(job.permissions).toBeUndefined()
+        }
         const commands = steps.flatMap(s => s.run && !s.run.includes('\n') ? [s.run] : [])
           .filter(command => command.includes('npm '))
         const budget = site === 'control' ? ['npm run check:setup-budget'] : []
@@ -405,17 +410,16 @@ describe('GitHub workflows', () => {
           'npm ci',
           'npm run lint -- --no-fix',
           'npm run type-check',
-          'npm run test:unit -- --run',
           'npm run circular-check',
           buildCommand,
           ...budget
         ])
-        for (const s of steps) expect(s.if, s.name).toBeUndefined()
+        for (const s of [target, unit, build].flatMap(job => job.steps ?? [])) expect(s.if, s.name).toBeUndefined()
       })
 
       it('gives the deploy secrets to the upload jobs only, by name', () => {
-        expect(JSON.stringify(build)).not.toMatch(/secrets|DEPLOY_/)
-        expect(Object.keys(workflow.jobs)).toEqual(['build', ...TRIES, 'confirm'])
+        expect(JSON.stringify([target, unit, build])).not.toMatch(/secrets|DEPLOY_/)
+        expect(Object.keys(workflow.jobs)).toEqual(['target', 'unit', 'build', ...TRIES, 'confirm'])
         for (const id of TRIES) {
           const job = workflow.jobs[id]
           expect(job.uses).toBe('./.github/workflows/deploy-upload.yml')
@@ -433,8 +437,8 @@ describe('GitHub workflows', () => {
         // The asset store restore matches by this prefix.
         expect(`handover-${site}-`.startsWith(`${site}-assets-`)).toBe(false)
         expect(build.outputs).toEqual({
-          commit: '${{ steps.target.outputs.commit }}',
-          rollback: '${{ steps.target.outputs.rollback }}',
+          commit: '${{ needs.target.outputs.commit }}',
+          rollback: '${{ needs.target.outputs.rollback }}',
           'handover-key': '${{ steps.handover.outputs.key }}',
           sha256: '${{ steps.handover.outputs.sha256 }}'
         })
@@ -472,15 +476,17 @@ describe('GitHub workflows', () => {
       })
 
       type Outcome = 'deployed' | 'unreachable' | 'failed' | 'superseded' | 'check failed'
-      type Result = 'success' | 'failure' | 'skipped'
+      type Result = 'success' | 'failure' | 'cancelled' | 'skipped'
       interface Need { result: Result, outputs: Record<string, string> }
 
       const starts = (id: string, needs: Record<string, Need>) => {
-        const condition = workflow.jobs[id].if
+        const job = workflow.jobs[id]
+        // A job sees only what it names in `needs`.
+        const named = Object.fromEntries([job.needs ?? []].flat().map(name => [name, needs[name]]))
         // No `if` means success() of what it needs.
-        if (!condition) return needs.build.result === 'success'
-        const expression = condition.replace(/^\$\{\{|\}\}$/g, '').replace('!cancelled()', 'true')
-        return Boolean(new Function('needs', `return ${expression}`)(needs))
+        if (!job.if) return Object.values(named).every(need => need.result === 'success')
+        const expression = job.if.replace(/^\$\{\{|\}\}$/g, '').replace('!cancelled()', 'true')
+        return Boolean(new Function('needs', `return ${expression}`)(named))
       }
 
       // The last job's own script, on what the other jobs reported.
@@ -505,7 +511,8 @@ describe('GitHub workflows', () => {
 
       // `lost` names a try that never starts although it should.
       const chain = (outcomes: Outcome[], lost?: string) => {
-        const needs: Record<string, Need> = { build: { result: 'success', outputs: {} } }
+        const passed: Need = { result: 'success', outputs: {} }
+        const needs: Record<string, Need> = { target: passed, unit: passed, build: passed }
         let started = 0
         let red = false
         TRIES.forEach((id, i) => {
@@ -555,22 +562,60 @@ describe('GitHub workflows', () => {
 
       it('has a last job with no secrets or permissions, which passes when deploys are switched off', () => {
         const job = workflow.jobs.confirm
-        expect(job.needs).toEqual(['build', ...TRIES])
+        expect(job.needs).toEqual(['target', 'build', ...TRIES])
         expect(job.if).toBe('always()')
         expect(job['runs-on']).toBe('ubuntu-latest')
         expect(job.permissions).toEqual({})
         expect(job.uses).toBeUndefined()
         expect(JSON.stringify(job)).not.toMatch(/secrets|github\.token|DEPLOY_SSH/)
-        const skipped: Record<string, Need> = Object.fromEntries(['build', ...TRIES].map(id => [id, { result: 'skipped', outputs: {} }]))
+        const skipped: Record<string, Need> = Object.fromEntries(['target', 'build', ...TRIES].map(id => [id, { result: 'skipped', outputs: {} }]))
         expect(confirm(skipped)).toBe(true)
-        expect(confirm({ ...skipped, build: { result: 'failure', outputs: {} } })).toBe(false)
+        const passed: Need = { result: 'success', outputs: {} }
+        // A commit that could not be chosen skips the build too, and that run is red.
+        for (const result of ['failure', 'cancelled'] as const) {
+          expect(confirm({ ...skipped, target: { result, outputs: {} } }), result).toBe(false)
+        }
+        for (const result of ['failure', 'cancelled', 'skipped'] as const) {
+          expect(confirm({ ...skipped, target: passed, build: { result, outputs: {} } }), result).toBe(false)
+        }
         const twice: Need = { result: 'success', outputs: { deployed: 'true' } }
-        expect(confirm({ ...skipped, build: twice, deploy: twice, deploy_2: twice })).toBe(true)
-        expect(confirm({ ...skipped, build: { result: 'success', outputs: {} } })).toBe(false)
+        expect(confirm({ ...skipped, target: passed, build: twice, deploy: twice, deploy_2: twice })).toBe(true)
+        expect(confirm({ ...skipped, target: passed, build: passed })).toBe(false)
+      })
+
+      it('chooses the commit once, and every shard and the build check out that one (KAN-14368)', () => {
+        expect(Object.entries(workflow.jobs).filter(([, job]) => job.steps?.some(s => s.id === 'target')).map(([id]) => id)).toEqual(['target'])
+        expect(checkouts(target)).toEqual([])
+        for (const job of [unit, build]) {
+          expect(job.needs).toBe('target')
+          expect(job.if).toBeUndefined()
+          expect(checkouts(job).map(s => s.with)).toEqual([{ 'persist-credentials': false, ref: '${{ needs.target.outputs.commit }}' }])
+        }
+      })
+
+      it('runs every unit test in three shards, beside the build (KAN-14368)', () => {
+        expect(unit.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3] } })
+        const test = (unit.steps ?? []).find(s => s.run?.includes('test:unit'))
+        expect(test?.run).toBe('npm run test:unit -- --run --shard="${SHARD}/3"')
+        expect(test?.env).toEqual({ SHARD: '${{ matrix.shard }}' })
+        expect(steps.some(s => s.run?.includes('test:unit'))).toBe(false)
+      })
+
+      it.each(['failure', 'cancelled', 'skipped'] as const)('uploads nothing, in any try, when a shard or the build ends in %s (KAN-14368)', result => {
+        const passed: Need = { result: 'success', outputs: {} }
+        const unreachable: Need = { result: 'success', outputs: { unreachable: 'true' } }
+        const good = { target: passed, unit: passed, build: passed, deploy: unreachable, deploy_2: unreachable }
+        for (const id of TRIES) {
+          expect(starts(id, good), id).toBe(true)
+          // GitHub gives the matrix one result, "success" only when all of its shards succeeded.
+          for (const job of ['unit', 'build']) {
+            expect(starts(id, { ...good, [job]: { result, outputs: {} } }), `${id} after ${job}`).toBe(false)
+          }
+        }
       })
 
       it('pins the time limits, tolerates no failure, and offers a rollback input', () => {
-        expect(build['timeout-minutes']).toBe(30)
+        expect([target, unit, build].map(job => job['timeout-minutes'])).toEqual([5, 30, 15])
         expect(workflow.jobs.confirm['timeout-minutes']).toBe(5)
         expect(raw(file)).not.toContain('continue-on-error')
         expect(raw(file)).toContain('an Ubicloud label')
@@ -580,8 +625,6 @@ describe('GitHub workflows', () => {
         // The input reaches a script only through the environment.
         const scripts = Object.values(workflow.jobs).flatMap(job => job.steps ?? []).map(s => s.run ?? '').join('\n')
         expect(scripts).not.toContain('${{')
-        expect(steps.find(s => s.uses?.startsWith('actions/checkout@'))?.with?.ref).toBe('${{ steps.target.outputs.commit }}')
-        expect(steps.findIndex(s => s.id === 'target')).toBeLessThan(steps.findIndex(s => s.uses?.startsWith('actions/checkout@')))
       })
     })
 
@@ -885,7 +928,7 @@ describe('GitHub workflows', () => {
       })
 
       describe.each(['deploy-control.yml', 'deploy-accounts.yml'])('%s chooses the commit', file => {
-        const script = doc(file).jobs.build.steps?.find(s => s.id === 'target')?.run ?? ''
+        const script = doc(file).jobs.target?.steps?.find(s => s.id === 'target')?.run ?? ''
         const choose = (older: string, env: Record<string, string> = {}) =>
           run('', { GITHUB_SHA: NEW, OLDER_COMMIT: older, ...env }, script)
         it('this run\'s commit when older_commit is empty', () => {
