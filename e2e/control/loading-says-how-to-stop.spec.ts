@@ -3,6 +3,7 @@
  * two steps. The test sets the CSS animations' clock instead of waiting.
  */
 import { test, expect, ready, PRINTER } from '../fixtures'
+import startup from '../../vite.config.startup'
 import type { Page } from '@playwright/test'
 
 /** The delays in index.html. */
@@ -166,6 +167,28 @@ test.describe('with script switched off', () => {
     await again(page).click()
     await expect.poll(() => loads).toBe(2)
   })
+})
+
+test('a build whose start has failed says so at once: one message, with Load again', async ({ page, baseURL }) => {
+  // The dev page with the build's own start-up script in it, and an entry file that is not there.
+  const source = await (await page.request.get(`${baseURL}/`)).text()
+  const entry = '<script type="module" crossorigin src="/assets/gone.js"></script>'
+  const transform = (startup().transformIndexHtml as any).handler
+  const html = transform(source.replace(/<script type="module"[^>]*><\/script>/g, '').replace('</head>', `${entry}</head>`), {})
+  let loads = 0
+  await page.route(`${baseURL}/**`, route => route.request().isNavigationRequest()
+    ? (loads++, route.fulfill({ contentType: 'text/html', body: html }))
+    : route.abort())
+  await page.goto(`${PRINTER}/`)
+  // One reload by itself first (KAN-9641), then the words, long before their own time.
+  await expect(late(page)).toBeVisible({ timeout: 6000 })
+  await expect(again(page)).toBeVisible()
+  await expect(early(page)).toBeHidden()
+  await says(page, `${LATE}\nLoad again`)
+  await expect(page.locator('body')).not.toContainText("couldn't load")
+  const before = loads
+  await again(page).click()
+  await expect.poll(() => loads).toBeGreaterThan(before)
 })
 
 for (const [scheme, theme] of [['http', 'dark'], ['https', 'light']]) {

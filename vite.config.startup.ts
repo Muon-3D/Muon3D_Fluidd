@@ -112,9 +112,10 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     var l = document.getElementById('muon-loader')
     if (l) l.style.setProperty('--muon-loader-progress', p)
   }
+  /* The words are index.html's own (.muon-stuck): this only says not to wait for them. */
   function showError () {
-    var e = document.querySelector('#muon-loader .muon-loader__error')
-    if (e) e.hidden = false
+    var l = document.getElementById('muon-loader')
+    if (l) l.classList.add('muon-loader--failed')
   }
   function fail () {
     var r = window.muonAssetRecovery()

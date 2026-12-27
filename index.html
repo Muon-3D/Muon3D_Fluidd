@@ -111,15 +111,13 @@
       html.muon-font .muon-loader__span { visibility: visible; }
       #muon-loader.muon-loader--cached .muon-loader__word { display: none; }
 
-      .muon-loader__error { position: absolute; top: 24px; font: 14px sans-serif; color: inherit; opacity: 0.8; }
-      .muon-loader__error a { color: var(--muon-loader-accent); }
-
       /* KAN-14243: a start that takes long says how to stop a printer, and one
          that never finishes also offers to load again. Markup and CSS alone, so
          it needs no file and no script: two sets of words in the same place,
          the first from 8 s, the second from 25 s. It stands beside the loader,
          not in it, whose role hides its children from screen readers, and after
-         #app, so that it can tell when the app has taken that place. */
+         #app, so that it can tell when the app has taken that place. Where CSS
+         animations are switched off there are no words. */
       .muon-stuck { display: none; }
       #muon-loader ~ .muon-stuck {
         display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10000;
@@ -134,6 +132,11 @@
       .muon-stuck__late, .muon-stuck a { animation: muon-stuck-show 0s linear 25s forwards; }
       @keyframes muon-stuck-show { to { visibility: visible; } }
       @keyframes muon-stuck-hide { to { visibility: hidden; } }
+      /* A start that has failed (the build's bootstrap says so) waits for neither: the second line and the link at once. */
+      #muon-loader.muon-loader--failed ~ .muon-stuck .muon-stuck__early { animation: none; }
+      #muon-loader.muon-loader--failed ~ .muon-stuck .muon-stuck__box,
+      #muon-loader.muon-loader--failed ~ .muon-stuck .muon-stuck__late,
+      #muon-loader.muon-loader--failed ~ .muon-stuck a { animation: muon-stuck-show 0s forwards; }
       /* Once the app has mounted (.muon-shell) the words are gone at once. Should the loader still cover it 8 s
          later, for whatever reason, the first line shows after all: an animation of another name starts its own clock. */
       #muon-loader ~ .muon-shell ~ .muon-stuck .muon-stuck__box,
@@ -210,7 +213,6 @@
         <span class="muon-loader__span">MUON3D</span>
       </div>
       <div class="muon-loader__cached"></div>
-      <p class="muon-loader__error" hidden>Muon3D couldn't load. <a href="">Reload</a></p>
     </div>
     <div id="app"></div>
     <div class="muon-stuck" role="alert">
