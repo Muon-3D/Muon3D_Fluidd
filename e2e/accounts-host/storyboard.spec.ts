@@ -385,6 +385,26 @@ if (directory) {
         await capture(page, page.viewportSize()!.width === 390 ? '6-2b' : '6-2', theme)
       })
 
+      if (process.env.VITE_ACCOUNTS_PHONE_APPROVAL === 'true') {
+        test('6.2a · Phones that approve sign-ins', async ({ page }) => {
+          const state = member()
+          state.phoneApproval = {
+            now: () => now,
+            enabled: true,
+            authenticator: true,
+            approvers: ['Phone A', 'Phone B'].map((name, i) => ({
+              id: 'phone-' + i, name, app: 'Muon app', created_at: stamp(1440 * (30 + i)), last_used_at: stamp(2 + 1440 * i)
+            }))
+          }
+          await openAccount(page, state, '/security')
+          await page.locator('[data-tid="approvers-open"]').click()
+          await expect(page.locator('[data-tid="approver-card"]')).toHaveCount(2)
+          await page.locator('[data-tid="approver-menu"]').first().click()
+          await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
+          await capture(page, '6-2a', theme)
+        })
+      }
+
       test('8.8 · Staff session ended', async ({ page }) => {
         const { account, state } = fixture()
         state.signedIn = account

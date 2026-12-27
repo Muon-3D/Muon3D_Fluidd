@@ -9,6 +9,7 @@
  */
 import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
 import { leaveDoneNotice } from './notices'
+import { phoneApprovalEnabled } from './phone-feature'
 
 export { ApiOffline, ApiProblem }
 
@@ -35,7 +36,18 @@ export interface AccountProfile {
   staff_role?: string | null
 }
 
+export interface AccountApprover {
+  id: string
+  name: string
+  app?: string
+  created_at?: number
+  last_used_at?: number | null
+}
+
 export interface AccountSignInInfo {
+  approvers?: AccountApprover[]
+  app_approval?: boolean
+  authenticator?: boolean
   password: boolean
   passkeys: number
   identities: string[]
@@ -348,6 +360,11 @@ export function normalizeMe (raw: AccountMe): AccountMe {
     recovery_left: raw.sign_in?.recovery_left ?? (typeof left === 'number' ? left : undefined),
     email_links: raw.sign_in?.email_links
   }
+  if (phoneApprovalEnabled && Array.isArray(raw.sign_in?.approvers)) {
+    signIn.approvers = raw.sign_in.approvers
+    signIn.app_approval = raw.sign_in.app_approval
+    signIn.authenticator = raw.sign_in.authenticator
+  }
   return {
     ...raw,
     account,
@@ -366,6 +383,16 @@ function keepReportsChoice (prefs: AccountPreferences, saves = choiceSaves): Acc
     } catch { /* No storage: `vitals.ts` can't read a choice either. */ }
   }
   return prefs
+}
+
+// Local phone approval fixture only.
+export const approverApi = {
+  rename: (id: string, name: string, reauth: ReauthBody) =>
+    req<{ ok: boolean }>('PATCH', `/v1/me/approvers/${encodeURIComponent(id)}`, { name, ...reauth }),
+  remove: (id: string, reauth: ReauthBody) =>
+    req<{ ok: boolean }>('DELETE', `/v1/me/approvers/${encodeURIComponent(id)}`, reauth),
+  setEnabled: (enabled: boolean, reauth: ReauthBody) =>
+    req<{ ok: boolean }>('PUT', '/v1/me/approvers', { enabled, ...reauth })
 }
 
 export const accountsApi = {

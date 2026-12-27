@@ -10,6 +10,13 @@
       @retry="load"
     />
 
+    <component
+      :is="phones.component"
+      v-else-if="phones && showPhones"
+      @back="showPhones = false"
+      @view="openTwoStep"
+    />
+
     <template v-else>
       <!-- Left column: Passkeys (span 6) -->
       <div
@@ -175,6 +182,19 @@
               @click="openTwoStep"
             >
               {{ twoStepOn ? 'View' : 'Turn on' }}
+            </AButton>
+          </ARow>
+
+          <ARow
+            v-if="phones"
+            :title="phones.title"
+          >
+            <AButton
+              size="sm"
+              data-tid="approvers-open"
+              @click="showPhones = true"
+            >
+              View
             </AButton>
           </ARow>
 
@@ -572,6 +592,7 @@ import { cancelledPasskey, createPasskey, deviceLabel, passkeysSupported } from 
 import AuthField from '../../components/AuthField.vue'
 import ProviderMark from '../../components/ProviderMark.vue'
 import { clearTokensNow } from '../../services/api'
+import { phoneApprovalEnabled } from '../../services/phone-feature'
 import { getProviders, providerIds, providerNames, startProvider, type Provider, type ProviderId } from '../../services/providers'
 import {
   accountsApi,
@@ -613,12 +634,18 @@ interface ProviderRowView {
   subLine: string
 }
 
+const approverPanel = phoneApprovalEnabled
+  ? { component: () => import('../__dev__/PhoneApprovers.vue'), title: 'Approve sign-ins in the app' }
+  : null
+
 export default defineComponent({
   name: 'AccountSecurityPage',
   // The QR code loads with the two-step box, not with the page.
   components: { QrcodeVue: () => import('qrcode.vue'), AButton, ACard, ADialog, AErrorCard, AIcon, AMenu, ARow, ASwitch, AuthField, ProviderMark },
   setup () {
     const page = useAccountPage()
+    const showPhones = ref(false)
+    const phones = computed(() => page.me.value?.sign_in?.approvers ? approverPanel : null)
     const passkeys = ref<AccountPasskey[]>([])
     const identities = ref<AccountIdentity[]>([])
     const providers = ref<Provider[]>([])
@@ -1035,6 +1062,8 @@ export default defineComponent({
 
     return {
       page,
+      phones,
+      showPhones,
       passkeys,
       loadError,
       canPasskeys,

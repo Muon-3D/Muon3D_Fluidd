@@ -78,7 +78,13 @@ export class AccountsFake {
   lastPasskeyAt: string | null = null
   awaitingCode?: FakeAccount
   /** Opt in separately from the browser switch. Both simulated devices share this clock. */
-  phoneApproval?: { now: () => number }
+  phoneApproval?: {
+    now: () => number
+    enabled?: boolean
+    authenticator?: boolean
+    approvers?: Array<{ id: string, name: string, app?: string, created_at?: number, last_used_at?: number | null }>
+  }
+
   phoneSequence = 0
   approval?: {
     token: string
@@ -517,7 +523,8 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       if (!account) return errorResponse(true, 401, 'invalid_credentials', 'wrong email or password')
       if (account.twoStep) {
         state.awaitingCode = account
-        const approval = state.phoneApproval ? sendApproval(state) : undefined
+        const phones = state.phoneApproval
+        const approval = phones && phones.enabled !== false && phones.approvers?.length !== 0 ? sendApproval(state) : undefined
         return json(403, {
           error: 'two-step verification required',
           mfa_required: true,
@@ -635,12 +642,26 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
                 identities: state.identities.map(i => String(i.provider ?? '')),
                 two_step: me.twoStep,
                 recovery_left: me.twoStep ? 8 : 0,
-                email_links: state.emailLinks
+                email_links: state.emailLinks,
+                approvers: state.phoneApproval?.approvers,
+                authenticator: state.phoneApproval?.authenticator,
+                app_approval: state.phoneApproval?.enabled
               },
               passkey_prompt: state.passkeyPrompt
             }
           : {})
       })
+    }
+    case 'PUT /v1/me/approvers': {
+      const phones = state.phoneApproval
+      if (!phones?.approvers || !state.signedIn) return errorResponse(false, 404, 'unavailable', 'Unavailable')
+      if (typeof data.enabled !== 'boolean' || (data.enabled && !phones.approvers.length)) {
+        return errorResponse(false, 400, 'bad_request', 'Check the phone list')
+      }
+      if (!data.enabled && !phones.authenticator) return errorResponse(false, 409, 'last_step', 'Keep a second step')
+      phones.enabled = data.enabled
+      if (!phones.enabled) state.approval = undefined
+      return json(200, { ok: true })
     }
     case 'PUT /v1/me/sign-in-options': {
       const me = state.signedIn
@@ -798,6 +819,24 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       bucket.invites.push(invite)
       state.sharesByPrinter[pid] = bucket
       return json(201, { invite })
+    }
+  }
+
+  const approver = /^\/v1\/me\/approvers\/([^/]+)$/.exec(path)
+  if (approver && state.signedIn && state.phoneApproval?.approvers) {
+    const { approvers } = state.phoneApproval
+    const device = approvers.find(phone => phone.id === decodeURIComponent(approver[1]))
+    if (!device) return errorResponse(false, 404, 'not_found', 'Phone not found')
+    if (method === 'DELETE') {
+      if (approvers.length === 1 && !state.phoneApproval.authenticator) return errorResponse(false, 409, 'last_step', 'Keep a second step')
+      state.phoneApproval.approvers = approvers.filter(phone => phone !== device)
+      if (!state.phoneApproval.approvers.length) state.phoneApproval.enabled = false
+      state.approval = undefined
+      return json(200, { ok: true })
+    }
+    if (method === 'PATCH' && typeof data.name === 'string' && data.name.trim()) {
+      device.name = data.name.trim()
+      return json(200, { ok: true })
     }
   }
 
