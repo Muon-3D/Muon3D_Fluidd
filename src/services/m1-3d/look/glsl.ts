@@ -55,6 +55,14 @@ float sun(vec3 p,vec3 n){
 #endif
 }
 struct Mat{vec3 base,f0;float a,metal;};
+uniform sampler2D uLeds;
+// The strips under the deck, pixel by pixel along the trough; x below 0 is the left one.
+vec3 led(vec3 p){vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;return c*c;}
+// What of their light comes up out of the trough onto what is over it: the toolhead, the rail, the belts.
+vec3 spill(vec3 p,vec3 n,Mat m){
+  vec3 to=vec3(clamp(p.x,-13.,13.),-119.,clamp(p.z,-98.,122.))-p;float far=length(to);
+  return led(p)*(m.base*1.6+m.f0*.10)*max(dot(n,to/far)+.12,0.)*exp(-max(far-12.,0.)*.030)*.95;
+}
 /** x: openness at rest, yzw: towards where. */
 float open(vec4 v,vec3 d){return clamp(v.x+dot(v.yzw,d),0.,1.);}
 vec3 lit(vec3 p,vec3 n,vec3 v,Mat m,vec4 vis,float sh){
@@ -100,15 +108,13 @@ void main(){
 }`
 export const bodyF = (light: string) => `${HEAD}${light}
 in vec3 vP,vN,vO;in vec4 vS;flat in int vK,vPart;out vec4 o;
-uniform float uFlip,uDim,uHeadSeen,uPlateSeen,uAcross;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uLeds,uMark;
+uniform float uFlip,uDim,uHeadSeen,uPlateSeen,uAcross;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uMark;
 // The materials by their number in the model: how much they shine back and how rough they are; their own colour and whether they are metal.
 // A table, not branches: without a graphics chip each branch makes the shader slower to build. 8 is the black behind openings.
 const vec4 F0_A[12]=vec4[12](vec4(.56,.585,.60,.40),vec4(.50,.53,.555,.30),vec4(.76,.775,.77,.15),vec4(.04,.04,.04,.30),vec4(.04,.04,.04,.46),vec4(.04,.04,.04,.30),
   vec4(1.,.72,.32,.20),vec4(.04,.04,.04,.13),vec4(0),vec4(.04,.04,.04,.50),vec4(.04,.04,.04,.50),vec4(.74,.76,.76,.20));
 const vec4 BASE_METAL[12]=vec4[12](vec4(.055,.055,.055,1.),vec4(.03,.03,.03,1.),vec4(.01,.01,.01,1.),vec4(.016,.016,.016,0.),vec4(.010,.010,.010,0.),vec4(.32,.33,.34,0.),
   vec4(.05,.03,.01,1.),vec4(.008,.008,.008,0.),vec4(0),vec4(.42,.42,.42,0.),vec4(.55,.24,.03,0.),vec4(.02,.02,.02,1.));
-// The strips under the deck, pixel by pixel along the trough; x below 0 is the left one.
-vec3 led(vec3 p){vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;return c*c;}
 void main(){
   float seen=vPart==3||vPart==4?uHeadSeen:vPart==10?uPlateSeen:1.;
   if(seen<1.&&ign(gl_FragCoord.xy)>=seen)discard;
@@ -165,10 +171,19 @@ void main(){
   // The head hangs close over the deck and keeps light off it.
   if(vP.y<-104.&&vO.y>-108.5&&vO.y<-106.&&uHeadBox.w>0.){vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.)+14.;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-14.;s*=mix(1.,mix(.28,1.,smoothstep(-16.,20.,d)),uHeadBox.w);}
   vec3 c=lit(vP,n,v,m,s,sun(vP,n));
-  if(vK==5)glow=led(vP)*(.5+.5*smoothstep(.1,.9,n.y))*(vO.y<-100.?1.:0.);
+  // (The table's reflection looks up at the base from below, where that is closed.)
+  if(uFlip>0.);
+  else if(vK==5)glow=led(vP)*(.5+.5*smoothstep(.1,.9,n.y))*(vO.y<-100.?1.:0.);
+  else if(vPart==3||vPart==4)c+=spill(vP,n,m);
   else if(vO.y<-104.&&vP.y<-100.){
     // Light from the two guides in the trough falls on what is beside them.
     float dx=max(abs(vP.x)-15.,0.),dz=max(max(-104.-vP.z,vP.z-127.),0.);
+    if(vPart==0){
+      // Of the base only on the trough itself and softly on the deck along it: its shell, 4 mm of metal at the front, keeps
+      // the light in. rim: how far outside of the base's own outline, seen from above.
+      vec2 h=abs(vec2(vO.x+vO.z-2.83,vO.x-vO.z+2.83)*.7071)-69.;float rim=length(max(h,0.))+min(max(h.x,h.y),0.)-31.;
+      s.x=(s.x+.2)*(1.-smoothstep(-3.4,-2.4,rim))*(vO.y>-108.6?smoothstep(.5,.9,n.y):step(abs(vO.x),21.5)*smoothstep(-136.,-134.5,vO.y))-.2;
+    }
     c+=led(vP)*(m.base*1.6+m.f0*.10)*clamp(s.x+.2,0.,1.)*exp(-(dx+dz)*.09)*(vO.y<-108.6?1.1:.35);
   }
   if(vK==7){
@@ -343,6 +358,8 @@ void main(){
   // In the dark a thin cool line along the edge of both sides, so that the spool reads as one round thing.
   if(vC.w<.5)c+=vec3(.034,.10,.11)*(1.-uDay)*smoothstep(97.4,99.,length(vO.xy));
   if(vC.w>5.5&&vC.w<6.5)c+=vC.rgb*uLamp*(uDay>.5?1.6:1.);
+  // The belts and the toolhead's front stand over the strips.
+  if(uFlip<=0.&&(vC.w>9.5||(vC.w>6.5&&vC.w<8.5)))c+=spill(vP,n,m);
   c=glowing(c,uGlowOne,dot(n,v));
   c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`

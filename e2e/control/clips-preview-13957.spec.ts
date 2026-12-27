@@ -149,3 +149,54 @@ for (const theme of ['dark', 'light']) {
     expect(most).toBeLessThan(MOST[theme as 'dark'])
   })
 }
+
+/** How bright each of these places of the picture is, 0 to 255: the middle of a few pixels. */
+const bright = (page: Page, png: Buffer, places: Array<{ x: number, y: number }>) => page.evaluate(async ({ png, places }) => {
+  const image = new Image()
+  image.src = `data:image/png;base64,${png}`
+  await image.decode()
+  const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
+  c.drawImage(image, 0, 0)
+  const k = image.width / innerWidth
+  return places.map(({ x, y }) => {
+    const d = c.getImageData(Math.round(x * k) - 3, Math.round(y * k) - 3, 7, 7).data
+    let sum = 0
+    for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2]
+    return sum / (d.length / 4) / 3
+  })
+}, { png: png.toString('base64'), places })
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`the strips light the trough they are in, and nothing of the base’s outside (${theme})`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.goto(`${PAGE}?play=nothing&loop=0&bare=1&theme=${theme}`)
+    await page.evaluate(() => window.m1Stage.ready)
+    const seen = async (on: boolean) => {
+      // The plate and the hose lie beside the machine, so that its front is free.
+      await page.evaluate(on => {
+        const strip = on ? Array.from({ length: 40 }, () => [1, 1, 1]) : Array.from({ length: 40 }, () => [0, 0, 0])
+        window.m1Stage.set({ plate: 'off', connector: 'off', laid: true, leds: { left: strip, right: strip } })
+      }, on)
+      const frames = () => page.evaluate(() => window.m1Stage.frames())
+      await expect.poll(async () => {
+        const before = await frames()
+        await page.waitForTimeout(3000)
+        return await frames() - before
+      }, { timeout: 40_000 }).toBe(0)
+      const box = (await page.locator('.stage canvas').boundingBox())!
+      const at = (places: number[][]) => page.evaluate(places => places.map(([x, y, z]) => window.m1Stage.viewer.project({ x, y, z })!), places)
+      const png = await page.screenshot()
+      const look = async (places: number[][]) => bright(page, png, (await at(places)).map(p => ({ x: p.x + box.x, y: p.y + box.y })))
+      return {
+        // Round the front corner, 4 mm of metal away from the trough's end: high, in the middle and low.
+        outside: await look([[0, -111, 131.3], [0, -130, 131.3], [0, -146, 131.3], [-14, -130, 129], [14, -130, 129], [-35, -130, 109.2], [35, -130, 109.2]]),
+        trough: await look([90, 97, 104, 111].flatMap(z => [-113, -121, -129].map(y => [15, y, z])))
+      }
+    }
+    const [off, on] = [await seen(false), await seen(true)]
+    console.log(`[m1] the strips on against off, ${theme}: outside ${on.outside.map((v, i) => (v - off.outside[i]).toFixed(1)).join(', ')}; in the trough ${on.trough.map((v, i) => (v - off.trough[i]).toFixed(1)).join(', ')} of 255`)
+    on.outside.forEach((v, i) => expect(Math.abs(v - off.outside[i]), `place ${i} on the outside`).toBeLessThan(1.5))
+    // Its far wall: not every place of it is free of the rail and the toolhead.
+    expect(Math.max(...on.trough.map((v, i) => v - off.trough[i])), 'in the trough').toBeGreaterThan(25)
+  })
+}
