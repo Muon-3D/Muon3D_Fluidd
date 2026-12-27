@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { cardStopKey, forgetCardStop, pressCardStop } from '../card-stop'
-import { CANCEL_AFTER_MS, dismissStop, emergencyStop, FAIL_AFTER_MS, stopMarks, tryStopAgain, useStopRoutes, type StopAnswer } from '../emergency-stop'
+import { askWhoTheSocketIs, CANCEL_AFTER_MS, dismissStop, emergencyStop, FAIL_AFTER_MS, sendStop, stopMarks, tryStopAgain, useStopRoutes, type StopAnswer, type StopTarget } from '../emergency-stop'
 
 const socketStop = vi.hoisted(() => vi.fn())
-vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: socketStop } }))
+const socketSays = vi.hoisted(() => vi.fn())
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: socketStop, serverMuonIdentity: socketSays } }))
 
 const entry = (id: string): DirectoryEntry => Object.assign(activePrintTile('printing', 'operator', false).entry, {
   key: id, endpointId: id, cloud: null, beside: null, lan: null, nearby: null, host: null, saved: [], active: null
@@ -96,5 +97,31 @@ describe('a card with no id, and another printer\'s confirmation at its address 
     useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [{ address: apiUrl, send: async () => 'stopped' }] })
     await expect(emergencyStop({ $store: nothingOpen }, { id: 'hazel', apiUrl, name: 'Hazel', store: null })).resolves.toBe('stopped')
     expect(stopMarks.failed).toHaveProperty('shared')
+  })
+
+  it('two cards without an id at one address: the second one\'s own press confirms it, and the first one keeps its "NOT stopped" (KAN-14331)', async () => {
+    const apiUrl = 'http://shared-by-two.local'
+    const oak = { name: 'Oak', apiUrl }
+    const hazel = { name: 'Hazel', apiUrl }
+    const before = Vue.$socket
+    // Hazel has the address now. Nobody says so when it is asked there, and every stop is taken.
+    useStopRoutes({ connected: () => ({ id: null, savedName: 'Hazel', entry: hazel }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'unknown' }), ways: () => [{ address: apiUrl, send: async () => 'stopped' }] })
+    const card: StopTarget = { id: null, apiUrl, name: 'Oak', store: null, entry: oak }
+    const first = sendStop(card)
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    await expect(first).resolves.toBe('failed')
+    // Oak's card says so, and so does an earlier press of Hazel's own.
+    stopMarks.failed.oak = card
+    stopMarks.failed.hazel = { id: null, apiUrl, name: 'Hazel', store: null, entry: hazel }
+
+    Vue.$socket = { connection: { readyState: 1 }, retryNow: vi.fn(), replaceIfSilentSince: vi.fn() } as never
+    socketSays.mockResolvedValue({ endpoint_id: 'id-of-hazel', name: 'Hazel' })
+    socketStop.mockResolvedValue({ result: 'ok' })
+    askWhoTheSocketIs(apiUrl)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(emergencyStop({ $store: { state: { config: { apiUrl, instances: [oak, hazel] } }, getters: {} } as never })).resolves.toBe('stopped')
+    expect(Object.keys(stopMarks.failed)).toEqual(['oak'])
+    expect(Object.keys(stopMarks.stopped)).toEqual(['hazel'])
+    Vue.$socket = before
   })
 })

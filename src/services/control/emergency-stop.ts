@@ -1060,13 +1060,13 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const press: Press = {
       // What Try again presses: judged afresh then, by who named itself last. With what tells its kept keys.
       target: mark ? { ...again, entry: mark } : kept.length ? { ...again, tried: kept } : again,
-      stopped: (overMuon3dSocket = false, by) => {
+      stopped: (overMuon3dSocket = false) => {
         if (done && !stands()) return end()
         socketStopped = socketStopped || overMuon3dSocket
         // Said and put away already: that the silent one has answered since is no news.
         const read = done && stopState.phase === 'idle'
         done = true
-        clearMarks(by)
+        clearMarks()
         end()
         if (shown === press && !read) show('stopped', press.target, other, null, false, sentTo())
         sayAlso()
@@ -1140,17 +1140,16 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /**
      * Whether what confirmed this press is also word of the card's printer: by the id each of them was pressed with. What an
      * address says meanwhile settles nobody else's card (KAN-14331). With no id here it is what the connection open at the
-     * press has named, and with none on either side also the same saved entry.
+     * press has named, and with none on either side only the same saved entry: two of them can share an address.
      */
-    const wordFor = (marked: StopTarget, by: string | null | undefined) => {
+    const wordFor = (marked: StopTarget) => {
       if (marked === target) return true
       if (marked.id) return ownId ? sameId(marked.id, ownId) : namedHere.has(idText(marked.id)) && itsOwn(marked.id)
-      if (ownId) return false
-      return (!!by && namedHere.has(idText(by))) || (!!target.entry && marked.entry === target.entry)
+      return !ownId && !!target.entry && marked.entry === target.entry
     }
-    const clearMarks = (by?: string | null) => {
+    const clearMarks = () => {
       for (const [key, marked] of Object.entries(stopMarks.failed)) {
-        if (samePrinter(marked, target) && wordFor(marked, by) && !waitsFor(marked, target)) markStopped(key, marked)
+        if (samePrinter(marked, target) && wordFor(marked) && !waitsFor(marked, target)) markStopped(key, marked)
       }
     }
 
@@ -1166,7 +1165,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // Before anything else: nothing more may reach the one that has stopped, not even after its restart. What goes by its key
       // has ended already (`printerStopped`).
       ownWays.abort(expiry())
-      clearMarks(by)
+      clearMarks()
       for (const p of [...live]) if (p !== press && samePrinter(p.target, target)) p.addressStopped(by, socketStopped, at)
       otherWays()
       if (shown === press) show('stopped', press.target, other, null, false, sentTo())
