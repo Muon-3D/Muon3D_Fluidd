@@ -729,7 +729,7 @@
   },
   {
     "ticket": "KAN-14583",
-    "saw": "Once another printer had answered at a printer's address, that address was not asked again in the same press, and the stop did not go there when the printer was back.",
+    "saw": "An address is asked for the whole of a press.",
     "tests": [
       {
         "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
