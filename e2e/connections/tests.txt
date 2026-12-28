@@ -572,6 +572,7 @@ src/services/control/__tests__/stop-own-connection.spec.ts :: a stop that left o
 src/services/control/__tests__/stop-own-connection.spec.ts :: a way by the printer's own key is its own proof: still "Stopped"
 src/services/control/__tests__/stop-own-connection.spec.ts :: an address the list has only now, where two printers name themselves: its answer alone is not "Stopped"
 src/services/control/__tests__/stop-own-connection.spec.ts :: an id nobody knows may be this printer installed afresh: it gets the stop, and is never called stopped
+src/services/control/__tests__/stop-own-connection.spec.ts :: an id saved nowhere answers there %s, pressed from %s, while the old id is still listed: the stop goes there by both ways, never "Stopped"
 src/services/control/__tests__/stop-own-connection.spec.ts :: another one on that connection first, then a request says this one and stops: never "Stopped"
 src/services/control/__tests__/stop-own-connection.spec.ts :: another printer that already took it by a request is said once
 src/services/control/__tests__/stop-own-connection.spec.ts :: another printer that is known here gets nothing over it, and it is said

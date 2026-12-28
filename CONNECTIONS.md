@@ -227,6 +227,14 @@ None at the moment.
 
 Newest first.
 
+- KAN-14583, `stop-own-connection.spec.ts`, "one that answers there %s, while the old id is still listed: nothing goes
+  there, as before": three of its four rows, by another name, by no name and by a name every printer has, held the old
+  rule. Being listed, or online in the account, proves nothing in a press: at the card's own saved address an id saved
+  nowhere here gets the stop, whatever name it gives. They are now "an id saved nowhere answers there %s, pressed from %s,
+  while the old id is still listed: the stop goes there by both ways, never "Stopped"", from its card and from its page
+  that is not connected. By another name the notice says that a different printer is at Hazel's address; by no name or a
+  default one it says plainly that the stop is not confirmed. The fourth row, an id that is known here, stays in the old
+  test unchanged: that printer gets nothing.
 - KAN-14583, `new-identity-13215.spec.ts`, "Hazel is online in the account and a stranger has her old address: her card's stop never goes to the stranger":
   split in two. Being online in the account proves nothing in a press: an id saved nowhere here that answers at the card's
   saved address now gets the stop, whatever name it gives, is never "Stopped", and by another name the notice says that a
