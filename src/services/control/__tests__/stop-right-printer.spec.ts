@@ -3535,3 +3535,32 @@ describe('what the address said of itself before the press, on the no-access scr
     await expect(outcome).resolves.toBe('stopped')
   })
 })
+
+describe('another printer answers at its address for a while, during one press', () => {
+  const pressed = () => sendStop({ id: 'hazel', apiUrl: HAZEL, name: 'Hazel', store: null })
+
+  it('another printer saved here has its address for a while: it gets nothing, the address is asked on, and Hazel gets the stop once she is back', async () => {
+    account('oak')
+    w.at[HAZEL] = 'hazel'
+    // The first stops are lost; Oak has the address from 250 ms to 3 s.
+    w.deaf = true
+    setTimeout(() => { w.at[HAZEL] = 'oak' }, 250)
+    setTimeout(() => { w.deaf = false }, 1000)
+    setTimeout(() => { w.at[HAZEL] = 'hazel' }, 3000)
+    pressed()
+    await run(3000)
+    expect(w.stops).toEqual([])
+    await run(CANCEL_AFTER_MS - 3000)
+    expect(w.stops).toContain('hazel')
+    expect(w.stops).not.toContain('oak')
+  })
+
+  it('a printer nobody here knows takes the stop at its address: it gets no second one there, and Hazel gets hers once she is back', async () => {
+    w.at[HAZEL] = 'elm'
+    setTimeout(() => { w.at[HAZEL] = 'hazel' }, 2000)
+    pressed()
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops.filter(p => p === 'elm')).toHaveLength(1)
+    expect(w.stops).toContain('hazel')
+  })
+})

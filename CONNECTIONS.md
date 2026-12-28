@@ -47,8 +47,12 @@ printer before trusting it. This page says what holds that, and what to do when 
    A printer that was set up afresh has a new id at its old address. Where the one that answers there has an id nobody here
    knows and this printer's own real name, it gets the stop whatever the lists still say, also from its page while that is not
    connected. It is "not confirmed", and the notice says to add it again (KAN-14344).
-   Only the word changes with all this. A press that is not confirmed goes on trying by its own ways until its time is over,
-   and an address that has said it is another printer gets nothing more. How often and when each way sends is in
+   Only the word changes with all this. A press that is not confirmed goes on trying by its own ways until its time is over.
+   An address that has said it is another printer saved here gets nothing for that answer, and one nobody here knows that has
+   taken the stop there gets no second one. For a printer with an id its own address is still asked again before each try,
+   for the rest of the press, and every answer counts by itself: the stop goes there again the moment it names this printer,
+   or one nobody here knows that has not taken it there yet. Nothing else is held back for this, and only while the asking
+   goes on (`src/services/control/emergency-stop.ts`, `backThere`). How often and when each way sends is in
    `stop-table.spec.ts`.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
