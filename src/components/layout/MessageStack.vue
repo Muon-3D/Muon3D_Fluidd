@@ -31,7 +31,7 @@ export default Vue.extend({
     padding-bottom: var(--lift);
     // Allow the last card to fit between the bar and the messages where possible.
     --above-card: max(160px, calc(var(--room) - var(--card-height, 0px) - 24px));
-    --limit: min(var(--above-card), calc(var(--room) * 0.6), calc(var(--room) - var(--lift) - 40px));
+    --limit: min(var(--dialog-limit, var(--room)), var(--above-card), calc(var(--room) * 0.6), calc(var(--room) - var(--lift) - 40px));
     --notice-limit: var(--limit);
   }
 
@@ -86,6 +86,11 @@ export default Vue.extend({
     --notice-limit: max(min(100px, var(--limit)), calc(var(--limit) - 68px));
   }
 
+  // Leave room for an input and its actions when the keyboard is open.
+  body:has(.v-dialog--active, .sshare, .sacct, .lpp, .overview__sheet) .message-stack {
+    --dialog-limit: max(128px, calc(var(--room) - 200px));
+  }
+
   html.has-control-messages {
     scroll-padding-bottom: var(--message-space);
 
@@ -105,6 +110,12 @@ export default Vue.extend({
 
     .v-dialog__content { transition-property: z-index; }
     .v-dialog--fullscreen { transition-property: opacity, transform; }
+    .v-dialog__content .v-dialog.command-bar__dialog:not(.v-dialog--fullscreen) {
+      margin-top: 0;
+      max-height: 100%;
+      overflow-y: auto;
+    }
+
     .v-bottom-sheet {
       max-height: 100% !important;
       overflow-y: auto;
