@@ -12,11 +12,13 @@ describe('the still picture is as large as the live view it stands in for', () =
   // The picture's own size (tools/m1-stage-stills.mjs), then stages from a phone's to a wide one.
   for (const [name, home] of [['idle', HOME], ['print', HOME_PRINT]] as const) {
     it(name, () => {
-      const [W, H] = [1100, 563]
+      const [W, H] = [1340, 563]
       const taken = live(home, W, H)
-      for (const [w, h] of [[670, 563], [374, 300], [300, 300], [300, 420], [560, 300]]) {
+      for (const [w, h] of [[670, 563], [900, 420], [374, 300], [300, 300], [300, 420], [560, 300]]) {
         const high = Math.min(h, w * STILL_HEIGHT[name])
         const by = high / H
+        // It covers the stage from side to side.
+        expect(W * by).toBeGreaterThanOrEqual(w)
         const there = live(home, w, h)
         expect(taken.scale * by / there.scale).toBeCloseTo(1, 2)
         // And in the same place: the picture's middle on the stage's.

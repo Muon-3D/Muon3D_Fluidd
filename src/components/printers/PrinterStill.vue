@@ -8,8 +8,8 @@
       class="printer-still__img"
       :src="src"
       alt=""
-      width="1000"
-      height="800"
+      :width="own[0]"
+      :height="own[1]"
       decoding="async"
       :loading="eager ? 'eager' : 'lazy'"
     >
@@ -26,7 +26,9 @@ const LIGHT_SRC = new URL('../../assets/m1/m1-card-empty-light.webp', import.met
 const DARK_PRINTING_SRC = new URL('../../assets/m1/m1-card-dark.webp', import.meta.url).href
 const LIGHT_PRINTING_SRC = new URL('../../assets/m1/m1-card-light.webp', import.meta.url).href
 const CLEAR_SRC = new URL('../../assets/m1/m1-cutout.webp', import.meta.url).href
+const SMALL_SRC = new URL('../../assets/m1/m1-thumb.webp', import.meta.url).href
 
+/** The M1 where the live one isn't drawn: a picture of it, made from the live view (tools/m1-stage-stills.mjs). */
 @Component({})
 export default class PrinterStill extends Vue {
   @Prop({ type: String, default: 'card' })
@@ -52,8 +54,16 @@ export default class PrinterStill extends Vue {
 
   get src (): string {
     if (this.clear) return CLEAR_SRC
+    // In a row it is 44 pixels wide: nearer, and on the row's own background.
+    if (this.size === 'row') return SMALL_SRC
     if (this.printing) return this.isDark ? DARK_PRINTING_SRC : LIGHT_PRINTING_SRC
     return this.isDark ? DARK_SRC : LIGHT_SRC
+  }
+
+  /** The picture's own size. */
+  get own (): [number, number] {
+    if (this.clear) return [480, 597]
+    return this.size === 'row' ? [192, 192] : [1000, 800]
   }
 
   get wrapperStyle (): Record<string, string> {

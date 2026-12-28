@@ -57,6 +57,14 @@ describe('PrinterStill', () => {
     expect(eagerWrapper.find('img').attributes('loading')).toBe('eager')
   })
 
+  it('in a row, where the dark picture can’t be made out: the near one, without a background', () => {
+    for (const dark of [true, false]) {
+      const img = mount(PrinterStill, { propsData: { size: 'row' }, mocks: { $store: makeStore(dark) } }).find('img')
+      expect(img.attributes('src')).toContain('m1-thumb')
+      expect(img.attributes('width')).toBe(img.attributes('height'))
+    }
+  })
+
   it('cut size is 140 by 112', () => {
     const wrapper = mount(PrinterStill, {
       propsData: { size: 'cut' },

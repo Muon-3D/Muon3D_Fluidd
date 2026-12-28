@@ -7,7 +7,7 @@
       <img
         :src="src"
         alt=""
-        width="2200"
+        width="2680"
         height="1126"
         fetchpriority="high"
         class="stage-still__m1"

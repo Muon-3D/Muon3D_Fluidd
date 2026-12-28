@@ -10,7 +10,7 @@ import { chromium } from '@playwright/test'
 const [site = 'http://localhost:8080', out = 'src/assets/m1', only = ''] = process.argv.slice(2)
 // The stage on a desk computer, at twice its size, and with more room to both sides: StageStill.vue sizes it by its height,
 // as the live view does with the machine, on a wide stage and on a narrow one.
-const stage = { width: 1100, height: 563, scale: 2 }
+const stage = { width: 1340, height: 563, scale: 2 }
 const card = { width: 500, height: 400, scale: 2 }
 const PICTURES = [
   ...['dark', 'light'].flatMap(theme => [
@@ -21,8 +21,8 @@ const PICTURES = [
     { name: `m1-card-${theme}`, still: 'part', theme, key: theme === 'dark' && '1.8,5', ...card }
   ]),
   // By day's light, which stands on a dark page and on a light one.
-  { name: 'm1-cutout', still: 'idle', theme: 'light', cut: true, width: 500, height: 400, scale: 2, to: 560 },
-  { name: 'm1-cutout-part', still: 'part', theme: 'light', cut: true, width: 500, height: 400, scale: 2, to: 560 },
+  { name: 'm1-cutout', still: 'idle', theme: 'light', cut: true, width: 500, height: 400, scale: 2, to: 480 },
+  { name: 'm1-cutout-part', still: 'part', theme: 'light', cut: true, width: 500, height: 400, scale: 2, to: 480 },
   // Shown 32 to 48 pixels wide: near enough to know the machine by, and the hose runs out of the picture.
   { name: 'm1-thumb', still: 'idle', theme: 'light', cut: true, width: 420, height: 420, scale: 3, part: [0.085, 0.01, 0.79], to: 192 },
   { name: 'm1-thumb-part', still: 'part', theme: 'light', cut: true, width: 420, height: 420, scale: 3, part: [0, 0.01, 0.86], to: 192 }
@@ -40,7 +40,7 @@ for (const { name, still, theme, cut, key, width, height, scale, part, to } of P
     return (await page.screenshot()).toString('base64')
   }
   const shots = cut ? [await take('&m1cut=0'), await take('&m1cut=1')] : [await take()]
-  const webp = await page.evaluate(async ({ shots, part, to }) => {
+  const webp = await page.evaluate(async ({ shots, cut, part, to }) => {
     const pictures = await Promise.all(shots.map(async data => {
       const image = new Image()
       image.src = `data:image/png;base64,${data}`
@@ -68,6 +68,22 @@ for (const { name, still, theme, cut, key, width, height, scale, part, to } of P
       near.getContext('2d').drawImage(canvas, -x, -y)
       canvas = near
     }
+    if (cut && !part) {
+      // Without the empty room round it: in a narrow place the machine is as large as it can be.
+      const { width: w, height: h, data } = c.getImageData(0, 0, canvas.width, canvas.height)
+      let [x0, y0, x1, y1] = [w, h, 0, 0]
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 8) continue
+        const [x, y] = [((i - 3) / 4) % w, Math.floor((i - 3) / 4 / w)]
+        x0 = Math.min(x0, x)
+        x1 = Math.max(x1, x + 1)
+        y0 = Math.min(y0, y)
+        y1 = Math.max(y1, y + 1)
+      }
+      const near = Object.assign(document.createElement('canvas'), { width: x1 - x0, height: y1 - y0 })
+      near.getContext('2d').drawImage(canvas, -x0, -y0)
+      canvas = near
+    }
     if (to) {
       const small = Object.assign(document.createElement('canvas'), { width: to, height: Math.round(to * canvas.height / canvas.width) })
       const s = small.getContext('2d')
@@ -76,7 +92,7 @@ for (const { name, still, theme, cut, key, width, height, scale, part, to } of P
       canvas = small
     }
     return canvas.toDataURL('image/webp', 0.82).split(',')[1]
-  }, { shots, part, to })
+  }, { shots, cut, part, to })
   const file = path.join(out, `${name}.webp`)
   await writeFile(file, Buffer.from(webp, 'base64'))
   console.log(file, Math.round(webp.length * 0.75 / 1000), 'kB')

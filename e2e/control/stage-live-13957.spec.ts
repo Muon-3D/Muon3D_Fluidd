@@ -29,6 +29,15 @@ test('a still picture of the machine stands there until the live one is drawn', 
   await expect(still(page)).toHaveAttribute('src', /m1-stage-(dark|light)[^/]*\.webp/)
   expect(await still(page).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true)
   await expect(stage(page)).toHaveAttribute('data-live', 'off')
+  // As large as the live one will be, whatever the stage's shape: as high as the stage, and its room reaches from side to side.
+  const size = page.viewportSize()!
+  for (const width of [size.width, ...size.width > 1000 ? [1024] : []]) {
+    await page.setViewportSize({ width, height: size.height })
+    await expect.poll(async () => {
+      const [on, of] = [await still(page).boundingBox(), await stage(page).boundingBox()]
+      return !!on && !!of && Math.abs(on.height - of.height) < 1 && on.x <= of.x + 0.5 && on.x + on.width >= of.x + of.width - 0.5
+    }).toBe(true)
+  }
   letGo()
   await live(page)
   await expect(still(page)).toHaveCSS('opacity', '0')
