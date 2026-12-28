@@ -115,13 +115,17 @@ function tell (next: MachineState, axes: { x: number, y: number, z: number }) {
   const [nozzle, bed] = [heat(next.nozzle), heat(next.bed)]
   viewer.setScreen({
     status: next.activity === 'printing' || next.activity === 'paused' ? next.activity : next.homing !== 'none' && next.homing !== 'unknown' ? 'homing' : next.touch || (next.mesh && !next.mesh.over) ? 'probing' : next.activity === 'updating' ? 'updating' : nozzle.now !== null && nozzle.target > nozzle.now + 2 ? 'heating' : 'idle',
-    progress: 40,
+    progress: Math.round((story?.example.printed ?? 0.4) * 100),
     nozzleTemp: nozzle.now,
     nozzleTarget: nozzle.target,
     bedTemp: bed.now,
     bedTarget: bed.target,
-    jobName: 'preview',
-    connected: next.heard && next.activity !== 'offline'
+    jobName: 'lamp_shade',
+    connected: next.heard && next.activity !== 'offline',
+    step: null,
+    left: 3900,
+    layer: [27, 63],
+    colour: '#0f9a8e'
   })
   viewer.setLeds(next.leds.left, next.leds.right)
   viewer.wake()
@@ -198,7 +202,7 @@ if (still) {
   // Nothing is claimed: no axis has a place, no filament a colour, and the screen is empty.
   sync.clips.set({ ...FITTED, filament: 'unsensed', connector: 'unsensed', colour: 'unknown', homed: { x: false, y: false, z: false }, nozzle: 'unknown', bed: 'unknown' }, 0)
   viewer.setPrint(null, NO_COLOUR)
-  viewer.setScreen({ status: still === 'printing' ? 'printing' : 'idle', progress: 0, nozzleTemp: 0, nozzleTarget: 0, bedTemp: 0, bedTarget: 0, jobName: '', connected: false })
+  viewer.setScreen({ status: still === 'printing' ? 'printing' : 'idle', progress: 0, nozzleTemp: 0, nozzleTarget: 0, bedTemp: 0, bedTarget: 0, jobName: '', connected: false, step: null, left: null, layer: null, colour: '' })
 } else {
   tell(machine, { x: 100, y: 90, z: 40 })
   play(query.get('play') ?? 'plate')

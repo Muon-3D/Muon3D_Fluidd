@@ -418,11 +418,15 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   paintFace(face.ctx, null)
   const faceTo = picture(2, face.canvas)
   let faced = ''
+  let said: ScreenState | null = null
   function setScreen (s: ScreenState | null): boolean {
-    const key = faceKey(s)
+    // The print's own lines, once they are here, and as far as they are laid by the percent it says.
+    const print = s && printLines.length ? { lines: printLines, count: printLines.length / 6, done: Math.round(printLines.length / 6 * s.progress / 100), ink: s.colour } : null
+    const key = `${faceKey(s)}:${print?.count ?? 0}`
     if (key === faced) return false
     faced = key
-    paintFace(face.ctx, s)
+    said = s
+    paintFace(face.ctx, s, print)
     faceTo(face.canvas)
     return true
   }
@@ -1311,6 +1315,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       print.set(p)
       heights = new Float32Array(p.length / 6)
       for (let i = 0; i < heights.length; i++) heights[i] = p[i * 6 + 5]
+      setScreen(said)
     },
     setLoose: (positions: Float32Array) => {
       looseLines = positions

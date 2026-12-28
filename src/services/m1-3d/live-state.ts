@@ -18,6 +18,13 @@ export interface ScreenState {
   bedTarget: number;
   jobName: string;
   connected: boolean;
+  /** While a print starts: the step it is at, from 0, as the panel's Start screen counts them. Null: it prints, or nothing does. */
+  step: number | null;
+  /** Seconds left, and the layer it is at of how many; null: not known. */
+  left: number | null;
+  layer: [number, number] | null;
+  /** The filament's colour, as CSS has it. */
+  colour: string;
 }
 
 export interface Heater {
@@ -41,6 +48,27 @@ export interface ScreenFacts {
   /** print_stats.filename. */
   filename: string;
   connected: boolean;
+  /** _PRINT_START_MARK.phase: the part of a print's start that has just ended; '' or none while none is starting. */
+  phase?: string;
+  /** Seconds printed, and what the file was reckoned to take. */
+  printed?: number;
+  reckoned?: number | null;
+  layer?: number | null;
+  layers?: number | null;
+  colour?: string;
+}
+
+/** The steps of a print's start, as the panel names them (MuonUI, src/panel/screens/start.ts). */
+export const START_STEPS = ['Homing', 'Wiping nozzle', 'Probing Z', 'Tuning resonance', 'Heating plate', 'Plate mesh', 'Heating nozzle', 'Purge line']
+/** Which one runs once this phase has ended. */
+const STEP_AFTER: Record<string, number> = {
+  start: 0, home: 1, wipe: 2, home_z: 3, resonance: 4, dock_pre_mesh: 4, bed_wait: 5, mesh: 6, save_config: 6, dock: 6, hotend_wait_180: 6, hotend_wait_target: 7, bed_settle: 7, handover: 7
+}
+
+/** Seconds left, as the panel reckons them: by its own pace once that says something, else by the file. */
+function leftOf ({ progress, printed = 0, reckoned = null }: ScreenFacts): number | null {
+  if (progress > 0.05 && printed > 0) return printed / progress * (1 - progress)
+  return typeof reckoned === 'number' && Number.isFinite(reckoned) ? reckoned * (1 - progress) : null
 }
 
 /** A heater still on its way up to its target. */
@@ -68,7 +96,11 @@ export function screenFrom (f: ScreenFacts): ScreenState {
     bedTemp: f.bed?.temperature ?? null,
     bedTarget: f.bed?.target ?? 0,
     jobName: name,
-    connected: f.connected
+    connected: f.connected,
+    step: status === 'printing' && f.phase ? STEP_AFTER[f.phase] ?? null : null,
+    left: status === 'printing' || status === 'paused' ? leftOf(f) : null,
+    layer: f.layer ? [f.layer, f.layers ?? 0] : null,
+    colour: f.colour ?? '#9aa6a8'
   }
 }
 

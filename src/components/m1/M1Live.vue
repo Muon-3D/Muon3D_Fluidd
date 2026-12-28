@@ -793,10 +793,17 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       updating: bannerVisible(remembered, updateWatch.now, !!updateWatch.answered),
       homing: this.hasWait([Waits.onHomeAll, Waits.onHomeXY, Waits.onHomeX, Waits.onHomeY, Waits.onHomeZ]) || phase === 'homing',
       probing: this.measuring || phase === 'measuring',
-      progress: this.$store.getters['printer/getPrintProgress'] as number,
+      // As the panel takes it, so that both say the same: what the file's own lines report.
+      progress: (printer.display_status?.progress as number | undefined) ?? (this.$store.getters['printer/getPrintProgress'] as number),
       nozzle: printer.extruder ?? null,
       bed: printer.heater_bed ?? null,
       filename: (printer.print_stats?.filename as string | undefined) ?? '',
+      phase: printer['gcode_macro _PRINT_START_MARK']?.phase as string | undefined,
+      printed: printer.print_stats?.print_duration as number | undefined,
+      reckoned: printer.current_file?.estimated_time as number | undefined,
+      layer: this.$store.getters['printer/getPrintLayer'] as number | null,
+      layers: this.$store.getters['printer/getPrintLayers'] as number | null,
+      colour: `#${this.partColour.toString(16).padStart(6, '0')}`,
       // A printer that hasn't reported yet, or whose firmware has stopped, isn't "Ready", nor at 0°: its screen is empty.
       connected: !!this.$store.state.socket.open && (bannerVisible(remembered, updateWatch.now, !!updateWatch.answered) || (this.$store.state.socket.acceptingNotifications === true && this.klippyReady))
     })
