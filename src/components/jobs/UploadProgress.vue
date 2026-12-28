@@ -72,11 +72,8 @@ export default class UploadProgress extends Vue {
 
 <style lang="scss" scoped>
 .upload-progress {
-  position: fixed;
-  z-index: 1000;
-  right: 16px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
-  width: min(400px, calc(100vw - 32px));
+  flex: none;
+  width: min(400px, 100%);
   padding: 16px;
   border: 1px solid var(--m3d-border-strong);
   border-radius: 12px;

@@ -2,8 +2,8 @@
   <transition name="m3-toast">
     <div
       v-if="value"
-      class="m3-toast"
-      :class="[`m3-toast--${tone}`, `m3-toast--${position}`]"
+      class="m3-toast m3-toast--bottom"
+      :class="`m3-toast--${tone}`"
       :role="tone === 'error' ? 'alert' : 'status'"
       v-bind="$attrs"
     >
@@ -43,8 +43,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 export type ToastTone = 'info' | 'success' | 'warning' | 'error'
 
 /**
- * The redesign's toast: a short message that floats over the page, under
- * the header (or in the corner, for one that waits), with its tone, and ✕.
+ * A short message in the bottom stack, with its tone and ✕.
  * It closes itself after `timeout` ms; 0 or less keeps it until it's closed.
  * A new `stamp` while it shows starts the time again.
  */
@@ -58,9 +57,6 @@ export default class M3Toast extends Vue {
 
   @Prop({ type: Number, default: 0 })
   readonly timeout!: number
-
-  @Prop({ type: String, default: 'top' })
-  readonly position!: 'top' | 'bottom'
 
   @Prop({ type: Boolean, default: true })
   readonly closable!: boolean
@@ -106,15 +102,15 @@ export default class M3Toast extends Vue {
 
 <style lang="scss" scoped>
   .m3-toast {
-    position: fixed;
-    z-index: 1001;
-    left: 50%;
+    flex: none;
     display: flex;
     align-items: center;
     gap: 12px;
     width: max-content;
     min-height: 52px;
-    max-width: min(560px, calc(100vw - 24px));
+    max-width: min(560px, 100%);
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
     padding: 8px 8px 8px 16px;
     border-radius: 18px;
     background: var(--m3d-glass-thick, var(--m3d-raised));
@@ -123,22 +119,13 @@ export default class M3Toast extends Vue {
     box-shadow: var(--m3d-glass-edge, 0 0 0 1px var(--m3d-border-strong)), var(--m3d-shadow-float);
     color: var(--m3d-text);
     font-size: 14px;
-    transform: translateX(-50%);
   }
 
-  .m3-toast--top {
-    top: calc(var(--muon-bar-height, 64px) + 8px);
-  }
-
-  // A phone's bar is 8px lower, and the toast keeps its place.
-  @media (width < 600px) {
-    .m3-toast--top {
-      top: calc(var(--muon-bar-height, 56px) + 16px);
-    }
-  }
-
-  .m3-toast--bottom {
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  .m3-toast > button:not(.m3-toast__close) {
+    max-width: 100%;
+    height: auto;
+    min-height: 40px;
+    white-space: normal;
   }
 
   .m3-toast__icon {
@@ -168,7 +155,7 @@ export default class M3Toast extends Vue {
   }
 
   .m3-toast__body {
-    flex: 1 1 auto;
+    flex: 1 1 90px;
     min-width: 0;
     padding: 4px 0;
     white-space: pre-line;
@@ -194,21 +181,11 @@ export default class M3Toast extends Vue {
 
   .m3-toast-enter-active,
   .m3-toast-leave-active {
-    transition: opacity var(--m3d-duration-base) var(--m3d-ease), transform var(--m3d-duration-base) var(--m3d-ease);
+    transition: opacity var(--m3d-duration-base) var(--m3d-ease);
   }
 
   .m3-toast-enter,
   .m3-toast-leave-to {
     opacity: 0;
-  }
-
-  .m3-toast--top.m3-toast-enter,
-  .m3-toast--top.m3-toast-leave-to {
-    transform: translate(-50%, -8px);
-  }
-
-  .m3-toast--bottom.m3-toast-enter,
-  .m3-toast--bottom.m3-toast-leave-to {
-    transform: translate(-50%, 8px);
   }
 </style>

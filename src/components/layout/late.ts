@@ -13,6 +13,7 @@
  * lost connection back: those are in the first file, and the build fails if one is not (vite.config.startup.ts).
  */
 import Vue, { type VNode } from 'vue'
+import MessageSlot from './MessageSlot.vue'
 import { isStop } from '@/directives/stop-press'
 import { EventBus } from '@/eventBus'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from '@/util/event-helpers'
@@ -163,10 +164,11 @@ const Opening = Vue.extend({
   },
   render (h): VNode {
     if (!this.shown) return h()
-    return h('div', {
+    const message = h('div', {
       class: ['late-opening', { 'late-opening--inline': this.inline }],
       attrs: { role: 'status', 'data-tid': 'late-opening' }
     }, ['Opening…', this.inline ? h() : h('span', ' Esc cancels')])
+    return this.inline ? message : h(MessageSlot, [message])
   }
 })
 

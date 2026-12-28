@@ -1,7 +1,6 @@
 <template>
   <m3-toast
     :value="open"
-    position="bottom"
     :closable="false"
     data-tid="download-progress"
   >
@@ -71,6 +70,7 @@ export default class FileSystemDownloadDialog extends Mixins(StateMixin) {
     flex-direction: column;
     gap: 6px;
     width: min(320px, 60vw);
+    max-width: 100%;
   }
 
   .dl__title {

@@ -209,43 +209,52 @@ export default class StopNotice extends Vue {
 </script>
 
 <style lang="scss" scoped>
-  // Above every dialog (Vuetify's start at 200) and the toast: nothing may cover this.
+  // The actions stay in sight while long text scrolls in its own row.
   .stop-notice {
-    position: fixed;
-    z-index: 10000;
-    top: calc(var(--muon-bar-height, 64px) + 8px);
-    left: 50%;
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr);
     align-items: center;
-    gap: 10px 14px;
+    column-gap: 10px;
+    flex: none;
     width: max-content;
-    max-width: min(620px, calc(100vw - 24px));
-    padding: 14px 16px;
+    max-width: 100%;
+    max-height: var(--notice-limit);
+    padding: 10px 12px;
     border-radius: 18px;
     background: var(--m3d-raised, var(--m3d-surface));
     box-shadow: 0 0 0 1px var(--m3d-border-strong), var(--m3d-shadow-float);
     color: var(--m3d-text);
     font-size: 15px;
-    transform: translateX(-50%);
   }
 
-  // A phone's bar is 8px lower, and the notice keeps its place.
-  @media (width < 600px) {
-    .stop-notice {
-      top: calc(var(--muon-bar-height, 56px) + 16px);
+  .stop-notice:has(.cbtn) {
+    row-gap: 8px;
+
+    .stop-notice__text { grid-column: 2 / -1; }
+
+    .cbtn {
+      grid-column: 1 / 3;
+      justify-self: start;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      height: auto;
+      min-height: 40px;
     }
   }
 
   .stop-notice--failed {
-    width: min(620px, calc(100vw - 24px));
+    width: 100%;
     background: color-mix(in srgb, var(--m3d-danger) 22%, var(--m3d-surface));
     box-shadow: 0 0 0 2px var(--m3d-danger), var(--m3d-shadow-float);
   }
 
   .stop-notice__text {
     display: flex;
-    flex: 1 1 220px;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
     flex-direction: column;
     gap: 2px;
     min-width: 0;

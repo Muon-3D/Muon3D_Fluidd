@@ -51,35 +51,38 @@
         </v-list-item>
       </v-list>
     </v-menu>
-    <v-snackbar
-      :value="!!message"
-      :timeout="-1"
-      color="surface"
-      data-tid="printer-page-menu-note"
-      @input="clearMessage"
-    >
-      <printer-access-request
-        v-if="routeProblem?.access"
-        :printer-id="routeProblem.access.printerId"
-      />
-      <template v-else>
-        {{ message }}
-      </template>
-      <template #action="{ attrs }">
-        <v-btn
-          text
-          v-bind="attrs"
-          @click="clearMessage"
-        >
-          Close
-        </v-btn>
-      </template>
-    </v-snackbar>
+    <message-slot>
+      <v-snackbar
+        :value="!!message"
+        :timeout="-1"
+        color="surface"
+        data-tid="printer-page-menu-note"
+        @input="clearMessage"
+      >
+        <printer-access-request
+          v-if="routeProblem?.access"
+          :printer-id="routeProblem.access.printerId"
+        />
+        <template v-else>
+          {{ message }}
+        </template>
+        <template #action="{ attrs }">
+          <v-btn
+            text
+            v-bind="attrs"
+            @click="clearMessage"
+          >
+            Close
+          </v-btn>
+        </template>
+      </v-snackbar>
+    </message-slot>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
+import MessageSlot from '@/components/layout/MessageSlot.vue'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { printerNameParts } from '@/util/printer-name'
@@ -97,7 +100,7 @@ const PAGE_ACTIONS = ['connect-local', 'connect-cloud', 'connect-bluetooth', 're
  * items the printer's card does, from the same rules and handlers in
  * PrinterEntriesMixin, for the printer this page is on.
  */
-@Component({ components: { PrinterAccessRequest } })
+@Component({ components: { MessageSlot, PrinterAccessRequest } })
 export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
   readonly shareLabel = 'Share…'
 

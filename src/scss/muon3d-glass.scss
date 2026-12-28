@@ -1432,11 +1432,8 @@ $glass: "html[data-m3d-style='glass']";
 
 /* A part of the shell on its way (components/layout/late.ts). */
 .late-opening {
-  position: fixed;
-  z-index: 300;
-  bottom: calc(24px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 10px 18px;
   border-radius: 999px;
   background: var(--m3d-surface);
@@ -1456,9 +1453,7 @@ $glass: "html[data-m3d-style='glass']";
 }
 
 .late-opening--inline {
-  position: static;
   padding: 18px;
-  transform: none;
   background: none;
   box-shadow: none;
 }
