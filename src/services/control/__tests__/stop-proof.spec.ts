@@ -92,12 +92,21 @@ describe('pressed before the id is known', () => {
     await expect(outcome).resolves.toBe('failed')
   })
 
-  it('an id it already had at the press does', async () => {
+  it.each([
+    ['heard before the press', { heard: true as const }],
+    ['there to be learned as it was pressed', { id: null, lateId: () => 'hazel' }]
+  ])('nor one that is only what the address said of itself, %s (KAN-14344)', async (_, over) => {
     vi.useFakeTimers()
-    const outcome = sendStop(target({ id: null, lateId: () => 'hazel' }))
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(stopState.phase).toBe('stopped')
-    await expect(outcome).resolves.toBe('stopped')
+    const outcome = sendStop(target(over))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    await expect(outcome).resolves.toBe('failed')
+  })
+
+  it('an id of its own does', async () => {
+    await expect(sendStop(target())).resolves.toBe('stopped')
   })
 
   it('says so when another printer names itself there', async () => {

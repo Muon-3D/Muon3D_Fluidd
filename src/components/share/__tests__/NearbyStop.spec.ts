@@ -16,8 +16,8 @@ const ways = vi.fn()
 const LAN = 'http://newt.local'
 /** The three-dot menu as one button: what it does with a press is the browser specs' (KAN-13126). */
 const StopMenu = { props: ['aim'], template: '<button type="button" data-tid="nearby-stop-button" @click="aim()()" />' }
-const render = (apiUrl = LAN) => mount(NearbyStop, {
-  propsData: { apiUrl, printerId: 'newt' },
+const render = (apiUrl = LAN, more: object = {}) => mount(NearbyStop, {
+  propsData: { apiUrl, printerId: 'newt', ...more },
   stubs: { StopMenu },
   mocks: {
     $confirm: vi.fn().mockResolvedValue(false),
@@ -67,6 +67,17 @@ describe('KAN-12442 the emergency stop on the no-access screen', () => {
     expect(ways.mock.calls[0][0]).toMatchObject({ id: 'newt', apiUrl: LAN, store: null })
     expect(socketStop).not.toHaveBeenCalled()
     expect(stopState.phase).toBe('stopped')
+  })
+
+  it('an id that is only what the address said of itself: the stop goes by it as well, and nothing is called stopped (KAN-14344)', async () => {
+    ways.mockReturnValue([{ send: way, address: LAN }])
+    const w = render(LAN, { heard: true })
+    await flushPromises()
+    await w.get('[data-tid="nearby-stop-button"]').trigger('click')
+    await flushPromises()
+    expect(ways.mock.calls[0][0]).toMatchObject({ id: 'newt', heard: true, apiUrl: LAN })
+    expect(way).toHaveBeenCalled()
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
   it('a second press is sent at once: it never waits for the first', async () => {

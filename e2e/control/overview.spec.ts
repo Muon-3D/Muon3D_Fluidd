@@ -8,12 +8,6 @@ import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 
-/**
- * The photoreal M1 in software WebGL (SwiftShader) costs seconds a frame and
- * stalls the page, so clicks never see a stable element. On Windows the
- * browser draws on the real GPU; elsewhere (Linux CI, no GPU) the stage uses
- * the simple model, as in overview-parts.spec.ts.
- */
 const GPU = process.platform === 'win32'
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
@@ -23,7 +17,6 @@ test.beforeEach(async ({ page }) => {
   // The layout these tests save stays with this page ({ database: true }): saved to the shared mock it
   // reached the tests running beside it, which then opened on another test's layout (no Position).
   await usePrinter(page, PRESETS.idleHomed(), { database: true })
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
 })
 
 const cell = (page: Page, id: string) => page.locator(`[data-cell="${id}"]`)

@@ -12,6 +12,7 @@ import { CANCEL_AFTER_MS, FAIL_AFTER_MS, dismissStop, markStopped, sendStop, sto
 import { noteAnotherThere } from '../connection-proof'
 import { BESIDE_AT_ONCE, HANGS_AFTER_MS, SAYS_WITHIN_MS, openLine } from '../stop-socket'
 import { stopRoutes } from '../stop-ways'
+import { agreedWords } from '@/components/layout/stop-words'
 import { FakeSocket, names, useFakeSockets } from './own-connection'
 
 /** `after`: how long a request takes. `only`: the one address where any is answered. `answered: 'who'`: only who is there is answered, no stop. */
@@ -19,6 +20,8 @@ const requests = vi.hoisted(() => ({
   answered: false as boolean | 'who',
   stops: [] as string[],
   who: 'hazel',
+  /** What it calls itself, where that is not its id. */
+  called: null as string | null,
   after: 0,
   only: '',
   /** One address by one: who is there at each question, one after the other, and how long its stop takes, null for never. */
@@ -62,7 +65,7 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
     }
     if (!requests.answered || !url.startsWith(requests.only)) return waits(init?.signal)
     if (requests.after) await new Promise(resolve => setTimeout(resolve, requests.after))
-    if (init?.method !== 'POST') return new Response(JSON.stringify({ result: { endpoint_id: requests.who, name: requests.who } }))
+    if (init?.method !== 'POST') return new Response(JSON.stringify({ result: { endpoint_id: requests.who, name: requests.called ?? requests.who } }))
     if (requests.answered === 'who') return waits(init?.signal)
     requests.stops.push(url)
     return new Response('{"result":"ok"}')
@@ -93,7 +96,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('navigator', { userAgent: CHROMIUM })
   useFakeSockets()
-  Object.assign(requests, { answered: false, stops: [], who: 'hazel', after: 0, only: '', at: {} })
+  Object.assign(requests, { answered: false, stops: [], who: 'hazel', called: null, after: 0, only: '', at: {} })
   page.listed = []
   discoveryState.cloud = []
   Object.assign(page.config, { apiUrl: '', instances: [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }] })
@@ -207,6 +210,17 @@ describe('the stop opens a connection of its own', () => {
     expect(stopState.why).toBe('unproven')
   })
 
+  it('one that gives a name and no id gets it, and is not called stopped: what it calls itself is said (KAN-14331)', async () => {
+    const entry = { name: 'Hazel', apiUrl: HERE }
+    page.config.instances = [entry]
+    at(SOCKET, method => ({ result: method === 'server.muon.identity' ? { display: 'Birch' } : 'ok' }))
+    const outcome = press({ id: null, entry })
+    await past(CANCEL_AFTER_MS)
+    expect(sent()).toEqual([SOCKET])
+    expect(outcome.is).toBe('failed')
+    expect(stopState).toMatchObject({ why: 'unproven', answersAs: 'Birch' })
+  })
+
   it('a printer the person said this one is not gets nothing over it', async () => {
     at(SOCKET, names('oak', 'Oak'))
     press({ id: null, notSame: ['oak'] })
@@ -228,6 +242,16 @@ describe('the stop opens a connection of its own', () => {
     expect(outcome.is).toBe('failed')
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: true })
   })
+})
+
+it('a name that cannot be read costs no stop on the way that heard it (KAN-14344)', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  // Another one by a request first, then this one on the connection: two of them, so the notice looks for a name to say.
+  Object.assign(requests, { answered: 'who', who: 'oak' })
+  at(SOCKET, names('hazel'))
+  press({ name: 42 as never })
+  await past(CANCEL_AFTER_MS)
+  expect(sent()).toEqual([SOCKET])
 })
 
 describe('two printers name themselves at one address in one press', () => {
@@ -550,6 +574,69 @@ describe('a further press', () => {
   })
 })
 
+describe('a printer that was set up afresh: a new id, at its own address and by its own name (KAN-14344)', () => {
+  /** What answers at the address now, over both ways. */
+  const answers = (id: string, name: string) => {
+    Object.assign(requests, { answered: true, who: id, called: name })
+    at(SOCKET, names(id, name))
+  }
+  const oldStillListed: Array<[string, () => void]> = [
+    ['a search on this page found it under its old id before', () => { discoveryState.found = [{ endpointId: 'hazel', host: 'hazel.local', aliases: [] }] as never }],
+    ['the nearby list still has its old id', () => { discoveryState.cloud = [{ printerId: 'hazel', name: 'Hazel', localAddrs: [] }] as never }],
+    ['the account still lists its old id as online', () => { cloudState.printers = [{ id: 'hazel', name: 'Hazel', online: true }] as never }]
+  ]
+  afterEach(() => {
+    discoveryState.found = []
+    cloudState.printers = []
+  })
+
+  type Press = [string, Partial<StopTarget>, () => void]
+  const presses: Press[] = [
+    ['its card, and nothing shows the old id', { moved: true }, () => {}],
+    ['its page, connected to that address', {}, () => {}],
+    ...oldStillListed.map(([how, list]): Press => [`its card, though ${how}`, { moved: true }, list]),
+    ['its page, not connected', { apiUrl: '' }, () => {}]
+  ]
+  it.each(presses)('%s: the stop goes there by both ways, and it is not called stopped', async (_, over, list) => {
+    answers('new-id', 'Hazel')
+    list()
+    const outcome = press(over)
+    await past(CANCEL_AFTER_MS)
+    expect(requests.stops).toEqual([`${HERE}/printer/emergency_stop`])
+    expect(sent()).toEqual([SOCKET])
+    expect(outcome.is).toBe('failed')
+    const words = agreedWords({ ...stopState })
+    expect(`${words?.title} ${words?.detail}`).toBe("Hazel: not confirmed. Stop it on the printer's screen, or unplug it. It may have been set up afresh: add it again afterwards.")
+  })
+
+  it.each([
+    ['by another name', 'Birch', false],
+    ['by no name', '', false],
+    ['by a name every printer has', 'Muon M1', false],
+    ['by its own name, with an id that is known here', 'Hazel', true]
+  ])('one that answers there %s, while the old id is still listed: nothing goes there, as before', async (_, name, known) => {
+    answers('new-id', name)
+    for (const over of [{ moved: true }, { apiUrl: '' }]) {
+      cloudState.printers = [{ id: 'hazel', name: 'Hazel', online: true }, ...(known ? [{ id: 'new-id', name: 'Hazel' }] : [])] as never
+      press(over)
+      await past(CANCEL_AFTER_MS)
+      expect(requests.stops).toEqual([])
+      expect(sent()).toEqual([])
+    }
+  })
+
+  it('at another address it was saved at too, the target having one of its own: nothing goes there, as before', async () => {
+    const THERE = 'http://192.168.1.44'
+    page.config.instances = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Hazel', apiUrl: THERE, endpointId: 'hazel' }]
+    Object.assign(requests, { answered: true, who: 'new-id', called: 'Hazel', only: THERE })
+    at('ws://192.168.1.44/websocket', names('new-id', 'Hazel'))
+    press()
+    await past(CANCEL_AFTER_MS)
+    expect(requests.stops).toEqual([])
+    expect(sent()).toEqual([])
+  })
+})
+
 describe('the page\'s own attempt at the same address', () => {
   it('is asked to make room, for as long as this one is being made', async () => {
     press()
@@ -612,6 +699,22 @@ describe('the other addresses it is known by', () => {
     await past(1600)
     expect(being()).toHaveLength(1 + BESIDE_AT_ONCE)
     expect(FakeSocket.all).toHaveLength(1 + 2 * BESIDE_AT_ONCE)
+  })
+
+  it('a press that is not confirmed and goes on trying takes no place of another printer\'s stop: that one goes at once (KAN-14331)', async () => {
+    page.known = Array.from({ length: 9 }, (_, i) => `192.168.1.${100 + i}`)
+    page.config.instances = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // Every stop is taken, and nobody says who they are.
+    Object.assign(requests, { answered: true, who: '' })
+    press()
+    await past(3000)
+    expect(stopState).toMatchObject({ phase: 'failed', trying: true })
+    expect(requests.stops.length).toBeGreaterThan(2)
+    page.known = []
+    press({ id: 'oak', apiUrl: 'http://oak.local', name: 'Oak' })
+    expect(FakeSocket.all.at(-1)!.url).toBe('ws://oak.local/websocket')
+    await past(1)
+    expect(requests.stops).toContain('http://oak.local/printer/emergency_stop')
   })
 
   it('its own address, where another printer named itself last, is asked first on it', async () => {

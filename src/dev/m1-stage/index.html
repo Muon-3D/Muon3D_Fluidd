@@ -3,35 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>M1 accessory stage</title>
+    <title>The printer's states, without a printer</title>
     <style>
-      html,
-      body {
-        width: 100%;
-        height: 100%;
-        margin: 0;
-        overflow: hidden;
-        background: #d8dbdf;
-      }
-
-      body {
-        --m3d-stage-hi: #eceef0;
-        --m3d-stage-mid: #d8dbdf;
-        --m3d-stage-lo: #c4c8cd;
-        --m3d-preview-bg: #eef2f2;
-      }
-
-      canvas {
-        display: block;
-        width: 960px;
-        height: 640px;
-        max-width: 100vw;
-        max-height: 100vh;
-      }
+      html, body { height: 100%; margin: 0; }
+      body { --m3d-preview-bg: #101719; display: flex; flex-direction: column; background: #151515; color: #e8ecec; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+      body.day { --m3d-preview-bg: #eef2f2; background: #f3f2f7; color: #1b2023; }
+      .stage { position: relative; flex: 1 1 auto; min-height: 240px; }
+      canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+      form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; }
+      select, button { font: inherit; padding: 5px 9px; }
+      output { flex: 1 1 100%; min-height: 1.4em; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+      body.bare form { display: none; }
     </style>
   </head>
   <body>
-    <canvas class="m1-live__canvas" width="960" height="640"></canvas>
+    <div class="stage"><canvas class="m1-live__canvas"></canvas></div>
+    <form>
+      <select name="play" aria-label="State"></select>
+      <button type="submit">Play</button>
+      <button type="button" name="back">Before</button>
+      <button type="button" name="next">Next</button>
+      <button type="button" name="day">Light or dark</button>
+      <output></output>
+    </form>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

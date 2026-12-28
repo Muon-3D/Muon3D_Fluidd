@@ -21,10 +21,6 @@ test.use({ webgl: true })
 const GPU = process.platform === 'win32'
 // Only on a GPU host: an empty launchOptions override still puts the file in its own worker bucket, and Playwright shards bucket by bucket (KAN-4847, KAN-5192).
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
-
 const stub = (version: number) => `<!doctype html><html><body><script>
   window.results = []
   window.addEventListener('message', e => {

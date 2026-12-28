@@ -27,8 +27,6 @@ const label = (page: Page) => page.evaluate(async id => {
 const lastConnect = async (page: Page) => (await rebindEvents(page)).filter(e => e.startsWith('connect#')).pop()
 
 test.beforeEach(async ({ page, account }) => {
-  // Nothing here is about the 3D model; the photoreal M1 stalls software WebGL.
-  await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await useRebindRoutes(page, account)
 })
 

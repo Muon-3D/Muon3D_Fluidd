@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,8 +15,12 @@ vi.mock('@/services/m1-3d/parked', () => ({
 vi.mock('@/services/startup/idle', () => ({ afterFirstPaint: vi.fn() }))
 vi.mock('@/services/m1-3d/live-sync', () => {
   const sync = {
-    accessories: { reducedMotion: false },
-    setAccessories: vi.fn(),
+    clips: { reducedMotion: false, words: '' },
+    setUsed: vi.fn(),
+    setHoming: vi.fn(),
+    homing: { now: 'none' },
+    setMachine: vi.fn(),
+    unseen: vi.fn(),
     newPrint: vi.fn(),
     setPose: vi.fn(),
     observe: vi.fn(),
@@ -54,7 +59,7 @@ function mount (file: { size: number }, text: string) {
   const $store = {
     state: {
       printer: { printer },
-      gcodePreview: { parserWorker: null },
+      gcodePreview: Vue.observable({ parserWorker: null as object | null }),
       console: { console: [] },
       config: { apiUrl: '', uiSettings: { general: {} } },
       socket: { open: true },
@@ -99,6 +104,30 @@ describe('the live M1 opened part-way through a print', () => {
     const path = (wrapper.vm as any).printPath
     expect(path.count).toBe(40)
     expect(path.positions[2]).toBeCloseTo(0.2)
+    wrapper.destroy()
+  })
+
+  it('tells the view while a file is read for this page, and not while it is only on its way', async () => {
+    const text = gcode(40, 1024 * 1024)
+    let answer: (v: unknown) => void = () => {}
+    http.serverFilesGet.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    const { wrapper, dispatch } = mount({ size: text.length }, text)
+    const vm = wrapper.vm as any
+    const preview = vm.$store.state.gcodePreview
+    const told: boolean[] = []
+    vm.viewer = new Proxy({}, { get: (_, key) => key === 'setArriving' ? (on: boolean) => told.push(on) : () => {} })
+    const loading = vm.loadJob()
+    await vm.$nextTick()
+    expect(told).toEqual([])
+    dispatch.mockImplementation((name: string) => { if (name === 'gcodePreview/loadGcode') preview.parserWorker = {} })
+    answer({ data: text })
+    await loading
+    await vm.$nextTick()
+    expect(told).toEqual([true])
+    preview.parserWorker = null
+    await vm.$nextTick()
+    expect(told).toEqual([true, false])
+    vm.viewer = null
     wrapper.destroy()
   })
 

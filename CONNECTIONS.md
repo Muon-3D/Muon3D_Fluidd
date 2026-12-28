@@ -29,6 +29,27 @@ printer before trusting it. This page says what holds that, and what to do when 
    own key or of its secure name stays, before or after that, and the other printer is named beside it. An id that is learned
    during the press proves nothing. A printer saved without one, whose connection is made again during the press, is "Stopped"
    only by the very name it is saved under (KAN-14192).
+   What counts as the printer's own word (KAN-14331, `src/services/control/__tests__/stop-own-word.spec.ts`):
+   - A connection made during the press, and a request that is sent again, are judged by what was asked after they went out,
+     never by an answer shared from before. The address speaks for the page's connection only while that is still open.
+   - Everybody who names themselves at an address during the press counts, whoever heard it: the stop's own ways, the page's
+     connection, also one that is left, and the check after opening.
+   - After "Stopped" by an address's word the address is asked once more, for at most a second. The notice does not wait for
+     it, and nothing is sent for it. A printer's own key or secure name is not asked about.
+   - Only the id a press had confirms it. A printer whose id is learned meanwhile gets the stop too, and is said to have
+     stopped by its own name; the one that was pressed is then "not confirmed". The same goes for another press's word.
+   - A printer saved without an id is not called stopped where the one that answers has an id another saved entry holds, or
+     calls itself by another real name, with an id or without. Both still get the stop. For one saved with an id, another real
+     name counts where it comes without an id (KAN-14344).
+   - An id that is only what the address said before the press opens that printer's own ways at once, and confirms nothing.
+   What a real name is stands in one place, for sending and for confirming (KAN-14344, `src/services/control/real-name.ts`):
+   never the product's, the apps' or Klipper's and Moonraker's default name, nor an address. In doubt the stop goes.
+   A printer that was set up afresh has a new id at its old address. Where the one that answers there has an id nobody here
+   knows and this printer's own real name, it gets the stop whatever the lists still say, also from its page while that is not
+   connected. It is "not confirmed", and the notice says to add it again (KAN-14344).
+   Only the word changes with all this. A press that is not confirmed goes on trying by its own ways until its time is over,
+   and an address that has said it is another printer gets nothing more. How often and when each way sends is in
+   `stop-table.spec.ts`.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
@@ -169,6 +190,34 @@ None at the moment.
 
 Newest first.
 
+- KAN-14344, `stop-proof.spec.ts`, "an id it already had at the press does": an id that is only what the address said of itself
+  proves nothing, whether it was heard before the press or during it. The stop still goes by it at once. A printer's own id proves
+  as before, and has a test of its own.
+- KAN-14344, `new-identity-13215.spec.ts`, "installed afresh, from its saved card on the printers page: the stop goes out, and the
+  words are the same": the stop goes out as before. The printer there calls itself by the saved one's own name, so the notice says
+  first what to do now, and that it may have been set up afresh.
+- KAN-14344, `new-identity-13215.spec.ts`, "two printers name themselves at Hazel's address, ${how}: never "Stopped" (KAN-14154)":
+  "Another printer answered at its address too." now stands only beside a "Stopped". Here it is "A different printer is at Hazel's
+  address."
+- KAN-14331, `stop-right-printer.spec.ts`, "opens that printer's own ways at once, beside the address, which gets no second stop":
+  the printer whose id was learned during the press still gets the stop by its own key, and it is said to have stopped. Only an
+  id the press had confirms the one that was pressed, so that one is "not confirmed", and a second test holds the same for another
+  printer's id. (The guard names "on the page of a printer that is still opening, the stop is for that printer, not the one
+  Control is still on", which has the same line and is as it was.)
+- KAN-14331, `stop-right-printer.spec.ts`, "with no id, a damaged saved entry with %s costs no stop over the socket", "with no id,
+  a damaged entry at the address itself costs no stop over the socket" and "no id, the same name: stopped, as usual": the stop goes
+  over the connection as before. The id that answers is held by another saved entry, so nobody can say that it is the one that was
+  pressed, and it is not called stopped. The names say so now.
+- KAN-14331, `stop-right-printer.spec.ts`, "is judged afresh by a new press": it is, and the test now also counts what the press
+  before it sends. That one has heard two printers at its address, so another press's word does not settle it, and it goes on
+  trying until its time is over: six more requests, all to its own address. The new name says why.
+- KAN-14331, `stop-right-printer.spec.ts`: in the tests of a printer saved without an id that is confirmed over the open connection,
+  the printer now calls itself by the name it is saved under. What they check is as it was; another name has tests of its own.
+- KAN-14331, `new-identity-13215.spec.ts`, "two printers name themselves at Hazel's address, ${how}: never "Stopped" (KAN-14154)":
+  never "Stopped", as before. The notice now has a sentence of its own for a printer nobody here knows, "Another printer answered at
+  its address too. Hazel: not confirmed.", so the test takes "not confirmed" in either spelling and asks for that sentence as well.
+- KAN-14331, `identity-check.spec.ts`, "cannot tell when nothing is known of either side, and never calls that a mismatch": still
+  "unknown", and the name that came without an id is kept beside it, because it can say who a printer is not.
 - KAN-14142, `ask-budget-14142.spec.ts`, "KAN-14142: one that starts by itself waits until the open printer is connected; a
   person's own press does not": while that printer is away the printers a person has saved are asked now, the open one
   among them, and nobody else. The test expected that nobody is asked at all, and that was the fault.

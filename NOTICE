@@ -5,3 +5,7 @@ It includes code from other projects, under their own licences:
 - @muon3d/printer-client (Copyright 2026 Muon 3D Technologies Limited), under the Apache License, Version 2.0: the
   printer-bridge/1 host helper and protocol, the upload builder and checker, and the error parsers, in
   src/services/slicer-bridge/vendor/printer-client/ with that licence (LICENSE) and that project's NOTICE beside them.
+
+The live printer's drawing engine (src/services/m1-3d/look) and its model (src/assets/m1/m1-look.bin, made from
+tools/m1-model/m1-accurate.glb) are Copyright 2026 Muon 3D Technologies Limited. They were first made for Muon3D's website and are
+given here under this project's licence, the GNU General Public License v3.0.

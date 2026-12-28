@@ -20,9 +20,6 @@ test.use({ webgl: true })
 
 const GPU = process.platform === 'win32' && !process.env.E2E_NO_GPU
 if (GPU) test.use({ launchOptions: { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } })
-test.beforeEach(async ({ page }) => {
-  if (!GPU) await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
 test.slow(!GPU, 'software WebGL')
 
 /** Where screenshots go, when asked for (KAN5982_SHOTS=dir). */
@@ -39,11 +36,6 @@ async function ready (page: Page): Promise<{ stage: Locator, parts: Locator, can
   const parts = page.getByTestId('m1-parts')
   await expect(parts).toBeAttached()
   return { stage, parts, canvas: page.locator('.m1-live__canvas') }
-}
-
-async function needAccurate (stage: Locator) {
-  await expect(stage).toHaveAttribute('data-model', /accurate|simple/, { timeout: 60_000 })
-  test.skip(await stage.getAttribute('data-model') !== 'accurate', 'the accurate model draws only with the GPU')
 }
 
 type Json = Record<string, unknown>
@@ -115,7 +107,6 @@ for (const width of WIDTHS) {
       const printer = await usePrinter(page, PRESETS.idleHomed({ position: [70, 70, 10] }))
       await open('/')
       const { stage } = await ready(page)
-      await needAccurate(stage)
       await expect.poll(() => stage.getAttribute('data-nozzle')).not.toBe('')
       await page.waitForTimeout(1500)
       await page.evaluate(() => {
@@ -158,57 +149,33 @@ for (const width of WIDTHS) {
     test('KAN-5983: no white frame across a move, a homing or a resize', async ({ page, open, isMobile }) => {
       test.skip(isMobile, 'the phone project has its own viewport; widths are set here')
       const printer = await usePrinter(page, PRESETS.idleHomed({ position: [60, 60, 10], homed: '' }))
-      // Watches every frame the stage draws: its mean brightness, the canvas's opacity at that moment, and any resize that
-      // empties the canvas without a draw in the same task (the browser would show that as one blank frame).
+      // Looks at the stage at every frame of the page, whoever drew it: its mean brightness, and the canvas's opacity then.
+      // An emptied canvas, as after a resize without a draw, would be one frame of quite another brightness.
       await page.addInitScript(() => {
-        const w = window as unknown as { __flash: { means: number[], opacity: number[], blank: number } }
-        w.__flash = { means: [], opacity: [], blank: 0 }
-        let drew = false
-        for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
-          for (const fn of ['drawElements', 'drawArrays', 'drawElementsInstanced'] as const) {
-            const orig = (proto as unknown as Record<string, (...a: unknown[]) => unknown>)[fn]
-            if (!orig) continue
-            ;(proto as unknown as Record<string, unknown>)[fn] = function (this: unknown, ...a: unknown[]) { drew = true; return orig.apply(this, a) }
-          }
-        }
-        let pending = false
-        for (const dim of ['width', 'height'] as const) {
-          const d = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, dim)!
-          Object.defineProperty(HTMLCanvasElement.prototype, dim, {
-            ...d,
-            set (this: HTMLCanvasElement, v: number) {
-              d.set!.call(this, v)
-              if (!this.classList.contains('m1-live__canvas') || pending) return
-              pending = true
-              drew = false
-              queueMicrotask(() => { if (pending && !drew) w.__flash.blank++; pending = false })
-            }
-          })
-        }
+        const w = window as unknown as { __flash: { means: number[], opacity: number[] } }
+        w.__flash = { means: [], opacity: [] }
         const small = document.createElement('canvas')
         small.width = 24; small.height = 14
         const ctx = small.getContext('2d', { willReadFrequently: true })!
-        const raf = window.requestAnimationFrame.bind(window)
-        window.requestAnimationFrame = (cb: FrameRequestCallback) => raf(t => {
-          drew = false
-          cb(t)
-          if (pending && drew) pending = false
+        const look = () => {
+          requestAnimationFrame(look)
           const canvas = document.querySelector('.m1-live__canvas') as HTMLCanvasElement | null
-          if (!canvas || !drew) return
+          if (!canvas?.clientWidth) return
+          ctx.clearRect(0, 0, 24, 14)
           ctx.drawImage(canvas, 0, 0, 24, 14)
           const px = ctx.getImageData(0, 0, 24, 14).data
           let sum = 0
           for (let i = 0; i < px.length; i += 4) sum += (px[i] + px[i + 1] + px[i + 2]) / 3
           w.__flash.means.push(sum / (px.length / 4))
           w.__flash.opacity.push(Number(getComputedStyle(canvas).opacity))
-        })
+        }
+        requestAnimationFrame(look)
       })
       await open('/')
-      const { stage, canvas } = await ready(page)
-      await needAccurate(stage)
+      const { canvas } = await ready(page)
       await page.waitForTimeout(1500)
       // Recording starts here, past the canvas's own fade-in.
-      await page.evaluate(() => { (window as unknown as { __flash: unknown }).__flash = { means: [], opacity: [], blank: 0 } })
+      await page.evaluate(() => { (window as unknown as { __flash: unknown }).__flash = { means: [], opacity: [] } })
       // Homing, an axis at a time, then moves, with the stage resized by a pixel as the layout may do.
       printer.report(at(0, 0, 0, ''))
       await page.waitForTimeout(300)
@@ -227,15 +194,16 @@ for (const width of WIDTHS) {
         await page.waitForTimeout(250)
       }
       await page.waitForTimeout(800)
-      const flash = await page.evaluate(() => (window as unknown as { __flash: { means: number[], opacity: number[], blank: number } }).__flash)
+      const flash = await page.evaluate(() => (window as unknown as { __flash: { means: number[], opacity: number[] } }).__flash)
       expect(flash.means.length).toBeGreaterThan(10)
-      // No frame the page sees dimmed by the canvas's opacity (the old grey-then-clear flip), and no blank frame.
+      // No frame the page sees dimmed by the canvas's opacity (the old grey-then-clear flip).
       for (const o of flash.opacity) expect(o).toBe(1)
-      expect(flash.blank).toBe(0)
-      // And no spike of brightness: no frame is far above the model's own steady look.
+      // No white frame and no emptied one: none is far above or below the model's own steady look.
       const sorted = [...flash.means].sort((a, b) => a - b)
       const median = sorted[sorted.length >> 1]
+      expect(median).toBeGreaterThan(8)
       expect(Math.max(...flash.means)).toBeLessThan(median * 1.3 + 8)
+      expect(Math.min(...flash.means)).toBeGreaterThan(median * 0.6)
       expect(await canvas.evaluate(c => getComputedStyle(c).opacity)).toBe('1')
       expect(printer.gcode).toEqual([])
     })
@@ -246,7 +214,6 @@ for (const width of WIDTHS) {
       await page.route('**/panel/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body style="background:#111">screen</body>' }))
       await open('/')
       const { stage, parts } = await ready(page)
-      await needAccurate(stage)
       await expect(stage).toHaveAttribute('data-head-see', '1.00')
       await page.getByTestId('m1-part-screen').focus()
       await page.getByTestId('m1-part-screen').press('Enter')

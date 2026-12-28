@@ -33,7 +33,7 @@ The rule: an embed that needs a looser policy than Control's is a document on it
 | Other cameras (`widgets/camera/services/*`) | MJPEG `<img>`, IP stream `<video src>`, HLS through hls.js (it fetches the playlist and segments, plays through MSE `blob:`, and runs a blob: worker), WebRTC (camera-streamer, go2rtc, MediaMTX) with http or ws signalling | In the page |
 | Relay and Bluetooth transport (`services/muon-cloud/iroh.ts:23`) | `muon_link_web_bg.wasm` (vendored), plus relays over https and wss | In the page |
 | File editor (`filesystem/setupMonaco.ts`) | Monaco workers (`vite-plugin-monaco-editor`), `onigasm.wasm`, injected `<style>` | In the page |
-| 3D model, G-code preview | Draco decoder (`m1-3d/accurate/gltf-load.ts:28`; three's `DRACOLoader` runs WASM in blob: workers), `parseGcode.worker.ts` (a Vite URL worker) | In the page |
+| 3D model, G-code preview | `look.worker.ts` (draws the live printer) and `parseGcode.worker.ts`, both Vite URL workers | In the page |
 
 ## The page policy (hosted Control)
 
@@ -72,12 +72,12 @@ Why each source is there:
 
 - **`script-src`**
   - `'self'` plus one hash, so no inline script runs except the reviewed one.
-  - `'wasm-unsafe-eval'` is needed by three WebAssembly users: muon-link-web (`iroh.ts:23`), the Draco decoder (`gltf-load.ts:28`) and onigasm (`setupMonaco.ts:3-4`).
+  - `'wasm-unsafe-eval'` is needed by two WebAssembly users: muon-link-web (`iroh.ts:23`) and onigasm (`setupMonaco.ts:3-4`).
   - CSP cannot grant `'wasm-unsafe-eval'` to one file, only to a document or a worker. It allows compiling WebAssembly, not JS `eval`. Because `script-src` allows only Control's own files, only Control's code can use it.
   - Moving each module into a URL worker with its own header, so that the page could drop it, is optional step 7.
 - **`worker-src 'self' blob:`**
-  - `'self'` covers the Monaco workers and the G-code parser.
-  - `blob:` covers three's `DRACOLoader` and hls.js (`enableWorker: true`, `HlsstreamCamera.vue:32`). Blob workers inherit this policy, so they gain nothing.
+  - `'self'` covers the Monaco workers, the G-code parser and the live printer's worker.
+  - `blob:` covers hls.js (`enableWorker: true`, `HlsstreamCamera.vue:32`). Blob workers inherit this policy, so they gain nothing.
   - The slicer's blob workers run under the slicer's own header, so they don't affect this policy.
 - **`style-src 'unsafe-inline'`:** Vuetify and Monaco inject `<style>`. Style injection cannot run script.
 - **`connect-src`**
@@ -225,7 +225,7 @@ These are Playwright e2e tests run in CI, never locally, in the **Chromium, Fire
 - **Library:** the browse page, its thumbnails and one model fetch.
 - **Cameras:** one each of MJPEG, HLS (with the hls.js worker), IP stream, go2rtc WebRTC, and iframe-through-the-shell.
 - **Transport and editor:** a managed session connects through the relay (muon-link-web WebAssembly), and the file editor opens with highlighting (Monaco workers, onigasm).
-- **3D:** the accurate M1 model loads (the Draco blob worker).
+- **3D:** the live printer draws (its worker).
 - **Route crawl:** every route, with the page policy in report-only mode, fails on any report.
 
 **Negative tests**

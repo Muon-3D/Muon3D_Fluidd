@@ -1,15 +1,14 @@
-import type { M1Viewer } from './viewer'
+import type { M1Viewer } from './m1-viewer'
 import { modelSettings } from './device-settings'
 import { modelDetail, modelGlass } from './render-options'
-import { slowClears } from './slow-graphics'
+import { workerDraws } from './look/choice'
 
 /**
- * The live M1 between views. Building the model and its shaders takes a
- * second or more (several on a browser that has never drawn it), so it is
- * built once and kept: built ahead while the overview is still connecting
- * to its printer, and parked with its canvas when a view lets it go, for
- * the next view to take up at once. One is kept; its GPU memory is the one
- * WebGL context's.
+ * The live M1 between views. Building it takes a second or so (more on a
+ * computer without a graphics chip), so it is built once and kept: built
+ * ahead while the overview is still connecting to its printer, and parked
+ * with its canvas when a view lets it go, for the next view to take up at
+ * once. One is kept; its GPU memory is the one WebGL context's.
  */
 
 export interface Held {
@@ -19,19 +18,20 @@ export interface Held {
   key: string;
 }
 
-/** What a viewer is built with: the detail (the model, the pixels, the shadow), the glass, and whether High was asked for again. */
+/** What a viewer is built with: the detail and the glass. */
 export function viewerKey (): string {
-  return `${modelDetail(modelSettings.detail)}/${modelGlass(modelSettings.glass)}/${slowClears()}`
+  return `${modelDetail(modelSettings.detail)}/${modelGlass(modelSettings.glass)}`
 }
 
 /** Whether this browser can draw WebGL at all, asked once. */
 let webgl: boolean | null = null
 export function canDrawWebgl (): boolean {
+  // Its worker finds out, and says so if not (M1Viewer.onGone). Asking here would hold the page for it.
+  if (workerDraws()) return true
   if (webgl === null) {
-    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null
+    let gl: WebGL2RenderingContext | null = null
     try {
-      const c = document.createElement('canvas')
-      gl = c.getContext('webgl2') || c.getContext('webgl')
+      gl = document.createElement('canvas').getContext('webgl2')
       webgl = !!gl
     } catch {
       webgl = false
@@ -43,8 +43,23 @@ export function canDrawWebgl (): boolean {
   return webgl
 }
 
-let viewerModule: Promise<typeof import('./viewer')> | null = null
-export const loadViewer = () => (viewerModule ??= import('./viewer'))
+let viewerModule: Promise<{ createViewer: (canvas: HTMLCanvasElement) => M1Viewer }> | null = null
+/** What builds the live M1. Code that did not come is not kept as missing: the next view asks again. */
+export function loadViewer () {
+  if (!viewerModule) {
+    const asked = viewerModule = load()
+    asked.catch(() => { if (viewerModule === asked) viewerModule = null })
+  }
+  return viewerModule
+}
+
+async function load () {
+  // The model is on its way while the code loads.
+  const [{ loadModel }, viewer] = [await import('./look/model'), import('./look/look-viewer')]
+  loadModel().catch(() => { /* asked again, and said, when a view is made */ })
+  const { createLookViewer } = await viewer
+  return { createViewer: (canvas: HTMLCanvasElement) => createLookViewer(canvas, loadModel()) }
+}
 
 let parked: Held | null = null
 let building: Promise<void> | null = null
@@ -85,13 +100,12 @@ export function park (held: Held) {
   parked = held
 }
 
-/** The parked M1, unless the browser has taken its WebGL context back meanwhile. */
+/** The parked M1, unless it can draw no more or was built with other settings. */
 export function takeParked (): Held | null {
   const held = parked
   parked = null
   if (!held) return null
-  const gl = held.canvas.getContext('webgl2') ?? held.canvas.getContext('webgl')
-  if (!gl || gl.isContextLost() || held.key !== viewerKey()) {
+  if (held.key !== viewerKey() || !held.viewer.alive()) {
     held.viewer.dispose()
     return null
   }

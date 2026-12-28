@@ -3,10 +3,6 @@ import { chooseTheme } from './choose-theme'
 import { usePrinter, PRESETS } from './printer'
 import { pressStop, headerStop } from './stop-press'
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
-})
-
 test('Position has one keyboard focus ring in dark and light Glass', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await open('/')

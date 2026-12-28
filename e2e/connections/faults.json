@@ -516,6 +516,102 @@
     ]
   },
   {
+    "ticket": "KAN-14331",
+    "saw": "What a stop is confirmed by was spread over many places: who said it, over which connection, and when that was asked.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "an answer from before it opened confirms nothing"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "nor one that was asked before it opened and answered after"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "a request that is sent again goes by the question asked beside it, not by the one before"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "\"Stopped\" was taken back, and the other one takes the stop as well: it is not said again"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "it is another printer's, so it is left, and then this one answers there: never \"Stopped\""
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "another printer names itself then: taken back"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "one learned during it opens that printer's own ways, which stop that printer: said of it, and this one is not confirmed"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "another press for the learned one is confirmed at the address: no word of this one"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "the word that waits for a kept key's printer keeps its address: two printers there, and it is no \"Stopped\""
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "another one has named itself there before the answer came: never \"Stopped\""
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "%s before that: what was taken on it stays unproven"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "another saved entry holds its id, %s: it gets the stop, and is not called stopped"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "it called itself by another real name when it opened, %s: it gets the stop, and is not called stopped, not for a moment"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "an address that says it is another printer gets nothing more, %s"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14344",
+    "saw": "What a printer that was set up afresh is to its old card, and what counts as a printer's own name, was written in several places.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-own-connection.spec.ts",
+        "title": "%s: the stop goes there by both ways, and it is not called stopped"
+      },
+      {
+        "file": "e2e/control/new-identity-13215.spec.ts",
+        "title": "set up afresh while the page was open, which still has it under its old identity: its card's stop goes to it (KAN-14344)"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "with no id and a saved printer elsewhere, %s"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "by Try again, which goes by the entry's mark: it goes"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "by the header, where the list of saved printers was read anew: it goes"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "its printer gets the stop at once by its own key too, and is said to have stopped. The entry's own is not confirmed"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-own-word.spec.ts",
+        "title": "another real name at a printer's address, %s: no \"Stopped\" that stands"
+      }
+    ]
+  },
+  {
     "ticket": "KAN-14059",
     "saw": "On an iPhone or Mac, a printer whose secure name did not answer offered a button to its own address, which left Control.",
     "tests": [

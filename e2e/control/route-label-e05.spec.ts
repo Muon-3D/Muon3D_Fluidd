@@ -19,7 +19,6 @@ const subtitle = (page: Page) => page.locator('.app-page-header__subtitle')
 const wifiPill = (page: Page) => page.getByTestId('wifi-route-pill')
 
 async function openBluetoothSession (page: Page, phone: boolean) {
-  await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await page.goto('/system')
   await ready(page)

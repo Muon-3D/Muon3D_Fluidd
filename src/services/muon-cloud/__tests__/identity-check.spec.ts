@@ -48,7 +48,8 @@ describe('compareIdentity', () => {
   it('cannot tell when nothing is known of either side, and never calls that a mismatch', () => {
     expect(check.compareIdentity({ endpoint_id: SMEW }, [])).toEqual({ verdict: 'unknown' })
     expect(check.compareIdentity({ endpoint_id: SMEW }, [null, undefined, ' '])).toEqual({ verdict: 'unknown' })
-    expect(check.compareIdentity({ name: 'Old firmware' }, [NEWT])).toEqual({ verdict: 'unknown' })
+    // A name with no id says who it is not, and never who it is.
+    expect(check.compareIdentity({ name: 'Old firmware' }, [NEWT])).toEqual({ verdict: 'unknown', foundName: 'Old firmware' })
     expect(check.compareIdentity(null, [NEWT])).toEqual({ verdict: 'unknown' })
     expect(check.compareIdentity('nope', [NEWT])).toEqual({ verdict: 'unknown' })
   })

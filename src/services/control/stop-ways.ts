@@ -42,7 +42,8 @@ import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/l
 import { savedName } from '@/services/muon-cloud/directory'
 import { printerNameParts } from '@/util/printer-name'
 import { anotherHere, isActiveSlug, isForeignSlug, pageTarget, plainHostsOnPage, resolveSlug, unsavedFor } from '@/services/printer-pages'
-import { namesDiffer, NO_NAME, stopName, type StopAnswer, type StopReport, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
+import { namesDiffer, NO_NAME, sameName, stopName } from './real-name'
+import { type StopAnswer, type StopReport, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
 /** How long a printer at an address may take to say who it is: less than the 2 s in which a press must be answered. */
@@ -128,6 +129,10 @@ function onLine (apiUrl: string, own: boolean, send: (line: StopLine, signal: Ab
     try {
       const said = await line.said()
       if (said) report?.named?.(apiUrl, said.id, said.name)
+      else {
+        const called = await line.called()
+        if (called) report?.named?.(apiUrl, null, called)
+      }
       const answer = await send(line, signal, report, said ? !!report?.heard?.(said) : undefined)
       if (said || answer !== 'stopped') {
         report?.from?.(apiUrl)
@@ -399,8 +404,9 @@ function overBluetooth (id: string): Send {
  * this printer, installed afresh. It gets the stop, as on the printer's own page, and is never called stopped
  * (emergency-stop.ts).
  * `line`: who is there is asked, and the stop sent, on this one connection instead of by requests (KAN-14154).
+ * `home`: the address this printer is saved at, for a page that is not connected and so has none of its own (KAN-14344).
  */
-function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press, line?: StopLine): Send {
+function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press, line?: StopLine, home = false): Send {
   return async (signal, report) => {
     if (location.protocol === 'https:' && !/^https:/i.test(apiUrl) && await localNetworkPermission() !== 'granted') return 'lost'
     const unheard = () => !!press && mayGoUnheard(id, apiUrl, press)
@@ -408,12 +414,16 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     const who = line ? await line.who([id]) : await verifyLocalIdentity(apiUrl, [id], WHO_MS, signIn)
     if (who.verdict === 'match') report?.named?.(apiUrl, id)
     if (who.verdict === 'mismatch') report?.named?.(apiUrl, who.foundId, who.foundName)
+    if (who.verdict === 'unknown' && who.foundName) report?.named?.(apiUrl, null, who.foundName)
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
     const cannot = own && who.verdict === 'unknown' && !!who.cannot
     if (who.verdict === 'match') noteSeen(id, apiUrl)
     if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
-    const afresh = own && who.verdict === 'mismatch' && !knownPrinter(who.foundId) && isSavedAt(id, apiUrl) && !await shownAlive(id)
+    const isNew = who.verdict === 'mismatch' && !knownPrinter(who.foundId) && isSavedAt(id, apiUrl)
+    // By this one's own real name it gets the stop whatever the lists still say: what answers there in this press decides (KAN-14344).
+    const namesake = isNew && (own || home) && isCalled(id, who.foundName)
+    const afresh = namesake || (isNew && own && !await shownAlive(id))
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl) && !await shownAlive(id)))
@@ -429,6 +439,11 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     if (!line) report?.sent()
     // Only the send where nobody was heard goes without the sign-in. It repeats on every retry while the press lives.
     const answer = line ? await line.stop(report?.sent, who.verdict === 'match' && !!press) : await bare(apiUrl, signal, nobody ? undefined : signIn)
+    // At an address that is not the target's own nobody else asks who took it: it has said so here, and it is not this one.
+    if (afresh && !own && who.verdict === 'mismatch') {
+      if (answer === 'stopped') report?.another?.(apiUrl, { id: who.foundId, name: who.foundName })
+      return answer === 'stopped' || answer === 'refused' ? 'lost' : answer
+    }
     // Where nobody was heard, neither a yes nor a no is this printer's word.
     if (answer === 'lost' || (!nobody && (!blind || answer !== 'stopped'))) {
       report?.from?.(apiUrl)
@@ -444,6 +459,8 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
  * entry would have been given its key unasked, or by the entry's very name and serial. That another entry has both as well
  * tells no two printers apart: it is most likely the same one, set up again or saved twice, and a stop that never came is
  * worse than one too many. Never one that is saved here under a different name, nor one the person said it is not.
+ * A default name (real-name.ts) may count here: only in favour of sending, for the same reason. It never confirms a stop
+ * (KAN-14344).
  */
 function isForgotten (entry: InstanceConfig, id: string, name: string | null | undefined): boolean {
   const saved = (store.state.config.instances as InstanceConfig[]).filter(i => savedText(i?.endpointId)?.toLowerCase() === id)
@@ -639,6 +656,18 @@ function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
   }
 }
 
+/** Whether `name` is the real name the printer `id` is saved under: what it calls itself, never what a person calls it. */
+function isCalled (id: string, name: string | null): boolean {
+  try {
+    const saved: unknown = store.state.config.instances
+    return !!name && Array.isArray(saved) && (saved as InstanceConfig[]).some(i => idText(i?.endpointId) === idText(id) && sameName(i, { apiUrl: i.apiUrl, name }))
+  } catch (error) {
+    // In doubt it is, and gets the stop.
+    console.error('Emergency stop: the name of the printer at the address could not be compared', error)
+    return true
+  }
+}
+
 /**
  * Whether anything shows the printer `id` alive under that id: then another id at its address is not this one installed
  * afresh, whose old id answers nowhere. In doubt it is alive, and nothing is sent to the other one.
@@ -763,15 +792,17 @@ function refusedPrinter (): StopTarget | undefined {
   // The header's name, else the one it is saved under, as its card shows it.
   const shownName = stopName(store.getters['config/getDisplayName'] as string | undefined, router.currentRoute?.params?.printer)
   const name = shownName !== NO_NAME ? shownName : stopName(tryRead(() => (store.state.config.instances as InstanceConfig[] | undefined)?.find(i => i?.apiUrl === refused.apiUrl)?.name, undefined))
-  // Only an id the refusal itself carries: one held over from another connection may be another printer's.
+  // Only an id the refusal itself carries: one held over from another connection may be another printer's. What the address said
+  // of itself is no id of the entry's: the stop goes by it, and it confirms nothing (`heard`).
   const id = refused.printerId || refused.reportedId || null
+  const heard = !refused.printerId && !!id ? { heard: true as const } : {}
   // With no id yet, it may still be learned while the press lasts (ConnectingScreen).
   const lateId = () => localSession.refused?.apiUrl === refused.apiUrl ? localSession.refused.printerId || localSession.refused.reportedId || null : null
   // What is kept for the entry saved there goes with its stop here as well (KAN-13412). Not who the person said it is not:
   // the page is on this printer, and as with an open one its stop is for whoever that is.
   const open = tryRead(() => savedAt(refused.apiUrl), undefined)
   const kept = open && !savedText(open.endpointId) ? { ...entryPart(open), ...(id ? { learned: true as const } : keysOf(open)) } : {}
-  return { ...kept, id, apiUrl: refused.apiUrl, name, store: store as unknown as StopTarget['store'], openAddress: true, ...(id ? {} : { lateId }) }
+  return { ...kept, id, apiUrl: refused.apiUrl, name, store: store as unknown as StopTarget['store'], openAddress: true, ...heard, ...(id ? {} : { lateId }) }
 }
 
 /** The printers the person said this entry is not. */
@@ -824,7 +855,7 @@ async function signedInWho (apiUrl: string, ids: string[]) {
     if (response.status !== 200) return null
     const body = response.data as { result?: unknown } | undefined
     const found = compareIdentity(body?.result ?? body, ids)
-    return found.verdict === 'unknown' ? null : found
+    return found.verdict === 'unknown' && !found.foundName ? null : found
   } catch {
     return null
   }
@@ -838,15 +869,18 @@ function askWho (apiUrl: string, ids: string[]) {
   type Named = Awaited<ReturnType<typeof signedInWho>>
   return new Promise<Named>(resolve => {
     let left = 2
+    /** It gave a name and no id: that is all there is where the other question names nobody either. */
+    let called: Named = null
     const done = (found: Named) => {
       clearTimeout(timer)
       resolve(found)
     }
-    const timer = setTimeout(done, WHO_MS, null)
+    const timer = setTimeout(() => done(called), WHO_MS)
     const take = (found: Named) => {
       left -= 1
+      if (found?.verdict === 'unknown' && found.foundName) called = found
       if (found?.verdict === 'match' || found?.verdict === 'mismatch') done(found)
-      else if (!left) done(null)
+      else if (!left) done(called)
     }
     signedInWho(apiUrl, ids).then(take, () => take(null))
     verifyLocalIdentity(apiUrl, ids, WHO_MS).then(take as (found: unknown) => void, () => take(null))
@@ -880,7 +914,7 @@ export const stopRoutes: StopRoutes = {
   async whoIsAt (apiUrl, id) {
     const found = await askWho(apiUrl, Array.isArray(id) ? id : [String(id)])
     if (found?.verdict === 'mismatch') return { who: 'other', name: found.foundName, id: found.foundId }
-    return { who: found ? 'this' : 'unknown' }
+    return found?.verdict === 'match' ? { who: 'this' } : { who: 'unknown', name: found?.foundName }
   },
 
   anotherAt (apiUrl, id) {
@@ -909,6 +943,16 @@ export const stopRoutes: StopRoutes = {
   sayNot (mark, id) {
     const saved = savedEntry(mark)
     if (saved) store.dispatch('config/relocateInstance', notSameAs(saved, id))
+  },
+
+  saved () {
+    const saved: unknown = store.state.config.instances
+    return Array.isArray(saved) ? saved.filter(i => !!i && typeof i === 'object') : []
+  },
+
+  sameEntry (a, b) {
+    const [one, two] = [savedEntry(a), savedEntry(b)]
+    return !!one && one === two
   },
 
   nameOf (id) {
@@ -985,10 +1029,11 @@ export const stopRoutes: StopRoutes = {
       // not where it only once was; and never for a kept key, whose printer has stopped only by its own word (KAN-13412).
       const known = target.id && !target.lost ? press : undefined
       const proves = own && !!target.id && !target.lost
-      add(() => ({ send: atOtherAddress(id, apiUrl, proves, known), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
+      const home = !!target.id && !target.lost && !target.apiUrl && isSavedAt(id, apiUrl)
+      add(() => ({ send: atOtherAddress(id, apiUrl, proves, known, undefined, home), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
       add(() => socketOf(apiUrl)
         ? {
-            send: onLine(apiUrl, own, (line, signal, report) => atOtherAddress(id, apiUrl, proves, known, line)(signal, report)),
+            send: onLine(apiUrl, own, (line, signal, report) => atOtherAddress(id, apiUrl, proves, known, line, home)(signal, report)),
             maybe: true,
             line: true,
             ...(own ? { address: apiUrl } : {})

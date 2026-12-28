@@ -10,9 +10,7 @@ import { PRESETS, usePrinter } from './printer'
 import { headerStop, pressStop } from './stop-press'
 import { cardsStill } from './cards-still'
 
-// Its search is to be over in seconds, for the saved card to be under "offline": where home addresses say nothing it takes most
-// of a minute. So they are refused at once here (e2e/closed.ts), but for the one that the test answers.
-test.use({ homeNetwork: 'own', serviceWorkers: 'block' })
+test.use({ serviceWorkers: 'block' })
 
 const HERE = `http://localhost:${MOCK_PORT}`
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
@@ -148,6 +146,9 @@ async function hazelMoved (page: Page, by: { request: Said, socket: Said }, afte
     if (method === 'printer.emergency_stop') sent.socket.push(method)
     ws.send(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'server.muon.identity' ? identity(by.socket) : 'ok' }))
   }))
+  // A saved card is under "offline" once the search is through (discovery.ts). With the list of who else is there, as a printer
+  // serves it, that takes the addresses known here; without it, all of a dozen networks, and as long as the computer needs (KAN-14379).
+  await page.route('**/muon/lan-printers.json', route => route.fulfill({ json: { version: 1, printers: [] } }).catch(() => {}))
   await saved(page, [{ name: 'Hazel', apiUrl: 'http://192.168.1.77', socketUrl: 'ws://192.168.1.77/websocket', active: false, endpointId: HAZEL_ID }])
   await page.goto('/')
   await ready(page)
@@ -170,13 +171,54 @@ const stopHazel = async (page: Page, section: 'found' | 'offline' | null) => {
   await page.getByRole('menuitem', { name: /^Emergency stop/ }).click()
 }
 
-test('installed afresh, from its saved card on the printers page: the stop goes out, and the words are the same', async ({ page }) => {
+/** By its own name it is most likely the one that is meant: what to do now comes first (KAN-14344). */
+const SET_UP_AFRESH = 'It may have been set up afresh: add it again afterwards.'
+
+test('set up afresh while the page was open, which still has it under its old identity: its card\'s stop goes to it (KAN-14344)', async ({ page }) => {
+  const by: { request: Said, socket: Said } = { request: OLD_HAZEL, socket: OLD_HAZEL }
+  const sent = await hazelMoved(page, by)
+  Object.assign(by, { request: NEW_HAZEL, socket: NEW_HAZEL })
+  await stopHazel(page, null)
+  await expect.poll(() => sent.request.length, { timeout: 1900 }).toBe(1)
+  const notice = page.getByTestId('stop-notice')
+  await expect(notice).toContainText("Hazel: not confirmed.Stop it on the printer's screen, or unplug it.")
+  await expect(notice).toContainText(SET_UP_AFRESH)
+  await page.waitForTimeout(6500)
+  await expect(notice).not.toContainText(/stopped\./i)
+  expect(sent.request).toHaveLength(1)
+  expect(sent.socket.length).toBeLessThanOrEqual(1)
+})
+
+test('set up afresh, from its own page that is not connected: the stop goes to its saved address (KAN-14344)', async ({ page }) => {
+  const by: { request: Said, socket: Said } = { request: OLD_HAZEL, socket: OLD_HAZEL }
+  const sent = await hazelMoved(page, by)
+  const at = await page.getByRole('link', { name: 'Open Hazel' }).first().getAttribute('href')
+  Object.assign(by, { request: NEW_HAZEL, socket: NEW_HAZEL })
+  // Within the app, as with Back: Control stays on Boxwood, as somebody else answers at Hazel's address.
+  await page.evaluate(to => (document.querySelector('.v-application') as any).__vue__.$router.push(to), at)
+  await expect(page).toHaveURL(/\/hazel-/)
+  await expect(headerStop(page)).toBeVisible()
+  await expect(page.getByRole('main')).toContainText("Couldn't open Hazel")
+  expect(sent).toEqual({ request: [], socket: [] })
+  await pressStop(page)
+  await expect.poll(() => sent.request.length, { timeout: 1900 }).toBe(1)
+  const notice = page.getByTestId('stop-notice')
+  // Until it is open the page may call it by its own address.
+  await expect(notice).toContainText(/Hazel(-\w+)?: not confirmed\.Stop it on the printer's screen, or unplug it\./)
+  await expect(notice).toContainText(SET_UP_AFRESH)
+  await page.waitForTimeout(6500)
+  await expect(notice).not.toContainText(/stopped\./i)
+  expect(sent.request).toHaveLength(1)
+  expect(sent.socket.length).toBeLessThanOrEqual(1)
+})
+
+test('installed afresh, from its saved card on the printers page: the stop goes out, and it is said what to do', async ({ page }) => {
   const sent = await hazelMoved(page, { request: NEW_HAZEL, socket: NEW_HAZEL })
   await stopHazel(page, 'offline')
   await expect.poll(() => sent.request.length, { timeout: 1900 }).toBe(1)
   const notice = page.getByTestId('stop-notice')
-  await expect(notice).toContainText("NOT confirmed: the printer at Hazel's address has a new identity")
-  await expect(notice).toContainText('It calls itself Hazel and took the stop.')
+  await expect(notice).toContainText('Hazel: not confirmed.')
+  await expect(notice).toContainText(SET_UP_AFRESH)
   await page.waitForTimeout(5000)
   await expect(notice).not.toContainText(/stopped\./i)
   // Once over each.
@@ -201,9 +243,14 @@ for (const [how, by, after, section] of [
     await stopHazel(page, section)
     await expect.poll(() => sent.request.length + sent.socket.length, { timeout: 1900 }).toBeGreaterThan(0)
     const notice = page.getByTestId('stop-notice')
-    await expect(notice).toContainText('NOT confirmed')
+    // The headline goes by which of them is heard first. One of the two has an id nobody here knows (KAN-14331).
+    const said = async () => {
+      await expect(notice).toContainText(/not confirmed/i)
+      await expect(notice).toContainText("A different printer is at Hazel's address.")
+    }
+    await said()
     await page.waitForTimeout(6500)
-    await expect(notice).toContainText('NOT confirmed')
+    await said()
     await expect(notice).not.toContainText(/stopped\./i)
   })
 }

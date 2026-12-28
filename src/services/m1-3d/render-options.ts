@@ -1,6 +1,6 @@
 /** How much detail the printer's 3D model (Overview) draws with: Settings › G-code preview and 3D. */
 export type ModelDetail = 'auto' | 'high' | 'low'
-/** The glass panels on the model: the device decides (auto), always real, or always plain. */
+/** The glass on the model: with what shines in it (auto, real), or a plain pane. */
 export type ModelGlass = 'auto' | 'real' | 'plain'
 
 export const MODEL_DETAILS: ReadonlyArray<{ value: ModelDetail, label: string }> = [
@@ -18,15 +18,7 @@ export const MODEL_GLASSES: ReadonlyArray<{ value: ModelGlass, label: string }> 
 export interface ModelRenderOptions {
   /** The canvas's pixels per CSS pixel. */
   pixelRatio: number;
-  /** Whether the machine casts its shadow on the stage. */
-  shadows: boolean;
-  /** The shadow map's size, in texels a side. */
-  shadowMapSize: number;
-  /** Which model to show: the accurate one (falling back to simple if it fails), or the simple one. */
-  model: 'accurate' | 'simple';
-  /** Whether the accurate model falls back to the simple one when it's slow to load. */
-  loadTimeout: boolean;
-  /** Turns, swells and the accessories' moves animate; off, they jump (and the accessories crossfade). */
+  /** Turns, swells and the clips animate; off, they jump. */
   animate: boolean;
 }
 
@@ -54,33 +46,16 @@ export function modelAnimates (animations: boolean | null | undefined, reducedMo
 }
 
 /**
- * What the live M1's renderer draws with. Auto is how it always drew: the
- * accurate model if it loads in time, else the simple one. High waits for
- * the accurate model; Low draws the simple one at one pixel per pixel,
- * without the shadow.
+ * What the live M1 is drawn with. Auto draws up to two pixels a pixel, and
+ * fewer on a computer that can't keep up; High never fewer; Low one, with
+ * simpler shadows (look/look-viewer.ts).
  */
 export function modelRenderOptions (input: ModelRenderInput): ModelRenderOptions {
   const dpr = input.devicePixelRatio || 1
-  const detail = modelDetail(input.detail)
-  const low = detail === 'low'
   return {
-    pixelRatio: Math.min(dpr, low ? 1 : input.width < 600 ? 1.5 : 2),
-    shadows: !low,
-    shadowMapSize: low ? 512 : 1024,
-    model: low ? 'simple' : 'accurate',
-    loadTimeout: detail === 'auto',
+    pixelRatio: Math.min(dpr, modelDetail(input.detail) === 'low' ? 1 : input.width < 600 ? 1.5 : 2),
     animate: modelAnimates(input.animations, input.reducedMotion)
   }
-}
-
-/**
- * Whether the glass panels go plain: a ?m1glass= flag first (kept for
- * measuring), then the setting; on auto, the device decides.
- */
-export function glassChoice (setting: ModelGlass, flag: 'cheap' | 'real' | null): 'plain' | 'real' | 'auto' {
-  if (flag === 'cheap') return 'plain'
-  if (flag === 'real') return 'real'
-  return setting
 }
 
 /** The G-code preview's SVG: low draws for speed, else for precision (and for speed while panning). */

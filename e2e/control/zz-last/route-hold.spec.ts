@@ -79,9 +79,6 @@ async function onBluetooth (page: Page) {
 }
 
 test.beforeEach(async ({ page, account }) => {
-  // Nothing here is about the 3D model: the photoreal M1 stalls software WebGL for tens of seconds
-  // on the printer page and starves the page, as in overview.spec.ts and jack-1110.spec.ts.
-  await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await useAllRoutes(page, account)
 })
 

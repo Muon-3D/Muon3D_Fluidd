@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode } from '../toolpath'
+import { NO_COLOUR, partColour, segmentsDone, toolpathFrom, toolpathFromGcode } from '../toolpath'
 import type { Move } from '@/store/gcodePreview/types'
 
 const moves: Move[] = [
@@ -49,8 +49,8 @@ describe("the part's colour", () => {
   })
 
   it("is the model's PLA magenta when the slicer didn't say", () => {
-    expect(partColour(undefined)).toBe(0xc00a66)
-    expect(partColour('red')).toBe(0xc00a66)
+    expect(partColour(undefined)).toBe(NO_COLOUR)
+    expect(partColour('red')).toBe(NO_COLOUR)
   })
 })
 

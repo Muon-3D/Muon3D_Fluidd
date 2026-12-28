@@ -12,6 +12,9 @@ export interface Toolpath {
   count: number;
 }
 
+/** Filament whose colour nobody has said: a plain grey, never a guess. */
+export const NO_COLOUR = 0x8d9699
+
 /** Past this many segments the rest of a file is left out; a phone can't hold more. */
 export const MAX_SEGMENTS = 1_500_000
 
@@ -152,11 +155,11 @@ export function segmentsDone (path: Toolpath, filePosition: number): number {
 
 /**
  * The part's colour from the slicer's "#RRGGBB": Moonraker's filament_colors
- * list, or one string of several, taking the first. Else the model's
- * magenta PLA.
+ * list, or one string of several, taking the first. Else none that is known:
+ * a neutral grey.
  */
 export function partColour (filamentColours: unknown): number {
   const value = Array.isArray(filamentColours) ? filamentColours[0] : filamentColours
   const first = typeof value === 'string' ? value.split(/[;,]/)[0].trim() : ''
-  return /^#[0-9a-f]{6}$/i.test(first) ? parseInt(first.slice(1), 16) : 0xc00a66
+  return /^#[0-9a-f]{6}$/i.test(first) ? parseInt(first.slice(1), 16) : NO_COLOUR
 }
