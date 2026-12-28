@@ -43,6 +43,7 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   // The local way drops the moment its connection has carried something: before Auto has looked at it again.
   let up = true
   let dropAtOnce = false
+  let pageOpening = false
   let dropped = false
   await page.routeWebSocket(new RegExp(`:${MOCK_PORT}/websocket(?!.*e2e_route=)`), socket => {
     if (!up) return retry ? retry(socket) : socket.close()
@@ -50,7 +51,7 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
     server.onMessage(message => {
       if (!up) return
       socket.send(message)
-      if (!dropAtOnce) return
+      if (!dropAtOnce || !pageOpening) return
       up = false
       dropped = true
       socket.close()
@@ -58,6 +59,8 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   })
   await page.route(new RegExp(`^http://localhost:${MOCK_PORT}/`), route => {
     const url = new URL(route.request().url())
+    // KAN-14567: the separate trial asks for no token. Drop the page's socket just after the move as before.
+    if (dropAtOnce && url.pathname === '/access/oneshot_token' && !url.searchParams.has('e2e_route')) pageOpening = true
     if (up || url.searchParams.has('e2e_route')) return route.fallback()
     // KAN-14549: each local retry asks for a token before opening its socket. Keep discovery down.
     if (retry && url.pathname === '/access/oneshot_token') return route.fallback()
