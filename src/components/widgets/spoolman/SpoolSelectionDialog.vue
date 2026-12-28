@@ -184,7 +184,7 @@
       <dev-only-note v-if="macroSelectLocked" />
       <app-btn
         color="primary"
-        :disabled="macroSelectLocked"
+        :disabled="macroSelectLocked || previewLocked"
         @click="handleSelectSpool"
       >
         {{ filename ? $t('app.general.btn.print') : $tc('app.spoolman.btn.select', targetMacro ? 2 : 1, { macro: targetMacro }) }}
@@ -200,6 +200,7 @@
 </template>
 
 <script lang="ts">
+import { previewStillCurrent } from '@/services/gcode-preview/page-state'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import '@/icons/more'
 import StateMixin from '@/mixins/state'
@@ -399,7 +400,15 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
     return !!this.targetMacro && this.devOnlyLocked
   }
 
+  get previewLocked (): boolean {
+    const { preview } = this.$store.state.spoolman.dialog
+    return !previewStillCurrent(this.$store, preview)
+  }
+
   async handleSelectSpool () {
+    const { preview } = this.$store.state.spoolman.dialog
+    const current = () => previewStillCurrent(this.$store, preview)
+    if (!current()) return
     if (this.macroSelectLocked) return
     if (!this.selectedSpool) {
       // no spool selected
@@ -414,6 +423,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
       }
     }
 
+    if (!current()) return
     if (this.targetMacro) {
       // no need to run sanity checks or start a print when we target a macro, so we return early
 
@@ -509,13 +519,14 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
     }
 
     // Closed at the press, before the printer is read: nothing covers the stop meanwhile.
+    if (!current()) return
     const filename = this.filename
     const spoolId = this.selectedSpool ?? undefined
     this.open = false
 
     await SocketActions.serverSpoolmanPostSpoolId(spoolId)
     const printer = () => this.$store.state.config.apiUrl
-    if (filename && await startPrintOnSelected(filename, { printer })) {
+    if (filename && current() && await startPrintOnSelected(filename, { printer, ...(preview && { still: current }) })) {
       const home = printerHomePath()
       if (this.$router.currentRoute.path !== home) {
         this.$router.push({ path: home })
@@ -558,6 +569,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
   }
 
   handleSortOrderKeyChange (value?: string) {
+    if (this.previewLocked) return
     this.$store.dispatch('config/saveByPath', {
       path: 'uiSettings.spoolman.selectionDialogSortOrder.key',
       value: value ?? null,
@@ -566,6 +578,7 @@ export default class SpoolSelectionDialog extends Mixins(StateMixin, BrowserMixi
   }
 
   handleSortOrderDescChange (value?: boolean) {
+    if (this.previewLocked) return
     this.$store.dispatch('config/saveByPath', {
       path: 'uiSettings.spoolman.selectionDialogSortOrder.desc',
       value: value ?? null,

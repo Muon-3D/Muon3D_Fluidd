@@ -425,6 +425,7 @@ export default class GcodePreview extends Mixins(StateMixin, BrowserMixin) {
   }
 
   get showExcludeObjects () {
+    if (this.bare && this.$store.getters['gcodePreview/getWriteBlock']) return false
     if (!this.klippyReady || !(this.printerPrinting || this.printerPaused)) return false
 
     const file = this.$store.getters['gcodePreview/getFile'] as AppFile | undefined

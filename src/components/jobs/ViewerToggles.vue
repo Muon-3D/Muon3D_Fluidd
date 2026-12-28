@@ -21,6 +21,7 @@
       :class="{ 'vtog__chip--on': zoomed }"
       :aria-pressed="zoomed ? 'true' : 'false'"
       data-tid="job-viewer-zoom"
+      :disabled="writeBlocked"
       @click="zoomed = !zoomed"
     >
       Zoom to the part
@@ -29,7 +30,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { ViewerOptions } from '@/store/gcodePreview/types'
 
 type Toggle = keyof Pick<ViewerOptions, 'showMoves' | 'showExtrusions' | 'showRetractions' | 'showPreviousLayer' | 'showNextLayer' | 'showParts'>
@@ -41,6 +42,9 @@ type Toggle = keyof Pick<ViewerOptions, 'showMoves' | 'showExtrusions' | 'showRe
  */
 @Component({})
 export default class ViewerToggles extends Vue {
+  @Prop({ type: Boolean, default: false })
+  readonly writeBlocked!: boolean
+
   get toggles (): Array<{ key: Toggle, label: string, on: boolean }> {
     const option = (key: Toggle) => !!this.$store.getters['gcodePreview/getViewerOption'](key)
     const list: Array<[Toggle, string]> = [
@@ -63,6 +67,7 @@ export default class ViewerToggles extends Vue {
   }
 
   set zoomed (value: boolean) {
+    if (this.writeBlocked) return
     this.$store.dispatch('config/saveByPath', { path: 'uiSettings.gcodePreview.autoZoom', value, server: true })
   }
 }

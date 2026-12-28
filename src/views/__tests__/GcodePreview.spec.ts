@@ -126,3 +126,44 @@ describe('G-code preview, canvas first', () => {
     expect(previewPage.requested).toBeNull()
   })
 })
+
+describe('KAN-14488 preview actions', () => {
+  it('keeps local layer controls working but ignores printer writes and reloads offline', async () => {
+    const { wrapper, commit } = mountPreview({ connected: false })
+    const vm = wrapper.vm as any
+    vm.sendGcode = vi.fn()
+    vm.getGcode = vi.fn()
+    vm.$store.dispatch.mockClear()
+    vm.hideSinglePartBoundingBox = true
+    vm.onMinLayerHeight({ target: { value: '0.25' } })
+    vm.reload()
+    await vm.cancelObject('part')
+    expect(vm.$store.dispatch).not.toHaveBeenCalled()
+    expect(vm.$confirm).not.toHaveBeenCalled()
+    expect(vm.sendGcode).not.toHaveBeenCalled()
+    expect(vm.getGcode).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-tid="preview-min-layer-input"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-tid="preview-show-open"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-tid="preview-offline"]').text()).toMatch(/printing.*settings/i)
+    vm.setLayer(8)
+    vm.setOption('showMoves', true)
+    expect(vm.shownLayer).toBe(8)
+    expect(commit).toHaveBeenCalledWith('gcodePreview/setViewerState', { showMoves: true })
+    wrapper.destroy()
+  })
+
+  it('rejects object cancellation confirmed on a different connection', async () => {
+    const { wrapper } = mountPreview()
+    const vm = wrapper.vm as any
+    Object.defineProperty(vm, 'printerFileLoaded', { value: true })
+    Object.defineProperty(vm, 'controlReady', { value: true })
+    vm.$store.state.gcodePreview.source = {}
+    vm.sendGcode = vi.fn()
+    const pending = vm.cancelObject('part')
+    expect(vm.$confirm).toHaveBeenCalledOnce()
+    vm.$store.state.gcodePreview.source = {}
+    await pending
+    expect(vm.sendGcode).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+})

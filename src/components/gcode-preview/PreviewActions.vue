@@ -12,7 +12,7 @@
           type="button"
           class="cbtn"
           data-tid="preview-open-another"
-          :disabled="!socketConnected"
+          :disabled="!!writeBlock"
           v-bind="attrs"
           v-on="on"
         >
@@ -54,20 +54,26 @@ export default class PreviewActions extends Mixins(JobsMixin, BrowserMixin) {
     return f ? [f.path, f.filename].filter(Boolean).join('/') : ''
   }
 
+  get writeBlock (): string {
+    if (!this.socketConnected) return `${this.printerName} is offline`
+    return this.$store.getters['gcodePreview/getWriteBlock'] || ''
+  }
+
   /** Why Print this can't start now, or '' when it can. */
   get printBlocked (): string {
-    if (!this.socketConnected) return `${this.printerName} is offline`
+    if (this.writeBlock) return this.writeBlock
     if (this.busy) return `${this.printerName} is already printing`
     if (!this.controlReady) return `${this.printerName} isn't ready`
     return ''
   }
 
   open (file: AppFile) {
-    previewPage.requested = file
+    if (!this.writeBlock) previewPage.requested = file
   }
 
   print () {
-    if (this.printPath) this.printAgain(this.printPath)
+    const source = this.$store.state.gcodePreview.source
+    if (source && this.printPath && !this.printBlocked) this.printAgain(this.printPath, source)
   }
 }
 </script>
