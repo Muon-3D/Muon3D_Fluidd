@@ -308,9 +308,9 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   }
 
   /** Where the head and the plate are drawn: they glide to where the printer says, and stay while it doesn't know. True while they do. */
-  function place (pose: ModelPose, guided: boolean, now: number): boolean {
+  function place (pose: ModelPose, guided: boolean, exact: boolean, now: number): boolean {
     const known = { headX: pose.x !== null, headZ: pose.y !== null, z: pose.z !== null }
-    const placed = smoother.step(placeAccurate(pose), known, now)
+    const placed = smoother.step(placeAccurate(pose), known, now, exact)
     // On its way through a homing it is drawn somewhere, but nobody has said where it is.
     const state = !guided && known.headX && known.headZ && known.z ? 'known' : 'unknown'
     if (canvas.dataset.place !== state) canvas.dataset.place = state
@@ -454,7 +454,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
 
     // -- where the printer is, and its print
     if (!held) {
-      if (place(f.drawn, f.guided, now)) moving = true
+      if (place(f.drawn, f.guided, f.exact, now)) moving = true
       if (f.moving) moving = true
       const extruding = !!f.nib && f.moving && heat > 0.3
       fresh = settle(fresh, extruding ? 1 : 0, share(dt, extruding ? 120 : 900))
@@ -530,7 +530,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       h: height,
       ratio: soft ? Math.min(options.pixelRatio, 1.25) : options.pixelRatio * sharp,
       shot,
-      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + ((i ? ASIDE.head[1] : ASIDE.head[0] + (ASIDE.flush - ASIDE.head[0]) * look.headFlush) - nozzleAt[i * 2]) * look.headAside + look.shake[i]) as [number, number], off: look.plateOff, over: look.plateOver, since: pull === null ? undefined : now - pull, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
+      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + ((i ? ASIDE.head[1] : ASIDE.head[0] + (ASIDE.flush - ASIDE.head[0]) * look.headFlush) - nozzleAt[i * 2]) * look.headAside) as [number, number], off: look.plateOff, over: look.plateOver, since: pull === null ? undefined : now - pull, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
       done: Math.min(printed.done, printCount),

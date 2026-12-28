@@ -46,8 +46,11 @@ export interface MachineState {
   /** The last touch of the plate, while the printer touches it. */
   touch: Touch | null;
   mesh: Mesh | null;
-  /** The printer shakes its toolhead to find its resonance, and says how fast, Hz. The axis only if it is told or follows from what is. */
-  shaking: { axis: 'x' | 'y' | Unknown, hz: number } | null;
+  /**
+   * The printer tunes its resonance: it slides its toolhead along an axis, vibrating faster and faster, and says how fast, Hz;
+   * `first`: what it began with. The axis only if it is told or follows from what is.
+   */
+  shaking: { axis: 'x' | 'y' | Unknown, hz: number, first: number } | null;
   /** The filament ran out and the printer says so. */
   runOut: boolean;
   nozzle: Heat | Unknown;

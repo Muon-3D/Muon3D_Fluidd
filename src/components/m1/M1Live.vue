@@ -60,6 +60,7 @@ import { savedMaterialName } from '@/services/control/model'
 import { machineState, type Axis, type MachineState, type Mesh } from '@/services/m1-3d/look/clips/state'
 import { LIST_COMES_S, meshSeen, SEEN_S } from '@/services/m1-3d/mesh-run'
 import { shakingSeen, TUNING_SILENT_S } from '@/services/m1-3d/tuning-run'
+import { tuningSettings } from '@/services/m1-3d/tuning-slide'
 import { planFrom, type MeshPlan } from '@/services/maintenance/live-probe'
 import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode, type Toolpath } from '@/services/m1-3d/toolpath'
 import type { DrawnState, M1Viewer } from '@/services/m1-3d/m1-viewer'
@@ -301,6 +302,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   @Watch('shakingNow')
   onShakingNow (now: MachineState['shaking']) {
     clearTimeout(this.shakingTimer)
+    if (now) this.sync().tuning.settings = tuningSettings(this.$store.state.printer.printer.configfile?.settings?.resonance_tester)
     if (now) this.shakingTimer = window.setTimeout(() => { this.meshTick++ }, TUNING_SILENT_S * 1000 + 1300)
   }
 

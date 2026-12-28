@@ -17,12 +17,17 @@ export const TUNING_SILENT_S = 4
 export function shakingSeen (lines: readonly ConsoleLine[], busy: boolean, now: number): MachineState['shaking'] {
   if (!busy) return null
   let hz: number | null = null
+  // The lowest of this sweep so far: it goes up by one a line, so a higher one before it belongs to another.
+  let first = 0
   for (let i = lines.length - 1; i >= 0; i--) {
     const { message, time = 0 } = lines[i]
     if (now - time > (hz === null ? TUNING_SILENT_S : 300)) break
     const said = FREQUENCY.exec(message)
     if (said) {
-      hz ??= Number(said[1])
+      const v = Number(said[1])
+      if (hz === null) hz = first = v
+      else if (v < first) first = v
+      else break
       continue
     }
     const found = FOUND.exec(message)
@@ -31,12 +36,12 @@ export function shakingSeen (lines: readonly ConsoleLine[], busy: boolean, now: 
       continue
     }
     const axis = SAYS_AXIS.exec(message)
-    if (axis) return { axis: (axis[1] ?? axis[2] ?? axis[3]).toLowerCase() as 'x' | 'y', hz }
+    if (axis) return { axis: (axis[1] ?? axis[2] ?? axis[3]).toLowerCase() as 'x' | 'y', hz, first }
     // X is done, so this is Y; and the first of both is X.
-    if (found) return { axis: (found[1] ?? found[2]) === 'x' && startsBoth(lines, i) ? 'y' : 'unknown', hz }
-    if (STARTS_BOTH.test(message)) return { axis: 'x', hz }
+    if (found) return { axis: (found[1] ?? found[2]) === 'x' && startsBoth(lines, i) ? 'y' : 'unknown', hz, first }
+    if (STARTS_BOTH.test(message)) return { axis: 'x', hz, first }
   }
-  return hz === null ? null : { axis: 'unknown', hz }
+  return hz === null ? null : { axis: 'unknown', hz, first }
 }
 
 /** Whether the sweeps up to here were begun for both axes. */

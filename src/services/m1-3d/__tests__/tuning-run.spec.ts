@@ -1,7 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { LiveSync } from '../live-sync'
-import { FITTED } from '../look/clips/examples'
-import { plainLook } from '../look/clips/look'
 import type { ConsoleLine } from '../mesh-run'
 import { shakingSeen, TUNING_SILENT_S } from '../tuning-run'
 
@@ -21,10 +18,16 @@ const at = (now: number, lines = START, busy = true) => shakingSeen(lines.filter
 describe('the resonance being tuned', () => {
   it('from the first frequency to the last, X and then Y, and not while it is worked out', () => {
     expect(at(10.5)).toBeNull()
-    for (let t = 11; t < 41; t++) expect(at(t)).toEqual({ axis: 'x', hz: 32 + (t - 11) * 2 })
+    for (let t = 11; t < 41; t++) expect(at(t)).toEqual({ axis: 'x', hz: 32 + (t - 11) * 2, first: 31 })
     expect([at(41), at(45), at(49)]).toEqual([null, null, null])
-    for (let t = 50; t < 85; t++) expect(at(t)).toEqual({ axis: 'y', hz: 46 + (t - 50) * 2 })
+    for (let t = 50; t < 85; t++) expect(at(t)).toEqual({ axis: 'y', hz: 46 + (t - 50) * 2, first: 45 })
     expect(at(86)).toBeNull()
+  })
+
+  it('a sweep that isn’t trusted begins again: the full one has a first frequency of its own', () => {
+    const again = [line(1, 'FINETUNE_RESONANCE: sweeping, requested'), ...sweep(47, 67, 2), line(13, 'FINETUNE_RESONANCE: X narrow sweep not trusted, the peak is at its edge: sweeping the full band'), ...sweep(30, 36, 14)]
+    expect(at(12, again)).toEqual({ axis: 'x', hz: 67, first: 47 })
+    expect(at(17, again)).toEqual({ axis: 'x', hz: 36, first: 30 })
   })
 
   it('is over when nothing more comes, or the printer does nothing', () => {
@@ -41,28 +44,5 @@ describe('the resonance being tuned', () => {
 
   it('stored values, nothing shakes: nothing is shown', () => {
     expect(at(3, [line(2, 'FINETUNE_RESONANCE: reusing stored calibration, 3 prints since the last sweep')])).toBeNull()
-  })
-
-  it('the head is drawn trembling at its place all the way, and still afterwards', () => {
-    const sync = new LiveSync()
-    sync.setPose({ x: 100, y: 100, z: 20, led: false, progress: 0 })
-    const ways: number[] = []
-    for (let hz = 30; hz <= 110; hz++) {
-      const t = 1000 + (hz - 30) * 500
-      sync.setMachine({ ...FITTED, shaking: { axis: 'x', hz } }, t)
-      for (let ms = 0; ms < 500; ms += 25) {
-        // What is reported of it four times a second: a hair from its place, at some speed, one way or the other.
-        if (ms % 250 === 0) sync.observe({ at: t + ms, live: [100 + (ms ? 0.09 : -0.09) * 30 / hz, 100, 20], velocity: 12, extruderVelocity: 0, target: [100, 100, 20], speedFactor: 1, filePosition: null })
-        expect(sync.frame(t + ms).pose.x).toBe(100)
-      }
-      const drawn = Array.from({ length: 20 }, (_, i) => {
-        const look = plainLook()
-        sync.clips.frame(t + i * 25, look)
-        return look.shake[0]
-      })
-      ways.push(Math.max(...drawn) - Math.min(...drawn))
-    }
-    expect(Math.min(...ways)).toBeGreaterThan(0.4)
-    expect(ways[2]).toBeGreaterThan(ways[70])
   })
 })

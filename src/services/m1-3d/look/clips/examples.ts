@@ -88,8 +88,9 @@ const after = (p: typeof POINTS[number], n: number) => {
   const pair = taps.slice((n - 1) >> 1 << 1)
   return { x: p.x, y: p.y, z: pair.reduce((a, b) => a + b, 0) / pair.length, taps }
 }
-/** A sweep's frequencies, sped up: half of them, and a second of it in a quarter. */
-const sweep = (axis: 'x' | 'y', from: number, at: number) => Array.from({ length: 41 }, (_, i) => ({ at: at + i * 170, set: { shaking: { axis, hz: from + i * 2 } } }))
+/** A sweep as the printer writes it: a line for each whole frequency, two a second. */
+const sweep = (axis: 'x' | 'y', first: number, last: number, at: number) =>
+  Array.from({ length: last - first + 1 }, (_, i) => ({ at: at + i * 500, set: { shaking: { axis, hz: first + i, first } } }))
 const rainbow = (shift: number, n = 14) => Array.from({ length: n }, (_, i) => [0, 1, 2].map(k => 0.5 + 0.5 * Math.cos((i / n + shift + k / 3) * Math.PI * 2)))
 
 /** The printer's own look when it waits for something to do; most of what happens doesn't change it. */
@@ -149,9 +150,10 @@ export const EXAMPLES: readonly Example[] = [
   },
   {
     name: 'resonance',
-    title: 'Tuning the resonance, first from side to side, then back and forth',
+    title: 'Tuning the resonance: X, back to the middle, then Y',
     before: { activity: 'moving' },
-    steps: [...sweep('x', 30, 700), { at: 7800, set: { shaking: null } }, ...sweep('y', 30, 8900), { at: 16000, set: { shaking: null, activity: 'idle' } }],
+    // The short sweep of a printer that has been tuned before, 10 Hz to each side of what was found then.
+    steps: [...sweep('x', 47, 67, 300), { at: 10_600, set: { shaking: null } }, ...sweep('y', 64, 84, 13_000), { at: 23_300, set: { shaking: null } }, { at: 24_500, set: { activity: 'idle' } }],
     axes: [{ at: 0, x: 100, y: 100, z: 20 }],
     lights: READY
   },
