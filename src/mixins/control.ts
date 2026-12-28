@@ -36,7 +36,7 @@ import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/
 import { needParts } from '@/services/setup-anim/gate'
 import { EventBus } from '@/eventBus'
 import type { LoadedFilament } from '@/services/jobs/model'
-import { fastPercent, materialMaxFlow, peakFlow, speedChoices, type SpeedChoice } from '@/services/control/speed'
+import { fastPercent, materialMaxFlow, speedChoices, type SpeedChoice } from '@/services/control/speed'
 import type { Move } from '@/store/gcodePreview/types'
 
 /**
@@ -49,9 +49,6 @@ const motionClock = Vue.observable({ epoch: 0 })
 interface LivePanel { panelTarget: string, isGone: () => boolean }
 const livePanels = new Set<LivePanel>()
 let motionTimer: ReturnType<typeof setTimeout> | null = null
-
-/** A print's peak flow, worked out once per parsed file, however many panels ask. */
-const peakFlows = new WeakMap<readonly Move[], number | null>()
 
 type Axis = 'X' | 'Y' | 'Z'
 export type LimitKey = 'VELOCITY' | 'ACCEL' | 'SQUARE_CORNER_VELOCITY' | 'MINIMUM_CRUISE_RATIO' | 'ACCEL_TO_DECEL'
@@ -791,15 +788,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * print, or a quarter when the print's flow isn't known.
    */
   get speedChoices (): SpeedChoice[] {
-    const moves = this.printMoves
-    let peak: number | null = null
-    if (moves) {
-      if (!peakFlows.has(moves)) {
-        const diameter = Number(this.$store.state.printer.printer.configfile?.settings?.extruder?.filament_diameter) || 1.75
-        peakFlows.set(moves, peakFlow(moves, diameter))
-      }
-      peak = peakFlows.get(moves) ?? null
-    }
+    const peak = this.printMoves ? this.$store.state.gcodePreview.peakFlow ?? null : null
     const metadata = this.$store.state.printer.printer.current_file as { filament_type?: string } | undefined
     const maxFlow = (this.$store.state.gcodePreview.maxFlow as number | null) ??
       materialMaxFlow(metadata?.filament_type) ??

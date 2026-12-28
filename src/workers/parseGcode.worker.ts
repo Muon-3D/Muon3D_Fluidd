@@ -1,36 +1,74 @@
-import type { Layer, Move, ParseGcodeWorkerClientMessage, ParseGcodeWorkerServerMessage, Part } from '@/store/gcodePreview/types'
+import type { ParseGcodeWorkerClientMessage, ParseGcodeWorkerServerMessage } from '@/store/gcodePreview/types'
+import { fileMaxFlow, peakFlow } from '@/services/control/speed'
+import { BATCH, packMoves } from '@/services/gcode-preview/move-batch'
+import { toolpathFrom, toolpathFromGcode } from '@/services/m1-3d/toolpath'
+import { motionPathFrom } from '@/services/m1-3d/motion'
 import parseGcode from './parseGcode'
 
-const sendProgress = (filePosition: number) => {
-  const message: ParseGcodeWorkerClientMessage = {
-    action: 'progress',
-    filePosition
-  }
+const MAX_FOLLOWED_MOVES = 2_000_000
 
-  self.postMessage(message)
+function send (message: ParseGcodeWorkerClientMessage, transfer: Transferable[] = []) {
+  postMessage(message, { transfer })
 }
 
-const sendResult = (moves: Move[], layers: Layer[], parts: Part[]) => {
-  const message : ParseGcodeWorkerClientMessage = {
-    action: 'result',
-    moves,
-    layers,
-    parts
-  }
+const alive = () => send({ action: 'alive' })
 
-  self.postMessage(message)
+// The suspended generator should hold only the parsed records and paths.
+// Leave the bytes and decoded string behind before the first acknowledgement.
+function prepare (bytes: ArrayBuffer) {
+  const text = new TextDecoder().decode(bytes)
+  alive()
+  // Slicers write their settings at the start or the end.
+  const maxFlow = fileMaxFlow(text.length > 400_000 ? `${text.slice(0, 100_000)}\n${text.slice(-300_000)}` : text)
+  const { moves, layers, parts } = parseGcode(text, filePosition => send({ action: 'progress', filePosition }))
+  return { moves, layers, parts, maxFlow }
 }
 
-self.onmessage = (event) => {
-  const data: ParseGcodeWorkerServerMessage = event.data
+function release<T> (items: (T | undefined)[], start: number) {
+  items.fill(undefined, start, start + BATCH)
+}
 
-  switch (data.action) {
-    case 'parse': {
-      const { moves, layers, parts } = parseGcode(data.gcode, sendProgress)
+function * read ({ moves, layers, parts, maxFlow }: ReturnType<typeof prepare>, diameter: number) {
+  const peak = peakFlow(moves, diameter)
+  alive()
+  const print = toolpathFrom(moves)
+  alive()
+  const motion = moves.length <= MAX_FOLLOWED_MOVES ? motionPathFrom(moves) : null
+  alive()
 
-      sendResult(moves, layers, parts)
+  for (let start = 0; start < moves.length; start += BATCH) {
+    const data = packMoves(moves, start)
+    release(moves, start)
+    send({ action: 'moves', data, start, total: moves.length }, [data.buffer])
+    yield
+  }
+  for (let i = 0; i < layers.length; i += BATCH) {
+    send({ action: 'layers', layers: layers.slice(i, i + BATCH) })
+    release(layers, i)
+    yield
+  }
+  for (let i = 0; i < parts.length; i += BATCH) {
+    send({ action: 'parts', parts: parts.slice(i, i + BATCH) })
+    release(parts, i)
+    yield
+  }
 
-      break
+  const transfer = [print.positions.buffer, print.ends.buffer]
+  if (motion) transfer.push(motion.x.buffer, motion.y.buffer, motion.z.buffer, motion.file.buffer, motion.t.buffer, motion.drawn.buffer, motion.extrudes.buffer)
+  send({ action: 'result', paths: { print, motion }, peakFlow: peak, maxFlow }, transfer)
+}
+
+let reader: ReturnType<typeof read> | undefined
+self.onmessage = ({ data }: MessageEvent<ParseGcodeWorkerServerMessage>) => {
+  try {
+    if (data.action === 'part') {
+      const print = toolpathFromGcode(new Uint8Array(data.gcode))
+      send({ action: 'part', print }, [print.positions.buffer, print.ends.buffer])
+      return
     }
+    if (data.action === 'parse') reader = read(prepare(data.gcode), data.diameter)
+    reader?.next()
+  } catch {
+    send({ action: 'error' })
   }
 }

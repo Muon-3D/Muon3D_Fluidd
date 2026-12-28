@@ -1,3 +1,5 @@
+import type { MotionPath } from '@/services/m1-3d/motion'
+import type { Toolpath } from '@/services/m1-3d/toolpath'
 import type { AppFile } from '@/store/files/types'
 
 export type LayerNr = number
@@ -9,6 +11,9 @@ export interface GcodePreviewState {
   file?: AppFile;
   /** The file's own melt limit, mm³/s, from the settings the slicer wrote into it (for Fast). */
   maxFlow: number | null;
+  paths: PrintPaths | null;
+  peakFlow: number | null;
+  parserError: string;
   parserProgress: number;
   parserWorker: Worker | null;
   viewer: ViewerOptions;
@@ -87,17 +92,22 @@ export interface BBox {
   y: MinMax;
 }
 
-export type ParseGcodeWorkerClientMessage = {
-  action: 'progress',
-  filePosition: number
-} | {
-  action: 'result',
-  moves: Move[],
-  layers: Layer[],
-  parts: Part[]
+export interface PrintPaths {
+  print: Toolpath;
+  motion: MotionPath | null;
 }
 
-export type ParseGcodeWorkerServerMessage = {
-  action: 'parse',
-  gcode: string
-}
+export type ParseGcodeWorkerClientMessage =
+  | { action: 'alive' }
+  | { action: 'progress', filePosition: number }
+  | { action: 'moves', data: Float64Array, start: number, total: number }
+  | { action: 'layers', layers: Layer[] }
+  | { action: 'parts', parts: Part[] }
+  | { action: 'result', paths: PrintPaths, peakFlow: number | null, maxFlow: number | null }
+  | { action: 'part', print: Toolpath }
+  | { action: 'error' }
+
+export type ParseGcodeWorkerServerMessage =
+  | { action: 'parse', gcode: ArrayBuffer, diameter: number }
+  | { action: 'part', gcode: ArrayBuffer }
+  | { action: 'next' }
