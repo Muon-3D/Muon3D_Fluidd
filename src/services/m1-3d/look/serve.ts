@@ -19,7 +19,7 @@ export type Ask =
   | { t: 'frame', f: Frame, still: boolean }
   /** `before`: which lines of the whole print these are (thin.ts). */
   | { t: 'print', positions: Float32Array | null, before: Uint32Array | null }
-  | { t: 'loose', positions: Float32Array }
+  | { t: 'loose', positions: Float32Array, /** mm² across, 0: not told. */ area: number }
   /** Without a graphics chip: build nothing for a while, the page needs the processor (look-viewer.ts hold). */
   | { t: 'hold', on: boolean }
   | { t: 'screen', screen: ScreenState | null }
@@ -402,7 +402,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
           engine.setPrint(ask.positions)
           kept = making = null
         } else if (ask.t === 'loose') {
-          engine.setLoose(ask.positions)
+          engine.setLoose(ask.positions, ask.area)
         } else if (ask.t === 'hold') {
           held = ask.on
         } else if (ask.t === 'screen') {

@@ -27,6 +27,8 @@ export interface MachineState {
   part: 'growing' | 'left' | 'none' | Unknown | Unsensed;
   /** Something is drawn on the plate: what this page saw being laid there (live-sync.ts), not a word of the printer's. */
   laid?: boolean;
+  /** The nozzle lays a line at the start of a print that is in no file: seen by this page too, out of the printer's reports. */
+  purging?: boolean;
   /** The hose's connector on the toolhead; 'unlocking' while its button is held. */
   connector: 'on' | 'unlocking' | 'off' | Unknown | Unsensed;
   /** The lever at the back, and the spine it locks: up, or folded down into the base, where it lies in the toolhead's way. One sensor for both. */

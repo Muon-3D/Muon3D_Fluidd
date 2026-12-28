@@ -12,6 +12,7 @@ import { mesh } from './mesh'
 import { part } from './part'
 import { plate } from './plate'
 import type { Clip } from './play'
+import { purge } from './purge'
 import { resonance } from './resonance'
 import { spine } from './spine'
 import { touch } from './touch'
@@ -32,6 +33,7 @@ export const CLIPS: readonly Clip[] = [
   fans,
   homing,
   resonance,
+  purge,
   mesh,
   touch,
   // The last to speak is what a screen reader hears when several change at once.

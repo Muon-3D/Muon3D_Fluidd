@@ -23,6 +23,8 @@ export interface Example {
   grows?: number;
   /** It is being printed: the head goes along its lines, as reports from a printer would have it. */
   prints?: boolean;
+  /** Before that it draws its purge line, until so many ms; meanwhile the head is where `axes` say. */
+  purges?: number;
   /** What a real M1's status lights show meanwhile (status-lights.ts). None: the printer says nothing about them. */
   lights?: Lights;
 }
@@ -161,6 +163,21 @@ export const EXAMPLES: readonly Example[] = [
     steps: [...sweep('x', 47, 67, 300), { at: 10_600, set: { shaking: null } }, ...sweep('y', 64, 84, 13_000), { at: 23_300, set: { shaking: null } }, { at: 24_500, set: { activity: 'idle' } }],
     axes: [{ at: 0, x: 100, y: 100, z: 20 }],
     lights: READY
+  },
+  {
+    name: 'purge',
+    title: 'The purge line, then the print beside it',
+    before: { ...PRINTING, fan: 0 },
+    steps: [],
+    // The M1's own: slowly to begin with, along the lane, 2 mm towards the print, and half of the way back.
+    axes: [
+      { at: 0, x: 66, y: 142, z: 12 }, { at: 200, x: 70, y: 150, ms: 400 }, { at: 700, z: 0.15, ms: 300 }, { at: 1100, x: 74, ms: 800 }, { at: 1900, x: 130, ms: 4200 },
+      { at: 6100, y: 148, ms: 150 }, { at: 6250, x: 100, ms: 3000 }, { at: 9250, z: 3, ms: 200 }
+    ],
+    printed: 0,
+    prints: true,
+    purges: 9300,
+    lights: printed(0)
   },
   { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true, lights: printed(30) },
   { name: 'plate', title: 'The plate comes off and goes back', steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }], lights: [...READY, ...flash(300, 'ready'), ...flash(3000, 'ready')] },

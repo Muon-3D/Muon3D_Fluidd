@@ -328,7 +328,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     traceVersion = trace.version
     traceCount = trace.count
     const copy = trace.positions.slice(0, trace.count * 6)
-    tell({ t: 'loose', positions: copy }, [copy.buffer])
+    tell({ t: 'loose', positions: copy, area: trace.area }, [copy.buffer])
   }
 
   /**
@@ -537,6 +537,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       inks: f.inks.map(i => [i.from, linear(i.colour)]),
       fresh,
       nib: printed.nib,
+      nibLoose: f.nibLoose,
       head: headSeen,
       reeling: f.reeling,
       reeled: f.reel,
