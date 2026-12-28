@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <script src="/img/muon/v1/muon3d.theme.js"></script>
+    <link rel="stylesheet" href="/img/muon/v1/header.css">
+    <title>Muon3D header comparison</title>
+    <style>
+      @font-face {
+        font-family:"Krona One";
+        src:url("/fonts/krona-one-latin-400-normal.woff2") format("woff2");
+      }
+      body { margin:0; font:14px system-ui; color:var(--mh-ink); background:var(--mh-card) }
+      nav { display:flex; align-items:center; gap:12px; padding:14px var(--mh-pad) }
+      label { margin-left:auto }
+      header { margin-bottom:12px }
+      button,select { font:inherit }
+    </style>
+  </head>
+  <body>
+    <nav aria-label="Comparison">
+      <select aria-label="Theme">
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+        <option value="auto">As the computer</option>
+      </select>
+      <label><input id="staff" type="checkbox"> Staff</label>
+      <label><input id="guest" type="checkbox"> Guest</label>
+    </nav>
+    <main></main>
+    <div class="mh-loading" role="status" aria-label="Loading"></div>
+    <script type="module">
+      import { mountHeader, staffProducts } from './src/services/suite/header.ts'
+
+      const theme = document.querySelector('select')
+      theme.value = window.muonTheme.mode
+      theme.onchange = () => window.muonTheme.set(theme.value)
+      window.muonTheme.subscribe(mode => { theme.value = mode })
+      const staff = document.querySelector('#staff')
+      const guest = document.querySelector('#guest')
+      const sites = ['control', 'account', 'library', 'design', 'slicer', 'fleet', 'admin', 'observability']
+      const session = () => ({
+        person: guest.checked ? null : { name: 'Demo 3D' },
+        staff: staffProducts(staff.checked && !guest.checked ? ['staff'] : [])
+      })
+      function signIn () { guest.checked = false; refresh() }
+      function signOut () { guest.checked = true; refresh() }
+      const headers = sites.map(product => {
+        const bar = document.createElement('header')
+        bar.dataset.muonBar = product
+        const start = document.createElement('div')
+        const end = document.createElement('div')
+        bar.append(start, end)
+        document.querySelector('main').append(bar)
+        return mountHeader(start, end, {
+          product, ...session(), signIn, signOut,
+          settings: [{ label: 'Show staff links', action: () => staff.click() }]
+        })
+      })
+      function refresh () { headers.forEach(header => header.update(session())) }
+      staff.onchange = guest.onchange = refresh
+    </script>
+  </body>
+</html>
