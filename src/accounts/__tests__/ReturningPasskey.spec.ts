@@ -137,11 +137,13 @@ it.each(['Switch account', 'Continue'])('a different passkey account waits for %
     await button(action).trigger('click')
     if (action === 'Switch account') {
       await settle()
+      expect(state.seen.filter(call => call === 'POST /v1/auth/sign-out')).toHaveLength(1)
       expect(page.get('h1').text()).toBe('Welcome back')
       expect(state.seen).not.toContain('POST /v1/handoff')
       expect(go).not.toHaveBeenCalled()
     } else {
       await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+      expect(state.seen).not.toContain('POST /v1/auth/sign-out')
       expect(state.seen.filter(c => c === 'POST /v1/handoff')).toHaveLength(1)
     }
     expect(get).toHaveBeenCalledTimes(1)
@@ -221,5 +223,31 @@ it('offers another way after an unscoped cancellation without guessing an accoun
     expect(page.text()).not.toMatch(/Email me a link|Use password instead/)
     await button('Use another way').trigger('click')
     expect(page.get('h1').text()).toBe('Sign in')
+  } finally { page.destroy() }
+})
+
+it('uses only the new bearer to switch, and can retry an unfinished sign-out', async () => {
+  const { state } = setup(vi.fn().mockResolvedValue(assertion()))
+  state.accounts[0] = { ...state.accounts[0], ...remembered(2) }
+  let attempts = 0
+  const { page, button, fetch } = await signInPage(state, {}, async (path, init) => {
+    if (path === '/v1/auth/sign-out') return new Response(null, { status: ++attempts === 1 ? 503 : 401 })
+    return answer(state, path, init)
+  })
+  try {
+    await page.get('.known-choice').trigger('click')
+    await settle()
+    await button('Switch account').trigger('click')
+    await settle()
+    expect(attempts).toBe(1)
+    expect(button('Continue').exists()).toBe(true)
+    expect(fetch).toHaveBeenCalledWith('/v1/auth/sign-out', expect.objectContaining({
+      method: 'POST', headers: expect.objectContaining({ Authorization: 'Bearer fixture-session' })
+    }))
+    expect(page.get('h1').text()).toBe('You signed in to a different account')
+    await button('Switch account').trigger('click')
+    await settle()
+    expect(page.get('h1').text()).toBe('Welcome back')
+    expect(state.seen).not.toContain('POST /v1/handoff')
   } finally { page.destroy() }
 })

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { accountsApi, type RememberedBrowser } from '../services/account-api'
 import { toastState } from '../ui/toast'
 import AccountSessionsPage from '../views/account/AccountSessionsPage.vue'
-import { memberPage, memberState, problem } from './member-fixture'
+import { memberPage as mountMember, memberState, problem } from './member-fixture'
 import { button, remembered } from './sign-in-fixture'
 
 const list = '/v1/me/remembered-browsers'
@@ -10,8 +10,26 @@ const row = '[data-tid="remembered-browser"]'
 const action = '[data-tid="forget-browser"]'
 const sessions = '[data-tid="session-row"]'
 
+type Preview = ReturnType<typeof memberState> & { rememberedBrowsers?: RememberedBrowser[] }
+
+function memberPage (view: unknown, state: Preview = memberState(), intercept?: Parameters<typeof mountMember>[2]) {
+  return mountMember(view, state, (path, init) => {
+    const response = intercept?.(path, init)
+    if (response || !state.rememberedBrowsers) return response
+    if (path === list) return Response.json({ browsers: state.rememberedBrowsers })
+    if (path.startsWith(list + '/') && init.method === 'DELETE') {
+      state.seen.push('DELETE ' + path)
+      const browser = state.rememberedBrowsers.find(row => row.id === decodeURIComponent(path.slice(list.length + 1)))
+      if (!browser) return problem(404, 'missing')
+      state.rememberedBrowsers = state.rememberedBrowsers.filter(row => row !== browser)
+      if (browser.current) state.known = state.known.filter(row => row.email !== state.signedIn?.email)
+      return new Response(null, { status: 204 })
+    }
+  })
+}
+
 function devices () {
-  const state = memberState()
+  const state: Preview = memberState()
   state.sessions = [true, false].map((current, i) => ({
     id: 'session-' + i,
     current,
@@ -57,7 +75,8 @@ describe('Remembered on (6.3)', () => {
   })
 
   it('distinguishes a missing list from a supported empty list', async () => {
-    const { page, context, state, settle } = await memberPage(AccountSessionsPage)
+    const state: Preview = memberState()
+    const { page, context, settle } = await memberPage(AccountSessionsPage, state)
     expect(page.find('[data-tid="remembered-browsers-card"]').exists()).toBe(false)
     expect(page.find('[role="alert"]').exists()).toBe(false)
     expect(page.text()).not.toContain('No browser remembers this account')

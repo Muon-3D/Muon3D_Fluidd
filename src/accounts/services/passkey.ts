@@ -1,6 +1,14 @@
 import { usePasskey } from '@/services/account/webauthn'
-import { apiFetch } from './api'
+import { ApiProblem, apiFetch } from './api'
 import type { SignInSession } from './session'
+
+export async function endPasskeySession (session: SignInSession) {
+  try {
+    await apiFetch('/v1/auth/sign-out', { method: 'POST', bearer: session.token })
+  } catch (error) {
+    if (!(error instanceof ApiProblem && error.status === 401)) throw error
+  }
+}
 
 export async function signInWithPasskey (signal: AbortSignal): Promise<SignInSession> {
   const { ceremony_id: ceremony, options } = await apiFetch<{

@@ -54,6 +54,7 @@ describe('Token options (6.7′)', () => {
     const { page, input, checked, submit } = await createPage(memberState())
     expect(page.findAll('[data-tid^="tokens-perm-"]')).toHaveLength(3)
     expect(page.text()).not.toContain('No expiry')
+    expect(page.text()).not.toContain('requires an end date')
     expect(page.findAll('.tok-permissions b').wrappers.map(node => node.text())).toEqual(['Files', 'Account'])
     await input('app-slicer').setChecked(true)
     expect(page.find(tid('perm-printers:read')).exists()).toBe(false)

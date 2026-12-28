@@ -1,3 +1,4 @@
+import * as api from '../services/account-api'
 import { expect, it, vi } from 'vitest'
 import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
 import { memberPage, memberState } from './member-fixture'
@@ -5,6 +6,7 @@ import { memberPage, memberState } from './member-fixture'
 vi.hoisted(() => vi.stubEnv('VITE_ACCOUNTS_PHONE_APPROVAL', 'false'))
 
 it('omits approval controls and requests when the switch is off, even with a phone list', async () => {
+  expect(Reflect.get(api, 'approverApi')).toBeUndefined()
   const state = memberState()
   state.phoneApproval = { now: () => Date.now(), approvers: [{ id: 'a', name: 'Phone A' }] }
   const { page } = await memberPage(AccountSecurityPage, state)

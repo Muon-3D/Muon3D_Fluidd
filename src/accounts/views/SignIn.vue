@@ -179,12 +179,12 @@
           :disabled="busy || (needsHandoff && !issue)"
           @click="continuePasskey(fadeOutAndGo)"
         >
-          {{ issue ? 'Try again' : 'Continue' }}
+          Continue
         </AuthButton>
         <AuthButton
           variant="secondary"
           :disabled="busy"
-          @click="leavePasskey('known')"
+          @click="switchPasskeyAccount"
         >
           Switch account
         </AuthButton>
@@ -632,7 +632,7 @@ import { getClient } from '../services/clients'
 import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
-import { signInWithPasskey } from '../services/passkey'
+import { endPasskeySession, signInWithPasskey } from '../services/passkey'
 import { getProviders, providerIds, startProvider, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
 import { clientIdOf, isStepUp, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
@@ -1234,6 +1234,19 @@ export default defineComponent({
       }
     }
 
+    async function switchPasskeyAccount () {
+      if (busy.value || !differentSession) return
+      const started = beginAction()
+      try {
+        await endPasskeySession(differentSession)
+        if (started === version) leavePasskey('known')
+      } catch (error) {
+        if (started === version) fail(error)
+      } finally {
+        if (started === version) busy.value = false
+      }
+    }
+
     function continuePasskey (go: Go) {
       if (needsHandoff.value) return retry(go)
       if (differentSession) return finishFactor(differentSession, 'passkey', go)
@@ -1326,6 +1339,7 @@ export default defineComponent({
       selected,
       differentEmail,
       continuePasskey,
+      switchPasskeyAccount,
       leavePasskey,
       removeAccount,
       selectAccount,

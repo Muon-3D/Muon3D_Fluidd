@@ -149,6 +149,16 @@ function tokensFixture () {
   return state
 }
 
+async function serveReturning (page: Page, state: AccountsFake) {
+  await page.context().addCookies([{
+    name: 'fixture-known',
+    value: state.known.map(row => encodeURIComponent(row.handle)).join(','),
+    url: test.info().project.use.baseURL!,
+    httpOnly: true
+  }])
+  await serveAccounts(page, state)
+}
+
 async function openAccount (page: Page, state: AccountsFake, path = '') {
   await serveAccounts(page, state)
   await page.goto('/account' + path)
@@ -290,7 +300,7 @@ if (directory) {
       test('3.1 · Choose an account', async ({ page }) => {
         const state = returning()
         state.known[1].handle = 'choice/+?#%'
-        await serveAccounts(page, state)
+        await serveReturning(page, state)
         await page.goto('/signin?client=fluidd')
         await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
         await page.getByRole('button', { name: /Options for/ }).last().click()
@@ -302,7 +312,7 @@ if (directory) {
       })
 
       test('3.2 · Waiting for a passkey', async ({ page }) => {
-        await serveAccounts(page, returning())
+        await serveReturning(page, returning())
         await waitForPasskey(page)
         await page.goto('/signin?client=fluidd')
         await page.locator('.known-choice').first().click()
@@ -320,7 +330,7 @@ if (directory) {
           email: other.email,
           passkeys: [{ name: 'Browser', id: 'AQI', created_at: stamp(1440) }]
         })
-        await serveAccounts(page, state)
+        await serveReturning(page, state)
         await page.addInitScript(() => {
           const data = new Uint8Array([1, 2]).buffer
           Object.defineProperty(navigator.credentials, 'get', {
@@ -342,11 +352,12 @@ if (directory) {
         await capture(page, '3-2-different', theme)
         await page.getByRole('button', { name: 'Switch account' }).click()
         await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+        expect(state.signOutOrder).toEqual(['sign-out'])
         expect(state.seen).not.toContain('POST /v1/handoff')
       })
 
       test('3.5 · Passkey cancelled', async ({ page }) => {
-        await serveAccounts(page, returning())
+        await serveReturning(page, returning())
         await page.addInitScript(() => {
           Object.defineProperty(navigator.credentials, 'get', { value: () => Promise.reject(new DOMException('', 'NotAllowedError')) })
         })
@@ -523,11 +534,17 @@ if (directory) {
           created_at: stamp(90 * 1440),
           last_used_at: stamp([1, 60, 4320, 17280][i])
         }))
-        state.rememberedBrowsers = [
+        const browsers = [
           { id: 'a', device_label: 'Chrome on Windows', current: true },
           { id: 'b', device_label: 'Safari on Mac', current: false }
         ]
-        await openAccount(page, state, '/sessions')
+        await serveAccounts(page, state)
+        await page.route('/v1/me/remembered-browsers', route => route.fulfill({ json: { browsers } }))
+        await page.route('/v1/me/remembered-browsers/b', route => route.request().method() === 'DELETE'
+          ? route.fulfill({ status: 204 })
+          : route.fallback())
+        await page.goto('/account/sessions')
+        await expect(page.locator('[data-tid="account-band"]')).toBeVisible()
         await expect(page.locator('[data-tid="session-row"]')).toHaveCount(4)
         await expect(page.locator('[data-tid="remembered-browser"]')).toHaveCount(2)
         await expect(page.getByText('This browser', { exact: true })).toBeVisible()
@@ -719,7 +736,7 @@ if (directory) {
           state.signedInAt = ago(40)
           await page.goto(path)
           await expect(page.getByText('with Google · 40 min ago')).toBeVisible()
-          await expect(page.locator('li[aria-current=step]')).toContainText('Passkey in the last 15 minutes')
+          await expect(page.locator('li[aria-current=step]')).toContainText('Passkey in the last 5 minutes')
           await capture(page, '7-2-' + client, theme)
 
           state.signedInWith = 'passkey'

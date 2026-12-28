@@ -134,7 +134,7 @@ test('a fresh passkey: a waiting sign-in still asks for a new one, and without o
   await expect(heading(page, "Confirm it's you to open Admin")).toBeVisible()
   await expect(page.getByText('Signed in as ' + state.signedIn!.name)).toBeVisible()
   await expect(page.locator('.account-chip__email')).toHaveText(state.signedIn!.email)
-  await expect(page.locator('li[aria-current=step]')).toHaveText(/Passkey in the last 15 minutes.*needed now/)
+  await expect(page.locator('li[aria-current=step]')).toHaveText(/Passkey in the last 5 minutes.*needed now/)
   await expect(page.getByRole('button', { name: 'Use your passkey' })).toBeEnabled()
   expect(state.seen).not.toContain('POST /v1/auth/passkey/options')
   await page.goto('/confirm?client=admin')

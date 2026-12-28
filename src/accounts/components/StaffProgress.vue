@@ -33,7 +33,7 @@
       <template v-else>
         <li :aria-current="context && mode !== 'fresh' ? 'step' : undefined">
           <i aria-hidden="true">{{ mode === 'fresh' ? '✓' : '2' }}</i>
-          <b>Passkey in the last 15 minutes</b>
+          <b>Passkey in the last 5 minutes</b>
           <span role="status">{{ passkey }}</span>
         </li>
         <li :class="mode === 'ended' ? 'ended' : 'pending'">
@@ -98,8 +98,8 @@ export default defineComponent({
       const age = elapsed(props.context?.last_passkey_at, now.value, true)
       const intro = props.mode === 'stale' ? 'Your last passkey sign-in was too long ago. ' : ''
       return intro + (age
-        ? `${props.app} needs a passkey sign-in from the last 15 minutes. Your last one was ${age}.`
-        : `${props.app} opens only after a passkey sign-in from the last 15 minutes. Nothing of ${props.app} has loaded yet.`)
+        ? `${props.app} needs a passkey sign-in from the last 5 minutes. Your last one was ${age}.`
+        : `${props.app} opens only after a passkey sign-in from the last 5 minutes. Nothing of ${props.app} has loaded yet.`)
     })
     const signedIn = computed(() => {
       if (props.mode === 'ended') return 'still signed in'

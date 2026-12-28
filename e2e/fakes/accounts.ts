@@ -33,7 +33,7 @@ interface FakeAccount {
   verified: boolean
   staff?: boolean
   created_at?: number
-  deletion?: { requested_at: number, scheduled_for: number } | null
+  deletion?: { requested_at: number, delete_after: number } | null
 }
 
 const admin = { id: 'admin', label: 'Admin', home_uri: 'https://admin.muon3d.com/' }
@@ -124,7 +124,6 @@ export class AccountsFake {
   events: Array<Record<string, unknown>> = []
   identities: Array<Record<string, unknown>> = []
   sessions: Array<Record<string, unknown>> = []
-  rememberedBrowsers?: Array<{ id: string, device_label: string, current: boolean }>
   connectedApps: Array<Record<string, unknown>> = []
   preferences: Record<string, unknown> = {
     email_security: true,
@@ -217,7 +216,14 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
   await page.route('/v1/auth/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
-    const response = accountsResponse(state, request.method(), path, safeJson(request))
+    const known = path.startsWith(AUTH + 'known')
+    const cookie = known ? (await request.headerValue('cookie'))?.match(/(?:^|; *)fixture-known=([^;]+)/)?.[1] : undefined
+    const response = accountsResponse(state, request.method(), path, safeJson(request), known
+      ? {
+          sameOrigin: request.headers().origin === new URL(request.url()).origin,
+          cookie: cookie?.split(',').map(decodeURIComponent) ?? []
+        }
+      : undefined)
     if (path === AUTH + 'known' && state.knownDelay) {
       await new Promise(resolve => setTimeout(resolve, state.knownDelay))
     }
@@ -491,7 +497,7 @@ function tokenEvent (state: AccountsFake, kind: string, row: Record<string, unkn
 }
 
 /** The response used by the route handler, including the same wire format in unit tests. */
-export function accountsResponse (state: AccountsFake, method: string, path: string, body?: unknown) {
+export function accountsResponse (state: AccountsFake, method: string, path: string, body?: unknown, browser?: { sameOrigin: boolean, cookie: string[] }) {
   const call = `${method} ${path}`
   state.seen.push(call)
   const legacy = path === '/v1/me' || path === '/v1/handoff' ||
@@ -644,12 +650,12 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'GET /v1/tokens': return json(200, { tokens: state.tokens, limit: 20, ...state.tokenOptions })
     case 'POST /v1/tokens': {
       const created = state.tokenNow ?? Math.floor(Date.now() / 1000)
-      const days = data.expires_in_days
+      const days = data.expires_in_days === undefined ? 30 : data.expires_in_days
       const allowed = state.tokenOptions?.grantable_permissions ?? ['files:read', 'files:write', 'account:read']
       if (!Array.isArray(data.permissions) || !data.permissions.length || data.permissions.some(id => !allowed.includes(id))) {
         return errorResponse(false, 400, 'invalid_permission', 'Choose permissions')
       }
-      if (days === null ? !state.tokenOptions?.allow_no_expiry : typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365) {
+      if (days !== null && (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365)) {
         return errorResponse(false, 400, 'invalid_expiry', 'Choose an expiry')
       }
       const row = {
@@ -761,10 +767,6 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(200, { events: state.events })
     case 'GET /v1/me/activity':
       return state.activity ? json(200, state.activity) : errorResponse(false, 404, 'not_found', 'Not found')
-    case 'GET /v1/me/remembered-browsers':
-      return state.rememberedBrowsers
-        ? json(200, { browsers: state.rememberedBrowsers })
-        : errorResponse(false, 404, 'not_found', 'Unavailable')
     case 'GET /v1/me/sessions':
       return json(200, { sessions: state.sessions })
     case 'DELETE /v1/me/sessions?scope=others': {
@@ -786,17 +788,24 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       state.exports.unshift(item)
       return json(202, { export: item })
     }
-    case 'POST /v1/me/delete':
-      if (state.signedIn) {
-        const now = Math.floor(Date.now() / 1000)
-        state.signedIn.deletion = { requested_at: now, scheduled_for: now + 30 * 86_400 }
-      }
-      return json(200, { ok: true, deletion: state.signedIn?.deletion ?? null })
-    case 'DELETE /v1/me/delete':
-      if (state.signedIn) state.signedIn.deletion = null
+    case 'DELETE /v1/me': {
+      const account = state.consoleAuth ? state.bearerAccount : state.signedIn
+      if (!account) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
+      const now = Math.floor(Date.now() / 1000)
+      account.deletion ??= { requested_at: now, delete_after: now + 14 * 86_400 }
+      return json(200, { ok: true, ...account.deletion })
+    }
+    case 'POST /v1/me/deletion/cancel': {
+      const account = state.consoleAuth ? state.bearerAccount : state.signedIn
+      if (!account) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
+      account.deletion = null
       return json(200, { ok: true })
+    }
     case 'GET /v1/printers':
       return json(200, { printers: state.printers })
+    case 'POST /v1/auth/sign-out':
+      state.validAccess.delete('fixture-session')
+      return json(200, { ok: true })
     case 'POST /v1/handoff':
       return json(200, { code: 'fixture-handoff', url: '/handoff?code=fixture-handoff', expires_at: 1893456060 })
     case 'POST /v1/client-events':
@@ -809,14 +818,16 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'GET /v1/auth/providers':
       return json(200, { providers: state.providers })
     case 'GET /v1/auth/known':
-      return json(200, { accounts: state.known })
+      return json(200, { accounts: browser ? state.known.filter(row => browser.cookie.includes(row.handle)) : state.known })
     default:
       break
   }
 
   const knownMatch = /^\/v1\/auth\/known\/([^/]+)$/.exec(path)
   if (method === 'DELETE' && knownMatch) {
+    if (!browser?.sameOrigin) return errorResponse(false, 403, 'origin_refused', 'Request refused')
     const handle = decodeURIComponent(knownMatch[1])
+    if (!browser.cookie.includes(handle)) return { status: 204 }
     state.known = state.known.filter(row => row.handle !== handle)
     return { status: 204 }
   }
@@ -842,15 +853,6 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       tokenEvent(state, 'token_revoked', record)
       return json(200, { id: record.id, revoked: true })
     }
-  }
-
-  const browserMatch = /^\/v1\/me\/remembered-browsers\/([^/]+)$/.exec(path)
-  if (browserMatch && method === 'DELETE' && state.signedIn && state.rememberedBrowsers) {
-    const browser = state.rememberedBrowsers.find(row => row.id === decodeURIComponent(browserMatch[1]))
-    if (!browser) return errorResponse(false, 404, 'not_found', 'Browser not found')
-    state.rememberedBrowsers = state.rememberedBrowsers.filter(row => row !== browser)
-    if (browser.current) state.known = state.known.filter(row => row.email !== state.signedIn?.email)
-    return { status: 204 }
   }
 
   const passkeyMatch = /^\/v1\/me\/passkeys\/([^/]+)$/.exec(path)
@@ -969,6 +971,7 @@ function passkeyFresh (state: AccountsFake) {
 function signIn (state: AccountsFake, account: FakeAccount, method: AccountsFake['signedInWith'] = 'password') {
   state.signedIn = account
   state.signedInWith = method
+  if (method === 'passkey') state.validAccess.add('fixture-session')
   state.signedInAt = new Date().toISOString()
   state.lastPasskeyAt = method === 'passkey' ? state.signedInAt : null
   state.awaitingCode = undefined

@@ -21,7 +21,9 @@ export function remembered (number: number, fields: Partial<KnownAccount> = {}):
 }
 
 export function answer (state: AccountsFake, path: string, init: RequestInit = {}) {
-  const reply = accountsResponse(state, init.method || 'GET', path, init.body ? JSON.parse(String(init.body)) : undefined)
+  const reply = accountsResponse(state, init.method || 'GET', path, init.body ? JSON.parse(String(init.body)) : undefined, {
+    sameOrigin: true, cookie: state.known.map(row => row.handle)
+  })
   if (!('body' in reply)) return new Response(null, { status: reply.status })
   return new Response(reply.body, {
     status: reply.status,

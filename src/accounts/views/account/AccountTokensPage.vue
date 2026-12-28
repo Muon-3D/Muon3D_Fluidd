@@ -224,7 +224,7 @@
           <span
             v-else-if="!customError"
             class="tok-note"
-          >Ends {{ endDate }}. We email you a week before. {{ allowNoExpiry ? '' : 'This account requires an end date.' }}</span>
+          >Ends {{ endDate }}. We email you a week before.</span>
         </div>
 
         <fieldset class="tok-field tok-fieldset">
@@ -1061,7 +1061,6 @@ export default defineComponent({
       apps: TOKEN_APPS,
       expiries,
       noExpiry,
-      allowNoExpiry,
       sources,
       choosePermission,
       fresh,

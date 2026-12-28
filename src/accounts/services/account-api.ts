@@ -394,14 +394,16 @@ function keepReportsChoice (prefs: AccountPreferences, saves = choiceSaves): Acc
 }
 
 // Local phone approval fixture only.
-export const approverApi = {
-  rename: (id: string, name: string, reauth: ReauthBody) =>
-    req<{ ok: boolean }>('PATCH', `/v1/me/approvers/${encodeURIComponent(id)}`, { name, ...reauth }),
-  remove: (id: string, reauth: ReauthBody) =>
-    req<{ ok: boolean }>('DELETE', `/v1/me/approvers/${encodeURIComponent(id)}`, reauth),
-  setEnabled: (enabled: boolean, reauth: ReauthBody) =>
-    req<{ ok: boolean }>('PUT', '/v1/me/approvers', { enabled, ...reauth })
-}
+export const approverApi = phoneApprovalEnabled
+  ? {
+      rename: (id: string, name: string, reauth: ReauthBody) =>
+        req<{ ok: boolean }>('PATCH', `/v1/me/approvers/${encodeURIComponent(id)}`, { name, ...reauth }),
+      remove: (id: string, reauth: ReauthBody) =>
+        req<{ ok: boolean }>('DELETE', `/v1/me/approvers/${encodeURIComponent(id)}`, reauth),
+      setEnabled: (enabled: boolean, reauth: ReauthBody) =>
+        req<{ ok: boolean }>('PUT', '/v1/me/approvers', { enabled, ...reauth })
+    }
+  : undefined
 
 export const accountsApi = {
   config: () => optionalReq<AccountConfig>('GET', '/v1/config'),

@@ -252,7 +252,8 @@ export default defineComponent({
     }
 
     function save () {
-      if (!target.value) return
+      const api = approverApi
+      if (!target.value || !api) return
       const id = target.value.id
       if (dialog.value === 'rename') {
         const name = draft.value.trim()
@@ -260,14 +261,15 @@ export default defineComponent({
           error.value = 'Enter a name.'
           return
         }
-        return change(body => approverApi.rename(id, name, body))
+        return change(body => api.rename(id, name, body))
       }
-      if (dialog.value === 'remove' && !lastStep.value) return change(body => approverApi.remove(id, body))
+      if (dialog.value === 'remove' && !lastStep.value) return change(body => api.remove(id, body))
     }
 
     function toggle (next: boolean) {
-      if (!devices.value.length || (!next && !authenticator.value)) return
-      return change(body => approverApi.setEnabled(next, body))
+      const api = approverApi
+      if (!api || !devices.value.length || (!next && !authenticator.value)) return
+      return change(body => api.setEnabled(next, body))
     }
 
     return {

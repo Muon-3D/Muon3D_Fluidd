@@ -356,6 +356,11 @@ forEachTheme(() => {
     await expect(submit).toBeEnabled()
     await page.getByRole('button', { name: 'Cancel' }).click()
     expect(state.signedIn?.deletion).toBeFalsy()
+    await page.locator('[data-tid="privacy-delete-btn"]').click()
+    await page.locator('[data-tid="delete-confirm-checkbox"]').check()
+    await submit.click()
+    await expect.poll(() => state.seen).toContain('DELETE /v1/me')
+    expect(state.signedIn?.deletion?.delete_after).toBeGreaterThan(0)
   })
 
   test('Notifications saves sharing alerts for the signed-in account', async ({ page }) => {
