@@ -10,6 +10,11 @@ import Banner from '../BluetoothFallbackBanner.vue'
 import { Globals } from '@/globals'
 import { WebSocketClient } from '@/plugins/socketClient'
 import { httpClientActions } from '@/api/httpClientActions'
+import ReconnectMixin from '@/mixins/reconnect'
+import PrinterOpening from '@/components/muon-cloud/PrinterOpening.vue'
+import * as pages from '@/services/printer-pages'
+import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
+import { noteOpenStarted, currentPrinterGeneration } from '@/services/printer-pages/generation'
 import { appInit } from '@/init'
 import store from '@/store'
 import { EID, OTHER_EID } from '@/services/muon-ble/__tests__/fakes'
@@ -19,6 +24,16 @@ import { localSession } from '@/services/muon-cloud/local-session'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { AutoRouteWaits, autoRetry, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { borrowCloudPrinter, cloudState } from '@/services/muon-cloud/state'
+import { PRINTER_NAME_ZONES } from '@/services/secure-origin'
+import * as hosted from '@/services/secure-origin/hosted'
+import * as wt from '@/services/muon-cloud/wt-route'
+import * as wtOpen from '@/services/muon-cloud/wt-open'
+import * as relay from '@/services/muon-cloud/state'
+import * as endpoint from '@/services/muon-cloud/endpoint-hooks'
+import * as iroh from '@/services/muon-cloud/iroh'
+import * as bluetooth from '@/services/muon-ble/link'
+import { dismissStop, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
+import { stopRoutes } from '@/services/control/stop-ways'
 import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 
 nothingAnswers()
@@ -36,11 +51,16 @@ interface Run {
   drops: number[]
   advertised?: boolean
   start?: Way
+  via?: 'secure' | 'wt'
+  identity?: string
+  changing?: (way: Way) => Promise<void>
+  badSocket?: 'silent' | 'stale' | 'error' | 'pending'
   cloudDrops?: number
   fixedAt?: number
   power?: boolean
 }
 const TEN_MINUTES = 600_000
+const secureName = 'a'.repeat(20) + '.' + PRINTER_NAME_ZONES[0]
 const OFF = 45_000
 const ON = 168_500
 const { config } = store.state
@@ -69,6 +89,8 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  useStopRoutes(null)
+  dismissStop()
   wrapper?.destroy()
   wrapper = undefined
   Vue.$socket?.releaseTransportSocket()
@@ -84,7 +106,9 @@ afterEach(async () => {
 
 async function play (run: Run) {
   const sessions: Array<{ way: Way, at: number, end?: number }> = []
-  const wires: Array<{ way: Way, at: number }> = []
+  const wires: Array<{ way: Way, at: number, socket: Wire }> = []
+  const messages: Array<{ method: string, at: number, socket: Wire }> = []
+  const checked = () => new Response(JSON.stringify({ result: { endpoint_id: run.identity ?? EID } }))
   const powered = () => !run.power || elapsed() < OFF || elapsed() >= ON
   const searches: number[] = []
   vi.mocked(discoverPrinters).mockImplementation(async () => { searches.push(elapsed()) })
@@ -94,7 +118,8 @@ async function play (run: Run) {
     readyState = 0
     constructor (readonly way: Way) {
       super()
-      wires.push({ way, at: elapsed() })
+      wires.push({ way, at: elapsed(), socket: this })
+      if (way === 'lan' && run.badSocket === 'pending') return
       queueMicrotask(() => {
         if (this.readyState !== 0) return
         if (!powered()) return this.close()
@@ -108,9 +133,12 @@ async function play (run: Run) {
 
     send (data: string) {
       const { id, method } = JSON.parse(data)
+      messages.push({ method, at: elapsed(), socket: this })
+      if (this.way === 'lan' && run.badSocket === 'silent') return
       const result = method === 'server.muon.identity' ? { endpoint_id: EID } : { klippy_state: 'ready' }
       queueMicrotask(() => {
-        if (this.readyState === 1) this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ jsonrpc: '2.0', result, id }) }))
+        const reply = run.badSocket === 'error' ? { id, error: {} } : { id: run.badSocket === 'stale' ? 1 : id, result }
+        if (this.readyState === 1) this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ jsonrpc: '2.0', ...reply }) }))
       })
     }
 
@@ -123,8 +151,17 @@ async function play (run: Run) {
   vi.stubGlobal('WebSocket', class extends Wire { constructor () { super('lan') } })
   vi.stubGlobal('fetch', async () => {
     if (!powered()) throw new TypeError()
-    return new Response(JSON.stringify({ result: { endpoint_id: EID } }))
+    return checked()
   })
+  if (run.via) vi.spyOn(hosted, 'mayTrySecureName').mockReturnValue(true)
+  if (run.via === 'wt') {
+    vi.spyOn(wt, 'wtTargetById').mockReturnValue({} as never)
+    vi.spyOn(wtOpen, 'dialForOpen').mockImplementation(async () => ({
+      fetch: async () => checked(),
+      openWebSocket: async () => new Wire('lan'),
+      close: vi.fn()
+    } as never))
+  }
   vi.spyOn(httpClientActions, 'accessOneshotTokenGet').mockImplementation(async () => {
     if (!powered()) throw new TypeError()
     return { data: { result: null } } as never
@@ -158,12 +195,14 @@ async function play (run: Run) {
   Vue.$httpClient = { defaults: {} } as never
   vi.mocked(appInit).mockImplementation(async instance => {
     end()
+    if (!instance) throw new Error('Missing test instance')
+    if (run.changing) await run.changing(instance.apiUrl === MANAGED_API_URL ? 'cloud' : 'lan')
     store.commit('config/setInitApiConfig', instance)
     return { apiConfig: instance, apiConnected: true, apiAuthenticated: true } as never
   })
   const entry = () => ({
     key: EID, name: 'M1', endpointId: EID, saved: [local],
-    cloud: { id: EID, online: powered() },
+    cloud: { id: EID, online: powered(), secure_name: run.via === 'secure' ? secureName : undefined },
     ...(run.advertised && powered() ? {
       host: location.host,
       lan: { endpointId: EID, host: location.host, aliases: [], health: { checkedAt: Date.now() } }
@@ -172,7 +211,7 @@ async function play (run: Run) {
   // The printer remains in the account even when its LAN advertisement disappears.
   const component = mount(Banner, {
     mocks: { $store: store, $filters: { prettyCase: (s: string) => s } },
-    computed: { localOpenId: () => config.apiUrl === local.apiUrl ? EID : null }
+    computed: { localOpenId: () => config.apiUrl && config.apiUrl !== MANAGED_API_URL ? EID : null }
   })
   wrapper = component
   const vm = component.vm as any
@@ -197,7 +236,7 @@ async function play (run: Run) {
     }
     return summary
   }
-  return { vm, client, sessions, searches, wires, report, entry, component }
+  return { vm, client, sessions, searches, wires, messages, report, entry, component }
 }
 
 describe('ten minutes of Auto', () => {
@@ -388,4 +427,258 @@ describe('KAN-14567: only the socket can vouch for a local upgrade', () => {
       expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
     })
   }
+})
+
+describe('KAN-14567: what earns the move off cloud', () => {
+  for (const via of [undefined, 'secure', 'wt'] as const) {
+    it(`KAN-14567: ${via ?? 'direct'} waits for two answers on one live socket, then releases its probe`, async () => {
+      const { sessions, wires, messages } = await play({ start: 'cloud', advertised: true, via, drops: [] })
+      await advance(15_999)
+      expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+      const probe = wires.find(w => w.way === 'lan')!
+      expect(probe).toBeDefined()
+      expect(probe.socket.readyState).toBe(1)
+      await advance(1)
+      expect(messages.filter(m => m.socket === probe.socket).map(m => [m.at, m.method])).toEqual([
+        [4000, 'server.info'], [16_000, 'server.info']
+      ])
+      expect(probe.socket.readyState).toBe(3)
+      expect(sessions).toEqual([{ at: 0, end: 16_000, way: 'cloud' }, { at: 16_000, way: 'lan' }])
+    })
+
+    it(`KAN-14567: ${via ?? 'direct'} refuses another printer before sending anything on its socket`, async () => {
+      const { wires, sessions } = await play({ start: 'cloud', advertised: true, via, drops: [], identity: OTHER_EID })
+      await advance(30_000)
+      expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+      expect(wires).toHaveLength(1)
+    })
+
+    it(`KAN-14567: ${via ?? 'direct'} losing the probe leaves the original cloud session and the mode alone`, async () => {
+      const { sessions, wires } = await play({ start: 'cloud', advertised: true, via, drops: [1100] })
+      await advance(45_000)
+      expect(wires.filter(w => w.way === 'lan')).toHaveLength(2)
+      expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+      expect(routeMode(EID)).toBe('auto')
+    })
+  }
+
+  for (const badSocket of ['pending', 'silent', 'stale', 'error'] as const) {
+    it(`KAN-14567: ${badSocket} socket cannot earn a handover or hang the next probe`, async () => {
+      const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [], badSocket })
+      await advance(60_000)
+      const local = wires.filter(w => w.way === 'lan')
+      expect(local).toHaveLength(2)
+      expect(local[0].socket.readyState).toBe(3)
+      expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+    })
+  }
+})
+
+function barrier () {
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  return { wait, release }
+}
+
+/** A real press and the production fan-out. Only the transports at the very last step are fakes.
+ * Hold every answer back until we see all the sends, at the time of the press, on this printer's key. */
+async function pressStop () {
+  useStopRoutes(stopRoutes)
+  const answer = barrier()
+  const sends: unknown[] = []
+  const sent = async (way: string, key: string, path: string) => {
+    sends.push([way, key, path, elapsed()])
+    await answer.wait
+    return new Response(JSON.stringify({ result: 'ok' }))
+  }
+  vi.spyOn(relay, 'heldConnection').mockReturnValue(null)
+  vi.spyOn(endpoint, 'cloudRouteOpen').mockImplementation(key => key === EID)
+  vi.spyOn(relay, 'accessForStop').mockImplementation(async id => ({ printer_id: id, relay_url: '' } as never))
+  vi.spyOn(bluetooth, 'backgroundBluetoothFor').mockImplementation(key => key === EID)
+  vi.spyOn(iroh, 'postOnce').mockImplementation(async (_, id, route, path, _signal, sending) => {
+    sending?.()
+    return sent(route, id, path)
+  })
+  vi.spyOn(wt, 'heldLanSession').mockImplementation(id => id !== EID ? null : {
+    fetch: async (path, init, _progress, sending) => {
+      sending?.()
+      return sent(init?.method === 'POST' ? 'lan' : 'wrong method', id, path)
+    },
+    openWebSocket: vi.fn(), close: vi.fn()
+  })
+  const at = elapsed()
+  const outcome = sendStop({ id: EID, apiUrl: '', store: null, name: 'M1' })
+  try {
+    await advance(0)
+    expect(sends).toEqual(expect.arrayContaining(['lan', 'cloud', 'bluetooth'].map(way => [way, EID, '/printer/emergency_stop', at])))
+  } finally {
+    answer.release()
+    await advance(0)
+  }
+  expect(await outcome).toBe('stopped')
+}
+
+describe('KAN-14566 and KAN-14567: a stop during Auto', () => {
+  for (const [phase, at] of [['grace', 2500], ['settling', 3500], ['repeated drops', 7500], ['proving cloud', 9500]] as const) {
+    it(`KAN-14566: stop at once on every bound way during ${phase}`, async () => {
+      const { sessions, vm } = await play({ drops: [1100] })
+      await advance(at)
+      if (phase === 'proving cloud') expect(vm.trial?.to).toBe('cloud')
+      else {
+        expect(sessions[sessions.length - 1].way).toBe('lan')
+        expect(vm.pendingMove?.to).toBe('cloud')
+      }
+      await pressStop()
+    })
+  }
+
+  for (const [phase, at] of [['settling', 3000], ['local trial', 9500], ['proving LAN', 18_000]] as const) {
+    it(`KAN-14567: stop at once on every bound way during ${phase}`, async () => {
+      const { sessions, vm, wires } = await play({ start: 'cloud', advertised: true, drops: [] })
+      await advance(at)
+      if (phase === 'proving LAN') expect(vm.trial?.to).toBe('lan')
+      if (phase === 'local trial') expect(wires[1].socket.readyState).toBe(1)
+      await pressStop()
+      if (phase === 'local trial') {
+        expect(wires[1].socket.readyState).toBe(3)
+        await advance(12_000)
+        expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+      }
+    })
+  }
+
+  for (const at of [6000, 45_000, 115_000, 240_000, 480_000]) {
+    it(`KAN-14567: stop at once on every bound way during backoff at ${at} ms`, async () => {
+      const { vm } = await play({ start: 'cloud', advertised: true, drops: [1100] })
+      await advance(at)
+      expect(vm.routeWaits.waiting(EID, 'lan', Date.now())).toBe(true)
+      await pressStop()
+    })
+  }
+
+  for (const to of ['cloud', 'lan'] as const) {
+    it(`KAN-14567: stop at once on every bound way inside the change to ${to}`, async () => {
+      const hold = barrier()
+      const changing = vi.fn(async (way: Way) => { if (way === to) await hold.wait })
+      const run: Run = to === 'lan' ? { start: 'cloud', advertised: true, drops: [] } : { drops: [1100] }
+      const { vm } = await play({ ...run, changing })
+      try {
+        await advance(to === 'lan' ? 16_100 : 8100)
+        expect(changing).toHaveBeenCalledWith(to)
+        expect(vm.moving?.to).toBe(to)
+        await pressStop()
+      } finally {
+        hold.release()
+        await advance(0)
+      }
+    })
+  }
+})
+
+describe('KAN-14567: the person has priority', () => {
+  for (const way of ['lan', 'cloud', 'ble'] as const) {
+    it(`KAN-14567: a held ${way} starts in the tick of the press, even under backoff`, async () => {
+      const { entry, vm, sessions } = await play({ start: way === 'lan' ? 'cloud' : 'lan', advertised: true, drops: [] })
+      vm.routeWaits.failed(EID, way, Date.now())
+      vm.moveNotBefore[EID] = Date.now() + TEN_MINUTES
+      const device = {}
+      const used = vi.spyOn(bluetooth, 'useBluetoothFor').mockImplementation(() => {})
+      vi.spyOn(relay, 'rememberBluetoothOnly').mockImplementation(() => {})
+      const at = elapsed()
+      const opening = vm.preferCardRoute({ ...entry(), nearby: { device } }, way)
+      await advance(0)
+      expect(routeMode(EID)).toBe(way)
+      if (way === 'ble') expect(used).toHaveBeenCalledWith(EID, device)
+      expect(sessions[1]).toMatchObject({ way: way === 'lan' ? 'lan' : 'cloud', at })
+      await opening
+      await advance(70_000)
+      expect(sessions).toHaveLength(2)
+    })
+  }
+
+  for (const change of ['choice', 'another open', 'account', 'network', 'destroy'] as const) {
+    it(`KAN-14567: a ${change} cancels a trial, leaving the page and the new choice alone`, async () => {
+      const { sessions, wires, component } = await play({ start: 'cloud', advertised: true, drops: [] })
+      const generation = currentPrinterGeneration()
+      await advance(7000)
+      expect(currentPrinterGeneration()).toBe(generation)
+      expect(wires[1].socket.readyState).toBe(1)
+      const account = cloudState.account
+      try {
+        if (change === 'choice') chooseRouteMode(EID, 'cloud')
+        if (change === 'another open') noteOpenStarted()
+        if (change === 'account') cloudState.account = { id: OTHER_EID } as never
+        if (change === 'network') window.dispatchEvent(new Event('online'))
+        if (change === 'destroy') component.destroy()
+        await advance(1000)
+        expect(wires[1].socket.readyState).toBe(3)
+        await advance(8500)
+        expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+      } finally {
+        cloudState.account = account
+      }
+    })
+  }
+
+  it('KAN-14567: a press on a different row during the trial frees both rows when it finishes', async () => {
+    const { vm, sessions } = await play({ start: 'cloud', advertised: true, drops: [] })
+    await advance(7000)
+    expect(vm.busyKey).toBe(EID)
+    const other = mount(Banner, { mocks: { $store: store } })
+    try {
+      await (other.vm as any).run(OTHER_EID, async () => true)
+      await advance(1000)
+      expect(vm.busyKey).toBeNull()
+      expect((other.vm as any).busyKey).toBeNull()
+      expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+    } finally {
+      other.destroy()
+    }
+  })
+
+  for (const from of ['screen', 'opening', 'problem'] as const) {
+    it(`KAN-14567: Try again on the ${from} clears only this printer's waits before opening`, async () => {
+      const { vm, entry } = await play({ start: 'cloud', advertised: true, drops: [50] })
+      await advance(7000)
+      expect(vm.routeWaits.waiting(EID, 'lan', Date.now())).toBe(true)
+      vm.routeWaits.failed(OTHER_EID, 'lan', Date.now())
+      vm.moveNotBefore[EID] = Date.now() + TEN_MINUTES
+      const opened = vi.fn(() => {
+        expect(vm.routeWaits.waiting(EID, 'lan', Date.now())).toBe(false)
+        expect(vm.moveNotBefore[EID]).toBeUndefined()
+        return Promise.resolve(true)
+      })
+      if (from === 'screen') {
+        const c = { activeInstance: local, $socket: { retryPending: true, retryNow: opened } }
+        const options = (ReconnectMixin as unknown as { options: { methods: { tryNow: () => Promise<void> } } }).options
+        await options.methods.tryNow.call(c)
+      } else if (from === 'opening') {
+        vi.spyOn(pages, 'openPrinterAt').mockImplementation(opened)
+        const options = (PrinterOpening as unknown as { options: { methods: { retry: () => void } } }).options
+        options.methods.retry.call({ wanted: { id: EID }, slug: '' })
+      } else {
+        vm.routeProblemEntry = entry()
+        vm.routeProblem = { auto: true }
+        vm.openEntry = opened
+        await vm.onProblemChoice('retry')
+      }
+      expect(opened).toHaveBeenCalledOnce()
+      expect(vm.routeWaits.waiting(OTHER_EID, 'lan', Date.now())).toBe(true)
+      expect(routeMode(EID)).toBe('auto')
+    })
+  }
+
+  it('KAN-14567: the late secure name worker leaves an established cloud to Auto', async () => {
+    const { sessions, wires } = await play({ start: 'cloud', drops: [] })
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(real).mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      return new Response('{}')
+    }))
+    const answer = connectInPlace({ printerId: EID, label: 'M1', name: secureName, headStart: true })
+    await advance(15_000)
+    expect(await answer).toMatchObject({ ok: false, why: 'slow' })
+    expect(wires).toHaveLength(1)
+    expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+  })
 })
