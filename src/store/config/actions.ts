@@ -332,22 +332,29 @@ export const actions: ActionTree<ConfigState, RootState> = {
     dispatch('applyAppearance')
   },
 
-  /** Signed-in preferences take precedence. Guests retain the browser's legacy printer migration. */
+  /** The browser owns the mode across sites. The account still owns the accent. */
   applyAppearance ({ state, commit, dispatch }) {
     const stored = accountAppearance.read()
     // Before the printer's settings arrive, with nothing chosen in this browser, the shell keeps the theme it
     // started in (KAN-2296): resolving now would put the default (dark) back and read the start theme as the printer's.
-    if (!stored && !state.uiSettingsLoaded) return
+    const suite = window.muonTheme
+    if (!stored && !state.uiSettingsLoaded && !suite) return
     const { appearance, migrate } = resolveAppearance(stored, state.uiSettings.theme)
     if (migrate) writeAppearance(migrate)
+    if (suite && !suite.chosen) {
+      const previous = accountAppearance.accountMode ?? migrate?.mode
+      if (previous) suite.set(previous)
+    }
     commit('setSaveByPath', { path: 'uiSettings.theme.color', value: appearance.color })
-    commit('setThemeMode', appearance.mode)
-    commit('setSaveByPath', { path: 'uiSettings.theme.isDark', value: isDarkFor(appearance.mode) })
+    commit('setThemeMode', suite?.mode ?? appearance.mode)
+    const dark = suite ? suite.resolved === 'dark' : isDarkFor(appearance.mode)
+    commit('setSaveByPath', { path: 'uiSettings.theme.isDark', value: dark })
     dispatch('onThemeChange', state.uiSettings.theme)
   },
 
   /** Apply immediately while the account update is in flight. */
   setAppearance ({ dispatch }, payload: Partial<Appearance>) {
+    if (payload.mode) window.muonTheme?.set(payload.mode)
     accountAppearance.save(payload)
     dispatch('applyAppearance')
   },
@@ -369,6 +376,8 @@ export const actions: ActionTree<ConfigState, RootState> = {
 
   /** The device switched between light and dark: Auto follows it. */
   async applySystemDark ({ state, commit, dispatch }, dark: boolean) {
+    // The head already delivers the current resolution through applyAppearance.
+    if (window.muonTheme) return
     if (themeModeOf(state.uiSettings.theme) !== 'auto' || state.uiSettings.theme.isDark === dark) return
     commit('setSaveByPath', { path: 'uiSettings.theme.isDark', value: dark })
     dispatch('onThemeChange', state.uiSettings.theme)
