@@ -1,6 +1,7 @@
 import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createGraph } from '@/services/charts/engine'
 import ThermalGraph from '../ThermalGraph.vue'
 
 const handle = vi.hoisted(() => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }))
@@ -119,6 +120,54 @@ describe('legend', () => {
 })
 
 describe('drawing', () => {
+  it('waits for the graph to come into view, keeping samples collected before the first draw', async () => {
+    const o = makeStore()
+    let intersect!: (visible: boolean) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor (notify: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = visible => notify([{ isIntersecting: visible }])
+      }
+
+      observe () {}
+      disconnect () {}
+    })
+    vi.mocked(createGraph).mockClear()
+    const wrapper = await mountGraph(o)
+    try {
+      intersect(false)
+      vi.advanceTimersByTime(2000)
+      o.emit('charts/setChartEntry', { type: 'chart', data: sample(Date.now() - 1000) })
+      expect(createGraph).not.toHaveBeenCalled()
+      intersect(true)
+      intersect(false)
+      intersect(true)
+      expect(createGraph).toHaveBeenCalledOnce()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      const option = handle.setOption.mock.calls.at(-1)![0]
+      expect(option.series.find((s: any) => s.id === 'extruder').data).toHaveLength(1)
+    } finally {
+      wrapper.destroy()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('leaves a hidden tab idle and starts the graph when shown, even without an intersection observer', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    vi.mocked(createGraph).mockClear()
+    const wrapper = await mountGraph(makeStore())
+    try {
+      expect(createGraph).not.toHaveBeenCalled()
+      visibility.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(createGraph).toHaveBeenCalledOnce()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(handle.setOption).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.destroy()
+      visibility.mockRestore()
+    }
+  })
+
   it('draws only the series that are on, from the history the store holds', async () => {
     const o = makeStore({ heater_bed: false })
     o.store.getters['charts/getChartData'] = [sample(Date.now() - 2000), sample(Date.now() - 1000)]
