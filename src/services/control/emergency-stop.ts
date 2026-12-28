@@ -361,6 +361,11 @@ export const stopState = Vue.observable({
   /** Another printer answered at the address as well, and it is one nobody here knows. */
   stranger: false,
   /**
+   * Another printer saved here has answered at this one's own address, nothing has confirmed this one, and the address is still
+   * asked: said at once. Until this one names itself there again.
+   */
+  savedThere: false,
+  /**
    * Not confirmed: a printer whose id was only learned during the press has stopped, by its own key. What it is called here,
    * '' where it has no name of its own. Null for none.
    */
@@ -849,7 +854,26 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const stands = () => keyProven || !(tookBack || mixed(provenAt))
     /** Whatever goes wrong in noting a name, it must cost neither a stop nor the answer it came with (KAN-14344). */
     const noteSaid = (address: string, id: string | null | undefined, name?: string | null) => {
-      try { noteName(address, id, name) } catch (error) { console.error('Emergency stop: who named itself at the address could not be noted', error) }
+      try {
+        noteName(address, id, name)
+        // This one has named itself at its own address again: what was said of another printer there no longer stands.
+        if (address === target.apiUrl && sameId(ownId, id)) unsayThere()
+      } catch (error) { console.error('Emergency stop: who named itself at the address could not be noted', error) }
+    }
+    /**
+     * Another printer saved here has answered at this one's own address, and nothing has confirmed this one: said at once, while
+     * the address is still asked (`backThere`). A later proof says "Stopped". Words only: no send waits for them.
+     */
+    const sayThere = () => {
+      if (done || over || other || shown !== press || stopState.phase === 'idle' || stopState.phase === 'stopped') return
+      if (stopState.phase !== 'failed') {
+        show('failed', press.target, null, verdict(), true, sentTo())
+        stopState.nothingSent = nothingLeft()
+      }
+      stopState.savedThere = true
+    }
+    const unsayThere = () => {
+      if (shown === press && stopState.savedThere) stopState.savedThere = false
     }
     const noteName = (address: string, id: string | null | undefined, name?: string | null) => {
       if (provenByName(address)) return
@@ -1465,6 +1489,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       }
       noteAnotherThere(address, found.id)
       reword()
+      try {
+        if (address === target.apiUrl && !!found.id && !isAfresh(found.id)) sayThere()
+      } catch (error) { console.error('Emergency stop: the notice could not be updated', error) }
     }
 
     const asked = new Map<string, Asked>()
@@ -2242,6 +2269,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       stopState.mayDeny = false
       stopState.answersAs = ''
       stopState.stranger = false
+      stopState.savedThere = false
       stopState.learnedStopped = null
       stopState.offline = !connectedNow() || Vue.$socket?.connection?.readyState !== PRINTER_SOCKET_OPEN
       if (asksFirst) stopState.there = routes?.nameLastAt?.(apiUrl) ?? ''
@@ -2319,6 +2347,7 @@ export function stopNotSent (printer = '') {
   stopState.mayDeny = false
   stopState.answersAs = ''
   stopState.stranger = false
+  stopState.savedThere = false
   stopState.learnedStopped = null
   stopState.why = 'unsent'
   stopState.phase = 'failed'

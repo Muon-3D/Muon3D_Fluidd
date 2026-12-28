@@ -52,7 +52,9 @@ printer before trusting it. This page says what holds that, and what to do when 
    taken the stop there gets no second one. For a printer with an id its own address is still asked again before each try,
    for the rest of the press, and every answer counts by itself: the stop goes there again the moment it names this printer,
    or one nobody here knows that has not taken it there yet. Nothing else is held back for this, and only while the asking
-   goes on (`src/services/control/emergency-stop.ts`, `backThere`). How often and when each way sends is in
+   goes on (`src/services/control/emergency-stop.ts`, `backThere`). While another printer saved here answers there and
+   nothing has confirmed this one, the notice says at once that a different printer is at its address; no send waits for
+   that. How often and when each way sends is in
    `stop-table.spec.ts`.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.

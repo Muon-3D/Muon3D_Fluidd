@@ -766,6 +766,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: and so on the print
 src/services/control/__tests__/stop-right-printer.spec.ts :: and stopped once it says who it is within the press, by the very name the entry is saved under
 src/services/control/__tests__/stop-right-printer.spec.ts :: and the address the moment it says it is Hazel again
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer at another address: Oak gets nothing
+src/services/control/__tests__/stop-right-printer.spec.ts :: another printer saved here answers at its address: the notice says so at once, while the address is asked on
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer saved here has its address for a while: it gets nothing, the address is asked on, and Hazel gets the stop once she is back
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer that is known here was the last to name itself there: said at once, the address is asked for ten seconds, and nothing goes there
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer's id: that one is said to have stopped, and never the one that was pressed (KAN-14331)

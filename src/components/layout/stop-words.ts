@@ -23,6 +23,13 @@ interface Said {
   setUpAfresh?: boolean
   /** This page can sign in to the printer the stop was for, at an address that has proved to be it. */
   signIn?: boolean
+  /** Another printer saved here has answered at its own address, which is still being asked. */
+  savedThere?: boolean
+}
+
+/** While another printer saved here answers at its address and the press is still asking there: said at once. */
+export function savedThereNow ({ phase, trying, savedThere, why }: Pick<Said, 'phase' | 'trying' | 'savedThere' | 'why'>): boolean {
+  return phase === 'failed' && trying && !!savedThere && why !== 'elsewhere' && why !== 'taken'
 }
 
 export const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
@@ -48,7 +55,7 @@ export const STRANGER_THERE = 'Another printer answered at its address too.'
 
 const capital = (text: string) => text && text[0].toUpperCase() + text.slice(1)
 
-export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn }: Said): { title: string, detail: string } | null {
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere }: Said): { title: string, detail: string } | null {
   const Name = capital(name)
   if (phase === 'stopped') {
     const too = otherPrinter ? ` ${capital(otherPrinter)}, now at its old address, took the stop too.` : ''
@@ -63,6 +70,7 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
   if (why === 'elsewhere' && setUpAfresh) {
     return { title: `${which}: not confirmed.`, detail: `${OR_ELSE} It may have been set up afresh: add it again afterwards.` }
   }
+  if (savedThereNow({ phase, trying, savedThere, why })) return { title: `${which}: not confirmed.`, detail: `${otherAtAddress(name)} ${OR_ELSE}` }
   if (why === 'unconfirmed' && trying) return { title: notConfirmedYet(name, nothingSent), detail: OR_ELSE }
   if (why === 'unconfirmed') return { title: `${Name}'s stop is not confirmed. ${OR_ELSE}`, detail: '' }
   if (why === 'refused') {

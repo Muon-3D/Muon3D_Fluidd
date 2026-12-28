@@ -3555,6 +3555,24 @@ describe('another printer answers at its address for a while, during one press',
     expect(w.stops).not.toContain('oak')
   })
 
+  it('another printer saved here answers at its address: the notice says so at once, while the address is asked on', async () => {
+    account('oak')
+    w.at[HAZEL] = 'oak'
+    w.deaf = true
+    setTimeout(() => { w.at[HAZEL] = 'hazel' }, 3000)
+    pressed()
+    await run(500)
+    expect(stopState).toMatchObject({ phase: 'failed', trying: true, savedThere: true })
+    expect(agreedWords({ ...stopState })).toEqual({
+      title: 'Hazel: not confirmed.',
+      detail: 'A different printer is at Hazel\'s address. Stop it on the printer\'s screen, or unplug it.'
+    })
+    await run(2000)
+    expect(stopState).toMatchObject({ phase: 'failed', trying: true, savedThere: true })
+    await run(1500)
+    expect(stopState.savedThere).toBe(false)
+  })
+
   it('a printer nobody here knows takes the stop at its address: it gets no second one there, and Hazel gets hers once she is back', async () => {
     w.at[HAZEL] = 'elm'
     setTimeout(() => { w.at[HAZEL] = 'hazel' }, 2000)
