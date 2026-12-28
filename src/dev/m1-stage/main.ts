@@ -77,6 +77,15 @@ const motion = motionPathFrom(Array.from({ length: path.count }, (_, i) => {
   return { x, y, z, e: 1, f: SPEED * 60, filePosition: i + 1 }
 }))
 let reportedAt = -Infinity
+/** The same while it draws its purge line, which is in no file: where it is, and that filament comes out. */
+function purge (e: Example, at: number, now: number) {
+  if (now - reportedAt < 250) return
+  reportedAt = now
+  const [here, next] = [axesAt(e, at), axesAt(e, at + 100)]
+  const live: [number, number, number] = [here.x, here.y, here.z]
+  const velocity = Math.hypot(next.x - here.x, next.y - here.y) * 10
+  sync.observe({ at: now, live, velocity, extruderVelocity: here.z < 0.2 && velocity > 1 ? 4 : 0, target: live, speedFactor: 1, filePosition: 0 })
+}
 /** What a printer at work reports four times a second: where it is on its file, and how fast. */
 function follow (from: number, ms: number, now: number) {
   if (now - reportedAt < 250) return
@@ -137,10 +146,11 @@ function play (name: string) {
   ;(form.elements.namedItem('play') as HTMLSelectElement).value = name
   sync.setPath(example.prints ? motion : null)
   const hangs = example.apart ? parts() : path
-  viewer.setPrint(example.printed ? hangs : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
+  viewer.setPrint(example.printed !== undefined ? hangs : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
   sync.setFileDone(Math.round((example.printed ?? 0) * hangs.count))
   sync.clips.forget()
   sync.newPrint()
+  sync.trace.clear()
   sync.unseen()
   story = { example, from: performance.now() }
 }
@@ -151,9 +161,11 @@ function tick () {
     const { example } = story
     const ends = Math.max(1500, lastOf(example)) + 3000
     if (example.grows && sync.setFileDone(Math.round((example.printed! + example.grows * Math.min(1, at / 8000)) * path.count))) viewer.wake()
-    if (example.prints) follow(example.printed!, at, performance.now())
+    const purging = !!example.purges && at < example.purges
+    if (purging) purge(example, at, performance.now())
+    else if (example.prints) follow(example.printed!, at - (example.purges ?? 0), performance.now())
     lit = lookAt(example.lights ?? [], at) ?? ''
-    tell(stateAt(example, at, !lessMotion()), example.prints ? axesNow : axesAt(example, at))
+    tell(stateAt(example, at, !lessMotion()), example.prints && !purging ? axesNow : axesAt(example, at))
     if (at > ends && !example.prints) {
       if (loops) play(example.name)
       // Its status lights go on breathing; for somebody who wants less motion they stand still.

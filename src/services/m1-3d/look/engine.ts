@@ -13,6 +13,8 @@ import { paintPlate } from './plate-print'
 import type { ScreenState } from '../live-state'
 import type { Heights, Look, Part } from './clips/look'
 
+/** The widest line a nozzle presses onto the glass, mm. */
+const WIDEST = 2.4
 /** One thing that has fallen off the plate: its stretches of lines (from, to, ...), and where it is. */
 interface Fallen { of: Path, runs: number[], at: Mat }
 
@@ -40,6 +42,8 @@ export interface Frame {
   done: number;
   fresh: number;
   nib: [V3, V3] | null;
+  /** It is in no file, as a purge line. */
+  nibLoose: boolean;
   /** How much shows of the head with its rail: less while the camera looks at the screen under it. */
   head: number;
   /** How far each run of the belt has gone since the picture before (belts.ts beltRuns), mm. */
@@ -792,8 +796,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       drawLines(s, loose, 0, loose.count, g.path)
     }
     if (live && s.f.nib) {
+      nib.bead = print.count && !s.f.nibLoose ? print.bead : loose.bead
       g.path({ ...value(nib, last), uNow: nib.far(1), uFresh: s.f.fresh * dark })
-      nib.bead = print.count ? print.bead : loose.bead
       nib.draw(0, 1)
     }
   }
@@ -881,7 +885,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const on = (x: number, y: number, down: number) => at(s.under, [x - GLASS.x, -down, y - GLASS.z])
     const hot = () => {
       if (f.fresh > 0.01 && f.look.partSeen > 0.01) {
-        const of = f.nib && !print.count ? loose : print
+        const of = f.nib && (f.nibLoose || !print.count) ? loose : print
         const to = of === print ? f.done : loose.count
         if (to > 0) {
           halo({ ...s.lights, ...pathValues(s, of, s.cam.eye, 3.4), uNow: of.far(to), uFresh: f.fresh * (f.day ? 1 : BY_NIGHT) })
@@ -1317,9 +1321,12 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       for (let i = 0; i < heights.length; i++) heights[i] = p[i * 6 + 5]
       setScreen(said)
     },
-    setLoose: (positions: Float32Array) => {
+    setLoose: (positions: Float32Array, area = 0) => {
       looseLines = positions
       loose.set(positions)
+      // Pressed flat between the glass and the nozzle, which is no wider than that.
+      const [wide, half] = loose.bead
+      loose.bead = [Math.max(wide, Math.min(WIDEST / 2, area / half / 4)), half, 0]
     },
     setNib (n: [V3, V3] | null) {
       nib.set(n ? new Float32Array([...n[0], ...n[1]]) : new Float32Array(0))
