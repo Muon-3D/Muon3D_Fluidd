@@ -314,3 +314,126 @@ it('translates a bare refusal on an ordinary account call', async () => {
   })
   await expect(accountsApi.endOtherSessions()).rejects.toMatchObject({ status: 403, title: expect.stringMatching(/sign in again/i) })
 })
+
+async function staffOptions (needs: string[] | undefined, repeated = false) {
+  const state = stale()
+  Object.assign(state.signedIn!, { staff: true, passkeys: [] })
+  const response = (id: string, requested?: string[]) => Response.json({
+    ceremony_id: id, options: { publicKey: { challenge: id } }, needs: requested
+  })
+  const screen = await memberPage(AccountSecurityPage, state, (path, init) => {
+    if (path === options) {
+      if (!init.body) return response('first', needs)
+      if (JSON.parse(String(init.body)).code === '000000') {
+        return problem(403, 'reauth_required', { detail: 'enter a current code from your authenticator app', reauth_required: true })
+      }
+      return response('second', repeated ? needs : undefined)
+    }
+    if (path === keys && init.method === 'POST') {
+      if (JSON.parse(String(init.body)).code === '000000') {
+        return problem(403, 'reauth_required', { detail: 'enter a current code from your authenticator app', reauth_required: true })
+      }
+      return Response.json({ id: 'added' })
+    }
+  })
+  await screen.page.get(add).trigger('click')
+  screen.context.submitReauth({ password: state.signedIn!.password, code: '123456' })
+  await screen.settle()
+  const submit = async (code: string) => {
+    screen.context.submitReauth({ code })
+    await screen.settle()
+  }
+  const saves = () => screen.calls(keys).filter(c => c.method === 'POST').map(c => JSON.parse(String(c.body)))
+  return { ...screen, submit, saves }
+}
+
+it('uses the newest options and the same staff code at registration only when requested', async () => {
+  const { calls, submit, saves, context } = await staffOptions(['code'])
+  await submit('ABCD-1234')
+  const requests = calls(options)
+  expect(requests).toHaveLength(2)
+  expect(requests[0].body).toBeUndefined()
+  expect(JSON.parse(String(requests[1].body))).toEqual({ code: 'ABCD-1234' })
+  for (const request of requests) {
+    expect(new Headers(request.headers).get('Authorization')).toBe('Bearer fixture-confirmation')
+    expect(new Headers(request.headers).get('X-Muon-Account')).toBe(context.me.value!.account.id)
+  }
+  expect(createPasskey).toHaveBeenCalledOnce()
+  expect(vi.mocked(createPasskey).mock.calls[0][0]).toEqual({ challenge: 'second' })
+  expect(saves()).toEqual([{ ceremony_id: 'second', credential: expect.any(Object), name: 'Device', code: 'ABCD-1234' }])
+})
+
+it('stops before the device if options decline the second staff code', async () => {
+  const { submit, saves, state } = await staffOptions(['code'])
+  await submit('000000')
+  expect(createPasskey).not.toHaveBeenCalled()
+  expect(saves()).toEqual([])
+  expect(toastState.items[0].text).toMatch(/new authenticator code/i)
+  expect(state.validAccess.has('fixture-confirmation')).toBe(false)
+})
+
+it('keeps the original ceremony for one new staff code when only registration asks again', async () => {
+  const { context, submit, calls, saves } = await staffOptions(undefined)
+  await submit('000000')
+  expect(calls(options)).toHaveLength(1)
+  expect(calls(options)[0].body).toBeUndefined()
+  expect(context.reauth.value).toMatchObject({ open: true, codeOnly: true })
+  await submit('ABCD-1234')
+  expect(createPasskey).toHaveBeenCalledOnce()
+  expect(saves()).toHaveLength(2)
+  expect(saves()[1]).toEqual({ ...saves()[0], code: 'ABCD-1234' })
+})
+
+it.each(['password', 'password and code'])('supplies just the requested %s on both steps', async kind => {
+  const both = kind === 'password and code'
+  const { context, submit, calls, saves, settle } = await staffOptions(both ? ['password', 'code'] : ['password'])
+  await submit('ABCD-1234')
+  expect(createPasskey).not.toHaveBeenCalled()
+  expect(context.reauth.value).toMatchObject({ open: true, hasPassword: true, needsCode: both })
+  const proof = { password: '•'.repeat(12), ...(both ? { code: 'ABCD-1234' } : {}) }
+  context.submitReauth(proof)
+  await settle()
+  expect(JSON.parse(String(calls(options)[1].body))).toEqual(proof)
+  expect(saves()[0]).toEqual({ ceremony_id: 'second', name: 'Device', credential: expect.any(Object), ...proof })
+})
+
+it.each(['custodian', 'unknown', 'repeated'])('stops at %s options before the device', async kind => {
+  const repeat = kind === 'repeated'
+  const { submit, saves, calls } = await staffOptions([repeat ? 'code' : kind], repeat)
+  await submit('ABCD-1234')
+  expect(createPasskey).not.toHaveBeenCalled()
+  expect(saves()).toEqual([])
+  expect(calls(options)).toHaveLength(repeat ? 2 : 1)
+  expect(toastState.items[0].text).toMatch(kind === 'custodian' ? /administrator/i : /try again/i)
+})
+
+it('follows a sign-in request before opening the device', async () => {
+  const redirect = vi.spyOn(api, 'redirectToSignIn').mockReturnValue(true)
+  try {
+    const { submit, saves } = await staffOptions(['sign_in'])
+    await submit('ABCD-1234')
+    expect(redirect).toHaveBeenCalledOnce()
+    expect(createPasskey).not.toHaveBeenCalled()
+    expect(saves()).toEqual([])
+  } finally { redirect.mockRestore() }
+})
+
+it('uses a requested passkey confirmation before asking for the final options', async () => {
+  const state = stale()
+  state.signedIn!.staff = true
+  let count = 0
+  const { page, context, settle, calls } = await memberPage(AccountSecurityPage, state, path => {
+    if (path === options && !count++) return Response.json({ needs: ['passkey'] })
+  })
+  await page.get(add).trigger('click')
+  context.submitReauth({})
+  await settle()
+  expect(createPasskey).not.toHaveBeenCalled()
+  expect(context.reauth.value).toMatchObject({ open: true, hasPasskey: true, hasPassword: false })
+  await accountsApi.passkeyReauth('fixture-reauth', { id: 'key', response: { signature: 'test' } })
+  context.submitReauth({})
+  await settle()
+  expect(calls(options)).toHaveLength(2)
+  expect(createPasskey).toHaveBeenCalledOnce()
+  expect(state.signedIn!.passkeys).toHaveLength(2)
+})
