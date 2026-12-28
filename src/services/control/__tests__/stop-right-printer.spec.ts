@@ -3687,3 +3687,16 @@ describe('another printer answers at its address for a while, during one press',
     expect(namedLast(HAZEL)).not.toBe('oak')
   })
 })
+
+it.each([
+  ['silent', () => { w.silent = true }],
+  ['locked', () => { w.locked = 401 }]
+])('a card without an id, where another printer saved here named itself before the press, and the address is %s: the stop goes there at once', async (_, during) => {
+  w.config.instances.push(saved(null, HAZEL), saved('oak', OAK))
+  noteAnotherThere(HAZEL, 'oak')
+  w.at[HAZEL] = 'x'
+  during()
+  sendStop({ id: null, apiUrl: HAZEL, name: 'x', store: null })
+  await run(100)
+  expect(w.stops).toContain('x')
+})

@@ -60,6 +60,24 @@ printer before trusting it. This page says what holds that, and what to do when 
    made again to that address during the press counts as the address, by the same rules (`backOnSocket`). While another
    printer saved here answers there and nothing has confirmed this one, the notice says at once that a different printer is
    at its address; no send waits for that. How often and when each way sends is in `stop-table.spec.ts`.
+   What one way learns and another reads before it sends or ends. A way that has not sent is held back only by a printer
+   saved here as another one, heard at that very address or connection; by its own answer; or by a proven stop of this
+   printer. For a printer saved without an id, nothing heard or stored before the press holds back a silent or locked
+   address. In `src/services/control/emergency-stop.ts` unless named:
+   - `elsewhere`: an address where another printer answered. Written for a printer saved here as another one, for one the
+     person said this is not, and where one took the stop. Read by the request ways to that address; the one to this
+     printer's own address asks on (`backThere`).
+   - `savedOtherAt` (`heldThere`): of those, where a printer saved here as another one answered. The only thing that holds
+     back the stop's own connection when it says nothing, and the page's connection.
+   - `tookAt` and `refusedThere`: who took or refused the stop there; read only by the request way that got that answer.
+   - The shared answer of who is at an address (one second): for judging and for the words; a send waits for it nowhere,
+     and asking on always asks afresh.
+   - `done`, a confirmation by another press (`addressDone`), a printer that has stopped (`late`, `needless`): a proven stop.
+   - The kept keys' marks (`dropped`, `finished`, `heldBack`, `saidNo`): each key way's own answer, or the person's word.
+   - A connection left (`leftBehind`): it named a printer saved here as another one.
+   - In `stop-ways.ts`: the last printer named at an address before the press (`anotherLastAt`) asks first only where it
+     is saved here, and only for a printer with an id. A way by a printer's key does not dial an address again where its
+     own dial met another printer.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does

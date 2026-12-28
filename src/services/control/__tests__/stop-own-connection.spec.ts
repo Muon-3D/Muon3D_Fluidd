@@ -217,6 +217,14 @@ describe('the stop opens a connection of its own', () => {
     expect(sent()).toEqual([SOCKET])
   })
 
+  it('silent for 1.6 s, and a printer nobody here knows has taken the stop by request: it still gets the stop', async () => {
+    at(SOCKET, method => method === 'server.muon.identity' ? undefined : { result: 'ok' })
+    requests.at['hazel.local'] = { who: ['elm'], stops: 0 }
+    press()
+    await past(SAYS_WITHIN_MS + 100)
+    expect(sent()).toEqual([SOCKET])
+  })
+
   it('silent, and the last id named at the address before the press is one nobody here knows, with the address silent too: it gets the stop', async () => {
     at(SOCKET, method => method === 'server.muon.identity' ? undefined : { result: 'ok' })
     noteAnotherThere(HERE, 'new-one')

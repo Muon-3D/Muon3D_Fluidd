@@ -748,6 +748,14 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const sentTo = () => hostOf(other ? namedOther : unproven)
     /** The addresses where another printer answered, and who took the stop there. */
     const elsewhere = new Set<string>()
+    /**
+     * Of those, with an id, the ones where a printer saved here as another one answered. Only that holds back a way to the
+     * address that has not answered itself, such as the stop's own connection or the page's (`heldThere`). One nobody here
+     * knows that took the stop there does not.
+     */
+    const savedOtherAt = new Set<string>()
+    const heldThere = (address: string) => target.id ? savedOtherAt.has(address) : elsewhere.has(address)
+    const notHeld = (address: string) => { elsewhere.delete(address); savedOtherAt.delete(address) }
     /** Of those, the ones known only by a saved printer's name, with no id of Control's own: never proof that the stop missed. */
     const guessed = new Set<string>()
     let other: string | null = null
@@ -1490,6 +1498,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // nobody knows may be the printer meant, installed afresh: it gets the stop until it has taken it (`someoneElse`).
       if (target.id ? !isAfresh(found.id) : denied.length || tries.some(t => t.left && t.address === address)) {
         elsewhere.add(address)
+        if (target.id) savedOtherAt.add(address)
         // One the person said it is not has named itself there: that is no guess by a name.
         if (!target.id && !denied.length) guessed.add(address)
       }
@@ -1599,7 +1608,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (!said || over || done || !address || !elsewhere.has(address) || connection === openAtPress || connection === carrier) return
         if (leftBehind.has(connection) || connection !== Vue.$socket?.connection || isTransportApiUrl(address)) return
         if (!target.store || connectedPrinter(target.store)?.apiUrl !== address) return
-        if (sameId(said.id, target.id) || (isAfresh(said.id) && !sameId(said.id, tookAt.get(address)))) elsewhere.delete(address)
+        if (sameId(said.id, target.id) || (isAfresh(said.id) && !sameId(said.id, tookAt.get(address)))) notHeld(address)
       } catch (error) {
         console.error('Emergency stop: a connection made again could not be judged', error)
       }
@@ -1613,7 +1622,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       const found = await whoSince(address, Date.now()).catch((): Who => ({ who: 'unknown' }))
       if (over) return false
       const back = found.who === 'this' || (found.who === 'other' && isAfresh(found.id) && !sameId(found.id, tookAt.get(address)))
-      if (back) elsewhere.delete(address)
+      if (back) notHeld(address)
       return back
     }
 
@@ -1635,6 +1644,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       strangerIsNamesake = stranger && !strangerKnown && !!ownId && isNamesake(name)
       other = name && stopName(name) !== meant ? stopName(name) : 'another printer'
       elsewhere.add(address)
+      if (target.id && !stranger) savedOtherAt.add(address)
       if (id) tookAt.set(address, id)
       // What took the stop there was not this one: it settles nothing once a kept key's printer has stopped.
       heldWord = null
@@ -1777,7 +1787,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const connected = () => {
       const now = target.store && connectedPrinter(target.store)
       if (!now || !(samePrinter(now, target) || (target.openAddress && now.apiUrl === target.apiUrl))) return null
-      if (elsewhere.has(now.apiUrl)) return null
+      if (heldThere(now.apiUrl)) return null
       return now.apiUrl === target.apiUrl && (addressDone || unproved()) ? null : now
     }
 
@@ -2164,7 +2174,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           },
           doubted: twoNamed,
           from: address => { attempt.at = address },
-          gone: () => goneFromThere() || (addressDone && way.address === target.apiUrl),
+          gone: () => (!key && !!way.address && heldThere(way.address)) || (addressDone && way.address === target.apiUrl),
           refused: () => key ? refusedBy(key, attempt) : noteRefused(attempt),
           unanswered: () => { attempt.unanswered = true; reword() },
           unsure: at => {
