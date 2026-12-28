@@ -564,6 +564,7 @@ src/services/control/__tests__/stop-own-connection.spec.ts :: %s: the stop goes 
 src/services/control/__tests__/stop-own-connection.spec.ts :: KAN-14154: a press reaches the printer and is confirmed while no request is answered
 src/services/control/__tests__/stop-own-connection.spec.ts :: a card without an id, whose printer names itself: %s
 src/services/control/__tests__/stop-own-connection.spec.ts :: a name that cannot be read costs no stop on the way that heard it (KAN-14344)
+src/services/control/__tests__/stop-own-connection.spec.ts :: a press after the connection has opened and said who it is asks afresh, on a connection of its own: what was said before holds nothing
 src/services/control/__tests__/stop-own-connection.spec.ts :: a press that is not confirmed and goes on trying takes no place of another printer's stop: that one goes at once (KAN-14331)
 src/services/control/__tests__/stop-own-connection.spec.ts :: a printer that will not take it from this page: no word of its own, the other ways decide
 src/services/control/__tests__/stop-own-connection.spec.ts :: a printer the person said this one is not gets nothing over it

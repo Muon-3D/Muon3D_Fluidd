@@ -594,6 +594,21 @@ describe('a further press', () => {
     expect(makeWay).toHaveBeenCalledWith(SOCKET, expect.any(Promise), null)
   })
 
+  it('a press after the connection has opened and said who it is asks afresh, on a connection of its own: what was said before holds nothing', async () => {
+    let who = 'hazel'
+    const says = (method: string) => method === 'server.muon.identity' ? { result: { endpoint_id: who } } : undefined
+    at(SOCKET, says)
+    press()
+    await past(20)
+    expect(sent()).toEqual([SOCKET])
+    who = 'oak'
+    tryStopAgain()
+    await past(20)
+    expect(FakeSocket.all).toHaveLength(2)
+    expect(FakeSocket.all[1].sent.map(c => c.method)).toEqual(['server.muon.identity'])
+    expect(sent()).toEqual([SOCKET])
+  })
+
   it('one press ends and the other goes on: the connection they share stays for the other', async () => {
     press()
     await past(500)

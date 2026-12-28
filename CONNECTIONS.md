@@ -87,8 +87,9 @@ printer before trusting it. This page says what holds that, and what to do when 
        itself does not say which printer it met, so the address is asked, and nothing waits for that;
      - a key that the printer did not know holds back that way's next dial (`notKnown`) for the rest of that press only:
        every press dials each way afresh.
-   - In `stop-socket.ts`: one connection of the stop's own per address, shared by the presses under way (`making`). Each
-     press sends its own stop over it; what it said of who it is counts for each as that connection's own answer.
+   - In `stop-socket.ts`: one connection of the stop's own per address is shared only while it is being made (`making`).
+     Who is there is asked once it opens, so after every press that shares it has joined. A press that comes once it has
+     opened gets a connection of its own and asks afresh: nothing said before a press holds anything back in it.
    - The report a way gets (`gone`, `needless`) reads these records too: it is listed with them, as a way's reader can sit
      behind such a callback in another file and so be missed when the records are only looked up by name.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
