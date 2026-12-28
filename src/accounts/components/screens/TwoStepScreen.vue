@@ -58,9 +58,11 @@
       <CodeBoxes
         v-if="screen === 'code'"
         ref="boxes"
+        label="Authenticator code"
         :error="fieldError"
         :rejection-count="rejections"
         :loading="busy || finished"
+        @input="code = $event"
         @complete="complete"
       />
       <AuthField
