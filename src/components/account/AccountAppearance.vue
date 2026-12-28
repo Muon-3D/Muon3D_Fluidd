@@ -6,7 +6,7 @@
     <div class="acct-head">
       <h1>Appearance</h1>
       <p class="acct-head__sub">
-        Light or dark, and your accent colour. Sign in to sync your choices across devices.
+        Auto follows this device. Your theme applies across Muon3D sites in this browser.
       </p>
     </div>
 
@@ -17,16 +17,10 @@
     >
       <div class="acct-list">
         <div class="acct-row">
-          <div class="acct-row__label">
-            <b>Light or dark</b>
-            <span>Auto follows this device.</span>
-          </div>
-          <seg-picker
-            :options="modeOptions"
-            :value="mode"
-            label="Light or dark"
+          <account-menu-theme
+            standalone
+            class="aa__theme"
             data-tid="setting-theme-mode"
-            @input="setMode"
           />
         </div>
         <div class="acct-row">
@@ -61,35 +55,21 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
-import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
-import { ACCENTS, accentFor, themeModeOf } from '@/services/settings/general'
-import type { ThemeConfig, ThemeMode } from '@/store/config/types'
+import AccountMenuTheme from '@/components/muon-cloud/AccountMenuTheme.vue'
+import { ACCENTS, accentFor } from '@/services/settings/general'
+import type { ThemeConfig } from '@/store/config/types'
 
 /** Account › Appearance (KAN-6106): the theme is the person's, not each printer's. */
-@Component({ components: { SegPicker } })
+@Component({ components: { AccountMenuTheme } })
 export default class AccountAppearance extends Vue {
   accents = ACCENTS
-
-  modeOptions: SegOption[] = [
-    { value: 'dark', label: 'Dark' },
-    { value: 'light', label: 'Light' },
-    { value: 'auto', label: 'Auto' }
-  ]
 
   get theme (): ThemeConfig {
     return this.$store.state.config.uiSettings.theme
   }
 
-  get mode (): ThemeMode {
-    return themeModeOf(this.theme)
-  }
-
   get accentOn (): string | null {
     return accentFor(this.theme.color)?.color ?? null
-  }
-
-  setMode (mode: ThemeMode) {
-    return this.$store.dispatch('config/setAppearance', { mode })
   }
 
   setAccent (color: string) {
@@ -99,6 +79,10 @@ export default class AccountAppearance extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .aa__theme {
+    flex: 1;
+  }
+
   .aa__swatches {
     display: inline-flex;
     flex: none;
