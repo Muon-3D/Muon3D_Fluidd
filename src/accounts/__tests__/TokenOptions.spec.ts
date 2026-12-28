@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import * as api from '../services/account-api'
 import { TOKEN_PERMISSIONS } from '../services/token-axes'
 import AccountTokensPage from '../views/account/AccountTokensPage.vue'
 import { memberPage, memberState } from './member-fixture'
@@ -192,5 +193,48 @@ describe('Token replacement (6.7″ and 6.7‴)', () => {
     expect(state.tokens).toHaveLength(0)
     expect(state.events[0]).toMatchObject({ kind: 'token_revoked' })
     expect(JSON.stringify(state.events)).not.toContain(shown)
+  })
+})
+
+describe('One-time token display during session renewal', () => {
+  it.each(['create', 'rotate', 'printers'])('defers a 401 from %s until acknowledgement', async source => {
+    const redirect = vi.spyOn(api, 'redirectToSignIn').mockReturnValue(true)
+    const expired = new api.ApiProblem({
+      status: 401, code: 'login_required', title: '', detail: '', ext: {}, request_id: null, retryAfterS: null
+    })
+    const { page, submit, settle, context, input } = await createPage()
+    if (source === 'create') vi.spyOn(api.accountsApi, 'tokens').mockRejectedValueOnce(expired)
+    if (source === 'rotate') {
+      // Create one first so there is a row to rotate.
+      await submit()
+      await input('done').trigger('click')
+      await page.get('[data-tid^="token-rotate-"]').trigger('click')
+      vi.spyOn(api.accountsApi, 'tokens').mockRejectedValueOnce(expired)
+      await input('rotate-confirm').trigger('click')
+      await settle()
+    } else {
+      await submit()
+      if (source === 'printers') {
+        vi.spyOn(api.accountsApi, 'printers').mockRejectedValueOnce(expired)
+        await context.refreshPrinters()
+      }
+    }
+    expect(redirect).not.toHaveBeenCalled()
+    expect(context.firstLoadError.value).toBeNull()
+    const shown = input('secret').text()
+    expect(shown.length).toBeGreaterThan(0)
+    await page.get('.a-sheet-scrim').trigger('keydown.esc')
+    await settle()
+    expect(input('secret').text()).toBe(shown)
+    expect(redirect).not.toHaveBeenCalled()
+    if (source === 'rotate') {
+      await input('close-anyway').trigger('click')
+    } else {
+      await input('keep-open').trigger('click')
+      await input('done').trigger('click')
+    }
+    await settle()
+    expect(page.html()).not.toContain(shown)
+    expect(redirect).toHaveBeenCalledTimes(1)
   })
 })

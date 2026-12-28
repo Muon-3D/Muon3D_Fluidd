@@ -794,6 +794,15 @@ export default defineComponent({
       return 'Older token'
     }
 
+    // Both the list and shell refreshes can replace this page. Keep a one-time result
+    // visible until it is acknowledged, then resume the normal sign-in or error path.
+    let pendingError: unknown
+    function deferLoadError (err: unknown) {
+      if (!fresh.value) return false
+      if (!isUnauthorized(pendingError)) pendingError = err
+      return true
+    }
+
     async function load () {
       loadError.value = false
       try {
@@ -804,7 +813,7 @@ export default defineComponent({
         allowNoExpiry.value = res.allow_no_expiry === true
         loaded.value = true
       } catch (err) {
-        if (isUnauthorized(err)) return redirectToSignIn()
+        if (isUnauthorized(err)) return page.reportFirstLoadError(err)
         if (isMissingEndpoint(err)) {
           tokens.value = []
           loaded.value = true
@@ -899,6 +908,11 @@ export default defineComponent({
       forget()
       sheet.value = null
       if (madeId) highlight(madeId)
+      if (pendingError) {
+        const err = pendingError
+        pendingError = undefined
+        page.reportFirstLoadError(err)
+      }
     }
 
     /** The row just made or rotated glows for a few seconds, so it is easy to find in the list. */
@@ -1001,9 +1015,13 @@ export default defineComponent({
       document.querySelector<HTMLElement>('[data-tid="tokens-keep-open"]')?.focus()
     })
 
-    onMounted(load)
+    onMounted(() => {
+      page.deferLoadError = deferLoadError
+      load()
+    })
     watch(() => page.reloadKey.value, load)
     onBeforeUnmount(() => {
+      if (page.deferLoadError === deferLoadError) delete page.deferLoadError
       // The secret goes with the page.
       forget()
       if (newTimer) clearTimeout(newTimer)
