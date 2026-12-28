@@ -16,7 +16,7 @@ const DONE = /\bMesh Bed Leveling Complete\b/
 /** The list comes gathered with everything else, once a second (socketClient.ts): one no newer than this may be the old one, s. */
 export const LIST_COMES_S = 1.5
 /** The finished heights stay to be seen, s. */
-export const SEEN_S = 4
+export const SEEN_S = 2.5
 /** Nothing for so long, and it isn't measuring any more; a warm-up or a slow lift is shorter. */
 const SILENT_S = 60
 
