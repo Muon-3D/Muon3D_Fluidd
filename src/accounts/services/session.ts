@@ -43,8 +43,8 @@ export function keepPendingSession (session: SignInSession, method: SignInMethod
   return pending
 }
 
-export function pendingAccountRequest (session: PendingSession) {
-  const id = session.account.id
+export function signInSessionRequest (session: SignInSession) {
+  const id = session.account?.id
   return { bearer: session.token, headers: id ? { 'X-Muon-Account': id } : undefined }
 }
 

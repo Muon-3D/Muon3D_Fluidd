@@ -71,7 +71,7 @@ export async function enrollPasskey (page: AccountPageState) {
         ? page.withReauth(finish, 'To save your first staff passkey, wait for a new authenticator code or use an unused recovery code. Your device will ask you to create the passkey next.', 'code')
         : finish({}))
     } finally {
-      if (session?.token) await endPasskeySession(session, session.account?.id).catch(() => { /* Expires in ten minutes. */ })
+      if (session?.token) await endPasskeySession(session).catch(() => { /* Expires in ten minutes. */ })
     }
   }
 
