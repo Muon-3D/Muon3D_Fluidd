@@ -12,6 +12,7 @@
       aria-modal="true"
       :aria-labelledby="titleId"
       tabindex="-1"
+      @keydown.tab="wrapTab"
     >
       <div class="a-dialog__head">
         <span
@@ -41,6 +42,7 @@
 
 <script lang="ts">
 import { defineComponent, nextTick, ref, watch } from 'vue'
+import { wrapTab } from './modal-focus'
 
 let nextDialogId = 0
 
@@ -63,7 +65,7 @@ export default defineComponent({
       if (isOpen) {
         opener = document.activeElement as HTMLElement | null
         await nextTick()
-        const firstInput = panel.value?.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled])')
+        const firstInput = panel.value?.querySelector<HTMLElement>('[data-dialog-initial], input:not([hidden]):not([disabled]), textarea:not([disabled])')
         const cancelBtn = panel.value?.querySelector<HTMLElement>('[data-dialog-cancel]')
         ;(firstInput || cancelBtn || panel.value)?.focus()
       } else {
@@ -77,7 +79,7 @@ export default defineComponent({
       emit('close')
     }
 
-    return { titleId, panel, close }
+    return { wrapTab, titleId, panel, close }
   }
 })
 </script>

@@ -242,7 +242,8 @@ it('uses only the new bearer to switch, and can retry an unfinished sign-out', a
     expect(attempts).toBe(1)
     expect(button('Continue').exists()).toBe(true)
     expect(fetch).toHaveBeenCalledWith('/v1/auth/sign-out', expect.objectContaining({
-      method: 'POST', headers: expect.objectContaining({ Authorization: 'Bearer fixture-session' })
+      method: 'POST',
+      headers: expect.objectContaining({ Authorization: 'Bearer fixture-session', 'X-Muon-Account': expect.stringMatching(/^fixture-account-/) })
     }))
     expect(page.get('h1').text()).toBe('You signed in to a different account')
     await button('Switch account').trigger('click')

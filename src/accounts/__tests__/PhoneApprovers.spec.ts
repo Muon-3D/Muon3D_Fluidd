@@ -75,7 +75,7 @@ describe('Phones that approve sign-ins (6.2a)', () => {
   })
 
   it('renames after confirmation and reloads the reported display name', async () => {
-    const { page, calls, settle } = await panel()
+    const { page, calls, settle, fetch } = await panel()
     await page.get(menu).trigger('click')
     await button(page, 'Rename').trigger('click')
     await page.get('#approver-name').setValue('   ')
@@ -86,7 +86,8 @@ describe('Phones that approve sign-ins (6.2a)', () => {
     await settle()
     expect(calls(first)[0].method).toBe('PATCH')
     expect(JSON.parse(String(calls(first)[0].body))).toEqual({ name: 'Device C' })
-    expect(calls('/v1/me')).toHaveLength(2)
+    expect(fetch.mock.calls.map(([path]) => path).filter(path => path === '/v1/me' || path === first))
+      .toEqual(['/v1/me', '/v1/me', first, '/v1/me'])
     expect(page.get(phone).text()).toContain('Device C · Muon app')
   })
 

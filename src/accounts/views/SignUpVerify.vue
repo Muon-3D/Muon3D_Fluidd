@@ -125,7 +125,7 @@ import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { mailAppFor } from '../services/mail-apps'
-import { getPendingSession, signInIssue, type AuthIssue } from '../services/session'
+import { getPendingSession, signInSessionRequest, signInIssue, type AuthIssue } from '../services/session'
 import { getSignupDraft, setSignupDraft, setWelcomeNotice, takeVerifyNotice } from '../services/signup'
 import { isAlreadyVerified } from '../services/verify-email'
 
@@ -211,7 +211,7 @@ export default defineComponent({
       codeError.value = ''
       issue.value = null
       try {
-        const result = await apiFetch<{ already?: boolean }>('/v1/me/email/verify-code', { method: 'POST', bearer: current.token, body: { code } })
+        const result = await apiFetch<{ already?: boolean }>('/v1/me/email/verify-code', { method: 'POST', ...signInSessionRequest(current), body: { code } })
         if (!mounted) return
         if (result?.already) setWelcomeNotice(ALREADY_COPY)
         await carryOn()
@@ -243,7 +243,7 @@ export default defineComponent({
       resent.value = false
       codeError.value = ''
       try {
-        const result = await apiFetch<{ resend_after_s?: number, already_verified?: boolean }>('/v1/me/email/verify-resend', { method: 'POST', bearer: current.token })
+        const result = await apiFetch<{ resend_after_s?: number, already_verified?: boolean }>('/v1/me/email/verify-resend', { method: 'POST', ...signInSessionRequest(current) })
         if (!mounted) return
         if (result?.already_verified) {
           alreadyVerified.value = true

@@ -588,12 +588,13 @@
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import CodeBoxes from '../../components/CodeBoxes.vue'
 import AuthField from '../../components/AuthField.vue'
 import ProviderMark from '../../components/ProviderMark.vue'
 import { clearTokensNow } from '../../services/api'
+import { accountView } from '../../services/shown-account'
 import { phoneApprovalEnabled } from '../../services/phone-feature'
 import { getProviders, providerIds, providerNames, startProvider, type Provider, type ProviderId } from '../../services/providers'
 import {
@@ -1007,7 +1008,28 @@ export default defineComponent({
       }
     }
 
-    function linkProvider (id: ProviderId) {
+    let mounted = true
+    let linking = false
+    onBeforeUnmount(() => { mounted = false })
+
+    async function linkProvider (id: ProviderId) {
+      if (linking || page.writesDisabled.value) return
+      linking = true
+      try {
+        const { checkProviderAccount } = await import('../../services/oauth')
+        if (!mounted) return
+        await checkProviderAccount()
+      } catch {
+        linking = false
+        if (mounted && accountView()?.open) {
+          showToast({ kind: 'error', text: 'Couldn’t confirm your account. Sign in again, then try linking.' })
+        }
+        return
+      }
+      if (!mounted || page.writesDisabled.value) {
+        linking = false
+        return
+      }
       try {
         window.sessionStorage.setItem('muon3d.account.link.pending', id)
       } catch {

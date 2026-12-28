@@ -1,6 +1,6 @@
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
 import { apiFetch, ApiProblem, clearGeneration } from '../../services/api'
-import { accountsApi, isUnauthorized, type ReauthBody } from '../../services/account-api'
+import { accountsApi, confirmationHeaders, isUnauthorized, redirectToSignIn, type ReauthBody } from '../../services/account-api'
 import { endPasskeySession } from '../../services/passkey'
 import type { SignInSession } from '../../services/session'
 import { showToast } from '../../ui/toast'
@@ -13,15 +13,54 @@ type Confirmation = SignInSession & { account: { id: string } }
 async function confirm (email: string, { password, code }: ReauthBody) {
   try {
     return await apiFetch<Confirmation>('/v1/auth/sign-in', {
-      method: 'POST', body: { email, password, device: 'Muon3D sign-in', refresh: false }
+      method: 'POST', headers: await confirmationHeaders(), body: { email, password, device: 'Muon3D sign-in', refresh: false }
     })
   } catch (err) {
     if (!(err instanceof ApiProblem) || err.status !== 403 || !err.ext.mfa_required ||
       typeof err.ext.mfa_token !== 'string' || !code) throw err
     return apiFetch<Confirmation>('/v1/auth/mfa', {
-      method: 'POST', body: { mfa_token: err.ext.mfa_token, code }
+      method: 'POST', headers: await confirmationHeaders(), body: { mfa_token: err.ext.mfa_token, code }
     })
   }
+}
+
+function normaliseCode (code = '') {
+  return code.replace(/[\s-]/g, '').toLowerCase()
+}
+
+function stopSetup (text = 'Couldn’t confirm it’s you. Please try again.') {
+  showToast({ kind: 'error', text })
+}
+
+function requestedSteps (needs: unknown): string[] {
+  if (needs == null) return []
+  if (typeof needs === 'string') return [needs]
+  if (Array.isArray(needs)) return needs
+  if (typeof needs === 'object' && Object.values(needs).every(flag => typeof flag === 'boolean')) {
+    return Object.entries(needs).filter(([, flag]) => flag).map(([step]) => step)
+  }
+  return ['unknown']
+}
+
+async function requestedProof (page: AccountPageState, needs: string[], entered: ReauthBody) {
+  if (needs.includes('custodian')) return stopSetup('Ask your account administrator for help changing how you sign in.')
+  if (needs.includes('sign_in')) {
+    if (!redirectToSignIn()) stopSetup('Sign in again, then try adding a passkey.')
+    return
+  }
+  const methods = page.me.value?.sign_in
+  const ask = async (proof: ReauthBody) => proof
+  if (needs.length === 1 && needs[0] === 'passkey' && methods?.passkeys) {
+    return page.withReauth(ask, 'Confirm with an existing passkey.', 'passkey')
+  }
+  if (needs.some(item => item !== 'code' && item !== 'password')) return stopSetup()
+  const code = needs.includes('code')
+  if (needs.includes('password')) {
+    if (!methods?.password) return stopSetup()
+    return page.withReauth(ask, 'Confirm it’s you to add a passkey.', code ? 'password-code' : 'password-only')
+  }
+  if (entered.code) return { code: entered.code }
+  return page.withReauth(ask, 'Enter a new code to add a passkey.', 'code')
 }
 
 export async function enrollPasskey (page: AccountPageState) {
@@ -41,14 +80,38 @@ export async function enrollPasskey (page: AccountPageState) {
         throw new ApiProblem({ status: 403, title: '', detail: '', code: 'account_changed', ext: {}, request_id: null, retryAfterS: null })
       }
       if (!current()) return
-      const options = await accountsApi.passkeyCreateOptions(session?.token)
-      if (!current()) return
-      const credential = await createPasskey(options.options.publicKey)
-      if (!current()) return
       const finish = async (proof: ReauthBody) => {
         if (!current()) return
         try {
-          return await accountsApi.passkeyCreate(options.ceremony_id, credential, deviceLabel(), proof, session?.token)
+          let options = await accountsApi.passkeyCreateOptions(session?.token)
+          if (!current()) return
+          const needs = requestedSteps(options.needs)
+          if (needs.length) {
+            const requested = await requestedProof(page, needs, proof)
+            if (!requested || !current()) return
+            proof = requested
+          }
+          if (firstStaffKey && body.code && normaliseCode(proof.code) === normaliseCode(body.code)) {
+            return stopSetup('That code was just used. Try again with a new authenticator code or an unused recovery code.')
+          }
+          if (needs.length) {
+            options = await accountsApi.passkeyCreateOptions(session?.token, needs.includes('passkey') ? undefined : proof)
+            if (!current()) return
+            if (requestedSteps(options.needs).length) return stopSetup()
+          }
+          const credential = await createPasskey(options.options.publicKey)
+          if (!current()) return
+          const name = deviceLabel()
+          const save = (answer: ReauthBody) => accountsApi.passkeyCreate(options.ceremony_id, credential, name, answer, session?.token)
+          try {
+            return await save(proof)
+          } catch (err) {
+            if (!firstStaffKey || !(err instanceof ApiProblem) || err.status !== 403 || err.ext.reauth_required !== true || !current()) throw err
+            const retry = await page.withReauth(async answer => answer,
+              'Enter a new authenticator code or an unused recovery code to finish saving this passkey.', 'code')
+            if (!retry || !current()) return
+            return await save(retry)
+          }
         } catch (err) {
           // The code dialog treats a 401 as account sign-out. This bearer
           // belongs only to the ten-minute confirmation.
@@ -60,7 +123,7 @@ export async function enrollPasskey (page: AccountPageState) {
       // Staff without an existing passkey need a distinct, unspent code on
       // the write itself, even on a freshly confirmed session.
       return await (firstStaffKey
-        ? page.withReauth(finish, 'To save your first staff passkey, wait for a new code or use an unused recovery code.', 'code')
+        ? page.withReauth(finish, 'To save your first staff passkey, wait for a new authenticator code or use an unused recovery code. Your device may then ask you to create the passkey.', 'code')
         : finish({}))
     } finally {
       if (session?.token) await endPasskeySession(session).catch(() => { /* Expires in ten minutes. */ })

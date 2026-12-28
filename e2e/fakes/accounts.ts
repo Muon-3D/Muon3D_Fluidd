@@ -702,7 +702,10 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(200, { ok: true })
     case 'GET /v1/me/ui-preferences': return json(200, state.uiPreferences)
     case 'PATCH /v1/me/ui-preferences':
-      Object.assign(state.uiPreferences, data)
+      for (const [key, value] of Object.entries(data)) {
+        if (value === null) delete state.uiPreferences[key]
+        else state.uiPreferences[key] = value
+      }
       return json(200, state.uiPreferences)
     case 'GET /v1/tokens': return json(200, { tokens: state.tokens, limit: 20, ...state.tokenOptions })
     case 'POST /v1/tokens': {
@@ -1023,9 +1026,13 @@ function linkProblem (code: string, masked: string | null) {
   }, {}, 'application/problem+json')
 }
 
+const accountIds = new WeakMap<FakeAccount, string>()
+let nextAccountId = 0
+
 function accountProfile (account: FakeAccount) {
+  if (!accountIds.has(account)) accountIds.set(account, 'fixture-account-' + ++nextAccountId)
   return {
-    id: 'fixture-account',
+    id: accountIds.get(account)!,
     name: account.name,
     email: account.email,
     has_password: Boolean(account.password),

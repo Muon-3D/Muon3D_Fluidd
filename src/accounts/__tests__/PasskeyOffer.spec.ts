@@ -59,7 +59,7 @@ it('waits on the fingerprint screen and hands off once after Not now with the su
     await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
     expect(fetch).toHaveBeenCalledWith('/v1/me/passkey-prompt', expect.objectContaining({
       method: 'POST',
-      headers: expect.objectContaining({ Authorization: 'Bearer ' + pending.token }),
+      headers: expect.objectContaining({ Authorization: 'Bearer ' + pending.token, 'X-Muon-Account': expect.stringMatching(/^fixture-account-/) }),
       body: JSON.stringify({ action: 'not_now', round: 1 })
     }))
     expect(new URL(go.mock.calls[0][0], window.location.origin).searchParams.get('next')).toBe(target)
@@ -96,7 +96,9 @@ it.each([true, false])('adds the passkey using the pending session and honours a
     await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
     expect(create).toHaveBeenCalledOnce()
     const save = fetch.mock.calls.find(([path]) => path === '/v1/me/passkeys')![1]!
-    expect(save.headers).toMatchObject({ Authorization: 'Bearer ' + bearer })
+    const options = fetch.mock.calls.find(([path]) => path === '/v1/me/passkeys/options')![1]!
+    expect(options.headers).toMatchObject({ Authorization: 'Bearer ' + bearer, 'X-Muon-Account': expect.stringMatching(/^fixture-account-/) })
+    expect(save.headers).toMatchObject({ Authorization: 'Bearer ' + bearer, 'X-Muon-Account': new Headers(options.headers).get('X-Muon-Account') })
     expect(JSON.parse(String(save.body))).toMatchObject({ credential: { id: 'added' }, name: expect.any(String) })
     expect(fetch).toHaveBeenCalledWith('/v1/handoff', expect.objectContaining({
       headers: expect.objectContaining({ Authorization: 'Bearer ' + (continuation ? 'next' : bearer) })
