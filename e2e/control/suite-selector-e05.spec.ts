@@ -246,9 +246,10 @@ test.describe('cloud', () => {
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
     await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName('Library Models to print')
-    const { width, scroll, client } = await menu(page).evaluate(el => ({
-      width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
-    }))
+    const { width, scroll, client } = await menu(page).evaluate(el => {
+      if (!(el instanceof HTMLElement)) throw new Error('Expected the product menu container')
+      return { width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth }
+    })
     expect(width).toBeLessThanOrEqual(360)
     expect(scroll).toBeLessThanOrEqual(client + 1)
     const copy = await rows.locator('.suite-menu__name, .suite-menu__description').evaluateAll(async elements => {
