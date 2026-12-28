@@ -8,6 +8,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { AccountsFake, serveAccounts } from '../fakes/accounts'
+import { addVirtualAuthenticator } from './webauthn'
 import { forEachTheme } from './themes'
 
 const NOW = 1_796_000_000
@@ -278,6 +279,32 @@ forEachTheme(theme => {
 })
 
 forEachTheme(() => {
+  test('6.2 confirms before the device prompt on a stale session', async ({ page }) => {
+    const authenticator = await addVirtualAuthenticator(page)
+    try {
+      const state = await openAccount(page, '/account/security', state => {
+        state.signedInAt = new Date(Date.now() - 601000).toISOString()
+      })
+      await page.locator('[data-tid="passkey-add"]').click()
+      const prompt = page.getByRole('dialog', { name: 'Verify your identity' })
+      await prompt.getByLabel('Password', { exact: true }).fill(state.signedIn!.password)
+      await expect(prompt.locator('.code-boxes')).toHaveCount(0)
+      await prompt.getByRole('button', { name: 'Continue' }).click()
+      await expect(prompt.getByText('Authenticator code')).toBeVisible()
+      await prompt.getByLabel('Digit 1 of 6').pressSequentially('123456')
+      expect(state.seen).not.toContain('POST /v1/me/passkeys/options')
+      await prompt.getByRole('button', { name: 'Continue' }).click()
+      await expect(page.locator('[data-tid="passkey-added"]')).toBeVisible()
+      expect(state.signedIn!.passkeys).toHaveLength(3)
+      expect(state.seen.filter(call => call === 'POST /v1/me/passkeys')).toHaveLength(1)
+      expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeGreaterThan(-1)
+      expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeLessThan(state.seen.indexOf('POST /v1/me/passkeys/options'))
+      await expect(page.getByText(/HTTP 403/)).toHaveCount(0)
+    } finally {
+      await authenticator.remove()
+    }
+  })
+
   test('6.3 ending other sessions asks first and leaves this device signed in', async ({ page }) => {
     const state = await openAccount(page, '/account/sessions')
     await page.locator('[data-tid="sign-out-everywhere-btn"]').click()
@@ -313,7 +340,9 @@ forEachTheme(() => {
       await expect(page.locator('[data-tid="privacy-request-download"]')).toBeDisabled()
       await page.getByRole('button', { name: 'Download ZIP' }).click()
       await page.locator('#acct-reauth-password').fill('fixture-password')
-      await page.locator('#acct-reauth-code').fill('123456')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page.getByRole('group', { name: /Authenticator code/ }).locator('input')).toHaveCount(6)
+      await page.getByLabel('Digit 1 of 6').pressSequentially('123456')
       const saved = page.waitForEvent('download')
       await page.getByRole('button', { name: 'Continue' }).click()
       const file = await saved

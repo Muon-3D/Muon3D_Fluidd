@@ -233,7 +233,7 @@ export default defineComponent({
       savingEmail.value = true
       emailError.value = ''
       try {
-        const res = await page.withReauth(reauth => accountsApi.changeEmail(email, reauth), 'Confirm it’s you to change your email address.')
+        const res = await page.withReauth(reauth => accountsApi.changeEmail(email, reauth), 'Confirm it’s you to change your email address.', 'method')
         if (!res) return
         emailOpen.value = false
         await page.refreshMe()

@@ -58,7 +58,8 @@ it('keeps the recovery codes on the screen until they are saved, though every se
   await turnOn()!.trigger('click')
   // The box is there at once; the secret it confirms is what the service sends.
   await shown(() => expect(w.text()).toContain('ABCDEFGH'))
-  const code = w.find('#acct-totp-confirm-code')
+  expect(w.findAll('.code-boxes input').length).toBe(6)
+  const code = w.get('.code-boxes input')
   await code.setValue('123456')
   await code.trigger('keydown', { key: 'Enter', keyCode: 13 })
   await shown(() => expect(w.text()).toContain('aaaa-bbbb'))
