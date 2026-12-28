@@ -676,6 +676,10 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
       expect(dials).toEqual([])
       expect(autoRetry.current).toMatchObject({ ...lost, secondsLeft: 12 })
       expect(searches).toHaveLength(2)
+      await drop(50)
+      await seconds(1)
+      expect(autoRetry.current).toMatchObject({ ...lost, secondsLeft: 11 })
+      expect(searches).toHaveLength(2)
     })
 
     it('KAN-14549: a local answer before the first close cannot reopen the lost printer', async () => {
