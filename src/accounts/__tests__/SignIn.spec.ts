@@ -289,9 +289,9 @@ describe('the request for the passkey (KAN-13151)', () => {
     await wrapper.findAll('button').wrappers.find(one => one.text().trim() === 'Email me a sign-in link instead')!.trigger('click')
   }
 
-  it.each(['admin', 'fleet', 'observe'])('says that it is for a staff session for somebody on the way to %s', async client => {
+  it.each(['admin', 'fleet', 'observe'])('uses ordinary options on the way to %s', async client => {
     const { body } = await press({ client, other: '1' }, tooManyLinks)
-    expect(body).toBe('{"purpose":"staff_session"}')
+    expect(body).toBeUndefined()
   })
 
   it.each([

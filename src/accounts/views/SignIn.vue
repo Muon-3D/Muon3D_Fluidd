@@ -1213,7 +1213,7 @@ export default defineComponent({
       }
       const started = beginAction()
       try {
-        const session = await signInWithPasskey({ staff: !!staff, signal: request.signal })
+        const session = await signInWithPasskey(request.signal)
         if (version !== started) return
         // The browser can offer any discoverable passkey. Ask before handing a different account to the app.
         if (account && account.email !== session.account.email) {

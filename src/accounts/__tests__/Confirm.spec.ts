@@ -59,7 +59,7 @@ describe('staff confirmation', () => {
     expect(steps.at(0).attributes('aria-current')).toBe('step')
     expect(steps.at(0).find('span').text()).toBe('needed now')
     expect(steps.at(1).find('span').text()).toBe('next')
-    expect(steps.at(2).find('span').text()).toBe('starts when you confirm')
+    expect(steps.at(2).find('span').text()).toBe('not confirmed')
     expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
     expect(wrapper.findComponent(RouterLinkStub).text()).toBe('Other ways to sign in')
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/signin', query: { client, return: target, other: '1' } })
@@ -140,6 +140,7 @@ describe('staff confirmation', () => {
     expect(wrapper.find('.account-chip__email').text()).toBe(context.account.email)
     expect(wrapper.get('li').text()).toContain('Signed in as ' + context.account.display_name)
     expect(wrapper.findAll('li').at(1).text()).toContain('confirmed')
+    expect(wrapper.findAll('li').at(2).get('span').text()).toBe('not confirmed')
     expect(wrapper.findComponent(AButton).props('href')).toBe('https://admin.muon3d.com/')
     wrapper.destroy()
   })
@@ -270,7 +271,7 @@ describe('staff confirmation', () => {
       await settle()
       expect(get).toHaveBeenCalledTimes(1)
       expect(wrapper.findAll('li').at(1).get('span').text()).toBe('waiting for the tap')
-      expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({ body: '{"purpose":"staff_session"}' }))
+      expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({ body: undefined }))
       wrapper.destroy()
       // Leaving the page closes the sheet, so the next page can open its own.
       expect((get.mock.calls as unknown as [CredentialRequestOptions][])[0][0].signal?.aborted).toBe(true)
@@ -280,7 +281,7 @@ describe('staff confirmation', () => {
       ['signed out', problem(401, 'no_session'), { client: 'fleet', return: '/authorize?client_id=fleet&state=test' }],
       ['signed in', Response.json({ ...context, passkey_fresh: false }), { client: 'admin' }],
       ['after a session that ended', Response.json({ ...context, passkey_fresh: false }), { client: 'observe', ended: 'idle' }]
-    ])('the request for the passkey says that it is for a staff session (%s)', async (_when, session, query) => {
+    ])('requests ordinary sign-in options at the gate (%s)', async (_when, session, query) => {
       asked()
       const options = Response.json({ ceremony_id: 'cer_1', options: { publicKey: { challenge: 'Y2g' } } })
       const { wrapper, fetch } = await open([session, options], query)
@@ -288,8 +289,8 @@ describe('staff confirmation', () => {
       await settle()
       expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({
         method: 'POST',
-        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
-        body: '{"purpose":"staff_session"}'
+        headers: expect.not.objectContaining({ 'Content-Type': expect.anything() }),
+        body: undefined
       }))
       wrapper.destroy()
     })

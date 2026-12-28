@@ -114,7 +114,7 @@ export default defineComponent({
       return props.context ? 'needed now' : 'next'
     })
     const session = computed(() => {
-      if (props.mode !== 'ended') return props.mode === 'fresh' ? 'starts when you continue' : 'starts when you confirm'
+      if (props.mode !== 'ended') return 'not confirmed'
       if (props.ended === 'limit') return 'ended · 60 min limit'
       if (props.ended === 'idle') return 'ended · 15 min idle'
       return 'ended'

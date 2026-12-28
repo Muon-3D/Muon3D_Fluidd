@@ -97,7 +97,7 @@ it('the console options do not distinguish selected handles', async () => {
   }
 })
 
-it('uses the existing staff purpose when switching accounts, and never starts on arrival', async () => {
+it('uses ordinary options when switching staff accounts, and never starts on arrival', async () => {
   const { state, get } = setup()
   const { page, fetch } = await signInPage(state, { client: 'admin', other: '1', switch: '1' })
   try {
@@ -105,7 +105,7 @@ it('uses the existing staff purpose when switching accounts, and never starts on
     await page.get('.known-choice').trigger('click')
     await settle()
     const init = fetch.mock.calls.find(([path]) => path.endsWith('/passkey/options'))![1]!
-    expect(JSON.parse(String(init.body))).toEqual({ purpose: 'staff_session' })
+    expect(init.body).toBeUndefined()
     expect(get).toHaveBeenCalledTimes(1)
   } finally { page.destroy() }
 })
