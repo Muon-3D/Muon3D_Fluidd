@@ -29,7 +29,6 @@ import { parts } from './parts'
 import { webcams } from './webcams'
 import { jobQueue } from './jobQueue'
 import { spoolman } from './spoolman'
-import { sensors } from './sensors'
 import { protection } from './protection'
 
 Vue.use(Vuex)
@@ -60,7 +59,6 @@ export default new Vuex.Store<RootState>({
     webcams,
     jobQueue,
     spoolman,
-    sensors,
     protection
   },
   mutations: {},
@@ -104,6 +102,10 @@ export default new Vuex.Store<RootState>({
      */
     void (_, payload) {
       consola.debug('void action', payload)
-    }
+    },
+
+    // Moonraker can still send these without a dashboard. Temperatures come from printer objects.
+    'sensors/onSensorUpdate': () => undefined,
+    'sensors/onSensorsList': () => undefined
   }
 })
