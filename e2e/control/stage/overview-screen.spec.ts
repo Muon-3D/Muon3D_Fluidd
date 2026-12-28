@@ -10,6 +10,7 @@ import type { Page } from '@playwright/test'
 import { test, expect } from '../../fixtures'
 import { usePrinter, PRESETS, M1_NO_GO } from '../printer'
 import { MOCK_PORT } from '../../ports'
+import { pressStopOnTop } from '../stop-press'
 
 // About the 3D stage: it needs WebGL, which the e2e fixtures turn off by default (KAN-2781).
 test.use({ webgl: true })
@@ -211,15 +212,18 @@ test('the page serves no /panel/ but the printer has it: no "needs an update"', 
   expect(printer.gcode).toEqual([])
 })
 
-test('while it prints the screen cannot be opened', async ({ page, open }) => {
-  await usePrinter(page)
+test('while it prints the screen opens too: what would ruin the print is refused there, and STOP stays on top and is sent at once', async ({ page, open }) => {
+  const printer = await usePrinter(page)
   await servePanel(page)
   await open('/')
   await ready(page)
   await clickScreen(page)
-  await page.waitForTimeout(800)
-  await expect(page.getByTestId('m1-use-screen')).toHaveCount(0)
-  await expect(page.getByTestId('m1-screen')).toHaveCount(0)
+  await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-phase', 'open')
+  // Its own page asks for a move and for G-code; neither may reach the printer.
+  await expect.poll(async () => (await stubResults(page)).filter(r => [2, 4, 5].includes(r.id)).map(r => r.ok), { timeout: 20_000 }).toEqual([false, false, false])
+  expect(printer.gcode).toEqual([])
+  await pressStopOnTop(page)
+  await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop'), { timeout: 500 }).toBe(true)
 })
 
 test('a confirmation that must be done on the printer stays blocked: tagged, and Control sends nothing', async ({ page, open }) => {
