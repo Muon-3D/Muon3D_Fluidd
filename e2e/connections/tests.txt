@@ -282,8 +282,10 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: no
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: one that is away and was last seen before the loss is not opened
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: LAN opened by ${by} keeps dropping after ${ms} ms, searches once and takes the cloud
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: LAN opened by ${by} recovers, stays open and gets a fresh countdown at its next loss
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: a computer clock set back during a session does not hold the cloud back after a loss
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: a local answer before the first close cannot reopen the lost printer
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: a typed address without an id never records a session for the previous printer
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: brief opens before the device's own network came back do not shorten the wait after it
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: one full second of recovery earns a fresh wait even if it ends before the next look
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: when every look catches a brief retry, the cloud waits for a close and still takes over

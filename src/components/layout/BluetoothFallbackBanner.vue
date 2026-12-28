@@ -607,6 +607,12 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   lastLive: { id: string, route: Route, at: number, lostAt?: number, brief?: 'once' | 'repeated' } | null = null
   openedAt = 0
 
+  /** The session has not lived a full look yet. A computer clock that was set back says nothing about that: such a session counts as old. */
+  justOpened (now: number): boolean {
+    const age = now - this.openedAt
+    return age >= 0 && age < AUTO_LOOK_MS
+  }
+
   /** Per printer: automatic connect tries that failed in a row, and when the next may run (KAN-9446). */
   moveFailures: Record<string, number> = {}
   moveNotBefore: Record<string, number> = {}
@@ -703,7 +709,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       if (this.lastLive?.id.toLowerCase() === key) this.lastLive.lostAt ??= Date.now()
       if (look?.deferredAt && look.route && look.id.toLowerCase() === key) {
         // Every look might land inside a short retry. Finish that look on close, never dial over an open socket.
-        if (Date.now() - this.openedAt < AUTO_LOOK_MS) return this.autoTick()
+        if (this.justOpened(Date.now())) return this.autoTick()
         this.lastLive = { id, route: look.route, at: look.deferredAt, lostAt: Date.now() }
       }
       return
@@ -796,7 +802,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.judgeTrial(id, now)
     if (route) {
       // Leave the open socket alone, but keep a pending fallback until it has lived a full look.
-      if (now - this.openedAt < AUTO_LOOK_MS) {
+      if (this.justOpened(now)) {
         this.lastLook = { id, route, deferredAt: now }
         return
       }
@@ -909,7 +915,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.stopNetworkWatch = onNetworkBack(() => {
       this.resetBackoff()
       // The socket retries itself now: the hold on the route it was on starts again, so nothing re-opens on top of it.
-      if (this.lastLive) this.lastLive = { ...this.lastLive, at: Date.now() }
+      // Brief opens before that were the network's, not the way's (KAN-14549).
+      if (this.lastLive) this.lastLive = { ...this.lastLive, at: Date.now(), brief: undefined }
     })
     webBluetooth()?.addEventListener('availabilitychanged', this.onAvailability)
   }

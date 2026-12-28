@@ -682,6 +682,31 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
       expect(searches).toHaveLength(2)
     })
 
+    it('KAN-14549: a computer clock set back during a session does not hold the cloud back after a loss', async () => {
+      const { dials } = await start('person')
+      await socket(true)
+      await seconds(5)
+      vi.setSystemTime(Date.now() - 300_000)
+      await seconds(3)
+      await socket(false)
+      await seconds(17)
+      expect(dials).toHaveLength(1)
+    })
+
+    it("KAN-14549: brief opens before the device's own network came back do not shorten the wait after it", async () => {
+      const { dials, drop } = await start('person')
+      await drop(50)
+      await seconds(1)
+      await drop(50)
+      window.dispatchEvent(new Event('offline'))
+      await seconds(5)
+      window.dispatchEvent(new Event('online'))
+      await seconds(13)
+      expect(dials).toEqual([])
+      await seconds(3)
+      expect(dials).toHaveLength(1)
+    })
+
     it('KAN-14549: a local answer before the first close cannot reopen the lost printer', async () => {
       const { vm, began, dials, drop } = await start('person')
       vm.availability = () => ({ lan: true, cloud: true, ble: false })
