@@ -24,6 +24,10 @@ async function confirm (email: string, { password, code }: ReauthBody) {
   }
 }
 
+function normaliseCode (code = '') {
+  return code.replace(/[\s-]/g, '').toLowerCase()
+}
+
 export async function enrollPasskey (page: AccountPageState) {
   const me = page.me.value
   if (!me) return
@@ -41,13 +45,17 @@ export async function enrollPasskey (page: AccountPageState) {
         throw new ApiProblem({ status: 403, title: '', detail: '', code: 'account_changed', ext: {}, request_id: null, retryAfterS: null })
       }
       if (!current()) return
-      const options = await accountsApi.passkeyCreateOptions(session?.token)
-      if (!current()) return
-      const credential = await createPasskey(options.options.publicKey)
-      if (!current()) return
       const finish = async (proof: ReauthBody) => {
         if (!current()) return
         try {
+          const options = await accountsApi.passkeyCreateOptions(session?.token)
+          if (!current()) return
+          if (firstStaffKey && body.code && normaliseCode(proof.code) === normaliseCode(body.code)) {
+            showToast({ kind: 'error', text: 'That code was just used. Try again with a new authenticator code or an unused recovery code.' })
+            return
+          }
+          const credential = await createPasskey(options.options.publicKey)
+          if (!current()) return
           return await accountsApi.passkeyCreate(options.ceremony_id, credential, deviceLabel(), proof, session?.token)
         } catch (err) {
           // The code dialog treats a 401 as account sign-out. This bearer
@@ -60,7 +68,7 @@ export async function enrollPasskey (page: AccountPageState) {
       // Staff without an existing passkey need a distinct, unspent code on
       // the write itself, even on a freshly confirmed session.
       return await (firstStaffKey
-        ? page.withReauth(finish, 'To save your first staff passkey, wait for a new code or use an unused recovery code.', 'code')
+        ? page.withReauth(finish, 'To save your first staff passkey, wait for a new authenticator code or use an unused recovery code. Your device will ask you to create the passkey next.', 'code')
         : finish({}))
     } finally {
       if (session?.token) await endPasskeySession(session, session.account?.id).catch(() => { /* Expires in ten minutes. */ })

@@ -139,7 +139,7 @@ it.each([
   expect(state.signedIn!.passkeys[0].name).toBe('Device A')
 })
 
-it('collects a separate staff proof only after creating a first credential', async () => {
+it('asks for a separate staff code before starting the first device ceremony', async () => {
   const state = stale()
   state.signedIn!.staff = true
   state.signedIn!.passkeys = []
@@ -147,13 +147,38 @@ it('collects a separate staff proof only after creating a first credential', asy
   await page.get(add).trigger('click')
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
-  expect(createPasskey).toHaveBeenCalledOnce()
+  expect(createPasskey).not.toHaveBeenCalled()
+  expect(state.seen).not.toContain('POST ' + options)
   expect(context.reauth.value).toMatchObject({ open: true, codeOnly: true })
   expect(state.seen).not.toContain('POST ' + keys)
   context.submitReauth({ code: 'ABCD-1234' })
   await settle()
+  expect(createPasskey).toHaveBeenCalledOnce()
   expect(state.signedIn!.passkeys).toHaveLength(1)
   expect(state.validAccess.has('fixture-confirmation')).toBe(false)
+})
+
+it.each(['cancel', 'same code', 'expired'])('leaves the device alone at the first staff code prompt on %s', async action => {
+  const state = stale()
+  Object.assign(state.signedIn!, { staff: true, passkeys: [] })
+  const { context, page, settle, calls } = await memberPage(AccountSecurityPage, state)
+  await page.get(add).trigger('click')
+  context.submitReauth({ password: state.signedIn!.password, code: '123456' })
+  await settle()
+  expect(context.reauth.value.codeOnly).toBe(true)
+  if (action === 'expired') state.confirmationAt -= 601000
+  if (action === 'cancel') context.cancelReauth()
+  else context.submitReauth({ code: action === 'expired' ? 'ABCD-1234' : '123456' })
+  await settle()
+  expect(createPasskey).not.toHaveBeenCalled()
+  expect(state.seen).not.toContain('POST ' + keys)
+  expect(calls('/v1/auth/sign-out')).toHaveLength(1)
+  if (action === 'same code') expect(toastState.items[0].text).toMatch(/new authenticator code/i)
+  if (action === 'expired') {
+    expect(context.reauth.value).toMatchObject({ open: true, hasPassword: true })
+    expect(context.reauth.value.reason).toMatch(/expired/i)
+    context.cancelReauth()
+  }
 })
 
 it.each(['finish', 'cancel', 'expire again'])('renews only the expired first staff passkey confirmation, then %s', async action => {
@@ -168,8 +193,11 @@ it.each(['finish', 'cancel', 'expire again'])('renews only the expired first sta
     expect(context.reauth.value).toMatchObject({ open: true, codeOnly: true })
   }
   const submitAfterExpiry = async () => {
-    now.mockReturnValue(state.confirmationAt + 601000)
-    context.submitReauth({ code: '123456' })
+    vi.mocked(createPasskey).mockImplementationOnce(async () => {
+      now.mockReturnValue(state.confirmationAt + 601000)
+      return { id: 'new', response: { attestationObject: 'test' } }
+    })
+    context.submitReauth({ code: 'ABCD-1234' })
     await settle()
     expect(redirect).not.toHaveBeenCalled()
     expect(context.firstLoadError.value).toBeNull()
@@ -194,8 +222,8 @@ it.each(['finish', 'cancel', 'expire again'])('renews only the expired first sta
   }
 
   await confirm()
-  expect(calls(options)).toHaveLength(2)
-  expect(createPasskey).toHaveBeenCalledTimes(2)
+  expect(calls(options)).toHaveLength(1)
+  expect(createPasskey).toHaveBeenCalledOnce()
   if (action === 'expire again') {
     await submitAfterExpiry()
     expect(context.reauth.value.open).toBe(false)
@@ -206,6 +234,8 @@ it.each(['finish', 'cancel', 'expire again'])('renews only the expired first sta
     expect(page.find('[data-tid="passkey-added"]').exists()).toBe(true)
     expect(state.signedIn!.passkeys).toHaveLength(1)
   }
+  expect(calls(options)).toHaveLength(2)
+  expect(createPasskey).toHaveBeenCalledTimes(2)
   expect(calls('/v1/auth/sign-out')).toHaveLength(2)
   expect(redirect).not.toHaveBeenCalled()
 })

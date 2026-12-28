@@ -322,6 +322,8 @@ forEachTheme(() => {
       await first.pressSequentially('123456')
       await next.click()
       await expect(prompt.getByText(/save your first staff passkey/i)).toBeVisible()
+      expect(state.seen).not.toContain('POST /v1/me/passkeys/options')
+      expect((await authenticator.cdp.send('WebAuthn.getCredentials', { authenticatorId: authenticator.authenticatorId })).credentials).toHaveLength(0)
       state.confirmationAt = Date.now() - 601000
       await first.pressSequentially('123456')
       await next.click()
