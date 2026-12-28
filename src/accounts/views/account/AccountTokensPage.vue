@@ -153,9 +153,10 @@
 
     <!-- 6.7′ Create, then 6.7″ the token, shown once -->
     <ASheet
+      icon="key-round"
       :open="sheet !== null"
       :title="fresh ? (rotatedName ? 'Copy your new secret now' : 'Copy your token now') : 'Create a token'"
-      :eyebrow="fresh ? (rotatedName ? 'Rotated' : 'New token · Created') : 'New token'"
+      :eyebrow="fresh ? (rotatedName ? 'Rotated' : 'New token · Created') : 'API access'"
       :width="600"
       :before-close="beforeClose"
       @close="closeSheet"
@@ -167,6 +168,9 @@
         data-tid="tokens-form"
         @submit.prevent="create"
       >
+        <p class="tok-intro">
+          Give the tool only the access it needs. You’ll see the token only once.
+        </p>
         <label class="tok-field">
           <span class="tok-label">Name</span>
           <input
@@ -244,6 +248,10 @@
                 :value="app.id"
                 :data-tid="`tokens-app-${app.id}`"
               >
+              <AIcon
+                :name="app.icon"
+                :size="17"
+              />
               <span>{{ app.label }}</span>
               <AIcon
                 v-if="chosenApps.includes(app.id)"
@@ -320,8 +328,13 @@
               v-for="group in groups"
               :key="group.name"
               class="tok-group"
+              role="group"
+              :aria-label="group.name"
             >
-              <b>{{ group.name }}</b>
+              <div class="tok-group-head">
+                <b>{{ group.name }}</b>
+                <span class="tok-selected">{{ group.selected }} of {{ group.items.length }}</span>
+              </div>
               <div
                 v-for="p in group.items"
                 :key="p.id"
@@ -334,7 +347,7 @@
                     :data-tid="`tokens-perm-${p.id}`"
                     @change="choosePermission(p.id, $event)"
                   >
-                  <span>{{ p.label }} <em>· {{ p.help }}</em>
+                  <span>{{ p.label }} <em>{{ p.help }}</em>
                     <small
                       v-if="sources[p.id] && chosenPermissions.includes(p.id)"
                       class="tok-from"
@@ -347,12 +360,19 @@
           </div>
           <span
             v-if="strong"
-            class="tok-note"
-          >Making a token like this needs a fresh two-step code.</span>
+            class="tok-confirm"
+          >
+            <AIcon
+              name="shield"
+              :size="17"
+            />
+            Making a token like this needs a fresh two-step code.
+          </span>
         </fieldset>
 
         <p
           class="tok-summary"
+          aria-live="polite"
           data-tid="tokens-summary"
         >
           {{ summary }}
@@ -746,10 +766,10 @@ export default defineComponent({
     ])
     const customError = computed(() => (days.value === CUSTOM_EXPIRY ? customDaysError(customText.value) : ''))
     const endDate = computed(() => endsOn(expiryDays.value ?? 0))
-    const groups = computed(() => TOKEN_GROUPS.map(name => ({
-      name,
-      items: TOKEN_PERMISSIONS.filter(p => p.group === name && grantable.value.includes(p.id))
-    })).filter(group => group.items.length))
+    const groups = computed(() => TOKEN_GROUPS.map(name => {
+      const items = TOKEN_PERMISSIONS.filter(p => p.group === name && grantable.value.includes(p.id))
+      return { name, items, selected: items.filter(p => chosenPermissions.value.includes(p.id)).length }
+    }).filter(group => group.items.length))
     const copyKey = computed(() => (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘C' : 'Ctrl+C'))
 
     const activeCount = computed(() => tokens.value.filter(t => t.status === 'active').length)
@@ -1058,7 +1078,10 @@ export default defineComponent({
       summary,
       endDate,
       groups,
-      apps: TOKEN_APPS,
+      apps: TOKEN_APPS.map(app => ({
+        ...app,
+        icon: { control: 'printer', slicer: 'layers', library: 'library', app: 'smartphone', cli: 'terminal' }[app.id]
+      })),
       expiries,
       noExpiry,
       sources,
@@ -1218,7 +1241,38 @@ export default defineComponent({
   .tok-table tbody .tok-act { display: flex; gap: 8px; justify-content: flex-start; padding-top: 8px; }
 }
 
-.tok-form, .tok-fresh { display: flex; flex-direction: column; gap: 14px; }
+.tok-form, .tok-fresh {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 20px;
+  padding: 5px;
+  overflow-wrap: anywhere;
+}
+
+.tok-intro, .tok-confirm {
+  margin: 0;
+  color: var(--m3d-text-muted);
+  font: 400 14px / 1.5 var(--m3d-font-sans);
+}
+
+.tok-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--m3d-radius-sm);
+  color: var(--m3d-accent-text);
+  background: var(--m3d-accent-soft);
+  font-size: 13px;
+}
+
+.tok-form .tok-label { padding: 0 0 6px; font-size: 14px; }
+.tok-form .tok-input { min-width: 0; min-height: 44px; box-sizing: border-box; }
+.tok-form .a-seg { border-radius: var(--m3d-radius-md); padding: 4px; }
+.tok-form .tok-fieldset { border-top: 1px solid var(--m3d-border); padding-top: 16px; }
+.tok-form legend { float: left; width: 100%; }
+
 .tok-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
 .tok-label { font: 600 13px var(--m3d-font-sans); }
 .tok-note { color: var(--m3d-text-muted); font-size: 13px; }
@@ -1237,23 +1291,26 @@ export default defineComponent({
 .tok-input:focus-visible { outline: 3px solid var(--m3d-focus-ring); outline-offset: 2px; }
 .tok-fieldset { gap: 8px; }
 .tok-apps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
+  gap: 8px;
 }
 
 .tok-app {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 32px;
+  gap: 8px;
+  min-height: 46px;
   border: 1px solid var(--m3d-border);
-  border-radius: var(--m3d-radius-pill);
-  padding: 0 11px;
+  border-radius: var(--m3d-radius-sm);
+  padding: 0 10px;
+  background: var(--m3d-surface-2);
   font: 500 12.5px / 1.2 var(--m3d-font-sans);
 }
 
+.tok-app span { flex: 1; }
+.tok-app:hover { border-color: var(--m3d-text-muted); }
 .tok-app input {
   position: absolute;
   inset: 0;
@@ -1275,7 +1332,7 @@ export default defineComponent({
 .tok-permissions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 18px;
+  gap: 10px;
 }
 
 .tok-from {
@@ -1288,7 +1345,35 @@ export default defineComponent({
 }
 
 .tok-group { display: flex; flex-direction: column; gap: 6px; }
-.tok-group b { color: var(--m3d-text-muted); font: 500 11px / 14px var(--m3d-font-mono); }
+.tok-permissions .tok-group {
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--m3d-border);
+  border-radius: var(--m3d-radius-md);
+}
+
+.tok-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 14px;
+}
+.tok-selected { color: var(--m3d-text-muted); font: 500 12px / 1.4 var(--m3d-font-mono); }
+.tok-permissions .tok-check {
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 9px 8px;
+  border-radius: var(--m3d-radius-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.tok-permissions .tok-check:hover,
+.tok-permissions .tok-check:has(:checked) { background: var(--m3d-surface-2); }
+.tok-permissions .tok-check input { width: 16px; height: 16px; margin: 0; }
+.tok-permissions .tok-check em { display: block; margin: 3px 0; font-weight: 400; }
+
 .tok-group .tok-check { font-size: 12.5px; line-height: 1.35; }
 .tok-check input { flex: none; accent-color: var(--m3d-accent); }
 
