@@ -23,16 +23,24 @@ export interface RecentJob {
   facts: string;
 }
 
+/** A control tile needs its size and printer links, without the job and file handlers. */
+@Component
+export class OverviewTileMixin extends ControlMixin {
+  /** The widget's size on the Overview: S, M or L. Each draws a different amount, not the same thing scaled. */
+  @Prop({ type: String, default: 'M' }) readonly size!: 'S' | 'M' | 'L'
+
+  pagePath (page: string): string {
+    return scopedPath(page, activeSlug())
+  }
+}
+
 /**
  * What Overview's panels share: the print running now and its facts, the
  * heaters as tiles, the queue, recent jobs, and the links to Control and
  * Jobs. The commands are Control's.
  */
 @Component
-export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
-  /** The widget's size on the Overview: S, M or L. Each draws a different amount, not the same thing scaled. */
-  @Prop({ type: String, default: 'M' }) readonly size!: 'S' | 'M' | 'L'
-
+export default class OverviewMixin extends Mixins(OverviewTileMixin, FilesMixin) {
   get printerName (): string {
     return printerNameParts(this.$store.getters['config/getDisplayName'] as string).name
   }
@@ -138,10 +146,6 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
       line: settings.mode === 'hyperlapse' ? 'Every few seconds' : 'Each layer',
       set: (on: boolean) => SocketActions.machineTimelapseSetSettings({ enabled: on })
     }
-  }
-
-  pagePath (page: string): string {
-    return scopedPath(page, activeSlug())
   }
 
   async printAgain (filename: string) {

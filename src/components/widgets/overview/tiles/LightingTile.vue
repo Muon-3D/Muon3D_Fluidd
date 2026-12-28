@@ -268,7 +268,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import OverviewMixin from '@/mixins/overview'
+import { OverviewTileMixin } from '@/mixins/overview'
 import LightsMixin from '@/components/lighting/lights-mixin'
 import LightsStrip from '@/components/lighting/LightsStrip.vue'
 import TileShell from './TileShell.vue'
@@ -283,7 +283,7 @@ import { desaturate, hueToHex, previewStrip, type EffectId, type LightPreset } f
  * settings a second.
  */
 @Component({ components: { TileShell, LightsStrip } })
-export default class LightingTile extends Mixins(OverviewMixin, LightsMixin) {
+export default class LightingTile extends Mixins(OverviewTileMixin, LightsMixin) {
   pickerOpen = false
 
   /** Nothing is missing before everything has come. */
