@@ -24,6 +24,7 @@ import VueMeta from 'vue-meta'
 // Init.
 import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
+import { observeDeletionState } from './services/muon-cloud/deletion'
 import { initCloud, onPrinterUnlinked, reconcileStoredSession } from './services/muon-cloud/state'
 import { setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { askAgainWhenSeen, startSession } from './services/startup/session-start'
@@ -94,6 +95,7 @@ Vue.directive('blur', Blur)
 Vue.component('EChart', () => import('./vue-echarts-chunk'))
 
 // Use any Plugins
+Vue.use(observeDeletionState)
 Vue.use(FiltersPlugin)
 Vue.use(VueMeta)
 Vue.use(ColorSetPlugin, {})
