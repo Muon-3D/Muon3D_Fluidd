@@ -1136,6 +1136,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         else if (heldWord && heldStands()) conclude(heldWord.by, false, heldWord.at)
       },
       heard: (connection, said) => {
+        backOnSocket(connection, said)
         const answer = owed.get(connection)
         if (!answer) return
         owed.delete(connection)
@@ -1586,6 +1587,22 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
      * answer counts by itself. This printer, or one nobody here knows that has not taken it there yet, has it at once; another
      * printer saved here does not, nor silence. That is all it holds back, and only while the asking goes on.
      */
+    /**
+     * A connection made again to this one's own address during the press speaks for that address: once it says it is this
+     * printer, or one nobody here knows that has not taken the stop there, the address is no longer held as another's, and the
+     * stop goes over it (`connected`). Whatever goes wrong here costs nothing that would have been sent anyway.
+     */
+    const backOnSocket = (connection: object, said: Said | null) => {
+      try {
+        const address = target.apiUrl
+        if (!said || over || done || !address || !elsewhere.has(address) || connection === openAtPress || connection === carrier) return
+        if (leftBehind.has(connection) || connection !== Vue.$socket?.connection || isTransportApiUrl(address)) return
+        if (!target.store || connectedPrinter(target.store)?.apiUrl !== address) return
+        if (sameId(said.id, target.id) || (isAfresh(said.id) && !sameId(said.id, tookAt.get(address)))) elsewhere.delete(address)
+      } catch (error) {
+        console.error('Emergency stop: a connection made again could not be judged', error)
+      }
+    }
     const backThere = async (address: string): Promise<boolean> => {
       const found = await whoSince(address, Date.now()).catch((): Who => ({ who: 'unknown' }))
       const back = found.who === 'this' || (found.who === 'other' && isAfresh(found.id) && !sameId(found.id, tookAt.get(address)))

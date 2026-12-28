@@ -3573,6 +3573,25 @@ describe('another printer answers at its address for a while, during one press',
     expect(stopState.savedThere).toBe(false)
   })
 
+  it('a connection made again to its address during the press counts as the address: once it says it is Hazel, the stop goes over it', async () => {
+    account('oak')
+    onLocal('hazel', HAZEL, 'oak')
+    socket.connection = null
+    w.socketOf = null
+    // The address answers as Oak, and every stop sent there by request is lost.
+    w.deaf = true
+    press()
+    await run(1000)
+    expect(w.stops).toEqual([])
+    // Then the address says nothing, and the page's connection opens again and says it is Hazel.
+    w.silent = true
+    w.socketOf = 'hazel'
+    socket.connection = { readyState: 1 }
+    askWhoTheSocketIs(HAZEL)
+    await run(500)
+    expect(w.stops).toEqual(['hazel'])
+  })
+
   it('a printer nobody here knows takes the stop at its address: it gets no second one there, and Hazel gets hers once she is back', async () => {
     w.at[HAZEL] = 'elm'
     setTimeout(() => { w.at[HAZEL] = 'hazel' }, 2000)

@@ -731,6 +731,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: Try again is judged
 src/services/control/__tests__/stop-right-printer.spec.ts :: Try again while nobody answers at the address: nothing goes there until Hazel says it is there
 src/services/control/__tests__/stop-right-printer.spec.ts :: Try again with Hazel back at the address: sent there as soon as it says so, and "Stopped" on its own word
 src/services/control/__tests__/stop-right-printer.spec.ts :: Try again with Oak still there: Hazel's own key at once, and nothing to Oak, over the address or a socket that is new
+src/services/control/__tests__/stop-right-printer.spec.ts :: a connection made again to its address during the press counts as the address: once it says it is Hazel, the stop goes over it
 src/services/control/__tests__/stop-right-printer.spec.ts :: a connection naming an unsaved printer, not the one seen before: still sent everywhere, only not confirmed
 src/services/control/__tests__/stop-right-printer.spec.ts :: a connection open at its old address that has named another printer is not what this page shows: it gets nothing, and stays open
 src/services/control/__tests__/stop-right-printer.spec.ts :: a damaged item in the saved list costs no stop
