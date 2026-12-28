@@ -61,9 +61,10 @@ function muonAssetRecovery (env) {
       try {
         /* It may have waited: the 60 s count from the reload. */
         env.getStorage().setItem(MUON_ASSET_KEY, String(env.now()))
+        /* KAN-14243: as text. searchParams would write the whole query afresh, and turn a %20 into a +. */
         var url = new URL(env.location.href)
-        url.searchParams.set('_r', String(now))
-        env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
+        var rest = url.search.replace(/([?&])_r=[^&]*(&|$)/, function (all, before, after) { return after ? before : '' })
+        env.history.replaceState(env.history.state, '', url.pathname + rest + (rest ? '&' : '?') + '_r=' + now + url.hash)
         env.location.reload()
         gone = true
       } catch (e) {}
@@ -75,8 +76,8 @@ function muonStripCacheBust (env) {
   try {
     var url = new URL(env.location.href)
     if (!url.searchParams.has('_r')) return false
-    url.searchParams.delete('_r')
-    env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
+    var rest = url.search.replace(/([?&])_r=[^&]*(&|$)/, function (all, before, after) { return after ? before : '' })
+    env.history.replaceState(env.history.state, '', url.pathname + rest + url.hash)
     return true
   } catch (e) {
     return false
