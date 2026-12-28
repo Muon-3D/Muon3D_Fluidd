@@ -290,6 +290,11 @@ None at the moment.
 
 Newest first.
 
+- KAN-14639, `stop-lan.spec.ts`, "ends the session while the open connection, the address and the key ways go on, and loads no
+  page": its address and its held session never answer, so with a send that has no answer for 2 s holding back none after
+  it, both are tried again beside it. It expected one send to each; it now expects more than one, none of them ended, and
+  the rest is unchanged. The fresh dials by key still go one at a time.
+
 - KAN-14639, `stop-right-printer.spec.ts`, "opens that printer's own ways at once, beside the address, which gets no second stop":
   the address's stop was never answered there, so it held every try after it. Now the next try goes beside it after 2 s:
   "opens that printer's own ways at once, beside the address, whose unanswered stop is tried again beside it". The learned

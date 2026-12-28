@@ -525,6 +525,7 @@ src/services/control/__tests__/stop-ends-waits.spec.ts :: by a press %s
 src/services/control/__tests__/stop-lan.spec.ts :: KAN-14122: a further press dials at once, as the one before it did, though the nearby list could not be read again
 src/services/control/__tests__/stop-lan.spec.ts :: a 401 from the service, after its one renewal, ends the Muon3D way for the press
 src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local network access blocks it as mixed content: not sent
+src/services/control/__tests__/stop-lan.spec.ts :: a fresh dial that hangs past 2 s, with the nearby list still naming the printer: no second one starts beside it, within one budget for the press
 src/services/control/__tests__/stop-lan.spec.ts :: a grant that names another printer: the stop is never called stopped by that way, and nothing goes there (KAN-14048)
 src/services/control/__tests__/stop-lan.spec.ts :: a plain refusal starts no wait: both paths are tried again, and on the next press
 src/services/control/__tests__/stop-lan.spec.ts :: a refusal that names an unknown key holds only the ordinary path, at that address, for the rest of that press: the next press dials it afresh

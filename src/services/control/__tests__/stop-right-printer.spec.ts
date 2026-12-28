@@ -3739,7 +3739,8 @@ describe('another printer answers at its address for a while, during one press',
 
   it('another press is confirmed by another printer\'s id at its address: this press goes on sending there, and Hazel gets it once she answers', async () => {
     w.deaf = true
-    pressed()
+    let outcome = ''
+    pressed().then(o => { outcome = o })
     await run(500)
     // A page saved without an id at the same address, whose open connection says it is Oak, is pressed and confirmed.
     w.config.instances.push(saved(null, HAZEL, true))
@@ -3749,10 +3750,16 @@ describe('another printer answers at its address for a while, during one press',
     await askWhoTheSocketIs(HAZEL)
     press()
     await run(500)
+    // That one is over: whatever goes to the address from now on is the first press's.
+    expect(stopState.phase).toBe('stopped')
+    const before = w.httpSends
     w.deaf = false
     w.at[HAZEL] = 'hazel'
     await run(3000)
+    expect(w.httpSends).toBeGreaterThan(before)
     expect(w.stops).toContain('hazel')
+    await run(CANCEL_AFTER_MS)
+    expect(outcome).toBe('stopped')
   })
 
   it('this printer named at its address once the press is over: noted nowhere', async () => {
