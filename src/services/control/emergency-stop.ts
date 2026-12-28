@@ -2103,6 +2103,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       let refusedThere = false
       /** Who took or refused this way's own stop there, nobody here knows, and is this way's alone: no second one by it. */
       const tookHere = new Set<string>()
+      // eslint-disable-next-line no-unmodified-loop-condition -- `asksOn` is meant to stay: it is what this way is
       while (!abort.signal.aborted && (first || asksOn || !goneFromThere())) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent. A way's first send is not
         // taken away by that, unless it goes by another printer's key: that one had to be looked at first.

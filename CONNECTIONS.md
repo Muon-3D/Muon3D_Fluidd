@@ -232,6 +232,14 @@ None at the moment.
 
 Newest first.
 
+- KAN-14583, `stop-own-connection.spec.ts`, "one that answers there %s, while the old id is still listed: nothing goes
+  there, as before": three of its four rows, by another name, by no name and by a name every printer has, held the old
+  rule. Being listed, or online in the account, proves nothing in a press: at the card's own saved address an id saved
+  nowhere here gets the stop, whatever name it gives. They are now "an id saved nowhere answers there %s, pressed from %s,
+  while the old id is still listed: the stop goes there by both ways, never "Stopped"", from its card and from its page
+  that is not connected. By another name the notice says that a different printer is at Hazel's address; by no name or a
+  default one it says plainly that the stop is not confirmed. The fourth row, an id that is known here, stays in the old
+  test unchanged: that printer gets nothing.
 - KAN-14631, `stop-ways.spec.ts`, "a key the printer does not know is dialled again only after 10 s, over all presses":
   that wait no longer outlives its press. Now "a key the printer does not know holds that way back for the rest of its
   press only: the next press dials it afresh".

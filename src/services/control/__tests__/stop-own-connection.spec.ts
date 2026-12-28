@@ -65,7 +65,8 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
       }
       if (one.stops === null) return waits(init?.signal)
       if (one.stops === 'refused') return new Response('{}', { status: 403 })
-      await new Promise(resolve => setTimeout(resolve, one.stops!))
+      const answersAfter = one.stops
+      await new Promise(resolve => setTimeout(resolve, answersAfter))
       return new Response('{"result":"ok"}')
     }
     if (!requests.answered || !url.startsWith(requests.only)) return waits(init?.signal)
@@ -657,10 +658,30 @@ describe('a printer that was set up afresh: a new id, at its own address and by 
     expect(`${words?.title} ${words?.detail}`).toBe("Hazel: not confirmed. Stop it on the printer's screen, or unplug it. It may have been set up afresh: add it again afterwards.")
   })
 
+  // Being listed, or online in the account, proves nothing in a press: at its own saved address an id saved nowhere here
+  // gets the stop whatever name it gives. Its name decides the words only.
+  const plainly = "Hazel: not confirmed. Stop it on the printer's screen, or unplug it."
+  const strangers: Array<[string, string, string]> = [
+    ['by another name', 'Birch', "Hazel: not confirmed. A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it."],
+    ['by no name', '', plainly],
+    ['by a name every printer has', 'Muon M1', plainly]
+  ]
+  const openings: Array<[string, Partial<StopTarget>]> = [['its card', { moved: true }], ['its page, not connected', { apiUrl: '' }]]
+  const stranger = strangers.flatMap(([how, name, said]) => openings.map(([from, over]): [string, string, string, string, Partial<StopTarget>] => [how, from, name, said, over]))
+  it.each(stranger)('an id saved nowhere answers there %s, pressed from %s, while the old id is still listed: the stop goes there by both ways, never "Stopped"', async (_, _from, name, said, over) => {
+    answers('new-id', name)
+    cloudState.printers = [{ id: 'hazel', name: 'Hazel', online: true }] as never
+    const outcome = press(over)
+    await past(CANCEL_AFTER_MS)
+    expect(requests.stops).toEqual([`${HERE}/printer/emergency_stop`])
+    expect(sent()).toEqual([SOCKET])
+    expect(outcome.is).toBe('failed')
+    const words = agreedWords({ ...stopState })
+    expect(`${words?.title} ${words?.detail}`).toBe(said)
+    if (said === plainly) expect(`${words?.title} ${words?.detail}`).not.toContain('different printer')
+  })
+
   it.each([
-    ['by another name', 'Birch', false],
-    ['by no name', '', false],
-    ['by a name every printer has', 'Muon M1', false],
     ['by its own name, with an id that is known here', 'Hazel', true]
   ])('one that answers there %s, while the old id is still listed: nothing goes there, as before', async (_, name, known) => {
     answers('new-id', name)
