@@ -33,11 +33,15 @@ export function tellHeadOrder (order: HeadOrder | (() => HeadOrder | null)): voi
   })
 }
 
-/** A live drag's line (jog-stream.ts), as an order from `here`; `offset` from G-code places to the toolhead's, `fastest` the printer's own limit. */
-export function tellJog (script: string, here: ArrayLike<number>, offset: ArrayLike<number> | null, fastest = Infinity): void {
+/** What a drag's line is worked out from: where the toolhead is, `offset` from G-code places to its own, `fastest` the printer's own limit. */
+export interface JogFrom { here: ArrayLike<number>, offset: ArrayLike<number> | null, fastest?: number }
+
+/** A live drag's line (jog-stream.ts), as an order. `from` is asked in here, so that nothing about it can go wrong where the line is sent. */
+export function tellJog (script: string, from: () => JogFrom): void {
   tellHeadOrder(() => {
     if (!script.startsWith('MUON_JOG')) return null
     if (script.includes('STOP=1')) return 'halt'
+    const { here, offset, fastest = Infinity } = from()
     const word = (name: string) => {
       const v = new RegExp(`\\b${name}=(-?[\\d.]+)`).exec(script)
       return v ? Number(v[1]) : null

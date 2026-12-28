@@ -28,7 +28,7 @@ describe('an error in the drawing', () => {
 
   it('a line or a place that can’t be read is no reason either', () => {
     quiet()
-    expect(() => tellJog('MUON_JOG X=1 SPEED=20', undefined as never, null)).not.toThrow()
+    expect(() => tellJog('MUON_JOG X=1 SPEED=20', () => ({ here: undefined as never, offset: null }))).not.toThrow()
     expect(() => tellHeadOrder(() => { throw new Error('no place') })).not.toThrow()
   })
 
@@ -63,7 +63,8 @@ describe('an error in the drawing', () => {
       position: [10, 20, 30],
       gcodeOffset: null,
       jogStarted: true,
-      $store: { state: { printer: { printer: {} }, socket: {} }, dispatch: vi.fn(), commit: vi.fn(), getters: {} },
+      // Nothing is known of the printer here: working out what to tell fails as well.
+      $store: { state: { socket: {} }, dispatch: vi.fn(), commit: vi.fn(), getters: {} },
       addConsoleEntry: (s: string) => { sent.push(s) },
       sendJog: methods.sendJog
     }

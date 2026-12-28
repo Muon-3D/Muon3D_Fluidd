@@ -703,7 +703,11 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   sendJog (script: string): boolean {
     if (this.jogPrinter !== this.panelTarget) return false
     sendScript({ store: this.$store }, script)
-    tellJog(script, this.position, this.gcodeOffset, this.$store.state.printer.printer.configfile?.settings?.muon_jog?.max_xy_speed)
+    tellJog(script, () => ({
+      here: this.position,
+      offset: this.gcodeOffset,
+      fastest: this.$store.state.printer.printer.configfile?.settings?.muon_jog?.max_xy_speed
+    }))
     if (script.includes('STOP=1')) this.addConsoleEntry(script)
     return true
   }
