@@ -52,7 +52,9 @@ const BEGINS_MS = 700
 const RECENT_MS = 2300
 const FITS_MM = 4
 /** The drawn slide may run this much faster or slower to get into step: it never jumps. */
-const CATCH_UP = 0.3
+const CATCH_UP = 0.5
+/** Reported as standing, it is waited for so much longer than expected, ms: a printer reports only what changes, so it may say nothing. */
+const WAITS_MS = 1200
 /** The lines run ahead of the motion by what the printer has gathered: after the last the head still goes on for up to so long, ms. */
 const AFTER_MS = 1600
 /** The way to the place before it begins, ms. */
@@ -63,11 +65,14 @@ interface Run { axis: Shaking['axis'], first: number, hz: number, began: number,
 export class TuningSlide {
   settings: TuningSettings = M1_TUNING
   private run: Run | null = null
-  private reports: Array<{ at: number, live: readonly number[], velocity: number }> = []
+  /** Where it was reported lately while it slid. */
+  private reports: Array<{ at: number, live: readonly number[] }> = []
   private startTo: number | null = null
   private last = 0
   private misfits = 0
   private stands = false
+  /** When it was last reported as standing, with nothing of a movement since; null where that isn't known. */
+  private stood: number | null = null
 
   /** The last frequency has been written: it runs out, or stands where it stopped. */
   get over (): boolean {
@@ -105,31 +110,40 @@ export class TuningSlide {
   }
 
   observe (r: MotionReport): void {
+    const stood = this.stood
+    this.stood = r.velocity === 0 ? r.at : null
     const run = this.run
     if (!run) return
-    this.reports.push({ at: r.at, live: r.live, velocity: r.velocity })
-    while (this.reports.length && r.at - this.reports[0].at > RECENT_MS) this.reports.shift()
     if (r.velocity === 0) {
-      // It stands: before the sweep, or at its end, and then the reports alone say where.
-      if (run.over !== null && this.reports.some(q => q.velocity > 0)) this.run = null
+      if (run.over !== null && this.reports.length) this.run = null
+      // Before the sweep: what was taken for its beat was the way to the place.
+      else {
+        this.reports = []
+        this.startTo = null
+      }
       return
     }
-    if (run.axis === 'unknown') {
-      const off = this.settings.place.map((p, i) => Math.abs(r.live[i] - p))
-      if (Math.max(...off) > 1) run.axis = off[0] > off[1] ? 'x' : 'y'
+    const off = this.settings.place.map((p, i) => Math.abs(r.live[i] - p))
+    if (run.axis === 'unknown' && Math.max(...off) > 1) run.axis = off[0] > off[1] ? 'x' : 'y'
+    if (off[run.axis === 'x' ? 1 : 0] > 1) {
+      // Still on its way to the place, from the other axis's sweep or from elsewhere.
+      this.stood = r.at
+      return
     }
-    this.fit(run, r.at)
+    this.reports.push({ at: r.at, live: r.live })
+    while (r.at - this.reports[0].at > RECENT_MS) this.reports.shift()
+    this.fit(run, r.at, this.startTo === null ? stood ?? undefined : undefined)
   }
 
   /** The beginning at which the slide goes best through what was reported lately. */
-  private fit (run: Run, now: number): void {
+  private fit (run: Run, now: number, notBefore = -Infinity): void {
     if (run.axis === 'unknown' || !(this.settings.period > 0)) return
     const i = run.axis === 'x' ? 0 : 1
     const middle = this.settings.place[i]
     const reach = this.settings.period * 500
     const about = this.startTo ?? run.start
     let [best, error] = [about, Infinity]
-    for (let start = about - reach; start < about + reach; start += 10) {
+    for (let start = Math.max(notBefore, about - reach); start < about + reach; start += 10) {
       if (start > now) break
       const e = this.reports.reduce((sum, q) => sum + (slideAt((q.at - start) / 1000, this.settings) - (q.live[i] - middle)) ** 2, 0) / this.reports.length
       if (e < error - 1e-6) [best, error] = [start, e]
@@ -157,6 +171,8 @@ export class TuningSlide {
       // Before it is seen to slide it can begin whenever the printer does.
       run.start += now < run.start ? by : Math.max(-dt * CATCH_UP, Math.min(dt * CATCH_UP, by))
     }
+    // It stands: the slide begins when the printer's does.
+    if (this.stood !== null && this.startTo === null && run.over === null && now - run.began < BEGINS_MS + WAITS_MS) run.start = Math.max(run.start, now)
     const heard = this.reports.length > 0 && now - this.reports[this.reports.length - 1].at < 1000
     let t = (now - run.start) / 1000
     if (run.over !== null) {

@@ -42,11 +42,11 @@ function tune (sync: LiveSync, { axis = 'x' as 'x' | 'y', first = 47, last = 67,
   }
   return { drawn, real, off: (t: number) => drawn.find(d => d.t >= t)! }
 }
+/** A page that hears nothing of where the head is, but the place it was sent to. */
 const fresh = () => {
   const sync = new LiveSync()
   sync.setPose(pose)
   sync.setMachine({ ...FITTED, activity: 'moving' }, START - 500)
-  sync.observe({ at: START - 400, live: [100, 100, 20], velocity: 0, extruderVelocity: 0, target: [100, 100, 20], speedFactor: 1, filePosition: null })
   sync.frame(START - 300)
   return sync
 }
@@ -126,6 +126,27 @@ describe('the toolhead while the resonance is tuned', () => {
       const { drawn, real } = tune(fresh(), { reported: true, lag })
       const after = drawn.filter(d => d.t > START + lag + 3000 && d.t < START + lag + 9800)
       expect(Math.max(...after.map(d => Math.abs(d.x - real(d.t))))).toBeLessThan(1.5)
+    }
+  })
+
+  it('begins with the printer: it stands as long as that is reported to stand, and is in step within a second', () => {
+    // A real one says only what changes: one report that it stands, then nothing until it moves.
+    for (const lag of [400, 750, 1100, 1500]) {
+      const sync = fresh()
+      const real = (t: number) => slideAt((t - START - lag) / 1000)
+      // From the end of X back to the middle, while the first line of Y is there already.
+      const place = (t: number): [number, number, number] => [100 + 18 * Math.max(0, 1 - (t - START) / 200), 100 + real(t), 20]
+      sync.observe({ at: START - 100, live: place(START), velocity: 0, extruderVelocity: 0, target: [100, 100, 20], speedFactor: 1, filePosition: null })
+      const off: Array<{ t: number, mm: number }> = []
+      for (let t = START; t < START + lag + 4000; t += 10) {
+        if (t === START || (t - START) % 500 === 0) sync.setMachine({ ...FITTED, activity: 'moving', shaking: { axis: 'y', hz: 64 + (t - START) / 500, first: 64 } }, t)
+        const stands = t - START > 200 && t < START + lag
+        if ((t - START) % 250 === 130 && !(stands && t - START > 500)) sync.observe({ at: t, live: place(t), velocity: stands ? 0 : 90, extruderVelocity: 0, target: [100, 100, 20], speedFactor: 1, filePosition: null })
+        const { y } = sync.frame(t).drawn
+        if (t < START + lag) expect(Math.abs(y! - 100)).toBeLessThan(0.5)
+        else off.push({ t: t - START - lag, mm: Math.abs(y! - 100 - real(t)) })
+      }
+      expect(Math.max(...off.filter(o => o.t > 1000).map(o => o.mm))).toBeLessThan(1)
     }
   })
 
