@@ -45,7 +45,7 @@ const w = vi.hoisted(() => ({
   signals: [] as AbortSignal[],
   /** A printer that says who it is to nobody without a sign-in: what the signed-in question gets. */
   locked: null as number | null,
-  /** The ways the printer itself refuses: 'muon3d'. */
+  /** The ways the printer itself refuses: 'muon3d', 'http' (the plain request to an address). */
   refusing: new Set<string>(),
   /** Muon3D's nearby list, while it is still being read. */
   listing: null as Promise<void> | null,
@@ -156,7 +156,7 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
   discoveryState: w.lists,
   lanAddresses: (l: { aliases: string[] }) => l.aliases,
   refreshCloudNearby: async () => { await w.listing },
-  lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return ok() },
+  lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return w.refusing.has('http') ? new Response('{}', { status: 403 }) : ok() },
   localNetworkPermission: async () => 'granted'
 }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({
@@ -3598,6 +3598,16 @@ describe('another printer answers at its address for a while, during one press',
     askWhoTheSocketIs(HAZEL)
     await run(500)
     expect(w.stops).toEqual(['hazel'])
+  })
+
+  it('a printer nobody here knows refuses the stop at its address: it gets no second one there, the address is asked on, and Hazel gets hers once she is back', async () => {
+    w.at[HAZEL] = 'elm'
+    w.refusing.add('http')
+    setTimeout(() => { w.at[HAZEL] = 'hazel'; w.refusing.delete('http') }, 2000)
+    pressed()
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops.filter(p => p === 'elm')).toHaveLength(1)
+    expect(w.stops).toContain('hazel')
   })
 
   it('a printer nobody here knows takes the stop at its address: it gets no second one there, and Hazel gets hers once she is back', async () => {
