@@ -10,7 +10,7 @@ import content from '@originjs/vite-plugin-content'
 import monacoEditorPluginModule from 'vite-plugin-monaco-editor'
 import checker from 'vite-plugin-checker'
 import version from './vite.config.inject-version'
-import startup, { offlineSet } from './vite.config.startup'
+import startup, { offlineSet, startupOnServer } from './vite.config.startup'
 import dns from 'dns/promises'
 import { cpSync, realpathSync } from 'fs'
 import { muonLinkWeb } from './tools/muon-link-web'
@@ -161,6 +161,7 @@ export default defineConfig(async ({ command, mode }) => {
     vue(),
     version(),
     startup(),
+    startupOnServer(),
     content(),
     monacoEditorPlugin({
       languageWorkers: ['editorWorkerService', 'json', 'css']

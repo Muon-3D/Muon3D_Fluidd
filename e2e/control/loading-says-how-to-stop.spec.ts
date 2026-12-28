@@ -65,17 +65,29 @@ async function holdApp (page: Page) {
   return () => release()
 }
 
+test('an app script that never answers: the page says what to do, and Load again loads it', async ({ page }) => {
+  await page.route(APP, () => new Promise<void>(() => {}))
+  await page.goto(`${PRINTER}/`, { waitUntil: 'commit' })
+  await bothSteps(page)
+  await page.unroute(APP)
+  await again(page).click()
+  await ready(page)
+  await silent(page)
+})
+
+/** The page knows of these: it loads once more by itself, as a build does, and then nobody has to wait for the words (start-comes-again-14243). */
 const broken = {
-  'never answers': (page: Page) => page.route(APP, () => new Promise<void>(() => {})),
   'answers 404': (page: Page) => page.route(APP, route => route.fulfill({ status: 404, body: 'gone' })),
   'throws while starting': (page: Page) => page.route(APP, route => route.fulfill({ contentType: 'text/javascript', body: 'throw new Error("no start")' }))
 }
 
 for (const [how, breakIt] of Object.entries(broken)) {
-  test(`an app script that ${how}: the page says what to do, and Load again loads it`, async ({ page }) => {
+  test(`an app script that ${how}: the page says at once what to do, and Load again loads it`, async ({ page }) => {
     await breakIt(page)
     await page.goto(`${PRINTER}/`, { waitUntil: 'commit' })
-    await bothSteps(page)
+    await expect(late(page)).toBeVisible({ timeout: 15_000 })
+    await expect(early(page)).toBeHidden()
+    await says(page, `${LATE}\nLoad again`)
     await page.unroute(APP)
     await again(page).click()
     await ready(page)

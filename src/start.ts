@@ -16,5 +16,5 @@ Promise.resolve(window.muonAppMayStart)
   .then(() => import('./main'))
   .catch((error) => {
     if (!window.muonStartFailed) throw error
-    window.muonStartFailed()
+    window.muonStartFailed(error)
   })

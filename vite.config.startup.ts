@@ -22,7 +22,7 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  *
  * One guarded recovery: refresh the service workers (short timeout), then reload on a cache-busting `_r` query
  * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab (it expires by itself, nothing clears it sooner); if
- * storage is unusable, or in dev, nothing reloads, so it can never loop. muonAssetRecovery returns false at once
+ * storage is unusable, or in dev (but for the start itself, startupOnServer), nothing reloads, so it can never loop. muonAssetRecovery returns false at once
  * when it will not reload, else a promise (true once the reload has been issued).
  *
  * KAN-13866: `env.leave` gets the reload last of all, after the worker has had its time, so that a stop pressed meanwhile
@@ -84,12 +84,21 @@ function muonStripCacheBust (env) {
 }
 `
 
-const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<script>
-(function () {
-  ${assetRecoverySource}
+/** What a build's page and the page server's have in common: the one recovery, and the words for when it did not help. */
+const shared = `${assetRecoverySource}
   var realEnv = function (leave) {
     return { leave: leave, dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: navigator.serviceWorker, location: window.location, history: window.history, timeoutMs: 3000 }
   }
+  /* The words are index.html's own (.muon-stuck): this only says not to wait for them. */
+  function showError () {
+    var l = document.getElementById('muon-loader')
+    if (l) l.classList.add('muon-loader--failed')
+  }
+`
+
+const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<script>
+(function () {
+  ${shared}
   window.muonAssetRecovery = function (leave) { return muonAssetRecovery(realEnv(leave)) }
   muonStripCacheBust(realEnv())
   var ENTRY = ${JSON.stringify(entry)}
@@ -111,11 +120,6 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   function progress (p) {
     var l = document.getElementById('muon-loader')
     if (l) l.style.setProperty('--muon-loader-progress', p)
-  }
-  /* The words are index.html's own (.muon-stuck): this only says not to wait for them. */
-  function showError () {
-    var l = document.getElementById('muon-loader')
-    if (l) l.classList.add('muon-loader--failed')
   }
   function fail () {
     var r = window.muonAssetRecovery()
@@ -271,6 +275,31 @@ const vitePluginStartup = (): Plugin => {
 }
 
 export default vitePluginStartup
+
+/**
+ * KAN-14243: the page server's own start comes again once, as a build's does. There one page is some thousand files, and
+ * now and then the browser drops those still on their way; the start then failed for good, on the loading screen.
+ * Only the start: a page of the app that fails later says so, as before.
+ */
+export const startupOnServer = (): Plugin => ({
+  name: 'muon-startup-server',
+  apply: 'serve',
+  transformIndexHtml: html => /src="\/src\/start\.ts/.test(html)
+    ? html.replace('</head>', () => `<script>
+(function () {
+  ${shared}
+  muonStripCacheBust(realEnv())
+  window.muonStartFailed = function (error) {
+    console.error(error)
+    var r = muonAssetRecovery(realEnv())
+    if (r) r.then(function (ok) { if (!ok) showError() })
+    else showError()
+  }
+})()
+</script>
+</head>`)
+    : html
+})
 
 /**
  * What the service worker precaches (KAN-5101, over KAN-525's shell-only
