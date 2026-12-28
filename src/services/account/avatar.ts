@@ -6,17 +6,12 @@
  * photos use their public avatar_url (which 404s while their page is not
  * visible: the image falls back to initials).
  */
-import Vue from 'vue'
 import { onAccountCleared } from '@/services/muon-cloud/account-events'
 import { modelsResourceUrl } from '@/services/library/transport'
 import { communityApi } from './community'
+import { ownAvatar } from './avatar-state'
 
-export const ownAvatar = Vue.observable({
-  /** A blob URL for your photo, or null: the initials stand in. */
-  url: null as string | null,
-  /** The service has answered (a photo, or none): don't ask again. */
-  loaded: false
-})
+export { ownAvatar }
 
 let inflight: Promise<void> | null = null
 let generation = 0

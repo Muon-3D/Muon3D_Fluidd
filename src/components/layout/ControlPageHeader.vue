@@ -6,7 +6,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
 import { cloudState } from '@/services/muon-cloud/state'
-import { ownAvatar } from '@/services/account/avatar'
+import { ownAvatar } from '@/services/account/avatar-state'
 import { accountsHostAccountUrl } from '@/services/account/links'
 import { accountProducts } from '@/services/admin/membership'
 import { leavingLoses } from '@/services/control/leaving-loses'
