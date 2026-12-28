@@ -191,6 +191,25 @@ describe.each(modes)('KAN-14388 · $mode', ({ worker, gpu, forceSoft, noCanvas }
   })
 })
 
+it('still reads late metadata after permanent graphics loss and cancels on leaving', async () => {
+  const request = vi.spyOn(httpClientActions, 'serverFilesGet').mockImplementation(() => new Promise(() => {}))
+  const { store, wrapper } = printing(0)
+  const vm = wrapper.vm as any
+  try {
+    vm.live = true
+    vm.onPrintFile()
+    expect(request).not.toHaveBeenCalled()
+    vm.lost(true)
+    store.state.printer.printer.current_file.size = text.length
+    await Vue.nextTick()
+    expect(request).toHaveBeenCalledOnce()
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(false)
+  } finally {
+    wrapper.destroy()
+  }
+  expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
+})
+
 it('keeps an active preview parser across graphics loss until the view is closed', async () => {
   const { store, wrapper } = printing(text.length)
   const vm = wrapper.vm as any
@@ -206,4 +225,20 @@ it('keeps an active preview parser across graphics loss until the view is closed
     wrapper.destroy()
   }
   expect(readers[0].ended).toBe(true)
+})
+
+it('does not start a read on late metadata when the fallback has gone offline', async () => {
+  const request = vi.spyOn(httpClientActions, 'serverFilesGet').mockImplementation(() => new Promise(() => {}))
+  const { store, wrapper } = printing(0)
+  const vm = wrapper.vm as any
+  try {
+    vm.live = true
+    vm.lost(true)
+    await wrapper.setProps({ state: 'offline' })
+    store.state.printer.printer.current_file.size = text.length
+    await Vue.nextTick()
+    expect(request).not.toHaveBeenCalled()
+  } finally {
+    wrapper.destroy()
+  }
 })

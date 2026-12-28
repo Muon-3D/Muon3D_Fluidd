@@ -639,7 +639,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   async loadJob () {
     const file = this.$store.state.printer.printer.current_file as { filename?: string, path?: string, size?: number } | undefined
     const job = this.jobPath
-    if (!this.live || !job || this.loadingFor === job || this.partOnlyFor === job) return
+    // Metadata can arrive after the viewer has fallen back to its still picture.
+    if (!this.live && (!this.givenUp || this.gone || !this.showModel || this.state === 'offline')) return
+    if (!job || this.loadingFor === job || this.partOnlyFor === job) return
     if (this.printState !== 'printing' && this.printState !== 'paused') return
     if (!file?.filename || !file.size) return
     const state = this.$store.state.gcodePreview
