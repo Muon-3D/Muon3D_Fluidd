@@ -165,6 +165,18 @@ export class AutoRouteWaits {
   }
 }
 
+/** A person's Try again starts the chosen printer afresh. Never inferred from an automatic open. */
+const retryListeners = new Set<(key: string) => void>()
+
+export function onTryAgain (listener: (key: string) => void): () => void {
+  retryListeners.add(listener)
+  return () => { retryListeners.delete(listener) }
+}
+
+export function retryAuto (printerId?: string | null) {
+  if (printerId) retryListeners.forEach(listener => listener(key(printerId)))
+}
+
 /** The person asked to open this printer (null: one with no id, such as a bare address). */
 export function noteUserOpen (printerId: string | null | undefined, marker = '?') {
   state.userTarget = printerId ? key(printerId) : marker

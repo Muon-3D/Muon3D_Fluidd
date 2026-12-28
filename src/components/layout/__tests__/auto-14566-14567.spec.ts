@@ -124,7 +124,8 @@ async function play (run: Run) {
         if (this.readyState !== 0) return
         if (!powered()) return this.close()
         this.readyState = 1
-        const duration = way === 'cloud' ? run.cloudDrops
+        const duration = way === 'cloud'
+          ? run.cloudDrops
           : run.drops.length && elapsed() < (run.fixedAt ?? Infinity) ? run.drops[localOpens++ % run.drops.length] : undefined
         if (duration) setTimeout(() => this.close(), duration)
         this.dispatchEvent(new Event('open'))
@@ -189,7 +190,9 @@ async function play (run: Run) {
     return Promise.resolve()
   }
   const client = Vue.$socket = new WebSocketClient({
-    url: local.socketUrl, reconnectEnabled: true, reconnectInterval: Globals.SOCKET_RETRY_DELAY,
+    url: local.socketUrl,
+    reconnectEnabled: true,
+    reconnectInterval: Globals.SOCKET_RETRY_DELAY,
     store: { state: store.state, dispatch } as never
   })
   Vue.$httpClient = { defaults: {} } as never
@@ -201,12 +204,17 @@ async function play (run: Run) {
     return { apiConfig: instance, apiConnected: true, apiAuthenticated: true } as never
   })
   const entry = () => ({
-    key: EID, name: 'M1', endpointId: EID, saved: [local],
+    key: EID,
+    name: 'M1',
+    endpointId: EID,
+    saved: [local],
     cloud: { id: EID, online: powered(), secure_name: run.via === 'secure' ? secureName : undefined },
-    ...(run.advertised && powered() ? {
-      host: location.host,
-      lan: { endpointId: EID, host: location.host, aliases: [], health: { checkedAt: Date.now() } }
-    } : {})
+    ...(run.advertised && powered()
+      ? {
+          host: location.host,
+          lan: { endpointId: EID, host: location.host, aliases: [], health: { checkedAt: Date.now() } }
+        }
+      : {})
   })
   // The printer remains in the account even when its LAN advertisement disappears.
   const component = mount(Banner, {
@@ -231,8 +239,12 @@ async function play (run: Run) {
     const changes = sessions.filter((s, i) => i && sessions[i - 1].way !== s.way).length
     const recovered = run.fixedAt && sessions.find(s => s.way === 'lan' && s.at >= run.fixedAt!)?.at
     const summary = {
-      working: good ? good.at - from : null, changes, searches: searches.length, recovered,
-      local: wires.filter(w => w.way === 'lan').length, cloud: wires.filter(w => w.way === 'cloud').length
+      working: good ? good.at - from : null,
+      changes,
+      searches: searches.length,
+      recovered,
+      local: wires.filter(w => w.way === 'lan').length,
+      cloud: wires.filter(w => w.way === 'cloud').length
     }
     return summary
   }
@@ -499,13 +511,16 @@ async function pressStop () {
     sending?.()
     return sent(route, id, path)
   })
-  vi.spyOn(wt, 'heldLanSession').mockImplementation(id => id !== EID ? null : {
-    fetch: async (path, init, _progress, sending) => {
-      sending?.()
-      return sent(init?.method === 'POST' ? 'lan' : 'wrong method', id, path)
-    },
-    openWebSocket: vi.fn(), close: vi.fn()
-  })
+  vi.spyOn(wt, 'heldLanSession').mockImplementation(id => id !== EID
+    ? null
+    : {
+        fetch: async (path, init, _progress, sending) => {
+          sending?.()
+          return sent(init?.method === 'POST' ? 'lan' : 'wrong method', id, path)
+        },
+        openWebSocket: vi.fn(),
+        close: vi.fn()
+      })
   const at = elapsed()
   const outcome = sendStop({ id: EID, apiUrl: '', store: null, name: 'M1' })
   try {

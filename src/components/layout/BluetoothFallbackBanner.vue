@@ -111,6 +111,8 @@ import {
   dropChoices,
   endOpen,
   openInFlight,
+  onTryAgain,
+  retryAuto,
   nextAutoSeen,
   noteRelayLost,
   relayLostAt,
@@ -327,6 +329,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const e = this.entryFor(id)
     const device = bluetoothDeviceFor(id) ?? e?.nearby?.device ?? null
     if (!e || this.retrying) return
+    if (!automatic) retryAuto(id)
     this.retrying = true
     beginOpen()
     try {
@@ -587,6 +590,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   @Watch('autoId')
   onAutoId (id: string | null) {
     const key = id?.toLowerCase()
+    if (this.localMove && this.moving && this.moving.key !== key) {
+      this.localMove.abort()
+      Vue.delete(this.moveNotBefore, this.moving.key)
+    }
     if (this.recentDrops?.key !== key) this.recentDrops = null
     if (this.cloudAfterDrops !== key) this.cloudAfterDrops = null
     if (this.trial && this.trial.key !== key) this.dropTrial()
@@ -667,6 +674,24 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   moveFailures: Record<string, number> = {}
   moveNotBefore: Record<string, number> = {}
   stopNetworkWatch: (() => void) | null = null
+  stopRetryWatch: (() => void) | null = null
+
+  /** A press clears this printer's waits, including a trial which must not later put one back. */
+  tryAgain (key: string) {
+    if (this.moving?.key === key) this.localMove?.abort()
+    if (this.trial?.key === key) this.trial = null
+    if (this.pendingMove?.id === key) this.pendingMove = null
+    if (this.lastLive?.id.toLowerCase() === key) this.lastLive = null
+    if (this.recentDrops?.key === key) this.recentDrops = null
+    if (this.cloudAfterDrops === key) this.cloudAfterDrops = null
+    if (autoRetry.current?.id === key) autoRetry.current = null
+    this.routeWaits.clear(key)
+    Vue.delete(this.awaitingLive, key)
+    Vue.delete(this.moveFailures, key)
+    Vue.delete(this.moveNotBefore, key)
+    Vue.delete(this.retryFailures, key)
+    Vue.delete(this.retryNotBefore, key)
+  }
 
   /** The network is back: every backoff starts again, and the next look may try at once. */
   resetBackoff () {
@@ -999,6 +1024,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   mounted () {
     this.autoTimer = setInterval(() => this.autoTick(), AUTO_LOOK_MS)
+    this.stopRetryWatch = onTryAgain(this.tryAgain)
     this.stopNetworkWatch = onNetworkBack(() => {
       this.resetBackoff()
       // The socket retries itself now: the hold on the route it was on starts again, so nothing re-opens on top of it.
@@ -1014,6 +1040,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     autoAwaiting.on = false
     if (this.autoTimer) clearInterval(this.autoTimer)
     this.stopNetworkWatch?.()
+    this.stopRetryWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)
   }
 }

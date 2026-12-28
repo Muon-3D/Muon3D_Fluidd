@@ -325,7 +325,11 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
   beginOpen()
   try {
     const moved = await connectInPlace({
-      ...o, headStart: false, switching: true, probe: Promise.resolve('reached'), isCurrent: unchanged,
+      ...o,
+      headStart: false,
+      switching: true,
+      probe: Promise.resolve('reached'),
+      isCurrent: unchanged,
       ...(relayed ? { mayTakeOver: () => unchanged() && !switchBusy() } : {})
     })
     if (moved.ok) {

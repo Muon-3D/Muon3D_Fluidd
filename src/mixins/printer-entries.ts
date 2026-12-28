@@ -62,7 +62,7 @@ import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPri
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
 import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route, type RouteMode } from '@/services/muon-cloud/route-choice'
+import { beginOpen, chooseRouteMode, endOpen, retryAuto, routeMode, type Route, type RouteMode } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, noWayHere, probeSecureApi, QUICK_MS, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
@@ -1211,7 +1211,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     // After Auto, again as Auto: "Connect locally" would be kept as a choice the person never made (KAN-14059).
     // Picked "just this once": the same again, and still not remembered.
-    if (id === 'retry') return auto ? this.openEntry(e) : once ? this.connectLocal(e, false, true, false) : this.connectLocal(e)
+    if (id === 'retry') {
+      retryAuto(idOf(e))
+      return auto ? this.openEntry(e) : once ? this.connectLocal(e, false, true, false) : this.connectLocal(e)
+    }
     if (id === 'cloud') return this.connectCloud(e, 'relay')
     // A remembered device can still be permitted after leaving range. Ask again
     // on this click, checking the chosen printer against the original identity.
@@ -1488,8 +1491,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const connection = Vue.$socket?.connection
     return () => !!id && !move?.aborted && generation === currentOpenGeneration() && routeMode(id) === 'auto' &&
       account === cloudState.account?.id && !switchBusy() && (live
-        ? this.$store.state.socket?.open && cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() && Vue.$socket?.connection === connection
-        : !this.$store.state.socket?.open)
+      ? this.$store.state.socket?.open && cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() && Vue.$socket?.connection === connection
+      : !this.$store.state.socket?.open)
   }
 
   /** An automatic move to the local network, on the hosted page: in place over the secure name, no choice recorded. */
@@ -1516,7 +1519,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const ran = await this.run(e.key, async () => {
       const check = this.autoLocalCheck(id, live, move)
       result = await connectInPlace({
-        name, label: e.name, endpointId: e.endpointId, printerId: id,
+        name,
+        label: e.name,
+        endpointId: e.endpointId,
+        printerId: id,
         ...(move ? { upgrade: live ? move : undefined, isCurrent: check, mayTakeOver: check } : {})
       })
       if (result.ok && id) {
