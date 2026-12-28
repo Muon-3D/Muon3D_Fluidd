@@ -25,7 +25,6 @@ export const defaultState = (): ServerState => {
       },
       server: {}
     },
-    moonraker_stats: [],
     throttled_state: {
       bits: 0,
       flags: []
