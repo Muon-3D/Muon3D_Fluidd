@@ -999,7 +999,7 @@ export default defineComponent({
       const provider = providerIds.find(id => id === account.last_method)
       if (provider && providers.value?.some(entry => entry.id === provider && entry.enabled)) {
         busy.value = true
-        startProvider(provider, 'signin', { returnTo: validReturn.value, loginHint: account.email })
+        startProvider(provider, 'signin', { returnTo: validReturn.value })
         return
       }
       if (account.has_passkey && hasWebAuthn) return passkey(go, account)

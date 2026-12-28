@@ -49,7 +49,7 @@ it('selecting a remembered password goes straight to that account without signin
   } finally { page.destroy() }
 })
 
-it('starts only an enabled provider with the checked return and selected hint', async () => {
+it('starts only an enabled provider with the checked return and no email hint', async () => {
   const state = new AccountsFake()
   state.known = [remembered(1, { last_method: 'google', has_password: false })]
   const target = '/authorize?client_id=fluidd&state=fixture'
@@ -61,7 +61,8 @@ it('starts only an enabled provider with the checked return and selected hint', 
     const url = new URL(go.mock.calls[0][0], window.location.origin)
     expect(url.pathname).toBe('/oauth/google/start')
     expect(url.searchParams.get('return')).toBe(target)
-    expect(url.searchParams.get('login_hint')).toBe(state.known[0].email)
+    expect(url.searchParams.has('login_hint')).toBe(false)
+    expect(decodeURIComponent(url.search)).not.toContain(state.known[0].email)
   } finally { page.destroy() }
 })
 

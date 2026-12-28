@@ -23,11 +23,11 @@ describe('providers', () => {
     expect(orderProviders(withLastUsed).map(provider => provider.id)).toEqual(['github', 'google', 'microsoft', 'apple'])
   })
 
-  it('startProvider builds the start URL with intent, return and login_hint', () => {
+  it('startProvider builds the start URL with intent and return only', () => {
     const assign = vi.fn()
     vi.stubGlobal('location', { assign })
-    startProvider('github', 'signin', { returnTo: '/authorize?client_id=fluidd&state=demo', loginHint: 'first+last@example.com' })
-    expect(assign).toHaveBeenCalledWith('/oauth/github/start?intent=signin&return=%2Fauthorize%3Fclient_id%3Dfluidd%26state%3Ddemo&login_hint=first%2Blast%40example.com')
+    startProvider('github', 'signin', { returnTo: '/authorize?client_id=fluidd&state=demo' })
+    expect(assign).toHaveBeenCalledWith('/oauth/github/start?intent=signin&return=%2Fauthorize%3Fclient_id%3Dfluidd%26state%3Ddemo')
     startProvider('apple', 'signup')
     expect(assign).toHaveBeenLastCalledWith('/oauth/apple/start?intent=signup')
   })
