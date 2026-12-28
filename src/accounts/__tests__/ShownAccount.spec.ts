@@ -18,12 +18,14 @@ vi.mock('@/services/account/webauthn', () => ({
   deviceLabel: () => 'Device'
 }))
 
+const assign = vi.fn()
 const reload = vi.fn()
 beforeEach(() => {
   resetOAuthForTests()
   resetSignOutForTests()
+  assign.mockClear()
   reload.mockClear()
-  vi.stubGlobal('location', { ...window.location, reload })
+  vi.stubGlobal('location', { ...window.location, reload, assign })
 })
 afterEach(() => { sessionStorage.clear() })
 
@@ -49,6 +51,7 @@ async function shown (same = false, Page: unknown = AccountProfilePage) {
   const original = state.signedIn!
   const other = { ...original, name: 'Account B', email: '••••' }
   state.accounts.push(other)
+  state.providers.find(p => p.id === 'apple')!.enabled = true
   const sent: RequestInit[] = []
   const profile = vi.fn()
   let expired = false
@@ -218,4 +221,95 @@ it('checks a token rotation while reading the profile', async () => {
   await accountsApi.deleteAccount().catch(() => {})
   expect(sent).toHaveLength(0)
   expect(reload).toHaveBeenCalledOnce()
+})
+
+const linkKey = 'muon3d.account.link.pending'
+for (const id of ['google', 'apple']) {
+  const row = '[data-tid="provider-row-' + id + '"] button'
+  it(id + ' checks the browser session after another tab signs in, even with a valid token here', async () => {
+    const { page, state, other, profile, calls, settle } = await shown(false, AccountSecurityPage)
+    const firstTab = state.signedIn
+    state.signedIn = other
+    state.consoleAuth = true
+    state.bearerAccount = firstTab
+    localStorage.setItem(REFRESH_KEY, 'previous')
+    const get = vi.mocked(fetch)
+    const reply = get.getMockImplementation()!
+    get.mockImplementation(async (path, init) => {
+      if (path === '/v1/me') {
+        state.bearerAccount = new Headers(init?.headers).get('Authorization') === 'Bearer ' + next ? other : firstTab
+      }
+      return reply(path, init)
+    })
+    await page.get(row).trigger('click')
+    await settle()
+    expect(assign).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(linkKey)).toBeNull()
+    expect(calls('/token')).toHaveLength(1)
+    expect(new URLSearchParams(String(calls('/token')[0].body)).get('grant_type')).toBe('authorization_code')
+    expect(profile).toHaveBeenLastCalledWith('Bearer ' + next)
+    expect(localStorage.getItem(TOKEN_KEY)).toBe(next)
+    expect(reload).toHaveBeenCalledOnce()
+    page.destroy()
+    await memberPage(AccountSecurityPage, state)
+    expect(toastState.items.map(t => t.text)).toEqual(['You’re now viewing ' + other.email + '.'])
+  })
+
+  it(id + ' starts once after a fresh browser check for the same account', async () => {
+    const { page, calls, profile, fetch, settle } = await shown(true, AccountSecurityPage)
+    localStorage.removeItem(TOKEN_KEY)
+    await accountsApi.me()
+    const link = page.get(row)
+    await link.trigger('click')
+    await link.trigger('click')
+    await settle()
+    const authorizations = fetch.mock.calls.filter(([url]) => url.startsWith(location.origin + '/authorize?'))
+    expect(authorizations).toHaveLength(2)
+    expect(new URL(authorizations[1][0]).searchParams.get('prompt')).toBe('none')
+    expect(calls('/token')).toHaveLength(2)
+    expect(profile).toHaveBeenLastCalledWith('Bearer ' + next)
+    expect(assign).toHaveBeenCalledOnce()
+    expect(assign).toHaveBeenCalledWith('/oauth/' + id + '/start?intent=link')
+    expect(sessionStorage.getItem(linkKey)).toBe(id)
+    expect(reload).not.toHaveBeenCalled()
+  })
+}
+
+it('keeps the link available for retry if the browser cannot confirm the account', async () => {
+  const { page, fetch, settle } = await shown(true, AccountSecurityPage)
+  fetch.mockResolvedValueOnce(problem(401, 'login_required'))
+  const link = page.get('[data-tid="provider-row-google"] button')
+  await link.trigger('click')
+  await settle()
+  expect(assign).not.toHaveBeenCalled()
+  expect(sessionStorage.getItem(linkKey)).toBeNull()
+  expect(toastState.items[0].text).toMatch(/sign in again/i)
+  await link.trigger('click')
+  await settle()
+  expect(assign).toHaveBeenCalledOnce()
+})
+
+it('says who remains signed in after the account changes during sign-out', async () => {
+  const { renew, page, state, other } = await shown()
+  renew()
+  await signOut()
+  page.destroy()
+  const again = await memberPage(AccountProfilePage, state)
+  await again.context.refreshMe()
+  expect(toastState.items.map(t => t.text)).toEqual(['You’re still signed in as ' + other.email + '. Choose Sign out again to sign out of this account.'])
+})
+
+it('uses the latest token if another tab renews during both profile checks', async () => {
+  const { fetch, sent, originalId, profile } = await shown(true)
+  for (const token of ['rotated', next]) {
+    fetch.mockImplementationOnce(async () => {
+      localStorage.setItem(TOKEN_KEY, token)
+      return Response.json({ account: { id: originalId } })
+    })
+  }
+  await accountsApi.rename('Updated')
+  expect(profile).toHaveBeenLastCalledWith('Bearer ' + next)
+  expect(sent).toHaveLength(1)
+  expect(new Headers(sent[0].headers).get('Authorization')).toBe('Bearer ' + next)
+  expect(assign).not.toHaveBeenCalled()
 })

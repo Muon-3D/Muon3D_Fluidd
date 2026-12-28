@@ -140,6 +140,50 @@ test.describe('KAN-9877 Manage account from Control', () => {
     expect(state.tokenOwner.get(tokenB!)?.email).toBe(second.email)
   })
 
+  for (const provider of ['google', 'apple']) {
+    test(provider + ' checks the second tab’s browser session before starting a link', async ({ page, context }) => {
+      const state = await install(page, s => {
+        signedIn(s)
+        s.accounts.push({ ...second })
+        s.providers.find(p => p.id === provider)!.enabled = true
+      })
+      const starts: string[] = []
+      await page.route('**/oauth/*/start?*', route => {
+        starts.push(route.request().url())
+        return route.fulfill({ status: 204 })
+      })
+      await page.goto('/account/security')
+      await expect(lockup(page)).toBeVisible()
+      const link = page.locator('[data-tid="provider-row-' + provider + '"]').getByRole('button', { name: 'Link', exact: true })
+      await expect(link).toBeVisible()
+      const original = await storedToken(page)
+      const tab = await context.newPage()
+      try {
+        await serveAccounts(tab, state)
+        // Complete a browser handoff without replacing this site's stored client tokens.
+        await tab.goto('/v1/auth/providers')
+        const handoff = await tab.evaluate(async credentials => {
+          const signIn = await fetch('/v1/auth/sign-in', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials)
+          })
+          const { token } = await signIn.json()
+          const response = await fetch('/v1/handoff', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
+          return (await response.json()).url
+        }, { email: second.email, password: second.password })
+        await tab.goto(handoff + '&next=/v1/auth/providers')
+        expect(state.signedIn?.email).toBe(second.email)
+        expect(await storedToken(page)).toBe(original)
+        await link.click()
+        await expect(bandName(page, second.name)).toBeVisible()
+        await expect(page.getByText('You’re now viewing ' + second.email + '.', { exact: true })).toBeVisible()
+        expect(starts).toEqual([])
+        expect(await page.evaluate(() => sessionStorage.getItem('muon3d.account.link.pending'))).toBeNull()
+      } finally {
+        await tab.close()
+      }
+    })
+  }
+
   test('the open profile follows a sign-in in another tab and replaces the old draft', async ({ page, context }) => {
     const state = await install(page, s => {
       signedIn(s)
