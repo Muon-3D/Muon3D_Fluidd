@@ -655,6 +655,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (this.lastTickAt && (gap < 0 || gap >= AUTO_DROP_GRACE_MS)) {
       this.recentDrops = null
       this.pendingMove = null
+      // A timer deferred during a brief open belongs to the old clock too.
+      if (this.lastLook) this.lastLook = { id: this.lastLook.id, route: this.lastLook.route }
       this.hereSince = 0
       if (this.lastLive) this.lastLive = { ...this.lastLive, at: now, brief: undefined }
     }
@@ -783,7 +785,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       const look = this.lastLook
       if (look?.route && look.id.toLowerCase() === key && networkState.online &&
         !this.busyKey && !activationState.switching && !this.retrying && !openInFlight() && !this.awaited(null)) {
-        this.noteDrop(key, look.route, Date.now())
+        const lost = Date.now()
+        this.noteDrop(key, look.route, lost)
+        // A stable connection gets the whole grace, even if it closed just before the next look.
+        if (this.lastLive?.id.toLowerCase() === key && lost - this.openedAt >= AUTO_DROP_GRACE_MS) this.lastLive.at = lost
       }
       // A local answer during that first open predates the loss, even if it came after the last look.
       if (this.lastLive?.id.toLowerCase() === key) this.lastLive.lostAt ??= Date.now()
@@ -951,10 +956,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, this.moveNotBefore[key] ?? 0, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
       : grace
     if (lost && (!to || now < until)) {
+      // A close between looks can leave a fraction of a second. Show grace to the nearest second,
+      // keeping one on screen until it actually expires. Never round the deadline itself.
+      const seconds = (until - now) / 1000
       autoRetry.current = {
         id: key,
         route: lost.route,
-        secondsLeft: until > now ? Math.ceil((until - now) / 1000) : null,
+        secondsLeft: seconds > 0 ? Math.max(1, until === grace ? Math.round(seconds) : Math.ceil(seconds)) : null,
         fallback: AUTO_ORDER.filter(r => r !== lost.route && available[r])
       }
     }
@@ -966,12 +974,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (repeated && to !== 'lan' && !this.routeWaits.waiting(key, 'lan', now)) this.routeWaits.failed(key, 'lan', now)
     const before = this.moveNotBefore[key]
     // Held until it ends; a failure replaces this with the longer wait.
-    Vue.set(this.moveNotBefore, key, now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, this.currentRoute(id)))
+    const hold = now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, route)
+    Vue.set(this.moveNotBefore, key, hold)
     let attempt: unknown
     const local = to === 'lan' ? new AbortController() : null
     if (local) {
       this.localMove = local
-      attempt = this.connectLocal(e, { move: local.signal })
+      attempt = this.connectLocal(e, { move: local })
     } else if (to === 'cloud') {
       if (repeated) this.cloudAfterDrops = key
       attempt = this.openAuto(e, 'relay')
@@ -987,7 +996,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     beginOpen()
     // A move that ends live on another route than the one asked for did not move: it waits like a failure.
     Promise.resolve(attempt).then(ok => {
-      if (local?.signal.aborted) return
+      if (local?.signal.aborted) {
+        if (this.moveNotBefore[key] === hold) this.restoreWait(key, before)
+        return
+      }
       // Taken over by another open that is still running: no verdict on the way.
       if (ok === undefined && this.busyKey) return this.restoreWait(key, before)
       if (ok !== true) return this.noteMoveResult(id, to, false)

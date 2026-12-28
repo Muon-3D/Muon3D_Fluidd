@@ -1485,18 +1485,17 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   }
 
   /** Asked again just before activation releases a working session. A recovery is left alone too. */
-  autoLocalCheck (id: string | null | undefined, live: boolean, move?: AbortSignal) {
+  autoLocalCheck (id: string | null | undefined, live: boolean, move?: AbortController) {
     const generation = currentOpenGeneration()
     const account = cloudState.account?.id
-    const connection = Vue.$socket?.connection
-    return () => !!id && !move?.aborted && generation === currentOpenGeneration() && routeMode(id) === 'auto' &&
-      account === cloudState.account?.id && !switchBusy() && (live
-      ? this.$store.state.socket?.open && cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() && Vue.$socket?.connection === connection
-      : !this.$store.state.socket?.open)
+    // A cloud socket can itself drop and retry on this same page while LAN proves itself.
+    return () => !!id && !move?.signal.aborted && generation === currentOpenGeneration() && routeMode(id) === 'auto' &&
+      account === cloudState.account?.id && !switchBusy() &&
+      (live ? cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() : !this.$store.state.socket?.open)
   }
 
   /** An automatic move to the local network, on the hosted page: in place over the secure name, no choice recorded. */
-  async connectLocalInPlaceAuto (e: DirectoryEntry, secureName: string | null, move?: AbortSignal): Promise<boolean | undefined> {
+  async connectLocalInPlaceAuto (e: DirectoryEntry, secureName: string | null, move?: AbortController): Promise<boolean | undefined> {
     const id = e.cloud?.id ?? e.endpointId
     const live = !!this.$store.state.socket?.open
     let result: InPlaceResult = { ok: false, why: 'unreachable' }
@@ -1542,7 +1541,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return false
   }
 
-  connectLocal (e: DirectoryEntry, auto: boolean | { move: AbortSignal } = false, picked = true, hold = picked) {
+  connectLocal (e: DirectoryEntry, auto: boolean | { move: AbortController } = false, picked = true, hold = picked) {
     // Only the background controller tries a route beside the page. A person's press never waits on it.
     const move = typeof auto === 'object' ? auto.move : undefined
     const live = !!move && !!this.$store.state.socket?.open

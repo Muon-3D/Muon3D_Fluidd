@@ -364,7 +364,7 @@ export interface ConnectInPlaceOptions {
   /** The background asking's own move: it stays on record until it is done. */
   switching?: boolean,
   /** A working session is open. Prove the local socket beside it before the move (KAN-14567). */
-  upgrade?: AbortSignal,
+  upgrade?: AbortController,
   /** For a move nobody pressed: asked again right before what is open is let go of. False leaves it open. */
   mayTakeOver?: () => boolean
 }

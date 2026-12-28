@@ -13,11 +13,15 @@ import { httpClientActions } from '@/api/httpClientActions'
 import ReconnectMixin from '@/mixins/reconnect'
 import PrinterOpening from '@/components/muon-cloud/PrinterOpening.vue'
 import * as pages from '@/services/printer-pages'
-import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
+import { connectInPlace, secureInstance } from '@/services/muon-cloud/connect-in-place'
 import { noteOpenStarted, currentPrinterGeneration } from '@/services/printer-pages/generation'
 import { appInit } from '@/init'
 import store from '@/store'
 import { EID, OTHER_EID } from '@/services/muon-ble/__tests__/fakes'
+import * as activation from '@/services/muon-cloud/activate'
+import { noteAction } from '@/services/http-actions'
+import { tryLocalUpgrade } from '@/services/muon-cloud/auto-local'
+import type { PrinterTransport } from '@/services/managed-transport/types'
 import { activateCloudPrinter, activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters, instanceForHost } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
@@ -229,8 +233,9 @@ async function play (run: Run) {
   if (run.power) setTimeout(() => client.connection?.close(), OFF)
   if (run.start === 'cloud') await activateCloudPrinter(EID)
   else {
-    store.commit('config/setInitApiConfig', local)
-    await client.connect(local.socketUrl)
+    const initial = run.via === 'secure' ? secureInstance(secureName, 'M1', EID)! : local
+    store.commit('config/setInitApiConfig', initial)
+    await client.connect(initial.socketUrl)
   }
   await advance(0)
   const report = () => {
@@ -503,7 +508,15 @@ async function pressStop () {
     await answer.wait
     return new Response(JSON.stringify({ result: 'ok' }))
   }
-  vi.spyOn(relay, 'heldConnection').mockReturnValue(null)
+  const held = (id: string, way: string): PrinterTransport => ({
+    fetch: async (path, init, _progress, sending) => {
+      sending?.()
+      return sent(init?.method === 'POST' ? way : 'wrong method', id, path)
+    },
+    openWebSocket: vi.fn(),
+    close: vi.fn()
+  })
+  vi.spyOn(relay, 'heldConnection').mockImplementation(id => id === EID ? Promise.resolve(held(id, 'held')) : null)
   vi.spyOn(endpoint, 'cloudRouteOpen').mockImplementation(key => key === EID)
   vi.spyOn(relay, 'accessForStop').mockImplementation(async id => ({ printer_id: id, relay_url: '' } as never))
   vi.spyOn(bluetooth, 'backgroundBluetoothFor').mockImplementation(key => key === EID)
@@ -511,21 +524,12 @@ async function pressStop () {
     sending?.()
     return sent(route, id, path)
   })
-  vi.spyOn(wt, 'heldLanSession').mockImplementation(id => id !== EID
-    ? null
-    : {
-        fetch: async (path, init, _progress, sending) => {
-          sending?.()
-          return sent(init?.method === 'POST' ? 'lan' : 'wrong method', id, path)
-        },
-        openWebSocket: vi.fn(),
-        close: vi.fn()
-      })
+  vi.spyOn(wt, 'heldLanSession').mockImplementation(id => id === EID ? held(id, 'lan') : null)
   const at = elapsed()
   const outcome = sendStop({ id: EID, apiUrl: '', store: null, name: 'M1' })
   try {
     await advance(0)
-    expect(sends).toEqual(expect.arrayContaining(['lan', 'cloud', 'bluetooth'].map(way => [way, EID, '/printer/emergency_stop', at])))
+    expect(sends).toEqual(expect.arrayContaining(['lan', 'cloud', 'bluetooth', 'held'].map(way => [way, EID, '/printer/emergency_stop', at])))
   } finally {
     answer.release()
     await advance(0)
@@ -695,5 +699,155 @@ describe('KAN-14567: the person has priority', () => {
     expect(await answer).toMatchObject({ ok: false, why: 'slow' })
     expect(wires).toHaveLength(1)
     expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+  })
+})
+
+describe('KAN-14566 and KAN-14567: boundaries between looks', () => {
+  it('KAN-14566: even a stable socket lost just before the next look gets a full 15 seconds', async () => {
+    const { client, report } = await play({ drops: [] })
+    await advance(60_950)
+    client.reconnectEnabled = false
+    client.connection?.close()
+    await advance(50)
+    expect(autoRetry.current?.secondsLeft).toBe(15)
+    await advance(14_949)
+    expect(autoRetry.current?.secondsLeft).toBe(1)
+    expect(report().changes).toBe(0)
+    await advance(1000)
+    expect(report().changes).toBe(1)
+  })
+
+  it('KAN-14566: a laptop sleeping during a deferred look wakes with fresh grace', async () => {
+    const { client, vm, report } = await play({ drops: [700], fixedAt: 1000 })
+    await advance(3100)
+    expect(vm.lastLook?.deferredAt).toBeDefined()
+    vi.setSystemTime(Date.now() + 60_000)
+    client.reconnectEnabled = false
+    client.connection?.close()
+    await advance(14_999)
+    expect(report().changes).toBe(0)
+    await advance(1000)
+    expect(report().changes).toBe(1)
+  })
+
+  it('KAN-14567: healthy LAN can replace a repeatedly dropping cloud', async () => {
+    const { sessions } = await play({ start: 'cloud', advertised: true, drops: [], cloudDrops: 1500 })
+    await advance(60_000)
+    expect(sessions[sessions.length - 1].way).toBe('lan')
+    expect(sessions.filter(s => s.way === 'lan')).toHaveLength(1)
+  })
+
+  it('KAN-14567: a stop releases a pending local handshake and does not count as a failed way', async () => {
+    const { vm, wires } = await play({ start: 'cloud', advertised: true, drops: [], badSocket: 'pending' })
+    await advance(5100)
+    expect(wires[1].socket.readyState).toBe(0)
+    await pressStop()
+    expect(wires[1].socket.readyState).toBe(3)
+    expect(vm.routeWaits.waiting(EID, 'lan', Date.now())).toBe(false)
+  })
+
+  it('KAN-14567: a stop also goes at once while the moved-to page awaits its own socket', async () => {
+    const { vm } = await play({ drops: [], advertised: true, start: 'cloud' })
+    await advance(15_500)
+    const hold = barrier()
+    vi.mocked(httpClientActions.accessOneshotTokenGet).mockImplementation(async () => {
+      await hold.wait
+      return { data: { result: null } } as never
+    })
+    try {
+      await advance(1000)
+      expect(vm.awaitingLive[EID]?.to).toBe('lan')
+      await pressStop()
+    } finally {
+      hold.release()
+      await advance(0)
+    }
+  })
+
+  it('KAN-14567: a local trial cancelled by a new open leaves no new wait', async () => {
+    const { vm } = await play({ start: 'cloud', advertised: true, drops: [] })
+    await advance(9000)
+    noteOpenStarted()
+    await advance(1000)
+    expect(vm.routeWaits.waiting(EID, 'lan', Date.now())).toBe(false)
+    expect(vm.moveNotBefore[EID]).toBeUndefined()
+  })
+})
+
+describe('KAN-14566: the clock phase and a persistent secure name', () => {
+  for (const drops of [[50], [1000], [1100], [1500], [3000], [10_000], [50, 50, 1100]]) {
+    for (const retry of [0, 0.999, 'varying'] as const) {
+      it(`KAN-14566: secure LAN with ${drops.join('/')} ms drops and ${retry} jitter settles on cloud`, async () => {
+        let seed = 14566
+        vi.mocked(Math.random).mockImplementation(() => {
+          seed = (seed * 16807) % 2147483647
+          return retry === 'varying' ? seed / 2147483647 : retry
+        })
+        const { sessions, report } = await play({ drops, via: 'secure' })
+        await advance(TEN_MINUTES)
+        expect(sessions[sessions.length - 1].way).toBe('cloud')
+        expect(report().working).toBeLessThanOrEqual(50_000)
+        expect(report().changes).toBe(1)
+        expect(report().searches).toBeLessThanOrEqual(22)
+      })
+    }
+  }
+})
+
+describe('KAN-14567: the final decision still belongs to the normal opener', () => {
+  for (const why of ['dropped', 'busy', 'different', 'manual', 'stop'] as const) {
+    it(`KAN-14567: ${why} at the final identity check leaves cloud up`, async () => {
+      const { wires, sessions } = await play({ start: 'cloud', advertised: true, drops: [] })
+      await advance(15_500)
+      const gate = barrier()
+      const real = globalThis.fetch
+      const identity = vi.fn(async () => {
+        await gate.wait
+        return new Response(JSON.stringify({ result: { endpoint_id: why === 'different' ? OTHER_EID : EID } }))
+      })
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+        url.endsWith('/server/muon/identity') ? identity() : real(url, init))
+      let busy = false
+      try {
+        await advance(600)
+        expect(identity).toHaveBeenCalledOnce()
+        if (why === 'dropped') wires[1].socket.close()
+        if (why === 'busy') {
+          noteAction(1)
+          busy = true
+        }
+        if (why === 'manual') chooseRouteMode(EID, 'cloud')
+        if (why === 'stop') await pressStop()
+        gate.release()
+        await advance(0)
+        expect(wires[1].socket.readyState).toBe(3)
+        expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+      } finally {
+        gate.release()
+        if (busy) noteAction(-1)
+      }
+    })
+  }
+
+  it('KAN-14567: a changed address still goes through the normal mismatch handling without replacing the page', async () => {
+    const different = vi.spyOn(activation, 'noteDifferentPrinter').mockImplementation(() => {})
+    const { wires, sessions } = await play({ start: 'cloud', advertised: true, drops: [], identity: OTHER_EID })
+    await advance(6000)
+    expect(different).toHaveBeenCalledWith('M1', EID, location.hostname, OTHER_EID, null, true)
+    expect(wires).toHaveLength(1)
+    expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+  })
+
+  it('KAN-14567: no trial for mismatched origins, socket parameters or a plain address on a secure page', async () => {
+    const { wires } = await play({ start: 'cloud', drops: [] })
+    const take = vi.fn(async () => true)
+    const check = (socketUrl: string) => tryLocalUpgrade(EID, { ...local, socketUrl }, new AbortController(), () => true, take)
+    const secure = secureInstance(secureName, 'M1', EID)!
+    expect(await check(secure.socketUrl)).toBe(false)
+    expect(await check(local.socketUrl + '?x')).toBe(false)
+    vi.stubGlobal('location', new URL(secure.apiUrl))
+    expect(await check(local.socketUrl)).toBe(false)
+    expect(take).not.toHaveBeenCalled()
+    expect(wires).toHaveLength(1)
   })
 })

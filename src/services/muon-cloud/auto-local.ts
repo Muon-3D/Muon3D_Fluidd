@@ -7,13 +7,14 @@ import type { InstanceConfig } from '@/store/config/types'
 import type { PrinterSocket, PrinterTransport } from '@/services/managed-transport/types'
 import { networkState, onNetworkBack } from '@/services/connection/network'
 import { onStopPressed } from '@/services/print-start/interrupt'
+import { noteDifferentPrinter } from './activate'
 import { compareIdentity, verifyLocalIdentity } from './identity-check'
 import { switchBusy } from './switch-busy'
 
 const LIVE_FOR_MS = 12_000
 const ANSWER_MS = 4_000
 
-type Candidate = InstanceConfig | PrinterTransport
+type Candidate = InstanceConfig | (PrinterTransport & { addr?: string })
 type Check = () => boolean
 
 /** Only the expected key, at the very origin the page would open. Activation checks it again. */
@@ -23,7 +24,12 @@ async function openProbe (id: string, candidate: Candidate, wanted: Check): Prom
     const reply = await candidate.fetch('/server/muon/identity')
     if (!reply.ok) return null
     const body = await reply.json()
-    if (compareIdentity(body?.result ?? body, [id]).verdict !== 'match' || !wanted()) return null
+    const identity = compareIdentity(body?.result ?? body, [id])
+    if (!wanted()) return null
+    if (identity.verdict === 'mismatch' && candidate.addr) {
+      noteDifferentPrinter('the printer', id, candidate.addr, identity.foundId, identity.foundName, true)
+    }
+    if (identity.verdict !== 'match') return null
     return candidate.openWebSocket('/websocket')
   }
   const api = new URL(candidate.apiUrl)
@@ -31,7 +37,10 @@ async function openProbe (id: string, candidate: Candidate, wanted: Check): Prom
   const url = api.origin.replace(/^http/, 'ws') + '/websocket'
   if (candidate.apiUrl.replace(/\/$/, '') !== api.origin || candidate.socketUrl !== url) return null
   const identity = await verifyLocalIdentity(api.origin, [id])
-  if (identity.verdict !== 'match' || !wanted()) return null
+  if (!wanted()) return null
+  // KAN-9809 still applies to a background check. Retire the stale address quietly.
+  if (identity.verdict === 'mismatch') noteDifferentPrinter(candidate.name, id, api.hostname, identity.foundId, identity.foundName, true)
+  if (identity.verdict !== 'match') return null
   return new WebSocket(url)
 }
 
@@ -40,14 +49,20 @@ async function openProbe (id: string, candidate: Candidate, wanted: Check): Prom
  * a busy printer or a change of network cancels the move. A late dial only closes its own socket.
  */
 export async function tryLocalUpgrade (
-  id: string, candidate: Candidate, signal: AbortSignal, current: Check, take: (ready: Check) => Promise<boolean>
+  id: string, candidate: Candidate, move: AbortController, current: Check, take: (ready: Check) => Promise<boolean>
 ): Promise<boolean> {
   let socket: PrinterSocket | null = null
   let timer: ReturnType<typeof setTimeout>
   let ended = false
   let finish: (proven: boolean) => void
   const result = new Promise<boolean>(resolve => { finish = resolve })
-  const wanted = () => !ended && !signal.aborted && current() && networkState.online && !switchBusy()
+  const { signal } = move
+  // An interruption says nothing about LAN. Only a failed or lost socket earns a longer wait.
+  const interrupt = () => move.abort()
+  const wanted = () => {
+    if (!ended && (!current() || !networkState.online || switchBusy())) interrupt()
+    return !ended && !signal.aborted
+  }
   const ready = () => wanted() && socket?.readyState === 1
   function cancel () {
     if (ended) return
@@ -60,8 +75,8 @@ export async function tryLocalUpgrade (
   if (!wanted()) return false
   // A browser can serialize handshakes to one host. Release this one's slot on a press, even mid-dial.
   signal.addEventListener('abort', cancel)
-  const offStop = onStopPressed(cancel)
-  const offNetwork = onNetworkBack(cancel)
+  const offStop = onStopPressed(interrupt)
+  const offNetwork = onNetworkBack(interrupt)
   const watch = setInterval(() => { if (!wanted()) cancel() }, 1000)
   try {
     timer = setTimeout(cancel, ANSWER_MS)
@@ -95,6 +110,7 @@ export async function tryLocalUpgrade (
       else cancel()
     }).catch(cancel)
     if (!await result || !ready()) return false
+    clearInterval(watch)
     return await take(ready)
   } finally {
     cancel()
