@@ -12,6 +12,13 @@ const docWithLoader = () => {
 }
 
 describe('removeLoader', () => {
+  it('takes the words beside the loader out of the page at once (KAN-14243)', () => {
+    const doc = document.implementation.createHTMLDocument('')
+    doc.body.innerHTML = `<div id="${LOADER_ID}"></div><div class="muon-stuck" role="alert"><p>still loading</p></div>`
+    removeLoader(doc)
+    expect(doc.querySelector('[role=alert]')).toBeNull()
+  })
+
   it('adds the gone class and removes the element after 120 ms', async () => {
     vi.useFakeTimers()
     try {
