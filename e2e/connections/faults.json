@@ -726,5 +726,27 @@
         "title": "KAN-14152: a person's own press goes through the whole network, list or not"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14549",
+    "saw": "Brief local connections kept restarting the countdown and the search. Auto never tried the cloud.",
+    "tests": [
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14549: LAN opened by ${by} keeps dropping after ${ms} ms, searches once and takes the cloud"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14549: LAN opened by ${by} recovers, stays open and gets a fresh countdown at its next loss"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14549: a typed address without an id never records a session for the previous printer"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds"
+      }
+    ]
   }
 ]

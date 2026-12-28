@@ -112,7 +112,7 @@ function signInCases () {
     await expect(page.getByText('or', { exact: true })).toBeVisible()
     await expect(field(page, 'Email')).toHaveAttribute('autocomplete', 'username webauthn')
     await expect(button(page, 'Continue')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/signup?client=fluidd')
+    await expect(page.getByRole('link', { name: 'Create account', exact: true })).toHaveAttribute('href', '/signup?client=fluidd')
     await screenshot(page, info, 'choose')
   })
 
@@ -467,7 +467,7 @@ function signInCases () {
 
   test('2.3 to 2.7 handoff fades out and goes to /handoff with next = return', async ({ page }) => {
     const state = await open(page, '?client=fluidd&return=' + encodeURIComponent(target))
-    const signup = page.getByRole('link', { name: 'Create an account' })
+    const signup = page.getByRole('link', { name: 'Create account', exact: true })
     const signupUrl = new URL((await signup.getAttribute('href'))!, page.url())
     expect(signupUrl.searchParams.get('return')).toBe(target)
     await chooseEmail(page)
@@ -575,16 +575,23 @@ function signInCases () {
     }
   })
 
-  test('L-14 H1 is Krona One 26 px over 32 px and buttons and fields are 48 px', async ({ page }) => {
+  test('2.3 uses the shared sign-in heading, button and field sizes', async ({ page }, info) => {
     await open(page)
     const heading = title(page, 'Sign in')
-    await expect(heading).toHaveCSS('font-family', /^["']?Krona One["']?(?:,|$)/, { timeout: 12_000 })
-    await expect(heading).toHaveCSS('font-size', '26px')
-    await expect(heading).toHaveCSS('line-height', '32px')
-    await expect(heading).toHaveCSS('font-weight', '400')
-    await expect(button(page, 'Sign in with a passkey')).toHaveCSS('height', '48px')
-    await expect(button(page, 'Continue')).toHaveCSS('height', '48px')
-    await expect(field(page, 'Email')).toHaveCSS('height', '48px')
+    const phone = info.project.name === 'host-phone'
+    await expect(heading).toHaveCSS('font-family', await page.locator('body').evaluate(el => getComputedStyle(el).fontFamily), { timeout: 12_000 })
+    await expect(heading).toHaveCSS('font-size', phone ? '24px' : '28px')
+    await expect(heading).toHaveCSS('line-height', phone ? '30px' : '32px')
+    await expect(heading).toHaveCSS('font-weight', '700')
+    await expect(button(page, 'Sign in with a passkey')).toHaveCSS('height', phone ? '50px' : '44px')
+    await expect(button(page, 'Continue')).toHaveCSS('height', phone ? '50px' : '44px')
+    await expect(field(page, 'Email')).toHaveCSS('height', '52px')
+    await expect(page.locator('.auth-sub')).toHaveCSS('line-height', '22px')
+    await expect(page.locator('.auth-small')).toHaveText('New here? Create account')
+    await chooseEmail(page)
+    await expect(page.locator('.account-chip')).toHaveCSS('height', '44px')
+    await expect(page.locator('.account-chip__email')).toHaveCSS('font-size', '14px')
+    await expect(field(page, 'Password')).toHaveCSS('height', '52px')
   })
 
   test('15 sign-in screens set document.title', async ({ page }) => {

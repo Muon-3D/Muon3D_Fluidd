@@ -29,6 +29,7 @@ export interface AccountPageState {
   firstLoadError: Ref<unknown | null>
   reloadKey: Ref<number>
   reauth: Ref<ReauthPrompt>
+  deferLoadError?: (err: unknown) => boolean
   reportFirstLoadError: (err: unknown) => void
   retry: () => void
   refreshMe: () => Promise<void>
@@ -55,6 +56,7 @@ export function provideAccountPage (): AccountPageState {
   const deleting = computed(() => Boolean(me.value?.account.deletion))
 
   function reportFirstLoadError (err: unknown) {
+    if (state.deferLoadError?.(err)) return
     if (isUnauthorized(err) && redirectToSignIn()) return
     firstLoadError.value = err
   }

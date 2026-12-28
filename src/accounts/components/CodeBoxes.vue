@@ -155,7 +155,7 @@ export default defineComponent({
   height: 56px;
   padding: 0;
   border: 0;
-  border-radius: var(--m3d-radius-sm);
+  border-radius: 14px;
   background: var(--m3d-fill);
   color: var(--m3d-text);
   font: 500 22px / 1 var(--m3d-font-mono);
@@ -178,12 +178,5 @@ export default defineComponent({
   margin: 8px 0 0;
   color: var(--m3d-danger);
   font: 400 13px / 18px var(--m3d-font-sans);
-}
-
-@media (width < 768px) {
-  .code-boxes__input {
-    height: 52px;
-    font-size: 21px;
-  }
 }
 </style>

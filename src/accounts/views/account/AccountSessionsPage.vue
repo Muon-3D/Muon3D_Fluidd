@@ -21,6 +21,7 @@
           #end
         >
           <AButton
+            id="sign-out"
             variant="danger"
             size="sm"
             write
@@ -123,19 +124,59 @@
         </div>
       </ACard>
 
-      <!-- Remembered browsers: endpoint GET/DELETE /v1/me/remembered-browsers not yet shipped -->
       <ACard
+        v-if="browsersSupported"
         title="Remembered on"
         class="ses-span-12"
         data-tid="remembered-browsers-card"
       >
         <p class="ses-lead">
-          Browsers that keep this account on their account chooser. Forgetting removes the chip; it does not sign anything out.
+          These browsers show this account on their account chooser. Forgetting removes the account from the chooser and keeps all sessions signed in.
         </p>
-        <AEmpty
-          title="No browser remembers this account"
-          line="Managing remembered browsers across devices will appear here once supported by the account service."
+        <p
+          v-if="browserState === 'loading'"
+          role="status"
+          class="ses-lead"
+        >
+          Loading remembered browsers…
+        </p>
+        <AErrorCard
+          v-else-if="browserState === 'error'"
+          compact
+          title="Couldn't load remembered browsers."
+          @retry="loadBrowsers"
         />
+        <AEmpty
+          v-else-if="!browsers.length"
+          title="No browser remembers this account"
+        />
+        <template v-else>
+          <div
+            v-for="browser in browsers"
+            :key="browser.id"
+            class="ses-browser"
+            data-tid="remembered-browser"
+          >
+            <span>
+              {{ browser.device_label }}
+              <span
+                v-if="browser.current"
+                class="ses-tag"
+              >This browser</span>
+            </span>
+            <AButton
+              size="sm"
+              write
+              :aria-label="`Forget on ${browser.device_label}`"
+              :loading="forgetting === browser.id"
+              :disabled="Boolean(forgetting)"
+              data-tid="forget-browser"
+              @click="forget(browser)"
+            >
+              Forget
+            </AButton>
+          </div>
+        </template>
       </ACard>
     </template>
 
@@ -172,7 +213,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
-import { accountsApi, ApiProblem, isMissingEndpoint, isUnauthorized, redirectToSignIn } from '../../services/account-api'
+import { accountsApi, ApiProblem, isMissingEndpoint, isUnauthorized, redirectToSignIn, type RememberedBrowser } from '../../services/account-api'
 import { groupSessionsToDevices, type DeviceSessionRow } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
@@ -192,6 +233,50 @@ export default defineComponent({
     const signingOutId = ref('')
     const confirmEverywhere = ref(false)
     const endingAll = ref(false)
+
+    const browsers = ref<RememberedBrowser[]>([])
+    const browsersSupported = ref(false)
+    const browserState = ref<'loading' | 'ready' | 'error'>('loading')
+    const forgetting = ref('')
+    let browserRequest = 0
+
+    async function loadBrowsers () {
+      const current = ++browserRequest
+      browserState.value = 'loading'
+      try {
+        const list = await accountsApi.rememberedBrowsers()
+        if (current !== browserRequest) return
+        browsers.value = list ?? []
+        browsersSupported.value = list !== null
+        browserState.value = 'ready'
+      } catch (err) {
+        if (current !== browserRequest) return
+        if (!browsersSupported.value) return
+        if (isUnauthorized(err) && redirectToSignIn()) return
+        browserState.value = 'error'
+      }
+    }
+
+    async function forget (browser: RememberedBrowser) {
+      if (forgetting.value || page.writesDisabled.value) return
+      forgetting.value = browser.id
+      try {
+        const removed = await page.withReauth(body => accountsApi.forgetBrowser(browser.id, body), 'Confirm it’s you to forget this browser.')
+        if (removed === undefined) return
+        if (!removed) throw new Error()
+        browsers.value = browsers.value.filter(row => row.id !== browser.id)
+        if (browserState.value === 'loading') await loadBrowsers()
+        showToast({ kind: 'success', text: `Account forgotten on ${browser.device_label}.` })
+      } catch (err) {
+        if (isMissingEndpoint(err)) {
+          browsersSupported.value = false
+          return
+        }
+        showToast({ kind: 'error', text: 'Couldn’t forget this browser. Try again.' })
+      } finally {
+        forgetting.value = ''
+      }
+    }
 
     const hasOtherDevices = computed(() => rows.value.some(r => !r.current))
 
@@ -246,11 +331,22 @@ export default defineComponent({
       }
     }
 
-    onMounted(load)
-    watch(() => page.reloadKey.value, load)
+    function loadPage () {
+      load()
+      loadBrowsers()
+    }
+
+    onMounted(loadPage)
+    watch(() => page.reloadKey.value, loadPage)
 
     return {
       rows,
+      browsers,
+      browsersSupported,
+      browserState,
+      forgetting,
+      forget,
+      loadBrowsers,
       loadError,
       hasOtherDevices,
       signingOutId,
@@ -285,6 +381,22 @@ export default defineComponent({
   margin: -4px 0 0;
   color: var(--m3d-text-muted);
   font-size: 13px;
+}
+
+.ses-browser {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--m3d-border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.ses-browser .ses-tag {
+  white-space: nowrap;
+  margin-left: 6px;
 }
 
 .ses-table {

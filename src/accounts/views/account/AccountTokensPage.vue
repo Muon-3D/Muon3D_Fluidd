@@ -1,11 +1,26 @@
 <template>
   <div class="tok-wrap">
-    <h1 class="tok-title">
-      API &amp; tokens
-    </h1>
-    <p class="tok-lead">
-      Personal access tokens let your own scripts and tools use the Muon3D API as you. Give each one only what it needs, and an end date.
-    </p>
+    <header class="tok-header">
+      <div>
+        <h1 class="tok-title">
+          API &amp; tokens
+        </h1>
+        <p class="tok-lead">
+          Personal access tokens let your own scripts and tools use the Muon3D API as you. Give each one only what it needs, and an end date.
+        </p>
+      </div>
+      <AButton
+        v-if="loaded && !loadError && groups.length"
+        variant="primary"
+        size="sm"
+        icon="plus"
+        write
+        data-tid="tokens-make"
+        @click="openMake"
+      >
+        Create token
+      </AButton>
+    </header>
 
     <AErrorCard
       v-if="loadError"
@@ -15,38 +30,36 @@
 
     <template v-else>
       <ACard
-        title="Tokens"
         class="tok-span-12"
         data-tid="tokens-card"
       >
-        <template #end>
-          <AButton
-            variant="primary"
-            size="sm"
-            icon="plus"
-            write
-            data-tid="tokens-make"
-            @click="openMake"
-          >
-            Create token
-          </AButton>
-        </template>
-
         <AEmpty
           v-if="loaded && !tokens.length"
           title="No tokens yet"
-          line="Create one for a script or tool that should use the Muon3D API as you."
+          :line="groups.length ? 'Create one for a script or tool that should use the Muon3D API as you.' : ''"
         />
 
         <div
           v-else-if="tokens.length"
           class="tok-table-wrap"
         >
-          <table class="tok-table">
+          <table
+            class="tok-table"
+            aria-label="Personal access tokens"
+          >
+            <colgroup>
+              <col class="tok-col-name">
+              <col class="tok-col-access">
+              <col class="tok-col-created">
+              <col class="tok-col-used">
+              <col class="tok-col-expiry">
+              <col class="tok-col-action">
+            </colgroup>
             <thead>
               <tr>
                 <th>Name</th>
                 <th>Can use</th>
+                <th>Created</th>
                 <th>Last used</th>
                 <th>Expires</th>
                 <th class="tok-th-act">
@@ -66,20 +79,37 @@
                   <code class="tok-id">{{ row.id4 }}</code>
                 </td>
                 <td data-label="Can use">
-                  {{ row.canUse }}
+                  <span
+                    class="tok-scope"
+                    :class="{ 'tok-scope--all': row.full }"
+                  >{{ row.scope }}</span>
+                  <small :title="row.canUse">{{ row.canUse }}</small>
+                </td>
+                <td data-label="Created">
+                  {{ row.created }}
                 </td>
                 <td data-label="Last used">
                   {{ row.lastUsed }}
+                  <small
+                    v-if="row.usedBy"
+                    :title="row.usedBy"
+                  >{{ row.usedBy }}</small>
                 </td>
-                <td
-                  data-label="Expires"
-                  :class="{ 'tok-soon': row.soon }"
-                >
-                  {{ row.expires }}
+                <td data-label="Expires">
+                  <span :class="{ 'tok-soon': row.soon }">
+                    <AIcon
+                      v-if="row.soon"
+                      name="triangle-alert"
+                      :size="13"
+                    />
+                    {{ row.expires }}
+                  </span>
+                  <small v-if="row.endDate">{{ row.endDate }}</small>
                 </td>
                 <td class="tok-act">
                   <AButton
                     v-if="!row.ended"
+                    icon="rotate-cw"
                     size="sm"
                     write
                     :data-tid="`token-rotate-${row.id}`"
@@ -103,17 +133,21 @@
         </div>
       </ACard>
 
-      <ACard
-        class="tok-span-12"
-        muted
-      >
-        <p class="tok-info">
-          <b>A token can never do more than you can,</b> and only the parts you picked. Apps made by other companies are under Connected apps, not here.
-          <span
-            v-if="limit"
-            data-tid="tokens-count"
-          >{{ activeCount }} of {{ limit }} tokens.</span>
+      <ACard class="tok-span-12 tok-info">
+        <AIcon
+          name="info"
+          :size="20"
+        />
+        <p>
+          <b>A token can never do more than you can,</b> and only the parts you picked.
+          See token changes in <a href="/account">Recent activity</a>.
+          Apps made by other companies are under <a href="/account/apps">Connected apps</a>.
         </p>
+        <span
+          v-if="limit"
+          class="tok-count"
+          data-tid="tokens-count"
+        >{{ activeCount }} of {{ limit }} tokens.</span>
       </ACard>
     </template>
 
@@ -182,7 +216,13 @@
             >{{ customError }}</span>
           </template>
           <span
-            v-if="!customError"
+            v-if="noExpiry"
+            class="tok-warn"
+            role="alert"
+            data-tid="tokens-expiry-warning"
+          >No expiry. This token keeps working until you revoke it. Choose an end date when you can.</span>
+          <span
+            v-else-if="!customError"
             class="tok-note"
           >Ends {{ endDate }}. We email you a week before.</span>
         </div>
@@ -191,19 +231,28 @@
           <legend class="tok-label">
             Where it works
           </legend>
-          <label
-            v-for="app in apps"
-            :key="app.id"
-            class="tok-check"
-          >
-            <input
-              v-model="chosenApps"
-              type="checkbox"
-              :value="app.id"
-              :data-tid="`tokens-app-${app.id}`"
+          <div class="tok-apps">
+            <label
+              v-for="app in apps"
+              :key="app.id"
+              class="tok-app"
+              :class="{ 'tok-app--on': chosenApps.includes(app.id) }"
             >
-            <span>{{ app.label }}</span>
-          </label>
+              <input
+                v-model="chosenApps"
+                type="checkbox"
+                :value="app.id"
+                :data-tid="`tokens-app-${app.id}`"
+              >
+              <span>{{ app.label }}</span>
+              <AIcon
+                v-if="chosenApps.includes(app.id)"
+                name="check"
+                :size="13"
+              />
+            </label>
+          </div>
+          <span class="tok-note">Choosing an app suggests permissions. You can change them below.</span>
         </fieldset>
 
         <fieldset
@@ -266,25 +315,35 @@
           <legend class="tok-label">
             What it can do
           </legend>
-          <div
-            v-for="group in groups"
-            :key="group.name"
-            class="tok-group"
-          >
-            <b>{{ group.name }}</b>
-            <label
-              v-for="p in group.items"
-              :key="p.id"
-              class="tok-check"
+          <div class="tok-permissions">
+            <div
+              v-for="group in groups"
+              :key="group.name"
+              class="tok-group"
             >
-              <input
-                v-model="chosenPermissions"
-                type="checkbox"
-                :value="p.id"
-                :data-tid="`tokens-perm-${p.id}`"
+              <b>{{ group.name }}</b>
+              <div
+                v-for="p in group.items"
+                :key="p.id"
               >
-              <span>{{ p.label }} <em>· {{ p.help }}</em></span>
-            </label>
+                <label class="tok-check">
+                  <input
+                    type="checkbox"
+                    :value="p.id"
+                    :checked="chosenPermissions.includes(p.id)"
+                    :data-tid="`tokens-perm-${p.id}`"
+                    @change="choosePermission(p.id, $event)"
+                  >
+                  <span>{{ p.label }} <em>· {{ p.help }}</em>
+                    <small
+                      v-if="sources[p.id] && chosenPermissions.includes(p.id)"
+                      class="tok-from"
+                      data-tid="tokens-from"
+                    >from {{ sources[p.id].join(', ') }}</small>
+                  </span>
+                </label>
+              </div>
+            </div>
           </div>
           <span
             v-if="strong"
@@ -340,7 +399,7 @@
           data-tid="tokens-copy-status"
         >{{ copied ? 'Token copied' : `Press ${copyKey} to copy` }}</span>
         <p class="tok-warn">
-          If you lose it, it can't be shown again. Revoke it and make another.
+          If you lose it, it can't be shown again. Rotate the token to get a new secret.
         </p>
         <dl class="tok-dl">
           <dt>Name</dt>
@@ -365,7 +424,14 @@
 
       <template #footer>
         <template v-if="!fresh">
-          <AButton @click="sheetClose">
+          <span class="tok-listed">
+            {{ chosenPermissions.length }} {{ chosenPermissions.length === 1 ? 'permission' : 'permissions' }}
+            <template v-if="!customError"> · {{ noExpiry ? 'No expiry' : 'ends ' + endDate }}</template>
+          </span>
+          <AButton
+            :disabled="making"
+            @click="sheetClose"
+          >
             Cancel
           </AButton>
           <AButton
@@ -373,6 +439,7 @@
             type="submit"
             form="tok-form"
             :loading="making"
+            write
             :disabled="!ready || making"
             data-tid="tokens-create"
           >
@@ -417,31 +484,75 @@
     <ADialog
       :open="rotating !== null"
       eyebrow="Rotate token"
+      :persistent="rotatingBusy"
       :title="rotating ? `Rotate “${rotating.name}”?` : ''"
       @close="rotating = null"
     >
       <p>You get a new secret, shown once. The token keeps its name, what it can do and when it ends.</p>
-      <label
-        class="tok-label"
-        for="tok-grace"
-      >Keep the old secret working for (hours)</label>
-      <input
-        id="tok-grace"
-        v-model="grace"
-        class="tok-input"
-        type="number"
-        min="0"
-        :max="graceMax"
-        inputmode="numeric"
-        data-tid="tokens-grace"
-      >
-      <span
-        class="tok-note"
-        data-tid="tokens-grace-help"
-      >{{ graceFieldError || 'Gives you time to change it in your scripts. 0 stops the old secret now.' }}</span>
+      <fieldset class="tok-field tok-grace">
+        <legend class="tok-label">
+          The old secret keeps working for
+        </legend>
+        <label
+          class="tok-radio"
+          :class="{ 'tok-radio--on': grace === '24' }"
+        >
+          <input
+            v-model="grace"
+            type="radio"
+            name="grace"
+            value="24"
+            data-tid="tokens-grace-day"
+          >
+          <span>
+            <b>24 hours</b>
+            <span>{{ tomorrow }} so you have time to update your scripts.</span>
+          </span>
+        </label>
+        <label
+          class="tok-radio"
+          :class="{ 'tok-radio--on': grace === '0' }"
+        >
+          <input
+            v-model="grace"
+            type="radio"
+            name="grace"
+            value="0"
+            data-tid="tokens-grace-now"
+          >
+          <span>
+            <b>No grace period</b>
+            <span>Stop the old secret now.</span>
+          </span>
+        </label>
+        <details>
+          <summary>{{ grace === '24' || grace === '0' || graceFieldError ? 'Custom hours' : grace + ' hours' }}</summary>
+          <label
+            class="tok-label"
+            for="tok-grace"
+          >Hours</label>
+          <input
+            id="tok-grace"
+            v-model="grace"
+            class="tok-input tok-input--short"
+            type="number"
+            min="0"
+            :max="graceMax"
+            inputmode="numeric"
+            data-tid="tokens-grace"
+          >
+        </details>
+        <span
+          v-if="graceFieldError"
+          class="tok-error"
+          role="alert"
+          data-tid="tokens-grace-help"
+        >{{ graceFieldError }}</span>
+      </fieldset>
       <template #actions>
         <AButton
           data-dialog-cancel
+          :disabled="rotatingBusy"
           @click="rotating = null"
         >
           Cancel
@@ -503,6 +614,7 @@ import {
   customDays,
   customDaysError,
   DEFAULT_EXPIRY_DAYS,
+  DEFAULT_GRANTABLE,
   endsOn,
   EXPIRY_CHOICES,
   GRACE_DEFAULT_HOURS,
@@ -513,6 +625,7 @@ import {
   lastUsedText,
   MAX_TOKEN_PRINTERS,
   needsSecondFactor,
+  permissionSources,
   printerChoiceError,
   printerPickerApplies,
   summaryText,
@@ -521,8 +634,11 @@ import {
   TOKEN_PERMISSIONS,
   tryItCommand,
   validName,
+  writesPrinters,
   type TokenAppId
 } from '../../services/token-axes'
+import { dayText } from '../../services/account-models'
+import AIcon from '../../ui/AIcon.vue'
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
 import ADialog from '../../ui/ADialog.vue'
@@ -534,6 +650,10 @@ import { showToast } from '../../ui/toast'
 import { useAccountPage } from './page-state'
 
 const DEFAULT_APPS: TokenAppId[] = ['cli']
+
+function tokenLabel (token: AccountToken): string {
+  return token.last4 ? `mpat_…${token.last4.slice(-4)}` : `${token.prefix.slice(0, 8)}…`
+}
 
 /** What the console said, in the page's words. */
 function failure (err: unknown): string {
@@ -553,7 +673,7 @@ function failure (err: unknown): string {
 
 export default defineComponent({
   name: 'AccountTokensPage',
-  components: { AButton, ACard, ADialog, AEmpty, AErrorCard, ASegmented, ASheet },
+  components: { AIcon, AButton, ACard, ADialog, AEmpty, AErrorCard, ASegmented, ASheet },
   setup () {
     const page = useAccountPage()
     const tokens = ref<AccountToken[]>([])
@@ -566,7 +686,17 @@ export default defineComponent({
     const nameTouched = ref(false)
     const days = ref(String(DEFAULT_EXPIRY_DAYS))
     const chosenApps = ref<TokenAppId[]>([...DEFAULT_APPS])
-    const chosenPermissions = ref<string[]>(['files:read'])
+    const grantable = ref<string[]>(DEFAULT_GRANTABLE)
+    const allowNoExpiry = ref(false)
+    const overrides = ref<Record<string, boolean>>({})
+    const sources = computed(() => permissionSources(chosenApps.value, grantable.value))
+    const chosenPermissions = computed(() => TOKEN_PERMISSIONS
+      .map(p => p.id)
+      .filter(id => grantable.value.includes(id) && (overrides.value[id] ?? Boolean(sources.value[id]))))
+
+    function choosePermission (id: string, event: Event) {
+      overrides.value = { ...overrides.value, [id]: (event.target as HTMLInputElement).checked }
+    }
     const making = ref(false)
     const formError = ref('')
 
@@ -584,6 +714,7 @@ export default defineComponent({
     /** Set while the sheet shows a rotated secret rather than a new token. */
     const rotatedName = ref('')
     const graceLine = ref('')
+    const tomorrow = ref('')
     const graceFieldError = computed(() => graceError(grace.value.trim() === '' ? Number.NaN : Number(grace.value)))
 
     const newId = ref('')
@@ -594,28 +725,31 @@ export default defineComponent({
 
     const choice = computed(() => ({ apps: chosenApps.value, permissions: chosenPermissions.value }))
     const nameError = computed(() => validName(name.value))
-    const ready = computed(() => canCreate(name.value, choice.value) && expiryDays.value !== null && !printerError.value)
+    const noExpiry = computed(() => days.value === 'never' && allowNoExpiry.value)
+    const ready = computed(() => canCreate(name.value, choice.value) && (noExpiry.value || expiryDays.value !== null) && !printerError.value)
     const strong = computed(() => needsSecondFactor(chosenPermissions.value))
     const summary = computed(() => summaryText(choice.value))
     const printerMode = ref<'all' | 'some'>('all')
     const chosenPrinters = ref<string[]>([])
     const ownedPrinters = computed(() => page.printers.value)
     const showPrinters = computed(() => ownedPrinters.value.length > 0 && printerPickerApplies(chosenPermissions.value))
-    const writesFiles = computed(() => chosenPermissions.value.includes('files:write'))
+    const writesFiles = computed(() => writesPrinters(chosenPermissions.value))
     const printerError = computed(() => (showPrinters.value
       ? printerChoiceError(printerMode.value, chosenPrinters.value.length, ownedPrinters.value.length, chosenPermissions.value)
       : ''))
     const customText = ref('')
-    const expiryDays = computed(() => (days.value === CUSTOM_EXPIRY ? customDays(customText.value) : Number(days.value)))
+    const expiryDays = computed(() => customDays(days.value === CUSTOM_EXPIRY ? customText.value : days.value))
+    const expiries = computed(() => [
+      ...EXPIRY_CHOICES,
+      { value: CUSTOM_EXPIRY, label: 'Custom' },
+      ...(allowNoExpiry.value ? [{ value: 'never', label: 'No expiry', icon: 'triangle-alert' as const }] : [])
+    ])
     const customError = computed(() => (days.value === CUSTOM_EXPIRY ? customDaysError(customText.value) : ''))
     const endDate = computed(() => endsOn(expiryDays.value ?? 0))
-    // The accounts client has account, printers:read and printers:write.
-    // The printer-read axis also requires camera access, which this client lacks.
-    const grantable = ['files:read', 'files:write', 'account:read']
-    const groups = TOKEN_GROUPS.map(g => ({
-      name: g,
-      items: TOKEN_PERMISSIONS.filter(p => p.group === g && grantable.includes(p.id))
-    })).filter(group => group.items.length)
+    const groups = computed(() => TOKEN_GROUPS.map(name => ({
+      name,
+      items: TOKEN_PERMISSIONS.filter(p => p.group === name && grantable.value.includes(p.id))
+    })).filter(group => group.items.length))
     const copyKey = computed(() => (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘C' : 'Ctrl+C'))
 
     const activeCount = computed(() => tokens.value.filter(t => t.status === 'active').length)
@@ -625,10 +759,15 @@ export default defineComponent({
         id: t.id,
         token: t,
         name: t.name,
-        id4: t.last4 ? `mpat_…${t.last4}` : `${t.prefix}…`,
-        canUse: canUseText(t),
+        id4: tokenLabel(t),
+        full: t.scope === 'everything',
+        scope: t.scope === 'everything' ? 'Everything' : t.scope === 'apps' ? 'Certain apps' : t.permissions?.length ? 'Certain permissions' : 'Older token',
+        canUse: t.scope === 'everything' ? 'Full account' : canUseText(t),
+        created: t.created_at ? dayText(t.created_at) : '—',
         lastUsed: lastUsedText(t),
-        expires: expires.text,
+        usedBy: t.last_used_at ? [t.last_used_place, t.last_used_client].filter(Boolean).join(' · ') : '',
+        expires: t.expires_at === null && t.status === 'active' ? 'No expiry' : expires.text,
+        endDate: t.expires_at ? endsOn(0, t.expires_at * 1000) : '',
         soon: expires.soon && t.status === 'active',
         isNew: t.id === newId.value,
         ended: t.status !== 'active'
@@ -636,12 +775,15 @@ export default defineComponent({
     }))
 
     const freshSummary = computed(() => (fresh.value ? canUseText(fresh.value) : ''))
-    const freshExpires = computed(() => (fresh.value ? (fresh.value.expires_at ? endsOn(0, fresh.value.expires_at * 1000) : 'No end date') : ''))
-    const freshId = computed(() => (fresh.value?.last4 ? `mpat_…${fresh.value.last4}` : fresh.value ? `${fresh.value.prefix}…` : ''))
+    const freshExpires = computed(() => (fresh.value ? (fresh.value.expires_at ? endsOn(0, fresh.value.expires_at * 1000) : 'No expiry') : ''))
+    const freshId = computed(() => fresh.value ? tokenLabel(fresh.value) : '')
     const tryIt = computed(() => tryItCommand(fresh.value?.permissions ?? chosenPermissions.value))
 
     function canUseText (t: AccountToken): string {
       if (t.scope === 'everything') return 'Everything'
+      if (t.scope === 'apps' && Array.isArray(t.apps) && !t.permissions?.length) {
+        return t.apps.map(id => TOKEN_APPS.find(app => app.id === id)?.label ?? id).join(', ')
+      }
       if (t.permissions?.length) {
         return summaryText({
           apps: Array.isArray(t.apps) ? (t.apps as TokenAppId[]) : TOKEN_APPS.map(a => a.id),
@@ -651,17 +793,29 @@ export default defineComponent({
       return 'Older token'
     }
 
+    // Both the list and shell refreshes can replace this page. Keep a one-time result
+    // visible until it is acknowledged, then resume the normal sign-in or error path.
+    let pendingError: unknown
+    function deferLoadError (err: unknown) {
+      if (!fresh.value) return false
+      if (!isUnauthorized(pendingError)) pendingError = err
+      return true
+    }
+
     async function load () {
       loadError.value = false
       try {
         const res = await accountsApi.tokens()
         tokens.value = res.tokens
         limit.value = res.limit
+        grantable.value = Array.isArray(res.grantable_permissions) ? res.grantable_permissions : DEFAULT_GRANTABLE
+        allowNoExpiry.value = res.allow_no_expiry === true
         loaded.value = true
       } catch (err) {
-        if (isUnauthorized(err)) return redirectToSignIn()
+        if (isUnauthorized(err)) return page.reportFirstLoadError(err)
         if (isMissingEndpoint(err)) {
           tokens.value = []
+          grantable.value = []
           loaded.value = true
           return
         }
@@ -675,7 +829,7 @@ export default defineComponent({
       days.value = String(DEFAULT_EXPIRY_DAYS)
       customText.value = ''
       chosenApps.value = [...DEFAULT_APPS]
-      chosenPermissions.value = ['files:read']
+      overrides.value = {}
       printerMode.value = 'all'
       chosenPrinters.value = []
       formError.value = ''
@@ -685,18 +839,19 @@ export default defineComponent({
 
     async function create () {
       nameTouched.value = true
-      if (!ready.value || making.value) return
+      if (!ready.value || making.value || page.writesDisabled.value) return
       making.value = true
       formError.value = ''
       try {
+        const body = {
+          name: name.value.trim(),
+          expires_in_days: expiryDays.value,
+          apps: [...chosenApps.value],
+          permissions: [...chosenPermissions.value],
+          ...(showPrinters.value && printerMode.value === 'some' ? { printer_ids: [...chosenPrinters.value] } : {})
+        }
         const made = await page.withReauth(
-          reauth => accountsApi.createToken({
-            name: name.value.trim(),
-            expires_in_days: expiryDays.value as number,
-            apps: [...chosenApps.value],
-            permissions: [...chosenPermissions.value],
-            ...(showPrinters.value && printerMode.value === 'some' ? { printer_ids: [...chosenPrinters.value] } : {})
-          }, reauth),
+          reauth => accountsApi.createToken(body, reauth),
           'Confirm it’s you to make a token.'
         )
         if (!made) return
@@ -753,6 +908,11 @@ export default defineComponent({
       forget()
       sheet.value = null
       if (madeId) highlight(madeId)
+      if (pendingError) {
+        const err = pendingError
+        pendingError = undefined
+        page.reportFirstLoadError(err)
+      }
     }
 
     /** The row just made or rotated glows for a few seconds, so it is easy to find in the list. */
@@ -763,11 +923,12 @@ export default defineComponent({
     }
 
     function sheetClose () {
-      closeSheet()
+      if (!making.value) closeSheet()
     }
 
     /** ×, Escape and the scrim ask first while a secret is on screen (E04 11.2). */
     function beforeClose (): boolean {
+      if (making.value) return false
       if (!fresh.value) return true
       confirmingClose.value = true
       return false
@@ -795,6 +956,7 @@ export default defineComponent({
 
     function openRotate (token: AccountToken) {
       grace.value = String(GRACE_DEFAULT_HOURS)
+      tomorrow.value = graceEndText(Math.floor(Date.now() / 1000) + GRACE_DEFAULT_HOURS * 3600)
       rotating.value = token
     }
 
@@ -853,9 +1015,13 @@ export default defineComponent({
       document.querySelector<HTMLElement>('[data-tid="tokens-keep-open"]')?.focus()
     })
 
-    onMounted(load)
+    onMounted(() => {
+      page.deferLoadError = deferLoadError
+      load()
+    })
     watch(() => page.reloadKey.value, load)
     onBeforeUnmount(() => {
+      if (page.deferLoadError === deferLoadError) delete page.deferLoadError
       // The secret goes with the page.
       forget()
       if (newTimer) clearTimeout(newTimer)
@@ -893,7 +1059,10 @@ export default defineComponent({
       endDate,
       groups,
       apps: TOKEN_APPS,
-      expiries: [...EXPIRY_CHOICES, { value: CUSTOM_EXPIRY, label: 'Custom' }],
+      expiries,
+      noExpiry,
+      sources,
+      choosePermission,
       fresh,
       freshSummary,
       freshExpires,
@@ -911,6 +1080,7 @@ export default defineComponent({
       graceFieldError,
       rotatedName,
       graceLine,
+      tomorrow,
       openRotate,
       rotate,
       revoking,
@@ -934,14 +1104,16 @@ export default defineComponent({
 <style scoped>
 .tok-wrap { display: contents; }
 
-.tok-title,
-.tok-lead { grid-column: span 12; margin: 0; }
-
-.tok-title { font: 600 22px / 1.2 var(--m3d-font-title); }
-.tok-lead { color: var(--m3d-text-muted); font-size: 14px; }
-.tok-span-12 { grid-column: span 12; }
-
-.tok-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tok-header, .tok-span-12 { grid-column: 1 / -1; }
+.tok-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.tok-title { font: 600 20px / 26px var(--m3d-font-sans); margin: 0 0 6px; }
+.tok-lead { color: var(--m3d-text-muted); font-size: 14px; margin: 0; max-width: 74ch; }
+.tok-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+.tok-col-name { width: 15%; }
+.tok-col-access { width: 23%; }
+.tok-col-created { width: 10%; }
+.tok-col-expiry { width: 14%; }
+.tok-col-action { width: 192px; }
 
 .tok-table thead th {
   height: 36px;
@@ -952,24 +1124,80 @@ export default defineComponent({
   text-align: left;
 }
 
-.tok-table tbody td { padding: 8px; border-bottom: 1px solid var(--m3d-border); vertical-align: top; }
+.tok-table tbody td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--m3d-border);
+  vertical-align: middle;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.tok-table small {
+  display: block;
+  margin-top: 3px;
+  color: var(--m3d-text-muted);
+  font-size: 12px;
+}
+
+.tok-scope {
+  display: inline-block;
+  font: 600 11px / 20px var(--m3d-font-sans);
+  padding: 0 8px;
+  border-radius: var(--m3d-radius-pill);
+  color: var(--m3d-accent-text);
+  background: var(--m3d-accent-soft);
+}
+
+.tok-scope--all {
+  background: color-mix(in srgb, var(--m3d-warning) 13%, transparent);
+  color: color-mix(in srgb, var(--m3d-warning) 70%, var(--m3d-text));
+}
+
+.tok-act .a-btn + .a-btn { margin-left: 6px; }
+.tok-info a { color: var(--m3d-accent-text); }
 .tok-table tbody tr:last-child td { border-bottom: 0; }
 .tok-row--ended { color: var(--m3d-text-muted); }
 .tok-th-act, .tok-act { text-align: right; }
 .tok-name { display: block; font-weight: 600; }
 .tok-id { color: var(--m3d-text); font: 12px var(--m3d-font-mono); }
-.tok-soon { color: var(--m3d-warning); }
-.tok-info { margin: 0; font-size: 13px; color: var(--m3d-text-muted); }
+.tok-soon { color: color-mix(in srgb, var(--m3d-warning) 72%, var(--m3d-text)); }
+.tok-soon svg { vertical-align: -2px; }
+.a-card.tok-info {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  font: 400 13px / 20px var(--m3d-font-sans);
+  color: var(--m3d-text-muted);
+}
+
+.tok-info svg { color: var(--m3d-accent-text); }
+.tok-info p { margin: 0; }
+
+.tok-count {
+  justify-self: end;
+  white-space: nowrap;
+  font-family: var(--m3d-font-mono);
+}
+
+@media (max-width: 600px) {
+  .a-card.tok-info { grid-template-columns: auto minmax(0, 1fr); }
+  .tok-count { grid-column: 2; }
+}
+
 .tok-info b { color: var(--m3d-text); }
 .tok-table-wrap { overflow-x: auto; }
 .tok-input--short { max-width: 120px; }
 
 /* A token just made or rotated: the soft accent the secret block uses, for a few seconds. */
 .tok-row--new td { background: var(--m3d-accent-soft); }
+/* On that accent the quiet colours fall under 4.5 to 1. */
+.tok-row--new :is(small, .tok-scope:not(.tok-scope--all)) { color: var(--m3d-text); }
 .tok-act .a-btn--danger { color: color-mix(in srgb, var(--m3d-danger) 55%, var(--m3d-text)); }
 
 /* Phone: each token is a card (E04 6.7′): name on top, then label and value lines, actions last. */
-@media (max-width: 640px) {
+@media (max-width: 1039px) {
+  .tok-table colgroup { display: none; }
   .tok-table, .tok-table tbody, .tok-table tr, .tok-table td { display: block; }
   .tok-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -1010,9 +1238,89 @@ export default defineComponent({
 
 .tok-input:focus-visible { outline: 3px solid var(--m3d-focus-ring); outline-offset: 2px; }
 .tok-fieldset { gap: 8px; }
-.tok-group { display: flex; flex-direction: column; gap: 4px; }
+.tok-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tok-app {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  border: 1px solid var(--m3d-border);
+  border-radius: var(--m3d-radius-pill);
+  padding: 0 11px;
+  font: 500 12.5px / 1.2 var(--m3d-font-sans);
+}
+
+.tok-app input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.tok-app:focus-within { outline: 3px solid var(--m3d-focus-ring); }
+
+.tok-app--on {
+  color: var(--m3d-accent-text);
+  border-color: currentColor;
+  background: var(--m3d-accent-soft);
+}
+
+.tok-permissions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+}
+
+.tok-from {
+  display: inline-block;
+  border-radius: var(--m3d-radius-pill);
+  padding: 0 6px;
+  font: 500 11px / 17px var(--m3d-font-sans);
+  background: var(--m3d-accent-soft);
+  color: var(--m3d-accent-text);
+}
+
+.tok-group { display: flex; flex-direction: column; gap: 6px; }
+.tok-group b { color: var(--m3d-text-muted); font: 500 11px / 14px var(--m3d-font-mono); }
+.tok-group .tok-check { font-size: 12.5px; line-height: 1.35; }
+.tok-check input { flex: none; accent-color: var(--m3d-accent); }
+
+@media (max-width: 520px) {
+  .tok-permissions { grid-template-columns: minmax(0, 1fr); }
+}
 .tok-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .tok-check em { color: var(--m3d-text-muted); font-style: normal; }
+.tok-grace { gap: 10px; }
+.tok-grace legend { padding: 0 0 8px; color: var(--m3d-text); }
+.tok-grace summary { color: var(--m3d-accent-text); cursor: pointer; }
+.tok-grace .tok-input { margin: 8px 0 0 8px; }
+.tok-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  cursor: pointer;
+  border-radius: var(--m3d-radius-md);
+  border: 1px solid var(--m3d-border);
+}
+
+.tok-radio--on {
+  background: var(--m3d-accent-soft);
+  border-color: var(--m3d-accent);
+}
+
+.tok-radio input { accent-color: var(--m3d-accent); }
+.tok-radio b { display: block; color: var(--m3d-text); }
+
 .tok-summary { margin: 0; padding: 10px 12px; border-radius: var(--m3d-radius-sm); background: var(--m3d-surface-2); font-size: 13px; }
 
 /* The secret: a read-only block, not a text box, so nothing keeps it for autofill or form history. */

@@ -9,6 +9,7 @@
  */
 import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
 import { leaveDoneNotice } from './notices'
+import { phoneApprovalEnabled } from './phone-feature'
 
 export { ApiOffline, ApiProblem }
 
@@ -35,7 +36,18 @@ export interface AccountProfile {
   staff_role?: string | null
 }
 
+export interface AccountApprover {
+  id: string
+  name: string
+  app?: string
+  created_at?: number
+  last_used_at?: number | null
+}
+
 export interface AccountSignInInfo {
+  approvers?: AccountApprover[]
+  app_approval?: boolean
+  authenticator?: boolean
   password: boolean
   passkeys: number
   identities: string[]
@@ -54,7 +66,17 @@ export interface AccountMe {
   email_pending?: { address: string, expires_at: number } | null
 }
 
+// Optional snapshot on a printer returned by the account list.
+export interface PrinterJob {
+  state: string
+  filename?: string | null
+  progress?: number | null
+  print_duration?: number | null
+  read_at?: number | null
+}
+
 export interface AccountPrinter {
+  job?: PrinterJob | null
   id: string
   name: string
   model?: string
@@ -115,6 +137,12 @@ export interface AccountIdentity {
   email: string | null
   label?: string | null
   created_at: number
+}
+
+export interface RememberedBrowser {
+  id: string
+  device_label: string
+  current?: boolean
 }
 
 export interface AccountSession {
@@ -230,7 +258,7 @@ export interface CreatedAccountToken extends AccountToken {
 
 export interface CreateAccountTokenBody {
   name: string
-  expires_in_days: number
+  expires_in_days: number | null
   apps: string[]
   permissions: string[]
   /** Only these printers. Left out: every printer (read-only tokens), or the printers owned now (a token that writes). */
@@ -240,6 +268,8 @@ export interface CreateAccountTokenBody {
 export interface AccountTokenList {
   tokens: AccountToken[]
   limit: number | null
+  grantable_permissions?: string[]
+  allow_no_expiry?: boolean
 }
 
 export interface ReauthBody {
@@ -273,6 +303,7 @@ export function redirectToSignIn (go: (url: string) => void = url => window.loca
 
 /** What sign-in says after a change that ended this session. */
 const doneTexts = {
+  email_links: 'Emailed sign-in links changed. Sign in again.',
   password: 'Password changed. Sign in with your new password.',
   two_step_on: 'Two-step verification is on. Sign in again with a code from your app.',
   two_step_off: 'Two-step verification is off. Sign in again.',
@@ -337,6 +368,11 @@ export function normalizeMe (raw: AccountMe): AccountMe {
     recovery_left: raw.sign_in?.recovery_left ?? (typeof left === 'number' ? left : undefined),
     email_links: raw.sign_in?.email_links
   }
+  if (phoneApprovalEnabled && Array.isArray(raw.sign_in?.approvers)) {
+    signIn.approvers = raw.sign_in.approvers
+    signIn.app_approval = raw.sign_in.app_approval
+    signIn.authenticator = raw.sign_in.authenticator
+  }
   return {
     ...raw,
     account,
@@ -356,6 +392,18 @@ function keepReportsChoice (prefs: AccountPreferences, saves = choiceSaves): Acc
   }
   return prefs
 }
+
+// Local phone approval fixture only.
+export const approverApi = phoneApprovalEnabled
+  ? {
+      rename: (id: string, name: string, reauth: ReauthBody) =>
+        req<{ ok: boolean }>('PATCH', `/v1/me/approvers/${encodeURIComponent(id)}`, { name, ...reauth }),
+      remove: (id: string, reauth: ReauthBody) =>
+        req<{ ok: boolean }>('DELETE', `/v1/me/approvers/${encodeURIComponent(id)}`, reauth),
+      setEnabled: (enabled: boolean, reauth: ReauthBody) =>
+        req<{ ok: boolean }>('PUT', '/v1/me/approvers', { enabled, ...reauth })
+    }
+  : undefined
 
 export const accountsApi = {
   config: () => optionalReq<AccountConfig>('GET', '/v1/config'),
@@ -411,6 +459,8 @@ export const accountsApi = {
     req<{ ok: boolean }>('POST', '/v1/me/reauth/passkey', { ceremony_id: ceremonyId, credential }),
 
   identities: async () => (await req<{ identities: AccountIdentity[] }>('GET', '/v1/me/identities')).identities ?? [],
+  setEmailLinks: (emailLinks: boolean, reauth: ReauthBody = {}) =>
+    req<{ ok: boolean, email_links: boolean, signed_out?: boolean }>('PUT', '/v1/me/sign-in-options', { email_links: emailLinks, ...reauth }),
   unlinkIdentity: (provider: string, reauth: ReauthBody = {}) =>
     req<{ ok: boolean, signed_out?: boolean }>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
 
@@ -425,14 +475,31 @@ export const accountsApi = {
   newRecoveryCodes: (reauth: ReauthBody = {}) =>
     req<{ ok: boolean, recovery_codes: string[], signed_out?: boolean }>('POST', '/v1/me/totp/recovery-codes', reauth),
 
+  rememberedBrowsers: async () => {
+    const result = await optionalReq<{ browsers: RememberedBrowser[] }>('GET', '/v1/me/remembered-browsers')
+    if (!result) return null
+    if (!Array.isArray(result.browsers) || !result.browsers.every(row =>
+      typeof row?.id === 'string' && row.id && row.id !== '..' && row.id !== '.' && typeof row.device_label === 'string'
+    )) throw new Error('Unexpected browser list')
+    return result.browsers
+  },
+  forgetBrowser: async (id: string, reauth: ReauthBody) => {
+    const res = await req<{ ok: boolean } | undefined>('DELETE', `/v1/me/remembered-browsers/${encodeURIComponent(id)}`, reauth)
+    return res === undefined || res.ok
+  },
   sessions: async () => (await req<{ sessions: AccountSession[] }>('GET', '/v1/me/sessions')).sessions ?? [],
   endDevice: (id: string) => req<{ ok: boolean, ended?: number }>('DELETE', `/v1/me/devices/${encodeURIComponent(id)}`),
   endSession: (id: string) => req<{ ok: boolean }>('DELETE', `/v1/me/sessions/${encodeURIComponent(id)}`),
   endOtherSessions: () => req<{ ok: boolean, ended?: number }>('DELETE', '/v1/me/sessions?scope=others'),
 
   tokens: async (): Promise<AccountTokenList> => {
-    const res = await req<{ tokens: AccountToken[], limit?: number }>('GET', '/v1/tokens')
-    return { tokens: res.tokens ?? [], limit: res.limit ?? null }
+    const res = await req<AccountTokenList>('GET', '/v1/tokens')
+    return {
+      tokens: res.tokens ?? [],
+      limit: res.limit ?? null,
+      grantable_permissions: res.grantable_permissions,
+      allow_no_expiry: res.allow_no_expiry === true
+    }
   },
   /** The second factor travels inside `reauth`, not beside the body (the console's make route). */
   createToken: (body: CreateAccountTokenBody, reauth: ReauthBody = {}) =>

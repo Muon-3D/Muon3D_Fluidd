@@ -56,6 +56,18 @@ async function fill (wrapper: ReturnType<typeof mountSignUp>['wrapper'], values:
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
+it('uses the standard sign-in spacing and offers one route back to sign-in after the form', () => {
+  const { wrapper } = mountSignUp({ client: 'fluidd' })
+  try {
+    expect(wrapper.get('h1').text()).toBe('Create an account')
+    expect(document.title).toBe('Create an account · MUON3D')
+    expect(wrapper.find('.auth-form--dense').exists()).toBe(false)
+    expect(wrapper.get('form + p').text().replace(/\s+/g, ' ')).toBe('Already have an account? Sign in instead')
+    expect(wrapper.findAll('form + p router-link-stub').length).toBe(1)
+    expect(wrapper.findAll('.strength__bars span').length).toBe(4)
+  } finally { wrapper.destroy() }
+})
+
 it('shows the spec error for every empty field and sends nothing', async () => {
   const { wrapper } = mountSignUp()
   await wrapper.find('form').trigger('submit')
@@ -93,7 +105,8 @@ it('puts a 409 on the email field with a Sign in instead link', async () => {
   await wrapper.find('form').trigger('submit')
   await flush()
   expect(wrapper.text()).toContain("There's already an account with this email.")
-  expect(wrapper.text()).toContain('Sign in instead')
+  expect(wrapper.get('.signup-taken').text()).toBe('Sign in instead')
+  expect(wrapper.text().match(/Sign in instead/g)).toHaveLength(1)
   wrapper.destroy()
 })
 

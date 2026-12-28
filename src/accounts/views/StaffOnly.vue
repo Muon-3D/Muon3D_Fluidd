@@ -1,28 +1,30 @@
 <template>
   <AuthLayout art="gate">
+    <p class="staff-place">
+      MUON3D staff only
+    </p>
     <h1
       class="auth-h1"
       tabindex="-1"
     >
       {{ heading }}
     </h1>
-    <p
-      v-if="name"
-      class="auth-text"
+    <StaffProgress
+      mode="staff-only"
+      :context="context"
+    />
+    <AButton
+      :href="control"
+      variant="primary"
     >
-      Hi {{ name }}. You're signed in to your Muon3D account.
-    </p>
+      Go to Control
+      <AIcon name="arrow-right" />
+    </AButton>
     <router-link
-      class="auth-link"
-      to="/account"
+      class="staff-switch"
+      :to="switchAccount"
     >
-      Go to your account
-    </router-link>
-    <router-link
-      class="auth-link"
-      to="/signin"
-    >
-      Sign in with another account
+      Switch account
     </router-link>
   </AuthLayout>
 </template>
@@ -30,30 +32,62 @@
 <script lang="ts">
 import { defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import AuthLayout from '../components/AuthLayout.vue'
-import { getConfirmContext } from '../services/confirm'
+import StaffProgress from '../components/StaffProgress.vue'
+import { getConfirmContext, type ConfirmContext } from '../services/confirm'
+import { controlOrigin } from '../services/links'
+import { confirmReturn, staffSite } from '../services/return'
+import AButton from '../ui/AButton.vue'
+import AIcon from '../ui/AIcon.vue'
 
 const heading = 'This area is for Muon3D staff'
 
 export default defineComponent({
   name: 'StaffOnly',
-  components: { AuthLayout },
+  components: { AButton, AIcon, AuthLayout, StaffProgress },
   setup () {
     const vm = getCurrentInstance()!.proxy
-    const name = ref('')
+    const from = vm.$route.query.from
+    const client = typeof from === 'string' && from ? from : 'admin'
+    const target = staffSite(client) && confirmReturn({ client, return: vm.$route.params?.return })
+    const switchAccount = {
+      path: '/signin',
+      query: { switch: '1', ...(staffSite(client) ? { client, other: '1' } : {}), ...(target ? { return: target } : {}) }
+    }
+    const context = ref<ConfirmContext>()
     const controller = new AbortController()
     onBeforeUnmount(() => controller.abort())
     onMounted(async () => {
       document.title = heading + ' · MUON3D'
-      const from = vm.$route.query.from
-      const client = typeof from === 'string' && from ? from : 'admin'
       try {
-        const context = await getConfirmContext(client, controller.signal)
-        if (!controller.signal.aborted) name.value = context.account.display_name
+        const result = await getConfirmContext(client, controller.signal)
+        if (!controller.signal.aborted && result.staff === false) context.value = result
       } catch {
         // Both links are available even without an active session.
       }
     })
-    return { heading, name }
+    return { heading, context, control: controlOrigin(), switchAccount }
   }
 })
 </script>
+
+<style scoped>
+.staff-switch {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: var(--m3d-radius-pill);
+  background: var(--m3d-fill);
+  color: var(--m3d-text);
+  font: 600 14px / 20px var(--m3d-font-sans);
+  text-decoration: none;
+}
+
+.staff-switch:hover {
+  background: var(--m3d-fill-strong);
+}
+
+.staff-switch:focus-visible {
+  outline: 3px solid var(--m3d-focus-ring);
+  outline-offset: 2px;
+}
+</style>

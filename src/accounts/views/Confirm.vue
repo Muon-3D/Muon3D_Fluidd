@@ -2,7 +2,7 @@
   <AuthLayout art="gate">
     <p
       v-if="app"
-      class="confirm-place"
+      class="staff-place"
     >
       MUON3D staff · {{ app }}
     </p>
@@ -12,12 +12,14 @@
     >
       {{ heading }}
     </h1>
-    <p
-      v-if="context && mode !== 'mismatch'"
-      class="auth-text confirm-who"
-    >
-      {{ context.account.display_name }} ({{ context.account.email }})
-    </p>
+    <StaffProgress
+      v-if="app && (mode === 'fresh' || asksPasskey)"
+      :app="app"
+      :mode="mode"
+      :context="context"
+      :busy="busy"
+      :ended="ended"
+    />
     <template v-if="mode === 'mismatch'">
       <AButton
         :href="home"
@@ -44,9 +46,18 @@
       </AButton>
     </template>
     <template v-else-if="asksPasskey">
-      <p class="auth-text">
-        {{ text }}
+      <p
+        v-if="mode === 'ended'"
+        class="auth-text"
+      >
+        {{ reason }}
       </p>
+      <InlineAlert
+        v-if="issue"
+        variant="danger"
+      >
+        {{ issue }}
+      </InlineAlert>
       <template v-if="context && !context.has_passkey">
         <p class="auth-text">
           Add a passkey to your account first.
@@ -59,19 +70,13 @@
         </router-link>
       </template>
       <template v-else>
-        <InlineAlert
-          v-if="issue"
-          variant="danger"
-        >
-          {{ issue }}
-        </InlineAlert>
         <AuthButton
           :loading="busy"
-          :disabled="busy"
+          :disabled="busy || leaving"
           @click="confirmPasskey"
         >
           <template #icon>
-            <svg viewBox="0 0 24 24"><path :d="keyIcon" /></svg>
+            <AIcon name="key-round" />
           </template>
           {{ mode === 'ended' ? 'Confirm with passkey' : 'Use your passkey' }}
         </AuthButton>
@@ -82,8 +87,17 @@
         :href="control"
       >Cancel, back to Control</a>
     </template>
+    <AuthButton
+      v-if="mode === 'ended'"
+      variant="quiet"
+      :disabled="busy || leaving"
+      :loading="leaving"
+      @click="leave"
+    >
+      Sign out
+    </AuthButton>
     <p
-      v-if="asksPasskey || mode === 'fresh'"
+      v-else-if="asksPasskey || mode === 'fresh'"
       class="auth-text auth-small confirm-other"
     >
       <AuthButton
@@ -106,19 +120,20 @@
 </template>
 
 <script lang="ts">
-import { mdiKeyOutline } from '@mdi/js'
 import { computed, defineComponent, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import InlineAlert from '../components/InlineAlert.vue'
+import StaffProgress from '../components/StaffProgress.vue'
 import { ApiProblem } from '../services/api'
 import { ADMIN_HOME, endedReason, getConfirmContext, type ConfirmContext } from '../services/confirm'
 import { controlOrigin } from '../services/links'
 import { signInWithPasskey } from '../services/passkey'
 import { confirmReturn, staffSite } from '../services/return'
-import { keepPendingSession, retryHandoff, signInIssue } from '../services/session'
+import { keepPendingSession, retryHandoff, signInIssue, signOut } from '../services/session'
 import AButton from '../ui/AButton.vue'
+import AIcon from '../ui/AIcon.vue'
 
 const OPENED_KEY = 'muon3d.confirm.opened'
 const OPEN_AGAIN_MS = 60_000
@@ -141,7 +156,7 @@ const isSite = (url: string) => /^https:\/\/[^/]/.test(url)
 // people here with `client` and, while a sign-in is waiting, its `return`. `ended` says that a staff session is over.
 export default defineComponent({
   name: 'StaffConfirm',
-  components: { AButton, AuthButton, AuthLayout, InlineAlert },
+  components: { AButton, AIcon, AuthButton, AuthLayout, InlineAlert, StaffProgress },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
@@ -156,25 +171,18 @@ export default defineComponent({
     const mode = ref<Mode>('loading')
     const heading = computed(() => {
       switch (mode.value) {
-        case 'signin': return `Sign in to ${app.value}`
+        case 'signin':
         case 'confirm':
         case 'stale': return `Confirm it's you to open ${app.value}`
         case 'fresh': return `Continue to ${app.value}`
         default: return headings[mode.value]
       }
     })
-    const text = computed(() => {
-      switch (mode.value) {
-        case 'signin': return `${app.value} is for Muon3D staff. Sign in with your passkey.`
-        case 'stale': return 'Your last passkey sign-in was too long ago. Use your passkey again.'
-        case 'ended': return `${reason} Confirm with your passkey to open ${app.value} again.`
-        default: return `${app.value} opens with your passkey.`
-      }
-    })
     const asksPasskey = computed(() => ['signin', 'confirm', 'stale', 'ended'].includes(mode.value))
     const home = computed(() => context.value?.client.home_uri || ADMIN_HOME)
     const checking = ref(false)
     const busy = ref(false)
+    const leaving = ref(false)
     const issue = ref('')
     const controller = new AbortController()
     const { signal } = controller
@@ -194,12 +202,13 @@ export default defineComponent({
         if (signal.aborted) return
         context.value = result
         if (mismatch) mode.value = 'mismatch'
-        else if (!result.staff) await vm.$router.replace({ path: '/staff-only', query: { from: client } })
-        else if (reason) mode.value = 'ended'
+        else if (!result.staff) {
+          // The switch-account link can resume this sign-in without putting it in the staff-only address.
+          await vm.$router.replace({ name: 'StaffOnly', query: { from: client }, params: target ? { return: target } : {} })
+        } else if (reason) mode.value = 'ended'
         else if (query.error === 'stale_passkey') mode.value = 'stale'
         else if (target || !result.passkey_fresh) {
-          // A sign-in that waits was sent here because the site wants a newer passkey, and it may ask for less than the five
-          // minutes that this page calls fresh. So it always gets one: "Continue" could lead back here.
+          // A waiting sign-in can request a new tap even when the server reports a fresh passkey.
           mode.value = 'confirm'
           const sent = target && !query.ended && !query.confirmed && !result.passkey_fresh && result.has_passkey
           if (sent && lookedAt() && passkeysSupported() && firstArrival()) confirmPasskey()
@@ -251,6 +260,18 @@ export default defineComponent({
       ;(vm.$el.querySelector('h1') as HTMLElement | null)?.focus()
     }
 
+    async function leave () {
+      if (busy.value || leaving.value) return
+      leaving.value = true
+      issue.value = ''
+      try {
+        await signOut()
+      } catch {
+        leaving.value = false
+        issue.value = "We couldn't sign you out. Try again."
+      }
+    }
+
     async function confirmPasskey () {
       if (busy.value) return
       if (!passkeysSupported()) {
@@ -260,7 +281,7 @@ export default defineComponent({
       busy.value = true
       issue.value = ''
       try {
-        const session = await signInWithPasskey({ staff: true, signal })
+        const session = await signInWithPasskey(signal)
         if (signal.aborted) return
         keepPendingSession(session, 'passkey')
         // Without a sign-in to go on with (a session that ended, a refused callback) the way is through this page once
@@ -297,33 +318,30 @@ export default defineComponent({
       heading,
       home,
       issue,
-      keyIcon: mdiKeyOutline,
+      ended: reason && typeof query.ended === 'string' ? query.ended : undefined,
+      leave,
+      leaving,
       load,
       mode,
       otherWays,
-      text
+      reason
     }
   }
 })
 </script>
 
 <style lang="scss" scoped>
-.confirm-place {
-  margin: 0 0 -8px;
-  color: var(--m3d-accent-text);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.confirm-who {
-  margin-top: -8px;
-}
-
 .confirm-back {
-  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: var(--m3d-radius-pill);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .confirm-other {
-  margin-top: 8px;
+  text-align: center;
 }
 </style>
