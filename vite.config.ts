@@ -44,6 +44,11 @@ function copyScenes (): Plugin {
   }
 }
 
+const sourceAliases = [
+  { find: '@', replacement: path.resolve(__dirname, './src') },
+  { find: /^semver$/, replacement: path.resolve(__dirname, './src/util/versions.ts') }
+]
+
 const MDNS_NAME = 'muon-m1-serialnumberhere.local'
 
 export default defineConfig(async ({ command, mode }) => {
@@ -196,7 +201,7 @@ export default defineConfig(async ({ command, mode }) => {
 
   resolve: {
     alias: [
-      { find: '@', replacement: path.resolve(__dirname, './src') },
+      ...sourceAliases,
       // One Vue for everyone. A package that asks for it with require() is given another file than one that imports it,
       // so the main file carried the whole of Vue twice (KAN-13770).
       ...(testing ? [] : [{ find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm.js' }])
