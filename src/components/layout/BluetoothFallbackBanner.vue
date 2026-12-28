@@ -488,7 +488,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const lost = this.lastLive
     const e = this.entryFor(id)
     if (!e || !lost || lost.id.toLowerCase() !== id.toLowerCase() || this.localRouteFor(e).kind !== 'lan') return true
-    return e.lan?.endpointId?.toLowerCase() === id.toLowerCase() && (e.lan?.health?.checkedAt ?? 0) > lost.at
+    return e.lan?.endpointId?.toLowerCase() === id.toLowerCase() && (e.lan?.health?.checkedAt ?? 0) > (lost.lostAt ?? lost.at)
   }
 
   /** Since when the printer has been heard where the page is still trying; 0 while it is not. */
@@ -519,6 +519,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     // A route that died takes the open printer with it (a failed reopen clears
     // it): the printer auto mode was looking after still needs a route.
     const seen = this.autoSeen
+    // A new address can open before the next look forgets the previous printer (KAN-14549).
+    if (seen && this.userTarget && this.userTarget !== seen.toLowerCase()) return null
     return seen && routeMode(seen) === 'auto' && (this.entryFor(seen) || this.lostHere) ? seen : null
   }
 
@@ -543,7 +545,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   autoSeenAt: string | null = null
 
   /** The route the looked-after printer's session was on at the last look, to see the relay go. */
-  lastLook: { id: string, route: Route | null } | null = null
+  lastLook: { id: string, route: Route | null, deferredAt?: number } | null = null
 
   /** Another account, or none: the printer auto mode looked after is not theirs to be dialled. */
   get accountId (): string | null {
@@ -602,24 +604,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   /** The route a printer's session was last seen live on, and when: a short drop is not a change of route. */
-  lastLive: { id: string, route: Route, at: number } | null = null
-
-  /**
-   * The route auto mode counts the session as on: the live one, or, for a short while after a drop, the one it
-   * was on. The socket reconnects by itself within that time; re-opening the route over it only tears it down
-   * again (KAN-9451).
-   */
-  routeForAuto (id: string, now: number): Route | null {
-    const route = this.currentRoute(id)
-    if (route) {
-      this.lastLive = { id, route, at: now }
-      this.settleMove(id, route)
-      return route
-    }
-    const seen = this.lastLive
-    if (seen && seen.id.toLowerCase() === id.toLowerCase() && now - seen.at < AUTO_DROP_GRACE_MS) return seen.route
-    return null
-  }
+  lastLive: { id: string, route: Route, at: number, lostAt?: number, brief?: 'once' | 'repeated' } | null = null
+  openedAt = 0
 
   /** Per printer: automatic connect tries that failed in a row, and when the next may run (KAN-9446). */
   moveFailures: Record<string, number> = {}
@@ -707,15 +693,36 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (!open) {
       // The time it has been live starts again if it opens again.
       if (move?.liveAt) Object.assign(move, { liveAt: 0, dropped: true })
-      if (this.trial?.key !== key) return
-      if (!this.busyKey && !activationState.switching && !this.retrying && !openInFlight()) return this.judgeTrial(id, Date.now())
-      // Another open took the session: that says nothing about the way.
-      return this.dropTrial()
+      if (this.trial?.key === key) {
+        // Another open took the session: that says nothing about the way.
+        if (this.busyKey || activationState.switching || this.retrying || openInFlight()) return this.dropTrial()
+        this.judgeTrial(id, Date.now())
+      }
+      const look = this.lastLook
+      // A local answer during that first open predates the loss, even if it came after the last look.
+      if (this.lastLive?.id.toLowerCase() === key) this.lastLive.lostAt ??= Date.now()
+      if (look?.deferredAt && look.route && look.id.toLowerCase() === key) {
+        // Every look might land inside a short retry. Finish that look on close, never dial over an open socket.
+        if (Date.now() - this.openedAt < AUTO_LOOK_MS) return this.autoTick()
+        this.lastLive = { id, route: look.route, at: look.deferredAt, lostAt: Date.now() }
+      }
+      return
     }
     // The way the last look saw is left behind now: a drop before the next look is this way's, not the relay's (KAN-13944).
-    this.lastLook = { id, route: this.currentRoute(id) }
-    if (move && this.currentRoute(id) === move.to) Object.assign(move, { liveAt: Date.now(), dropped: false })
-    this.routeForAuto(id, Date.now())
+    const route = this.currentRoute(id)
+    this.lastLook = { id, route }
+    if (!route) return
+    this.openedAt = Date.now()
+    if (move && route === move.to) Object.assign(move, { liveAt: this.openedAt, dropped: false })
+    // KAN-14549: a retry can die between looks, or straddle one. Keep the first loss for grace and discovery.
+    // A person's first brief open gets the countdown. Repeated brief opens alone earn only the usual settle time.
+    const seen = this.lastLive
+    if (this.awaitingLive[key]) {
+      this.lastLive = { id, route, at: this.openedAt }
+      this.settleMove(id, route)
+    } else if (seen?.id.toLowerCase() !== key || seen.route !== route) {
+      this.lastLive = { id, route, at: this.openedAt, brief: 'once' }
+    } else if (seen.brief) seen.brief = 'repeated'
   }
 
   /** The session is live on `route`: a move that was waiting for it has worked, or (another route) has not. */
@@ -783,13 +790,25 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       return
     }
     const now = Date.now()
-    const current = this.routeForAuto(id, now)
+    const key = id.toLowerCase()
+    if (route) this.settleMove(id, route)
     this.expireMoves(now)
     this.judgeTrial(id, now)
+    if (route) {
+      // Leave the open socket alone, but keep a pending fallback until it has lived a full look.
+      if (now - this.openedAt < AUTO_LOOK_MS) {
+        this.lastLook = { id, route, deferredAt: now }
+        return
+      }
+      this.lastLive = { id, route, at: now }
+    }
+    const seen = this.lastLive?.id.toLowerCase() === key ? this.lastLive : null
+    const grace = seen && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
+    const current = route ?? (seen && now < grace ? seen.route : null)
     // This is what tells the page where its printer is now, and that it is gone: at once after a loss, then every 30 s. While
     // the printer is away the search asks for that one and the saved ones; nothing else may be left to wait there.
-    const justLost = !route && !!this.lastLive && this.lastLive.at > this.lastDiscover
-    if ((current !== 'lan' || !route) && (justLost || now - this.lastDiscover > AUTO_DISCOVER_MS)) {
+    const justLost = !route && seen && (seen.lostAt ?? seen.at) > this.lastDiscover
+    if ((current !== 'lan' || !route) && (justLost || now - this.lastDiscover >= AUTO_DISCOVER_MS)) {
       this.lastDiscover = now
       discoverPrinters(false, { nearby: false, open: id }).catch(() => {})
     }
@@ -808,12 +827,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         Vue.$socket?.retryNow()
       }
     }
-    const key = id.toLowerCase()
     // Let a fallback settle during socket grace. Only an upgrade may dial early.
     const upgrade = autoMove(current, available)
     const to = upgrade ?? autoMove(route, available)
-    const lost = !route && this.lastLive?.id.toLowerCase() === key && !this.awaitingLive[key] ? this.lastLive : null
-    const grace = lost ? lost.at + AUTO_DROP_GRACE_MS : 0
+    const lost = !route && !this.awaitingLive[key] ? seen : null
     if (!to) this.pendingMove = null
     else if (this.pendingMove?.id !== key || this.pendingMove.to !== to) {
       this.pendingMove = { id: key, to, since: now }

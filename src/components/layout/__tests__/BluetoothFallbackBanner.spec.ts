@@ -656,6 +656,40 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
       expect(dials).toEqual([65_000])
     })
 
+    it('KAN-14549: when every look catches a brief retry, the cloud waits for a close and still takes over', async () => {
+      const { searches, dials, drop } = await start('Auto')
+      await vi.advanceTimersByTimeAsync(980)
+      for (let i = 0; i < 16; i++) {
+        await drop(50)
+        await vi.advanceTimersByTimeAsync(950)
+      }
+      expect(dials).toEqual([16_030])
+      expect(searches).toHaveLength(1)
+    })
+
+    it('KAN-14549: one full second of recovery earns a fresh wait even if it ends before the next look', async () => {
+      const { searches, dials, drop } = await start('person')
+      await drop(50)
+      await seconds(1)
+      await drop(1100)
+      await seconds(3)
+      expect(dials).toEqual([])
+      expect(autoRetry.current).toMatchObject({ ...lost, secondsLeft: 12 })
+      expect(searches).toHaveLength(2)
+    })
+
+    it('KAN-14549: a local answer before the first close cannot reopen the lost printer', async () => {
+      const { vm, began, dials, drop } = await start('person')
+      vm.availability = () => ({ lan: true, cloud: true, ble: false })
+      vm.localRouteFor = () => ({ kind: 'lan' })
+      vm.entryFor = () => ({ lan: { endpointId: EID, health: { checkedAt: began + 10 } }, cloud: ON_ACCOUNT })
+      vm.connectLocal = vi.fn(async () => false)
+      await drop(50)
+      await seconds(16)
+      expect(vm.connectLocal).not.toHaveBeenCalled()
+      expect(dials).toEqual([15_000])
+    })
+
     it('KAN-14549: a typed address without an id never records a session for the previous printer', async () => {
       const { vm, answer } = await moveToLan()
       await answer()
