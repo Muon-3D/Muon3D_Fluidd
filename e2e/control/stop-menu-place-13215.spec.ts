@@ -122,6 +122,7 @@ for (const width of [320, 390, 1440]) {
 
       test('a double click, a double tap and a held press on the dots send nothing and leave the menu open', async ({ page }) => {
         const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        await keepNotices(page)
         const stopsSent = () => printer.called('printer.emergency_stop').length
         await page.setViewportSize({ width, height: 800 })
         for (const how of ['double click', 'double tap', 'held press'] as const) {
@@ -147,7 +148,7 @@ for (const width of [320, 390, 1440]) {
             await page.mouse.up()
           }
           await page.waitForTimeout(700)
-          await expect(notice(page), how).toHaveCount(0)
+          expect(await notices(page), how).toEqual([])
           expect(stopsSent(), `${how}: no stop sent`).toBe(0)
           if (how === 'double tap') {
             // A tap there a moment later is one on the dots again: the menu closes, and still no page opens.
