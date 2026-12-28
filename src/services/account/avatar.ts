@@ -7,6 +7,7 @@
  * visible: the image falls back to initials).
  */
 import Vue from 'vue'
+import { onAccountCleared } from '@/services/muon-cloud/account-events'
 import { modelsResourceUrl } from '@/services/library/transport'
 import { communityApi } from './community'
 
@@ -78,6 +79,10 @@ export function forgetOwnAvatar (): void {
   revoke()
   ownAvatar.loaded = false
 }
+
+// A switch can happen on a standalone route without the printer toolbar.
+// Invalidate the old request before the next account can use the cache.
+onAccountCleared(forgetOwnAvatar)
 
 /** Someone else's photo address (their public avatar_url), or null when there is none to use. */
 export function publicAvatarUrl (url: string | null | undefined): string | null {
