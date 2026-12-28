@@ -29,11 +29,16 @@ interface Said {
   newIdentity?: boolean
   /** That id is one the page shows, known here after all. */
   newKnown?: boolean
+  /** The real name it gave, '' for none or a default one: with none, nothing says it is another printer. */
+  newName?: string
 }
 
-/** While another printer saved here answers at its address and the press is still asking there: said at once. */
-export function savedThereNow ({ phase, trying, savedThere, why }: Pick<Said, 'phase' | 'trying' | 'savedThere' | 'why'>): boolean {
-  return phase === 'failed' && trying && !!savedThere && why !== 'elsewhere'
+/**
+ * Another printer saved here answers at its address, nothing has confirmed this one, and nobody else has answered there
+ * since: said at once, and still once the press is over.
+ */
+export function savedThereNow ({ phase, savedThere, why }: Pick<Said, 'phase' | 'savedThere' | 'why'>): boolean {
+  return phase === 'failed' && !!savedThere && why !== 'elsewhere'
 }
 
 export const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
@@ -59,7 +64,7 @@ export const STRANGER_THERE = 'Another printer answered at its address too.'
 
 const capital = (text: string) => text && text[0].toUpperCase() + text.slice(1)
 
-export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere, newIdentity, newKnown }: Said): { title: string, detail: string } | null {
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere, newIdentity, newKnown, newName }: Said): { title: string, detail: string } | null {
   const Name = capital(name)
   if (phase === 'stopped') {
     const too = otherPrinter ? ` ${capital(otherPrinter)}, now at its old address, took the stop too.` : ''
@@ -75,8 +80,8 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
     return { title: `${which}: not confirmed.`, detail: `${OR_ELSE} It may have been set up afresh: add it again afterwards.` }
   }
   // An id saved nowhere here took it there under another name: by its words, a different printer (the name decides only them).
-  if (why === 'elsewhere' && newIdentity && !newKnown) return { title: `${which}: not confirmed.`, detail: `${otherAtAddress(name)} ${OR_ELSE}` }
-  const saysThere = savedThereNow({ phase, trying, savedThere, why })
+  if (why === 'elsewhere' && newIdentity && !newKnown) return { title: `${which}: not confirmed.`, detail: newName ? `${otherAtAddress(name)} ${OR_ELSE}` : OR_ELSE }
+  const saysThere = savedThereNow({ phase, savedThere, why })
   // While nothing has gone out that is still said first; what is at the address, and what to do, beside it.
   if (saysThere && why !== 'taken') {
     return { title: nothingSent ? `NOT stopped: nothing was sent to ${name}` : `${which}: not confirmed.`, detail: `${otherAtAddress(name)} ${OR_ELSE}` }

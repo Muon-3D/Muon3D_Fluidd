@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
+import store from '@/store'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { CANCEL_AFTER_MS, FAIL_AFTER_MS, dismissStop, markStopped, sendStop, stopMarks, stopState, tryStopAgain, useStopRoutes, type StopTarget } from '../emergency-stop'
@@ -205,12 +206,13 @@ describe('the stop opens a connection of its own', () => {
   })
 
   it.each([
-    ['from its card', {}],
-    ['from the page header', { store: { state: { config: { apiUrl: HERE, instances: [] } }, getters: {} } as never }]
-  ])('silent for 1.6 s, and a printer nobody here knows has refused the stop by request, %s: it still gets the stop', async (_, over) => {
+    ['from its card', false],
+    ['from the page header', true]
+  ])('silent for 1.6 s, and a printer nobody here knows has refused the stop by request, %s: it still gets the stop', async (_, header) => {
     at(SOCKET, method => method === 'server.muon.identity' ? undefined : { result: 'ok' })
     requests.at['hazel.local'] = { who: ['elm'], stops: 'refused' }
-    press(over)
+    if (header) page.config.apiUrl = HERE
+    press(header ? { store: store as never } : {})
     await past(SAYS_WITHIN_MS + 100)
     expect(sent()).toEqual([SOCKET])
   })

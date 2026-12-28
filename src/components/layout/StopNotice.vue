@@ -23,7 +23,7 @@
         data-tid="stop-silent"
       >Another printer saved for this entry hasn't answered.</span>
       <span v-if="said.detail">{{ said.detail }}</span>
-      <span v-if="state.socketOther && state.why !== 'taken' && !saidDifferent">{{ otherThere }}</span>
+      <span v-if="state.socketOther && state.why !== 'taken' && !saidDifferent && !nameless">{{ otherThere }}</span>
       <span
         v-if="also"
         data-tid="stop-also"
@@ -170,6 +170,11 @@ export default class StopNotice extends Vue {
     return this.said.detail.includes(otherAtAddress(this.state.printerName))
   }
 
+  /** One nobody here knows took it there and gave no real name: nothing says it is another printer than this one. */
+  get nameless (): boolean {
+    return this.state.why === 'elsewhere' && this.state.newIdentity && !this.state.newKnown && !this.state.newName
+  }
+
   get otherThere (): string {
     if (this.state.stranger && this.state.phase === 'stopped') return STRANGER_THERE
     return otherAtAddress(this.state.printerName, this.state.stranger ? '' : this.state.there)
@@ -177,7 +182,7 @@ export default class StopNotice extends Vue {
 
   /** Whether the failed press can still get there: never left to wonder about. */
   get after (): string {
-    if (!this.failed || this.state.why === 'unsent' || (this.savedThere && this.state.why !== 'taken')) return ''
+    if (!this.failed || this.state.why === 'unsent' || (this.savedThere && this.state.trying && this.state.why !== 'taken')) return ''
     if (!this.state.trying) return 'Control has given up on this stop. It will not be sent later.'
     if (this.state.why === 'taken') return `Control is still asking there for ${this.state.printerName}.`
     // Already said in the headline where that is all there is to say.

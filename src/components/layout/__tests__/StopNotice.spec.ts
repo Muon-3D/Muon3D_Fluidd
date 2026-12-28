@@ -100,6 +100,20 @@ describe('KAN-12607 what became of the stop', () => {
     expect(own).not.toMatch(/new identity|different printer|stopped\./i)
   })
 
+  it('a printer saved nowhere here took it at the address and gave no real name: plain "not confirmed", never a different printer', () => {
+    const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'another printer', newIdentity: true, newName: '', socketOther: true, stranger: true, trying: true }).get(NOTICE).text()
+    expect(text).toContain('Hazel: not confirmed.')
+    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).not.toMatch(/different printer|stopped\./i)
+  })
+
+  it('another printer saved here answered at the address and nobody else since: still said once the press is over', () => {
+    const text = show({ phase: 'failed', why: 'unreachable', trying: false, savedThere: true }).get(NOTICE).text()
+    expect(text).toContain('Hazel: not confirmed.')
+    expect(text).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain('It will not be sent later.')
+  })
+
   it('another printer saved here answers at the address while nothing has gone out: "nothing was sent" stays, with a different printer and what to do', () => {
     const taken = show({ phase: 'failed', why: 'taken', trying: true, socketOther: true, there: 'Wellie', savedThere: true }).get(NOTICE).text()
     expect(taken).toContain('NOT stopped: nothing was sent to Hazel')
