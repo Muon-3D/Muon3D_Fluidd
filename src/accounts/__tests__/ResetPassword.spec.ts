@@ -67,6 +67,7 @@ it('asks for the address when the code is entered on a device that does not know
   expect(wrapper.text()).toContain('Enter an email address like you@example.com.')
   await wrapper.find('#accounts-reset-code-email').setValue('me@example.com')
   await wrapper.find('form').trigger('submit')
+  expect(wrapper.text()).toContain('Code from your e-mail')
   expect(wrapper.text()).toContain('Type the 6-digit code from the email.')
   wrapper.destroy()
 })

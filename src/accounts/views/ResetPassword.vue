@@ -47,6 +47,7 @@
         Type the 6-digit code from the email.
       </p>
       <CodeBoxes
+        label="Code from your e-mail"
         :error="codeError"
         :rejection-count="rejections"
         :loading="busy"
