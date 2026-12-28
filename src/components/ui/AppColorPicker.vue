@@ -164,7 +164,6 @@
 import { Component, Vue, Prop, Ref, VModel, PropSync, Watch } from 'vue-property-decorator'
 import '@/icons/more'
 import iro from '@jaames/iro'
-import { IroColor } from '@irojs/iro-core'
 import type { ColorPickerProps } from '@jaames/iro/dist/ColorPicker'
 import type { ColorPickerValueRange } from '@/store/config/types'
 
@@ -233,8 +232,8 @@ export default class AppColorPicker extends Vue {
     }
   }
 
-  currentPrimaryColor = new IroColor()
-  currentWhiteColor = new IroColor()
+  currentPrimaryColor = new iro.Color()
+  currentWhiteColor = new iro.Color()
 
   @Watch('value')
   onValue (value: string) {
