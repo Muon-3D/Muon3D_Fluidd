@@ -146,3 +146,15 @@ describe('the live M1 opened part-way through a print', () => {
     wrapper.destroy()
   })
 })
+
+it('does not publish the old download to a newly selected printer with the same job path (KAN-14488)', async () => {
+  const { noteOpenStarted } = await import('@/services/printer-pages/generation')
+  const text = gcode(2)
+  http.serverFilesGet.mockResolvedValue({ data: text })
+  const { wrapper, dispatch } = mount({ size: text.length }, text)
+  const pending = (wrapper.vm as any).loadJob()
+  noteOpenStarted()
+  await pending
+  expect(dispatch).not.toHaveBeenCalledWith('gcodePreview/loadGcode', expect.anything())
+  wrapper.destroy()
+})

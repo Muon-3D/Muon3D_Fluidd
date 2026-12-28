@@ -47,6 +47,7 @@ import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import MaintenanceMixin from '@/mixins/maintenance'
 import StageStill from '@/components/printers/StageStill.vue'
 import M1Parts from './M1Parts.vue'
+import { previewRequest } from '@/services/gcode-preview/page-state'
 import { Waits } from '@/globals'
 import { claimLiveView } from '@/services/m1-3d/live-slot'
 import { built, canDrawWebgl, loadViewer, newCanvas, park, prebuild, takeParked, viewerKey } from '@/services/m1-3d/parked'
@@ -626,8 +627,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
         await this.loadPartOnly(job)
         return
       }
+      const current = previewRequest()
       const response = await httpClientActions.serverFilesGet<string>(`gcodes/${job}`, { responseType: 'text', transformResponse: [v => v] })
-      if (this.jobPath !== job || !response?.data) return
+      if (!current() || this.jobPath !== job || !response?.data) return
       // Asked again after the download: another preview may have begun
       // parsing meanwhile (onPrintFile tries again when it ends), or the
       // preview may hold this file already.

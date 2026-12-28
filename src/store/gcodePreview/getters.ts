@@ -1,3 +1,4 @@
+import { cloudState } from '@/services/muon-cloud/state'
 import type { GetterTree } from 'vuex'
 import type { BBox, GcodePreviewState, ViewerOptions, Layer, LayerNr, LayerPaths, Move, Part, Point3D } from './types'
 import type { RootState } from '../types'
@@ -11,6 +12,15 @@ export const getters: GetterTree<GcodePreviewState, RootState> = {
    */
   getMoves: (state): Move[] => {
     return state.moves
+  },
+
+  getWriteBlock: (state, _getters, rootState): string => {
+    if (!rootState.socket.open || rootState.socket.stalled) return 'The printer is offline.'
+    if (!state.file) return ''
+    const source = state.source
+    if (source?.status === 'confirmed' && source.account === (cloudState.account?.id ?? null)) return ''
+    if (source?.status === 'unknown') return 'Could not confirm which printer answered. Reconnect to the original printer or unload this file.'
+    return 'Waiting for the original printer to confirm its identity.'
   },
 
   getFile: (state): AppFile | undefined => {

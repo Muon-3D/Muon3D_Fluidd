@@ -2,7 +2,15 @@ import type { AppFile } from '@/store/files/types'
 
 export type LayerNr = number
 
+export interface PreviewSource {
+  endpoint: string;
+  account: string | null;
+  generation: number;
+  status: 'checking' | 'unknown' | 'confirmed';
+}
+
 export interface GcodePreviewState {
+  source?: PreviewSource;
   moves: Move[];
   layers: Layer[],
   parts: Part[],

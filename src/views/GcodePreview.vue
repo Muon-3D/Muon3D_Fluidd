@@ -5,11 +5,12 @@
     data-tid="preview-page"
   >
     <p
-      v-if="!socketConnected"
+      v-if="writeBlock"
+      role="status"
       class="prev__offline"
       data-tid="preview-offline"
     >
-      {{ printerName }} is offline. {{ loaded ? 'This file stays here to look through; printing and opening files wait until it\'s back.' : 'Files can be opened once it\'s back.' }}
+      {{ writeBlock }} {{ loaded ? 'This file stays here to look through. Printing, opening files and changing printer settings are locked until the same printer is back.' : 'Files can be opened once it’s back.' }}
     </p>
     <section
       class="prev__tile prev__canvas"
@@ -37,7 +38,7 @@
               class="prev__round"
               aria-label="Load the file again"
               data-tid="preview-reload"
-              :disabled="!socketConnected || !previewFile"
+              :disabled="!!writeBlock || !previewFile"
               @click="reload"
             >
               <frame-icon
@@ -101,7 +102,7 @@
             type="button"
             class="cbtn cbtn--primary"
             data-tid="preview-retry"
-            :disabled="!socketConnected"
+            :disabled="!!writeBlock"
             @click="load(failedFile)"
           >
             Retry
@@ -120,7 +121,7 @@
             type="button"
             class="cbtn cbtn--primary"
             data-tid="preview-load-print"
-            :disabled="!socketConnected"
+            :disabled="!!writeBlock"
             @click="load(printerFile)"
           >
             Load what's printing
@@ -134,7 +135,7 @@
                 type="button"
                 class="cbtn cbtn--primary"
                 data-tid="preview-open"
-                :disabled="!socketConnected"
+                :disabled="!!writeBlock"
                 v-bind="attrs"
                 v-on="on"
               >
@@ -153,7 +154,7 @@
           type="button"
           class="cbtn"
           data-tid="preview-load-print"
-          :disabled="!socketConnected || parsing || !!fetching"
+          :disabled="!!writeBlock || parsing || !!fetching"
           @click="load(printerFile)"
         >
           Load what's printing
@@ -246,7 +247,7 @@
             class="prev__menu"
             data-tid="preview-show-menu"
           >
-            <viewer-toggles />
+            <viewer-toggles :write-blocked="!!writeBlock" />
             <div
               class="crow"
               data-tid="preview-hide-box"
@@ -255,6 +256,7 @@
               <toggle-switch
                 :value="hideSinglePartBoundingBox"
                 label="Hide the bounding box"
+                :disabled="!!writeBlock"
                 @input="hideSinglePartBoundingBox = $event"
               />
             </div>
@@ -266,6 +268,7 @@
               <span class="prev__num">
                 <input
                   type="number"
+                  :disabled="!!writeBlock"
                   min="0.1"
                   step="0.05"
                   :value="minLayerHeight"
@@ -282,7 +285,7 @@
                   type="button"
                   class="cbtn"
                   data-tid="preview-show-open"
-                  :disabled="!socketConnected"
+                  :disabled="!!writeBlock"
                   v-bind="attrs"
                   v-on="on"
                 >
@@ -430,6 +433,11 @@ export default class GcodePreviewPage extends Mixins(JobsMixin, BrowserMixin) {
     this.moveEnd = this.layerEnd
   }
 
+  get writeBlock (): string {
+    if (!this.socketConnected) return `${this.printerName} is offline.`
+    return this.$store.getters['gcodePreview/getWriteBlock'] || ''
+  }
+
   get previewFile (): AppFile | undefined {
     return this.$store.getters['gcodePreview/getFile'] as AppFile | undefined
   }
@@ -484,7 +492,7 @@ export default class GcodePreviewPage extends Mixins(JobsMixin, BrowserMixin) {
   get printerFileLoaded (): boolean {
     const f = this.previewFile
     const p = this.printerFile
-    return !!f && !!p && `${f.path}/${f.filename}` === `${p.path}/${p.filename}`
+    return !this.writeBlock && !!f && !!p && `${f.path}/${f.filename}` === `${p.path}/${p.filename}`
   }
 
   get following (): boolean {
@@ -535,14 +543,14 @@ export default class GcodePreviewPage extends Mixins(JobsMixin, BrowserMixin) {
   }
 
   async load (file: AppFile) {
-    if (!this.socketConnected) return
+    if (this.writeBlock) return
     this.error = ''
     this.failedFile = null
     this.fetching = file.filename
     try {
       const response = await this.getGcode(file)
       const gcode = response?.data
-      if (!gcode) return
+      if (!gcode || this.writeBlock) return
       if (this.parsing) await this.$store.dispatch('gcodePreview/terminateParserWorker')
       this.$store.dispatch('gcodePreview/loadGcode', { file, gcode })
     } catch {
@@ -576,6 +584,7 @@ export default class GcodePreviewPage extends Mixins(JobsMixin, BrowserMixin) {
   }
 
   set hideSinglePartBoundingBox (value: boolean) {
+    if (this.writeBlock) return
     this.$store.dispatch('config/saveByPath', { path: 'uiSettings.gcodePreview.hideSinglePartBoundingBox', value, server: true })
   }
 
@@ -587,6 +596,7 @@ export default class GcodePreviewPage extends Mixins(JobsMixin, BrowserMixin) {
   onMinLayerHeight (event: Event) {
     const value = Number((event.target as HTMLInputElement).value)
     if (!Number.isFinite(value) || value < 0.1) return
+    if (this.writeBlock) return
     this.$store.dispatch('config/saveByPath', { path: 'uiSettings.gcodePreview.minLayerHeight', value, server: true })
   }
 
@@ -625,8 +635,11 @@ export default class GcodePreviewPage extends Mixins(JobsMixin, BrowserMixin) {
   }
 
   async cancelObject (id: string) {
+    const source = this.$store.state.gcodePreview.source
+    const allowed = () => !this.writeBlock && this.controlReady && this.printerFileLoaded && source === this.$store.state.gcodePreview.source
+    if (!allowed()) return
     const ok = await this.$confirm("The rest of the plate carries on. A part that's skipped can't be added back.", { title: `Stop printing ${id}?`, buttonTrueText: 'Skip it', buttonFalseText: 'Keep printing it', danger: true })
-    if (ok) this.sendGcode(`EXCLUDE_OBJECT NAME=${id.toUpperCase().replace(/\s/g, '_')}`)
+    if (ok && allowed()) this.sendGcode(`EXCLUDE_OBJECT NAME=${id.toUpperCase().replace(/\s/g, '_')}`)
   }
 }
 </script>

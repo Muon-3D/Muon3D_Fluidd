@@ -1,3 +1,4 @@
+import { previewStillCurrent } from '@/services/gcode-preview/page-state'
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ControlMixin from './control'
 import { NO_MATERIAL_LOADED } from '@/services/jobs/model'
@@ -187,11 +188,13 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
     return scopedPath(page, activeSlug())
   }
 
-  async printAgain (filename: string) {
+  async printAgain (filename: string, preview?: object) {
+    const current = () => previewStillCurrent(this.$store, preview)
+    if (!current()) return
     if (!this.controlReady || this.busy) return sayPrintHeld(this)
     const target = this.panelTarget
     const preprint = await preprintFor(this, filename)
-    if (target !== this.panelTarget || !this.controlReady || this.busy) return sayPrintHeld(this)
+    if (!current() || target !== this.panelTarget || !this.controlReady || this.busy) return sayPrintHeld(this)
     const ok = await this.$confirm('', {
       buttonTrueText: 'Start print',
       width: 620,
@@ -200,15 +203,15 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
       film: this.filmChoice
     })
     if (!ok) return
-    if (target !== this.panelTarget || !this.controlReady || this.busy) return sayPrintHeld(this)
+    if (!current() || target !== this.panelTarget || !this.controlReady || this.busy) return sayPrintHeld(this)
     const spoolman = this.$store.getters['spoolman/getAvailable'] && this.$store.state.config.uiSettings.spoolman.autoSpoolSelectionDialog
     if (spoolman) {
-      this.$store.commit('spoolman/setDialogState', { show: true, filename })
+      this.$store.commit('spoolman/setDialogState', { show: true, filename, ...(preview && { preview }) })
       return
     }
     const sent = await startPrintOnSelected(filename, {
       printer: () => this.$store.state.config.apiUrl,
-      still: () => target === this.panelTarget && this.controlReady && !this.busy
+      still: () => current() && target === this.panelTarget && this.controlReady && !this.busy
     })
     if (!sent) return
     if (this.$route.path !== printerHomePath()) this.$router.push(printerHomePath()).catch(() => {})
