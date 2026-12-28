@@ -21,7 +21,7 @@ async function signOut (page: Page) {
 }
 
 async function inlineSignIn (page: Page) {
-  await page.getByTestId('signed-out-sign-in').click()
+  await page.getByTestId('signed-out-page').getByTestId('topbar-sign-in').click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Email', { exact: true }).fill('bob@example.test')
   await dialog.getByLabel('Password', { exact: true }).fill('a valid password')
@@ -105,7 +105,7 @@ test('console sign-out and sign-in as another account show its printers and nonb
   await expect(page.getByTestId('profile-email')).toHaveText('alice@example.test')
   await expect(page.getByTestId('profile-name-value')).toHaveText('Alice')
   await signOut(page)
-  await page.getByTestId('signed-out-sign-in').click()
+  await page.getByTestId('signed-out-page').getByTestId('topbar-sign-in').click()
   await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible()
   await page.getByRole('link', { name: 'Sign in as Bob' }).click()
   await onlyBob(page)
