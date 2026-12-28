@@ -812,14 +812,17 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(200, { id: 'accounts', name: 'your MUON3D account', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
     case 'GET /v1/auth/providers':
       return json(200, { providers: state.providers })
-    case 'DELETE /v1/auth/known':
-      if (!state.known.some(row => row.handle === data.handle)) return errorResponse(false, 404, 'not_found', 'Not found')
-      state.known = state.known.filter(row => row.handle !== data.handle)
-      return { status: 204 }
     case 'GET /v1/auth/known':
       return json(200, { accounts: state.known })
     default:
       break
+  }
+
+  const knownMatch = /^\/v1\/auth\/known\/([^/]+)$/.exec(path)
+  if (method === 'DELETE' && knownMatch) {
+    const handle = decodeURIComponent(knownMatch[1])
+    state.known = state.known.filter(row => row.handle !== handle)
+    return { status: 204 }
   }
 
   // Dynamic paths for account actions

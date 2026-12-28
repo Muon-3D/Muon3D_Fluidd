@@ -972,7 +972,7 @@ export default defineComponent({
       if (busy.value || needsHandoff.value) return
       const started = beginAction()
       try {
-        await apiFetch('/v1/auth/known', { method: 'DELETE', body: { handle: account.handle } })
+        await apiFetch('/v1/auth/known/' + encodeURIComponent(account.handle), { method: 'DELETE' })
         if (version !== started) return
         knownAccounts.value = knownAccounts.value.filter(row => row.handle !== account.handle)
         if (email.value === account.email) email.value = ''

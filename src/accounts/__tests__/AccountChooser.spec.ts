@@ -78,7 +78,7 @@ it('leaves disabled provider choices on the regular sign-in page', async () => {
 
 it('removes only the selected account after acknowledgement and returns to sign-in after the last one', async () => {
   const state = new AccountsFake()
-  state.known = [remembered(1), remembered(2)]
+  state.known = [remembered(1, { handle: 'choice/+?#%' }), remembered(2)]
   const { page, button, fetch } = await signInPage(state)
   try {
     const open = () => page.get('[aria-haspopup=menu]').trigger('click')
@@ -88,8 +88,8 @@ it('removes only the selected account after acknowledgement and returns to sign-
     await open()
     await button('Remove from this device').trigger('click')
     await settle()
-    expect(fetch).toHaveBeenCalledWith('/v1/auth/known', expect.objectContaining({
-      method: 'DELETE', body: JSON.stringify({ handle: remembered(1).handle })
+    expect(fetch).toHaveBeenCalledWith('/v1/auth/known/choice%2F%2B%3F%23%25', expect.objectContaining({
+      method: 'DELETE', body: undefined
     }))
     expect(page.findAll('.known-choice').length).toBe(1)
     expect(page.text()).not.toContain(remembered(1).email)
@@ -136,4 +136,16 @@ it('the fake describes the account from the current request even when the browse
     ...remembered(1), verified: true, twoStep: true, password: '', passkeys: []
   }
   return expect(answer(state, '/v1/me').json()).resolves.toMatchObject({ sign_in: { password: false, two_step: true, passkeys: 0 } })
+})
+
+it('forgets a handle idempotently and never interprets a collection body as a removal', () => {
+  const state = new AccountsFake()
+  state.known = [remembered(1)]
+  const handle = state.known[0].handle
+  expect(answer(state, '/v1/auth/known', { method: 'DELETE', body: JSON.stringify({ handle }) }).ok).toBe(false)
+  expect(state.known).toHaveLength(1)
+  const remove = () => answer(state, '/v1/auth/known/' + handle, { method: 'DELETE' }).status
+  expect(remove()).toBe(204)
+  expect(remove()).toBe(204)
+  expect(state.known).toHaveLength(0)
 })
