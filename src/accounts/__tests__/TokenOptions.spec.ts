@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import * as api from '../services/account-api'
 import { TOKEN_PERMISSIONS } from '../services/token-axes'
 import AccountTokensPage from '../views/account/AccountTokensPage.vue'
-import { memberPage, memberState } from './member-fixture'
+import { memberPage, memberState, problem } from './member-fixture'
 import { button } from './sign-in-fixture'
 
 function full () {
@@ -40,6 +40,16 @@ async function createPage (state = full()) {
 }
 
 describe('Token options (6.7′)', () => {
+  it('withholds the create action and invitation when token listing is unavailable', async () => {
+    const { page, calls } = await memberPage(AccountTokensPage, memberState(), path => {
+      if (path === '/v1/tokens') return problem(404, 'unavailable')
+    })
+    expect(calls('/v1/tokens')).toHaveLength(1)
+    expect(page.find(tid('make')).exists()).toBe(false)
+    expect(page.text()).not.toContain('Create one')
+    expect(page.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('keeps the three current choices and a bounded lifetime without advertised options', async () => {
     const { page, input, checked, submit } = await createPage(memberState())
     expect(page.findAll('[data-tid^="tokens-perm-"]')).toHaveLength(3)

@@ -68,6 +68,32 @@ describe('Remembered on (6.3)', () => {
     expect(page.text()).not.toContain('Remembered browsers are unavailable')
   })
 
+  it('keeps the optional list hidden until the first successful response', async () => {
+    let available = false
+    const { page, context, settle } = await memberPage(AccountSessionsPage, devices(), path => {
+      if (path === list && !available) return problem(500, 'try_again')
+    })
+    expect(page.find('[data-tid="remembered-browsers-card"]').exists()).toBe(false)
+    expect(page.find('[role="alert"]').exists()).toBe(false)
+    expect(page.findAll(sessions)).toHaveLength(2)
+    available = true
+    context.reloadKey.value++
+    await settle()
+    expect(page.findAll(row)).toHaveLength(2)
+  })
+
+  it('withdraws the browser actions quietly when only listing is available', async () => {
+    const { page, state, settle } = await memberPage(AccountSessionsPage, devices(), path => {
+      if (path.startsWith(list + '/')) return problem(405, 'unavailable')
+    })
+    await page.get(action).trigger('click')
+    await settle()
+    expect(page.find('[data-tid="remembered-browsers-card"]').exists()).toBe(false)
+    expect(toastState.items).toHaveLength(0)
+    expect(page.findAll(sessions)).toHaveLength(2)
+    expect(state.known).toHaveLength(2)
+  })
+
   it('can retry a browser list error without losing the devices or reloading them', async () => {
     let retry = true
     const { page, calls, settle, context } = await memberPage(AccountSessionsPage, devices(), path => {
