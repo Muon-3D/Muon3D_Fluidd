@@ -157,6 +157,14 @@ async function openAccount (page: Page, state: AccountsFake, path = '') {
 
 async function capture (page: Page, frame: string, theme: 'light' | 'dark') {
   await expectTheme(page, theme)
+  // Vue inserts the new content before its slide and fade finish. Phone approval
+  // has two nested screens. Wait for both, leaving the looping artwork alone.
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('.auth-screen')).every(screen => {
+    if (/auth-(fwd|back)-(enter|leave)/.test(screen.className)) return false
+    const style = getComputedStyle(screen)
+    return style.opacity === '1' && style.transform === 'none' &&
+      !screen.getAnimations().some(effect => effect.pending || effect.playState === 'running')
+  }))
   await page.evaluate(async () => {
     await document.fonts.ready
     await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.art-still'), image => image.decode()))
@@ -280,12 +288,17 @@ if (directory) {
       })
 
       test('3.1 · Choose an account', async ({ page }) => {
-        await serveAccounts(page, returning())
+        const state = returning()
+        state.known[1].handle = 'choice/+?#%'
+        await serveAccounts(page, state)
         await page.goto('/signin?client=fluidd')
         await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
         await page.getByRole('button', { name: /Options for/ }).last().click()
         await expect(page.getByRole('menuitem', { name: 'Remove from this device' })).toBeVisible()
         await capture(page, '3-1', theme)
+        await page.getByRole('menuitem', { name: 'Remove from this device' }).click()
+        await expect(page.locator('.known-choice')).toHaveCount(1)
+        expect(state.seen).toContain('DELETE /v1/auth/known/choice%2F%2B%3F%23%25')
       })
 
       test('3.2 · Waiting for a passkey', async ({ page }) => {
@@ -296,6 +309,40 @@ if (directory) {
         await expect(page.getByRole('heading', { name: 'Waiting for your passkey…' })).toBeVisible()
         await expect(page.getByRole('button', { name: 'Use password instead' })).toBeVisible()
         await capture(page, '3-2', theme)
+      })
+
+      test('3.2 · A different passkey account requires a choice', async ({ page }) => {
+        const state = returning()
+        const other = state.known[1]
+        state.accounts.push({
+          ...state.accounts[0],
+          name: other.name,
+          email: other.email,
+          passkeys: [{ name: 'Browser', id: 'AQI', created_at: stamp(1440) }]
+        })
+        await serveAccounts(page, state)
+        await page.addInitScript(() => {
+          const data = new Uint8Array([1, 2]).buffer
+          Object.defineProperty(navigator.credentials, 'get', {
+            value: async () => ({
+              type: 'public-key',
+              id: 'AQI',
+              rawId: data,
+              response: { signature: data, authenticatorData: data, clientDataJSON: data }
+            })
+          })
+        })
+        await page.goto('/signin?client=fluidd')
+        await page.locator('.known-choice').first().click()
+        await expect(page.getByRole('heading', { name: 'You signed in to a different account' })).toBeVisible()
+        await expect(page.getByRole('status')).toContainText("You're signed in as " + other.email)
+        const identities = page.getByRole('status').locator('bdi')
+        await expect(identities).toHaveText([state.known[0].email, other.email])
+        await expect(identities.last()).toHaveCSS('overflow-wrap', 'anywhere')
+        await capture(page, '3-2-different', theme)
+        await page.getByRole('button', { name: 'Switch account' }).click()
+        await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+        expect(state.seen).not.toContain('POST /v1/handoff')
       })
 
       test('3.5 · Passkey cancelled', async ({ page }) => {
@@ -454,6 +501,18 @@ if (directory) {
         })
       }
 
+      test('6.3 · Sessions without the optional browser list', async ({ page }) => {
+        const state = member()
+        state.sessions = [{ id: 'current', current: true, device_label: 'Browser', kind: 'browser', created_at: stamp(1440) }]
+        const read = page.waitForResponse('/v1/me/remembered-browsers')
+        await openAccount(page, state, '/sessions')
+        expect((await read).status()).toBe(404)
+        await expect(page.locator('[data-tid="session-row"]')).toHaveCount(1)
+        await expect(page.locator('[data-tid="remembered-browsers-card"]')).toHaveCount(0)
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        await capture(page, '6-3-sessions', theme)
+      })
+
       test('6.3 · Devices & sessions', async ({ page }) => {
         const state = member()
         state.sessions = ['Chrome on Windows', 'Muon app on phone', 'Safari on Mac', 'Edge on Windows'].map((label, i) => ({
@@ -550,6 +609,30 @@ if (directory) {
         expect(await rows.first().locator('.tok-act button').evaluateAll(buttons =>
           new Set(buttons.map(button => button.getBoundingClientRect().top)).size)).toBe(1)
         await capture(page, '6-7', theme)
+      })
+
+      test('6.7′ · Current token choices and session renewal', async ({ page }) => {
+        const state = member()
+        await openAccount(page, state, '/tokens')
+        await page.locator('[data-tid="tokens-make"]').click()
+        await page.locator('[data-tid="tokens-name"]').fill('Script')
+        await expect(page.locator('[data-tid^="tokens-perm-"]')).toHaveCount(3)
+        await expect(page.getByText('No expiry', { exact: true })).toHaveCount(0)
+        await capture(page, '6-7-prime-current', theme)
+        await page.route('/v1/tokens', route => route.request().method() === 'GET'
+          ? route.fulfill({ status: 401, json: { code: 'login_required' } })
+          : route.fallback())
+        // The first 401 renews once. The page only sees the result of the retry.
+        let refusals = 0
+        const refresh = page.waitForResponse(response =>
+          response.url().endsWith('/v1/tokens') && response.status() === 401 && ++refusals === 2)
+        await page.locator('[data-tid="tokens-create"]').click()
+        await refresh
+        await expect(page.locator('[data-tid="tokens-done"]')).toBeVisible()
+        await expect(page.locator('[data-tid="tokens-secret"]')).toBeVisible()
+        await capture(page, '6-7-double-prime-renew', theme)
+        await page.locator('[data-tid="tokens-done"]').click()
+        await expect(page).toHaveURL(/[/]signin[?]/)
       })
 
       test('6.7′ and 6.7″ · Create a token and show it once', async ({ page }) => {

@@ -1403,6 +1403,10 @@ a.auth-link {
   color: color-mix(in srgb, var(--m3d-text-muted) 75%, var(--m3d-text));
 }
 
+.auth-text bdi {
+  overflow-wrap: anywhere;
+}
+
 .passkey-actions {
   gap: 12px;
 }
