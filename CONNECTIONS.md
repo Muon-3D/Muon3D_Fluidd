@@ -35,9 +35,10 @@ printer before trusting it. This page says what holds that, and what to do when 
    - Everybody who names themselves at an address during the press counts, whoever heard it: the stop's own ways, the page's
      connection, also one that is left, and the check after opening.
    - After "Stopped" by an address's word the address is asked once more, for at most a second. The notice does not wait for
-     it, and nothing is sent for it. A printer's own key or secure name is not asked about. The press ends when that second
-     does: until then an answer to a question asked earlier, beside a stop or for a stop sent again, counts as well, and
-     another printer named there takes "Stopped" back, also where the question once more gets no answer (KAN-14583).
+     it, and nothing is sent for it. A printer's own key or secure name is not asked about. An answer to a question asked
+     earlier, beside a stop or for a stop sent again, counts as well, also after that second and after "Stopped" by another
+     press's word: another printer named there takes "Stopped" back, until `mayTakeBackUntil` (KAN-14583; see the list of
+     what one way learns and another reads, below).
    - Only the id a press had confirms it. A printer whose id is learned meanwhile gets the stop too, and is said to have
      stopped by its own name; the one that was pressed is then "not confirmed". The same goes for another press's word.
    - A printer saved without an id is not called stopped where the one that answers has an id another saved entry holds, or

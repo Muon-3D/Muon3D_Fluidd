@@ -1255,7 +1255,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
     /** What the page hears of who is at an address, over its own connection or right after that opened, counts here too. */
     const forgetNames = hearNames(noteSaid)
-    const settleNames = () => { if (over && onceMore !== 'open') forgetNames() }
+    // They may take "Stopped" back for as long as anything may (`mayTakeBackUntil`), not only while the press lasts.
+    const settleNames = () => { if (over && onceMore !== 'open') setTimeout(forgetNames, Math.max(0, mayTakeBackUntil - Date.now())) }
     /**
      * The press is over, the second asked once more included: from now on nothing is sent, held or kept for another press.
      * What shows another printer at the address still takes "Stopped" back for as long as it may (`withdraw`).
