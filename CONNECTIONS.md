@@ -110,8 +110,10 @@ printer before trusting it. This page says what holds that, and what to do when 
    A stop that has no answer for 2 s holds back none after it (`ANSWER_WITHIN_MS`, `src/services/control/emergency-stop.ts`,
    `go`): the way's next try goes beside it at its usual time. Its answer still counts when it comes, judged by its own send,
    as any other answer; once the press is over it is noted nowhere. A way is counted as ended once, when it tries no more and
-   nothing it sent still waits. At most three of one way's sends wait at once (`AT_ONCE_PER_WAY`): a further try waits for
-   one of them, and the press's own end ends them all. The stop's own connection and the page's stay one send each
+   nothing it sent still waits. At most three of one way's sends wait at once (`AT_ONCE_PER_WAY`), so that the page's own
+   requests to the address still find a place: the next try never waits, it takes the place of the oldest, which is ended.
+   That one counts as left with no answer, never as refused or not sent, and what it answers later is judged by nothing. A
+   press of 6 s reaches three tries of a way that never answers (0, 2.3 and 4.9 s); one that asks first, of 10 s, a fourth. The stop's own connection and the page's stay one send each
    (KAN-14639).
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
    not wait for a download at the moment of the press.

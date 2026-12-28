@@ -44,7 +44,7 @@ const RETRY_MS = 300
 const MAX_RETRY_MS = 1200
 /** A send with no answer for this long holds back none after it: the next try goes beside it, at its usual time. */
 export const ANSWER_WITHIN_MS = 2000
-/** At most so many sends of one way still wait for their answer: a further try waits for one of them. */
+/** At most so many sends of one way wait for their answer at once: the next try takes the place of the oldest, which is ended. */
 const AT_ONCE_PER_WAY = 3
 /** The answer of a send, or null where none came within ANSWER_WITHIN_MS. */
 const within = (sending: Promise<StopAnswer>) => new Promise<StopAnswer | null>(resolve => {
@@ -2075,7 +2075,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // A way's first send is never held, nor taken away by what was heard since the press.
       let first = true
       /** Its sends still waiting for an answer, beside the ones after them. */
-      const flying = new Set<Promise<unknown>>()
+      const flying = new Map<Promise<unknown>, { attempt: StopAttempt, stop: AbortController | null, dropped: boolean }>()
       /** This way tries no more; it is counted once nothing it sent is still waiting for its answer. */
       let tryingNoMore = false
       let counted = false
@@ -2190,10 +2190,6 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         // taken away by that, unless it goes by another printer's key: that one had to be looked at first.
         if (over && (!first || key)) return
         if (endedLate) return ended()
-        // Never more than a few waiting at once: the next try waits for one of them.
-        while (flying.size >= AT_ONCE_PER_WAY && !over) await Promise.race(flying)
-        if (over && !first) return
-        if (endedLate) return ended()
         // What it is for has stopped: only what goes by a kept key still has an answer to get.
         if ((done && !tried()) || late?.stopped) return ended()
         // Its first send there is not taken away by another press.
@@ -2237,6 +2233,15 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           }
           if ((done && !tried()) || (key && finished(key))) return ended()
           if (key && !stillHolds(key)) return rest(key)
+        }
+        // Never more than a few waiting at once, and the next try never waits: it takes the place of the oldest, which is
+        // ended. That one left and got no answer; what it answers later is judged by nothing.
+        if (flying.size >= AT_ONCE_PER_WAY) {
+          const [oldest, held] = flying.entries().next().value!
+          held.dropped = true
+          held.attempt.unanswered = true
+          flying.delete(oldest)
+          held.stop?.abort(new RequestExpired())
         }
         first = false
         const attempt: StopAttempt = { address: way.address, sentAt: Date.now() }
@@ -2283,8 +2288,15 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         }
         // Each way by itself: whatever one throws, it costs no other its stop.
         let sending: Promise<StopAnswer>
+        const stop = way.line ? null : new AbortController()
         try {
-          sending = way.send(signalFor(attempt), report).catch((): StopAnswer => 'lost')
+          const base = signalFor(attempt)
+          // Each send that may wait beside the next has its own end, so that the oldest can be ended alone.
+          if (stop) {
+            if (base.aborted) stop.abort(base.reason)
+            else base.addEventListener('abort', () => stop.abort(base.reason), { once: true })
+          }
+          sending = way.send(stop?.signal ?? base, report).catch((): StopAnswer => 'lost')
           if (way.address && !way.line) askBeside(way.address, attempt.sentAt!)
         } catch (error) {
           console.error('Emergency stop: a way could not send', error)
@@ -2294,9 +2306,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         // ANSWER_WITHIN_MS holds back none after it: its answer still counts when it comes, by its own send (`judged`).
         const answer = way.line ? await sending : await within(sending)
         if (answer === null) {
+          const held = { attempt, stop, dropped: false }
           const waiting = sending.then(async came => {
             // Once the press is over, what comes is noted nowhere; while the address is still asked once more, it counts.
-            if ((over && onceMore !== 'open') || counted) return
+            // One that was ended for a newer try is judged by nothing.
+            if (held.dropped || (over && onceMore !== 'open') || counted) return
             try {
               if (await judged(came, attempt)) endedLate = true
             } catch (error) { console.error('Emergency stop: a late answer could not be judged', error) }
@@ -2305,7 +2319,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             // The loop ends the way at its next turn (`endedLate`); where it has ended already, it is counted now.
             if (!over) count()
           })
-          flying.add(waiting)
+          flying.set(waiting, held)
         } else if (await judged(answer, attempt)) return ended()
         await new Promise(resolve => setTimeout(resolve, wait))
         while (holding() && live.has(press)) await Promise.race([...questions, new Promise(resolve => setTimeout(resolve, holdUntil - Date.now()))])

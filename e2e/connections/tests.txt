@@ -637,6 +637,7 @@ src/services/control/__tests__/stop-own-word.spec.ts :: a request that is sent a
 src/services/control/__tests__/stop-own-word.spec.ts :: a second way's stop is answered after "Stopped", and who is there says another printer took it: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself, and another real name answers in the second asked once more: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself: its answer names a printer saved here as another in the second asked once more, which gets no answer: taken back
+src/services/control/__tests__/stop-own-word.spec.ts :: a try goes at every usual time until the press ends, never more than three open, none waits: the oldest is ended
 src/services/control/__tests__/stop-own-word.spec.ts :: an address that says it is another printer gets nothing more, %s
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer from before it opened confirms nothing
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer that takes longer than a second changes nothing any more

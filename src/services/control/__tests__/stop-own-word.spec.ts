@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  CANCEL_AFTER_MS, askWhoTheSocketIs, dismissStop, forgetSocket, sendStop, stopState, useStopRoutes,
+  ASKS_FOR_MS, CANCEL_AFTER_MS, askWhoTheSocketIs, dismissStop, forgetSocket, sendStop, stopState, useStopRoutes,
   type StopAnswer, type StopReport, type StopRoutes, type StopTarget, type StopWay
 } from '../emergency-stop'
 import { noteOpenStarted } from '@/services/printer-pages/generation'
@@ -790,4 +790,32 @@ it('the word that waits for a kept key\'s printer keeps its address: two printer
   answers = [[0, NOBODY]]
   press({ id: null, alsoBy: 'rowan', ...onPage() })
   expect(await phases()).not.toContain('stopped')
+})
+
+describe('every stop of a way hangs for the whole press', () => {
+  it('a try goes at every usual time until the press ends, never more than three open, none waits: the oldest is ended', async () => {
+    // The address is asked first, so the press lasts ten seconds: long enough for a fourth try (0, 2300, 4900, 8100 ms).
+    useStopRoutes({
+      connected: () => ({ id: connectedId }),
+      pagePrinter: () => undefined,
+      knows: id => known.includes(id),
+      nameOf: id => NAMES[id] ?? null,
+      saved: () => savedHere,
+      anotherLastAt: () => true,
+      whoIsAt: () => never(),
+      ways: () => ways
+    })
+    const sent: Array<{ at: number, signal: AbortSignal }> = []
+    ways = [{
+      address: HERE,
+      send: signal => {
+        sent.push({ at: Date.now() - began, signal })
+        return new Promise<StopAnswer>(resolve => signal.addEventListener('abort', () => resolve('lost'), { once: true }))
+      }
+    }]
+    press()
+    await run(ASKS_FOR_MS - 100)
+    expect(sent.map(s => s.at)).toEqual([0, 2300, 4900, 8100])
+    expect(sent.map(s => s.signal.aborted)).toEqual([true, false, false, false])
+  })
 })
