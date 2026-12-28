@@ -14,7 +14,7 @@ import { startAccountView, takeAccountChange } from '../../services/shown-accoun
 import { clearGeneration, TOKEN_KEY } from '../../services/api'
 import { showToast } from '../../ui/toast'
 
-type ConfirmationMode = 'enroll' | 'code' | 'password' | 'method' | 'normal'
+type ConfirmationMode = 'passkey' | 'password-only' | 'password-code' | 'enroll' | 'code' | 'password' | 'method' | 'normal'
 
 export function hasStaffRole (me: AccountMe | null) {
   return Boolean(me?.staff_roles?.length || me?.staff_role || me?.account.staff_role)
@@ -126,7 +126,7 @@ export function provideAccountPage (): AccountPageState {
     refreshPrinters()
   }
 
-  function askReauth (reason: string, mode: ConfirmationMode | 'passkey'): Promise<ReauthBody | null> {
+  function askReauth (reason: string, mode: ConfirmationMode): Promise<ReauthBody | null> {
     const signIn = me.value?.sign_in
     const hasPassword = signIn ? Boolean(signIn.password ?? me.value?.account.has_password) : true
     const hasPasskey = (signIn?.passkeys ?? 0) > 0
@@ -134,9 +134,9 @@ export function provideAccountPage (): AccountPageState {
     return new Promise(resolve => {
       reauth.value = {
         open: true,
-        needsCode: Boolean(signIn?.two_step),
+        needsCode: mode === 'password-code' || (mode !== 'password-only' && Boolean(signIn?.two_step)),
         hasPassword: mode !== 'passkey' && mode !== 'code' && hasPassword,
-        hasPasskey: mode !== 'password' && mode !== 'code' && hasPasskey,
+        hasPasskey: !['password', 'password-code', 'password-only', 'code'].includes(mode) && hasPasskey,
         codeOnly: mode === 'code',
         recentOnly: mode === 'enroll' && !hasPassword && !hasPasskey,
         reason,
@@ -166,8 +166,8 @@ export function provideAccountPage (): AccountPageState {
     const generation = clearGeneration()
     const methods = account?.sign_in
     const staff = hasStaffRole(account)
-    const needsPasskey = staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode)
-    const needsPassword = mode === 'password' && methods?.password
+    const needsPasskey = mode === 'passkey' || (staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode))
+    const needsPassword = mode === 'password-only' || mode === 'password-code' || (mode === 'password' && methods?.password)
     try {
       if (mode === 'enroll' && staff && !methods?.passkeys && !methods?.two_step) {
         showToast({ kind: 'error', text: 'Ask your account administrator to help you add a first passkey.' })

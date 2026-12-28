@@ -430,6 +430,7 @@ it('uses a requested passkey confirmation before asking for the final options', 
   await settle()
   expect(createPasskey).not.toHaveBeenCalled()
   expect(context.reauth.value).toMatchObject({ open: true, hasPasskey: true, hasPassword: false })
+  await accountsApi.passkeyReauthOptions()
   await accountsApi.passkeyReauth('fixture-reauth', { id: 'key', response: { signature: 'test' } })
   context.submitReauth({})
   await settle()
