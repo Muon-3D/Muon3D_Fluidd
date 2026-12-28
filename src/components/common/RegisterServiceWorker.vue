@@ -3,7 +3,6 @@
     ref="toast"
     v-model="needRefresh"
     :style="place"
-    position="bottom"
     data-tid="needs-refresh"
   >
     {{ $t(newVersion ? 'app.general.msg.needs_refresh' : 'app.general.msg.reload_waits') }}
@@ -60,12 +59,22 @@ export default class RegisterServiceWorker extends Vue {
     let landed = -Infinity
     const onDown = () => { down = true; landed = Date.now() }
     const onUp = () => { down = false }
+    let stack: HTMLElement | null = null
     let stands: number | null | undefined
     const put = () => {
       if (stands !== undefined && (down || Date.now() - landed < HANDS_OFF_MS)) return
       const el = (this.$refs.toast as Vue | undefined)?.$el
       if (!(el instanceof HTMLElement)) return
       const top = clearPlaceFor(el)
+      stack = el.closest('.message-stack')
+      if (stack) {
+        // Keep the messages together. The stack limits the lift to the
+        // visible space below the header, even when the keyboard opens.
+        const lift = top === null ? 0 : Math.max(0, stack.getBoundingClientRect().bottom - el.offsetHeight - top)
+        if (lift !== stands) stack.style.setProperty('--reload-lift', `${lift}px`)
+        stands = lift
+        return
+      }
       if (top === stands) return
       stands = top
       this.place = top === null ? { visibility: 'hidden' } : { top: `${top}px`, bottom: 'auto' }
@@ -79,6 +88,7 @@ export default class RegisterServiceWorker extends Vue {
     window.addEventListener('pointerup', onUp, on)
     window.addEventListener('pointercancel', onUp, on)
     this.stopPlacing = () => {
+      stack?.style.removeProperty('--reload-lift')
       window.clearInterval(timer)
       window.removeEventListener('scroll', put, on)
       window.removeEventListener('resize', put)

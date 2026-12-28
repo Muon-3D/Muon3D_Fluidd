@@ -136,3 +136,29 @@ describe('a new version comes unasked', () => {
     worker.removeEventListener('controllerchange', library)
   })
 })
+
+it('keeps the bottom stack still under a finger and releases its extra space when Reload closes', async () => {
+  const stack = document.createElement('div')
+  stack.className = 'message-stack'
+  stack.getBoundingClientRect = () => ({ bottom: 550 } as DOMRect)
+  const host = document.createElement('div')
+  stack.appendChild(host)
+  host.appendChild(page.element)
+  stopState.phase = 'failed'
+  freeAt.mockReturnValue(500)
+  leavePageAfterStops(vi.fn())
+  await vi.advanceTimersByTimeAsync(300)
+  const lift = () => stack.style.getPropertyValue('--reload-lift')
+  expect(lift()).toBe('50px')
+  window.dispatchEvent(new Event('pointerdown'))
+  freeAt.mockReturnValue(450)
+  await vi.advanceTimersByTimeAsync(1200)
+  expect(lift()).toBe('50px')
+  window.dispatchEvent(new Event('pointerup'))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(lift()).toBe('100px')
+  page.vm.needRefresh = false
+  await vi.advanceTimersByTimeAsync(0)
+  expect(lift()).toBe('')
+  freeAt.mockReturnValue(500)
+})

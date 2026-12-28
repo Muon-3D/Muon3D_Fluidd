@@ -14,13 +14,17 @@ test.use({ serviceWorkers: 'block' })
 /** Each button of `tids` that can be reached now, not behind the header, the stop's own notice or the tabs, and what is on top of it. */
 const onTop = (page: Page, tids: string[]) => page.evaluate(names => {
   const edge = (selector: string, side: 'top' | 'bottom') => document.querySelector(selector)?.getBoundingClientRect()[side]
-  const from = Math.max(edge('.app-header', 'bottom') ?? 0, edge('[data-tid="stop-notice"]', 'bottom') ?? 0)
+  const from = edge('.app-header', 'bottom') ?? 0
+  const notice = document.querySelector('[data-tid="stop-notice"]')?.getBoundingClientRect()
   const to = Math.min(innerHeight, edge('.app-tab-bar__tabs', 'top') ?? Infinity)
   return names.flatMap(name => [...document.querySelectorAll(`[data-tid="${name}"]`)].flatMap(button => {
     const box = button.getBoundingClientRect()
     const y = box.top + box.height / 2
     if (!box.height || (name !== 'header-stop' && (y < from || y > to))) return []
-    const top = document.elementFromPoint(box.left + box.width / 2, y)
+    const x = box.left + box.width / 2
+    if (notice && name !== 'stop-try-again' && name !== 'header-stop' &&
+      x >= notice.left && x <= notice.right && y >= notice.top && y <= notice.bottom) return []
+    const top = document.elementFromPoint(x, y)
     return [{ name, free: button.contains(top), by: top?.closest('[data-tid]')?.getAttribute('data-tid') ?? top?.className }]
   }))
 }, tids)
