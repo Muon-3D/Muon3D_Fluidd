@@ -526,7 +526,10 @@
         </div>
 
         <div class="sp-stats-col">
-          <div class="sp-stats">
+          <div
+            class="sp-stats"
+            :class="{ 'sp-stats--three': !spool.busiest }"
+          >
             <div class="sp-stat">
               <b>{{ spool.totalHours }} <small>h</small></b>
               <span>{{ spoolFilter ? `printing, ${activeSpoolPrinterName}` : 'printing, all printers' }}</span>
@@ -663,7 +666,7 @@ import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router/composables'
 import m1Light from '@/assets/m1/m1-card-empty-light.webp'
 import m1Dark from '@/assets/m1/m1-card-empty-dark.webp'
-import { formatHours, level, monthLabels, moveCell, SPOOL_SWEEP, spoolPath } from '@/services/history/year'
+import { formatHours, level, moveCell, SPOOL_SWEEP, spoolPath } from '@/services/history/year'
 import { cancelledPasskey, createPasskey, deviceLabel, passkeysSupported } from '@/services/account/webauthn'
 import { CONTROL_URL, FIND_PRINTER_URL } from '../../services/links'
 import { accountsApi, ApiProblem, type AccountActivityResponse, type AccountEventItem } from '../../services/account-api'
@@ -794,19 +797,21 @@ export default defineComponent({
     const spoolMonths = computed(() => {
       const startDeg = -90 + (360 - SPOOL_SWEEP) / 2
       const step = SPOOL_SWEEP / spool.value.weeks
-      const picks = new Set([0, 13, 26, 39, spool.value.weeks - 1])
-      return monthLabels(spool.value.days)
-        .filter(m => picks.has(m.week))
-        .map(m => {
-          const deg = startDeg + (m.week + 0.5) * step
-          const rad = (deg * Math.PI) / 180
-          return {
-            week: m.week,
-            text: m.text.toUpperCase(),
-            x: (167 * Math.cos(rad)).toFixed(1),
-            y: (167 * Math.sin(rad) + 3).toFixed(1)
-          }
-        })
+      // The drawing marks the first month, three quarter turns and the current month.
+      // A month's first Monday seldom lands exactly on one of these five spokes.
+      const last = spool.value.days[spool.value.days.length - 1].date
+      const month = new Intl.DateTimeFormat('en', { month: 'short' })
+      return [0, 13, 26, 39, spool.value.weeks - 1].map((week, index) => {
+        const offset = Math.min(index * 3, 11) - 11
+        const date = new Date(last.getFullYear(), last.getMonth() + offset, 1)
+        const rad = (startDeg + (week + 0.5) * step) * Math.PI / 180
+        return {
+          week,
+          text: month.format(date).toUpperCase(),
+          x: (167 * Math.cos(rad)).toFixed(1),
+          y: (167 * Math.sin(rad) + 3).toFixed(1)
+        }
+      })
     })
 
     const defaultDayIndex = computed(() => {
@@ -1566,6 +1571,14 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.sp-stats--three .sp-stat:last-child {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .sp-stat b {

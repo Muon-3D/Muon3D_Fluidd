@@ -75,7 +75,7 @@ function member (count = 5) {
   state.accounts = [state.signedIn]
   state.signedInAt = ago(2)
   state.identities = [{ provider: 'google', email: account.email, created_at: stamp(60 * 1440) }]
-  state.events = ['sign_in', 'token_rotated', 'sign_in', 'passkey_added', 'sign_in'].map((kind, i) => ({
+  state.events = ['sign_in', 'token_rotated', 'sign_in', 'passkey_added', 'sign_in', 'password_changed'].map((kind, i) => ({
     id: 'event-' + i,
     kind,
     device: ['Chrome on Windows', 'Safari on phone', 'Muon3D app'][i % 3],
@@ -107,13 +107,16 @@ function member (count = 5) {
     }
   })
   state.printers = printers
+  const days = Array.from({ length: 365 }, (_, i) => {
+    const prints = (3 + i * 7) % 9
+    const entry = { prints, print_seconds: prints * (1700 + i % 5 * 800) }
+    return { day: ago(i * 1440).slice(0, 10), ...entry, by_printer: [{ printer_id: printers[0].id, ...entry }] }
+  })
+  const printSeconds = days.reduce((sum, day) => sum + day.print_seconds, 0)
   state.activity = {
     printers: printers.map(({ id, name }) => ({ id, name })),
-    days: Array.from({ length: 365 }, (_, i) => {
-      const prints = (3 + i * 7) % 9
-      const entry = { prints, print_seconds: prints * (1700 + i % 5 * 800) }
-      return { day: ago(i * 1440).slice(0, 10), ...entry, by_printer: [{ printer_id: printers[0].id, ...entry }] }
-    })
+    days,
+    totals: { busiest: count === 12 ? null : { printer_id: printers[0].id, print_seconds: printSeconds } }
   }
   return state
 }
@@ -410,8 +413,15 @@ if (directory) {
           await expect(rows.first().locator('[data-tid="printer-timer"]')).toContainText('0:14:32')
           await expect(page.locator('[data-tid="spool-announce"]')).not.toBeEmpty()
           await expect(page.locator('[data-tid="activity-row"]')).toHaveCount(5)
+          await expect(page.locator('.sp-month')).toHaveText(['FEB', 'MAY', 'AUG', 'NOV', 'JAN'])
+          await expect(page.locator('.sp-stat')).toHaveCount(count === 12 ? 3 : 4)
+          const toggle = page.locator('.ov-activity header [data-tid="activity-toggle"]')
+          await expect(toggle).toHaveText('See all')
           const phone = page.viewportSize()!.width === 390
           await capture(page, count === 12 ? '6-1-prime' : phone ? '6-1b' : '6-1', theme)
+          await toggle.click()
+          await expect(page.locator('[data-tid="activity-row"]')).toHaveCount(6)
+          await expect(toggle).toHaveText('Show less')
         })
       }
 

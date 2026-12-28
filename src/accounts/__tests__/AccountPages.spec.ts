@@ -228,6 +228,39 @@ describe('accounts.muon3d.com Account pages', () => {
     w.destroy()
   })
 
+  it.each([
+    [new Date(2026, 10, 30), ['DEC', 'MAR', 'JUN', 'SEP', 'NOV']],
+    [new Date(2026, 0, 1), ['FEB', 'MAY', 'AUG', 'NOV', 'JAN']],
+    [new Date(2024, 1, 29), ['MAR', 'JUN', 'SEP', 'DEC', 'FEB']]
+  ] as const)('labels the five positions around the rolling spool at %s', async (date, expected) => {
+    stubFetch()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(date)
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    try {
+      await settled(fetch)
+      const labels = w.findAll('.sp-month').wrappers
+      expect(labels.map(node => node.text())).toEqual(expected)
+      expect(new Set(labels.map(node => node.attributes('x') + ',' + node.attributes('y'))).size).toBe(5)
+      for (const label of labels) {
+        expect(Math.hypot(Number(label.attributes('x')), Number(label.attributes('y')) - 3)).toBeCloseTo(167, 0)
+      }
+    } finally {
+      w.destroy()
+      vi.useRealTimers()
+    }
+  })
+
+  it('fills the last row when the activity response has no busiest printer', async () => {
+    stubFetch()
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    await settled(fetch)
+    expect(w.findAll('.sp-stat')).toHaveLength(3)
+    expect(w.find('.sp-stats--three').exists()).toBe(true)
+    expect(w.find('[data-tid="activity-toggle"]').exists()).toBe(false)
+    w.destroy()
+  })
+
   it('Overview counts down the printing estimate, holds paused time and stops on removal', async () => {
     stubFetch()
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
@@ -284,6 +317,7 @@ describe('accounts.muon3d.com Account pages', () => {
     await settled(fetch)
     expect(w.text()).toContain('Changed your password')
     expect(w.text()).toContain('No sign-ins yet.')
+    expect(w.get('.ov-activity header [data-tid="activity-toggle"]').text()).toBe('See all')
     await w.find('[data-tid="activity-toggle"]').trigger('click')
     await shown(() => expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(25))
     await settled(fetch)
