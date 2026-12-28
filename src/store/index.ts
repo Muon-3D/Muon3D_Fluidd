@@ -81,7 +81,7 @@ export default new Vuex.Store<RootState>({
       return Promise.all(p)
     },
 
-    async init ({ dispatch, commit }, payload: InitConfig) {
+    async init ({ dispatch, commit }, { lanList, ...payload }: InitConfig & { lanList?: Promise<string | null> }) {
       // Set the api connection state..
       commit('socket/setApiConnected', payload.apiConnected)
 
@@ -92,7 +92,7 @@ export default new Vuex.Store<RootState>({
       ]
       // A printer opened over Bluetooth or the cloud has its answers already, and this file has nothing to say of it: behind
       // a search of the network it held the printer's state back by up to 5 s (KAN-13765, 24 Dec 2026).
-      const discovery = dispatch('config/discoverLanInstances')
+      const discovery = dispatch('config/discoverLanInstances', lanList)
       if (isTransportApiUrl(payload.apiConfig?.apiUrl)) return inited
       return [...inited, await discovery]
     },
