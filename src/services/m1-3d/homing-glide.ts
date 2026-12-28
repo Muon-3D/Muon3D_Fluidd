@@ -54,6 +54,8 @@ const REST: Record<Axis, number> = {
   z: plateTopAt(RESTING.z) - ACCURATE_RIG.tipY - ACCURATE_RIG.plateThickness
 }
 
+/** Nothing is drawn beyond the machine, printer millimetres. */
+const REACH: Record<Axis, [number, number]> = { x: [0, 200], y: [0, 180], z: [0, 160] }
 /** This far towards its end, and by no other axis's side, and an axis is looking for it. */
 const SEEN_MM = 2
 /** A search that failed also moves off: there the number is still far from the end. */
@@ -151,6 +153,9 @@ export class HomingGlide {
         this.release(moved, at)
       }
     }
+    // Only the plate is homed: the head's two axes keep their places, and it is taken over to the touch.
+    const travels = moved.filter(b => b !== 'z')
+    if (travels.length > 1 && !this.axis && travels.every(b => this.reported[b] !== null) && possible(Math.hypot(...steps), velocity, at - was.at)) this.release(travels, at)
     const a = moved.length === 1 ? moved[0] : null
     const step = a ? steps[AXES.indexOf(a)] : 0
     const end = a ? this.ends[a] : undefined
@@ -160,6 +165,8 @@ export class HomingGlide {
     }
     if ((step > 0) !== end.up) {
       this.toward = 0
+      // A little way back before the search: from where to where isn't known, but how far is.
+      if (this.ways[a].is === 'hold' && !this.found.has(a) && a !== this.axis) this.shown[a] = Math.min(REACH[a][1], Math.max(REACH[a][0], this.shown[a] + step))
       // Off its end again, and the number says so too: it is found, and what is reported is a place.
       if (a === this.axis && Math.abs(step) >= SEEN_MM && Math.abs(live[AXES.indexOf(a)] - end.at) < NEAR_MM) {
         this.found.add(a)
