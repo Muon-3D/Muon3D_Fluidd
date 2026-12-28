@@ -151,68 +151,70 @@ afterEach(() => {
 
 /**
  * How often each stop goes, by its way and address, and when: in ms since the press. What a press is told, and by whom it is
- * confirmed, may change only when it ends (KAN-14331).
+ * confirmed, may change only when it ends (KAN-14331). Where nobody answers, a send holds back the next try for 2 s at most
+ * (ANSWER_WITHIN_MS): it then goes beside it at its usual time, so 0, 2300 and 4900 (KAN-14639). The stop's own connection
+ * and the page's are one send each.
  */
 const OFTEN: Record<string, Record<'taken' | 'lost' | 'silent', Record<string, string>>> = {
   'open, the socket proven': {
     taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { socket: '0', 'signed:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   },
   'open, a password printer not proven': {
     taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { socket: '0', 'signed:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   },
   'open and proven, another once named there': {
     taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { socket: '0', 'signed:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   },
   'open, not proven, another once named there': {
     taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { socket: '0', 'signed:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   },
   'open with no id, another once named there': {
     taken: { socket: '0', 'signed:http://hazel.local': '0' },
     lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000' },
-    silent: { socket: '0', 'signed:http://hazel.local': '0' }
+    silent: { socket: '0', 'signed:http://hazel.local': '0 2300 4900' }
   },
   'a printer page not connected, with a saved address': {
     taken: { held: '0', muon3d: '0', 'bare:http://192.168.1.20': '0' },
     lost: { held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000', 'bare:http://192.168.1.20': '0 400 1100 2400 3700 5000' },
-    silent: { held: '0', muon3d: '0', 'bare:http://192.168.1.20': '0' }
+    silent: { held: '0 2300 4900', muon3d: '0 2300 4900', 'bare:http://192.168.1.20': '0 2300 4900' }
   },
   'a card at a plain address': {
     taken: { held: '0', muon3d: '0', 'bare:http://hazel.local': '0' },
     lost: { held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000', 'bare:http://hazel.local': '0 400 1100 2400 3700 5000' },
-    silent: { held: '0', muon3d: '0', 'bare:http://hazel.local': '0' }
+    silent: { held: '0 2300 4900', muon3d: '0 2300 4900', 'bare:http://hazel.local': '0 2300 4900' }
   },
   'the no-access screen, no id': {
     taken: { socket: '0', 'signed:http://hazel.local': '0' },
     lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000' },
-    silent: { socket: '0', 'signed:http://hazel.local': '0' }
+    silent: { socket: '0', 'signed:http://hazel.local': '0 2300 4900' }
   },
   'the no-access screen, the refusal naming it': {
     taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { socket: '0', 'signed:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   },
   'the no-access screen, the refusal naming another id than the saved one': {
     taken: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { socket: '0', 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { socket: '0', 'signed:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { socket: '0', 'signed:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   },
   'the stop beside the refusal (NearbyStop)': {
     taken: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { 'bare:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   },
   'nothing open yet, by its id alone': {
     taken: { held: '0', muon3d: '0' },
     lost: { held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { held: '0', muon3d: '0' }
+    silent: { held: '0 2300 4900', muon3d: '0 2300 4900' }
   }
 }
 
@@ -266,39 +268,39 @@ const OFTEN_DURING: typeof OFTEN = {
   'the connection is made again': {
     taken: { 'signed:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { 'signed:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000', socket: '400' },
-    silent: { 'signed:http://hazel.local': '0', held: '0', muon3d: '0', socket: '400' }
+    silent: { 'signed:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900', socket: '400' }
   },
   'nothing its address answers can confirm it, as it has no id': {
     taken: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000' },
     lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000' },
-    silent: { 'bare:http://hazel.local': '0' }
+    silent: { 'bare:http://hazel.local': '0 2300 4900' }
   },
   // That printer stops by its own key, which says nothing of this one: the address goes on being tried (KAN-14331).
   'an id is learned': {
     taken: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '500', muon3d: '500' },
     lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '500 900 1600 2900 4200 5500', muon3d: '500 900 1600 2900 4200 5500' },
-    silent: { 'bare:http://hazel.local': '0', held: '500', muon3d: '500' }
+    silent: { 'bare:http://hazel.local': '0 2300 4900', held: '500 2800 5400', muon3d: '500 2800 5400' }
   },
   // The address answers as that second one, and as it is not known to be another printer, it goes on being tried (KAN-14344).
   'an id is learned, then a second one that nobody here knows': {
     taken: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '500', muon3d: '500' },
     lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '500 900 1600 2900 4200 5500', muon3d: '500 900 1600 2900 4200 5500' },
-    silent: { 'bare:http://hazel.local': '0', held: '500', muon3d: '500' }
+    silent: { 'bare:http://hazel.local': '0 2300 4900', held: '500 2800 5400', muon3d: '500 2800 5400' }
   },
   'a second printer, not known here, answers at its address in between': {
     taken: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { 'bare:http://hazel.local': '0 400 1100 2400 3700 5000', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { 'bare:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   },
   'a second one, 200 ms after': {
     taken: { socket: '0 200', 'signed:http://hazel.local': '0 200', held: '0 200', muon3d: '0 200' },
     lost: { socket: '0 200', 'signed:http://hazel.local': '0 200 400 600 1100 1300 2400 2600 3700 3900 5000 5200', held: '0 200 400 600 1100 1300 2400 2600 3700 3900 5000 5200', muon3d: '0 200 400 600 1100 1300 2400 2600 3700 3900 5000 5200' },
-    silent: { socket: '0 200', 'signed:http://hazel.local': '0 200', held: '0 200', muon3d: '0 200' }
+    silent: { socket: '0 200', 'signed:http://hazel.local': '0 200 2300 2500 4900 5100', held: '0 200 2300 2500 4900 5100', muon3d: '0 200 2300 2500 4900 5100' }
   },
   'another printer, known here, has the address from 250 ms on': {
     taken: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' },
     lost: { 'bare:http://hazel.local': '0 400', held: '0 400 1100 2400 3700 5000', muon3d: '0 400 1100 2400 3700 5000' },
-    silent: { 'bare:http://hazel.local': '0', held: '0', muon3d: '0' }
+    silent: { 'bare:http://hazel.local': '0 2300 4900', held: '0 2300 4900', muon3d: '0 2300 4900' }
   }
 }
 

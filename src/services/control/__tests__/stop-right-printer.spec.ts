@@ -64,6 +64,10 @@ const w = vi.hoisted(() => ({
   silent: false,
   /** How much longer than usual whoever is asked who is at an address takes to answer. */
   slow: 0,
+  /** How many plain stops went to an address, answered or not. */
+  httpSends: 0,
+  /** How long each plain stop in turn takes to be answered once it has arrived: none where the list has run out. */
+  httpLate: [] as number[],
   /** What the open connection calls the printer, null for its id. */
   calls: null as string | null,
   /** What a printer calls itself, over every way it is asked: its id where nothing is set. */
@@ -163,7 +167,13 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
   discoveryState: w.lists,
   lanAddresses: (l: { aliases: string[] }) => l.aliases,
   refreshCloudNearby: async () => { await w.listing },
-  lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return w.refusing.has('http') ? new Response('{}', { status: 403 }) : ok() },
+  lanFetch: async (url: string, i: RequestInit) => {
+    w.httpSends += 1
+    const late = w.httpLate.shift()
+    await reach('http', w.at[originOf(url)], i.signal!)
+    if (late) await new Promise(resolve => setTimeout(resolve, late))
+    return w.refusing.has('http') ? new Response('{}', { status: 403 }) : ok()
+  },
   localNetworkPermission: async () => 'granted'
 }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({
@@ -241,7 +251,7 @@ beforeEach(() => {
   // Nothing an earlier test's socket said at an address carries over.
   noteOpenStarted()
   Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false, noticeBroken: false, interruptBroken: false, brokenBuilder: false })
-  Object.assign(w, { calls: null, names: {}, posts: [], lost: false, silent: false, slow: 0, deaf: false, losing: 0, refuses: '', refusals: 0 })
+  Object.assign(w, { calls: null, names: {}, posts: [], lost: false, silent: false, slow: 0, httpSends: 0, httpLate: [], deaf: false, losing: 0, refuses: '', refusals: 0 })
   Object.assign(w.lists, { found: [], cloud: [], cloudAt: 0 })
   w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
@@ -1717,7 +1727,7 @@ describe('an id learned while the press lasts (KAN-13549)', () => {
     w.frozen = new Set(['http'])
   })
 
-  it('opens that printer\'s own ways at once, beside the address, which gets no second stop', async () => {
+  it('opens that printer\'s own ways at once, beside the address, whose unanswered stop is tried again beside it', async () => {
     pressed()
     await run(1000)
     expect(w.stops).toEqual(['the door'])
@@ -1727,7 +1737,8 @@ describe('an id learned while the press lasts (KAN-13549)', () => {
     // That one has stopped, by its own key. Only an id fixed at the press confirms it (KAN-14331).
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven', learnedStopped: '', printerName: 'Hazel' })
     await run(CANCEL_AFTER_MS)
-    expect(w.stops).toEqual(['the door', 'hazel'])
+    expect(w.stops.filter(p => p === 'hazel')).toHaveLength(1)
+    expect(w.stops.filter(p => p === 'the door').length).toBeGreaterThan(1)
   })
 
   it('another printer\'s id: that one is said to have stopped, and never the one that was pressed (KAN-14331)', async () => {
@@ -3780,4 +3791,49 @@ it.each([
   sendStop({ id: null, apiUrl: HAZEL, name: 'x', store: null })
   await run(100)
   expect(w.stops).toContain('x')
+})
+
+describe('a stop that has no answer for a while holds back none after it', () => {
+  const pressed = () => sendStop({ id: 'hazel', apiUrl: HAZEL, name: 'Hazel', store: null })
+
+  it('a send with no answer for 2 s: the next try goes beside it at its usual time', async () => {
+    w.at[HAZEL] = 'hazel'
+    w.frozen = new Set(['http'])
+    pressed()
+    await run(2000)
+    expect(w.httpSends).toBe(1)
+    await run(400)
+    expect(w.httpSends).toBe(2)
+  })
+
+  it('the first send answers late, after the next went: that answer counts, and the press is "Stopped" once', async () => {
+    w.at[HAZEL] = 'hazel'
+    w.httpLate = [3000]
+    setTimeout(() => { w.deaf = true }, 100)
+    let outcomes = 0
+    let outcome = ''
+    pressed().then(o => { outcomes += 1; outcome = o })
+    await run(2500)
+    expect(w.httpSends).toBeGreaterThan(1)
+    expect(stopState.phase).not.toBe('stopped')
+    await run(1000)
+    expect(stopState.phase).toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    expect(outcomes).toBe(1)
+    expect(outcome).toBe('stopped')
+    expect(w.stops).toEqual(['hazel'])
+  })
+
+  it('the press ends while sends still wait for their answer: what they answer afterwards changes nothing', async () => {
+    w.at[HAZEL] = 'hazel'
+    w.httpLate = [8000, 8000, 8000, 8000, 8000, 8000]
+    forgetAddresses()
+    pressed()
+    await run(CANCEL_AFTER_MS + 100)
+    expect(w.httpSends).toBeGreaterThan(1)
+    const then = JSON.stringify(stopState)
+    await run(10_000)
+    expect(JSON.stringify(stopState)).toBe(then)
+    expect(knownThere(HAZEL)).toBeNull()
+  })
 })

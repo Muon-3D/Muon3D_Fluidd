@@ -759,6 +759,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: a printer with a kn
 src/services/control/__tests__/stop-right-printer.spec.ts :: a question still open on it is waited for: another saved printer is never "Stopped"
 src/services/control/__tests__/stop-right-printer.spec.ts :: a refused identity question counts as silence
 src/services/control/__tests__/stop-right-printer.spec.ts :: a saved name that cannot be read holds nothing back, whatever else is shown (KAN-14344)
+src/services/control/__tests__/stop-right-printer.spec.ts :: a send with no answer for 2 s: the next try goes beside it at its usual time
 src/services/control/__tests__/stop-right-printer.spec.ts :: a socket that answered is kept
 src/services/control/__tests__/stop-right-printer.spec.ts :: a socket that has said it is Hazel gets the stop at once all the same, and its answer is the proof
 src/services/control/__tests__/stop-right-printer.spec.ts :: a socket that names itself only after the press still gets it, where the address was only asked
@@ -832,7 +833,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: one the account sho
 src/services/control/__tests__/stop-right-printer.spec.ts :: only the connection says it is Hazel, and the address says nothing: it gets the stop within 1.5 s, and is not called stopped
 src/services/control/__tests__/stop-right-printer.spec.ts :: only the open connection took it, and it named Oak %s: the next one leaves Oak alone
 src/services/control/__tests__/stop-right-printer.spec.ts :: only the open connection took it, and never said who it is: it may be another printer's, so the next one goes to Oak again, at once
-src/services/control/__tests__/stop-right-printer.spec.ts :: opens that printer's own ways at once, beside the address, which gets no second stop
+src/services/control/__tests__/stop-right-printer.spec.ts :: opens that printer's own ways at once, beside the address, whose unanswered stop is tried again beside it
 src/services/control/__tests__/stop-right-printer.spec.ts :: opens them once, and not after the press has ended
 src/services/control/__tests__/stop-right-printer.spec.ts :: put away, it does not come back when Oak answers
 src/services/control/__tests__/stop-right-printer.spec.ts :: refused while the page moves on: the printer the page is on by then is not asked in its place
@@ -860,6 +861,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: the entry was remov
 src/services/control/__tests__/stop-right-printer.spec.ts :: the first one is lost, and %s: nothing more goes to Oak
 src/services/control/__tests__/stop-right-printer.spec.ts :: the first one is lost, then the address names exactly Oak: it is the one that was meant, and goes on when Hazel names herself
 src/services/control/__tests__/stop-right-printer.spec.ts :: the first press: its own key at once, nothing to Oak, and "Stopped" by its own word
+src/services/control/__tests__/stop-right-printer.spec.ts :: the first send answers late, after the next went: that answer counts, and the press is "Stopped" once
 src/services/control/__tests__/stop-right-printer.spec.ts :: the header over the open connection, before the printer has said who it is: Hazel stops, and Oak at most as well
 src/services/control/__tests__/stop-right-printer.spec.ts :: the header's stop still goes by the key of the printer it was, over Muon3D, and that alone is not "Stopped Workshop"
 src/services/control/__tests__/stop-right-printer.spec.ts :: the network changes while a new press still tries: nothing more goes to Oak
@@ -875,6 +877,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: the page is open on
 src/services/control/__tests__/stop-right-printer.spec.ts :: the person said it is not Hazel, which has its address and is open: Hazel is not stopped, and nothing says Workshop is
 src/services/control/__tests__/stop-right-printer.spec.ts :: the person said it is not Oak, which was at the address when this page opened: whoever is there now gets the stop
 src/services/control/__tests__/stop-right-printer.spec.ts :: the person said the entry is not Hazel, who is there: the page is on Hazel, and the stop still goes
+src/services/control/__tests__/stop-right-printer.spec.ts :: the press ends while sends still wait for their answer: what they answer afterwards changes nothing
 src/services/control/__tests__/stop-right-printer.spec.ts :: the printer at its address %s: the stop still goes there, and is not called stopped
 src/services/control/__tests__/stop-right-printer.spec.ts :: the printer meant confirming over its own key is still "Stopped", with nothing said of a new identity
 src/services/control/__tests__/stop-right-printer.spec.ts :: the same where it has said so before its answer comes

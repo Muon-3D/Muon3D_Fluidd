@@ -94,6 +94,12 @@ printer before trusting it. This page says what holds that, and what to do when 
      behind such a callback in another file and so be missed when the records are only looked up by name.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
+   A stop that has no answer for 2 s holds back none after it (`ANSWER_WITHIN_MS`, `src/services/control/emergency-stop.ts`,
+   `go`): the way's next try goes beside it at its usual time. Its answer still counts when it comes, judged by its own send,
+   as any other answer; once the press is over it is noted nowhere. A way is counted as ended once, when it tries no more and
+   nothing it sent still waits. At most three of one way's sends wait at once (`AT_ONCE_PER_WAY`): a further try waits for
+   one of them, and the press's own end ends them all. The stop's own connection and the page's stay one send each
+   (KAN-14639).
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
    not wait for a download at the moment of the press.
 7. **A way that cannot work says so.** The page gives the reason it knows, never a guess, and offers what does work.
@@ -231,6 +237,14 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-14639, `stop-right-printer.spec.ts`, "opens that printer's own ways at once, beside the address, which gets no second stop":
+  the address's stop was never answered there, so it held every try after it. Now the next try goes beside it after 2 s:
+  "opens that printer's own ways at once, beside the address, whose unanswered stop is tried again beside it". The learned
+  printer still gets its stop once.
+- KAN-14639, `stop-table.spec.ts`, every row "where every stop is silent": the ways that try again now send at 0, 2300
+  and 4900 ms (or 500, 2800 and 5400 for one opened at 500 ms) instead of once. The stop's own connection and the page's
+  stay one send. No row sends less, or later, than before.
 
 - KAN-14631, `stop-ways.spec.ts`, "a key the printer does not know is dialled again only after 10 s, over all presses":
   that wait no longer outlives its press. Now "a key the printer does not know holds that way back for the rest of its
