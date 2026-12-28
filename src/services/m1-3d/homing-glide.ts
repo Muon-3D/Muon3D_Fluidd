@@ -142,7 +142,15 @@ export class HomingGlide {
     if (!this.active || !was) return
     const steps = AXES.map((_, i) => live[i] - was.live[i])
     const moved = AXES.filter((_, i) => Math.abs(steps[i]) > 0.05)
-    // Two at once is a travel, or numbers being set.
+    // Two at once is a travel, or numbers being set. A travel off the end the head was looking for: that is found, and from here
+    // on both go where the printer says, together.
+    if (moved.length > 1 && this.axis && this.axis !== 'z' && moved.includes(this.axis) && possible(Math.hypot(...steps), velocity, at - was.at)) {
+      const [i, end] = [AXES.indexOf(this.axis), this.ends[this.axis]]
+      if (end && (steps[i] > 0) !== end.up && Math.abs(was.live[i] - end.at) < NEAR_MM) {
+        this.found.add(this.axis)
+        this.release(moved, at)
+      }
+    }
     const a = moved.length === 1 ? moved[0] : null
     const step = a ? steps[AXES.indexOf(a)] : 0
     const end = a ? this.ends[a] : undefined

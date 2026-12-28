@@ -128,7 +128,8 @@ describe('a homing', () => {
     const top = y.indexOf(Math.max(...y))
     expect(y[top]).toBeGreaterThan(175)
     expect(y.slice(1, top + 1).every((v, i) => v >= y[i])).toBe(true)
-    expect(during('x').at(-1)!.x).toBeGreaterThan(190)
+    // X goes to its own; from there the head leaves for the place of the touch while the plate still waits.
+    expect(Math.max(...during('x').map(d => d.x))).toBeGreaterThan(190)
     expect(during('x').every(d => d.z === 50)).toBe(true)
     // The plate comes down to the nozzle, never up to where the search's numbers begin.
     expect(Math.max(...during('z').map(d => d.z))).toBeLessThanOrEqual(50)
@@ -140,6 +141,15 @@ describe('a homing', () => {
     expect(drawn.at(-1)!.guided).toBe(false)
     expect([drawn.at(-1)!.x, drawn.at(-1)!.y, drawn.at(-1)!.z].map(Math.round)).toEqual([100, 66, 10])
     expect(drawn.filter(d => d.t < over && d.now !== 'none').every(d => d.guided)).toBe(true)
+  })
+
+  it('takes the head to the place of the plate’s touch along both axes at once, as the printer does', () => {
+    const { drawn } = play(new LiveSync())
+    // From the end X has just found, 200 and 170, to 100 and 66.
+    const from = drawn.findIndex(d => d.now !== 'y' && d.x > 199.5)
+    const way = drawn.slice(from).map(d => ({ t: d.t, x: (200 - d.x) / 100, y: (170 - d.y) / 104 }))
+    const half = (k: 'x' | 'y') => way.find(d => d[k] > 0.5)!.t
+    expect(Math.abs(half('x') - half('y'))).toBeLessThan(250)
   })
 
   it('follows the head again once the plate’s turn has come, also when the printer calls it homed a report later', () => {
