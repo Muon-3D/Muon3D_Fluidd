@@ -11,7 +11,7 @@ export const MonacoLanguageImports = Object.freeze(dynamicImportFixKeys(
 ))
 
 export const I18nLocales = Object.freeze(dynamicImportFixKeys(
-  import.meta.glob<LocaleMessageObject>('@/locales/*.yaml', { import: 'default' })
+  import.meta.glob<LocaleMessageObject>(['@/locales/*.yaml', '!@/locales/en.yaml'], { import: 'default' })
 ))
 
 export const CameraComponents = Object.freeze(dynamicImportFixKeys(
