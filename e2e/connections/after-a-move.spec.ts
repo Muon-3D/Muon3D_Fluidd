@@ -47,11 +47,13 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   let dropped = false
   await page.routeWebSocket(new RegExp(`:${MOCK_PORT}/websocket(?!.*e2e_route=)`), socket => {
     if (!up) return retry ? retry(socket) : socket.close()
+    // The mock pushes status on every open socket, even after the page has asked for its token.
+    const pageSocket = pageOpening
     const server = socket.connectToServer()
     server.onMessage(message => {
       if (!up) return
       socket.send(message)
-      if (!dropAtOnce || !pageOpening) return
+      if (!dropAtOnce || !pageSocket) return
       up = false
       dropped = true
       socket.close()

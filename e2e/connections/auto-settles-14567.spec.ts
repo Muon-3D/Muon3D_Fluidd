@@ -26,7 +26,8 @@ test('KAN-14567: repeated local drops never end a working cloud session in Auto'
     let heard = false
     server.onMessage(message => {
       socket.send(message)
-      if (heard) return
+      // The mock also pushes unsolicited status. Start the fault clock on the server.info answer.
+      if (heard || typeof JSON.parse(String(message)).result?.klippy_state !== 'string') return
       heard = true
       local.push(Date.now())
       setTimeout(() => {
