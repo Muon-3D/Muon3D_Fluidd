@@ -627,6 +627,7 @@ src/services/control/__tests__/stop-own-connection.spec.ts :: to a printer that 
 src/services/control/__tests__/stop-own-connection.spec.ts :: two addresses the list has only now: one with two printers %s, and the other one's word counts
 src/services/control/__tests__/stop-own-connection.spec.ts :: where the person said so of one printer, any other one there gets it without waiting for a request
 src/services/control/__tests__/stop-own-connection.spec.ts :: with no id for it the stop goes, and its answer alone is not called stopped
+src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" by another press's word, and this press's stop is answered by another printer 500 ms later: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" was taken back, and the other one takes the stop as well: it is not said again
 src/services/control/__tests__/stop-own-word.spec.ts :: %s before that: what was taken on it stays unproven
 src/services/control/__tests__/stop-own-word.spec.ts :: %s says nothing against it: stopped, as ever
@@ -674,6 +675,8 @@ src/services/control/__tests__/stop-own-word.spec.ts :: the address calls itself
 src/services/control/__tests__/stop-own-word.spec.ts :: the other one took it first, and this one answers after: never "Stopped"
 src/services/control/__tests__/stop-own-word.spec.ts :: the page's own connection answers late, as the other one: not said again
 src/services/control/__tests__/stop-own-word.spec.ts :: the printer's own key proves it: said again, and it stands
+src/services/control/__tests__/stop-own-word.spec.ts :: the question once more answers that it is this one, and another printer is named 3 s after "Stopped": taken back all the same
+src/services/control/__tests__/stop-own-word.spec.ts :: the question once more gets no answer, and another printer saved here is named 3 s after "Stopped": taken back, and kept for no later press
 src/services/control/__tests__/stop-own-word.spec.ts :: the question once more gets no answer, and the one beside the stop names a printer saved here as another 300 ms after "Stopped": taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: the same for the entry's own key, where another saved entry holds it
 src/services/control/__tests__/stop-own-word.spec.ts :: the word that waits for a kept key's printer keeps its address: two printers there, and it is no "Stopped"

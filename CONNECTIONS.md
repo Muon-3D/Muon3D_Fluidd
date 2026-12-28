@@ -76,16 +76,29 @@ printer before trusting it. This page says what holds that, and what to do when 
    - The shared answer of who is at an address: one question an address, shared for one second after its answer
      (`WHO_STANDS_MS`). It is asked beside each stop, never before it. A way whose stop has been answered waits for it before
      its next try, for 1.5 s at most (`WHO_MS`): no first send waits for it, and asking on always asks afresh.
-   - The end of a press, for what is noted: "Stopped" by an address's word asks that address once more, for one second
-     (`ONCE_MORE_MS`). The press ends when that second is over, not when "Stopped" shows: until then whatever names itself
-     there still counts, and can take "Stopped" back (`over && onceMore !== 'open'`, in `noteSaid`, in the answer of who is
-     at the address, in judging a way's answer, in `anotherAnswers` and in `askQuietly`). After it, no answer is noted
-     anywhere. "The rest of its press" means up to that end.
+   - The end of a press: "Stopped" by an address's word asks that address once more, for one second (`ONCE_MORE_MS`). The
+     press ends when that second is over, not when "Stopped" shows (`pressOver`, `over && onceMore !== 'open'`): after it
+     nothing is sent, and nothing is held or kept for another press, neither who was seen nor who was last named at the
+     address. "The rest of its press" means up to that end.
+   - What takes "Stopped" back never ends before `mayTakeBackUntil` (6 s after the press, 10 s where the address is asked
+     first, and at least to the end of the second asked once more); only the printer's own key, proving it, settles it
+     first. A name, or an answer that shows another printer at that address, takes it back until then, also once the press
+     is over and whichever way it came: the page's connection, the answer of who is there, a way's answer, also one that
+     came late (`withdraw`, `lateWord`). A guard on `over` may stand only in front of a send or a note for another press.
    - `stoppedAt` (`printerStopped`): the printers that have said, by their own word, that they stopped, for as long as the
      page is open. What goes by such a printer's key ends, in this press and in any other under way, and a later press goes
      by that key only where it was kept after that. That is a proven stop of that printer, never of another.
-   - The ways of one printer share one abort: this printer's own ways (`ownWays`), and each kept key's (`keyWays`). It ends
-     them all once that printer has proved its stop, or when the press expires; nothing else aborts them.
+   - Aborts: this printer's own ways share one (`ownWays`), each kept key's ways one (`keyWays`), and an id learned in the
+     press its own. All of them, and the press's own, end when the press expires (`end`). `ownWays` also ends once this
+     printer has stopped by the word of a connection while a kept key's printer is still silent (`stoppedBeside`); a kept
+     key's once that printer has said it stopped (`keyDone`); a learned id's once it has stopped. A send by a guess the
+     address has never named has its own, ended when the guess is dropped; and a send that may wait beside a later one has
+     its own, ended when three wait and a fourth try comes (rule 5).
+   - The person's word that this is not a given printer (`notSame`, for an entry without an id; `saidNo` for a kept key):
+     a way asks the address first, and one of those printers there gets nothing; a kept key that the person said no to is
+     not tried. It holds only for that entry.
+   - The questions of who took a stop (`holding`): while one is open and no other printer has been named, a way's next try
+     waits for it, until `HOLD_MS` (1.5 s) after the press at most, all of them together. No first send waits.
    - `done`, a printer that has stopped (`late`, `needless`): a proven stop. A confirmation by another press ends this
      press's ways there (`addressDone`) only where it is this printer's own id.
    - The kept keys' marks (`dropped`, `finished`, `heldBack`, `saidNo`): each key way's own answer, or the person's word.
@@ -98,8 +111,9 @@ printer before trusting it. This page says what holds that, and what to do when 
      - a key way does not dial an address again where its own dial met another printer (its own answer). For the other
        ways that counts (`metAnother`) only where the address then names a printer saved here as another one: the dial
        itself does not say which printer it met, so the address is asked, and nothing waits for that;
-     - a key that the printer did not know holds back that way's next dial (`notKnown`) for the rest of that press only:
-       every press dials each way afresh.
+     - a key that the printer did not know holds back that way's next dial for `UNKNOWN_KEY_GAP_MS` (10 s) from the
+       refusal (`notKnown`), and only within that press: every press clears it and dials each way afresh. Over the local
+       network that wait is for the ordinary path at that one address; the stop's own path has none.
    - In `stop-socket.ts`: one connection of the stop's own per address is shared only while it is being made (`making`).
      Who is there is asked once it opens, so after every press that shares it has joined. A press that comes once it has
      opened gets a connection of its own and asks afresh: nothing said before a press holds anything back in it.

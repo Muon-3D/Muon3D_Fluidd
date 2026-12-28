@@ -873,8 +873,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const stands = () => keyProven || !(tookBack || mixed(provenAt))
     /** Whatever goes wrong in noting a name, it must cost neither a stop nor the answer it came with (KAN-14344). */
     const noteSaid = (address: string, id: string | null | undefined, name?: string | null) => {
-      // The press ends when the once-more second is over: until then, who names itself there still counts (`onceMore`).
-      if (over && onceMore !== 'open') return
+      // Only this press's own record, and what takes its "Stopped" back: that runs on for as long as it may (`withdraw`),
+      // also once the press is over. Nothing here is kept for another press.
       try {
         noteName(address, id, name)
         // This one has named itself at its own address again: what was said of another printer there no longer stands.
@@ -1256,6 +1256,19 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** What the page hears of who is at an address, over its own connection or right after that opened, counts here too. */
     const forgetNames = hearNames(noteSaid)
     const settleNames = () => { if (over && onceMore !== 'open') forgetNames() }
+    /**
+     * The press is over, the second asked once more included: from now on nothing is sent, held or kept for another press.
+     * What shows another printer at the address still takes "Stopped" back for as long as it may (`withdraw`).
+     */
+    const pressOver = () => over && onceMore !== 'open'
+    /** An answer that came once the press was over: another printer there takes "Stopped" back, and that is all. */
+    const lateWord = (address: string, found: Who) => {
+      if (found.who !== 'other') return
+      noteSaid(address, found.id, found.name)
+      if (!done) return
+      if (stands()) sayOther(found.name, found.id ?? '')
+      withdraw(address)
+    }
 
     /** Not called stopped yet: a printer tried by a kept key has not answered (`heldWord`). */
     const holdBack = (by: string | null | undefined, counts = true, theirs = false, at?: string) => {
@@ -1507,10 +1520,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     /** The address has answered as another printer, whatever it was asked for: nothing more goes there by itself. */
     const anotherAnswers = (address: string, found: { id?: string, name: string | null }) => {
-      // An answer that comes once the press is over is noted nowhere: what it would hold back is already over. While the
-      // address is asked once more it still counts: another printer there then takes "Stopped" back (`askOnceMore`).
-      if (over && onceMore !== 'open') return
       noteSaid(address, found.id, found.name)
+      // Once the press is over, the second asked once more included, that is all: it may still take "Stopped" back, but
+      // nothing is held or kept from it, for this press or for another one (`pressOver`).
+      if (pressOver()) return
       // With no id of Control's own it is the only way there is: marked only once a stop has gone there. One with an id
       // nobody knows may be the printer meant, installed afresh: it gets the stop until it has taken it (`someoneElse`).
       if (target.id ? !isAfresh(found.id) : denied.length || tries.some(t => t.left && t.address === address)) {
@@ -1559,13 +1572,12 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
                 })
       if (!said) asked.set(address, { at: Date.now(), answer })
       answer.then(found => {
-        // Once the press is over, the once-more second included, what is answered is noted nowhere.
-        if (over && onceMore !== 'open') return
         if (found.who === 'other') return anotherAnswers(address, found)
         if (found.who === 'this') {
           namedThere(address, expected || metAt)
           noteSaid(address, expected || metAt)
-          noteSeen(expected || metAt, address)
+          // Kept for later presses: only while this one is not over (`pressOver`).
+          if (!pressOver()) noteSeen(expected || metAt, address)
         }
         if (found.who === 'unknown') noteSaid(address, null, found.name)
         const forget = () => { if (asked.get(address)?.answer === answer) asked.delete(address) }
@@ -1599,8 +1611,6 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const askQuietly = async (address: string): Promise<Who> => {
       const ids = ownId ? [ownId] : kept.filter(k => k.own).map(k => k.id)
       const found = await askFor(address, ids.length > 1 ? ids : ids[0] ?? NO_PRINTER)
-      // As for `anotherAnswers`: once the press is over only while the address is asked once more.
-      if (over && onceMore !== 'open') return found
       if (found.who === 'this' && ids.length === 1) noteSaid(address, ids[0])
       if (found.who === 'unknown') noteSaid(address, null, found.name)
       if (found.who !== 'other') return found
@@ -1752,8 +1762,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       reword()
       const judged = question.then(found => {
         questions.delete(question)
-        // Once the press is over, the once-more second included, what is answered is noted nowhere.
-        if (over && onceMore !== 'open') return
+        // Once the press is over, the second asked once more included, its answer may only take "Stopped" back.
+        if (pressOver()) return lateWord(address, found)
         if (found.who === 'other' && found.id) taken?.(found.id)
         judge(address, found, true)
       })
@@ -2308,9 +2318,15 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (answer === null) {
           const held = { attempt, stop, dropped: false }
           const waiting = sending.then(async came => {
-            // Once the press is over, what comes is noted nowhere; while the address is still asked once more, it counts.
             // One that was ended for a newer try is judged by nothing.
-            if (held.dropped || (over && onceMore !== 'open') || counted) return
+            if (held.dropped || counted) return
+            // Once the press is over, the second asked once more included, a late "stopped" may only take "Stopped" back, by
+            // the answer already asked there; nothing is asked or sent for it.
+            if (pressOver()) {
+              const shared = way.address ? asked.get(way.address)?.answer : undefined
+              if (came === 'stopped' && shared) lateWord(way.address!, await shared)
+              return
+            }
             try {
               if (await judged(came, attempt)) endedLate = true
             } catch (error) { console.error('Emergency stop: a late answer could not be judged', error) }
