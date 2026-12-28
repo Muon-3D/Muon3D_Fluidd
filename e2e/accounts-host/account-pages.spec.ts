@@ -305,6 +305,37 @@ forEachTheme(() => {
     }
   })
 
+  test('6.2 expired first staff passkey confirmation stays on Security', async ({ page }) => {
+    const authenticator = await addVirtualAuthenticator(page)
+    try {
+      const state = await openAccount(page, '/account/security', state => {
+        Object.assign(state.signedIn!, { staff: true, passkeys: [] })
+      })
+      await page.locator('[data-tid="passkey-add"]').click()
+      const prompt = page.getByRole('dialog', { name: 'Verify your identity' })
+      const password = prompt.getByLabel('Password', { exact: true })
+      const next = prompt.getByRole('button', { name: 'Continue' })
+      const first = prompt.getByLabel('Digit 1 of 6')
+      await password.fill(state.signedIn!.password)
+      await next.click()
+      await expect(first).toHaveAttribute('maxlength', '1')
+      await first.pressSequentially('123456')
+      await next.click()
+      await expect(prompt.getByText(/save your first staff passkey/i)).toBeVisible()
+      state.confirmationAt = Date.now() - 601000
+      await first.pressSequentially('123456')
+      await next.click()
+      await expect(prompt.getByText(/Confirmation expired/)).toBeVisible()
+      await expect(password).toHaveValue('')
+      await prompt.getByRole('button', { name: 'Cancel' }).click()
+      await expect(page).toHaveURL(/\/account\/security$/)
+      await expect(page.locator('[data-tid="passkey-add"]')).toBeEnabled()
+      expect(state.signedIn!.passkeys).toHaveLength(0)
+    } finally {
+      await authenticator.remove()
+    }
+  })
+
   test('6.3 ending other sessions asks first and leaves this device signed in', async ({ page }) => {
     const state = await openAccount(page, '/account/sessions')
     await page.locator('[data-tid="sign-out-everywhere-btn"]').click()

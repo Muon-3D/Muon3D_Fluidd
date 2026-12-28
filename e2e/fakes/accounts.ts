@@ -555,6 +555,10 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
   }
 
   const data = (body ?? {}) as Record<string, unknown>
+  if (authorization === 'Bearer fixture-confirmation' && path.startsWith('/v1/me/passkeys') &&
+    Date.now() - state.confirmationAt >= 600000) {
+    return errorResponse(false, 401, 'unauthorized', 'Confirmation expired')
+  }
   if (['POST /v1/me/passkeys', 'PUT /v1/me/password', 'PUT /v1/me/email', 'DELETE /v1/me'].includes(call) ||
     /^(PATCH|DELETE) \/v1\/me\/passkeys\//.test(call)) {
     const refusal = confirmChange(state, call, data, authorization)
