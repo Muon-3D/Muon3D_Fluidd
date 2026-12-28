@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createPasskey } from '@/services/account/webauthn'
+import { accountsApi } from '../services/account-api'
+import { TOKEN_KEY, REFRESH_KEY } from '../services/api'
+import { resetOAuthForTests } from '../services/oauth'
+import { toastState } from '../ui/toast'
+import AccountProfilePage from '../views/account/AccountProfilePage.vue'
+import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
+import { memberPage, memberState, problem } from './member-fixture'
+import { answer } from './sign-in-fixture'
+
+vi.mock('@/services/account/webauthn', () => ({
+  passkeysSupported: () => true,
+  cancelledPasskey: () => false,
+  createPasskey: vi.fn(),
+  deviceLabel: () => 'Device'
+}))
+
+const reload = vi.fn()
+beforeEach(() => {
+  resetOAuthForTests()
+  reload.mockClear()
+  vi.stubGlobal('location', { ...window.location, reload })
+})
+afterEach(() => { sessionStorage.clear() })
+
+const first = '•'
+const next = 'renewed'
+const changes: [string, () => Promise<unknown>][] = [
+  ['display name', () => accountsApi.rename('Changed')],
+  ['password', () => accountsApi.changePassword('•'.repeat(12))],
+  ['email', () => accountsApi.changeEmail('•••')],
+  ['passkey options', () => accountsApi.passkeyCreateOptions()],
+  ['add passkey', () => accountsApi.passkeyCreate('create', {}, 'Device')],
+  ['rename passkey', () => accountsApi.renamePasskey('key', 'Device')],
+  ['remove passkey', () => accountsApi.removePasskey('key')],
+  ['create token', () => accountsApi.createToken({ name: 'Tool', apps: ['cli'], permissions: ['files:read'] })],
+  ['revoke token', () => accountsApi.revokeToken('token')],
+  ['leave printer', () => accountsApi.removePrinter('printer')],
+  ['picture', () => accountsApi.updateImage('picture', null)],
+  ['delete account', () => accountsApi.deleteAccount()]
+]
+
+async function shown (same = false, Page: unknown = AccountProfilePage) {
+  const state = memberState()
+  const original = state.signedIn!
+  const other = { ...original, name: 'Account B', email: '••••' }
+  state.accounts.push(other)
+  const sent: RequestInit[] = []
+  const profile = vi.fn()
+  let expired = false
+  const result = await memberPage(Page, state, (path, init) => {
+    const token = (init.headers as Record<string, string> | undefined)?.Authorization
+    if (path === '/token') return Response.json({ access_token: next })
+    if (path.startsWith(window.location.origin + '/authorize?')) {
+      const nonce = new URL(path).searchParams.get('state')
+      return { ok: true, redirected: true, url: window.location.origin + '/auth/callback?code=c&state=' + nonce + '&iss=https://control.muon3d.com' } as Response
+    }
+    if (path === '/v1/me' && init.method === 'GET') {
+      profile(token)
+      if (expired && token === 'Bearer ' + first) return problem(401, 'expired')
+      if (token === 'Bearer ' + next) state.signedIn = same ? original : other
+    }
+    if (init.method !== 'GET' && path.startsWith('/v1/')) {
+      sent.push(init)
+      if (expired && token === 'Bearer ' + first) return problem(401, 'expired')
+      if (Page === AccountProfilePage) return Response.json({ ok: true })
+    }
+  })
+  const originalId = result.context.me.value!.account.id
+  const renew = () => {
+    expired = true
+    localStorage.setItem(REFRESH_KEY, 'refresh')
+  }
+  return { ...result, originalId, other, sent, profile, renew }
+}
+
+it('gives separate accounts stable distinct ids', async () => {
+  const state = memberState()
+  const read = async () => (await answer(state, '/v1/me').json()).account.id
+  const id = await read()
+  const original = state.signedIn
+  state.signedIn = { ...original!, name: 'Account B' }
+  expect(await read()).not.toBe(id)
+  state.signedIn = original
+  expect(await read()).toBe(id)
+})
+
+it.each(changes)('checks the shown account on renewal before changing %s', async (_, change) => {
+  const { renew, sent, context, originalId, calls } = await shown()
+  renew()
+  await change().catch(() => {})
+  expect(calls('/token')).toHaveLength(1)
+  expect(sent).toHaveLength(0)
+  expect(reload).toHaveBeenCalledOnce()
+  expect(context.me.value?.account.id).toBe(originalId)
+  await accountsApi.rename('Later').catch(() => {})
+  expect(sent).toHaveLength(0)
+  expect(reload).toHaveBeenCalledOnce()
+})
+
+it.each(changes)('names the shown account on %s after renewal for the same account', async (_, change) => {
+  const { renew, sent, originalId, profile } = await shown(true)
+  renew()
+  await change()
+  expect(profile).toHaveBeenCalledWith('Bearer ' + next)
+  expect(sent).toHaveLength(1)
+  const headers = new Headers(sent[0].headers)
+  expect(headers.get('X-Muon-Account')).toBe(originalId)
+  expect(headers.get('Authorization')).toBe('Bearer ' + next)
+  expect(reload).not.toHaveBeenCalled()
+  expect(toastState.items).toHaveLength(0)
+})
+
+it('also checks a silent authorization that renews a read', async () => {
+  const { calls } = await shown()
+  localStorage.removeItem(TOKEN_KEY)
+  await accountsApi.sessions().catch(() => {})
+  expect(calls('/token')).toHaveLength(1)
+  expect(calls('/v1/me/sessions')).toHaveLength(0)
+  expect(reload).toHaveBeenCalledOnce()
+})
+
+it('shows one sentence with the newly loaded account after another tab changes it', async () => {
+  const { settle, other, state, page } = await shown()
+  localStorage.setItem(TOKEN_KEY, next)
+  window.dispatchEvent(new StorageEvent('storage', { key: TOKEN_KEY, newValue: next }))
+  await settle()
+  expect(reload).toHaveBeenCalledOnce()
+  page.destroy()
+  state.signedIn = other
+  const again = await memberPage(AccountProfilePage, state)
+  await again.context.refreshMe()
+  expect(toastState.items.map(t => t.text)).toEqual(['You’re now viewing ' + other.email + '.'])
+})
+
+it('compares a token supplied by another tab before the storage event', async () => {
+  const { sent } = await shown()
+  localStorage.setItem(TOKEN_KEY, next)
+  await accountsApi.deleteAccount().catch(() => {})
+  expect(sent).toHaveLength(0)
+  expect(reload).toHaveBeenCalledOnce()
+})
+
+it('checks the account again when a change itself receives a 401', async () => {
+  const { fetch, sent, renew, originalId } = await shown()
+  renew()
+  const original = fetch.getMockImplementation()!
+  fetch.mockImplementation(async (path, init) => {
+    if (path === '/v1/me' && init.method === 'GET' && (init.headers as Record<string, string> | undefined)?.Authorization === 'Bearer ' + first) {
+      return answerState
+    }
+    return original(path, init)
+  })
+  const answerState = Response.json({ account: { id: originalId } })
+  await accountsApi.rename('Changed').catch(() => {})
+  expect(sent).toHaveLength(1)
+  expect(reload).toHaveBeenCalledOnce()
+})
+
+it('checks the visible account even with a separate passkey confirmation session', async () => {
+  const { page, state, context, settle, calls, originalId } = await shown(false, AccountSecurityPage)
+  vi.mocked(createPasskey).mockImplementationOnce(async () => {
+    localStorage.setItem(TOKEN_KEY, next)
+    return { id: 'new', response: { attestationObject: 'test' } }
+  })
+  await page.get('[data-tid="passkey-add"]').trigger('click')
+  context.submitReauth({ password: state.signedIn!.password, code: '123456' })
+  await settle()
+  const options = calls('/v1/me/passkeys/options')
+  expect(options).toHaveLength(1)
+  expect(new Headers(options[0].headers).get('X-Muon-Account')).toBe(originalId)
+  expect(calls('/v1/me/passkeys').filter(call => call.method === 'POST')).toHaveLength(0)
+  expect(reload).toHaveBeenCalledOnce()
+  expect(state.validAccess.has('fixture-confirmation')).toBe(false)
+})

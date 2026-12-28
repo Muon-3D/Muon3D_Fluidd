@@ -1023,9 +1023,13 @@ function linkProblem (code: string, masked: string | null) {
   }, {}, 'application/problem+json')
 }
 
+const accountIds = new WeakMap<FakeAccount, string>()
+let nextAccountId = 0
+
 function accountProfile (account: FakeAccount) {
+  if (!accountIds.has(account)) accountIds.set(account, 'fixture-account-' + ++nextAccountId)
   return {
-    id: 'fixture-account',
+    id: accountIds.get(account)!,
     name: account.name,
     email: account.email,
     has_password: Boolean(account.password),
