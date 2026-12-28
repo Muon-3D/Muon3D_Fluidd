@@ -48,7 +48,7 @@
 import { defineComponent, onBeforeUnmount, ref } from 'vue'
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
 import { apiFetch } from '../../services/api'
-import { getPendingSession } from '../../services/session'
+import { getPendingSession, signInSessionRequest } from '../../services/session'
 import AIcon from '../../ui/AIcon.vue'
 import AuthButton from '../AuthButton.vue'
 import Fingerprint from '../Fingerprint.vue'
@@ -73,7 +73,7 @@ export default defineComponent({
       if (busy.value || !session || !current()) return
       busy.value = true
       failed.value = false
-      const request = { method: 'POST', bearer: session.token, signal }
+      const request = { method: 'POST', ...signInSessionRequest(session), signal }
       if (!add) {
         await apiFetch('/v1/me/passkey-prompt', {
           ...request, body: { action: 'not_now', round: props.round }

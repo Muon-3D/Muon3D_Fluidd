@@ -13,6 +13,7 @@
       aria-modal="true"
       :aria-labelledby="titleId"
       tabindex="-1"
+      @keydown.tab="wrapTab"
     >
       <span
         class="a-sheet__grab"
@@ -30,6 +31,13 @@
         />
       </button>
       <div class="a-sheet__head">
+        <span
+          v-if="icon"
+          class="a-sheet__icon"
+        ><AIcon
+          :name="icon"
+          :size="22"
+        /></span>
         <span
           v-if="eyebrow"
           class="a-sheet__eyebrow"
@@ -56,6 +64,7 @@
 
 <script lang="ts">
 import { defineComponent, nextTick, ref, watch, type PropType } from 'vue'
+import { wrapTab } from './modal-focus'
 import AIcon from './AIcon.vue'
 
 let nextSheetId = 0
@@ -66,6 +75,7 @@ export default defineComponent({
   props: {
     open: Boolean,
     title: { type: String, required: true },
+    icon: { type: String, default: '' },
     eyebrow: { type: String, default: '' },
     width: { type: Number, default: 420 },
     beforeClose: { type: Function as PropType<() => boolean | Promise<boolean>>, default: undefined }
@@ -75,8 +85,14 @@ export default defineComponent({
     const titleId = `a-sheet-${++nextSheetId}`
     const panel = ref<HTMLElement>()
 
+    let opener: HTMLElement | null = null
     watch(() => props.open, async isOpen => {
-      if (!isOpen) return
+      if (!isOpen) {
+        opener?.focus?.()
+        opener = null
+        return
+      }
+      opener = document.activeElement as HTMLElement | null
       await nextTick()
       const firstInput = panel.value?.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled])')
       ;(firstInput || panel.value)?.focus()
@@ -90,7 +106,7 @@ export default defineComponent({
       emit('close')
     }
 
-    return { titleId, panel, requestClose }
+    return { wrapTab, titleId, panel, requestClose }
   }
 })
 </script>
@@ -150,12 +166,24 @@ export default defineComponent({
   box-shadow: 0 0 0 2px var(--m3d-bg), 0 0 0 5px var(--m3d-focus-ring);
 }
 
+.a-sheet__icon {
+  grid-row: 1 / 3;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--m3d-fill);
+}
+
 .a-sheet__head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  align-items: center;
+  gap: 4px 12px;
   padding-right: 40px;
 }
+
+.a-sheet__head:has(.a-sheet__icon) { grid-template-columns: auto 1fr; }
 
 .a-sheet__eyebrow {
   color: var(--m3d-accent-text);
@@ -170,12 +198,14 @@ export default defineComponent({
 .a-sheet__body {
   flex: 1 1 auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
 .a-sheet__footer {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -193,6 +223,7 @@ export default defineComponent({
     width: 100%;
     height: auto;
     max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
     padding: 20px 18px 18px;
     border-radius: var(--m3d-radius-md) var(--m3d-radius-md) 0 0;
   }

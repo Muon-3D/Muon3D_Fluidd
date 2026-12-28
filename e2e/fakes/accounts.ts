@@ -80,6 +80,11 @@ export class AccountsFake {
   signedInAt = new Date().toISOString()
   lastPasskeyAt: string | null = null
   awaitingCode?: FakeAccount
+  confirming = false
+  confirmationAt = 0
+  spentCodes = new Set<string>()
+  reauthPending = false
+  creationPending = false
   /** Opt in separately from the browser switch. Both simulated devices share this clock. */
   phoneApproval?: {
     now: () => number
@@ -273,7 +278,7 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
       return route.fulfill(activityLogResponse(state, url.searchParams))
     }
     const path = url.pathname === '/v1/me/sessions' && request.method() === 'DELETE' ? url.pathname + url.search : url.pathname
-    return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
+    return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request), undefined, request.headers().authorization))
   })
   for (const pattern of ['/v1/tokens', '/v1/tokens/**', '/v1/printers', '/v1/printers/**']) {
     await page.route(pattern, route => {
@@ -496,8 +501,46 @@ function tokenEvent (state: AccountsFake, kind: string, row: Record<string, unkn
   })
 }
 
+function spendCode (state: AccountsFake, value: unknown) {
+  if (value !== '123456' && value !== 'ABCD-1234') return false
+  const key = value === '123456' ? String(Math.floor(Date.now() / 30000)) : value
+  if (state.spentCodes.has(key)) return false
+  state.spentCodes.add(key)
+  return true
+}
+
+// signin.rs checks staff proof, then auth.rs checks the session or password
+// and code together. Options do neither. Refusal precedes spending the ceremony.
+function confirmChange (state: AccountsFake, call: string, body: Record<string, unknown>, authorization?: string) {
+  const me = state.bearerAccount ?? state.signedIn
+  if (!me) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
+  const refuse = (error: string) => json(403, { error, reauth_required: true })
+  const temporary = authorization === 'Bearer fixture-confirmation'
+  const fresh = Date.now() - (temporary ? state.confirmationAt : Date.parse(state.signedInAt)) < 600000
+  const staff = me.staff && !call.startsWith('PATCH') && call !== 'DELETE /v1/me'
+  let checked = false
+  if (staff && (temporary || !state.lastPasskeyAt || Date.now() - Date.parse(state.lastPasskeyAt) >= 600000)) {
+    if (me.passkeys.length) return refuse('confirm with a passkey it had before you signed in')
+    if (!me.twoStep) return json(403, { error: 'ask a custodian' })
+    checked = spendCode(state, body.code)
+    if (!checked) return refuse('enter a current code from your authenticator app')
+  }
+  if (body.password === undefined && (call !== 'PUT /v1/me/password' || !me.password) && fresh) return
+  if (!me.password || me.password !== body.password) return refuse('enter your password to confirm it is you')
+  if (me.twoStep && !checked && !spendCode(state, body.code)) return refuse('enter a current code from your authenticator app')
+}
+
+function confirmationSession (state: AccountsFake, account: FakeAccount) {
+  state.confirming = false
+  state.awaitingCode = undefined
+  state.confirmationAt = Date.now()
+  state.validAccess.add('fixture-confirmation')
+  state.tokenOwner.set('fixture-confirmation', account)
+  return json(200, { token: 'fixture-confirmation', account: accountProfile(account) })
+}
+
 /** The response used by the route handler, including the same wire format in unit tests. */
-export function accountsResponse (state: AccountsFake, method: string, path: string, body?: unknown, browser?: { sameOrigin: boolean, cookie: string[] }) {
+export function accountsResponse (state: AccountsFake, method: string, path: string, body?: unknown, browser?: { sameOrigin: boolean, cookie: string[] }, authorization?: string) {
   const call = `${method} ${path}`
   state.seen.push(call)
   const legacy = path === '/v1/me' || path === '/v1/handoff' ||
@@ -512,7 +555,20 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
   }
 
   const data = (body ?? {}) as Record<string, unknown>
+  if (authorization === 'Bearer fixture-confirmation' && path.startsWith('/v1/me/passkeys') &&
+    Date.now() - state.confirmationAt >= 600000) {
+    return errorResponse(false, 401, 'unauthorized', 'Confirmation expired')
+  }
+  if (['POST /v1/me/passkeys', 'PUT /v1/me/password', 'PUT /v1/me/email', 'DELETE /v1/me'].includes(call) ||
+    /^(PATCH|DELETE) \/v1\/me\/passkeys\//.test(call)) {
+    const refusal = confirmChange(state, call, data, authorization)
+    if (refusal) return refusal
+  }
   switch (call) {
+    case 'PUT /v1/me/password':
+      return json(200, { ok: true, signed_out: true })
+    case 'PUT /v1/me/email':
+      return json(200, { ok: true })
     case 'GET /v1/auth/confirm-context': {
       // As the console: the session first, then the client.
       const account = state.browserSession && state.signedIn
@@ -546,6 +602,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/auth/sign-in': {
       const account = state.accounts.find(account => account.email === data.email && account.password === data.password)
       if (!account) return errorResponse(true, 401, 'invalid_credentials', 'wrong email or password')
+      state.confirming = data.device === 'Muon3D sign-in'
       if (account.twoStep) {
         state.awaitingCode = account
         const phones = state.phoneApproval
@@ -557,7 +614,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
           app_approval: approval
         })
       }
-      return signIn(state, account)
+      return state.confirming ? confirmationSession(state, account) : signIn(state, account)
     }
     case 'POST /v1/auth/sign-up': {
       if (typeof data.email !== 'string' || typeof data.password !== 'string' || typeof data.name !== 'string') {
@@ -636,16 +693,19 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/auth/mfa':
       if (!state.awaitingCode || data.mfa_token !== (state.approval?.token ?? 'fixture-mfa') ||
         (state.approval && (state.approval.state !== 'pending' || state.phoneApproval!.now() >= state.approval.deadline * 1000)) ||
-        !['123456', 'ABCD-1234'].includes(String(data.code))) {
+        !spendCode(state, data.code)) {
         return errorResponse(true, 401, 'invalid_code', 'wrong code')
       }
-      return signIn(state, state.awaitingCode)
+      return state.confirming ? confirmationSession(state, state.awaitingCode) : signIn(state, state.awaitingCode)
     case 'POST /v1/auth/password/forgot':
       if (typeof data.email !== 'string') return errorResponse(true, 400, 'bad_request', 'email required')
       return json(200, { ok: true })
     case 'GET /v1/me/ui-preferences': return json(200, state.uiPreferences)
     case 'PATCH /v1/me/ui-preferences':
-      Object.assign(state.uiPreferences, data)
+      for (const [key, value] of Object.entries(data)) {
+        if (value === null) delete state.uiPreferences[key]
+        else state.uiPreferences[key] = value
+      }
       return json(200, state.uiPreferences)
     case 'GET /v1/tokens': return json(200, { tokens: state.tokens, limit: 20, ...state.tokenOptions })
     case 'POST /v1/tokens': {
@@ -683,6 +743,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
         email_verified: me?.verified ?? true,
         ...(me
           ? {
+              staff_roles: me.staff ? ['admin'] : [],
               sign_in: {
                 password: Boolean(me.password),
                 passkeys: me.passkeys.length,
@@ -734,6 +795,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       state.passkeyPrompt = 'hidden'
       return json(200, { ok: true })
     case 'POST /v1/me/passkeys/options':
+      state.creationPending = true
       return json(200, {
         ceremony_id: 'create',
         options: {
@@ -747,9 +809,10 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       })
     case 'POST /v1/me/passkeys': {
       const credential = data.credential as { id?: string, response?: { attestationObject?: string } } | undefined
-      if (!state.signedIn || data.ceremony_id !== 'create' || !credential?.id || !credential.response?.attestationObject) {
+      if (!state.signedIn || !state.creationPending || data.ceremony_id !== 'create' || !credential?.id || !credential.response?.attestationObject) {
         return errorResponse(false, 400, 'bad_request', 'No passkey')
       }
+      state.creationPending = false
       const key = { id: credential.id, name: String(data.name), created_at: Math.floor(Date.now() / 1000) }
       state.signedIn.passkeys.push(key)
       state.passkeyPrompt = 'hidden'
@@ -758,9 +821,20 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'GET /v1/me/passkeys':
       return json(200, { passkeys: state.signedIn?.passkeys ?? [] })
     case 'POST /v1/me/reauth/passkey/options':
+      if (!state.signedIn?.passkeys.length) return json(409, { error: 'No passkeys' })
+      state.reauthPending = true
       return json(200, { ceremony_id: 'fixture-reauth', options: { publicKey: { challenge: 'Zm9v', rpId: 'muon3d.com', userVerification: 'required' } }, expires_at: Math.floor(Date.now() / 1000) + 300 })
-    case 'POST /v1/me/reauth/passkey':
+    case 'POST /v1/me/reauth/passkey': {
+      const pending = state.reauthPending
+      state.reauthPending = false
+      const credential = data.credential as { id?: string, response?: { signature?: string } } | undefined
+      if (!pending || data.ceremony_id !== 'fixture-reauth' || !credential?.response?.signature ||
+        !state.signedIn?.passkeys.some(key => key.id === credential.id)) {
+        return json(403, { error: 'Passkey confirmation expired', reauth_required: true })
+      }
+      state.signedInAt = state.lastPasskeyAt = new Date().toISOString()
       return json(200, { ok: true })
+    }
     case 'GET /v1/me/identities':
       return json(200, { identities: state.identities })
     case 'GET /v1/me/events':
@@ -804,7 +878,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'GET /v1/printers':
       return json(200, { printers: state.printers })
     case 'POST /v1/auth/sign-out':
-      state.validAccess.delete('fixture-session')
+      state.validAccess.delete(authorization === 'Bearer fixture-confirmation' ? 'fixture-confirmation' : 'fixture-session')
       return json(200, { ok: true })
     case 'POST /v1/handoff':
       return json(200, { code: 'fixture-handoff', url: '/handoff?code=fixture-handoff', expires_at: 1893456060 })
@@ -952,8 +1026,13 @@ function linkProblem (code: string, masked: string | null) {
   }, {}, 'application/problem+json')
 }
 
+const accountIds = new WeakMap<FakeAccount, string>()
+let nextAccountId = 0
+
 function accountProfile (account: FakeAccount) {
+  if (!accountIds.has(account)) accountIds.set(account, 'fixture-account-' + ++nextAccountId)
   return {
+    id: accountIds.get(account)!,
     name: account.name,
     email: account.email,
     has_password: Boolean(account.password),

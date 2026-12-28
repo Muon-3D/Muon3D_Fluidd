@@ -38,6 +38,14 @@ describe('CodeBoxes', () => {
     expect(wrapper.emitted('complete')).toBeUndefined()
   })
 
+  it('limits the first box to one typed digit while accepting a whole code pasted there', async () => {
+    expect(boxes[0].element.maxLength).toBe(1)
+    boxes[0].element.focus()
+    await boxes[0].trigger('paste', { clipboardData: { getData: () => '123456' } })
+    expect(boxes.map(box => box.element.value)).toEqual(['1', '2', '3', '4', '5', '6'])
+    expect(wrapper.emitted('complete')).toEqual([['123456']])
+  })
+
   it('paste fills and completes', async () => {
     boxes[2].element.focus()
     await boxes[2].trigger('paste', { clipboardData: { getData: () => 'a7b8' } })

@@ -8,63 +8,14 @@
  * disabled state cleanly.
  */
 import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
+import { accountView, requireAccountView } from './shown-account'
+import type { ProfileImages, AccountProfile, AccountSignInInfo, AccountMe } from './account-me'
 import { leaveDoneNotice } from './notices'
 import { phoneApprovalEnabled } from './phone-feature'
 
+export type * from './account-me'
+
 export { ApiOffline, ApiProblem }
-
-export interface AccountDeletion {
-  requested_at: number
-  delete_after: number
-}
-
-export interface ProfileImages { picture?: string, banner?: string }
-
-export interface AccountProfile {
-  images?: ProfileImages
-  id: string
-  email: string
-  name: string
-  display_name?: string
-  avatar_url?: string | null
-  created_at?: number
-  email_verified?: boolean
-  has_password?: boolean
-  two_step?: boolean
-  password_changed_at?: number | null
-  deletion?: AccountDeletion | null
-  staff_role?: string | null
-}
-
-export interface AccountApprover {
-  id: string
-  name: string
-  app?: string
-  created_at?: number
-  last_used_at?: number | null
-}
-
-export interface AccountSignInInfo {
-  approvers?: AccountApprover[]
-  app_approval?: boolean
-  authenticator?: boolean
-  password: boolean
-  passkeys: number
-  identities: string[]
-  two_step: boolean
-  recovery_left?: number
-  email_links?: boolean
-}
-
-export interface AccountMe {
-  account: AccountProfile
-  email_verified?: boolean
-  passkey_prompt?: 'show' | 'hidden'
-  staff_roles?: string[]
-  sign_in?: AccountSignInInfo
-  two_step?: { enabled: boolean, recovery_left: number | null, recovery_generated_at: number | null } | null
-  email_pending?: { address: string, expires_at: number } | null
-}
 
 // Optional snapshot on a printer returned by the account list.
 export interface PrinterJob {
@@ -278,7 +229,25 @@ export interface ReauthBody {
 }
 
 export function isReauthRequired (error: unknown): boolean {
-  return error instanceof ApiProblem && error.status === 403 && error.ext.reauth_required === true
+  return error instanceof ApiProblem && error.status === 403 && (error.ext.reauth_required === true ||
+    ['console.auth.reauth_required', 'reauth_required'].includes(error.code))
+}
+
+export function confirmationMessage (err: unknown): string {
+  if (err instanceof ApiOffline) return 'Check your connection and try again.'
+  if (!(err instanceof ApiProblem)) return 'Couldn’t confirm it’s you. Try again.'
+  if (err.status === 429) return 'Too many attempts. Wait a few minutes and try again.'
+  if (err.status === 401) return 'Check your password and use a new code if asked. If this keeps happening, sign in again.'
+  if (/passkey it had|staff role.*passkey/i.test(err.detail) && isReauthRequired(err)) {
+    return 'Confirm with a passkey you had before signing in, or ask your account administrator for help.'
+  }
+  if (/authenticator|current code/i.test(err.detail)) return 'Use a new authenticator code or an unused recovery code and try again.'
+  if (/custodian|staff role/i.test(err.detail)) return 'Ask your account administrator for help changing how you sign in.'
+  if (/unverified|verify your email/i.test(err.detail)) return 'Verify your email address in Profile and try again.'
+  if (/password/i.test(err.detail)) return 'Check your password and try again. Use a new code if asked.'
+  if (err.status === 409) return 'That passkey may already be registered. Check your passkeys and try another device.'
+  if (err.status === 400) return 'Passkey setup expired or could not be verified. Start again.'
+  return 'Couldn’t confirm it’s you. Sign in again and retry the change.'
 }
 
 export function isMissingEndpoint (error: unknown): boolean {
@@ -339,8 +308,43 @@ const BEARER = /^\/v1\/(?:me|tokens|config|auth\/sign-out|printers(?!\/[^/?]+\/a
 
 function req<T> (method: string, path: string, body?: unknown, responseType?: 'zip'): Promise<T> {
   if (!BEARER.test(path)) return apiFetch<T>(path, { method, body, responseType })
-  // The OAuth code loads on the first authenticated call, not with the first paint.
-  return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer, responseType })))
+  const write = method !== 'GET'
+  const view = accountView()
+  const profile = !write && path === '/v1/me'
+  return import('./oauth').then(m => m.withAccountToken(async bearer => {
+    if (!view && write) throw new Error('Load your account before making changes.')
+    const me = await view?.check(bearer, profile ? 'profile' : write ? 'write' : 'read')
+    if (view) {
+      m.checkAccessToken(bearer)
+      view.assertOpen()
+      if (profile) return me as T
+    }
+    const headers = write ? view?.headers(bearer) : undefined
+    return apiFetch<T>(path, { method, body, bearer, responseType, headers })
+  }))
+    .catch(err => {
+      if (err instanceof ApiProblem && err.status === 403 && /^(?:HTTP[ _]?403|Forbidden|403|$)/i.test(err.title)) {
+        const title = confirmationMessage(err)
+        throw new ApiProblem({ ...err, title, detail: /^HTTP[ _]?403/i.test(err.detail) ? title : err.detail })
+      }
+      throw err
+    })
+}
+
+// A confirmation session has its own lifetime. Renew only the page session.
+export async function confirmationHeaders () {
+  const view = requireAccountView()
+  const oauth = await import('./oauth')
+  return oauth.withAccountToken(async bearer => {
+    await view.check(bearer, 'write')
+    oauth.checkAccessToken(bearer)
+    return view.headers(bearer)
+  })
+}
+
+async function registration<T> (path: '/v1/me/passkeys/options' | '/v1/me/passkeys', bearer?: string, body?: unknown) {
+  if (!bearer) return req<T>('POST', path, body)
+  return apiFetch<T>(path, { method: 'POST', bearer, body, headers: await confirmationHeaders() })
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {
@@ -444,9 +448,10 @@ export const accountsApi = {
   activity: (days = 371) => optionalReq<AccountActivityResponse>('GET', `/v1/me/activity?days=${days}`),
 
   passkeys: async () => (await req<{ passkeys: AccountPasskey[] }>('GET', '/v1/me/passkeys')).passkeys ?? [],
-  passkeyCreateOptions: () => req<{ ceremony_id: string, options: { publicKey: Record<string, unknown> } }>('POST', '/v1/me/passkeys/options'),
-  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}) =>
-    req<{ id: string, name: string }>('POST', '/v1/me/passkeys', { ceremony_id: ceremonyId, credential, name, ...reauth }),
+  passkeyCreateOptions: (bearer?: string, proof?: ReauthBody) =>
+    registration<{ ceremony_id: string, options: { publicKey: Record<string, unknown> }, needs?: unknown }>('/v1/me/passkeys/options', bearer, proof),
+  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}, bearer?: string) =>
+    registration<{ id: string, name: string }>('/v1/me/passkeys', bearer, { ceremony_id: ceremonyId, credential, name, ...reauth }),
   renamePasskey: (id: string, name: string, reauth: ReauthBody = {}) =>
     req<{ id: string, name: string }>('PATCH', `/v1/me/passkeys/${encodeURIComponent(id)}`, { name, ...reauth }),
   removePasskey: (id: string, reauth: ReauthBody = {}) =>

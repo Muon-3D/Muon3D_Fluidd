@@ -1,16 +1,18 @@
 <template>
   <div class="prs-wrap">
     <div class="prs-hdr">
-      <div class="prs-crumb-wrap">
-        <span class="prs-crumb">
-          <router-link to="/account">Overview</router-link> › <span>Printers</span>
-        </span>
+      <div class="prs-heading">
         <h1 class="prs-title">
           Printers <span
             v-if="ready"
             class="prs-count"
           >{{ rows.length }}</span>
         </h1>
+        <a
+          class="prs-missing"
+          :href="missingPrinterUrl"
+          data-tid="missing-printer"
+        >Don't see your printer?</a>
       </div>
       <ASegmented
         :value="viewMode"
@@ -509,7 +511,7 @@ import { useRoute, useRouter } from 'vue-router/composables'
 import m1Light from '@/assets/m1/m1-card-empty-light.webp'
 import m1Dark from '@/assets/m1/m1-card-empty-dark.webp'
 import AuthField from '../../components/AuthField.vue'
-import { CONTROL_URL, FIND_PRINTER_URL } from '../../services/links'
+import { CONTROL_URL, FIND_PRINTER_URL, MISSING_PRINTER_URL } from '../../services/links'
 import { accountsApi, ApiProblem, type AccountPrinterInvite, type AccountPrinterShare } from '../../services/account-api'
 import { formatPrinterRow, sortPrinterRows, type PrinterDisplayRow } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
@@ -748,6 +750,7 @@ export default defineComponent({
       m1Dark,
       controlUrl: CONTROL_URL,
       findPrinterUrl: FIND_PRINTER_URL,
+      missingPrinterUrl: MISSING_PRINTER_URL,
       ready,
       rows,
       filteredRows,
@@ -798,7 +801,7 @@ export default defineComponent({
   gap: 16px;
 }
 
-.prs-crumb-wrap {
+.prs-heading {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -813,18 +816,11 @@ export default defineComponent({
   font: 600 20px / 26px var(--m3d-font-sans);
 }
 
-.prs-crumb {
-  color: var(--m3d-text-muted);
+.prs-missing {
+  align-self: flex-start;
   font-size: 13px;
-}
-
-.prs-crumb a {
   color: var(--m3d-accent-text);
-  text-decoration: underline;
-}
-
-.prs-crumb a:hover {
-  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .prs-count {
@@ -1348,7 +1344,7 @@ export default defineComponent({
 }
 
 @media (max-width: 680px) {
-  .prs-crumb-wrap, .prs-search {
+  .prs-heading, .prs-search {
     flex-basis: 100%;
   }
 

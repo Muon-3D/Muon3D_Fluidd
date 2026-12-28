@@ -8,6 +8,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { AccountsFake, serveAccounts } from '../fakes/accounts'
+import { addVirtualAuthenticator } from './webauthn'
 import { forEachTheme } from './themes'
 
 const NOW = 1_796_000_000
@@ -194,6 +195,8 @@ forEachTheme(theme => {
 
   test(`6.1″ & 6.5 Printers switches between list and cards view and opens Sharing sheet (${theme})`, async ({ page }, info) => {
     await openAccount(page, '/account/printers?view=list')
+    await expect(page.locator('.prs-crumb')).toHaveCount(0)
+    await expect(page.locator('[data-tid="missing-printer"]')).toHaveAttribute('href', 'https://control.muon3d.com/?findPrinter=1')
     await expect(page.locator('[data-tid="printers-list-view"]')).toBeVisible()
     await attachShot(page, info, `account-printers-list-${theme}`)
 
@@ -278,6 +281,98 @@ forEachTheme(theme => {
 })
 
 forEachTheme(() => {
+  test('6.2 confirms before the device prompt on a stale session', async ({ page }) => {
+    const authenticator = await addVirtualAuthenticator(page)
+    try {
+      const state = await openAccount(page, '/account/security', state => {
+        state.signedInAt = new Date(Date.now() - 601000).toISOString()
+      })
+      await page.locator('[data-tid="passkey-add"]').click()
+      const prompt = page.getByRole('dialog', { name: 'Verify your identity' })
+      await prompt.getByLabel('Password', { exact: true }).fill(state.signedIn!.password)
+      await expect(prompt.locator('.code-boxes')).toHaveCount(0)
+      await prompt.getByRole('button', { name: 'Continue' }).click()
+      await expect(prompt.getByText('Authenticator code')).toBeVisible()
+      await prompt.getByLabel('Digit 1 of 6').pressSequentially('123456')
+      expect(state.seen).not.toContain('POST /v1/me/passkeys/options')
+      await prompt.getByRole('button', { name: 'Continue' }).click()
+      await expect(page.locator('[data-tid="passkey-added"]')).toBeVisible()
+      expect(state.signedIn!.passkeys).toHaveLength(3)
+      expect(state.seen.filter(call => call === 'POST /v1/me/passkeys')).toHaveLength(1)
+      expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeGreaterThan(-1)
+      expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeLessThan(state.seen.indexOf('POST /v1/me/passkeys/options'))
+      await expect(page.getByText(/HTTP 403/)).toHaveCount(0)
+    } finally {
+      await authenticator.remove()
+    }
+  })
+
+  test('6.2 checks a requested staff code before creating a device credential', async ({ page }) => {
+    const authenticator = await addVirtualAuthenticator(page)
+    try {
+      const state = await openAccount(page, '/account/security', state => {
+        Object.assign(state.signedIn!, { staff: true, passkeys: [] })
+      })
+      const requests: unknown[] = []
+      await page.route('/v1/me/passkeys/options', route => {
+        const body = route.request().postData()
+        requests.push(body && JSON.parse(body))
+        if (!body) return route.fulfill({ json: { needs: ['code'] } })
+        return route.fulfill({ status: 403, json: { reauth_required: true, error: 'enter a current code from your authenticator app' } })
+      })
+      await page.locator('[data-tid="passkey-add"]').click()
+      const prompt = page.getByRole('dialog', { name: 'Verify your identity' })
+      const next = prompt.getByRole('button', { name: 'Continue' })
+      const first = prompt.getByLabel('Digit 1 of 6')
+      await prompt.getByLabel('Password', { exact: true }).fill(state.signedIn!.password)
+      await next.click()
+      await first.pressSequentially('123456')
+      await next.click()
+      await expect(prompt.getByText(/save your first staff passkey/i)).toBeVisible()
+      await first.pressSequentially('000000')
+      await next.click()
+      await expect(page.getByText('Use a new authenticator code or an unused recovery code and try again.', { exact: true })).toBeVisible()
+      expect(requests).toEqual([null, { code: '000000' }])
+      expect(state.seen).not.toContain('POST /v1/me/passkeys')
+      expect((await authenticator.cdp.send('WebAuthn.getCredentials', { authenticatorId: authenticator.authenticatorId })).credentials).toHaveLength(0)
+    } finally {
+      await authenticator.remove()
+    }
+  })
+
+  test('6.2 expired first staff passkey confirmation stays on Security', async ({ page }) => {
+    const authenticator = await addVirtualAuthenticator(page)
+    try {
+      const state = await openAccount(page, '/account/security', state => {
+        Object.assign(state.signedIn!, { staff: true, passkeys: [] })
+      })
+      await page.locator('[data-tid="passkey-add"]').click()
+      const prompt = page.getByRole('dialog', { name: 'Verify your identity' })
+      const password = prompt.getByLabel('Password', { exact: true })
+      const next = prompt.getByRole('button', { name: 'Continue' })
+      const first = prompt.getByLabel('Digit 1 of 6')
+      await password.fill(state.signedIn!.password)
+      await next.click()
+      await expect(first).toHaveAttribute('maxlength', '1')
+      await first.pressSequentially('123456')
+      await next.click()
+      await expect(prompt.getByText(/save your first staff passkey/i)).toBeVisible()
+      expect(state.seen).not.toContain('POST /v1/me/passkeys/options')
+      expect((await authenticator.cdp.send('WebAuthn.getCredentials', { authenticatorId: authenticator.authenticatorId })).credentials).toHaveLength(0)
+      state.confirmationAt = Date.now() - 601000
+      await first.pressSequentially('123456')
+      await next.click()
+      await expect(prompt.getByText(/Confirmation expired/)).toBeVisible()
+      await expect(password).toHaveValue('')
+      await prompt.getByRole('button', { name: 'Cancel' }).click()
+      await expect(page).toHaveURL(/\/account\/security$/)
+      await expect(page.locator('[data-tid="passkey-add"]')).toBeEnabled()
+      expect(state.signedIn!.passkeys).toHaveLength(0)
+    } finally {
+      await authenticator.remove()
+    }
+  })
+
   test('6.3 ending other sessions asks first and leaves this device signed in', async ({ page }) => {
     const state = await openAccount(page, '/account/sessions')
     await page.locator('[data-tid="sign-out-everywhere-btn"]').click()
@@ -313,7 +408,9 @@ forEachTheme(() => {
       await expect(page.locator('[data-tid="privacy-request-download"]')).toBeDisabled()
       await page.getByRole('button', { name: 'Download ZIP' }).click()
       await page.locator('#acct-reauth-password').fill('fixture-password')
-      await page.locator('#acct-reauth-code').fill('123456')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page.getByRole('group', { name: /Authenticator code/ }).locator('input')).toHaveCount(6)
+      await page.getByLabel('Digit 1 of 6').pressSequentially('123456')
       const saved = page.waitForEvent('download')
       await page.getByRole('button', { name: 'Continue' }).click()
       const file = await saved
@@ -373,6 +470,62 @@ forEachTheme(() => {
     await expect(shared).toHaveAttribute('aria-checked', 'false')
   })
 
+  test('6.7 token sheet frame and layout probe', async ({ page }, info) => {
+    await openAccount(page, '/account/tokens')
+    const make = page.locator('[data-tid="tokens-make"]')
+    await expect(make).toBeEnabled()
+    await make.focus()
+    const probe = await make.evaluate(async button => {
+      const start = performance.now()
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a button')
+      button.click()
+      const frame = () => new Promise<number>(resolve => requestAnimationFrame(() => resolve(performance.now() - start)))
+      const firstFrameMs = await frame()
+      const secondFrameMs = await frame()
+      return { firstFrameMs, secondFrameMs, viewport: window.innerWidth }
+    })
+    await info.attach('token-sheet-frames', { body: JSON.stringify(probe), contentType: 'application/json' })
+    const sheet = page.getByRole('dialog', { name: 'Create a token' })
+    await expect(sheet.getByPlaceholder('For example, Print queue bot')).toBeFocused()
+    const bounds = await sheet.boundingBox()
+    expect(bounds).not.toBeNull()
+    expect(Math.abs(bounds!.x + bounds!.width - probe.viewport)).toBeLessThanOrEqual(1)
+    await expect(sheet.locator('.a-sheet__footer')).toBeInViewport({ ratio: 1 })
+    await attachShot(page, info, 'token-sheet')
+    const body = sheet.locator('.a-sheet__body')
+    expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect(sheet.locator('[data-tid="tokens-summary"]')).toBeInViewport()
+    await expect(sheet.locator('.a-sheet__footer')).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    await expect(make).toBeFocused()
+  })
+
+  test('the suite selector supports the keyboard and the banner opens presets', async ({ page }, info) => {
+    await openAccount(page, '/account/profile')
+    const selector = page.locator('[data-tid="suite-selector"]')
+    await selector.press('ArrowDown')
+    const menu = page.locator('[data-tid="suite-menu"]')
+    await expect(menu.getByRole('menuitem').first()).toBeFocused()
+    await expect(menu.locator('strong')).toHaveText(['Control', 'Library', 'Slicer', 'Design', 'Store'])
+    await page.keyboard.press('Escape')
+    await expect(selector).toBeFocused()
+    const banner = page.getByRole('button', { name: 'Change profile banner' })
+    await expect(banner).toBeEnabled()
+    await banner.hover({ position: { x: 24, y: 24 } })
+    await expect(banner.locator('svg')).toHaveCSS('opacity', '1')
+    await banner.click({ position: { x: 24, y: 24 } })
+    const dialog = page.getByRole('dialog', { name: 'Change profile banner' })
+    const presets = dialog.locator('[data-tid="image-preset"]')
+    await expect(presets.first()).toBeFocused()
+    await expect.poll(() => presets.locator('img').evaluateAll(list => list.filter(img => (img as HTMLImageElement).naturalWidth > 0).length)).toBe(6)
+    await attachShot(page, info, 'banner-presets')
+    await presets.first().click()
+    await expect(dialog.getByRole('img', { name: 'Cropped preview' })).toHaveAttribute('width', '1200')
+    await page.keyboard.press('Escape')
+    await expect(banner).toBeFocused()
+  })
+
   test('6.7 creates a token and dismisses the only secret view', async ({ page }) => {
     await openAccount(page, '/account/tokens')
     await page.locator('[data-tid="tokens-make"]').click()
@@ -388,9 +541,19 @@ forEachTheme(() => {
     const state = await openAccount(page, '/account/profile')
     const buffer = await page.locator('[data-tid="account-band-avatar"]').screenshot()
     for (const kind of ['picture', 'banner']) {
+      const edit = page.getByRole('button', { name: 'Change profile ' + kind })
+      await expect(edit).toBeEnabled()
+      await page.keyboard.press('Tab')
+      await edit.focus()
+      await expect(edit.locator('svg')).toHaveCSS('opacity', '1')
+      await edit.press('Enter')
+      await expect(page.getByText(/JPEG, PNG or WebP up to 8 MB/)).toBeVisible()
+      await expect(page.locator('[data-tid="image-preset"]')).toHaveCount(6)
       await page.getByLabel('Choose Profile ' + kind).setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer })
       const dialog = page.getByRole('dialog')
       await expect(dialog.getByRole('img')).toBeVisible()
+      await dialog.getByRole('slider', { name: 'Zoom' }).press('ArrowRight')
+      await expect(dialog.getByRole('slider', { name: 'Zoom' })).toHaveValue('1.01')
       await dialog.getByRole('button', { name: 'Save' }).click()
       await expect(dialog).toHaveCount(0)
       expect(state.uiPreferences[kind]).toMatch(/^data:image\/jpeg;base64,/)
