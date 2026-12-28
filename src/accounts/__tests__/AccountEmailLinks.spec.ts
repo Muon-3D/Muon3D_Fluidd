@@ -107,10 +107,11 @@ describe('Emailed sign-in links (6.2)', () => {
       if (path === endpoint) return problem(status, status === 409 ? 'last_sign_in_method' : 'unavailable')
     })
     const toggle = page.get(selector)
+    const control = toggle.element
     await toggle.trigger('click')
     await settle()
     expect(calls(endpoint)).toHaveLength(1)
-    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(control.getAttribute('aria-checked')).toBe('true')
     if (status === 404) {
       expect(page.find(selector).exists()).toBe(false)
       expect(toastState.items).toHaveLength(0)

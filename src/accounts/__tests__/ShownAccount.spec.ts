@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPasskey } from '@/services/account/webauthn'
+import { ISSUER } from '../../../e2e/fakes/accounts'
 import { accountsApi } from '../services/account-api'
 import { TOKEN_KEY, REFRESH_KEY } from '../services/api'
 import { resetSignOutForTests, signOut } from '../services/session'
@@ -56,7 +57,7 @@ async function shown (same = false, Page: unknown = AccountProfilePage) {
     if (path === '/token') return Response.json({ access_token: next })
     if (path.startsWith(window.location.origin + '/authorize?')) {
       const nonce = new URL(path).searchParams.get('state')
-      return { ok: true, redirected: true, url: window.location.origin + '/auth/callback?code=c&state=' + nonce + '&iss=https://control.muon3d.com' } as Response
+      return { ok: true, redirected: true, url: window.location.origin + '/auth/callback?code=c&state=' + nonce + '&iss=' + encodeURIComponent(ISSUER) } as Response
     }
     if (path === '/v1/me' && init.method === 'GET') {
       profile(token)

@@ -18,7 +18,7 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
 beforeEach(() => {
   takeWelcomeNotice()
-  keepPendingSession({ token: 'sess', account: { id: 'fixture-account', email: 'a@b.co', name: 'A' } }, 'password')
+  keepPendingSession({ token: 'sess', account: { id: 'fixture-account', email: '•••@•••', name: '•' } }, 'password')
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('fetch', vi.fn(async () => respond()))
 })

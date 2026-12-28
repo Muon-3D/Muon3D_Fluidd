@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { mount, RouterLinkStub } from '@vue/test-utils'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -97,7 +97,7 @@ function mountPage () {
     }
   })
   return mount(Host as unknown as ComponentOptions<Vue>, {
-    stubs: { 'router-link': defineComponent({ render (this: Vue, c): ReturnType<typeof h> { return c('a', this.$slots.default) } }) }
+    stubs: { 'router-link': RouterLinkStub }
   })
 }
 
