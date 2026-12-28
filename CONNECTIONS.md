@@ -253,6 +253,9 @@ Newest first.
 - KAN-14583, `stop-right-printer.spec.ts`, "a printer that is %s was not installed afresh: a stranger at its old address gets nothing":
   for the same reason it now gets the stop: "a printer that is %s, with no word from its own key yet: an id saved nowhere at
   its saved address gets the stop under another name, never "Stopped"".
+- KAN-14583, `new-identity-13215.spec.ts`, "set up afresh, from its own page that is not connected: the stop goes to its saved
+  address (KAN-14344)": unchanged. Its line `expect(sent).toEqual({ request: [], socket: [] })` is still there; the same
+  line in the Hazel test above was the one taken out, and the guard counts the two as one.
 - KAN-14583, `new-identity-13215.spec.ts`, "installed afresh: the page works, a stop goes out at once, and the words are true"
   and "installed afresh while its page is open: the page connects again by itself and works on": an id saved nowhere here
   under another name than the printer's own is no longer said to be "a new identity". The notice says "Boxwood: not

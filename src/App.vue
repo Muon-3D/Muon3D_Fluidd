@@ -316,6 +316,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   routerReady = false
   /** When App mounted, for the loader's 6 s hold on the connecting screen. */
   mountedAt = 0
+  /** Those 6 s are up. Kept here as the clock is watched by nothing: the remembered `loaderReady` would stand (KAN-14243). */
+  loaderHoldOver = false
 
   created () {
     const ready = () => { this.routerReady = true }
@@ -332,7 +334,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       routerReady: this.routerReady,
       screen: this.connection.screen,
       cachedShown: startupState.cachedShown,
-      msSinceMount: performance.now() - this.mountedAt
+      msSinceMount: this.loaderHoldOver ? Infinity : performance.now() - this.mountedAt
     }) && !firstPaintState.holding
   }
 
@@ -1072,8 +1074,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     this.stopNetworkWatch = onNetworkBack(() => this.onNetworkReturned())
     this.endInstallOnStop()
     this.mountedAt = performance.now()
-    // The loader's 6 s hold on 'connecting' needs a tick even when nothing changes.
-    setTimeout(() => { if (this.loaderReady) this.dismissLoader() }, 6000)
+    // The loader's 6 s hold on 'connecting' ends even when nothing changes.
+    setTimeout(() => {
+      this.loaderHoldOver = true
+      if (this.loaderReady) this.dismissLoader()
+    }, 6000)
     window.addEventListener('dragover', this.handleDragOver)
     window.addEventListener('dragenter', this.handleDragOver)
     window.addEventListener('dragleave', this.handleDragLeave)
