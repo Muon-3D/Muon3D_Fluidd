@@ -57,7 +57,10 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
     })
   })
   await page.route(new RegExp(`^http://localhost:${MOCK_PORT}/`), route => {
-    if (up || new URL(route.request().url()).searchParams.has('e2e_route')) return route.fallback()
+    const url = new URL(route.request().url())
+    if (up || url.searchParams.has('e2e_route')) return route.fallback()
+    // KAN-14549: each local retry asks for a token before opening its socket. Keep discovery down.
+    if (retry && url.pathname === '/access/oneshot_token') return route.fallback()
     return route.abort('connectionrefused')
   })
 
