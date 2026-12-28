@@ -18,6 +18,8 @@ import {
   SwitchSuperseded,
   MANAGED_API_URL
 } from '@/services/muon-cloud/activate'
+import { tryLocalUpgrade } from '@/services/muon-cloud/auto-local'
+import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { isWebTransportApiUrl, WT_API_URL } from '@/services/muon-cloud/origin'
 import {
   discoverPrinters,
@@ -412,6 +414,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** A found tile on an https page, waiting for sign-in to open through the account. */
   pendingOpen: DirectoryEntry | null = null
   busyKey: string | null = null
+  private busyRun = 0
   openingRoute: Route | null = null
   pairingCardKey: string | null = null
   /**
@@ -875,7 +878,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * Muon3D. It takes over from an open already in flight (activateCloudPrinter
    * supersedes the earlier dial) instead of hitting the busy guard.
    */
-  async run (key: string, work: () => Promise<boolean>, supersede = false, route: Route | null = null, printerId: string | null = null) {
+  async run (key: string, work: () => Promise<boolean>, supersede = false, route: Route | null = null, printerId: string | null = null, samePrinter = false) {
     if (this.busyKey && !supersede) {
       // KAN-1279: this used to return without a word, so a row whose earlier
       // open never settled looked dead: no spinner change, nothing logged.
@@ -884,8 +887,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return
     }
     const mine = ++runCounter
+    this.busyRun = mine
     const wanted = this.chainWanted ?? sinceAllPrinters()
-    noteOpenStarted()
+    // A background check for the same printer leaves what it said about its address intact.
+    noteOpenStarted(samePrinter)
     this.refusedKey = null
     if (this.routeProblem?.access) this.routeProblem = null
     this.busyKey = key
@@ -923,8 +928,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     } finally {
       endOpen()
       clearTimeout(timer)
-      // A run that was taken over leaves the row to the run that took over.
-      if (mine === runCounter) {
+      // A new run on this row owns it. A click in another component must still free this one's row.
+      if (mine === this.busyRun) {
         this.busyKey = null
         this.openingRoute = null
       }
@@ -1476,9 +1481,21 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return result as InPlaceResult
   }
 
+  /** Asked again just before activation releases a working session. A recovery is left alone too. */
+  autoLocalCheck (id: string | null | undefined, live: boolean, move?: AbortSignal) {
+    const generation = currentOpenGeneration()
+    const account = cloudState.account?.id
+    const connection = Vue.$socket?.connection
+    return () => !!id && !move?.aborted && generation === currentOpenGeneration() && routeMode(id) === 'auto' &&
+      account === cloudState.account?.id && !switchBusy() && (live
+        ? this.$store.state.socket?.open && cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() && Vue.$socket?.connection === connection
+        : !this.$store.state.socket?.open)
+  }
+
   /** An automatic move to the local network, on the hosted page: in place over the secure name, no choice recorded. */
-  async connectLocalInPlaceAuto (e: DirectoryEntry, secureName: string | null): Promise<boolean | undefined> {
+  async connectLocalInPlaceAuto (e: DirectoryEntry, secureName: string | null, move?: AbortSignal): Promise<boolean | undefined> {
     const id = e.cloud?.id ?? e.endpointId
+    const live = !!this.$store.state.socket?.open
     let result: InPlaceResult = { ok: false, why: 'unreachable' }
     // A session that works is left only for a name that answers quickly twice in a row (KAN-9748).
     let name = secureName
@@ -1497,14 +1514,18 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (currentOpenGeneration() !== generation || routeMode(id) !== mode) return false
     }
     const ran = await this.run(e.key, async () => {
-      result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
+      const check = this.autoLocalCheck(id, live, move)
+      result = await connectInPlace({
+        name, label: e.name, endpointId: e.endpointId, printerId: id,
+        ...(move ? { upgrade: live ? move : undefined, isCurrent: check, mayTakeOver: check } : {})
+      })
       if (result.ok && id) {
         clearRelayChoice(id)
         if (routeMode(id) === 'auto') letGoAfterOpen(() => leaveBluetoothRoute(id))
       }
       return result.ok
-    }, false, 'lan', id)
-    if (ran === undefined || result.ok || this.refusedKey === e.key) return ran
+    }, false, 'lan', id, !!move)
+    if (ran === undefined || result.ok || this.refusedKey === e.key || move) return ran
     // The secure name did not answer. With a live session still up (the probe fails before anything is torn down)
     // it stays as it is; with none, Muon3D then Bluetooth carry it, as an automatic open does.
     if (this.$store.state.socket?.open) return false
@@ -1515,7 +1536,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return false
   }
 
-  connectLocal (e: DirectoryEntry, auto = false, picked = true, hold = picked) {
+  connectLocal (e: DirectoryEntry, auto: boolean | { move: AbortSignal } = false, picked = true, hold = picked) {
+    // Only the background controller tries a route beside the page. A person's press never waits on it.
+    const move = typeof auto === 'object' ? auto.move : undefined
+    const live = !!move && !!this.$store.state.socket?.open
     if (auto && routeMode(idOf(e)) !== 'auto') return false
     // An automatic move never opens a tab or leaves the page: only a person's Connect locally does.
     if (!auto && mayTrySecureName()) {
@@ -1526,8 +1550,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // which would re-open the relay session it may already be on (KAN-9451).
     if (auto && mayTrySecureName()) {
       const route = this.localRouteFor(e)
-      if (route.kind === 'secure') return this.connectLocalInPlaceAuto(e, route.name)
-      if (wtTargetById(idOf(e))) return this.connectLocalInPlaceAuto(e, null)
+      if (route.kind === 'secure') return this.connectLocalInPlaceAuto(e, route.name, move)
+      if (wtTargetById(idOf(e))) return this.connectLocalInPlaceAuto(e, null, move)
+      if (live) return false
       if (e.cloud?.online) return this.connectCloud(e, undefined, true)
       // Nothing better: its plain ways in, held to its id (KAN-12442).
       if (plainWaysOf(e).length) return this.connectByAddressFor(e, idOf(e), true).then(direct => direct.ok)
@@ -1546,9 +1571,15 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       const target = e.section === 'found' ? { ...instance, temporary: true } : instance
       let opened: boolean
       try {
-        opened = await activateLocalPrinter(target, id)
+        if (move) {
+          const check = this.autoLocalCheck(id, live, move)
+          opened = live && id
+            ? await tryLocalUpgrade(id, target, move, check, ready => activateLocalPrinter(target, id, ready))
+            : await activateLocalPrinter(target, id, check)
+        } else opened = await activateLocalPrinter(target, id)
       } catch (error) {
         if (!(error instanceof PrinterAccessRefused)) throw error
+        if (live) return false
         // KAN-12575: the printer's own 403 carried no Muon3D session, so it says nothing about this person's access: the
         // account may still hold the printer online. Only a refusal of that route (it carries the session) is "no access".
         if (!e.cloud?.online) {
@@ -1569,8 +1600,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         }
         return true
       }
-      return auto && (!id || routeMode(id) === 'auto') ? openManagedRoute(e, undefined, true) : false
-    }, true, 'lan', id ?? instance.endpointId)
+      return auto && !move && (!id || routeMode(id) === 'auto') ? openManagedRoute(e, undefined, true) : false
+    }, true, 'lan', id ?? instance.endpointId, !!move)
   }
 
   openLocalEntry (e: DirectoryEntry) {

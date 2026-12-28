@@ -73,6 +73,8 @@ import Vue from 'vue'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { cloudState } from '@/services/muon-cloud/state'
+import { wtTargetById } from '@/services/muon-cloud/wt-route'
+import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters, lanAddresses } from '@/services/muon-cloud/discovery'
 import { activeSlug } from '@/services/printer-pages'
@@ -488,7 +490,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   availability (id: string): RouteAvailability {
     const e = this.entryFor(id)
     return {
-      lan: this.lanReachable(e),
+      lan: this.lanReachable(e) || (!!e && !!wtTargetById(id)),
       // The list says online for up to its poll after the relay is gone: not while the relay just failed.
       cloud: !!e?.cloud?.online && relayTrusted(relayLostAt(e.cloud.id), cloudState.printersAsOf, Date.now()),
       ble: (!!e?.nearby || !!bluetoothDeviceFor(id)) && !this.radioOff
@@ -668,6 +670,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** The network is back: every backoff starts again, and the next look may try at once. */
   resetBackoff () {
+    this.localMove?.abort()
     this.recentDrops = null
     this.moveFailures = {}
     this.moveNotBefore = {}
@@ -699,6 +702,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
    * the open returns.
    */
   moving: { key: string, to: Route, liveAt: number, dropped?: boolean } | null = null
+  localMove: AbortController | null = null
 
   /** A move whose session has been live, until it has lived long enough to count as worked. */
   trial: { key: string, to: Route, since: number, before?: number } | null = null
@@ -929,7 +933,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         fallback: AUTO_ORDER.filter(r => r !== lost.route && available[r])
       }
     }
-    if (awaited || !to || now < until || (!upgrade && current)) return
+    if (awaited || !to || now < until || (!upgrade && current) || switchBusy()) return
     this.pendingMove = null
     const e = this.entryFor(id)
     if (!e) return
@@ -939,8 +943,11 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     // Held until it ends; a failure replaces this with the longer wait.
     Vue.set(this.moveNotBefore, key, now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, this.currentRoute(id)))
     let attempt: unknown
-    if (to === 'lan') attempt = this.connectLocal(e, true)
-    else if (to === 'cloud') {
+    const local = to === 'lan' ? new AbortController() : null
+    if (local) {
+      this.localMove = local
+      attempt = this.connectLocal(e, { move: local.signal })
+    } else if (to === 'cloud') {
       if (repeated) this.cloudAfterDrops = key
       attempt = this.openAuto(e, 'relay')
     } else {
@@ -955,6 +962,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     beginOpen()
     // A move that ends live on another route than the one asked for did not move: it waits like a failure.
     Promise.resolve(attempt).then(ok => {
+      if (local?.signal.aborted) return
       // Taken over by another open that is still running: no verdict on the way.
       if (ok === undefined && this.busyKey) return this.restoreWait(key, before)
       if (ok !== true) return this.noteMoveResult(id, to, false)
@@ -974,6 +982,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       if (live) this.settleMove(id, live)
     }, () => this.noteMoveResult(id, to, false)).finally(() => {
       // Its own move is over: a socket that opens from now on is not this one's to mark.
+      if (this.localMove === local) this.localMove = null
       if (this.moving === move) this.moving = null
       endOpen()
     })
@@ -1000,6 +1009,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   beforeDestroy () {
+    this.localMove?.abort()
     autoRetry.current = null
     autoAwaiting.on = false
     if (this.autoTimer) clearInterval(this.autoTimer)

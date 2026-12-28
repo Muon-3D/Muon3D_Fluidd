@@ -22,6 +22,7 @@ import { hostName, plainKey, resumePlain } from './plain-choice'
 import { plainIsOver } from './plain-over'
 import { noteNameTry } from './secure-tries'
 import { whyNotSecure } from './why-not-secure'
+import { tryLocalUpgrade } from './auto-local'
 import { switchBusy } from './switch-busy'
 import { stopRunning } from '@/services/control/stop-running'
 import { stopsOver } from '@/services/control/after-stops'
@@ -286,14 +287,20 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
   const until = Date.now() + BACKGROUND_FOR_MS
   const live = () => asking.get(id) === mine && Date.now() < until
   const waiting = () => !store.state.config.apiUrl && currentOpenGeneration() === generation && !!o.stillShown?.()
-  const allowed = () => ['auto', 'lan'].includes(routeMode(id)) && !wantsBluetoothFor(id)
+  // KAN-14567: once cloud is live, the Auto controller owns *all* returns to LAN, including
+  // this name arriving late. Its previous failed trials and the socket proof must still count.
+  const automatic = () => routeMode(id) === 'auto' && isManagedApiUrl(store.state.config.apiUrl ?? '') && store.state.socket?.open
+  const allowed = () => ['auto', 'lan'].includes(routeMode(id)) && !wantsBluetoothFor(id) && !automatic()
   let reach = await probe
   let quick = 0
   for (;;) {
     while (live() && (openInFlight() || activationState.switching)) await sleep(200)
     // A caller waiting on this same probe takes it first.
     await sleep(0)
-    if (!live() || !allowed() || reach === 'unreachable' || reach === 'blocked') return
+    if (!live() || !allowed() || reach === 'unreachable' || reach === 'blocked') {
+      if (asking.get(id) === mine) asking.delete(id)
+      return
+    }
     const working = onFallback(id)
     if (!working && !waiting()) return
     if (working ? quick >= 2 : reach === 'reached') {
@@ -317,7 +324,10 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
   const unchanged = () => live() && currentOpenGeneration() === opened && allowed()
   beginOpen()
   try {
-    const moved = await connectInPlace({ ...o, headStart: false, switching: true, probe: Promise.resolve('reached'), isCurrent: unchanged })
+    const moved = await connectInPlace({
+      ...o, headStart: false, switching: true, probe: Promise.resolve('reached'), isCurrent: unchanged,
+      ...(relayed ? { mayTakeOver: () => unchanged() && !switchBusy() } : {})
+    })
     if (moved.ok) {
       forgetSlowName(zoned)
       clearRelayChoice(id)
@@ -349,6 +359,8 @@ export interface ConnectInPlaceOptions {
   stillShown?: () => boolean,
   /** The background asking's own move: it stays on record until it is done. */
   switching?: boolean,
+  /** A working session is open. Prove the local socket beside it before the move (KAN-14567). */
+  upgrade?: AbortSignal,
   /** For a move nobody pressed: asked again right before what is open is let go of. False leaves it open. */
   mayTakeOver?: () => boolean
 }
@@ -396,12 +408,30 @@ async function overWebTransport (o: ConnectInPlaceOptions, id: string, target: W
   // Another open or a removal came while it was dialled, or this printer's session is in the middle of an upload or a
   // print start: neither is broken into.
   const stale = !!o.isCurrent && !o.isCurrent()
-  const mayTakeOver = () => !(openIs(id) && switchBusy()) && (o.mayTakeOver?.() ?? true)
+  let check = o.mayTakeOver
+  const mayTakeOver = () => !(openIs(id) && switchBusy()) && (check?.() ?? true)
   if (stale || !mayTakeOver()) {
     first.close()
     return { ok: false, why: stale ? 'stale' : 'failed' }
   }
-  if (!await openOverWebTransport({ printerId: id, label: o.label, endpointId: o.endpointId }, target, undefined, first, o.temporary, mayTakeOver)) return null
+  let handedOver = false
+  const activate = () => {
+    handedOver = true
+    return openOverWebTransport({ printerId: id, label: o.label, endpointId: o.endpointId }, target, undefined, first, o.temporary, mayTakeOver)
+  }
+  if (o.upgrade) {
+    try {
+      const opened = await tryLocalUpgrade(id, first, o.upgrade, o.isCurrent ?? (() => true), ready => {
+        check = ready
+        return activate()
+      })
+      if (!opened) return { ok: false, why: 'failed' }
+    } finally {
+      if (!handedOver) first.close()
+    }
+  } else if (!await activate()) return null
+  // The installed transport can be re-opened by the person after this trial is over.
+  check = undefined
   asking.delete(id.toLowerCase())
   return { ok: true }
 }
@@ -451,7 +481,10 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   const activate = () => o.mayTakeOver
     ? activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null, o.mayTakeOver)
     : activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)
-  let activated = await activate()
+  let activated = o.upgrade && id
+    ? await tryLocalUpgrade(id, instance, o.upgrade, o.mayTakeOver ?? (() => true), ready => activateLocalPrinter(instance, id, ready))
+    : await activate()
+  if (o.upgrade && !activated) return { ok: false, why: 'failed' }
   // A weak link loses a request now and then: one more go, unless it was another printer or another open took over.
   if (!activated && weak && activationState.error && !activationState.mismatch && !(o.isCurrent && !o.isCurrent())) {
     activated = await activate()
