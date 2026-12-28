@@ -2,6 +2,8 @@ import { mount } from '@vue/test-utils'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { startAccountView } from '../services/shown-account'
+import { accountsApi } from '../services/account-api'
 import AccountReauthDialog from '../views/account/AccountReauthDialog.vue'
 import { usePasskey } from '@/services/account/webauthn'
 import { settled } from '../../../tests/unit/settled'
@@ -21,13 +23,16 @@ beforeAll(async () => { await import('../services/oauth') })
 /** What the page shows, however long a slow machine takes to show it: no fixed number of rounds (KAN-13965). */
 const shown = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 10 })
 
-function stubReauthFetch () {
+let view: ReturnType<typeof startAccountView> | undefined
+async function stubReauthFetch () {
+  view = startAccountView()
   const calls: string[] = []
   // The account pages' own bearer (KAN-9877), so no sign-in round trip comes first.
   localStorage.setItem('muon.accounts.token', 'account-token')
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
     const url = String(input)
     calls.push(url)
+    if (url === '/v1/me') return Response.json({ account: { id: 'a' } })
     if (url === '/v1/me/reauth/passkey/options') {
       return new Response(JSON.stringify({
         ceremony_id: 'ceremony-1',
@@ -40,10 +45,12 @@ function stubReauthFetch () {
     }
     return new Response(JSON.stringify({}), { status: 404 })
   }))
+  await accountsApi.me()
   return calls
 }
 
 afterEach(() => {
+  view?.close()
   localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -51,19 +58,19 @@ afterEach(() => {
 
 describe('AccountReauthDialog', () => {
   it('a passkey-only account confirms with a passkey and submits no password', async () => {
-    const calls = stubReauthFetch()
+    const calls = await stubReauthFetch()
     const w = mount(AccountReauthDialog as unknown as ComponentOptions<Vue>, {
       propsData: { open: true, hasPassword: false, hasPasskey: true, reason: 'Confirm to continue.' }
     })
     expect(w.find('#acct-reauth-password').exists()).toBe(false)
     await w.find('[data-tid="reauth-passkey"]').trigger('click')
     await shown(() => expect(w.emitted('submit')).toEqual([[{}]]))
-    expect(calls).toEqual(['/v1/me/reauth/passkey/options', '/v1/me/reauth/passkey'])
+    expect(calls).toEqual(['/v1/me', '/v1/me', '/v1/me/reauth/passkey/options', '/v1/me', '/v1/me/reauth/passkey'])
     w.destroy()
   })
 
   it('a cancelled passkey sheet sends nothing and shows why', async () => {
-    const calls = stubReauthFetch()
+    const calls = await stubReauthFetch()
     vi.mocked(usePasskey).mockRejectedValueOnce(new DOMException('Cancelled', 'NotAllowedError'))
     const w = mount(AccountReauthDialog as unknown as ComponentOptions<Vue>, {
       propsData: { open: true, hasPassword: false, hasPasskey: true, reason: 'Confirm to continue.' }
@@ -71,7 +78,7 @@ describe('AccountReauthDialog', () => {
     await w.find('[data-tid="reauth-passkey"]').trigger('click')
     await shown(() => expect(w.text()).toContain('Passkey confirmation cancelled. No action was sent.'))
     await settled(fetch)
-    expect(calls).toEqual(['/v1/me/reauth/passkey/options'])
+    expect(calls).toEqual(['/v1/me', '/v1/me', '/v1/me/reauth/passkey/options'])
     expect(w.emitted('submit')).toBeUndefined()
     w.destroy()
   })

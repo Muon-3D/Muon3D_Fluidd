@@ -1,4 +1,4 @@
-import { computed, inject, provide, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, inject, onBeforeUnmount, provide, ref, type ComputedRef, type Ref } from 'vue'
 import {
   accountsApi,
   ApiProblem,
@@ -10,10 +10,11 @@ import {
   type AccountPrinter,
   type ReauthBody
 } from '../../services/account-api'
-import { clearGeneration } from '../../services/api'
+import { startAccountView, takeAccountChange } from '../../services/shown-account'
+import { clearGeneration, TOKEN_KEY } from '../../services/api'
 import { showToast } from '../../ui/toast'
 
-type ConfirmationMode = 'enroll' | 'code' | 'password' | 'method' | 'normal'
+type ConfirmationMode = 'passkey' | 'password-only' | 'password-code' | 'enroll' | 'code' | 'password' | 'method' | 'normal'
 
 export function hasStaffRole (me: AccountMe | null) {
   return Boolean(me?.staff_roles?.length || me?.staff_role || me?.account.staff_role)
@@ -55,6 +56,17 @@ export const ACCOUNT_PAGE_KEY = Symbol('AccountPageState')
 const KEY = ACCOUNT_PAGE_KEY
 
 export function provideAccountPage (): AccountPageState {
+  const view = startAccountView()
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === TOKEN_KEY && event.newValue) {
+      accountsApi.me().catch(() => { /* The next request checks the profile again. */ })
+    }
+  }
+  window.addEventListener('storage', onStorage)
+  onBeforeUnmount(() => {
+    window.removeEventListener('storage', onStorage)
+    view.close()
+  })
   const me = ref<AccountMe | null>(null)
   const printers = ref<AccountPrinter[]>([])
   const printersLoaded = ref(false)
@@ -78,6 +90,14 @@ export function provideAccountPage (): AccountPageState {
     try {
       const current = await accountsApi.me()
       me.value = current
+      const change = takeAccountChange()
+      if (change) {
+        const label = current.account.email || current.account.name
+        const text = change === 'sign-out'
+          ? `You’re still signed in as ${label}. Choose Sign out again to sign out of this account.`
+          : `You’re now viewing ${label}.`
+        showToast({ kind: 'info', text })
+      }
       const initial = current.account.images
       accountsApi.images().then(images => {
         if (me.value === current && current.account.images === initial) current.account.images = images
@@ -106,7 +126,7 @@ export function provideAccountPage (): AccountPageState {
     refreshPrinters()
   }
 
-  function askReauth (reason: string, mode: ConfirmationMode | 'passkey'): Promise<ReauthBody | null> {
+  function askReauth (reason: string, mode: ConfirmationMode): Promise<ReauthBody | null> {
     const signIn = me.value?.sign_in
     const hasPassword = signIn ? Boolean(signIn.password ?? me.value?.account.has_password) : true
     const hasPasskey = (signIn?.passkeys ?? 0) > 0
@@ -114,9 +134,9 @@ export function provideAccountPage (): AccountPageState {
     return new Promise(resolve => {
       reauth.value = {
         open: true,
-        needsCode: Boolean(signIn?.two_step),
+        needsCode: mode === 'password-code' || (mode !== 'password-only' && Boolean(signIn?.two_step)),
         hasPassword: mode !== 'passkey' && mode !== 'code' && hasPassword,
-        hasPasskey: mode !== 'password' && mode !== 'code' && hasPasskey,
+        hasPasskey: !['password', 'password-code', 'password-only', 'code'].includes(mode) && hasPasskey,
         codeOnly: mode === 'code',
         recentOnly: mode === 'enroll' && !hasPassword && !hasPasskey,
         reason,
@@ -146,8 +166,8 @@ export function provideAccountPage (): AccountPageState {
     const generation = clearGeneration()
     const methods = account?.sign_in
     const staff = hasStaffRole(account)
-    const needsPasskey = staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode)
-    const needsPassword = mode === 'password' && methods?.password
+    const needsPasskey = mode === 'passkey' || (staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode))
+    const needsPassword = mode === 'password-only' || mode === 'password-code' || (mode === 'password' && methods?.password)
     try {
       if (mode === 'enroll' && staff && !methods?.passkeys && !methods?.two_step) {
         showToast({ kind: 'error', text: 'Ask your account administrator to help you add a first passkey.' })

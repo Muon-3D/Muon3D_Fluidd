@@ -1,10 +1,10 @@
 import { usePasskey } from '@/services/account/webauthn'
 import { ApiProblem, apiFetch } from './api'
-import type { SignInSession } from './session'
+import { signInSessionRequest, type SignInSession } from './session'
 
 export async function endPasskeySession (session: SignInSession) {
   try {
-    await apiFetch('/v1/auth/sign-out', { method: 'POST', bearer: session.token })
+    await apiFetch('/v1/auth/sign-out', { method: 'POST', ...signInSessionRequest(session) })
   } catch (error) {
     if (!(error instanceof ApiProblem && error.status === 401)) throw error
   }
