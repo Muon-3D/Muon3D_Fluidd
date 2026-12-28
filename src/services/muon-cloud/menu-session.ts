@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import { onAccountCleared } from './account-events'
-import type { CloudAccount } from './api'
+import type { CloudAccount } from './cloud-account'
 
 // The first session read precedes the app. Retain only the current account's
 // menu inputs, without importing product code or persisting profile data.
