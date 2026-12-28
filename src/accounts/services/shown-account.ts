@@ -1,5 +1,5 @@
 import { apiFetch, ApiProblem, session } from './api'
-import type { AccountMe } from './account-api'
+import type { AccountMe } from './account-me'
 
 const noticeKey = 'muon.accounts.view-changed'
 let active: AccountView | undefined
