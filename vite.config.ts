@@ -7,7 +7,6 @@ import Components from 'unplugin-vue-components/vite'
 import { VuetifyResolver } from 'unplugin-vue-components/resolvers'
 import path from 'path'
 import content from '@originjs/vite-plugin-content'
-import monacoEditorPluginModule from 'vite-plugin-monaco-editor'
 import checker from 'vite-plugin-checker'
 import version from './vite.config.inject-version'
 import startup, { offlineSet } from './vite.config.startup'
@@ -15,18 +14,7 @@ import dns from 'dns/promises'
 import { cpSync, realpathSync } from 'fs'
 import { muonLinkWeb } from './tools/muon-link-web'
 import { onlyUsedUtilities } from './vite.config.utility-css'
-
-// Fix for incorrect typings on vite-plugin-monaco-editor
-const isObjectWithDefaultFunction = (module: unknown): module is { default: typeof monacoEditorPluginModule } => (
-  module != null &&
-  typeof module === 'object' &&
-  'default' in module &&
-  typeof module.default === 'function'
-)
-
-const monacoEditorPlugin = isObjectWithDefaultFunction(monacoEditorPluginModule)
-  ? monacoEditorPluginModule.default
-  : monacoEditorPluginModule
+import editor from './vite.config.editor'
 
 // The banner's scene (KAN-9889) is loaded at run time from /vendor/muon3d-scenes/, outside the bundle graph, so the
 // build copies the pinned release beside the app: the scene code and the contours stills, not the other families.
@@ -162,9 +150,7 @@ export default defineConfig(async ({ command, mode }) => {
     version(),
     startup(),
     content(),
-    monacoEditorPlugin({
-      languageWorkers: ['editorWorkerService', 'json', 'css']
-    }),
+    editor(),
     // Vitest runs after the separate type-check; do not start another
     // compiler alongside its workers.
     // Not under e2e (Playwright): its overlay would sit over the page and take the clicks;
