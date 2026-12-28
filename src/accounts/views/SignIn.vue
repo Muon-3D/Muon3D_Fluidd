@@ -894,6 +894,7 @@ export default defineComponent({
           if (!notice.value && (!staff || query.switch === '1')) {
             const handles = new Set<string>()
             for (const account of accounts) {
+              if (account?.handle === '.' || account?.handle === '..') continue
               if (!account?.handle || typeof account.handle !== 'string' || !account.email || typeof account.email !== 'string' || handles.has(account.handle)) continue
               handles.add(account.handle)
               knownAccounts.value.push(account)

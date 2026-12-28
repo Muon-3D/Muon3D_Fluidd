@@ -107,7 +107,7 @@ export function checkup (me: AccountMe): CheckupSummary {
   const done = steps.filter(s => s.done).length as 0 | 1 | 2 | 3
   const next = steps.find(s => !s.done) ?? null
   const note = me.passkey_prompt === 'hidden' && !hasPasskey
-    ? 'You chose Not now twice, so we no longer ask at sign-in. It stays here.'
+    ? 'You can add a passkey here even when there’s no prompt at sign-in.'
     : null
 
   return { done, steps, next, note }

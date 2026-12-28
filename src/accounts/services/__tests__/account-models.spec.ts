@@ -49,7 +49,7 @@ describe('account-models', () => {
 
     const hiddenPasskey = checkup(baseMe({ sign_in: { password: true, passkeys: 0, identities: [], two_step: false }, passkey_prompt: 'hidden' }))
     expect(hiddenPasskey.done).toBe(1)
-    expect(hiddenPasskey.note).toContain('Not now')
+    expect(hiddenPasskey.note).toBe('You can add a passkey here even when there’s no prompt at sign-in.')
   })
 
   it('enforces shared_offline_row_wins and sorts printers by last_used', () => {

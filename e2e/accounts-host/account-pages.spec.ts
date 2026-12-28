@@ -144,7 +144,7 @@ forEachTheme(theme => {
     await openAccount(page, '/account', state => {
       seedAccount(state, { passkeys: false, passkeyPrompt: 'hidden' })
     })
-    await expect(page.locator('[data-tid="overview-checkup"]')).toContainText('Not now')
+    await expect(page.locator('[data-tid="overview-checkup"]')).toContainText('You can add a passkey here even when there’s no prompt at sign-in.')
     await attachShot(page, info, `account-overview-12-2-${theme}`)
   })
 

@@ -150,3 +150,13 @@ it('forgets a handle idempotently and never interprets a collection body as a re
   expect(remove()).toBe(204)
   expect(state.known).toHaveLength(0)
 })
+
+it('ignores path segments that do not identify a remembered account', async () => {
+  const state = new AccountsFake()
+  state.known = [remembered(1, { handle: '.' }), remembered(2, { handle: '..' }), remembered(3)]
+  const { page } = await signInPage(state)
+  try {
+    expect(page.findAll('.known-choice')).toHaveLength(1)
+    expect(page.get('.known-choice').text()).toContain(state.known[2].email)
+  } finally { page.destroy() }
+})
