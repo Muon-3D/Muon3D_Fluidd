@@ -312,3 +312,15 @@ it('uses the latest token if another tab renews during both profile checks', asy
   expect(new Headers(sent[0].headers).get('Authorization')).toBe('Bearer ' + next)
   expect(assign).not.toHaveBeenCalled()
 })
+
+it('keeps the sign-out explanation when another tab’s profile check finishes first', async () => {
+  const { page, state, settle, other } = await shown()
+  localStorage.setItem(TOKEN_KEY, next)
+  window.dispatchEvent(new StorageEvent('storage', { key: TOKEN_KEY, newValue: next }))
+  await settle()
+  expect(reload).toHaveBeenCalledOnce()
+  await signOut()
+  page.destroy()
+  await memberPage(AccountProfilePage, state)
+  expect(toastState.items.map(t => t.text)).toEqual(['You’re still signed in as ' + other.email + '. Choose Sign out again to sign out of this account.'])
+})

@@ -22,6 +22,16 @@ class AccountView {
   private verified?: string
   private pending?: { bearer: string, profile: Promise<AccountMe> }
   private leaving = false
+  private signingOut = false
+
+  beginSignOut () {
+    this.signingOut = true
+    if (this.leaving) this.rememberChange()
+  }
+
+  private rememberChange () {
+    try { session()?.setItem(noticeKey, this.signingOut ? 'sign-out' : '1') } catch { /* Storage is optional. */ }
+  }
 
   close () {
     if (active === this) active = undefined
@@ -37,9 +47,9 @@ class AccountView {
     if (!this.open) throw unavailable()
   }
 
-  async check (bearer: string, action: 'profile' | 'write' | 'read' | 'sign-out') {
+  async check (bearer: string, action: 'profile' | 'write' | 'read') {
     this.assertOpen()
-    if ((action === 'write' || action === 'sign-out') && !this.id) throw unavailable()
+    if (action === 'write' && !this.id) throw unavailable()
     if (action === 'read' && this.verified === bearer) return
     // Initial reads and requests sharing a renewal can share the profile lookup.
     if (this.pending?.bearer !== bearer) {
@@ -54,7 +64,7 @@ class AccountView {
       if (typeof id !== 'string' || !id.trim()) throw unavailable()
       if (this.id && this.id !== id) {
         this.leaving = true
-        try { session()?.setItem(noticeKey, action === 'sign-out' ? 'sign-out' : '1') } catch { /* Storage is optional. */ }
+        this.rememberChange()
         window.location.reload()
         throw unavailable()
       }

@@ -279,10 +279,11 @@ const SIGN_OUT_WAIT_MS = 4000
  */
 export async function endClientSession (): Promise<boolean> {
   const view = accountView()
+  view?.beginSignOut()
   try {
     const call = async (bearer: string) => {
       if (view) {
-        await view.check(bearer, 'sign-out')
+        await view.check(bearer, 'write')
         checkAccessToken(bearer)
       }
       return apiFetch('/v1/auth/sign-out', { method: 'POST', bearer, headers: view?.headers(bearer) })
