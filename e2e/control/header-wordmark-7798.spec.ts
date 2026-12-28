@@ -147,8 +147,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
             await expect(page.getByTestId('header-wordmark')).toBeHidden()
           } else {
             await expect(page.getByTestId('header-product')).toHaveText('Control')
-            // KAN-9443: CONTROL is a little smaller than MUON3D, in the same face, on the same baseline; 16 px,
-            // with its line between them (KAN-13411).
+            // The printer's own toolbar keeps its existing dimensions.
             expect(product.size).toBe('16px')
             await expect(page.locator('.app-header__brand-rule')).toBeVisible()
             expect(product.family).toBe(wordmark.family)
