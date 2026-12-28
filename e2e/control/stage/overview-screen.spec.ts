@@ -8,7 +8,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../fixtures'
-import { usePrinter, PRESETS, M1_NO_GO } from '../printer'
+import { usePrinter, overlay, PRESETS, M1_NO_GO } from '../printer'
 import { MOCK_PORT } from '../../ports'
 import { pressStopOnTop } from '../stop-press'
 
@@ -224,6 +224,25 @@ test('while it prints the screen opens too: what would ruin the print is refused
   expect(printer.gcode).toEqual([])
   await pressStopOnTop(page)
   await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop'), { timeout: 500 }).toBe(true)
+})
+
+test('while the screen is open nothing of the stage shows through its line at the top, and it is back afterwards', async ({ page, open }) => {
+  await usePrinter(page, overlay(PRESETS.idleHomed(), {
+    print_stats: { state: 'printing', filename: 'cube.gcode', message: '', info: { total_layer: 63, current_layer: 27 } },
+    virtual_sdcard: { is_active: true, progress: 0.4, file_path: '/gcodes/cube.gcode', file_position: 400, file_size: 1000 }
+  }))
+  await servePanel(page)
+  await open('/')
+  await ready(page)
+  const stage = page.getByTestId('overview-stage')
+  await expect(stage).toContainText('Live · layer 27 of 63')
+  await clickScreen(page)
+  await expect(page.getByTestId('m1-screen')).toHaveAttribute('data-phase', 'open')
+  await expect(stage).toContainText('screen')
+  await expect(stage).not.toContainText('layer 27')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('m1-screen')).toHaveCount(0)
+  await expect(stage).toContainText('Live · layer 27 of 63')
 })
 
 test('a confirmation that must be done on the printer stays blocked: tagged, and Control sends nothing', async ({ page, open }) => {

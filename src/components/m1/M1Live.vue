@@ -26,6 +26,7 @@
       :canvas="canvas"
       :stage-state="state"
       @select="$emit('select-part', $event)"
+      @screen="$emit('screen', $event)"
     />
     <span
       v-if="shown && oldWords"

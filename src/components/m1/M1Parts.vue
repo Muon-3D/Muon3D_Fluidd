@@ -719,7 +719,13 @@ export default class M1Parts extends Mixins(ControlMixin) {
 
   @Watch('screenVisible')
   onScreenVisible (visible: boolean) {
+    this.$emit('screen', visible)
     if (!visible) this.leaveScreen()
+  }
+
+  /** Gone with its screen open: nothing lies over the stage any more. */
+  destroyed () {
+    if (this.screenOpen) this.$emit('screen', false)
   }
 
   leaveScreen () {
