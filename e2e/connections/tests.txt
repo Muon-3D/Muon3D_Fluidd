@@ -654,6 +654,7 @@ src/services/control/__tests__/stop-own-word.spec.ts :: the address calls itself
 src/services/control/__tests__/stop-own-word.spec.ts :: the other one took it first, and this one answers after: never "Stopped"
 src/services/control/__tests__/stop-own-word.spec.ts :: the page's own connection answers late, as the other one: not said again
 src/services/control/__tests__/stop-own-word.spec.ts :: the printer's own key proves it: said again, and it stands
+src/services/control/__tests__/stop-own-word.spec.ts :: the question once more gets no answer, and the earlier one names a printer saved here as another 300 ms after "Stopped": taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: the same for the entry's own key, where another saved entry holds it
 src/services/control/__tests__/stop-own-word.spec.ts :: the word that waits for a kept key's printer keeps its address: two printers there, and it is no "Stopped"
 src/services/control/__tests__/stop-own-word.spec.ts :: this one first, and then the connection says another one: taken back
