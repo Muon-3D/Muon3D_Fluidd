@@ -860,7 +860,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       clearRelayChoice(id)
       return
     }
-    if (liveRouteOf(e) === mode) return
+    // A card can still point at the reconnecting route. Only a live socket satisfies the press.
+    if (liveRouteOf(e) === mode && this.$store.state.socket?.open) return
     if (mode === 'lan') return this.connectLocal(e)
     if (mode === 'cloud') return this.connectCloud(e, 'relay')
     return this.connectOverBluetooth(e)

@@ -26,7 +26,7 @@ import { activateCloudPrinter, activationState } from '@/services/muon-cloud/act
 import { discoverPrinters, instanceForHost } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
-import { AutoRouteWaits, autoRetry, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
+import { AutoRouteWaits, autoRetry, chooseRouteMode, noteUserOpen, retryAuto, routeMode } from '@/services/muon-cloud/route-choice'
 import { borrowCloudPrinter, cloudState } from '@/services/muon-cloud/state'
 import { PRINTER_NAME_ZONES } from '@/services/secure-origin'
 import * as hosted from '@/services/secure-origin/hosted'
@@ -850,4 +850,93 @@ describe('KAN-14567: the final decision still belongs to the normal opener', () 
     expect(take).not.toHaveBeenCalled()
     expect(wires).toHaveLength(1)
   })
+})
+
+describe('KAN-14567: answering the page matters even when a secure name stays listed', () => {
+  for (const failed of ['name', 'socket'] as const) {
+    it(`KAN-14567: an unanswered ${failed} does not keep taking the next turn ahead of cloud`, async () => {
+      const { sessions, client } = await play({ via: 'secure', drops: [] })
+      await advance(60_000)
+      client.reconnectEnabled = false
+      client.connection?.close()
+      if (failed === 'name') {
+        vi.stubGlobal('fetch', async () => { throw new TypeError() })
+      } else {
+        vi.stubGlobal('WebSocket', class extends EventTarget {
+          readyState = 0
+          close () { this.readyState = 3 }
+        })
+      }
+      await advance(failed === 'name' ? 25_000 : 40_000)
+      expect(sessions.map(s => s.way)).toEqual(['lan', 'cloud'])
+      await advance(20_000)
+      expect(sessions[1].end).toBeUndefined()
+    })
+  }
+})
+
+describe('KAN-14567: pressing Prefer on a selected route', () => {
+  for (const way of ['lan', 'cloud'] as const) {
+    it(`KAN-14567: choosing ${way} again during its own reconnect starts immediately`, async () => {
+      const { client, vm, entry, sessions } = await play({ start: way, advertised: false, drops: [] })
+      const selected = { ...entry(), active: way === 'lan' ? 'local' : 'cloud', host: location.host }
+      await advance(30_000)
+      client.connection?.close()
+      await advance(500)
+      vm.routeWaits.failed(EID, way, Date.now())
+      const at = elapsed()
+      const opening = vm.preferCardRoute(selected, way)
+      await advance(0)
+      expect(routeMode(EID)).toBe(way)
+      expect(sessions[1]).toMatchObject({ way, at })
+      await opening
+      await vm.preferCardRoute(selected, way)
+      await advance(5000)
+      expect(sessions).toHaveLength(2)
+    })
+  }
+
+  it('KAN-14567: a LAN press takes over a live trial and no later timer reopens it', async () => {
+    const { vm, entry, sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [] })
+    await advance(6500)
+    const opening = vm.preferCardRoute(entry(), 'lan')
+    await advance(0)
+    expect(routeMode(EID)).toBe('lan')
+    expect(sessions[1]).toMatchObject({ way: 'lan', at: 6500 })
+    expect(wires[1].socket.readyState).toBe(3)
+    await opening
+    await advance(60_000)
+    expect(sessions).toHaveLength(2)
+    expect(sessions[1].end).toBeUndefined()
+  })
+})
+
+describe('KAN-14567: a late cloud result after a newer decision', () => {
+  for (const change of ['retry', 'choice', 'network', 'account'] as const) {
+    it(`KAN-14567: changing ${change} during a cloud dial cannot inherit its late failure`, async () => {
+      const { vm } = await play({ drops: [1100] })
+      const gate = barrier()
+      const account = cloudState.account
+      vm.openAuto = vi.fn(async () => {
+        await gate.wait
+        return false
+      })
+      try {
+        await advance(8100)
+        expect(vm.moving?.to).toBe('cloud')
+        if (change === 'retry') retryAuto(EID)
+        if (change === 'choice') chooseRouteMode(EID, 'lan')
+        if (change === 'network') window.dispatchEvent(new Event('online'))
+        if (change === 'account') cloudState.account = { id: OTHER_EID } as never
+        await Vue.nextTick()
+        gate.release()
+        await advance(0)
+        expect(vm.routeWaits.waiting(EID, 'cloud', Date.now())).toBe(false)
+        expect(vm.moveNotBefore[EID]).toBeUndefined()
+      } finally {
+        gate.release()
+        cloudState.account = account
+      }
+    })
+  }
 })

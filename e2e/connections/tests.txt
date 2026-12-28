@@ -363,6 +363,7 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${why} at
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: LAN answers but keeps dropping, cloud stays up
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: Try again on the ${from} clears only this printer's waits before opening
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a ${change} cancels a trial, leaving the page and the new choice alone
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a LAN press takes over a live trial and no later timer reopens it
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a changed address still goes through the normal mismatch handling without replacing the page
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a cloud retry loop also paces discovery without a local alternative
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a held ${way} starts in the tick of the press, even under backoff
@@ -372,8 +373,11 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a proven 
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop also goes at once while the moved-to page awaits its own socket
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop releases a pending local handshake and does not count as a failed way
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: after five minutes LAN works again
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: an unanswered ${failed} does not keep taking the next turn ahead of cloud
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: both ways open and die
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: bounded spread at every step, even after the ten minute ceiling
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: changing ${change} during a cloud dial cannot inherit its late failure
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: choosing ${way} again during its own reconnect starts immediately
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: healthy LAN can replace a repeatedly dropping cloud
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no immediate return to the advertising LAN that Auto just left
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no page switch to a socket that closes at ${lasts} ms

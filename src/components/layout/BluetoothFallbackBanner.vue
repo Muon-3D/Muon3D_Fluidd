@@ -590,10 +590,11 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   @Watch('autoId')
   onAutoId (id: string | null) {
     const key = id?.toLowerCase()
-    if (this.localMove && this.moving && this.moving.key !== key) {
-      this.localMove.abort()
+    if (this.moving && this.moving.key !== key) {
+      this.moving.cancel?.()
       Vue.delete(this.moveNotBefore, this.moving.key)
     }
+    if (this.failedDial?.key !== key) this.failedDial = null
     if (this.recentDrops?.key !== key) this.recentDrops = null
     if (this.cloudAfterDrops !== key) this.cloudAfterDrops = null
     if (this.trial && this.trial.key !== key) this.dropTrial()
@@ -680,7 +681,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** A press clears this printer's waits, including a trial which must not later put one back. */
   tryAgain (key: string) {
-    if (this.moving?.key === key) this.localMove?.abort()
+    if (this.moving?.key === key) this.moving.cancel?.()
+    if (this.failedDial?.key === key) this.failedDial = null
     if (this.trial?.key === key) this.trial = null
     if (this.pendingMove?.id === key) this.pendingMove = null
     if (this.lastLive?.id.toLowerCase() === key) this.lastLive = null
@@ -697,7 +699,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** The network is back: every backoff starts again, and the next look may try at once. */
   resetBackoff () {
-    this.localMove?.abort()
+    this.moving?.cancel?.()
+    this.failedDial = null
     this.recentDrops = null
     this.moveFailures = {}
     this.moveNotBefore = {}
@@ -728,8 +731,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
    * The move being opened now: since when its new way is live, and whether it was and has closed. It may do both before
    * the open returns.
    */
-  moving: { key: string, to: Route, liveAt: number, dropped?: boolean } | null = null
-  localMove: AbortController | null = null
+  moving: { key: string, to: Route, liveAt: number, dropped?: boolean, cancel: () => void } | null = null
+
+  /** No socket at all on this way. Give another available way a turn before reopening the same address. */
+  failedDial: { key: string, to: Route } | null = null
 
   /** A move whose session has been live, until it has lived long enough to count as worked. */
   trial: { key: string, to: Route, since: number, before?: number } | null = null
@@ -746,7 +751,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const proven = now - trial.since >= AUTO_MOVE_PROVEN_MS
     if (alive && !proven) return
     this.trial = null
-    this.noteMoveResult(id, trial.to, alive && proven)
+    this.noteMoveResult(id, trial.to, alive && proven, true)
     if (!alive && this.moveFailures[key] === 1) Vue.delete(this.moveNotBefore, key)
   }
 
@@ -803,6 +808,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const route = this.currentRoute(id)
     this.lastLook = { id, route }
     if (!route) return
+    this.failedDial = null
     this.openedAt = Date.now()
     if (move && route === move.to) Object.assign(move, { liveAt: this.openedAt, dropped: false })
     // KAN-14549: a retry can die between looks, or straddle one. Keep the first loss for grace and discovery.
@@ -843,7 +849,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   /** One automatic connect try ended: a failed one waits longer before the next. */
-  noteMoveResult (id: string, to: Route, ok: boolean) {
+  noteMoveResult (id: string, to: Route, ok: boolean, seenLive = false) {
     const key = id.toLowerCase()
     if (ok) {
       this.routeWaits.clear(key, to)
@@ -857,7 +863,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.routeWaits.failed(key, to, now)
     // No live session: pace the page's repeated opens as before. A failed side probe holds only its own way.
     if (this.currentRoute(id)) Vue.delete(this.moveNotBefore, key)
-    else Vue.set(this.moveNotBefore, key, now + this.moveDelay(failures, null))
+    else {
+      if (!seenLive) this.failedDial = { key, to }
+      Vue.set(this.moveNotBefore, key, now + this.moveDelay(failures, null))
+    }
   }
 
   autoTick () {
@@ -930,6 +939,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       if (way !== seen?.route && this.routeWaits.waiting(key, way, now)) available[way] = false
     }
     if (!route && !this.heardSince(id)) available.lan = false
+    // A name may stay listed even though its socket never opened. A different, eligible way
+    // need not wait for that dial's retry. With no alternative, keep the short recovery cap.
+    const failed = !route && this.failedDial?.key === key ? this.failedDial.to : null
+    if (failed && AUTO_ORDER.some(way => way !== failed && available[way])) available[failed] = false
     const repeated = drops?.route === 'lan' && (drops.times.length === REPEATED_DROPS || seen?.brief === 'repeated')
     if (repeated && (available.cloud || available.ble)) available.lan = false
     // Heard where the page is still trying: its own reconnecting is enough there, and keeps what is on the page. It tries at
@@ -952,8 +965,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     else if (this.pendingMove?.id !== key || this.pendingMove.to !== to) {
       this.pendingMove = { id: key, to, since: now }
     }
+    const retry = failed && to !== failed ? 0 : this.moveNotBefore[key] ?? 0
     const until = this.pendingMove
-      ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, this.moveNotBefore[key] ?? 0, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
+      ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, retry, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
       : grace
     if (lost && (!to || now < until)) {
       // A close between looks can leave a fraction of a second. Show grace to the nearest second,
@@ -977,10 +991,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const hold = now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, route)
     Vue.set(this.moveNotBefore, key, hold)
     let attempt: unknown
-    const local = to === 'lan' ? new AbortController() : null
-    if (local) {
-      this.localMove = local
-      attempt = this.connectLocal(e, { move: local })
+    const controller = new AbortController()
+    if (to === 'lan') {
+      attempt = this.connectLocal(e, { move: controller })
     } else if (to === 'cloud') {
       if (repeated) this.cloudAfterDrops = key
       attempt = this.openAuto(e, 'relay')
@@ -990,13 +1003,15 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       else Vue.delete(this.moveNotBefore, key)
     }
     if (attempt === undefined) return
-    const move = { key, to, liveAt: 0, dropped: false }
+    this.failedDial = null
+    const move = { key, to, liveAt: 0, dropped: false, cancel: () => controller.abort() }
     this.moving = move
     this.trial = null
     beginOpen()
     // A move that ends live on another route than the one asked for did not move: it waits like a failure.
-    Promise.resolve(attempt).then(ok => {
-      if (local?.signal.aborted) {
+    Promise.resolve(attempt).catch(() => false).then(ok => {
+      // Try again, a new choice or a network return invalidates late results on every route.
+      if (controller.signal.aborted || this.moving !== move) {
         if (this.moveNotBefore[key] === hold) this.restoreWait(key, before)
         return
       }
@@ -1017,9 +1032,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       Vue.set(this.awaitingLive, key, { to, at: done, before })
       const live = this.currentRoute(id)
       if (live) this.settleMove(id, live)
-    }, () => this.noteMoveResult(id, to, false)).finally(() => {
+    }).finally(() => {
       // Its own move is over: a socket that opens from now on is not this one's to mark.
-      if (this.localMove === local) this.localMove = null
+      controller.abort()
       if (this.moving === move) this.moving = null
       endOpen()
     })
@@ -1047,7 +1062,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   beforeDestroy () {
-    this.localMove?.abort()
+    this.moving?.cancel?.()
     autoRetry.current = null
     autoAwaiting.on = false
     if (this.autoTimer) clearInterval(this.autoTimer)
