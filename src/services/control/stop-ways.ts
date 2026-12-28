@@ -1006,8 +1006,8 @@ export const stopRoutes: StopRoutes = {
     const first = ways.length
     const press: Press = { at: Date.now(), metAnother: new Set() }
     newPress()
-    add(() => ({ send: overHeld(id), maybe: !heldConnection(id) }))
-    add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)
+    add(() => ({ send: overHeld(id), maybe: !heldConnection(id), open: true }))
+    add(() => heldLanSession(id) ? { send: overHeldLan(id), open: true } : null)
     add(() => offersLan(id) ? { send: overNewLan(id, press) } : null)
     // Signed in, it is asked even where the list of printers does not have this one: the list may be old.
     add(() => cloudState.account || cloudRouteOpen(id) ? { send: overMuon3d(id), ...(cloudRouteOpen(id) ? {} : { maybe: true }) } : null)

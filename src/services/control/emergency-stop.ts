@@ -123,6 +123,8 @@ export interface StopWay {
   maybe?: boolean;
   /** A connection of the stop's own (stop-socket.ts): it asks who is there itself, and nothing else is asked before it goes. */
   line?: boolean;
+  /** Over a connection that is open already: a send with no answer holds back none after it, as at an address. */
+  open?: boolean;
 }
 
 interface StoreLike {
@@ -2244,15 +2246,26 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           }
           if ((done && !tried()) || (key && finished(key))) return ended()
           if (key && !stillHolds(key)) return rest(key)
+          // The question took its time: what may have come meanwhile is looked at again, right before the send.
+          if (late?.stopped) return ended()
+          if (!first && addressDone && way.address === target.apiUrl) return ended()
+          if (!first && (goneFromThere() || refusedThere)) {
+            if (asksOn) continue
+            return ended()
+          }
         }
-        // Never more than a few waiting at once, and the next try never waits: it takes the place of the oldest, which is
-        // ended. That one left and got no answer; what it answers later is judged by nothing.
+        // Never more than a few waiting at once, and the next try never waits: it takes the place of the oldest that has
+        // left, which is ended. That one got no answer; what it answers later is judged by nothing. One still on its way
+        // out (a grant not given yet, say) is never ended: where none has left, the new one goes beside them.
         if (flying.size >= AT_ONCE_PER_WAY) {
-          const [oldest, held] = flying.entries().next().value!
-          held.dropped = true
-          held.attempt.unanswered = true
-          flying.delete(oldest)
-          held.stop?.abort(new RequestExpired())
+          const gone = [...flying].find(([, held]) => held.attempt.left)
+          if (gone) {
+            const [oldest, held] = gone
+            held.dropped = true
+            held.attempt.unanswered = true
+            flying.delete(oldest)
+            held.stop?.abort(new RequestExpired())
+          }
         }
         first = false
         const attempt: StopAttempt = { address: way.address, sentAt: Date.now() }
@@ -2299,7 +2312,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         }
         // Each way by itself: whatever one throws, it costs no other its stop.
         let sending: Promise<StopAnswer>
-        const stop = way.line ? null : new AbortController()
+        const stop = way.line || !(way.address || way.open) ? null : new AbortController()
         try {
           const base = signalFor(attempt)
           // Each send that may wait beside the next has its own end, so that the oldest can be ended alone.
@@ -2313,9 +2326,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           console.error('Emergency stop: a way could not send', error)
           sending = Promise.resolve('lost')
         }
-        // Over a connection of its own there is one send a press: it is waited for. Any other that has no answer within
-        // ANSWER_WITHIN_MS holds back none after it: its answer still counts when it comes, by its own send (`judged`).
-        const answer = way.line ? await sending : await within(sending)
+        // At an address, or over a connection that is open already, a send with no answer within ANSWER_WITHIN_MS holds back
+        // none after it: its answer still counts when it comes, by its own send (`judged`). The stop's own connection has one
+        // send a press, and a fresh dial by a key goes one at a time with its own limits for the press: both are waited for.
+        const beside = !way.line && (!!way.address || !!way.open)
+        const answer = beside ? await within(sending) : await sending
         if (answer === null) {
           const held = { attempt, stop, dropped: false }
           const waiting = sending.then(async came => {

@@ -929,3 +929,52 @@ describe('every stop of a way hangs for the whole press', () => {
     expect(sent.map(s => s.signal.aborted)).toEqual([true, false, false, false])
   })
 })
+
+describe('a send still on its way out, and holds looked at again', () => {
+  it('a way whose every send takes 9 s to leave, in a press of 10 s: the first one still leaves, and none is ended before it has', async () => {
+    // The address is asked first, so the press lasts ten seconds.
+    useStopRoutes({
+      connected: () => ({ id: connectedId }),
+      pagePrinter: () => undefined,
+      knows: id => known.includes(id),
+      nameOf: id => NAMES[id] ?? null,
+      saved: () => savedHere,
+      anotherLastAt: () => true,
+      whoIsAt: () => never(),
+      ways: () => ways
+    })
+    const left: number[] = []
+    const ended: number[] = []
+    let n = 0
+    ways = [{
+      open: true,
+      send: async (signal, report) => {
+        const mine = n++
+        signal.addEventListener('abort', () => ended.push(mine), { once: true })
+        await later(9000, null)
+        if (signal.aborted) return 'lost'
+        report?.sent()
+        left.push(mine)
+        return never()
+      }
+    }]
+    press()
+    await run(9500)
+    expect(left).toEqual([0])
+    expect(ended).toEqual([])
+  })
+
+  it('"not this printer": a retry whose question takes its time looks again before it sends, and another printer named there meanwhile gets nothing', async () => {
+    let sends = 0
+    const first: StopWay = {
+      address: HERE,
+      send: () => { sends += 1; return sends === 1 ? later(1500, 'lost' as const) : never() }
+    }
+    // The stop's own connection says Oak at 2 s, while the retry's question (from 1.8 s) is still open.
+    ways = [first, own(2000, 'oak')]
+    answers = [[20, NOBODY], [1500, NOBODY]]
+    press({ id: null, notSame: ['oak'] })
+    await run(CANCEL_AFTER_MS)
+    expect(sends).toBe(1)
+  })
+})

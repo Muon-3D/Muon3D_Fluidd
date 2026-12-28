@@ -123,13 +123,35 @@ printer before trusting it. This page says what holds that, and what to do when 
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
    A stop that has no answer for 2 s holds back none after it (`ANSWER_WITHIN_MS`, `src/services/control/emergency-stop.ts`,
-   `go`): the way's next try goes beside it at its usual time. Its answer still counts when it comes, judged by its own send,
-   as any other answer; once the press is over it is noted nowhere. A way is counted as ended once, when it tries no more and
-   nothing it sent still waits. At most three of one way's sends wait at once (`AT_ONCE_PER_WAY`), so that the page's own
-   requests to the address still find a place: the next try never waits, it takes the place of the oldest, which is ended.
-   That one counts as left with no answer, never as refused or not sent, and what it answers later is judged by nothing. A
-   press of 6 s reaches three tries of a way that never answers (0, 2.3 and 4.9 s); one that asks first, of 10 s, a fourth. The stop's own connection and the page's stay one send each
-   (KAN-14639).
+   `go`), at an address and over a connection that is open already (`open`): the way's next try goes beside it at its usual
+   time. Its answer still counts when it comes, judged by its own send, as any other answer; once the press is over it may
+   only take "Stopped" back. A way is counted as ended once, when it tries no more and nothing it sent still waits. At most
+   three of one way's sends wait at once (`AT_ONCE_PER_WAY`), so that the page's own requests to the address still find a
+   place: the next try never waits, it takes the place of the oldest that has left, which is ended. That one counts as left
+   with no answer, never as refused or not sent, and what it answers later is judged by nothing. One still on its way out,
+   such as one waiting for a grant, is never ended: where none has left, the new one goes beside them. A press of 6 s
+   reaches three tries of a way that never answers (0, 2.3 and 4.9 s); one that asks first, of 10 s, a fourth. A fresh dial
+   by a key (over the local network, through Muon3D, over Bluetooth, to an address only now listed) goes one at a time, with
+   its own limits for the whole press; the stop's own connection and the page's stay one send each (KAN-14639).
+   Every timer that can send, and what holds it back:
+   - A way's next try (`go`, 300 ms doubling to 1.2 s): the press's end, this printer's proven stop, its own answer that
+     ends it, another printer saved here at that address (asking on where it is this printer's own), a refusal there until
+     somebody names itself (`refusedThere`), the person's word that this is not a given printer, and for at most `HOLD_MS`
+     an open question of who took a stop. Before a send it looks at all of these again.
+   - The try beside an unanswered send (`ANSWER_WITHIN_MS`): the same, and the three-at-once bound above.
+   - Asking on at its own address (`backThere`): only the press's end; it waits its usual time where the answer holds it.
+   - The first send of every way (`otherWays`, at once): nothing, except a key the person said no to, or a "not this
+     printer" answer at that address.
+   - The page's connection made again (`look`, every 100 ms): the press's end, this printer's stop, a connection already
+     used or left, and a printer saved here as another one named at that address (`heldThere`).
+   - An id learned during the press (`look`, `onceLearned`): only the press's end; it opens that printer's own ways.
+   - A dropped kept key's ways sent on (`drop`): the press's end.
+   - The local network's dials (`STOP_DIAL_GAPS_MS`, 0.5, 1 and 2 s): the way's own limits for the press, a key the printer
+     did not know at that address (`notKnown`, the ordinary path), and an address where its dial met another printer.
+   - A silent own address that may go unheard (`atOtherAddress`, up to `WHO_MS` after the press): a printer saved here as
+     another one met there by a key's dial and named at the address (`metAnother`).
+   - The stop's own connection started over after hanging (`HANGS_AFTER_MS`, 1 s): only the press's end; it sends nothing
+     itself, its press's one stop goes over it.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
    not wait for a download at the moment of the press.
 7. **A way that cannot work says so.** The page gives the reason it knows, never a guess, and offers what does work.
