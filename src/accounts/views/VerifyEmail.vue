@@ -146,7 +146,7 @@ import AuthButton from '../components/AuthButton.vue'
 import SpamHint from '../components/SpamHint.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import { ApiOffline, ApiProblem, apiFetch } from '../services/api'
-import { getPendingSession } from '../services/session'
+import { getPendingSession, pendingAccountRequest } from '../services/session'
 import { emailTokenFromLocation, isAlreadyVerified, verifyEmailToken } from '../services/verify-email'
 
 type Screen = 'ready' | 'working' | 'done' | 'already' | 'newer' | 'invalid' | 'offline' | 'server' | 'taken'
@@ -250,7 +250,7 @@ export default defineComponent({
       if (!current || resending.value) return
       resending.value = true
       try {
-        const result = await apiFetch<{ already_verified?: boolean }>('/v1/me/email/verify-resend', { method: 'POST', bearer: current.token })
+        const result = await apiFetch<{ already_verified?: boolean }>('/v1/me/email/verify-resend', { method: 'POST', ...pendingAccountRequest(current) })
         if (!mounted) return
         if (result?.already_verified) screen.value = 'already'
         else resent.value = true

@@ -200,7 +200,7 @@ import { queryNotice, type Notice } from '../services/notices'
 import { getProviders, providerIds, providerNames, type Provider, type ProviderId } from '../services/providers'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import {
-  getPendingSession, keepPendingSession, finishSignIn, signInIssue, updatePendingEmail,
+  getPendingSession, keepPendingSession, pendingAccountRequest, finishSignIn, signInIssue, updatePendingEmail,
   type AuthIssue, type SignInSession
 } from '../services/session'
 import {
@@ -334,7 +334,7 @@ export default defineComponent({
       if (replacing.value) {
         const result = await apiFetch<{ email: string }>('/v1/me/email/replace-unverified', {
           method: 'POST',
-          bearer: getPendingSession()!.token,
+          ...pendingAccountRequest(getPendingSession()!),
           body: { email: email.value.trim() }
         })
         updatePendingEmail(result.email ?? email.value.trim())
