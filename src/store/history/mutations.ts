@@ -4,6 +4,9 @@ import { defaultState } from './state'
 import { dayKey } from '@/services/history/year'
 import type { HistoryItem, HistoryState } from './types'
 
+// Jobs are replaced by id. Only the list needs to be reactive, not the metadata on each row.
+const recorded = (job: HistoryItem) => Object.freeze({ ...job })
+
 export const mutations: MutationTree<HistoryState> = {
   /**
    * Reset state
@@ -23,7 +26,9 @@ export const mutations: MutationTree<HistoryState> = {
    * Applies history list
    */
   setHistoryList (state, payload: HistoryState) {
-    if (payload.jobs !== undefined) Vue.set(state, 'jobs', payload.jobs)
+    if (payload.jobs !== undefined) {
+      Vue.set(state, 'jobs', Array.isArray(payload.jobs) ? payload.jobs.map(recorded) : payload.jobs)
+    }
     if (payload.count !== undefined) Vue.set(state, 'count', payload.count)
   },
 
@@ -36,7 +41,8 @@ export const mutations: MutationTree<HistoryState> = {
       Vue.set(state, 'yearStatus', 'error')
       return
     }
-    Vue.set(state, 'yearJobs', payload.jobs)
+    // The year is replaced as a whole, never appended to.
+    Vue.set(state, 'yearJobs', Object.freeze(payload.jobs.slice()))
     Vue.set(state, 'yearCount', Number(payload.count) || payload.jobs.length)
     Vue.set(state, 'yearDay', dayKey(new Date()))
     Vue.set(state, 'yearStatus', 'ready')
@@ -54,7 +60,7 @@ export const mutations: MutationTree<HistoryState> = {
    */
   setAddHistory (state, payload: HistoryItem) {
     if (payload) {
-      state.jobs.push(payload)
+      state.jobs.push(recorded(payload))
       state.count++
     }
   },
@@ -66,7 +72,7 @@ export const mutations: MutationTree<HistoryState> = {
     if (payload) {
       const i = state.jobs.findIndex(job => job.job_id === payload.job_id)
       if (i >= 0) {
-        Vue.set(state.jobs, i, payload)
+        Vue.set(state.jobs, i, recorded(payload))
       }
     }
   },
@@ -76,13 +82,13 @@ export const mutations: MutationTree<HistoryState> = {
       const i = state.jobs.findIndex(job => job.job_id === payload)
       if (i >= 0) {
         const job = state.jobs[i]
-        Vue.set(state.jobs, i, {
+        Vue.set(state.jobs, i, Object.freeze({
           ...job,
           metadata: {
             ...job.metadata,
             thumbnails: []
           }
-        })
+        }))
       }
     }
   },
