@@ -36,7 +36,8 @@ import * as relay from '@/services/muon-cloud/state'
 import * as endpoint from '@/services/muon-cloud/endpoint-hooks'
 import * as iroh from '@/services/muon-cloud/iroh'
 import * as bluetooth from '@/services/muon-ble/link'
-import { dismissStop, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
+import { dismissStop, openPrinter, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
+import { cardStopTarget } from '@/services/control/card-stop'
 import { stopRoutes } from '@/services/control/stop-ways'
 import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 
@@ -86,6 +87,9 @@ beforeEach(() => {
   chooseRouteMode(EID, 'auto')
   cloudState.activePrinterId = null
   activationState.error = null
+  // The saved entry in the directory is also what the stop sees during a change of transport.
+  localStorage.removeItem(Globals.LOCAL_INSTANCES_STORAGE_KEY)
+  store.commit('config/setSaveInstance', local)
   vi.mocked(discoverPrinters).mockClear()
   store.commit('config/setInitApiConfig', { apiUrl: '', socketUrl: '' })
   store.commit('socket/setReset')
@@ -139,6 +143,7 @@ async function play (run: Run) {
     send (data: string) {
       const { id, method } = JSON.parse(data)
       messages.push({ method, at: elapsed(), socket: this })
+      if (method === 'printer.emergency_stop') return // The page socket may not pre-empt the other ways.
       if (this.way === 'lan' && run.badSocket === 'silent') return
       const result = method === 'server.muon.identity' ? { endpoint_id: EID } : { klippy_state: 'ready' }
       queueMicrotask(() => {
@@ -234,6 +239,7 @@ async function play (run: Run) {
   if (run.start === 'cloud') await activateCloudPrinter(EID)
   else {
     const initial = run.via === 'secure' ? secureInstance(secureName, 'M1', EID)! : local
+    localSession.instance = { ...initial, active: true }
     store.commit('config/setInitApiConfig', initial)
     await client.connect(initial.socketUrl)
   }
@@ -499,11 +505,11 @@ function barrier () {
 
 /** A real press and the production fan-out. Only the transports at the very last step are fakes.
  * Hold every answer back until we see all the sends, at the time of the press, on this printer's key. */
-async function pressStop () {
+async function pressStop (card?: Parameters<typeof cardStopTarget>[0]) {
   useStopRoutes(stopRoutes)
   const answer = barrier()
   const sends: unknown[] = []
-  const sent = async (way: string, key: string, path: string) => {
+  const sent = async (way: string, key: string | null | undefined, path: string) => {
     sends.push([way, key, path, elapsed()])
     await answer.wait
     return new Response(JSON.stringify({ result: 'ok' }))
@@ -526,13 +532,23 @@ async function pressStop () {
   })
   vi.spyOn(wt, 'heldLanSession').mockImplementation(id => id === EID ? held(id, 'lan') : null)
   const at = elapsed()
-  const outcome = sendStop({ id: EID, apiUrl: '', store: null, name: 'M1' })
+  const target = card ? cardStopTarget(card, card.name, store) : openPrinter(store)
+  expect(target?.id).toBe(EID)
+  const real = globalThis.fetch
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url === local.apiUrl + '/printer/emergency_stop' && init?.method === 'POST') return sent('address', target?.id, '/printer/emergency_stop')
+    return real(url, init)
+  })
+  const outcome = sendStop(target)
   try {
     await advance(0)
-    expect(sends).toEqual(expect.arrayContaining(['lan', 'cloud', 'bluetooth', 'held'].map(way => [way, EID, '/printer/emergency_stop', at])))
+    const ways = ['lan', 'cloud', 'bluetooth', 'held']
+    if (target?.apiUrl === local.apiUrl) ways.push('address')
+    expect(sends).toEqual(expect.arrayContaining(ways.map(way => [way, EID, '/printer/emergency_stop', at])))
   } finally {
     answer.release()
     await advance(0)
+    vi.stubGlobal('fetch', real)
   }
   expect(await outcome).toBe('stopped')
 }
@@ -575,8 +591,8 @@ describe('KAN-14566 and KAN-14567: a stop during Auto', () => {
     })
   }
 
-  for (const to of ['cloud', 'lan'] as const) {
-    it(`KAN-14567: stop at once on every bound way inside the change to ${to}`, async () => {
+  for (const [to, surface] of [['cloud', 'page'], ['lan', 'page'], ['cloud', 'card'], ['lan', 'card']] as const) {
+    it(`KAN-14567: stop at once on every bound way from the ${surface} inside the change to ${to}`, async () => {
       const hold = barrier()
       const changing = vi.fn(async (way: Way) => { if (way === to) await hold.wait })
       const run: Run = to === 'lan' ? { start: 'cloud', advertised: true, drops: [] } : { drops: [1100] }
@@ -585,7 +601,7 @@ describe('KAN-14566 and KAN-14567: a stop during Auto', () => {
         await advance(to === 'lan' ? 16_100 : 8100)
         expect(changing).toHaveBeenCalledWith(to)
         expect(vm.moving?.to).toBe(to)
-        await pressStop()
+        await pressStop(surface === 'card' ? vm.entryFor(EID) : undefined)
       } finally {
         hold.release()
         await advance(0)
@@ -939,4 +955,92 @@ describe('KAN-14567: a late cloud result after a newer decision', () => {
       }
     })
   }
+})
+
+describe('KAN-14566 and KAN-14567: a press while the local way is still unbound', () => {
+  for (const via of [undefined, 'secure'] as const) {
+    it(`KAN-14567: stop during the first identity read over ${via ?? 'direct'} cancels the late trial`, async () => {
+      const { vm, sessions, wires, messages } = await play({ start: 'cloud', advertised: true, via, drops: [] })
+      const gate = barrier()
+      const real = globalThis.fetch
+      const read = vi.fn(async () => {
+        await gate.wait
+        return new Response(JSON.stringify({ result: { endpoint_id: EID } }))
+      })
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+        url.endsWith('/server/muon/identity') ? read() : real(url, init))
+      let afterPress = 0
+      try {
+        await advance(4100)
+        expect(read).toHaveBeenCalledOnce()
+        expect(vm.moving?.to).toBe('lan')
+        expect(wires).toHaveLength(1)
+        await pressStop()
+        // The stop may start its own connection while the identity answer is withheld.
+        afterPress = wires.length
+      } finally {
+        gate.release()
+        await advance(0)
+      }
+      expect(wires).toHaveLength(afterPress)
+      expect(messages.map(m => m.method)).not.toContain('server.info')
+      expect(sessions).toEqual([{ way: 'cloud', at: 0 }])
+      expect(vm.routeWaits.waiting(EID, 'lan', Date.now())).toBe(false)
+    })
+  }
+
+  for (const [badSocket, at] of [['silent', 4100], ['stale', 16_100]] as const) {
+    it(`KAN-14567: a stop does not wait for a ${badSocket} answer to server.info`, async () => {
+      const { messages, wires, vm } = await play({ start: 'cloud', advertised: true, drops: [], badSocket })
+      await advance(at)
+      const probe = wires[1].socket
+      expect(probe.readyState).toBe(1)
+      await pressStop()
+      expect(probe.readyState).toBe(3)
+      expect(messages.filter(m => m.socket === probe).map(m => m.method)).toEqual(
+        badSocket === 'silent' ? ['server.info'] : ['server.info', 'server.info'])
+      expect(vm.routeWaits.waiting(EID, 'lan', Date.now())).toBe(false)
+    })
+  }
+
+  for (const via of ['wt', 'secure'] as const) {
+    it(`KAN-14567: during ${via} proof the stop uses every bound way and never the trial`, async () => {
+      const { messages, wires, sessions } = await play({ start: 'cloud', advertised: true, via, drops: [] })
+      await advance(7000)
+      const trial = wires[1].socket
+      expect(trial.readyState).toBe(1)
+      await pressStop()
+      expect(trial.readyState).toBe(3)
+      expect(messages.filter(m => m.socket === trial).map(m => m.method)).toEqual(['server.info'])
+      expect(sessions).toEqual([{ way: 'cloud', at: 0 }])
+    })
+  }
+
+  it('KAN-14566: a stop goes out during the extra chance for the current address', async () => {
+    const { client, vm } = await play({ advertised: true, drops: [] })
+    await advance(60_000)
+    const retry = barrier()
+    vi.mocked(httpClientActions.accessOneshotTokenGet).mockImplementation(async () => {
+      await retry.wait
+      return { data: { result: null } } as never
+    })
+    try {
+      client.connection?.close()
+      await advance(2000)
+      expect(vm.hereSince).toBeGreaterThan(0)
+      await pressStop()
+    } finally {
+      retry.release()
+      await advance(0)
+    }
+  })
+
+  it('KAN-14567: a stop goes out during the hold after the cloud failed to answer', async () => {
+    const { vm } = await play({ drops: [1100] })
+    vm.openAuto = vi.fn(async () => false)
+    await advance(8100)
+    expect(vm.routeWaits.waiting(EID, 'cloud', Date.now())).toBe(true)
+    expect(vm.moveNotBefore[EID]).toBeGreaterThan(Date.now())
+    await pressStop()
+  })
 })

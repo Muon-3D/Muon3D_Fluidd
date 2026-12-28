@@ -350,6 +350,7 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: LAN lasts
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: a laptop sleeping during a deferred look wakes with fresh grace
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: a late alternative settles for three seconds and never replaces a live recovery
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: a printer that still answers discovery after each ${lasts} ms drop can still fail over
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: a stop goes out during the extra chance for the current address
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: eight seconds of healthy service between losses cannot renew grace forever
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: even a stable socket lost just before the next look gets a full 15 seconds
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: secure LAN with ${drops.join('/')} ms drops and ${retry} jitter settles on cloud
@@ -371,6 +372,8 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a local t
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a press on a different row during the trial frees both rows when it finishes
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a proven cloud or a different printer does not forgive LAN, and vice versa
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop also goes at once while the moved-to page awaits its own socket
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop does not wait for a ${badSocket} answer to server.info
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop goes out during the hold after the cloud failed to answer
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop releases a pending local handshake and does not count as a failed way
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: after five minutes LAN works again
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: an unanswered ${failed} does not keep taking the next turn ahead of cloud
@@ -378,13 +381,15 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: both ways
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: bounded spread at every step, even after the ten minute ceiling
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: changing ${change} during a cloud dial cannot inherit its late failure
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: choosing ${way} again during its own reconnect starts immediately
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: during ${via} proof the stop uses every bound way and never the trial
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: healthy LAN can replace a repeatedly dropping cloud
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no immediate return to the advertising LAN that Auto just left
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no page switch to a socket that closes at ${lasts} ms
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no trial for mismatched origins, socket parameters or a plain address on a secure page
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop at once on every bound way during ${phase}
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop at once on every bound way during backoff at ${at} ms
-src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop at once on every bound way inside the change to ${to}
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop at once on every bound way from the ${surface} inside the change to ${to}
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop during the first identity read over ${via ?? 'direct'} cancels the late trial
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: the late secure name worker leaves an established cloud to Auto
 src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts :: KAN-14142: the link dialog, when the search %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": Connect anyway is offered: %s
