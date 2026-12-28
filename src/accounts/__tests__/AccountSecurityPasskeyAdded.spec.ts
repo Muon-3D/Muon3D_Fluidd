@@ -3,6 +3,8 @@ import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, provide, ref } from 'vue'
+import { accountsApi } from '../services/account-api'
+import { startAccountView } from '../services/shown-account'
 import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
 import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
 import { settled } from '../../../tests/unit/settled'
@@ -65,6 +67,7 @@ function stubFetch () {
     const url = String(input)
     const method = (init?.method ?? 'GET').toUpperCase()
     calls.push({ method, url })
+    if (url === '/v1/me') return Response.json({ account: { id: 'a' } })
     if (url.includes('/v1/me/sessions') && method === 'DELETE') {
       return othersStatus === 200
         ? new Response(JSON.stringify({ ok: true, ended: 2 }))
@@ -105,14 +108,18 @@ async function addPasskey () {
   return w
 }
 
-beforeEach(() => {
+let view: ReturnType<typeof startAccountView>
+beforeEach(async () => {
+  view = startAccountView()
   localStorage.setItem('muon.accounts.token', 'account-token')
   othersStatus = 200
   withReauth = fn => fn({})
   stubFetch()
+  await accountsApi.me()
 })
 
 afterEach(() => {
+  view.close()
   localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()

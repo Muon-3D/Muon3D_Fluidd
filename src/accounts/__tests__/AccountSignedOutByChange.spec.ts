@@ -7,6 +7,8 @@ import { takeDoneNotice } from '../services/notices'
 import { signInAfter } from '../services/account-api'
 import AccountProfilePage from '../views/account/AccountProfilePage.vue'
 import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
+import { accountsApi } from '../services/account-api'
+import { startAccountView } from '../services/shown-account'
 import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
 import { settled } from '../../../tests/unit/settled'
 
@@ -32,7 +34,9 @@ function mountPage (Page: unknown, me: Record<string, unknown> = {}) {
   return mount(Host as unknown as ComponentOptions<Vue>, { stubs: { 'router-link': true, 'qrcode-vue': true, ProfileImages: true } })
 }
 
-beforeEach(() => {
+let view: ReturnType<typeof startAccountView>
+beforeEach(async () => {
+  view = startAccountView()
   localStorage.setItem('muon.accounts.token', 'account-token')
   calls = []
   refreshMe.mockClear()
@@ -40,13 +44,16 @@ beforeEach(() => {
   vi.stubGlobal('location', { ...window.location, pathname: '/account/security', hostname: 'localhost', protocol: 'http:', origin: 'http://localhost', assign })
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ call: `${init?.method ?? 'GET'} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    if (url === '/v1/me') return Response.json({ account: { id: 'a' } })
     if (url === '/v1/me/totp') return new Response(JSON.stringify({ secret: 'ABCDEFGH', otpauth_url: 'otpauth://totp/x?secret=ABCDEFGH' }))
     if (url === '/v1/me/totp/confirm') return new Response(JSON.stringify({ ok: true, recovery_codes: ['aaaa-bbbb', 'cccc-dddd'], signed_out: true }))
     return new Response(JSON.stringify({ ok: true, passkeys: [], identities: [], providers: [] }))
   }))
+  await accountsApi.me()
 })
 
 afterEach(() => {
+  view.close()
   localStorage.clear()
   vi.unstubAllGlobals()
 })
