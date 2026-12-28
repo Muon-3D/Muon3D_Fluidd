@@ -40,6 +40,7 @@
       </p>
       <SpamHint />
       <CodeBoxes
+        label="Code from your e-mail"
         :error="codeError"
         :rejection-count="rejections"
         :loading="busy"

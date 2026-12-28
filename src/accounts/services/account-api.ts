@@ -60,6 +60,7 @@ export interface AccountMe {
   account: AccountProfile
   email_verified?: boolean
   passkey_prompt?: 'show' | 'hidden'
+  staff_role?: string | null
   staff_roles?: string[]
   sign_in?: AccountSignInInfo
   two_step?: { enabled: boolean, recovery_left: number | null, recovery_generated_at: number | null } | null
@@ -278,7 +279,25 @@ export interface ReauthBody {
 }
 
 export function isReauthRequired (error: unknown): boolean {
-  return error instanceof ApiProblem && error.status === 403 && error.ext.reauth_required === true
+  return error instanceof ApiProblem && error.status === 403 && (error.ext.reauth_required === true ||
+    ['console.auth.reauth_required', 'reauth_required'].includes(error.code))
+}
+
+export function confirmationMessage (err: unknown): string {
+  if (err instanceof ApiOffline) return 'Check your connection and try again.'
+  if (!(err instanceof ApiProblem)) return 'Couldn’t confirm it’s you. Try again.'
+  if (err.status === 429) return 'Too many attempts. Wait a few minutes and try again.'
+  if (err.status === 401) return 'Check your password and use a new code if asked. If this keeps happening, sign in again.'
+  if (/passkey it had|staff role.*passkey/i.test(err.detail) && isReauthRequired(err)) {
+    return 'Confirm with a passkey you had before signing in, or ask your account administrator for help.'
+  }
+  if (/authenticator|current code/i.test(err.detail)) return 'Use a new authenticator code or an unused recovery code and try again.'
+  if (/custodian|staff role/i.test(err.detail)) return 'Ask your account administrator for help changing how you sign in.'
+  if (/unverified|verify your email/i.test(err.detail)) return 'Verify your email address in Profile and try again.'
+  if (/password/i.test(err.detail)) return 'Check your password and try again. Use a new code if asked.'
+  if (err.status === 409) return 'That passkey may already be registered. Check your passkeys and try another device.'
+  if (err.status === 400) return 'Passkey setup expired or could not be verified. Start again.'
+  return 'Couldn’t confirm it’s you. Sign in again and retry the change.'
 }
 
 export function isMissingEndpoint (error: unknown): boolean {
@@ -341,6 +360,17 @@ function req<T> (method: string, path: string, body?: unknown, responseType?: 'z
   if (!BEARER.test(path)) return apiFetch<T>(path, { method, body, responseType })
   // The OAuth code loads on the first authenticated call, not with the first paint.
   return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer, responseType })))
+    .catch(err => {
+      if (err instanceof ApiProblem && err.status === 403 && /^(?:HTTP[ _]?403|Forbidden|403|$)/i.test(err.title)) {
+        const title = confirmationMessage(err)
+        throw new ApiProblem({ ...err, title, detail: /^HTTP[ _]?403/i.test(err.detail) ? title : err.detail })
+      }
+      throw err
+    })
+}
+
+function registration<T> (path: '/v1/me/passkeys/options' | '/v1/me/passkeys', bearer?: string, body?: unknown) {
+  return bearer ? apiFetch<T>(path, { method: 'POST', bearer, body }) : req<T>('POST', path, body)
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {
@@ -444,9 +474,10 @@ export const accountsApi = {
   activity: (days = 371) => optionalReq<AccountActivityResponse>('GET', `/v1/me/activity?days=${days}`),
 
   passkeys: async () => (await req<{ passkeys: AccountPasskey[] }>('GET', '/v1/me/passkeys')).passkeys ?? [],
-  passkeyCreateOptions: () => req<{ ceremony_id: string, options: { publicKey: Record<string, unknown> } }>('POST', '/v1/me/passkeys/options'),
-  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}) =>
-    req<{ id: string, name: string }>('POST', '/v1/me/passkeys', { ceremony_id: ceremonyId, credential, name, ...reauth }),
+  passkeyCreateOptions: (bearer?: string) =>
+    registration<{ ceremony_id: string, options: { publicKey: Record<string, unknown> } }>('/v1/me/passkeys/options', bearer),
+  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}, bearer?: string) =>
+    registration<{ id: string, name: string }>('/v1/me/passkeys', bearer, { ceremony_id: ceremonyId, credential, name, ...reauth }),
   renamePasskey: (id: string, name: string, reauth: ReauthBody = {}) =>
     req<{ id: string, name: string }>('PATCH', `/v1/me/passkeys/${encodeURIComponent(id)}`, { name, ...reauth }),
   removePasskey: (id: string, reauth: ReauthBody = {}) =>

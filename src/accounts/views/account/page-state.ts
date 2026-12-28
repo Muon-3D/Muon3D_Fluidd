@@ -1,6 +1,8 @@
 import { computed, inject, provide, ref, type ComputedRef, type Ref } from 'vue'
 import {
   accountsApi,
+  ApiProblem,
+  confirmationMessage,
   isReauthRequired,
   isUnauthorized,
   redirectToSignIn,
@@ -8,10 +10,20 @@ import {
   type AccountPrinter,
   type ReauthBody
 } from '../../services/account-api'
+import { clearGeneration } from '../../services/api'
+import { showToast } from '../../ui/toast'
+
+type ConfirmationMode = 'enroll' | 'code' | 'password' | 'method' | 'normal'
+
+export function hasStaffRole (me: AccountMe | null) {
+  return Boolean(me?.staff_roles?.length || me?.staff_role || me?.account.staff_role)
+}
 
 export interface ReauthPrompt {
   open: boolean
   needsCode: boolean
+  codeOnly?: boolean
+  recentOnly?: boolean
   hasPassword?: boolean
   hasPasskey?: boolean
   reason: string
@@ -34,7 +46,7 @@ export interface AccountPageState {
   retry: () => void
   refreshMe: () => Promise<void>
   refreshPrinters: () => Promise<void>
-  withReauth: <T>(fn: (reauth: ReauthBody) => Promise<T>, reason?: string) => Promise<T | undefined>
+  withReauth: <T>(fn: (reauth: ReauthBody) => Promise<T>, reason?: string, mode?: ConfirmationMode) => Promise<T | undefined>
   submitReauth: (body: ReauthBody) => void
   cancelReauth: () => void
 }
@@ -94,14 +106,19 @@ export function provideAccountPage (): AccountPageState {
     refreshPrinters()
   }
 
-  function askReauth (reason: string): Promise<ReauthBody | null> {
+  function askReauth (reason: string, mode: ConfirmationMode | 'passkey'): Promise<ReauthBody | null> {
     const signIn = me.value?.sign_in
+    const hasPassword = signIn ? Boolean(signIn.password ?? me.value?.account.has_password) : true
+    const hasPasskey = (signIn?.passkeys ?? 0) > 0
+    if (reauth.value.open) return Promise.resolve(null)
     return new Promise(resolve => {
       reauth.value = {
         open: true,
         needsCode: Boolean(signIn?.two_step),
-        hasPassword: signIn ? Boolean(signIn.password ?? me.value?.account.has_password) : true,
-        hasPasskey: (signIn?.passkeys ?? 0) > 0,
+        hasPassword: mode !== 'passkey' && mode !== 'code' && hasPassword,
+        hasPasskey: mode !== 'password' && mode !== 'code' && hasPasskey,
+        codeOnly: mode === 'code',
+        recentOnly: mode === 'enroll' && !hasPassword && !hasPasskey,
         reason,
         resolve
       }
@@ -120,18 +137,55 @@ export function provideAccountPage (): AccountPageState {
     fn?.(null)
   }
 
-  async function withReauth<T> (fn: (body: ReauthBody) => Promise<T>, reason = 'Confirm it’s you to continue.'): Promise<T | undefined> {
+  async function withReauth<T> (
+    fn: (body: ReauthBody) => Promise<T>,
+    reason = 'Confirm it’s you to continue.',
+    mode: ConfirmationMode = 'normal'
+  ): Promise<T | undefined> {
+    const account = me.value
+    const generation = clearGeneration()
+    const methods = account?.sign_in
+    const staff = hasStaffRole(account)
+    const needsPasskey = staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode)
+    const needsPassword = mode === 'password' && methods?.password
     try {
-      return await fn({})
-    } catch (err) {
-      if (isUnauthorized(err)) {
-        reportFirstLoadError(err)
-        return undefined
+      if (mode === 'enroll' && staff && !methods?.passkeys && !methods?.two_step) {
+        showToast({ kind: 'error', text: 'Ask your account administrator to help you add a first passkey.' })
+        return
       }
-      if (!isReauthRequired(err)) throw err
-      const body = await askReauth(reason)
-      if (!body) return undefined
+      if (needsPasskey && !await askReauth('Confirm with a passkey you had before signing in.', 'passkey')) return
+      let body: ReauthBody | null = {}
+      if (needsPassword || mode === 'code' || (mode === 'enroll' && !needsPasskey)) {
+        body = await askReauth(reason, mode)
+      } else if (!needsPasskey) {
+        // Existing recent sessions can perform ordinary changes without a prompt.
+        try {
+          return await fn({})
+        } catch (err) {
+          if (!isReauthRequired(err)) throw err
+          const secondFactor = err instanceof ApiProblem &&
+            (err.code === 'second_factor_required' || err.ext.code === 'second_factor_required')
+          if (secondFactor && !methods?.two_step) {
+            showToast({ kind: 'error', text: 'Turn on two-step verification in Sign-in & security and try again.' })
+            return
+          }
+          const codeOnly = secondFactor || (mode === 'method' && staff && !methods?.password && methods?.two_step)
+          body = await askReauth(reason, codeOnly ? 'code' : 'normal')
+        }
+      }
+      if (!body || writesDisabled.value || generation !== clearGeneration() || account?.account.id !== me.value?.account.id) return
       return await fn(body)
+    } catch (err) {
+      if (mode !== 'enroll' && isUnauthorized(err)) {
+        reportFirstLoadError(err)
+        return
+      }
+      if (err instanceof ApiProblem && err.code === 'scope_exceeds_session') throw err
+      if (err instanceof ApiProblem && (err.status === 403 || mode === 'enroll')) {
+        showToast({ kind: 'error', text: confirmationMessage(err) })
+        return
+      }
+      throw err
     }
   }
 

@@ -667,9 +667,9 @@ import { useRoute, useRouter } from 'vue-router/composables'
 import m1Light from '@/assets/m1/m1-card-empty-light.webp'
 import m1Dark from '@/assets/m1/m1-card-empty-dark.webp'
 import { formatHours, level, moveCell, SPOOL_SWEEP, spoolPath } from '@/services/history/year'
-import { cancelledPasskey, createPasskey, deviceLabel, passkeysSupported } from '@/services/account/webauthn'
+import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import { CONTROL_URL, FIND_PRINTER_URL } from '../../services/links'
-import { accountsApi, ApiProblem, type AccountActivityResponse, type AccountEventItem } from '../../services/account-api'
+import { accountsApi, confirmationMessage, type AccountActivityResponse, type AccountEventItem } from '../../services/account-api'
 import {
   checkup,
   extractRecentSignIns,
@@ -685,6 +685,7 @@ import AErrorCard from '../../ui/AErrorCard.vue'
 import AIcon from '../../ui/AIcon.vue'
 import AMenu from '../../ui/AMenu.vue'
 import { showToast } from '../../ui/toast'
+import { enrollPasskey } from './enroll-passkey'
 import { useAccountPage } from './page-state'
 import PrinterState from './PrinterState.vue'
 
@@ -948,7 +949,7 @@ export default defineComponent({
 
     async function runCheckupAction () {
       const next = checkupInfo.value.next
-      if (!next) return
+      if (checkupBusy.value || !next) return
       checkupBusy.value = true
       try {
         if (next.id === 'verify') {
@@ -959,16 +960,14 @@ export default defineComponent({
             showToast({ kind: 'warning', text: "This browser can't make passkeys." })
             return
           }
-          const opts = await accountsApi.passkeyCreateOptions()
-          const cred = await createPasskey(opts.options.publicKey)
-          await page.withReauth(reauth => accountsApi.passkeyCreate(opts.ceremony_id, cred, deviceLabel(), reauth), 'Confirm it’s you to add a passkey.')
+          if (!await enrollPasskey(page)) return
           showToast({ kind: 'success', text: 'Passkey added.' })
           await page.refreshMe()
           await loadSecondary()
         }
       } catch (err) {
         if (cancelledPasskey(err)) return
-        const msg = err instanceof ApiProblem ? (err.title || err.detail) : 'Something went wrong. Try again.'
+        const msg = next.id === 'verify' ? 'Couldn’t send the link. Try again.' : confirmationMessage(err)
         showToast({ kind: 'error', text: msg })
       } finally {
         checkupBusy.value = false

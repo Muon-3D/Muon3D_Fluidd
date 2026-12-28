@@ -234,6 +234,8 @@
 
     <AccountReauthDialog
       :open="state.reauth.value.open"
+      :code-only="state.reauth.value.codeOnly"
+      :recent-only="state.reauth.value.recentOnly"
       :needs-code="state.reauth.value.needsCode"
       :has-password="state.reauth.value.hasPassword"
       :has-passkey="state.reauth.value.hasPasskey"
@@ -366,11 +368,13 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      state.cancelReauth()
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
     })
 
     watch(() => route.path, async () => {
+      state.cancelReauth()
       updateTitle()
       await nextTick()
       const activeTab = phoneNav.value?.querySelector<HTMLElement>('[aria-current="page"]')
