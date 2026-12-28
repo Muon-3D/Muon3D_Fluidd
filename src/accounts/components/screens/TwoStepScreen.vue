@@ -1,7 +1,25 @@
 <template>
+  <AppApprovalStep
+    v-if="phone && approval"
+    :approval="approval"
+    :client="client"
+    :email="email"
+    :mfa-token="mfaToken"
+    :received-at="receivedAt"
+    @cancel="$emit('cancel')"
+    @change="$emit('change')"
+    @done="$emit('done', $event)"
+    @back="$emit('back', $event)"
+    @fallback="fallback"
+    @passkey="$emit('passkey')"
+    @scene="$emit('scene', $event)"
+  >
+    <slot name="feedback" />
+  </AppApprovalStep>
   <AuthScreens
+    v-else
     v-slot="{ screen, show, back }"
-    initial-screen="code"
+    :initial-screen="initialScreen"
     history-key="accountsTwoStep"
     :track-history="insideSignIn"
     :focus-inputs="desktop && !focusHeadingNext"
@@ -103,7 +121,7 @@
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, inject, onBeforeUnmount, onMounted, ref, type InjectionKey, type PropType, type Ref } from 'vue'
+import { computed, defineComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, type InjectionKey, type PropType, type Ref } from 'vue'
 import AccountChip from '../AccountChip.vue'
 import AuthButton from '../AuthButton.vue'
 import AuthField from '../AuthField.vue'
@@ -112,6 +130,9 @@ import BackButton from '../BackButton.vue'
 import CodeBoxes from '../CodeBoxes.vue'
 import Countdown from '../Countdown.vue'
 import InlineAlert from '../InlineAlert.vue'
+import type { ArtStep } from '../ArtPanel.vue'
+import type { AppApproval } from '../../services/app-approval'
+import { phoneApprovalEnabled } from '../../services/phone-feature'
 import { ApiProblem } from '../../services/api'
 import { HELP_URL } from '../../services/links'
 import { createMfaAttempt, signInIssue, type AuthIssue, type MfaBack, type SignInMethod, type SignInSession } from '../../services/session'
@@ -126,8 +147,20 @@ function heading (screen: string) {
 
 export default defineComponent({
   name: 'TwoStepScreen',
-  components: { AccountChip, AuthButton, AuthField, AuthScreens, BackButton, CodeBoxes, Countdown, InlineAlert },
+  components: {
+    AccountChip,
+    AuthButton,
+    AuthField,
+    AuthScreens,
+    BackButton,
+    CodeBoxes,
+    Countdown,
+    InlineAlert,
+    ...(phoneApprovalEnabled ? { AppApprovalStep: () => import('./AppApprovalStep.vue') } : {})
+  },
   props: {
+    approval: { type: Object as PropType<AppApproval>, default: undefined },
+    client: { type: String, default: '' },
     mfaToken: { type: String, required: true },
     method: { type: String as PropType<SignInMethod>, required: true },
     origin: { type: String as PropType<Origin>, required: true },
@@ -139,7 +172,9 @@ export default defineComponent({
     done: (session: SignInSession) => typeof session.token === 'string',
     back: (detail: MfaBack) => detail.reason === 'took_long' || detail.reason === 'too_many_codes',
     cancel: () => true,
-    change: () => true
+    change: () => true,
+    passkey: () => true,
+    scene: (step: ArtStep) => !!step
   },
   setup (props, { emit }) {
     const signInDesktop = inject(signInFocus, null)
@@ -156,6 +191,8 @@ export default defineComponent({
     const rejections = ref(0)
     const limited = computed(() => issue.value?.kind === 'limited')
     const attempt = createMfaAttempt(props.receivedAt)
+    const phone = ref(phoneApprovalEnabled && !!props.approval)
+    const initialScreen = ref('code')
     let screen = 'code'
     let current = true
     let retryDeadline = 0
@@ -172,12 +209,23 @@ export default defineComponent({
       document.title = heading(screen) + ' · MUON3D'
     }
 
+    function fallback (target: 'code' | 'recovery') {
+      initialScreen.value = target
+      phone.value = false
+      setScreen(target)
+      emit('scene', 'code')
+      nextTick(() => {
+        if (desktop.value && target === 'code') boxes.value?.focusBox(0)
+        else document.querySelector<HTMLElement>('.auth-screen h1')?.focus()
+      })
+    }
+
     function online () {
       if (issue.value?.kind === 'offline') issue.value = null
     }
 
     onMounted(() => {
-      document.title = heading(screen) + ' · MUON3D'
+      if (!phone.value) document.title = heading(screen) + ' · MUON3D'
       if (!signInDesktop) {
         desktop.value = window.matchMedia?.('(pointer: fine) and (min-width: 1024px)').matches ?? false
         if (desktop.value) boxes.value?.focusBox(0)
@@ -239,6 +287,9 @@ export default defineComponent({
     }
 
     return {
+      phone,
+      initialScreen,
+      fallback,
       boxes,
       code,
       recovery,

@@ -1,15 +1,16 @@
 <template>
   <div class="prs-wrap">
-    <h1 class="a-sr">
-      Printers
-    </h1>
-
     <div class="prs-hdr">
       <div class="prs-crumb-wrap">
         <span class="prs-crumb">
           <router-link to="/account">Overview</router-link> › <span>Printers</span>
         </span>
-        <span class="prs-count">{{ rows.length }}</span>
+        <h1 class="prs-title">
+          Printers <span
+            v-if="ready"
+            class="prs-count"
+          >{{ rows.length }}</span>
+        </h1>
       </div>
       <ASegmented
         :value="viewMode"
@@ -18,12 +19,28 @@
         data-tid="printers-view-toggle"
         @input="setViewMode"
       />
+      <AButton
+        variant="primary"
+        icon="plus"
+        size="sm"
+        :href="findPrinterUrl"
+        data-tid="account-find-printer"
+      >
+        Add a printer
+      </AButton>
     </div>
 
     <AccountInvites />
 
+    <p
+      v-if="!ready"
+      role="status"
+      class="prs-span-12"
+    >
+      Loading printers…
+    </p>
     <ACard
-      v-if="!rows.length"
+      v-else-if="!rows.length"
       class="prs-span-12"
       data-tid="printers-empty"
     >
@@ -72,7 +89,27 @@
           @input="stateFilter = $event"
         />
 
+        <label class="prs-chip prs-connection">
+          Connection <em>{{ connectionLabel }}</em>
+          <AIcon
+            name="chevron-down"
+            :size="14"
+          />
+          <select
+            v-model="connection"
+            aria-label="Filter by connection"
+            data-tid="printers-connection"
+          >
+            <option
+              v-for="opt in connections"
+              :key="opt.value"
+              :value="opt.value"
+            >{{ opt.label }}</option>
+          </select>
+        </label>
+
         <AMenu
+          class="prs-sort"
           label="Sort printers"
           :width="180"
         >
@@ -139,47 +176,76 @@
             :class="{ 'pl-row--off': !row.online }"
             data-tid="printers-list-row"
           >
-            <span
-              class="pl-thumb"
-              aria-hidden="true"
+            <a
+              :href="row.controlHref"
+              class="pl-link"
+              data-tid="printer-row-link"
             >
-              <img
-                :src="m1Light"
-                alt=""
-                width="44"
-                height="44"
-                class="pl-thumb__img pl-thumb__img--light"
+              <span
+                class="pl-thumb"
+                aria-hidden="true"
               >
-              <img
-                :src="m1Dark"
-                alt=""
-                width="44"
-                height="44"
-                class="pl-thumb__img pl-thumb__img--dark"
-              >
-            </span>
-            <span class="pl-name-col">
-              <a
-                :href="row.controlHref"
-                class="pl-name"
-                :title="row.name"
-              >{{ row.name }}</a>
-              <span class="pl-sub">{{ row.sinceText }}</span>
-            </span>
-            <span><AStatePill :kind="row.pill" /></span>
-            <span class="pl-job">{{ row.subLine }}</span>
-            <span
-              class="pl-conn"
-              :title="row.connTitle"
-            >
-              <AIcon
-                :name="row.connIcon"
-                :size="15"
+                <img
+                  :src="m1Light"
+                  alt=""
+                  width="44"
+                  height="44"
+                  class="pl-thumb__img pl-thumb__img--light"
+                >
+                <img
+                  :src="m1Dark"
+                  alt=""
+                  width="44"
+                  height="44"
+                  class="pl-thumb__img pl-thumb__img--dark"
+                >
+              </span>
+              <span class="pl-name-col">
+                <span
+                  class="pl-name"
+                  :title="row.name"
+                >{{ row.name }}</span>
+                <span class="pl-sub">{{ row.sinceText }}</span>
+              </span>
+              <PrinterState
+                v-if="row.hasJobState"
+                :row="row"
+                class="pl-status"
               />
-              <span>{{ row.connLabel }}</span>
-            </span>
-            <span class="pl-sub">{{ row.sharedWithText }}</span>
-            <span class="pl-lu">{{ row.lastUsedText }}</span>
+              <span
+                v-else
+                class="pl-status pl-sub"
+              >Status in Control</span>
+              <span class="pl-job">
+                <span
+                  class="pl-sub"
+                  :title="row.subLine"
+                >{{ row.subLine }}</span>
+                <span
+                  v-if="row.percent !== null"
+                  class="pl-progress"
+                  :class="{ 'pl-progress--paused': row.pill === 'paused' }"
+                  role="progressbar"
+                  :aria-label="`Print progress on ${row.name}`"
+                  :aria-valuenow="row.percent"
+                ><span :style="{ width: row.percent + '%' }" /></span>
+              </span>
+              <span
+                class="pl-conn"
+                :title="row.hasConnection ? row.connTitle : ''"
+              >
+                <template v-if="row.hasConnection">
+                  <AIcon
+                    :name="row.connIcon"
+                    :size="15"
+                  />
+                  <span>{{ row.connLabel }}</span>
+                </template>
+                <span v-else>—</span>
+              </span>
+              <span class="pl-sub pl-shared">{{ row.sharedWithText }}</span>
+              <span class="pl-lu">{{ row.lastUsedText }}</span>
+            </a>
             <AMenu
               :label="`More for ${row.name}`"
               :width="200"
@@ -252,11 +318,38 @@
             alt=""
             class="pc-img pc-img--dark"
           >
+          <div
+            v-if="row.percent !== null"
+            class="pc-progress"
+            :class="{ 'pc-progress--paused': row.pill === 'paused' }"
+            role="progressbar"
+            aria-orientation="vertical"
+            :aria-label="`Print progress on ${row.name}`"
+            :aria-valuenow="row.percent"
+          >
+            <i
+              v-for="mark in 4"
+              :key="mark"
+              :style="{ top: mark * 25 + '%' }"
+            />
+            <span
+              class="pc-progress__line"
+              :style="{ height: row.percent + '%' }"
+            ><b>{{ row.percent }}%</b></span>
+          </div>
         </div>
         <div class="pc-body">
           <div class="pc-top">
             <b :title="row.name">{{ row.name }}</b>
-            <AStatePill :kind="row.pill" />
+            <PrinterState
+              v-if="row.hasJobState"
+              card
+              :row="row"
+            />
+            <span
+              v-else
+              class="pl-sub"
+            >Status in Control</span>
           </div>
           <p class="pc-tenure">
             {{ row.shared ? `${row.sinceText} · ${row.role === 'viewer' ? 'can watch' : 'can print'}` : `${row.sinceText} · shared with ${row.sharedWithText}` }}
@@ -279,7 +372,7 @@
             Open in Control
           </AButton>
           <AButton
-            variant="text"
+            variant="danger"
             size="sm"
             write
             class="pc-remove"
@@ -290,14 +383,6 @@
         </div>
       </ACard>
     </template>
-
-    <div class="prs-span-12">
-      <a
-        :href="findPrinterUrl"
-        class="prs-find"
-        data-tid="account-find-printer"
-      >Don't see your printer?</a>
-    </div>
 
     <!-- Sharing sheet -->
     <ASheet
@@ -435,13 +520,13 @@ import AIcon from '../../ui/AIcon.vue'
 import AMenu from '../../ui/AMenu.vue'
 import ASegmented from '../../ui/ASegmented.vue'
 import ASheet from '../../ui/ASheet.vue'
-import AStatePill from '../../ui/AStatePill.vue'
+import PrinterState from './PrinterState.vue'
 import { showToast } from '../../ui/toast'
 import { useAccountPage } from './page-state'
 
 export default defineComponent({
   name: 'AccountPrintersPage',
-  components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, ADialog, AEmpty, AIcon, AMenu, ASegmented, ASheet, AStatePill, AuthField },
+  components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, ADialog, AEmpty, AIcon, AMenu, ASegmented, ASheet, PrinterState, AuthField },
   setup () {
     const page = useAccountPage()
     const route = useRoute()
@@ -449,6 +534,16 @@ export default defineComponent({
 
     const query = ref('')
     const stateFilter = ref('all')
+    const connection = ref('any')
+    const connections = [
+      { value: 'any', label: 'any' },
+      { value: 'lan', label: 'Wi-Fi' },
+      { value: 'cloud', label: 'Cloud' },
+      { value: 'ble', label: 'Bluetooth' },
+      { value: 'shared', label: 'Shared with you' },
+      { value: 'offline', label: 'Offline' }
+    ]
+    const connectionLabel = computed(() => connections.find(o => o.value === connection.value)?.label)
     const sortBy = ref<'last_used' | 'name' | 'state' | 'since'>('last_used')
 
     const sharingPrinter = ref<PrinterDisplayRow | null>(null)
@@ -462,7 +557,17 @@ export default defineComponent({
     const removeTarget = ref<PrinterDisplayRow | null>(null)
     const removing = ref(false)
 
-    const rows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p)), sortBy.value))
+    const ready = computed(() => page.printersLoaded.value)
+    // Keep the reference time of a list response stable across sorting and filtering.
+    const reportedRows = computed(() => page.printers.value.map(printer => {
+      const row = formatPrinterRow(printer)
+      if (!row.hasJobState) {
+        row.pill = 'unknown'
+        row.subLine = row.shareLine
+      }
+      return row
+    }))
+    const rows = computed(() => sortPrinterRows(reportedRows.value, sortBy.value))
 
     function resolveInitialView (): 'list' | 'cards' {
       const qv = route.query.view
@@ -477,6 +582,9 @@ export default defineComponent({
     }
 
     const viewMode = ref<'list' | 'cards'>(resolveInitialView())
+    watch(ready, loaded => {
+      if (loaded) viewMode.value = resolveInitialView()
+    })
     watch(() => route.query.view, qv => {
       if (qv === 'list' || qv === 'cards') viewMode.value = qv
     })
@@ -506,22 +614,30 @@ export default defineComponent({
 
     const sortLabel = computed(() => sortOptions.find(o => o.value === sortBy.value)?.label ?? 'last used')
 
-    const stateOptions = computed(() => [
-      { value: 'all', label: 'All', count: rows.value.length },
-      { value: 'printing', label: 'Printing', count: rows.value.filter(r => r.pill === 'printing').length },
-      { value: 'paused', label: 'Paused', count: rows.value.filter(r => r.pill === 'paused').length },
-      { value: 'idle', label: 'Idle', count: rows.value.filter(r => r.pill === 'idle').length },
-      { value: 'offline', label: 'Offline', count: rows.value.filter(r => r.pill === 'offline').length }
-    ])
-
-    const filteredRows = computed(() => {
+    const matches = computed(() => {
       const needle = query.value.trim().toLowerCase()
       return rows.value.filter(r => {
-        if (stateFilter.value !== 'all' && r.pill !== stateFilter.value) return false
-        if (needle && !r.name.toLowerCase().includes(needle) && !r.subLine.toLowerCase().includes(needle)) return false
-        return true
+        if (connection.value !== 'any' && (!r.hasConnection || r.connKind !== connection.value)) return false
+        return !needle || r.name.toLowerCase().includes(needle) || r.subLine.toLowerCase().includes(needle)
       })
     })
+
+    const stateOptions = computed(() => [
+      { value: 'all', label: 'All', count: matches.value.length },
+      ...[
+        { value: 'printing', label: 'Printing' },
+        { value: 'paused', label: 'Paused' },
+        { value: 'idle', label: 'Idle' },
+        { value: 'offline', label: 'Offline' },
+        { value: 'error', label: 'Needs attention' },
+        { value: 'unknown', label: 'In Control' }
+      ].filter(o => !['error', 'unknown'].includes(o.value) || rows.value.some(r => r.pill === o.value))
+        .map(o => ({ ...o, count: matches.value.filter(r => r.pill === o.value).length }))
+    ])
+
+    const filteredRows = computed(() => stateFilter.value === 'all'
+      ? matches.value
+      : matches.value.filter(row => row.pill === stateFilter.value))
 
     const listSummary = computed(() => {
       const yours = rows.value.filter(r => !r.shared).length
@@ -537,6 +653,7 @@ export default defineComponent({
     function clearFilters () {
       query.value = ''
       stateFilter.value = 'all'
+      connection.value = 'any'
     }
 
     async function openSharing (row: PrinterDisplayRow) {
@@ -631,8 +748,12 @@ export default defineComponent({
       m1Dark,
       controlUrl: CONTROL_URL,
       findPrinterUrl: FIND_PRINTER_URL,
+      ready,
       rows,
       filteredRows,
+      connection,
+      connectionLabel,
+      connections,
       viewMode,
       viewOptions,
       query,
@@ -669,26 +790,27 @@ export default defineComponent({
   display: contents;
 }
 
-.a-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 .prs-hdr {
   grid-column: span 12;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
   gap: 16px;
 }
 
 .prs-crumb-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prs-title {
+  margin: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  font: 600 20px / 26px var(--m3d-font-sans);
 }
 
 .prs-crumb {
@@ -730,7 +852,7 @@ export default defineComponent({
   position: relative;
   display: flex;
   align-items: center;
-  width: 260px;
+  width: 210px;
 }
 
 .prs-search__ic {
@@ -776,6 +898,26 @@ export default defineComponent({
   font-style: normal;
 }
 
+.prs-connection {
+  position: relative;
+}
+
+.prs-connection select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.prs-connection:focus-within {
+  box-shadow: 0 0 0 3px var(--m3d-focus-ring);
+}
+
+.prs-sort {
+  margin-left: auto;
+}
+
 .prs-opt {
   display: block;
   width: 100%;
@@ -799,15 +941,20 @@ export default defineComponent({
   color: var(--m3d-danger);
 }
 
+.prs-span-12 {
+  --list-columns: 44px minmax(0, 1.15fr) 120px minmax(0, 1.2fr) 156px 104px 84px;
+}
+
 .pl-head,
-.pl-row {
+.pl-row,
+.pl-link {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1.1fr) 116px minmax(0, 1.1fr) 144px 100px 84px 36px;
   gap: 12px;
   align-items: center;
 }
 
 .pl-head {
+  grid-template-columns: var(--list-columns) 32px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--m3d-border);
   color: var(--m3d-text-muted);
@@ -819,9 +966,27 @@ export default defineComponent({
 }
 
 .pl-row {
-  min-height: 60px;
-  padding: 8px 4px;
+  grid-template-columns: minmax(0, 1fr) 32px;
   border-top: 1px solid var(--m3d-border);
+}
+
+.pl-link {
+  grid-template-columns: var(--list-columns);
+  box-sizing: border-box;
+  min-height: 60px;
+  padding: 8px 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--m3d-radius-sm);
+}
+
+.pl-link:hover {
+  background: var(--m3d-hover);
+}
+
+.pl-link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--m3d-focus-ring);
 }
 
 .pl-row:first-child {
@@ -874,13 +1039,43 @@ export default defineComponent({
   text-decoration: underline;
 }
 
-.pl-sub,
-.pl-job {
+.pl-sub {
   color: var(--m3d-text-muted);
   font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pl-job {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pl-progress {
+  overflow: hidden;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--m3d-border);
+  max-width: 180px;
+}
+
+.pl-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--m3d-accent);
+}
+
+.pl-progress--paused span {
+  background: var(--m3d-warning);
+}
+
+.pl-conn svg {
+  color: var(--m3d-accent-text);
+  flex: none;
 }
 
 .pl-conn {
@@ -892,7 +1087,7 @@ export default defineComponent({
 
 .pl-lu {
   color: var(--m3d-text-muted);
-  font-size: 13px;
+  font: 400 11.5px / 16px var(--m3d-font-mono);
   text-align: right;
 }
 
@@ -914,6 +1109,8 @@ export default defineComponent({
 
 .pl-foot {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   justify-content: space-between;
   padding-top: 12px;
   border-top: 1px solid var(--m3d-border);
@@ -926,10 +1123,15 @@ export default defineComponent({
 }
 
 .prs-card {
+  position: relative;
   grid-column: span 4;
 }
 
 .pc-well {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   aspect-ratio: 5 / 4;
   max-height: 200px;
   background: var(--m3d-surface-2);
@@ -949,6 +1151,7 @@ export default defineComponent({
 }
 
 .pc-body {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -983,18 +1186,57 @@ export default defineComponent({
   padding: 0 16px 14px;
 }
 
-.pc-remove {
-  color: var(--m3d-danger);
+/* The scale hangs from the plate at the top of the picture. */
+.pc-progress {
+  position: absolute;
+  inset: 0 auto 34px 21px;
+  width: 2px;
+  color: var(--m3d-accent-text);
 }
 
-.prs-find {
-  color: var(--m3d-text-muted);
-  font: 500 13px / 1.4 var(--m3d-font-sans);
-  text-decoration: none;
+.pc-progress--paused { color: var(--m3d-warning); }
+
+.pc-progress::before {
+  content: "";
+  position: absolute;
+  inset: 1px 0 -22px;
+  border-left: 1px dotted var(--m3d-border);
 }
 
-.prs-find:hover {
-  text-decoration: underline;
+.pc-progress i {
+  position: absolute;
+  right: 100%;
+  width: 5px;
+  height: 1px;
+  background: var(--m3d-border);
+}
+
+.pc-progress__line {
+  display: block;
+  position: relative;
+  background: currentColor;
+}
+
+.pc-progress__line::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid;
+  background: var(--m3d-surface-2);
+}
+
+.pc-progress__line b {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  font: 500 11px / 16px var(--m3d-font-mono);
+  background: var(--m3d-surface-2);
 }
 
 .sh-muted {
@@ -1047,7 +1289,13 @@ export default defineComponent({
   border-top: 1px solid var(--m3d-border);
 }
 
-@media (max-width: 1399px) {
+@media (max-width: 1320px) {
+  .prs-span-12 {
+    --list-columns: 44px minmax(0, 1.15fr) 112px minmax(0, 1.2fr) 128px 90px 76px;
+  }
+}
+
+@media (max-width: 1239px) {
   .prs-card {
     grid-column: span 6;
   }
@@ -1059,27 +1307,54 @@ export default defineComponent({
   .prs-card {
     grid-column: 1 / -1;
   }
-}
-
-@media (max-width: 899px) {
-  .prs-search {
-    width: 100%;
-  }
 
   .pl-head {
     display: none;
   }
 
   .pl-row {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-    gap: 4px 10px;
+    gap: 8px;
   }
 
-  .pl-job,
-  .pl-conn,
-  .pl-lu {
+  .pl-link {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 5px 8px;
+    padding: 12px 0;
+  }
+
+  .pl-thumb {
+    width: 40px;
+    height: 40px;
+    grid-row: 1 / 3;
+  }
+
+  .pl-status {
+    justify-self: end;
+  }
+
+  .pl-job {
     grid-column: 2 / 4;
-    text-align: left;
+  }
+
+  .pl-conn,
+  .pl-shared {
+    grid-column: 2;
+  }
+
+  .pl-lu {
+    grid-column: 3;
+    grid-row: 3;
+  }
+}
+
+@media (max-width: 680px) {
+  .prs-crumb-wrap, .prs-search {
+    flex-basis: 100%;
+  }
+
+  .prs-hdr {
+    justify-content: space-between;
+    gap: 10px;
   }
 }
 </style>

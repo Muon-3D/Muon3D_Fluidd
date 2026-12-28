@@ -66,7 +66,10 @@ test('signed out, from either address: one page names the site, and one press on
       await page.goto(from)
       await expect(page).toHaveURL(url => url.pathname === '/confirm' &&
         url.searchParams.get('client') === 'admin' && url.searchParams.get('return') === target)
-      await expect(heading(page, 'Sign in to Admin')).toBeVisible()
+      await expect(heading(page, "Confirm it's you to open Admin")).toBeVisible()
+      await expect(page.locator('li[aria-current=step]')).toHaveText(/Signed in with MUON3D.*needed now/)
+      await expect(page.locator('li')).toHaveCount(3)
+      await expect(page.locator('.account-chip')).toHaveCount(0)
     }
     // Nothing opened by itself: a link could have brought anybody here.
     expect(state.seen).not.toContain('POST /v1/auth/passkey/options')
@@ -88,7 +91,7 @@ test('other ways to sign in: the ordinary choices for this site, and the way bac
   await page.getByRole('link', { name: 'Other ways to sign in' }).click()
   await expect(heading(page, 'Sign in to Admin')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Email' })).toBeVisible()
-  await expect(page.getByText('Create an account')).toHaveCount(0)
+  await expect(page.getByText(/Create (?:an )?account/)).toHaveCount(0)
   await page.getByRole('link', { name: 'Back to your passkey' }).click()
   await expect(page.getByRole('button', { name: 'Use your passkey' })).toBeVisible()
   await expect(page).toHaveURL(url => url.pathname === '/confirm' && url.searchParams.get('return') === target)
@@ -103,7 +106,9 @@ test('a staff session that ended: one press, and the site opens', async ({ page 
     await page.goto('/confirm?client=fleet&ended=idle')
     await expect(heading(page, 'Your staff session ended')).toBeVisible()
     await expect(page.getByText('You were away for 15 minutes.')).toBeVisible()
-    await expect(page.getByText('Test Person (tester@example.test)')).toBeVisible()
+    await expect(page.getByText('Signed in as ' + account.name)).toBeVisible()
+    await expect(page.locator('.account-chip__email')).toHaveText(account.email)
+    await expect(page.getByText('still signed in')).toBeVisible()
     account.passkeys[0].id = await makePasskey(page)
     await page.getByRole('button', { name: 'Confirm with passkey' }).click()
     await expect(page).toHaveURL(site)
@@ -112,11 +117,24 @@ test('a staff session that ended: one press, and the site opens', async ({ page 
   }
 })
 
+test('signing out after a staff session ends uses the regular browser sign-out', async ({ page }) => {
+  const { state } = await install(page, { signedIn: true })
+  await page.goto('/confirm?client=observe&ended=limit')
+  await expect(heading(page, 'Your staff session ended')).toBeVisible()
+  expect(state.loggedOut).toBe(0)
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/signin')
+  expect(state.loggedOut).toBe(1)
+  expect(state.cookieSession).toBe(false)
+})
+
 test('a fresh passkey: a waiting sign-in still asks for a new one, and without one the page leads to the site', async ({ page }) => {
   const { state } = await install(page, { signedIn: true, fresh: true })
   await page.goto(confirmUrl)
   await expect(heading(page, "Confirm it's you to open Admin")).toBeVisible()
-  await expect(page.getByText('Test Person (tester@example.test)')).toBeVisible()
+  await expect(page.getByText('Signed in as ' + state.signedIn!.name)).toBeVisible()
+  await expect(page.locator('.account-chip__email')).toHaveText(state.signedIn!.email)
+  await expect(page.locator('li[aria-current=step]')).toHaveText(/Passkey in the last 5 minutes.*needed now/)
   await expect(page.getByRole('button', { name: 'Use your passkey' })).toBeEnabled()
   expect(state.seen).not.toContain('POST /v1/auth/passkey/options')
   await page.goto('/confirm?client=admin')
@@ -171,11 +189,16 @@ test('an account without a passkey is directed to Security', async ({ page }) =>
 })
 
 test('a non-staff account is greeted on the staff-only page', async ({ page }) => {
-  await install(page, { signedIn: true, staff: false })
+  const { account } = await install(page, { signedIn: true, staff: false })
   await page.goto(confirmUrl)
   await expect(page).toHaveURL(/\/staff-only\?from=admin$/)
   await expect(heading(page, 'This area is for Muon3D staff')).toBeVisible()
-  await expect(page.getByText(/Hi Test Person/)).toBeVisible()
+  await expect(page.getByText('Signed in as ' + account.name, { exact: true })).toBeVisible()
+  await expect(page.locator('.account-chip__email')).toHaveText(account.email)
+  await expect(page.getByRole('link', { name: 'Go to Control' })).toBeVisible()
+  await page.getByRole('link', { name: 'Switch account' }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/signin' && url.searchParams.get('client') === 'admin' &&
+    url.searchParams.get('switch') === '1' && url.searchParams.get('return') === target)
 })
 
 test('a stale-passkey callback asks for a new passkey sign-in', async ({ page }) => {

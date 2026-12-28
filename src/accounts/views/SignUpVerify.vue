@@ -1,8 +1,5 @@
 <template>
-  <AuthLayout
-    step="code"
-    dense
-  >
+  <AuthLayout step="code">
     <template v-if="alreadyVerified">
       <h1
         class="auth-h1"
@@ -80,7 +77,7 @@
       </p>
       <a
         v-if="mail"
-        class="auth-button-link"
+        class="auth-mail"
         :href="mail.url"
         target="_blank"
         rel="noopener"
@@ -295,22 +292,3 @@ export default defineComponent({
   }
 })
 </script>
-
-<style scoped>
-.auth-button-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  height: 48px;
-  border-radius: var(--m3d-radius-pill);
-  background: var(--m3d-fill);
-  color: var(--m3d-text);
-  font: 600 14px var(--m3d-font-sans);
-  text-decoration: none;
-}
-
-.auth-button-link:hover {
-  background: var(--m3d-fill-strong);
-}
-</style>

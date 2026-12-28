@@ -37,6 +37,17 @@ function mountPage () {
   return { wrapper, push }
 }
 
+it('uses the same column spacing for the verifying account and all six boxes', () => {
+  const { wrapper } = mountPage()
+  try {
+    expect(wrapper.find('.auth-form--dense').exists()).toBe(false)
+    expect(wrapper.get('h1').text()).toBe('Verify your email')
+    expect(wrapper.findAll('.code-boxes input').length).toBe(6)
+    expect(wrapper.get('.account-chip').text()).toContain('Change')
+    expect(wrapper.text()).toContain('Wrong email?')
+  } finally { wrapper.destroy() }
+})
+
 const button = (wrapper: ReturnType<typeof mountPage>['wrapper'], text: string) =>
   wrapper.findAll('button').wrappers.find(b => b.text() === text)!
 

@@ -44,11 +44,11 @@ export default defineComponent({
   align-self: flex-start;
   box-sizing: border-box;
   max-width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 4px 6px 4px 4px;
   gap: 10px;
-  border-radius: 20px;
-  background: var(--m3d-fill);
+  border-radius: var(--m3d-radius-pill);
+  background: var(--m3d-surface);
 }
 
 .account-chip__avatar {
@@ -59,13 +59,13 @@ export default defineComponent({
   height: 30px;
   border-radius: 50%;
   background: var(--m3d-accent-soft);
-  color: var(--m3d-accent);
+  color: var(--m3d-accent-text);
   font: 600 13px / 1 var(--m3d-font-sans);
 }
 
 .account-chip__email {
   color: var(--m3d-text);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -77,7 +77,6 @@ export default defineComponent({
   border: 0;
   border-left: 1px solid var(--m3d-border);
   background: transparent;
-  /* The chip fill is darker than the page in the light theme. */
   color: color-mix(in srgb, var(--m3d-accent-text) 85%, var(--m3d-text));
   font: 500 13px var(--m3d-font-sans);
   cursor: pointer;

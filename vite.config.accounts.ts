@@ -155,7 +155,19 @@ export default defineConfig(() => {
       // ARCH 11 sets font-src 'self': never inline small font subsets as data: URIs.
       assetsInlineLimit: 0,
       rollupOptions: {
-        input: path.resolve(__dirname, 'accounts.html')
+        input: path.resolve(__dirname, 'accounts.html'),
+        output: {
+          // Group the shared helpers by task. Each separate chunk also costs
+          // a preload entry in the initial script, even for people who never visit these pages.
+          manualChunks (id) {
+            // Keep Vue in the entry when grouping the components that use it.
+            if (id.endsWith('/accounts.html')) return 'accounts'
+            if (/\/src\/accounts\/ui\/A(Button|Icon|Menu)\.vue$/.test(id)) return 'shared-ui'
+            if (/\/src\/accounts\/ui\/[^/]+\.vue$/.test(id)) return 'account-ui'
+            if (/\/src\/accounts\/services\/(clients|providers|return|confirm|notices|passkey)\.ts$/.test(id)) return 'sign-in'
+            if (/\/src\/accounts\/services\/(mail-apps|signup|reset|verify-email)\.ts$/.test(id)) return 'email'
+          }
+        }
       }
     },
 

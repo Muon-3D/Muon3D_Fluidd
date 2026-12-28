@@ -247,7 +247,7 @@ it('"Other ways to sign in" for staff: the site by name, the way back to the pas
     await vi.waitFor(() => expect(wrapper.find('#accounts-signin-email').exists()).toBe(true))
     expect(wrapper.find('h1').text()).toBe('Sign in to Fleet')
     expect(wrapper.text()).toContain('Then you confirm with your passkey.')
-    expect(wrapper.text()).not.toMatch(/Create an account|Sign in with a passkey/)
+    expect(wrapper.text()).not.toMatch(/Create (?:an )?account|Sign in with a passkey/)
     await vi.waitFor(() => expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({
       path: '/confirm', query: { client: 'fleet', return: query.return }
     }))
@@ -289,9 +289,9 @@ describe('the request for the passkey (KAN-13151)', () => {
     await wrapper.findAll('button').wrappers.find(one => one.text().trim() === 'Email me a sign-in link instead')!.trigger('click')
   }
 
-  it.each(['admin', 'fleet', 'observe'])('says that it is for a staff session for somebody on the way to %s', async client => {
+  it.each(['admin', 'fleet', 'observe'])('uses ordinary options on the way to %s', async client => {
     const { body } = await press({ client, other: '1' }, tooManyLinks)
-    expect(body).toBe('{"purpose":"staff_session"}')
+    expect(body).toBeUndefined()
   })
 
   it.each([
