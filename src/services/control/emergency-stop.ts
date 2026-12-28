@@ -1497,8 +1497,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     /** The address has answered as another printer, whatever it was asked for: nothing more goes there by itself. */
     const anotherAnswers = (address: string, found: { id?: string, name: string | null }) => {
-      // An answer that comes once the press is over is noted nowhere: what it would hold back is already over.
-      if (over) return
+      // An answer that comes once the press is over is noted nowhere: what it would hold back is already over. While the
+      // address is asked once more it still counts: another printer there then takes "Stopped" back (`askOnceMore`).
+      if (over && onceMore !== 'open') return
       noteSaid(address, found.id, found.name)
       // With no id of Control's own it is the only way there is: marked only once a stop has gone there. One with an id
       // nobody knows may be the printer meant, installed afresh: it gets the stop until it has taken it (`someoneElse`).
@@ -1588,7 +1589,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const askQuietly = async (address: string): Promise<Who> => {
       const ids = ownId ? [ownId] : kept.filter(k => k.own).map(k => k.id)
       const found = await askFor(address, ids.length > 1 ? ids : ids[0] ?? NO_PRINTER)
-      if (over) return found
+      // As for `anotherAnswers`: once the press is over only while the address is asked once more.
+      if (over && onceMore !== 'open') return found
       if (found.who === 'this' && ids.length === 1) noteSaid(address, ids[0])
       if (found.who === 'unknown') noteSaid(address, null, found.name)
       if (found.who !== 'other') return found

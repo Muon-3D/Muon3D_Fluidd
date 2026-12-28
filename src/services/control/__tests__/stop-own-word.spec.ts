@@ -273,6 +273,20 @@ describe('"Stopped" by an address\'s word: asked once more', () => {
     expect(stopState.phase).toBe('stopped')
   })
 
+  it('the question once more gets no answer, and the earlier one names a printer saved here as another 300 ms after "Stopped": taken back', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // The request asks who is there beside its stop at once; its stop is never answered. Its own connection stops at 30 ms.
+    ways = [request(), own(30, 'hazel')]
+    answers = [[330, OAK], [5000, NOBODY]]
+    press()
+    await run(40)
+    expect(stopState.phase).toBe('stopped')
+    await run(250)
+    expect(stopState.phase).toBe('stopped')
+    await run(100)
+    expect(stopState.phase).toBe('failed')
+  })
+
   it('one proven by the printer\'s own key asks nobody', async () => {
     ways = [byKey(10)]
     press()
