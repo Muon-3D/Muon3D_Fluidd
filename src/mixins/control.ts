@@ -572,12 +572,14 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
 
   /** For the 3D view: where this move takes the head, by which way, and how fast. */
   tellHeadWay (realTo: number[], steps: Place[] | null) {
-    const here = [0, 1, 2].map(i => Number(this.position[i]))
-    const offset = this.gcodeOffset ?? [0, 0, 0]
-    let at = here
-    const places = steps?.map(p => (at = (['X', 'Y', 'Z'] as Axis[]).map((a, i) => p[a] !== undefined ? (p[a] as number) + offset[i] : at[i]))) ?? [realTo.slice(0, 3)]
-    const way = places.map((to, i) => ({ to: to as Place3, speed: to[2] !== (places[i - 1] ?? here)[2] ? this.zSpeed : this.xySpeed }))
-    if (way.every(({ to, speed }) => speed > 0 && to.every(Number.isFinite))) tellHeadOrder(way)
+    tellHeadOrder(() => {
+      const here = [0, 1, 2].map(i => Number(this.position[i]))
+      const offset = this.gcodeOffset ?? [0, 0, 0]
+      let at = here
+      const places = steps?.map(p => (at = (['X', 'Y', 'Z'] as Axis[]).map((a, i) => p[a] !== undefined ? (p[a] as number) + offset[i] : at[i]))) ?? [realTo.slice(0, 3)]
+      const way = places.map((to, i) => ({ to: to as Place3, speed: to[2] !== (places[i - 1] ?? here)[2] ? this.zSpeed : this.xySpeed }))
+      return way.every(({ to, speed }) => speed > 0 && to.every(Number.isFinite)) ? way : null
+    })
   }
 
   /** Make the next hand move wait for this one to land (on every printer: see handMoveWait). */
