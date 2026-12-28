@@ -221,6 +221,8 @@ export class MotionPredictor {
   private place: PathPlace | null = null
   /** Off the file: which way the head is going, and how far it can go that way. */
   private heading: Vec3 | null = null
+  /** The way it went between the two reports before, as it was seen; null when that wasn't. */
+  private went: Vec3 | null = null
   private reach = 0
   path: MotionPath | null = null
 
@@ -263,6 +265,7 @@ export class MotionPredictor {
       if (l > 0.05) heading = [d[0] / l, d[1] / l, d[2] / l]
     }
     if (!heading) {
+      this.went = null
       this.heading = toTargetLength > 1e-6 ? [toTarget[0] / toTargetLength, toTarget[1] / toTargetLength, toTarget[2] / toTargetLength] : null
       this.reach = toTargetLength
       return
@@ -270,9 +273,13 @@ export class MotionPredictor {
     // The end of the queue comes up to a second later than the head's place: until then it lies behind.
     const along = toTarget[0] * heading[0] + toTarget[1] * heading[1] + toTarget[2] * heading[2]
     const aside = length(sub(toTarget, [heading[0] * along, heading[1] * along, heading[2] * along]))
+    // To and fro in a small place, as over the wiper: where it goes next can't be told from where it went.
+    const before = this.went
+    this.went = heading
+    const turned = !!before && r.filePosition === null && before[0] * heading[0] + before[1] * heading[1] + before[2] * heading[2] < 0.5
     this.heading = heading
     // Its end unknown, only a little on: the head may be there already, and running past it would have to be taken back.
-    this.reach = along > 0 && aside < 1 ? along : r.filePosition === null ? r.velocity * BLIND_S : Infinity
+    this.reach = turned ? 0 : along > 0 && aside < 1 ? along : r.filePosition === null ? r.velocity * BLIND_S : Infinity
   }
 
   /** Where the head is at `now` (ms). */

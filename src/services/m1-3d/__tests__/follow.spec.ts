@@ -129,4 +129,29 @@ describe('the drawn toolhead follows the real one', () => {
     sync.order([{ to: [90, 90, 30], speed: 100 }], 320)
     expect(sync.frame(2000).pose.x).toBe(START[0])
   })
+
+  it('over the wiper it stays there: round and round in 9 by 2 mm, faster than the reports can tell', () => {
+    // NOZZLE_WIPE_SMART: about 100, 13.5, at 2000 mm a minute.
+    const corners: V3[] = [[104.5, 12.5, 3.1], [104.5, 14.5, 3.1], [95.5, 14.5, 3.1], [95.5, 12.5, 3.1]]
+    for (const phase of [0, 70, 140, 210]) {
+      const sync = new LiveSync()
+      sync.setPose(modelPose({ position: corners[3], homed: 'xyz', lights: false, progress: 0 }))
+      const at = (t: number): V3 => {
+        let left = (t / 1000 * 33.3) % 22
+        for (let i = 0; ; i = (i + 1) % 4) {
+          const [a, b] = [corners[(i + 3) % 4], corners[i]]
+          const far = Math.hypot(b[0] - a[0], b[1] - a[1])
+          if (left <= far) return [a[0] + (b[0] - a[0]) * left / far, a[1] + (b[1] - a[1]) * left / far, 3.1]
+          left -= far
+        }
+      }
+      for (let t = 0; t < 8000; t += 10) {
+        if (t % 250 === phase) sync.observe({ at: t, live: at(t), velocity: 33.3, extruderVelocity: 0, target: corners[0], speedFactor: 1, filePosition: null })
+        const { x, y } = sync.frame(t).drawn
+        if (t < 1000) continue
+        expect(Math.abs(x! - 100)).toBeLessThan(6)
+        expect(Math.abs(y! - 13.5)).toBeLessThan(2)
+      }
+    }
+  })
 })
