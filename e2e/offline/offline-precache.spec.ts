@@ -46,7 +46,7 @@ function walk (dir: string, base = dir): string[] {
 }
 
 /** The built site on a port of its own, which can be switched off. */
-async function serveSite () {
+async function serveSite (served?: (bytes: number) => void) {
   const sockets = new Set<Socket>()
   const server = http.createServer((req, res) => {
     const pathname = decodeURIComponent((req.url || '/').split('?')[0])
@@ -60,6 +60,7 @@ async function serveSite () {
       config.endpoints = [`http://localhost:${MOCK_PORT}`]
       body = JSON.stringify(config)
     }
+    served?.(Buffer.byteLength(body))
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' })
     res.end(body)
   })
@@ -160,3 +161,69 @@ test('with the site unreachable, a visited Control is styled and draws the M1', 
   expect(painted.to - painted.from).toBeGreaterThan(40)
   expect(failed, 'same-origin requests that failed offline').toEqual([])
 })
+
+// Opt in with E2E_OPEN_PROBE=1, the offline config, --project=phone -g 'open probe'.
+// Reuse its isolated mock and production site. Routing requests would turn off the HTTP cache.
+if (process.env.E2E_OPEN_PROBE === '1') {
+  for (const [view, route] of [['list', '/'], ['printer', PRINTER + '/']] as const) {
+    test(`open probe ${view}`, async ({ context }) => {
+      // The server sees the worker's requests too, even when Resource Timing reports zero transfer.
+      let siteRequests = 0
+      let siteBytes = 0
+      const site = await serveSite(bytes => { siteRequests++; siteBytes += bytes })
+      const rate = Number(process.env.E2E_THROTTLE || 4)
+      try {
+        for (const visit of ['cold', 'warm']) {
+          siteRequests = siteBytes = 0
+          const page = await context.newPage()
+          const client = await context.newCDPSession(page)
+          await client.send('Emulation.setCPUThrottlingRate', { rate })
+          await client.send('Performance.enable')
+          await client.send('Network.enable')
+          let pageWireBytes = 0
+          client.on('Network.loadingFinished', event => { pageWireBytes += event.encodedDataLength })
+          await page.addInitScript(() => performance.setResourceTimingBufferSize(2000))
+          let requests = 0
+          page.on('request', () => { requests++ })
+          const frames = { sent: 0, received: 0, sentBytes: 0, receivedBytes: 0 }
+          page.on('websocket', socket => {
+            socket.on('framesent', ({ payload }) => { frames.sent++; frames.sentBytes += Buffer.byteLength(payload) })
+            socket.on('framereceived', ({ payload }) => { frames.received++; frames.receivedBytes += Buffer.byteLength(payload) })
+          })
+          await page.goto(site.origin + route, { waitUntil: 'commit' })
+          const control = view === 'printer'
+            ? page.getByRole('textbox', { name: /Hotend target/ }).first()
+            : page.locator('[data-tid^="home-card-open-"]').first()
+          await expect(control).toBeVisible()
+          await expect(page.locator('#muon-loader')).toHaveCount(0)
+          await control.click({ trial: true })
+          const traffic = { started: requests, pageWireBytes, siteRequests, siteBytes, frames: { ...frames } }
+          const timing = await page.evaluate(() => {
+            const ms = performance.now()
+            const entries = ['navigation', 'resource'].flatMap(t => performance.getEntriesByType(t)) as PerformanceResourceTiming[]
+            const assets = entries.filter(r => new URL(r.name).origin === location.origin)
+            const scripts = assets.filter(r => new URL(r.name).pathname.endsWith('.js'))
+            return {
+              ms,
+              fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
+              sameOriginFinished: assets.length,
+              pageTransfer: assets.reduce((n, r) => n + r.transferSize, 0),
+              decoded: assets.reduce((n, r) => n + r.decodedBodySize, 0),
+              scripts: scripts.length,
+              scriptBytes: scripts.reduce((n, r) => n + r.decodedBodySize, 0),
+              controlled: !!navigator.serviceWorker.controller
+            }
+          })
+          const { metrics } = await client.send('Performance.getMetrics')
+          const cpu = metrics.filter(m => /^(V8Compile|Script|Task)Duration$/.test(m.name))
+          console.log(JSON.stringify({ view, visit, rate, ...traffic, ...timing, cpuSeconds: Object.fromEntries(cpu.map(m => [m.name, m.value])) }))
+          if (visit === 'warm') expect(timing.controlled).toBe(true)
+          await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
+          await page.close()
+        }
+      } finally {
+        await site.off()
+      }
+    })
+  }
+}
