@@ -12,12 +12,12 @@ import { WebSocketClient } from '@/plugins/socketClient'
 import { httpClientActions } from '@/api/httpClientActions'
 import { appInit } from '@/init'
 import store from '@/store'
-import { EID } from '@/services/muon-ble/__tests__/fakes'
+import { EID, OTHER_EID } from '@/services/muon-ble/__tests__/fakes'
 import { activateCloudPrinter, activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters, instanceForHost } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
-import { autoRetry, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
+import { AutoRouteWaits, autoRetry, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { borrowCloudPrinter, cloudState } from '@/services/muon-cloud/state'
 import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 
@@ -325,4 +325,67 @@ describe('KAN-14566: where the 15 second grace starts again', () => {
     expect(client.connection?.readyState).toBe(1)
     expect(sessions.every(s => s.way === 'lan')).toBe(true)
   })
+})
+
+describe('KAN-14567: time off a failed way', () => {
+  it('KAN-14567: a proven cloud or a different printer does not forgive LAN, and vice versa', () => {
+    const waits = new AutoRouteWaits()
+    const now = Date.now()
+    for (const route of ['lan', 'cloud', 'ble'] as const) {
+      expect(waits.failed(EID, route, now)).toBe(30_000)
+      expect(waits.waiting(EID.toUpperCase(), route, now + 29_999)).toBe(true)
+      expect(waits.waiting(EID, route, now + 30_000)).toBe(false)
+      expect(waits.waiting(OTHER_EID, route, now)).toBe(false)
+    }
+    waits.clear(EID, 'cloud')
+    waits.clear(OTHER_EID)
+    expect(waits.failed(EID, 'lan', now + 30_000)).toBe(60_000)
+    expect(waits.failed(EID, 'cloud', now + 30_000)).toBe(30_000)
+    expect(waits.failed(EID, 'ble', now + 30_000)).toBe(60_000)
+    waits.clear(EID.toUpperCase())
+    expect(waits.waiting(EID, 'lan', now + 30_000)).toBe(false)
+    expect(waits.failed(EID, 'ble', now + 30_000)).toBe(30_000)
+  })
+
+  it('KAN-14567: bounded spread at every step, even after the ten minute ceiling', () => {
+    const waits = new AutoRouteWaits()
+    for (const normal of [30, 60, 120, 240, 480, 600, 600]) {
+      vi.mocked(Math.random).mockReturnValueOnce(0).mockReturnValueOnce(0.9999)
+      const low = waits.failed(EID, 'lan', Date.now())
+      const high = waits.failed(OTHER_EID, 'lan', Date.now())
+      expect(low).toBe(normal * 900)
+      expect(high).toBeGreaterThan(low)
+      expect(high).toBeLessThanOrEqual(Math.min(600_000, normal * 1_100))
+    }
+  })
+
+  it('KAN-14567: no immediate return to the advertising LAN that Auto just left', async () => {
+    const { sessions, wires } = await play({ drops: [1100], advertised: true })
+    await advance(140_000)
+    const cloud = sessions.find(s => s.way === 'cloud')!
+    expect(cloud).toBeDefined()
+    expect(cloud.end).toBeUndefined()
+    const probes = wires.filter(w => w.way === 'lan' && w.at > cloud.at)
+    expect(probes.length).toBe(2)
+    expect(probes[0].at - cloud.at).toBeGreaterThanOrEqual(30_000)
+    expect(probes[1].at - probes[0].at).toBeGreaterThanOrEqual(60_000)
+  })
+})
+
+describe('KAN-14567: only the socket can vouch for a local upgrade', () => {
+  it('KAN-14567: a cloud retry loop also paces discovery without a local alternative', async () => {
+    const { report, sessions } = await play({ start: 'cloud', drops: [], cloudDrops: 1500 })
+    await advance(TEN_MINUTES)
+    expect(sessions.length).toBeGreaterThan(3)
+    expect(report().searches).toBeLessThanOrEqual(22)
+  })
+
+  for (const lasts of [50, 1000, 1100, 1500, 3000, 10_000]) {
+    it(`KAN-14567: no page switch to a socket that closes at ${lasts} ms`, async () => {
+      const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [lasts] })
+      await advance(60_000)
+      expect(wires.filter(w => w.way === 'lan')).toHaveLength(2)
+      expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+    })
+  }
 })

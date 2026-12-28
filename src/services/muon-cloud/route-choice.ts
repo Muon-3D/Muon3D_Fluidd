@@ -141,6 +141,30 @@ export function autoRetryDelay (failures: number): number {
   return Math.min(10 * 60_000, 30_000 * 2 ** Math.max(0, failures - 1))
 }
 
+/**
+ * KAN-14567. Time off each unsuccessful way, per printer. Trying another one, or the wait expiring, says
+ * nothing about whether this one is fixed. Only a sustained connection on that way clears its history.
+ */
+export class AutoRouteWaits {
+  private readonly waits = new Map<string, { failures: number, until: number }>()
+
+  failed (id: string, way: Route, now: number): number {
+    const name = way + ':' + key(id)
+    const failures = (this.waits.get(name)?.failures ?? 0) + 1
+    const delay = Math.min(600_000, Math.round(autoRetryDelay(failures) * (0.9 + Math.random() * 0.2)))
+    this.waits.set(name, { failures, until: now + delay })
+    return delay
+  }
+
+  waiting (id: string, way: Route, now: number): boolean {
+    return now < (this.waits.get(way + ':' + key(id))?.until ?? 0)
+  }
+
+  clear (id: string, way?: Route) {
+    for (const route of way ? [way] : AUTO_ORDER) this.waits.delete(route + ':' + key(id))
+  }
+}
+
 /** The person asked to open this printer (null: one with no id, such as a bare address). */
 export function noteUserOpen (printerId: string | null | undefined, marker = '?') {
   state.userTarget = printerId ? key(printerId) : marker
