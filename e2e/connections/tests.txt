@@ -928,7 +928,7 @@ src/services/control/__tests__/stop-ways.spec.ts :: a %i from the service ends t
 src/services/control/__tests__/stop-ways.spec.ts :: a grant from the service that names %s
 src/services/control/__tests__/stop-ways.spec.ts :: a grant that had run out: one new ask, the dial follows on it, and the other ways do not wait for it
 src/services/control/__tests__/stop-ways.spec.ts :: a kept key's own way to that address sends nothing to one that cannot say who it is: its answer would be taken for that key's printer (KAN-13412)
-src/services/control/__tests__/stop-ways.spec.ts :: a key the printer does not know is dialled again only after 10 s, over all presses
+src/services/control/__tests__/stop-ways.spec.ts :: a key the printer does not know holds that way back for the rest of its press only: the next press dials it afresh
 src/services/control/__tests__/stop-ways.spec.ts :: a locked printer that answers the question with the sign-in gets the confirmed send, with it
 src/services/control/__tests__/stop-ways.spec.ts :: a removed key ends the way, as the printer's refusal
 src/services/control/__tests__/stop-ways.spec.ts :: a session taken over is dialled again

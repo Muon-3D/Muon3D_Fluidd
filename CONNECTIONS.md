@@ -232,6 +232,9 @@ None at the moment.
 
 Newest first.
 
+- KAN-14631, `stop-ways.spec.ts`, "a key the printer does not know is dialled again only after 10 s, over all presses":
+  that wait no longer outlives its press. Now "a key the printer does not know holds that way back for the rest of its
+  press only: the next press dials it afresh".
 - KAN-14631, `stop-lan.spec.ts`, "a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s":
   that wait no longer outlives its press, so the next press dials the ordinary path afresh. Now "a refusal that names an
   unknown key holds only the ordinary path, at that address, for the rest of that press: the next press dials it afresh".
