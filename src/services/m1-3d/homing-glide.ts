@@ -54,6 +54,8 @@ const REST: Record<Axis, number> = {
   z: plateTopAt(RESTING.z) - ACCURATE_RIG.tipY - ACCURATE_RIG.plateThickness
 }
 
+/** Nothing is drawn beyond the machine, printer millimetres. */
+const REACH: Record<Axis, [number, number]> = { x: [0, 200], y: [0, 180], z: [0, 160] }
 /** This far towards its end, and by no other axis's side, and an axis is looking for it. */
 const SEEN_MM = 2
 /** A search that failed also moves off: there the number is still far from the end. */
@@ -142,7 +144,18 @@ export class HomingGlide {
     if (!this.active || !was) return
     const steps = AXES.map((_, i) => live[i] - was.live[i])
     const moved = AXES.filter((_, i) => Math.abs(steps[i]) > 0.05)
-    // Two at once is a travel, or numbers being set.
+    // Two at once is a travel, or numbers being set. A travel off the end the head was looking for: that is found, and from here
+    // on both go where the printer says, together.
+    if (moved.length > 1 && this.axis && this.axis !== 'z' && moved.includes(this.axis) && possible(Math.hypot(...steps), velocity, at - was.at)) {
+      const [i, end] = [AXES.indexOf(this.axis), this.ends[this.axis]]
+      if (end && (steps[i] > 0) !== end.up && Math.abs(was.live[i] - end.at) < NEAR_MM) {
+        this.found.add(this.axis)
+        this.release(moved, at)
+      }
+    }
+    // Only the plate is homed: the head's two axes keep their places, and it is taken over to the touch.
+    const travels = moved.filter(b => b !== 'z')
+    if (travels.length > 1 && !this.axis && travels.every(b => this.reported[b] !== null) && possible(Math.hypot(...steps), velocity, at - was.at)) this.release(travels, at)
     const a = moved.length === 1 ? moved[0] : null
     const step = a ? steps[AXES.indexOf(a)] : 0
     const end = a ? this.ends[a] : undefined
@@ -152,6 +165,8 @@ export class HomingGlide {
     }
     if ((step > 0) !== end.up) {
       this.toward = 0
+      // A little way back before the search: from where to where isn't known, but how far is.
+      if (this.ways[a].is === 'hold' && !this.found.has(a) && a !== this.axis) this.shown[a] = Math.min(REACH[a][1], Math.max(REACH[a][0], this.shown[a] + step))
       // Off its end again, and the number says so too: it is found, and what is reported is a place.
       if (a === this.axis && Math.abs(step) >= SEEN_MM && Math.abs(live[AXES.indexOf(a)] - end.at) < NEAR_MM) {
         this.found.add(a)
@@ -189,8 +204,14 @@ export class HomingGlide {
     }
   }
 
-  /** Where to draw each axis: `now`'s place as reported, or where a homing shows it. Null: nobody knows, and nothing says where. */
-  frame (reported: Place, now: number): { place: Place, moving: boolean, guided: boolean } {
+  /**
+   * Where to draw each axis: `now`'s place as reported, or where a homing shows it. Null: nobody knows, and nothing says where.
+   * `live`: where the printer's motion reports have the head. That an axis is homed comes up to a second later than those (the
+   * page gathers it); once it was seen to be found, they are a place already.
+   */
+  frame (told: Place, now: number, live: readonly number[] | null = null): { place: Place, moving: boolean, guided: boolean } {
+    const reported: Place = { ...told }
+    AXES.forEach((a, i) => { if (reported[a] === null && this.active && live && this.found.has(a)) reported[a] = live[i] })
     this.reported = reported
     const place: Place = { ...reported }
     let moving = false

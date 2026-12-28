@@ -704,14 +704,28 @@ export default class M1Parts extends Mixins(ControlMixin) {
     }
   }
 
+  /**
+   * The printer's own screen can be used whatever the printer does, a print above all: there it has Pause, Tune and its stop.
+   * What it may not do meanwhile it refuses itself, and M1Screen again.
+   */
+  get screenUsable (): boolean {
+    return this.controlReady && this.stageState !== 'offline'
+  }
+
   /** The screen open: the camera flies in to it (not with reduced motion: then the screen just opens). */
   get screenVisible (): boolean {
-    return this.screenOpen && this.holdsPart
+    return this.screenOpen && this.screenUsable
   }
 
   @Watch('screenVisible')
   onScreenVisible (visible: boolean) {
+    this.$emit('screen', visible)
     if (!visible) this.leaveScreen()
+  }
+
+  /** Gone with its screen open: nothing lies over the stage any more. */
+  destroyed () {
+    if (this.screenOpen) this.$emit('screen', false)
   }
 
   leaveScreen () {
@@ -754,7 +768,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
     this.hoverPicked = false
     this.selected = part
     // A click on the screen goes into it: the printer's own screen, flown in from where it is on the model.
-    if (part === 'screen' && this.interactive) {
+    if (part === 'screen' && this.screenUsable) {
       this.screenFrom = this.anchor ?? this.viewer?.anchor('screen') ?? null
       this.screenOpen = true
     }

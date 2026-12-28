@@ -29,6 +29,7 @@ import {
 import { muonSetFilamentCommand, readFilamentRecord } from '@/services/control/filament-record'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
+import { tellHeadOrder, type Place3 } from '@/services/control/head-orders'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, noGoFromSettings, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
@@ -569,8 +570,21 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     EventBus.$emit(reason, { type: 'warning' })
   }
 
+  /** For the 3D view: where this move takes the head, by which way, and how fast. */
+  tellHeadWay (realTo: number[], steps: Place[] | null) {
+    tellHeadOrder(() => {
+      const here = [0, 1, 2].map(i => Number(this.position[i]))
+      const offset = this.gcodeOffset ?? [0, 0, 0]
+      let at = here
+      const places = steps?.map(p => (at = (['X', 'Y', 'Z'] as Axis[]).map((a, i) => p[a] !== undefined ? (p[a] as number) + offset[i] : at[i]))) ?? [realTo.slice(0, 3)]
+      const way = places.map((to, i) => ({ to: to as Place3, speed: to[2] !== (places[i - 1] ?? here)[2] ? this.zSpeed : this.xySpeed }))
+      return way.every(({ to, speed }) => speed > 0 && to.every(Number.isFinite)) ? way : null
+    })
+  }
+
   /** Make the next hand move wait for this one to land (on every printer: see handMoveWait). */
-  markHandMove (realTo: number[]) {
+  markHandMove (realTo: number[], steps: Place[] | null = null) {
+    this.tellHeadWay(realTo, steps)
     const offset = this.gcodeOffset
     if (!offset) return
     const now = Date.now()
@@ -644,7 +658,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     if (!plan.ok) { this.refuseMove(plan.reason); return }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
     else this.sendHandMove(`${axis}${by}`, axis === 'Z' ? this.zSpeed : this.xySpeed)
-    this.markHandMove(realTo)
+    this.markHandMove(realTo, plan.lifted ? plan.steps : null)
   }
 
   /**
@@ -672,7 +686,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     if (!plan.ok) { this.refuseMove(plan.reason); return false }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
     else this.sendHandMove(['X', 'Y'].filter((_, i) => by[i]).map(a => `${a}${by['XY'.indexOf(a)]}`).join(' '), this.xySpeed)
-    this.markHandMove(realTo)
+    this.markHandMove(realTo, plan.lifted ? plan.steps : null)
     return true
   }
 
@@ -721,7 +735,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     if (!plan.ok) { this.refuseMove(plan.reason); return false }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
     else this.sendHandMove(parts.join(' '), rate, true)
-    this.markHandMove(realTo)
+    this.markHandMove(realTo, plan.lifted ? plan.steps : null)
     return true
   }
 

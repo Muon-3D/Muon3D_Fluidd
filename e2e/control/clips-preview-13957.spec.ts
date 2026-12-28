@@ -266,3 +266,28 @@ test('strips that breathe leave the fine picture as it is', async ({ page }) => 
   }, { a: calm.toString('base64'), b: (await page.screenshot()).toString('base64'), clips })
   expect(same, 'the largest difference above and below, of 255').toEqual([0, 0])
 })
+
+for (const [theme, most] of [['dark', 45], ['light', 25]] as const) {
+  test(`little of the strips' light lies on the plate over them, but some does (${theme})`, async ({ page }) => {
+    test.setTimeout(360_000)
+    await page.goto(`${PAGE}?play=status-lights&loop=0&bare=1&theme=${theme}`)
+    await page.evaluate(() => window.m1Stage.ready)
+    // The plate a hand's breadth over the deck, where it stands for most of a print's way.
+    const seen = async (light: number) => {
+      await page.evaluate(light => {
+        const strip = Array.from({ length: 40 }, () => [light, light * 0.45, light * 0.7])
+        window.m1Stage.set({ plate: 'on', laid: false, leds: { left: strip, right: strip } })
+      }, light)
+      await fine(page)
+      const box = (await page.locator('.stage canvas').boundingBox())!
+      const png = await page.screenshot()
+      const at = await page.evaluate(() => [-60, -40, 45, 60].flatMap(z => [-15, 15].map(x => window.m1Stage.viewer.project({ x, y: -26, z })!)))
+      return bright(page, png, at.map(p => ({ x: p.x + box.x, y: p.y + box.y })))
+    }
+    const [off, on] = [await seen(0), await seen(0.85)]
+    const more = Math.max(...on.map((v, i) => Math.abs(v - off[i])))
+    console.log(`[m1] the strips' light on the plate, ${theme}: ${on.map((v, i) => (v - off[i]).toFixed(1)).join(', ')} of 255`)
+    expect(more).toBeLessThan(most)
+    expect(more).toBeGreaterThan(2)
+  })
+}
