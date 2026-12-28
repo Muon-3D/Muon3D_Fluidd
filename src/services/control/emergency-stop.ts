@@ -873,7 +873,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const stands = () => keyProven || !(tookBack || mixed(provenAt))
     /** Whatever goes wrong in noting a name, it must cost neither a stop nor the answer it came with (KAN-14344). */
     const noteSaid = (address: string, id: string | null | undefined, name?: string | null) => {
-      if (over) return
+      // The press ends when the once-more second is over: until then, who names itself there still counts (`onceMore`).
+      if (over && onceMore !== 'open') return
       try {
         noteName(address, id, name)
         // This one has named itself at its own address again: what was said of another printer there no longer stands.
@@ -1506,8 +1507,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     /** The address has answered as another printer, whatever it was asked for: nothing more goes there by itself. */
     const anotherAnswers = (address: string, found: { id?: string, name: string | null }) => {
-      // An answer that comes once the press is over is noted nowhere: what it would hold back is already over.
-      if (over) return
+      // An answer that comes once the press is over is noted nowhere: what it would hold back is already over. While the
+      // address is asked once more it still counts: another printer there then takes "Stopped" back (`askOnceMore`).
+      if (over && onceMore !== 'open') return
       noteSaid(address, found.id, found.name)
       // With no id of Control's own it is the only way there is: marked only once a stop has gone there. One with an id
       // nobody knows may be the printer meant, installed afresh: it gets the stop until it has taken it (`someoneElse`).
@@ -1557,8 +1559,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
                 })
       if (!said) asked.set(address, { at: Date.now(), answer })
       answer.then(found => {
-        // Once the press is over, what is answered is noted nowhere.
-        if (over) return
+        // Once the press is over, the once-more second included, what is answered is noted nowhere.
+        if (over && onceMore !== 'open') return
         if (found.who === 'other') return anotherAnswers(address, found)
         if (found.who === 'this') {
           namedThere(address, expected || metAt)
@@ -1597,7 +1599,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const askQuietly = async (address: string): Promise<Who> => {
       const ids = ownId ? [ownId] : kept.filter(k => k.own).map(k => k.id)
       const found = await askFor(address, ids.length > 1 ? ids : ids[0] ?? NO_PRINTER)
-      if (over) return found
+      // As for `anotherAnswers`: once the press is over only while the address is asked once more.
+      if (over && onceMore !== 'open') return found
       if (found.who === 'this' && ids.length === 1) noteSaid(address, ids[0])
       if (found.who === 'unknown') noteSaid(address, null, found.name)
       if (found.who !== 'other') return found
@@ -1749,8 +1752,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       reword()
       const judged = question.then(found => {
         questions.delete(question)
-        // Once the press is over, what is answered is noted nowhere.
-        if (over) return
+        // Once the press is over, the once-more second included, what is answered is noted nowhere.
+        if (over && onceMore !== 'open') return
         if (found.who === 'other' && found.id) taken?.(found.id)
         judge(address, found, true)
       })
@@ -2181,6 +2184,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (attempt.last) return true
         return false
       }
+      // eslint-disable-next-line no-unmodified-loop-condition -- `asksOn` is meant to stay: it is what this way is
       while (!abort.signal.aborted && (first || asksOn || !goneFromThere())) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent. A way's first send is not
         // taken away by that, unless it goes by another printer's key: that one had to be looked at first.
