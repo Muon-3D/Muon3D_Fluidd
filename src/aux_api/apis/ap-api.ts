@@ -161,36 +161,6 @@ export const ApApiAxiosParamCreator = function (configuration?: Configuration) {
         },
         /**
          * 
-         * @summary Count Stations
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        countStationsWifiApCountPost: async (options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
-            const localVarPath = `/wifi/ap/count`;
-            // use dummy base URL string because the URL constructor only accepts absolute URLs.
-            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
-            let baseOptions;
-            if (configuration) {
-                baseOptions = configuration.baseOptions;
-            }
-
-            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
-            const localVarHeaderParameter = {} as any;
-            const localVarQueryParameter = {} as any;
-
-
-    
-            setSearchParams(localVarUrlObj, localVarQueryParameter);
-            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
-            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
-
-            return {
-                url: toPathString(localVarUrlObj),
-                options: localVarRequestOptions,
-            };
-        },
-        /**
-         * 
          * @summary Wifi Status
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
@@ -280,18 +250,6 @@ export const ApApiFp = function(configuration?: Configuration) {
         },
         /**
          * 
-         * @summary Count Stations
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        async countStationsWifiApCountPost(options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<number>> {
-            const localVarAxiosArgs = await localVarAxiosParamCreator.countStationsWifiApCountPost(options);
-            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
-            const localVarOperationServerBasePath = operationServerMap['ApApi.countStationsWifiApCountPost']?.[localVarOperationServerIndex]?.url;
-            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
-        },
-        /**
-         * 
          * @summary Wifi Status
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
@@ -303,71 +261,6 @@ export const ApApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
     }
-};
-
-/**
- * ApApi - factory interface
- * @export
- */
-export const ApApiFactory = function (configuration?: Configuration, basePath?: string, axios?: AxiosInstance) {
-    const localVarFp = ApApiFp(configuration)
-    return {
-        /**
-         * Bring the AP connection down.
-         * @summary Ap Down
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        apDownWifiApDownPost(options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.apDownWifiApDownPost(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Modify AP settings: SSID, optional WPA2 PSK, and autoconnect flag.
-         * @summary Ap Modify
-         * @param {APCredentials} aPCredentials 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        apModifyWifiApModifyPost(aPCredentials: APCredentials, options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.apModifyWifiApModifyPost(aPCredentials, options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Get just the SSID, PSK (if any), and autoconnect flag from the AP profile.
-         * @summary Ap Show Credentials
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        apShowCredentialsWifiApShowGet(options?: RawAxiosRequestConfig): AxiosPromise<APCredentials> {
-            return localVarFp.apShowCredentialsWifiApShowGet(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Bring the AP connection up; optionally modify parameters first.
-         * @summary Ap Up
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        apUpWifiApUpPost(options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.apUpWifiApUpPost(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * 
-         * @summary Count Stations
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        countStationsWifiApCountPost(options?: RawAxiosRequestConfig): AxiosPromise<number> {
-            return localVarFp.countStationsWifiApCountPost(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * 
-         * @summary Wifi Status
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiStatusWifiApDeviceStatusGet(options?: RawAxiosRequestConfig): AxiosPromise<Device> {
-            return localVarFp.wifiStatusWifiApDeviceStatusGet(options).then((request) => request(axios, basePath));
-        },
-    };
 };
 
 /**
@@ -420,17 +313,6 @@ export class ApApi extends BaseAPI {
      */
     public apUpWifiApUpPost(options?: RawAxiosRequestConfig) {
         return ApApiFp(this.configuration).apUpWifiApUpPost(options).then((request) => request(this.axios, this.basePath));
-    }
-
-    /**
-     * 
-     * @summary Count Stations
-     * @param {*} [options] Override http request option.
-     * @throws {RequiredError}
-     * @memberof ApApi
-     */
-    public countStationsWifiApCountPost(options?: RawAxiosRequestConfig) {
-        return ApApiFp(this.configuration).countStationsWifiApCountPost(options).then((request) => request(this.axios, this.basePath));
     }
 
     /**

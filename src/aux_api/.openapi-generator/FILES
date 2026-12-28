@@ -12,7 +12,6 @@ docs/ApApi.md
 docs/Credentials.md
 docs/DevModeApi.md
 docs/DevModeStatus.md
-docs/DevModeToggle.md
 docs/Device.md
 docs/DeviceStatus.md
 docs/DeviceWifi.md
@@ -26,7 +25,6 @@ index.ts
 models/apcredentials.ts
 models/credentials.ts
 models/dev-mode-status.ts
-models/dev-mode-toggle.ts
 models/device-status.ts
 models/device-wifi.ts
 models/device.ts
