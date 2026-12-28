@@ -11,7 +11,27 @@ test.use({ serviceWorkers: 'block' })
 
 const dots = (page: Page) => page.getByRole('button', { name: /^(More actions for|Options for) / }).first()
 const entry = (page: Page) => page.locator('.menuable__content__active:visible').getByRole('menuitem', { name: /^Emergency stop/ })
-const notice = (page: Page) => page.getByTestId('stop-notice')
+
+/**
+ * Every stop notice the page has shown, kept. "Stopped" closes itself after 6 s; a check that only looks at the page can
+ * sleep through it on a busy machine (KAN-14583), and call a stop that went lost, or miss one that should not have gone.
+ */
+async function keepNotices (page: Page) {
+  await page.addInitScript(() => {
+    const kept: string[] = (window as any).__stopNotices = []
+    new MutationObserver(() => {
+      const words = document.querySelector('[data-tid="stop-notice"]')?.textContent?.trim()
+      if (words && kept[kept.length - 1] !== words) kept.push(words)
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
+}
+const notices = (page: Page) => page.evaluate(() => (window as any).__stopNotices as string[])
+
+/** One press: the printer got exactly one stop, and the page said so. */
+async function onceSent (page: Page, printer: Awaited<ReturnType<typeof usePrinter>>) {
+  await expect.poll(() => printer.called('printer.emergency_stop').length, { message: 'stops at the printer' }).toBe(1)
+  await expect.poll(async () => (await notices(page)).length, { message: 'notices on the page' }).toBeGreaterThan(0)
+}
 
 /**
  * The printers have arrived and stand still: the page's own printer is shown, and nothing is still being looked for.
@@ -27,7 +47,8 @@ for (const view of ['cards', 'list']) {
   for (const edge of ['top', 'bottom'] as const) {
     for (const scheme of ['light', 'dark'] as const) {
       test(`${view}, ${edge} edge, ${scheme}: a double click sends nothing, one press sends`, async ({ page }) => {
-        await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        await keepNotices(page)
         await page.emulateMedia({ colorScheme: scheme })
         for (const delay of [40, 90, 250]) {
           await page.setViewportSize({ width: page.viewportSize()!.width, height: 900 })
@@ -42,17 +63,19 @@ for (const view of ['cards', 'list']) {
           const at = (await button.boundingBox())!
           await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2, { delay })
           await page.waitForTimeout(600)
-          await expect(notice(page), `${delay} ms`).toHaveCount(0)
+          expect(await notices(page), `${delay} ms`).toEqual([])
+          expect(printer.called('printer.emergency_stop'), `${delay} ms`).toEqual([])
         }
         if (!await entry(page).isVisible()) await dots(page).click()
         await entry(page).click()
-        await expect(notice(page)).toBeVisible()
+        await onceSent(page, printer)
       })
     }
   }
 
   test(`${view}: Enter on the entry sends it`, async ({ page }) => {
-    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await keepNotices(page)
     await page.goto(`/?view=${view}`)
     await ready(page)
     await listed(page)
@@ -60,7 +83,7 @@ for (const view of ['cards', 'list']) {
     await page.keyboard.press('Enter')
     await entry(page).focus()
     await page.keyboard.press('Enter')
-    await expect(notice(page)).toBeVisible()
+    await onceSent(page, printer)
   })
 }
 
@@ -99,6 +122,7 @@ for (const width of [320, 390, 1440]) {
 
       test('a double click, a double tap and a held press on the dots send nothing and leave the menu open', async ({ page }) => {
         const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        await keepNotices(page)
         const stopsSent = () => printer.called('printer.emergency_stop').length
         await page.setViewportSize({ width, height: 800 })
         for (const how of ['double click', 'double tap', 'held press'] as const) {
@@ -124,7 +148,7 @@ for (const width of [320, 390, 1440]) {
             await page.mouse.up()
           }
           await page.waitForTimeout(700)
-          await expect(notice(page), how).toHaveCount(0)
+          expect(await notices(page), how).toEqual([])
           expect(stopsSent(), `${how}: no stop sent`).toBe(0)
           if (how === 'double tap') {
             // A tap there a moment later is one on the dots again: the menu closes, and still no page opens.

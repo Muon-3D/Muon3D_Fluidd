@@ -9,7 +9,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again, stopNotMine: notMine }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, there: '', newIdentity: false, setUpAfresh: false, newName: '', newKnown: false, nothingSent: false, apiUrl: '', alsoSent: null, silentOther: false, mayDeny: false, stranger: false, learnedStopped: null }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, sentTo: '', socketOther: false, there: '', newIdentity: false, setUpAfresh: false, newName: '', newKnown: false, nothingSent: false, apiUrl: '', alsoSent: null, silentOther: false, mayDeny: false, stranger: false, learnedStopped: null, savedThere: false }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -88,16 +88,44 @@ describe('KAN-12607 what became of the stop', () => {
     expect(text).toContain("Not connected to Hazel. Stop it on the printer's screen, or unplug it.")
   })
 
-  it('a printer with a new identity at the address took it: said as it is, never "Stopped"', () => {
-    const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, trying: true }).get(NOTICE).text()
-    expect(text).toContain("NOT confirmed: the printer at Hazel's address has a new identity")
-    expect(text).toContain('If Hazel was installed afresh, this is that printer: look at it to be sure.')
-    expect(text).not.toMatch(/stopped\./i)
-    expect(text).toContain('It took the stop.')
-    // The name that printer gave, also where it is the same one.
-    for (const newName of ['Wellie', 'Hazel']) {
-      expect(show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, newName }).get(NOTICE).text()).toContain(`It calls itself ${newName} and took the stop.`)
+  it('a printer saved nowhere here took it at the address: by another name a different printer, by its own most likely this one set up afresh, never "Stopped"', () => {
+    for (const trying of [true, false]) {
+      const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, newName: 'Wellie', trying }).get(NOTICE).text()
+      expect(text).toContain('Hazel: not confirmed.')
+      expect(text).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+      expect(text).not.toMatch(/new identity|stopped\./i)
     }
+    const own = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'another printer', newIdentity: true, setUpAfresh: true, newName: 'Hazel', trying: true }).get(NOTICE).text()
+    expect(own).toContain('It may have been set up afresh: add it again afterwards.')
+    expect(own).not.toMatch(/new identity|different printer|stopped\./i)
+  })
+
+  it('a printer saved nowhere here took it at the address and gave no real name: plain "not confirmed", never a different printer', () => {
+    const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'another printer', newIdentity: true, newName: '', socketOther: true, stranger: true, trying: true }).get(NOTICE).text()
+    expect(text).toContain('Hazel: not confirmed.')
+    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).not.toMatch(/different printer|stopped\./i)
+  })
+
+  it('another printer saved here answered at the address and nobody else since: still said once the press is over', () => {
+    const text = show({ phase: 'failed', why: 'unreachable', trying: false, savedThere: true }).get(NOTICE).text()
+    expect(text).toContain('Hazel: not confirmed.')
+    expect(text).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain('It will not be sent later.')
+  })
+
+  it('another printer saved here answers at the address while nothing has gone out: "nothing was sent" stays, with a different printer and what to do', () => {
+    const taken = show({ phase: 'failed', why: 'taken', trying: true, socketOther: true, there: 'Wellie', savedThere: true }).get(NOTICE).text()
+    expect(taken).toContain('NOT stopped: nothing was sent to Hazel')
+    expect(taken).toContain("A different printer is at Hazel's address.")
+    expect(taken).toContain('Stop Hazel on its own screen, or unplug it.')
+    const none = show({ phase: 'failed', why: 'unconfirmed', trying: true, nothingSent: true, savedThere: true }).get(NOTICE).text()
+    expect(none).toContain('NOT stopped: nothing was sent to Hazel')
+    expect(none).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+    const sent = show({ phase: 'failed', why: 'unconfirmed', trying: true, savedThere: true }).get(NOTICE).text()
+    expect(sent).toContain('Hazel: not confirmed.')
+    expect(sent).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+    expect(sent).not.toContain('nothing was sent')
   })
 
   it('a printer known here that the page shows at the address took it: named, not called a new identity', () => {

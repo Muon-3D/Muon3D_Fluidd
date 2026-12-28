@@ -23,6 +23,22 @@ interface Said {
   setUpAfresh?: boolean
   /** This page can sign in to the printer the stop was for, at an address that has proved to be it. */
   signIn?: boolean
+  /** Another printer saved here has answered at its own address, which is still being asked. */
+  savedThere?: boolean
+  /** The one that took it there has an id saved nowhere here. */
+  newIdentity?: boolean
+  /** That id is one the page shows, known here after all. */
+  newKnown?: boolean
+  /** The real name it gave, '' for none or a default one: with none, nothing says it is another printer. */
+  newName?: string
+}
+
+/**
+ * Another printer saved here answers at its address, nothing has confirmed this one, and nobody else has answered there
+ * since: said at once, and still once the press is over.
+ */
+export function savedThereNow ({ phase, savedThere, why }: Pick<Said, 'phase' | 'savedThere' | 'why'>): boolean {
+  return phase === 'failed' && !!savedThere && why !== 'elsewhere'
 }
 
 export const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
@@ -48,7 +64,7 @@ export const STRANGER_THERE = 'Another printer answered at its address too.'
 
 const capital = (text: string) => text && text[0].toUpperCase() + text.slice(1)
 
-export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn }: Said): { title: string, detail: string } | null {
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere, newIdentity, newKnown, newName }: Said): { title: string, detail: string } | null {
   const Name = capital(name)
   if (phase === 'stopped') {
     const too = otherPrinter ? ` ${capital(otherPrinter)}, now at its old address, took the stop too.` : ''
@@ -63,6 +79,13 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
   if (why === 'elsewhere' && setUpAfresh) {
     return { title: `${which}: not confirmed.`, detail: `${OR_ELSE} It may have been set up afresh: add it again afterwards.` }
   }
+  // An id saved nowhere here took it there under another name: by its words, a different printer (the name decides only them).
+  if (why === 'elsewhere' && newIdentity && !newKnown) return { title: `${which}: not confirmed.`, detail: newName ? `${otherAtAddress(name)} ${OR_ELSE}` : OR_ELSE }
+  const saysThere = savedThereNow({ phase, savedThere, why })
+  // While nothing has gone out that is still said first; what is at the address, and what to do, beside it.
+  if (saysThere && why !== 'taken') {
+    return { title: nothingSent ? `NOT stopped: nothing was sent to ${name}` : `${which}: not confirmed.`, detail: `${otherAtAddress(name)} ${OR_ELSE}` }
+  }
   if (why === 'unconfirmed' && trying) return { title: notConfirmedYet(name, nothingSent), detail: OR_ELSE }
   if (why === 'unconfirmed') return { title: `${Name}'s stop is not confirmed. ${OR_ELSE}`, detail: '' }
   if (why === 'refused') {
@@ -72,10 +95,8 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
   if (why === 'withheld') return { title: `Couldn't send the stop to ${name}.`, detail: OR_ELSE }
   if (why === 'unreached') return { title: `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
   if (why === 'taken') {
-    return {
-      title: `NOT stopped: nothing was sent to ${name}`,
-      detail: `${there || 'Another printer'} was the last to answer at ${name}'s address, and has its own stop under All printers. Stop ${name} on its own screen, or unplug it.`
-    }
+    const last = `${there || 'Another printer'} was the last to answer at ${name}'s address, and has its own stop under All printers. Stop ${name} on its own screen, or unplug it.`
+    return { title: `NOT stopped: nothing was sent to ${name}`, detail: saysThere ? `${otherAtAddress(name)} ${last}` : last }
   }
   if (why !== 'unreachable') return null
   return { title: offline ? `Not connected to ${name}. ${OR_ELSE}` : `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }

@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
+import store from '@/store'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { CANCEL_AFTER_MS, FAIL_AFTER_MS, dismissStop, markStopped, sendStop, stopMarks, stopState, tryStopAgain, useStopRoutes, type StopTarget } from '../emergency-stop'
@@ -24,8 +25,11 @@ const requests = vi.hoisted(() => ({
   called: null as string | null,
   after: 0,
   only: '',
-  /** One address by one: who is there at each question, one after the other, and how long its stop takes, null for never. */
-  at: {} as Record<string, { who: string[], stops: number | null }>
+  /**
+   * One address by one: who is there at each question, one after the other, and how long its stop takes, null for never,
+   * 'refused' where it turns the stop away.
+   */
+  at: {} as Record<string, { who: string[], stops: number | null | 'refused' }>
 }))
 const page = vi.hoisted(() => ({ config: { apiUrl: '', instances: [] as Array<Record<string, unknown>>, uiSettings: { general: {} } }, known: [] as string[], listed: [] as string[] }))
 
@@ -60,7 +64,9 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
         return new Response(JSON.stringify({ result: { endpoint_id: who } }))
       }
       if (one.stops === null) return waits(init?.signal)
-      await new Promise(resolve => setTimeout(resolve, one.stops!))
+      if (one.stops === 'refused') return new Response('{}', { status: 403 })
+      const answersAfter = one.stops
+      await new Promise(resolve => setTimeout(resolve, answersAfter))
       return new Response('{"result":"ok"}')
     }
     if (!requests.answered || !url.startsWith(requests.only)) return waits(init?.signal)
@@ -198,6 +204,34 @@ describe('the stop opens a connection of its own', () => {
     press()
     await past(CANCEL_AFTER_MS)
     expect(sent()).toEqual([])
+  })
+
+  it.each([
+    ['from its card', false],
+    ['from the page header', true]
+  ])('silent for 1.6 s, and a printer nobody here knows has refused the stop by request, %s: it still gets the stop', async (_, header) => {
+    at(SOCKET, method => method === 'server.muon.identity' ? undefined : { result: 'ok' })
+    requests.at['hazel.local'] = { who: ['elm'], stops: 'refused' }
+    if (header) page.config.apiUrl = HERE
+    press(header ? { store: store as never } : {})
+    await past(SAYS_WITHIN_MS + 100)
+    expect(sent()).toEqual([SOCKET])
+  })
+
+  it('silent for 1.6 s, and a printer nobody here knows has taken the stop by request: it still gets the stop', async () => {
+    at(SOCKET, method => method === 'server.muon.identity' ? undefined : { result: 'ok' })
+    requests.at['hazel.local'] = { who: ['elm'], stops: 0 }
+    press()
+    await past(SAYS_WITHIN_MS + 100)
+    expect(sent()).toEqual([SOCKET])
+  })
+
+  it('silent, and the last id named at the address before the press is one nobody here knows, with the address silent too: it gets the stop', async () => {
+    at(SOCKET, method => method === 'server.muon.identity' ? undefined : { result: 'ok' })
+    noteAnotherThere(HERE, 'new-one')
+    press()
+    await past(SAYS_WITHIN_MS + 100)
+    expect(sent()).toEqual([SOCKET])
   })
 
   it('with no id for it the stop goes, and its answer alone is not called stopped', async () => {
@@ -609,10 +643,30 @@ describe('a printer that was set up afresh: a new id, at its own address and by 
     expect(`${words?.title} ${words?.detail}`).toBe("Hazel: not confirmed. Stop it on the printer's screen, or unplug it. It may have been set up afresh: add it again afterwards.")
   })
 
+  // Being listed, or online in the account, proves nothing in a press: at its own saved address an id saved nowhere here
+  // gets the stop whatever name it gives. Its name decides the words only.
+  const plainly = "Hazel: not confirmed. Stop it on the printer's screen, or unplug it."
+  const strangers: Array<[string, string, string]> = [
+    ['by another name', 'Birch', "Hazel: not confirmed. A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it."],
+    ['by no name', '', plainly],
+    ['by a name every printer has', 'Muon M1', plainly]
+  ]
+  const openings: Array<[string, Partial<StopTarget>]> = [['its card', { moved: true }], ['its page, not connected', { apiUrl: '' }]]
+  const stranger = strangers.flatMap(([how, name, said]) => openings.map(([from, over]): [string, string, string, string, Partial<StopTarget>] => [how, from, name, said, over]))
+  it.each(stranger)('an id saved nowhere answers there %s, pressed from %s, while the old id is still listed: the stop goes there by both ways, never "Stopped"', async (_, _from, name, said, over) => {
+    answers('new-id', name)
+    cloudState.printers = [{ id: 'hazel', name: 'Hazel', online: true }] as never
+    const outcome = press(over)
+    await past(CANCEL_AFTER_MS)
+    expect(requests.stops).toEqual([`${HERE}/printer/emergency_stop`])
+    expect(sent()).toEqual([SOCKET])
+    expect(outcome.is).toBe('failed')
+    const words = agreedWords({ ...stopState })
+    expect(`${words?.title} ${words?.detail}`).toBe(said)
+    if (said === plainly) expect(`${words?.title} ${words?.detail}`).not.toContain('different printer')
+  })
+
   it.each([
-    ['by another name', 'Birch', false],
-    ['by no name', '', false],
-    ['by a name every printer has', 'Muon M1', false],
     ['by its own name, with an id that is known here', 'Hazel', true]
   ])('one that answers there %s, while the old id is still listed: nothing goes there, as before', async (_, name, known) => {
     answers('new-id', name)

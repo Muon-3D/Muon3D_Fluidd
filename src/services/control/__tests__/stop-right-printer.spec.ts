@@ -7,7 +7,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { ASKS_FOR_MS, CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, markStopped, noteKlipperReady, noteKlipperShutdown, openPrinter, sendStop, stopMarks, stopNotMine, stopShown, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
-import { forgetAddresses, noteAnotherThere, noteKept, noteSeen } from '../connection-proof'
+import { forgetAddresses, namedLast, noteAnotherThere, noteKept, noteSeen } from '../connection-proof'
 import { noteReading, noteRestarted } from '../restarts'
 import { stopRoutes } from '../stop-ways'
 import { pressCardStop } from '../card-stop'
@@ -45,7 +45,7 @@ const w = vi.hoisted(() => ({
   signals: [] as AbortSignal[],
   /** A printer that says who it is to nobody without a sign-in: what the signed-in question gets. */
   locked: null as number | null,
-  /** The ways the printer itself refuses: 'muon3d'. */
+  /** The ways the printer itself refuses: 'muon3d', 'http' (the plain request to an address). */
   refusing: new Set<string>(),
   /** Muon3D's nearby list, while it is still being read. */
   listing: null as Promise<void> | null,
@@ -62,6 +62,8 @@ const w = vi.hoisted(() => ({
   marks: 0,
   /** Whoever is asked who is at an address says nothing at all. */
   silent: false,
+  /** How much longer than usual whoever is asked who is at an address takes to answer. */
+  slow: 0,
   /** What the open connection calls the printer, null for its id. */
   calls: null as string | null,
   /** What a printer calls itself, over every way it is asked: its id where nothing is set. */
@@ -94,6 +96,11 @@ function reach (way: string, printer: string | undefined, signal?: AbortSignal) 
   return w.frozen.has(way) ? never() : Promise.resolve(true)
 }
 const originOf = (url: string) => new URL(url).origin
+/** A printer behind a sign-in: it turns away the plain stop and the question who it is alike. */
+const lockedAway = () => {
+  w.locked = 401
+  w.refusing.add('http')
+}
 
 vi.mock('@/store', () => ({
   default: {
@@ -156,7 +163,7 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
   discoveryState: w.lists,
   lanAddresses: (l: { aliases: string[] }) => l.aliases,
   refreshCloudNearby: async () => { await w.listing },
-  lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return ok() },
+  lanFetch: async (url: string, i: RequestInit) => { await reach('http', w.at[originOf(url)], i.signal!); return w.refusing.has('http') ? new Response('{}', { status: 403 }) : ok() },
   localNetworkPermission: async () => 'granted'
 }))
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({
@@ -168,7 +175,7 @@ vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({
 vi.mock('@/services/muon-cloud/identity-check', () => ({
   compareIdentity: (identity: { endpoint_id?: string } | undefined, ids: string[]) => ({ verdict: !identity?.endpoint_id ? 'unknown' : ids.includes(identity.endpoint_id) ? 'match' : 'mismatch' }),
   verifyLocalIdentity: async (url: string, ids: string[]) => {
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await new Promise(resolve => setTimeout(resolve, 20 + w.slow))
     if (w.silent) await never()
     if (w.locked !== null) return { verdict: 'refused' }
     const found = w.at[originOf(url)]
@@ -234,7 +241,7 @@ beforeEach(() => {
   // Nothing an earlier test's socket said at an address carries over.
   noteOpenStarted()
   Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '', locked: null, listing: null, mute: false, noticeBroken: false, interruptBroken: false, brokenBuilder: false })
-  Object.assign(w, { calls: null, names: {}, posts: [], lost: false, silent: false, deaf: false, losing: 0, refuses: '', refusals: 0 })
+  Object.assign(w, { calls: null, names: {}, posts: [], lost: false, silent: false, slow: 0, deaf: false, losing: 0, refuses: '', refusals: 0 })
   Object.assign(w.lists, { found: [], cloud: [], cloudAt: 0 })
   w.refusing.clear()
   Object.assign(w.config, { apiUrl: '', instances: [] })
@@ -1287,16 +1294,34 @@ describe('the card of a printer that was installed afresh: as on its own page', 
     ['found on this network', () => { discoveryState.found = [{ endpointId: 'hazel', host: '192.168.1.30' }] as never }],
     ['on a connection Control holds', () => { w.held.add('hazel') }]
   ]
-  it.each(alive)('a printer that is %s was not installed afresh: a stranger at its old address gets nothing', async (_, shows) => {
+  it.each(alive)('a printer that is %s, with no word from its own key yet: an id saved nowhere at its saved address gets the stop under another name, never "Stopped"', async (_, shows) => {
     w.frozen = new Set(['held', 'muon3d'])
     shows()
     pressed('smew')
+    await run(100)
+    expect(w.stops).toContain('smew')
     await run(CANCEL_AFTER_MS)
-    noteAnotherThere(HAZEL, 'smew')
-    w.locked = 401
-    tryStopAgain()
+    expect(w.stops.filter(p => p === 'smew')).toHaveLength(1)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, setUpAfresh: false, printerName: 'Hazel' })
+    expect(agreedWords({ ...stopState })?.detail).toContain('A different printer is at Hazel\'s address.')
+  })
+
+  it('a nickname the person gave it is no name the printer gave itself: an id saved nowhere that answers by it is a different printer', async () => {
+    w.frozen = new Set(['held', 'muon3d'])
+    w.names.smew = 'Workshop'
+    pressed('smew')
+    Object.assign(w.config.instances[w.config.instances.length - 1], { ownName: 'Workshop' })
     await run(CANCEL_AFTER_MS)
-    expect(w.stops).not.toContain('smew')
+    expect(w.stops).toContain('smew')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, setUpAfresh: false, newName: 'Workshop' })
+  })
+
+  it('this printer has proved itself by its own key first: an id saved nowhere at its saved address gets nothing', async () => {
+    w.held.add('hazel')
+    pressed('smew')
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).toEqual(['hazel'])
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
   })
 
   it('a saved name that cannot be read holds nothing back, whatever else is shown (KAN-14344)', async () => {
@@ -3534,4 +3559,144 @@ describe('what the address said of itself before the press, on the no-access scr
     await run(1000)
     await expect(outcome).resolves.toBe('stopped')
   })
+})
+
+describe('another printer answers at its address for a while, during one press', () => {
+  const pressed = () => sendStop({ id: 'hazel', apiUrl: HAZEL, name: 'Hazel', store: null })
+
+  it('another printer saved here has its address for a while: it gets nothing, the address is asked on, and Hazel gets the stop once she is back', async () => {
+    account('oak')
+    w.at[HAZEL] = 'hazel'
+    // The first stops are lost; Oak has the address from 250 ms to 3 s.
+    w.deaf = true
+    setTimeout(() => { w.at[HAZEL] = 'oak' }, 250)
+    setTimeout(() => { w.deaf = false }, 1000)
+    setTimeout(() => { w.at[HAZEL] = 'hazel' }, 3000)
+    pressed()
+    await run(3000)
+    expect(w.stops).toEqual([])
+    await run(CANCEL_AFTER_MS - 3000)
+    expect(w.stops).toContain('hazel')
+    expect(w.stops).not.toContain('oak')
+  })
+
+  it('another printer saved here answers at its address: the notice says so at once, while the address is asked on', async () => {
+    account('oak')
+    w.at[HAZEL] = 'oak'
+    w.deaf = true
+    setTimeout(() => { w.at[HAZEL] = 'hazel' }, 3000)
+    pressed()
+    await run(500)
+    expect(stopState).toMatchObject({ phase: 'failed', trying: true, savedThere: true })
+    expect(agreedWords({ ...stopState })).toEqual({
+      title: 'Hazel: not confirmed.',
+      detail: 'A different printer is at Hazel\'s address. Stop it on the printer\'s screen, or unplug it.'
+    })
+    await run(2000)
+    expect(stopState).toMatchObject({ phase: 'failed', trying: true, savedThere: true })
+    await run(1500)
+    expect(stopState.savedThere).toBe(false)
+  })
+
+  it('a connection made again to its address during the press counts as the address: once it says it is Hazel, the stop goes over it', async () => {
+    account('oak')
+    onLocal('hazel', HAZEL, 'oak')
+    socket.connection = null
+    w.socketOf = null
+    // The address answers as Oak, and every stop sent there by request is lost.
+    w.deaf = true
+    press()
+    await run(1000)
+    expect(w.stops).toEqual([])
+    // Then the address says nothing, and the page's connection opens again and says it is Hazel.
+    w.silent = true
+    w.socketOf = 'hazel'
+    socket.connection = { readyState: 1 }
+    askWhoTheSocketIs(HAZEL)
+    await run(500)
+    expect(w.stops).toEqual(['hazel'])
+  })
+
+  it('a printer nobody here knows refuses the stop at its address: it gets no second one there, the address is asked on, and Hazel gets hers once she is back', async () => {
+    w.at[HAZEL] = 'elm'
+    w.refusing.add('http')
+    setTimeout(() => { w.at[HAZEL] = 'hazel'; w.refusing.delete('http') }, 2000)
+    pressed()
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops.filter(p => p === 'elm')).toHaveLength(1)
+    expect(w.stops).toContain('hazel')
+  })
+
+  it('a printer nobody here knows refuses the stop by request: a page connection made again that says nothing still gets the stop', async () => {
+    onLocal('hazel', HAZEL, 'elm')
+    // The page's own client is not on the address, so the plain request goes there, and is turned away.
+    w.baseURL = ''
+    socket.connection = null
+    w.socketOf = null
+    w.refusing.add('http')
+    press()
+    await run(1000)
+    expect(w.stops).toEqual(['elm'])
+    w.socketOf = 'hazel'
+    w.mute = true
+    socket.connection = { readyState: 1 }
+    await run(1600)
+    expect(w.stops).toContain('hazel')
+  })
+
+  it('a printer nobody here knows takes the stop at its address: it gets no second one there, and Hazel gets hers once she is back', async () => {
+    w.at[HAZEL] = 'elm'
+    setTimeout(() => { w.at[HAZEL] = 'hazel' }, 2000)
+    pressed()
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops.filter(p => p === 'elm')).toHaveLength(1)
+    expect(w.stops).toContain('hazel')
+  })
+
+  it('a printer nobody here knows whose stops are lost on the way: they are sent again until one is answered', async () => {
+    w.at[HAZEL] = 'elm'
+    w.deaf = true
+    setTimeout(() => { w.deaf = false }, 1500)
+    pressed()
+    await run(1400)
+    expect(w.stops).toEqual([])
+    await run(CANCEL_AFTER_MS - 1400)
+    expect(w.stops.filter(p => p === 'elm')).toHaveLength(1)
+  })
+
+  it('a printer that turns away both the stop and the question who it is: nothing more goes there until somebody names itself, then the stop goes', async () => {
+    w.at[HAZEL] = 'hazel'
+    lockedAway()
+    setTimeout(() => { w.locked = null; w.refusing.delete('http') }, 2000)
+    pressed()
+    await run(1900)
+    expect(w.stops).toEqual(['hazel'])
+    await run(CANCEL_AFTER_MS - 1900)
+    expect(w.stops.filter(p => p === 'hazel').length).toBeGreaterThan(1)
+  })
+
+  it('who is at its address, answered once the press is over: noted nowhere', async () => {
+    forgetAddresses()
+    w.held.add('hazel')
+    w.dial = { held: 100 }
+    w.at[HAZEL] = 'oak'
+    w.slow = 300
+    pressed()
+    await run(1000)
+    expect(stopState.phase).toBe('stopped')
+    expect(namedLast(HAZEL)).not.toBe('oak')
+  })
+})
+
+it.each([
+  ['silent', () => { w.silent = true }],
+  ['locked', () => { w.locked = 401 }]
+])('a card without an id, where another printer saved here named itself before the press, and the address is %s: the stop goes there at once', async (_, during) => {
+  w.config.instances.push(saved(null, HAZEL), saved('oak', OAK))
+  noteAnotherThere(HAZEL, 'oak')
+  w.at[HAZEL] = 'x'
+  during()
+  sendStop({ id: null, apiUrl: HAZEL, name: 'x', store: null })
+  await run(100)
+  expect(w.stops).toContain('x')
 })
