@@ -9,6 +9,7 @@
  * - Tokens sit in localStorage on this origin (https or loopback) and in memory elsewhere, under the same keys
  *   and with the same posture as Control's, which is a different origin.
  */
+import { accountView } from './shown-account'
 import { buildAuthorizeUrl } from '@/services/oauth/url'
 import { challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
 import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, CALLBACK_PATH, REFRESH_KEY, TOKEN_KEY, TRIP_KEY, clearGeneration, clearTokensNow, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn, memory, session } from './api'
@@ -209,6 +210,10 @@ function obtain (): Promise<string | null> {
   return inflight
 }
 
+export function checkAccessToken (bearer: string) {
+  if (bearer !== read(TOKEN_KEY)) throw loginRequired()
+}
+
 function loginRequired (): ApiProblem {
   return new ApiProblem({
     status: 401, code: 'login_required', title: 'Sign in required', detail: 'Sign in to continue.', request_id: null, ext: {}, retryAfterS: null
@@ -245,11 +250,18 @@ const SIGN_OUT_WAIT_MS = 4000
 /**
  * Step 1 of sign-out: ends this client's own console session with its access token (`POST /v1/auth/sign-out`). An
  * expired token is renewed once; a failure of any kind is swallowed, because the browser-session logout and the
- * local clear that follow must always happen. Always ends with the tokens cleared.
+ * local clear that follow must still run for the same account. A changed view loads its own account instead.
  */
-export async function endClientSession (): Promise<void> {
+export async function endClientSession (): Promise<boolean> {
+  const view = accountView()
   try {
-    const call = (bearer: string) => apiFetch('/v1/auth/sign-out', { method: 'POST', bearer })
+    const call = async (bearer: string) => {
+      if (view) {
+        await view.check(bearer, 'write')
+        checkAccessToken(bearer)
+      }
+      return apiFetch('/v1/auth/sign-out', { method: 'POST', bearer, headers: view?.headers(bearer) })
+    }
     const run = async () => {
       // Only a refresh token left: renew first, as for an expired one.
       let token = read(TOKEN_KEY) ?? await refresh()
@@ -264,7 +276,9 @@ export async function endClientSession (): Promise<void> {
     }
     await Promise.race([run(), new Promise<void>(resolve => setTimeout(resolve, SIGN_OUT_WAIT_MS))])
   } catch { /* never blocks the sign-out */ }
+  if (view && !view.open) return false
   clearAccountTokens()
+  return true
 }
 
 /** For tests. */

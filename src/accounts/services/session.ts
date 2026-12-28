@@ -194,7 +194,10 @@ export async function signOut (doc: Document = document): Promise<void> {
   // 1. the client's own session (bearer), 2. the browser session (the form below), 3. the tokens here. Each step
   // survives the failure of the one before it.
   try {
-    await (await import('./oauth')).endClientSession()
+    if (!await (await import('./oauth')).endClientSession()) {
+      leaving = false
+      return
+    }
   } catch { /* the chunk did not load: the tokens go in step 3 below */ }
   let form: HTMLFormElement | null = null
   try {

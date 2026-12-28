@@ -41,6 +41,7 @@ export class ApiOffline extends Error {
 
 export interface ApiFetchOptions {
   method?: string
+  cache?: RequestCache
   body?: unknown
   bearer?: string
   signal?: AbortSignal
@@ -104,6 +105,7 @@ export async function apiFetch<T = unknown> (
     response = await fetch(path, {
       method: options.method ?? 'GET',
       credentials: 'same-origin',
+      cache: options.cache,
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: options.signal

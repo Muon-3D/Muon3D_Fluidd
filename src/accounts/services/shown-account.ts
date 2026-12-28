@@ -1,0 +1,99 @@
+import { apiFetch, ApiProblem, session } from './api'
+import type { AccountMe } from './account-api'
+
+const noticeKey = 'muon.accounts.view-changed'
+let active: AccountView | undefined
+
+function unavailable () {
+  return new ApiProblem({
+    status: 409,
+    code: 'account_changed',
+    title: 'Reload the page to confirm your account.',
+    detail: '',
+    request_id: null,
+    retryAfterS: null,
+    ext: {}
+  })
+}
+
+/** The first profile loaded by this shell stays its reference until unmount. */
+class AccountView {
+  private id?: string
+  private verified?: string
+  private pending?: { bearer: string, profile: Promise<AccountMe> }
+  private leaving = false
+
+  close () {
+    if (active === this) active = undefined
+    this.verified = undefined
+    this.pending = undefined
+  }
+
+  get open () {
+    return this === active && !this.leaving
+  }
+
+  assertOpen () {
+    if (!this.open) throw unavailable()
+  }
+
+  async check (bearer: string, action: 'profile' | 'write' | 'read') {
+    this.assertOpen()
+    if (action === 'write' && !this.id) throw unavailable()
+    if (action === 'read' && this.verified === bearer) return
+    // Initial reads and requests sharing a renewal can share the profile lookup.
+    if (this.pending?.bearer !== bearer) {
+      const profile = apiFetch<AccountMe>('/v1/me', { bearer, cache: 'no-store' })
+      this.pending = { bearer, profile }
+    }
+    const pending = this.pending
+    try {
+      const me = await pending.profile
+      this.assertOpen()
+      const id = me?.account?.id
+      if (typeof id !== 'string' || !id.trim()) throw unavailable()
+      if (this.id && this.id !== id) {
+        this.leaving = true
+        try { session()?.setItem(noticeKey, '1') } catch { /* Storage is optional. */ }
+        window.location.reload()
+        throw unavailable()
+      }
+      this.id = id
+      this.verified = bearer
+      return me
+    } finally {
+      if (this.pending === pending) this.pending = undefined
+    }
+  }
+
+  headers (bearer: string) {
+    this.assertOpen()
+    if (!this.id || this.verified !== bearer) throw unavailable()
+    return { 'X-Muon-Account': this.id }
+  }
+}
+
+export function startAccountView () {
+  active = new AccountView()
+  return active
+}
+
+export function accountView () {
+  return active
+}
+
+export function requireAccountView () {
+  if (!active) throw unavailable()
+  active.assertOpen()
+  return active
+}
+
+export function takeAccountChange () {
+  try {
+    if (session()?.getItem(noticeKey) !== '1') return false
+    session()?.removeItem(noticeKey)
+    return true
+  } catch {
+    return false
+  }
+}

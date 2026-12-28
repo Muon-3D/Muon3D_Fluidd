@@ -11,7 +11,7 @@ describe('Emailed sign-in links (6.2)', () => {
   it.each([true, false])('changes %s only when the account has been refreshed', async on => {
     const state = memberState()
     state.emailLinks = on
-    const { page, calls, settle } = await memberPage(AccountSecurityPage, state)
+    const { page, calls, settle, fetch } = await memberPage(AccountSecurityPage, state)
     const toggle = page.get(selector)
     expect(toggle.attributes('aria-checked')).toBe(String(on))
     await toggle.trigger('click')
@@ -22,7 +22,8 @@ describe('Emailed sign-in links (6.2)', () => {
     expect(calls(endpoint)).toHaveLength(1)
     expect(calls(endpoint)[0].method).toBe('PUT')
     expect(JSON.parse(String(calls(endpoint)[0].body))).toEqual({ email_links: !on })
-    expect(calls('/v1/me')).toHaveLength(2)
+    expect(fetch.mock.calls.map(([path]) => path).filter(path => path === '/v1/me' || path === endpoint))
+      .toEqual(['/v1/me', '/v1/me', endpoint, '/v1/me'])
     expect(toggle.attributes('aria-checked')).toBe(String(!on))
     expect(toggle.attributes('aria-disabled')).toBeUndefined()
     expect(toastState.items[0].kind).toBe('success')
@@ -102,7 +103,7 @@ describe('Emailed sign-in links (6.2)', () => {
   it.each([409, 404, 500])('retains the server value when saving returns %s', async status => {
     const state = memberState()
     state.emailLinks = true
-    const { page, calls, settle } = await memberPage(AccountSecurityPage, state, path => {
+    const { page, calls, settle, fetch } = await memberPage(AccountSecurityPage, state, path => {
       if (path === endpoint) return problem(status, status === 409 ? 'last_sign_in_method' : 'unavailable')
     })
     const toggle = page.get(selector)
@@ -118,7 +119,8 @@ describe('Emailed sign-in links (6.2)', () => {
     expect(toastState.items[0].kind).toBe('error')
     if (status === 409) {
       expect(toastState.items[0].text).toContain('Add a passkey or a password first')
-      expect(calls('/v1/me')).toHaveLength(2)
+      expect(fetch.mock.calls.map(([path]) => path).filter(path => path === '/v1/me' || path === endpoint))
+        .toEqual(['/v1/me', '/v1/me', endpoint, '/v1/me'])
     }
   })
 })

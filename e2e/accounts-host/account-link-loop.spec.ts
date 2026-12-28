@@ -140,6 +140,50 @@ test.describe('KAN-9877 Manage account from Control', () => {
     expect(state.tokenOwner.get(tokenB!)?.email).toBe(second.email)
   })
 
+  test('the open profile follows a sign-in in another tab and replaces the old draft', async ({ page, context }) => {
+    const state = await install(page, s => {
+      signedIn(s)
+      s.accounts.push({ ...second })
+    })
+    await page.goto('/account/profile')
+    await expect(lockup(page)).toBeVisible()
+    await page.locator('[data-tid="profile-edit-name"]').click()
+    await page.locator('#acct-profile-name').fill('Draft')
+    const tab = await context.newPage()
+    try {
+      await serveAccounts(tab, state)
+      await tab.goto('/signin')
+      await signInAs(tab, second)
+      await expect(bandName(tab, second.name)).toBeVisible()
+      await expect(bandName(page, second.name)).toBeVisible()
+      await expect(page.getByText('You’re now viewing ' + second.email + '.', { exact: true })).toBeVisible()
+      await expect(page.locator('#acct-profile-name')).toHaveCount(0)
+      expect(state.seen).not.toContain('PATCH /v1/me')
+    } finally {
+      await tab.close()
+    }
+  })
+
+  test('the same profile can save after renewal with the account shown in the header', async ({ page }) => {
+    const state = await install(page, signedIn)
+    await page.goto('/account/profile')
+    await expect(lockup(page)).toBeVisible()
+    const profile = await page.evaluate(async token => {
+      const response = await fetch('/v1/me', { headers: { Authorization: 'Bearer ' + token } })
+      return (await response.json()).account.id
+    }, await storedToken(page))
+    await page.locator('[data-tid="profile-edit-name"]').click()
+    await page.locator('#acct-profile-name').fill('Updated')
+    state.expireAccess()
+    const patch = page.waitForRequest(r => r.method() === 'PATCH' && new URL(r.url()).pathname === '/v1/me')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const change = await patch
+    expect(new URL(change.url()).origin).toBe(new URL(page.url()).origin)
+    expect(change.headers()['x-muon-account']).toBe(profile)
+    await expect(bandName(page, 'Updated')).toBeVisible()
+    await expect(page.getByText(/You’re now viewing/)).toHaveCount(0)
+  })
+
   test('expired token on the account page refreshes, no sign-in page', async ({ page }) => {
     const state = await install(page, signedIn)
     await page.goto('/account')

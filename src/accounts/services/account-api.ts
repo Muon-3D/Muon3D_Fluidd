@@ -8,6 +8,7 @@
  * disabled state cleanly.
  */
 import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
+import { accountView, requireAccountView } from './shown-account'
 import { leaveDoneNotice } from './notices'
 import { phoneApprovalEnabled } from './phone-feature'
 
@@ -358,8 +359,20 @@ const BEARER = /^\/v1\/(?:me|tokens|config|auth\/sign-out|printers(?!\/[^/?]+\/a
 
 function req<T> (method: string, path: string, body?: unknown, responseType?: 'zip'): Promise<T> {
   if (!BEARER.test(path)) return apiFetch<T>(path, { method, body, responseType })
-  // The OAuth code loads on the first authenticated call, not with the first paint.
-  return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer, responseType })))
+  const write = method !== 'GET'
+  const view = accountView()
+  const profile = !write && path === '/v1/me'
+  return import('./oauth').then(m => m.withAccountToken(async bearer => {
+    if (!view && write) throw new Error('Load your account before making changes.')
+    const me = await view?.check(bearer, profile ? 'profile' : write ? 'write' : 'read')
+    if (view) {
+      m.checkAccessToken(bearer)
+      view.assertOpen()
+      if (profile) return me as T
+    }
+    const headers = write ? view?.headers(bearer) : undefined
+    return apiFetch<T>(path, { method, body, bearer, responseType, headers })
+  }))
     .catch(err => {
       if (err instanceof ApiProblem && err.status === 403 && /^(?:HTTP[ _]?403|Forbidden|403|$)/i.test(err.title)) {
         const title = confirmationMessage(err)
@@ -369,8 +382,20 @@ function req<T> (method: string, path: string, body?: unknown, responseType?: 'z
     })
 }
 
-function registration<T> (path: '/v1/me/passkeys/options' | '/v1/me/passkeys', bearer?: string, body?: unknown) {
-  return bearer ? apiFetch<T>(path, { method: 'POST', bearer, body }) : req<T>('POST', path, body)
+// A confirmation session has its own lifetime. Renew only the page session.
+export async function confirmationHeaders () {
+  const view = requireAccountView()
+  const oauth = await import('./oauth')
+  return oauth.withAccountToken(async bearer => {
+    await view.check(bearer, 'write')
+    oauth.checkAccessToken(bearer)
+    return view.headers(bearer)
+  })
+}
+
+async function registration<T> (path: '/v1/me/passkeys/options' | '/v1/me/passkeys', bearer?: string, body?: unknown) {
+  if (!bearer) return req<T>('POST', path, body)
+  return apiFetch<T>(path, { method: 'POST', bearer, body, headers: await confirmationHeaders() })
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {

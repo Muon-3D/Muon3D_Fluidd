@@ -1,6 +1,6 @@
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
 import { apiFetch, ApiProblem, clearGeneration } from '../../services/api'
-import { accountsApi, isUnauthorized, type ReauthBody } from '../../services/account-api'
+import { accountsApi, confirmationHeaders, isUnauthorized, type ReauthBody } from '../../services/account-api'
 import { endPasskeySession } from '../../services/passkey'
 import type { SignInSession } from '../../services/session'
 import { showToast } from '../../ui/toast'
@@ -13,13 +13,13 @@ type Confirmation = SignInSession & { account: { id: string } }
 async function confirm (email: string, { password, code }: ReauthBody) {
   try {
     return await apiFetch<Confirmation>('/v1/auth/sign-in', {
-      method: 'POST', body: { email, password, device: 'Muon3D sign-in', refresh: false }
+      method: 'POST', headers: await confirmationHeaders(), body: { email, password, device: 'Muon3D sign-in', refresh: false }
     })
   } catch (err) {
     if (!(err instanceof ApiProblem) || err.status !== 403 || !err.ext.mfa_required ||
       typeof err.ext.mfa_token !== 'string' || !code) throw err
     return apiFetch<Confirmation>('/v1/auth/mfa', {
-      method: 'POST', body: { mfa_token: err.ext.mfa_token, code }
+      method: 'POST', headers: await confirmationHeaders(), body: { mfa_token: err.ext.mfa_token, code }
     })
   }
 }
@@ -63,7 +63,7 @@ export async function enrollPasskey (page: AccountPageState) {
         ? page.withReauth(finish, 'To save your first staff passkey, wait for a new code or use an unused recovery code.', 'code')
         : finish({}))
     } finally {
-      if (session?.token) await endPasskeySession(session).catch(() => { /* Expires in ten minutes. */ })
+      if (session?.token) await endPasskeySession(session, session.account?.id).catch(() => { /* Expires in ten minutes. */ })
     }
   }
 

@@ -1,4 +1,4 @@
-import { computed, inject, provide, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, inject, onBeforeUnmount, provide, ref, type ComputedRef, type Ref } from 'vue'
 import {
   accountsApi,
   ApiProblem,
@@ -10,7 +10,8 @@ import {
   type AccountPrinter,
   type ReauthBody
 } from '../../services/account-api'
-import { clearGeneration } from '../../services/api'
+import { startAccountView, takeAccountChange } from '../../services/shown-account'
+import { clearGeneration, TOKEN_KEY } from '../../services/api'
 import { showToast } from '../../ui/toast'
 
 type ConfirmationMode = 'enroll' | 'code' | 'password' | 'method' | 'normal'
@@ -55,6 +56,17 @@ export const ACCOUNT_PAGE_KEY = Symbol('AccountPageState')
 const KEY = ACCOUNT_PAGE_KEY
 
 export function provideAccountPage (): AccountPageState {
+  const view = startAccountView()
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === TOKEN_KEY && event.newValue) {
+      accountsApi.me().catch(() => { /* The next request checks the profile again. */ })
+    }
+  }
+  window.addEventListener('storage', onStorage)
+  onBeforeUnmount(() => {
+    window.removeEventListener('storage', onStorage)
+    view.close()
+  })
   const me = ref<AccountMe | null>(null)
   const printers = ref<AccountPrinter[]>([])
   const printersLoaded = ref(false)
@@ -78,6 +90,9 @@ export function provideAccountPage (): AccountPageState {
     try {
       const current = await accountsApi.me()
       me.value = current
+      if (takeAccountChange()) {
+        showToast({ kind: 'info', text: `You’re now viewing ${current.account.email || current.account.name}.` })
+      }
       const initial = current.account.images
       accountsApi.images().then(images => {
         if (me.value === current && current.account.images === initial) current.account.images = images

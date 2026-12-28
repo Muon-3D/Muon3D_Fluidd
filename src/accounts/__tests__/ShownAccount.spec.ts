@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPasskey } from '@/services/account/webauthn'
 import { accountsApi } from '../services/account-api'
 import { TOKEN_KEY, REFRESH_KEY } from '../services/api'
+import { resetSignOutForTests, signOut } from '../services/session'
 import { resetOAuthForTests } from '../services/oauth'
 import { toastState } from '../ui/toast'
 import AccountProfilePage from '../views/account/AccountProfilePage.vue'
@@ -19,6 +20,7 @@ vi.mock('@/services/account/webauthn', () => ({
 const reload = vi.fn()
 beforeEach(() => {
   resetOAuthForTests()
+  resetSignOutForTests()
   reload.mockClear()
   vi.stubGlobal('location', { ...window.location, reload })
 })
@@ -34,7 +36,7 @@ const changes: [string, () => Promise<unknown>][] = [
   ['add passkey', () => accountsApi.passkeyCreate('create', {}, 'Device')],
   ['rename passkey', () => accountsApi.renamePasskey('key', 'Device')],
   ['remove passkey', () => accountsApi.removePasskey('key')],
-  ['create token', () => accountsApi.createToken({ name: 'Tool', apps: ['cli'], permissions: ['files:read'] })],
+  ['create token', () => accountsApi.createToken({ name: 'Tool', expires_in_days: 90, apps: ['cli'], permissions: ['files:read'] })],
   ['revoke token', () => accountsApi.revokeToken('token')],
   ['leave printer', () => accountsApi.removePrinter('printer')],
   ['picture', () => accountsApi.updateImage('picture', null)],
@@ -173,4 +175,46 @@ it('checks the visible account even with a separate passkey confirmation session
   expect(calls('/v1/me/passkeys').filter(call => call.method === 'POST')).toHaveLength(0)
   expect(reload).toHaveBeenCalledOnce()
   expect(state.validAccess.has('fixture-confirmation')).toBe(false)
+  for (const route of ['/v1/auth/sign-in', '/v1/auth/mfa', '/v1/auth/sign-out']) {
+    expect(new Headers(calls(route)[0].headers).get('X-Muon-Account')).toBe(originalId)
+  }
+})
+
+it('checks which account is shown before signing out from the account menu', async () => {
+  const { sent, renew } = await shown()
+  const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
+  renew()
+  await signOut()
+  expect(reload).toHaveBeenCalledOnce()
+  expect(sent).toHaveLength(0)
+  expect(submit).not.toHaveBeenCalled()
+  expect(localStorage.getItem(TOKEN_KEY)).toBe(next)
+})
+
+it('includes the shown account when ending its own session', async () => {
+  const { sent, originalId } = await shown(true)
+  const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
+  localStorage.setItem(TOKEN_KEY, next)
+  await signOut()
+  expect(sent).toHaveLength(1)
+  expect(new Headers(sent[0].headers).get('X-Muon-Account')).toBe(originalId)
+  expect(submit).toHaveBeenCalledOnce()
+})
+
+it('does not send a change if the profile has no id', async () => {
+  const { fetch, sent } = await shown()
+  fetch.mockResolvedValueOnce(Response.json({ account: {} }))
+  await expect(accountsApi.rename('Changed')).rejects.toThrow()
+  expect(sent).toHaveLength(0)
+})
+
+it('checks a token rotation while reading the profile', async () => {
+  const { fetch, originalId, sent } = await shown()
+  fetch.mockImplementationOnce(async () => {
+    localStorage.setItem(TOKEN_KEY, next)
+    return Response.json({ account: { id: originalId } })
+  })
+  await accountsApi.deleteAccount().catch(() => {})
+  expect(sent).toHaveLength(0)
+  expect(reload).toHaveBeenCalledOnce()
 })
