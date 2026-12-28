@@ -24,7 +24,7 @@ function tune (sync: LiveSync, { axis = 'x' as 'x' | 'y', first = 47, last = 67,
   const whole = (last - first) / 2
   const real = (t: number) => slideAt(Math.min(whole, (t - at - lag) / 1000))
   const drawn: Array<{ t: number, x: number, y: number }> = []
-  let shaking: MachineState['shaking'] = null
+  let shaking = null as MachineState['shaking']
   for (let t = at; t < at + lag + whole * 1000 + 1500; t += 10) {
     // Two lines a second, each whole frequency; the last ones come before their motion does.
     const hz = Math.min(last, first + Math.floor((t - at) / 500))
