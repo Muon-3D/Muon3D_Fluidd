@@ -73,8 +73,19 @@ printer before trusting it. This page says what holds that, and what to do when 
      back the stop's own connection when it says nothing, and the page's connection.
    - `tookHere` and `refusedThere`: who took or refused the stop there; each request way keeps its own, from its own answer,
      and no other way reads them. A connection made again is judged by what it says itself (`backOnSocket`).
-   - The shared answer of who is at an address (one second): for judging and for the words; a send waits for it nowhere,
-     and asking on always asks afresh. Once the press is over, no answer is noted anywhere.
+   - The shared answer of who is at an address: one question an address, shared for one second after its answer
+     (`WHO_STANDS_MS`). It is asked beside each stop, never before it. A way whose stop has been answered waits for it before
+     its next try, for 1.5 s at most (`WHO_MS`): no first send waits for it, and asking on always asks afresh.
+   - The end of a press, for what is noted: "Stopped" by an address's word asks that address once more, for one second
+     (`ONCE_MORE_MS`). The press ends when that second is over, not when "Stopped" shows: until then whatever names itself
+     there still counts, and can take "Stopped" back (`over && onceMore !== 'open'`, in `noteSaid`, in the answer of who is
+     at the address, in judging a way's answer, in `anotherAnswers` and in `askQuietly`). After it, no answer is noted
+     anywhere. "The rest of its press" means up to that end.
+   - `stoppedAt` (`printerStopped`): the printers that have said, by their own word, that they stopped, for as long as the
+     page is open. What goes by such a printer's key ends, in this press and in any other under way, and a later press goes
+     by that key only where it was kept after that. That is a proven stop of that printer, never of another.
+   - The ways of one printer share one abort: this printer's own ways (`ownWays`), and each kept key's (`keyWays`). It ends
+     them all once that printer has proved its stop, or when the press expires; nothing else aborts them.
    - `done`, a printer that has stopped (`late`, `needless`): a proven stop. A confirmation by another press ends this
      press's ways there (`addressDone`) only where it is this printer's own id.
    - The kept keys' marks (`dropped`, `finished`, `heldBack`, `saidNo`): each key way's own answer, or the person's word.

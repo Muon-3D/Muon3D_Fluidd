@@ -631,8 +631,10 @@ src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" was taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: %s before that: what was taken on it stays unproven
 src/services/control/__tests__/stop-own-word.spec.ts :: %s says nothing against it: stopped, as ever
 src/services/control/__tests__/stop-own-word.spec.ts :: a press for that printer confirms at the address: no word of this one
+src/services/control/__tests__/stop-own-word.spec.ts :: a printer saved here as another names itself over the page's connection 300 ms after "Stopped": taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a printer saved without an id or a name of its own: another saved printer's real name there, %s
 src/services/control/__tests__/stop-own-word.spec.ts :: a request that is sent again goes by the question asked beside it, not by the one before
+src/services/control/__tests__/stop-own-word.spec.ts :: a second way's stop is answered after "Stopped", and who is there says another printer took it: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself, and another real name answers in the second asked once more: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself: its answer names a printer saved here as another in the second asked once more, which gets no answer: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: an address that says it is another printer gets nothing more, %s
@@ -645,9 +647,11 @@ src/services/control/__tests__/stop-own-word.spec.ts :: another one has named it
 src/services/control/__tests__/stop-own-word.spec.ts :: another press for the learned one is confirmed at the address: no word of this one
 src/services/control/__tests__/stop-own-word.spec.ts :: another press stops that printer: its ways end here too, and the address gets nothing more either, as ever
 src/services/control/__tests__/stop-own-word.spec.ts :: another printer names itself then: taken back
+src/services/control/__tests__/stop-own-word.spec.ts :: another printer saved here names itself over a connection made again 300 ms after "Stopped": taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: another real name at a printer's address, %s: no "Stopped" that stands
 src/services/control/__tests__/stop-own-word.spec.ts :: another saved entry holds its id, %s: it gets the stop, and is not called stopped
 src/services/control/__tests__/stop-own-word.spec.ts :: asked once more there: another one takes it back
+src/services/control/__tests__/stop-own-word.spec.ts :: in the second asked once more, an answer with no id but another real name: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: it called itself by another real name when it opened, %s: it gets the stop, and is not called stopped, not for a moment
 src/services/control/__tests__/stop-own-word.spec.ts :: it calls itself by %s: stopped, as ever
 src/services/control/__tests__/stop-own-word.spec.ts :: it is another printer's, so it is left, and then this one answers there: never "Stopped"

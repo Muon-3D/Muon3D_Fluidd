@@ -864,7 +864,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const stands = () => keyProven || !(tookBack || mixed(provenAt))
     /** Whatever goes wrong in noting a name, it must cost neither a stop nor the answer it came with (KAN-14344). */
     const noteSaid = (address: string, id: string | null | undefined, name?: string | null) => {
-      if (over) return
+      // The press ends when the once-more second is over: until then, who names itself there still counts (`onceMore`).
+      if (over && onceMore !== 'open') return
       try {
         noteName(address, id, name)
         // This one has named itself at its own address again: what was said of another printer there no longer stands.
@@ -1549,8 +1550,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
                 })
       if (!said) asked.set(address, { at: Date.now(), answer })
       answer.then(found => {
-        // Once the press is over, what is answered is noted nowhere.
-        if (over) return
+        // Once the press is over, the once-more second included, what is answered is noted nowhere.
+        if (over && onceMore !== 'open') return
         if (found.who === 'other') return anotherAnswers(address, found)
         if (found.who === 'this') {
           namedThere(address, expected || metAt)
@@ -1742,8 +1743,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       reword()
       const judged = question.then(found => {
         questions.delete(question)
-        // Once the press is over, what is answered is noted nowhere.
-        if (over) return
+        // Once the press is over, the once-more second included, what is answered is noted nowhere.
+        if (over && onceMore !== 'open') return
         if (found.who === 'other' && found.id) taken?.(found.id)
         judge(address, found, true)
       })
