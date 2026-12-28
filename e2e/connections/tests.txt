@@ -516,7 +516,7 @@ src/services/control/__tests__/stop-lan.spec.ts :: a 401 from the service, after
 src/services/control/__tests__/stop-lan.spec.ts :: a browser with no local network access blocks it as mixed content: not sent
 src/services/control/__tests__/stop-lan.spec.ts :: a grant that names another printer: the stop is never called stopped by that way, and nothing goes there (KAN-14048)
 src/services/control/__tests__/stop-lan.spec.ts :: a plain refusal starts no wait: both paths are tried again, and on the next press
-src/services/control/__tests__/stop-lan.spec.ts :: a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s
+src/services/control/__tests__/stop-lan.spec.ts :: a refusal that names an unknown key holds only the ordinary path, at that address, for the rest of that press: the next press dials it afresh
 src/services/control/__tests__/stop-lan.spec.ts :: a renewal that gets no answer is tried once, and the Muon3D way ends
 src/services/control/__tests__/stop-lan.spec.ts :: a renewal that works, and a grant that still says 401: asked once more, and the way ends
 src/services/control/__tests__/stop-lan.spec.ts :: a session of its own: only once one is up (the printer %s)
@@ -536,7 +536,8 @@ src/services/control/__tests__/stop-lan.spec.ts :: raises no local network promp
 src/services/control/__tests__/stop-lan.spec.ts :: stays a way for each press when a list that was read no longer names it
 src/services/control/__tests__/stop-lan.spec.ts :: still knows the printer by the session it holds, with nothing else left to say which
 src/services/control/__tests__/stop-lan.spec.ts :: to a plain address from this HTTPS page, with local network access %s
-src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets another printer, that address is not dialled again (KAN-14048)
+src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets a printer saved here as another one, named at that address: no plain stop goes there
+src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets a printer that does not say who it is, that address is not dialled again, and the plain stop still goes there
 src/services/control/__tests__/stop-lan.spec.ts :: with %s of pinned certificates, nothing is dialled
 src/services/control/__tests__/stop-lan.spec.ts :: with every dial refused and %i address(es): spaced tries, within the limits
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the browser is allowed, when its question is answered during the press
@@ -768,6 +769,8 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: an address naming a
 src/services/control/__tests__/stop-right-printer.spec.ts :: an address never gives "Stopped", though it is the printer seen there before
 src/services/control/__tests__/stop-right-printer.spec.ts :: an answer without an id leaves standing who named itself last
 src/services/control/__tests__/stop-right-printer.spec.ts :: an earlier press that is still waiting is dropped with it
+src/services/control/__tests__/stop-right-printer.spec.ts :: an id saved nowhere that answers by the name this printer last gave itself: the words say it may have been set up afresh
+src/services/control/__tests__/stop-right-printer.spec.ts :: an id saved nowhere took the request's stop, then another printer saved here answered there: a page connection made again that says that id still gets the stop
 src/services/control/__tests__/stop-right-printer.spec.ts :: an id that is no text costs it none of its ways
 src/services/control/__tests__/stop-right-printer.spec.ts :: an id the page itself was opened by still confirms
 src/services/control/__tests__/stop-right-printer.spec.ts :: an unsaved printer named ${when}: not confirmed, and nothing is held back
@@ -775,6 +778,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: and every repeat go
 src/services/control/__tests__/stop-right-printer.spec.ts :: and so on the printer's own page while it is not open
 src/services/control/__tests__/stop-right-printer.spec.ts :: and stopped once it says who it is within the press, by the very name the entry is saved under
 src/services/control/__tests__/stop-right-printer.spec.ts :: and the address the moment it says it is Hazel again
+src/services/control/__tests__/stop-right-printer.spec.ts :: another press is confirmed by another printer's id at its address: this press goes on sending there, and Hazel gets it once she answers
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer at another address: Oak gets nothing
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer saved here answers at its address: the notice says so at once, while the address is asked on
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer saved here has its address for a while: it gets nothing, the address is asked on, and Hazel gets the stop once she is back
@@ -879,6 +883,8 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: the stop goes out a
 src/services/control/__tests__/stop-right-printer.spec.ts :: the stop goes the moment the address has given an id nobody here knows, once, and is never called "Stopped"
 src/services/control/__tests__/stop-right-printer.spec.ts :: the two minutes run out while a new press still tries: nothing more goes to Oak
 src/services/control/__tests__/stop-right-printer.spec.ts :: this printer has proved itself by its own key first: an id saved nowhere at its saved address gets nothing
+src/services/control/__tests__/stop-right-printer.spec.ts :: this printer named at its address once the press is over: noted nowhere
+src/services/control/__tests__/stop-right-printer.spec.ts :: this printer that the account shows online, sent to again after another took it, where an id saved nowhere was last named and the address is locked: it still gets the stop
 src/services/control/__tests__/stop-right-printer.spec.ts :: though the socket answers before any timer: the address gets exactly one
 src/services/control/__tests__/stop-right-printer.spec.ts :: two entries of one printer: only the mark of the one that was pressed goes
 src/services/control/__tests__/stop-right-printer.spec.ts :: two entries remember Oak, and Oak is stopped from its own card: both forget it
@@ -904,6 +910,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: with the nearby lis
 src/services/control/__tests__/stop-right-printer.spec.ts :: with the socket still coming back to an address where another was heard: nothing sent, not confirmed yet, until the press ends
 src/services/control/__tests__/stop-right-printer.spec.ts :: with the socket to it still coming back: not confirmed yet, until the press ends
 src/services/control/__tests__/stop-right-printer.spec.ts :: without a word on who it is not: whom this page's socket named at the address still does not confirm a card
+src/services/control/__tests__/stop-right-printer.spec.ts :: without an id, the address locked, and another printer saved here the last to name itself there: the stop still goes there
 src/services/control/__tests__/stop-table.spec.ts :: %s
 src/services/control/__tests__/stop-table.spec.ts :: %s
 src/services/control/__tests__/stop-table.spec.ts :: %s

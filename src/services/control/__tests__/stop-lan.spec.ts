@@ -166,27 +166,42 @@ describe('what one press asks of the printer (KAN-12853)', () => {
     expect(total).toBeLessThanOrEqual(16)
   })
 
-  it('where the dial meets another printer, that address is not dialled again (KAN-14048)', async () => {
+  /** Every dial by the printer's key meets another printer at its saved address; `there`: who that address says it is. */
+  const meetsAnother = async (there: string | null, extra: Array<Record<string, unknown>> = []) => {
     vi.useFakeTimers()
     vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'granted' }) } })
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
+      if (there && String(url) === 'http://192.168.1.20/server/muon/identity') return new Response(JSON.stringify({ result: { endpoint_id: there } }))
+      throw new TypeError('Failed to fetch')
+    }))
     const dial = vi.spyOn(iroh, 'dialWebTransport').mockRejectedValue(new Error('wt: wrong printer'))
     vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
     discoveryState.cloud = [{ printerId: 'p1', name: 'Elm', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 7128, cert_hashes: ['abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='] } }] as never
     const saved = store.state.config.instances
-    store.state.config.instances = [{ apiUrl: 'http://192.168.1.20', endpointId: 'p1', name: 'Elm' }] as never
+    store.state.config.instances = [{ apiUrl: 'http://192.168.1.20', endpointId: 'p1', name: 'Elm' }, ...extra] as never
     try {
       const outcome = sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })
       await vi.advanceTimersByTimeAsync(10_000)
       await outcome
-      // Once on each of the two paths.
-      expect(dial).toHaveBeenCalledTimes(2)
-      // Nobody was heard there, but the printer's own key met another one: no plain stop goes to it.
-      expect(vi.mocked(fetch).mock.calls.filter(call => String(call[0]) === 'http://192.168.1.20/printer/emergency_stop')).toEqual([])
+      const plain = vi.mocked(fetch).mock.calls.filter(call => String(call[0]) === 'http://192.168.1.20/printer/emergency_stop')
+      return { dials: dial.mock.calls.length, plain: plain.length }
     } finally {
       store.state.config.instances = saved
       vi.useRealTimers()
     }
+  }
+
+  it('where the dial meets a printer that does not say who it is, that address is not dialled again, and the plain stop still goes there', async () => {
+    const { dials, plain } = await meetsAnother(null)
+    // Once on each of the two paths.
+    expect(dials).toBe(2)
+    expect(plain).toBeGreaterThan(0)
+  })
+
+  it('where the dial meets a printer saved here as another one, named at that address: no plain stop goes there', async () => {
+    const { dials, plain } = await meetsAnother('oak', [{ apiUrl: 'http://192.168.1.30', endpointId: 'oak', name: 'Oak' }])
+    expect(dials).toBe(2)
+    expect(plain).toBe(0)
   })
 
   /**
@@ -229,13 +244,14 @@ describe('what one press asks of the printer (KAN-12853)', () => {
     expect(second.ordinary).toBeGreaterThan(first.ordinary)
   })
 
-  it('a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s', async () => {
+  it('a refusal that names an unknown key holds only the ordinary path, at that address, for the rest of that press: the next press dials it afresh', async () => {
     const { first, atOnce, second } = await twice(Object.assign(new Error('wt: refused'), { kind: 'refused', code: 0x040a }))
     expect(first.ordinary).toBe(1)
     expect(first.stop).toBeGreaterThan(1)
     expect(atOnce.stop).toBe(first.stop + 1)
+    expect(atOnce.ordinary).toBe(2)
     expect(second.stop).toBeGreaterThan(atOnce.stop)
-    expect(second.ordinary).toBe(1)
+    expect(second.ordinary).toBe(2)
     expect(second.stop).toBeGreaterThan(first.stop)
   })
 

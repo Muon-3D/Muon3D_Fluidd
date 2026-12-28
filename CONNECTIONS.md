@@ -69,15 +69,28 @@ printer before trusting it. This page says what holds that, and what to do when 
      printer's own address asks on (`backThere`).
    - `savedOtherAt` (`heldThere`): of those, where a printer saved here as another one answered. The only thing that holds
      back the stop's own connection when it says nothing, and the page's connection.
-   - `tookAt` and `refusedThere`: who took or refused the stop there; read only by the request way that got that answer.
+   - `tookHere` and `refusedThere`: who took or refused the stop there; each request way keeps its own, from its own answer,
+     and no other way reads them. A connection made again is judged by what it says itself (`backOnSocket`).
    - The shared answer of who is at an address (one second): for judging and for the words; a send waits for it nowhere,
-     and asking on always asks afresh.
-   - `done`, a confirmation by another press (`addressDone`), a printer that has stopped (`late`, `needless`): a proven stop.
+     and asking on always asks afresh. Once the press is over, no answer is noted anywhere.
+   - `done`, a printer that has stopped (`late`, `needless`): a proven stop. A confirmation by another press ends this
+     press's ways there (`addressDone`) only where it is this printer's own id.
    - The kept keys' marks (`dropped`, `finished`, `heldBack`, `saidNo`): each key way's own answer, or the person's word.
    - A connection left (`leftBehind`): it named a printer saved here as another one.
-   - In `stop-ways.ts`: the last printer named at an address before the press (`anotherLastAt`) asks first only where it
-     is saved here, and only for a printer with an id. A way by a printer's key does not dial an address again where its
-     own dial met another printer.
+   - In `stop-ways.ts`:
+     - the last printer named at an address before the press (`anotherLastAt`) asks first only where it is saved here, and
+       only for a printer with an id. Being online in the account or in a list holds nothing back;
+     - a forgotten entry without an id counts as a printer saved without one: silent or locked, its address gets the stop
+       (`atLostAddress`);
+     - a key way does not dial an address again where its own dial met another printer (its own answer). For the other
+       ways that counts (`metAnother`) only where the address then names a printer saved here as another one: the dial
+       itself does not say which printer it met, so the address is asked, and nothing waits for that;
+     - a key that the printer did not know holds back that way's next dial (`notKnown`) for the rest of that press only:
+       every press dials each way afresh.
+   - In `stop-socket.ts`: one connection of the stop's own per address, shared by the presses under way (`making`). Each
+     press sends its own stop over it; what it said of who it is counts for each as that connection's own answer.
+   - The report a way gets (`gone`, `needless`) reads these records too: it is listed with them, as a way's reader can sit
+     behind such a callback in another file and so be missed when the records are only looked up by name.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
@@ -217,6 +230,14 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-14631, `stop-lan.spec.ts`, "a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s":
+  that wait no longer outlives its press, so the next press dials the ordinary path afresh. Now "a refusal that names an
+  unknown key holds only the ordinary path, at that address, for the rest of that press: the next press dials it afresh".
+- KAN-14631, `stop-lan.spec.ts`, "where the dial meets another printer, that address is not dialled again (KAN-14048)":
+  a dial that met a printer which does not say who it is no longer holds back the plain stop there. Split in two: "where
+  the dial meets a printer that does not say who it is, that address is not dialled again, and the plain stop still goes
+  there", and "where the dial meets a printer saved here as another one, named at that address: no plain stop goes there".
 
 - KAN-14583, `new-identity-13215.spec.ts`, "Hazel is online in the account and a stranger has her old address: her card's stop never goes to the stranger":
   split in two. Being online in the account proves nothing in a press: an id saved nowhere here that answers at the card's

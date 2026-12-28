@@ -10,7 +10,7 @@
  * Every press dials the printer's own way anew, whatever was refused before it (KAN-14048): the ways over a held connection
  * send on it, and the ways beside them make their own.
  */
-import { heardThere, knownThere, namedLast, noteAnotherThere, noteSeen, seenThere, spellings, useAliases } from './connection-proof'
+import { heardThere, namedLast, noteAnotherThere, noteSeen, seenThere, spellings, useAliases } from './connection-proof'
 import { signInFor } from './sign-in'
 import { openLine, socketOf, type StopLine } from './stop-socket'
 import { idText, idTexts, normalId } from '@/services/muon-cloud/ids'
@@ -168,9 +168,14 @@ function overHeld (id: string): Send {
   }
 }
 
-/** After a printer did not know this browser's key, the least wait before that way dials it again: it lets few such in. */
+/**
+ * After a printer did not know this browser's key, the least wait before that way dials it again in the same press: it lets
+ * few such in. Every press dials each way afresh (`newPress`).
+ */
 export const UNKNOWN_KEY_GAP_MS = 10_000
 const notKnown = new Map<string, number>()
+/** A new press: what a printer said of this browser's key in an earlier one holds back none of its ways. */
+const newPress = () => notKnown.clear()
 
 /** Whether `way` is waiting out UNKNOWN_KEY_GAP_MS. */
 const gapHolds = (way: string): boolean => Date.now() - (notKnown.get(way) ?? -Infinity) < UNKNOWN_KEY_GAP_MS
@@ -182,7 +187,7 @@ export function forgetStopGaps () {
 
 /**
  * One dial of this press's own. What it says decides: a key that was removed ends the way, one not known waits
- * UNKNOWN_KEY_GAP_MS over all presses, and anything else is tried again while the press lives.
+ * UNKNOWN_KEY_GAP_MS within this press, and anything else is tried again while the press lives.
  */
 async function freshDial (way: string, dial: () => Promise<Response>): Promise<StopAnswer> {
   if (gapHolds(way)) return 'lost'
@@ -277,7 +282,7 @@ function overNewLan (id: string, press: Press): Send {
           if (ordinary && pairableRefusal(error) === 'unknown') notKnown.set(gapKey(addr), Date.now())
           if (/^wt: wrong printer/.test(message)) {
             another.add(addr)
-            press.metAnother.add(hostOfUrl(plainUrl(addr)))
+            metThere(addr, id, press)
           }
           throw error
         }
@@ -415,6 +420,8 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     if (who.verdict === 'match') report?.named?.(apiUrl, id)
     if (who.verdict === 'mismatch') report?.named?.(apiUrl, who.foundId, who.foundName)
     if (who.verdict === 'unknown' && who.foundName) report?.named?.(apiUrl, null, who.foundName)
+    // Once the press is over, what was answered is noted nowhere.
+    if (signal.aborted) return 'lost'
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
     const cannot = own && who.verdict === 'unknown' && !!who.cannot
@@ -427,7 +434,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     const afresh = isNew && (own || home)
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
-    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl) && !await shownAlive(id)))
+    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl)))
     let nobody = !cannot && !blind && (who.verdict === 'unknown' || who.verdict === 'refused') && unheard()
     if (nobody) {
       // Time for a dial by this printer's key to meet another printer at this address first.
@@ -483,11 +490,8 @@ function atLostAddress (target: StopTarget, entry: InstanceConfig, line?: StopLi
     const signIn = signInFor(apiUrl)
     // Held to no printer's key, so whoever is there is named.
     const who = line ? await line.who(['none']) : await verifyLocalIdentity(apiUrl, ['none'], WHO_MS, signIn)
-    const last = knownThere(apiUrl)
-    const goes = who.verdict === 'mismatch'
-      ? isIt(who.foundId, who.foundName)
-      // Silent or locked: only where this printer was the last to say who it is there, since this page last changed network.
-      : !!last && isIt(last, stopRoutes.nameOf?.(last))
+    // Silent or locked: it goes, as for any printer saved without an id. Nothing heard or kept before the press holds it back.
+    const goes = who.verdict === 'mismatch' ? isIt(who.foundId, who.foundName) : true
     if (goes && who.verdict === 'mismatch') noteSeen(who.foundId, apiUrl)
     else if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
     if (!goes || signal.aborted || report?.needless?.()) return 'lost'
@@ -642,6 +646,18 @@ function isHomeAddress (apiUrl: string): boolean {
  * where nothing was heard since this page last changed network, no printer saved under another id is, and no dial of this
  * press met another one. In doubt, not.
  */
+/**
+ * A dial by this printer's key met another printer at `addr`, which does not say which one it is: the address itself is
+ * asked. Only a printer saved here as another one counts (`metAnother`); one nobody here knows, or no answer, holds nothing
+ * back, and nothing waits for the question.
+ */
+function metThere (addr: string, id: string, press: Press) {
+  const url = plainUrl(addr)
+  askWho(url, [id]).then(found => {
+    if (found?.verdict === 'mismatch' && !!found.foundId && knownPrinter(found.foundId)) press.metAnother.add(hostOfUrl(url))
+  }).catch(() => { /* nobody named: nothing held back */ })
+}
+
 function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
   try {
     if (!isHomeAddress(apiUrl) || !isSavedAt(id, apiUrl) || heardThere(apiUrl)) return false
@@ -654,24 +670,6 @@ function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
       !places.some(p => !!p.id && p.id !== idText(id) && p.names.some(n => machine.has(n)))
   } catch {
     return false
-  }
-}
-
-/**
- * Whether anything shows the printer `id` alive under that id: then another id at its address is not this one installed
- * afresh, whose old id answers nowhere. In doubt it is alive, and nothing is sent to the other one.
- */
-async function shownAlive (id: string): Promise<boolean> {
-  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === idText(id)
-  try {
-    return cloudState.printers.some(p => same(p?.id) && p.online) ||
-      Object.entries(cloudState.status ?? {}).some(([key, status]) => same(key) && !!status?.reachable) ||
-      discoveryState.cloud.some(p => same(p?.printerId)) || (discoveryState.found ?? []).some(p => same(p?.endpointId)) ||
-      !!heldLanSession(id) || backgroundBluetoothFor(id) ||
-      // Held already, not one that is still being made.
-      !!await Promise.race([heldConnection(id), Promise.resolve(null)])
-  } catch {
-    return true
   }
 }
 
@@ -944,6 +942,16 @@ export const stopRoutes: StopRoutes = {
     return !!one && one === two
   },
 
+  namesGiven (id) {
+    const is = (other: unknown) => !!other && idText(other) === idText(id)
+    const names: unknown[] = [
+      cloudState.printers.find(p => is(p.id))?.name,
+      discoveryState.found.find(l => is(l.endpointId))?.name,
+      discoveryState.cloud.find(c => is(c.printerId))?.name
+    ]
+    return names.filter((n): n is string => typeof n === 'string' && !!n)
+  },
+
   nameOf (id) {
     const is = (other: unknown) => !!other && idText(other) === idText(id)
     const saved = (store.state.config.instances as InstanceConfig[]).find(i => is(i?.endpointId))
@@ -997,6 +1005,7 @@ export const stopRoutes: StopRoutes = {
     try { id = cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key } catch { /* as the press has it */ }
     const first = ways.length
     const press: Press = { at: Date.now(), metAnother: new Set() }
+    newPress()
     add(() => ({ send: overHeld(id), maybe: !heldConnection(id) }))
     add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)
     add(() => offersLan(id) ? { send: overNewLan(id, press) } : null)

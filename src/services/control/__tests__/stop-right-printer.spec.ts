@@ -7,7 +7,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { ASKS_FOR_MS, CANCEL_AFTER_MS, FAIL_AFTER_MS, askWhoTheSocketIs, dismissStop, emergencyStop, markStopped, noteKlipperReady, noteKlipperShutdown, openPrinter, sendStop, stopMarks, stopNotMine, stopShown, stopState, tryStopAgain, useStopRoutes } from '../emergency-stop'
-import { forgetAddresses, namedLast, noteAnotherThere, noteKept, noteSeen } from '../connection-proof'
+import { forgetAddresses, knownThere, namedLast, noteAnotherThere, noteKept, noteSeen } from '../connection-proof'
 import { noteReading, noteRestarted } from '../restarts'
 import { stopRoutes } from '../stop-ways'
 import { pressCardStop } from '../card-stop'
@@ -387,6 +387,16 @@ describe('a page whose printer was forgotten while it waited (KAN-13412)', () =>
     await run(1500)
     expect([...new Set(w.stops)]).toEqual(['hazel'])
     expect(stopState.phase).toBe('stopped')
+  })
+
+  it('without an id, the address locked, and another printer saved here the last to name itself there: the stop still goes there', async () => {
+    waiting(null)
+    noteAnotherThere(HAZEL, 'oak')
+    w.at[HAZEL] = 'hazel'
+    w.locked = 401
+    press()
+    await run(2000)
+    expect(w.stops).toContain('hazel')
   })
 
   it('stops the printer that says it is this one there, and never calls it stopped by its name alone', async () => {
@@ -1314,6 +1324,16 @@ describe('the card of a printer that was installed afresh: as on its own page', 
     await run(CANCEL_AFTER_MS)
     expect(w.stops).toContain('smew')
     expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, setUpAfresh: false, newName: 'Workshop' })
+  })
+
+  it('an id saved nowhere that answers by the name this printer last gave itself: the words say it may have been set up afresh', async () => {
+    w.frozen = new Set(['held', 'muon3d'])
+    discoveryState.found = [{ endpointId: 'hazel', host: '192.168.1.30', name: 'Workshop' }] as never
+    w.names.smew = 'Workshop'
+    pressed('smew')
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).toContain('smew')
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, setUpAfresh: true })
   })
 
   it('this printer has proved itself by its own key first: an id saved nowhere at its saved address gets nothing', async () => {
@@ -3673,6 +3693,67 @@ describe('another printer answers at its address for a while, during one press',
     expect(w.stops).toEqual(['hazel'])
     await run(CANCEL_AFTER_MS - 1900)
     expect(w.stops.filter(p => p === 'hazel').length).toBeGreaterThan(1)
+  })
+
+  it('an id saved nowhere took the request\'s stop, then another printer saved here answered there: a page connection made again that says that id still gets the stop', async () => {
+    account('oak')
+    onLocal('hazel', HAZEL, 'elm')
+    w.baseURL = ''
+    socket.connection = null
+    w.socketOf = null
+    press()
+    await run(300)
+    expect(w.stops).toEqual(['elm'])
+    w.at[HAZEL] = 'oak'
+    await run(1500)
+    w.silent = true
+    w.socketOf = 'elm'
+    socket.connection = { readyState: 1 }
+    askWhoTheSocketIs(HAZEL)
+    await run(500)
+    expect(w.stops.filter(p => p === 'elm')).toHaveLength(2)
+  })
+
+  it('this printer that the account shows online, sent to again after another took it, where an id saved nowhere was last named and the address is locked: it still gets the stop', async () => {
+    cloudState.printers = [{ id: 'hazel', name: 'hazel', online: true }] as never
+    w.refuses = 'muon3d'
+    w.config.instances.push(saved('hazel', HAZEL))
+    noteAnotherThere(HAZEL, 'new-one')
+    w.at[HAZEL] = 'hazel'
+    w.locked = 401
+    sendStop({ id: 'hazel', apiUrl: HAZEL, name: 'Hazel', store: null, moved: true })
+    await run(3000)
+    expect(w.stops).toContain('hazel')
+  })
+
+  it('another press is confirmed by another printer\'s id at its address: this press goes on sending there, and Hazel gets it once she answers', async () => {
+    w.deaf = true
+    pressed()
+    await run(500)
+    // A page saved without an id at the same address, whose open connection says it is Oak, is pressed and confirmed.
+    w.config.instances.push(saved(null, HAZEL, true))
+    w.config.apiUrl = HAZEL
+    w.socketOf = 'oak'
+    socket.connection = { readyState: 1 }
+    await askWhoTheSocketIs(HAZEL)
+    press()
+    await run(500)
+    w.deaf = false
+    w.at[HAZEL] = 'hazel'
+    await run(3000)
+    expect(w.stops).toContain('hazel')
+  })
+
+  it('this printer named at its address once the press is over: noted nowhere', async () => {
+    forgetAddresses()
+    w.held.add('hazel')
+    w.dial = { held: 100 }
+    w.at[HAZEL] = 'hazel'
+    w.slow = 300
+    pressed()
+    await run(1000)
+    expect(stopState.phase).toBe('stopped')
+    expect(knownThere(HAZEL)).toBeNull()
   })
 
   it('who is at its address, answered once the press is over: noted nowhere', async () => {
