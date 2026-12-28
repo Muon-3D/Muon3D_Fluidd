@@ -46,6 +46,25 @@ function print (): Toolpath {
   return { positions, ends, count: n }
 }
 
+/** Four things of one print that would only have met higher up: a round foot, two posts and a flat block. */
+function parts (): Toolpath {
+  const at: number[] = []
+  const round = (x: number, y: number, r: number, corners: number, z: number, turn = 0) => {
+    for (let i = 0; i < corners; i++) {
+      const [a, b] = [i, i + 1].map(k => (k / corners) * Math.PI * 2 + turn)
+      at.push(x + r * Math.cos(a), y + r * Math.sin(a), z, x + r * Math.cos(b), y + r * Math.sin(b), z)
+    }
+  }
+  for (let z = 0.3; z <= 54; z += 0.3) {
+    if (z <= 18) for (let r = 2; r <= 20; r += z < 1.3 || z > 17 ? 0.5 : 18) round(64, 104, r, 40, z)
+    if (z <= 54) for (const x of [104, 140]) round(x, 74, 6, 24, z)
+    if (z <= 10) for (let r = 2; r <= 22; r += z < 1.3 || z > 9 ? 0.5 : 20) round(126, 118, r, 4, z, Math.PI / 4)
+  }
+  const positions = new Float32Array(at)
+  const count = positions.length / 6
+  return { positions, ends: Float64Array.from({ length: count }, (_, i) => i + 1), count }
+}
+
 // For this page only: nothing of it is kept.
 if (query.get('reduced') === '1') modelSettings.animations = false
 const sync = new LiveSync()
@@ -113,8 +132,9 @@ function play (name: string) {
   if (!example) throw new Error(`no such state: ${name}; there are ${EXAMPLES.map(e => e.name).join(', ')}`)
   ;(form.elements.namedItem('play') as HTMLSelectElement).value = name
   sync.setPath(example.prints ? motion : null)
-  viewer.setPrint(example.printed ? path : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
-  sync.setFileDone(Math.round((example.printed ?? 0) * path.count))
+  const hangs = example.apart ? parts() : path
+  viewer.setPrint(example.printed ? hangs : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
+  sync.setFileDone(Math.round((example.printed ?? 0) * hangs.count))
   sync.clips.forget()
   sync.newPrint()
   sync.unseen()

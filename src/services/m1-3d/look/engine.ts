@@ -3,6 +3,7 @@
 import * as G from './glsl'
 import { boundsOf, camera, type Camera, type Shot } from './camera'
 import { bodyOf, fallOf, poseAt, type Track } from './fall'
+import { piecesOf } from './pieces'
 import { cross, dot, GLASS, hosePath, move, PART, place, spoolAway, spoolTurn, sub, times, unit, at, along, type Mat, type Placed, type Pose, type V3 } from './rig'
 import { beltPlaces, beltShape, marksSeen } from './belts'
 import { baseSide, connectors, headBits } from './fittings'
@@ -11,6 +12,9 @@ import { faceKey, paintFace } from './face'
 import { paintPlate } from './plate-print'
 import type { ScreenState } from '../live-state'
 import type { Heights, Look, Part } from './clips/look'
+
+/** One thing that has fallen off the plate: its stretches of lines (from, to, ...), and where it is. */
+interface Fallen { of: Path, runs: number[], at: Mat }
 
 /**
  * Draws the live M1 in its studio: plain WebGL 2, no library, no DOM beyond the canvas it is given, so it runs in a worker.
@@ -519,7 +523,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     P: Placed;
     /** The glass's underside, and where the print is that hangs from it. */
     under: Mat;
-    hang: Mat;
+    /** The things a print has fallen into, where they are; null while it hangs. */
+    fallen: Fallen[] | null;
     spoolAt: Mat;
     lights: Values;
     noz: V3;
@@ -534,27 +539,37 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const l = look.lights[part]
     return l ? by(l.colour, l.amount) : [0, 0, 0]
   }
-  /** The fall of the print that is falling, worked out when it lets go of the plate. */
-  let falls: Track | null = null
-  /** Where the print is: under the glass, or on its way down from it. */
-  function hangs (f: Frame, under: Mat): Mat {
+  /** What falls when the print lets go of the plate, each thing by itself; worked out then. `of`: the lines it is made of. */
+  let falls: Array<{ of: Path, runs: number[], track: Track }> | null = null
+  /** Where each of them is on its way down; null while the print hangs under the glass. */
+  function falling (f: Frame): Fallen[] | null {
     const ms = f.look.partFallen
     if (ms === undefined) {
       falls = null
-      return under
+      return null
     }
-    if (!falls) {
-      const body = bodyOf([{ lines: printLines, count: Math.min(f.done, print.count) }, { lines: looseLines, count: loose.count }])
-      if (body) falls = fallOf(body)
+    falls ??= [{ of: print, lines: printLines, count: Math.min(f.done, print.count) }, { of: loose, lines: looseLines, count: loose.count }]
+      .flatMap(({ of, lines, count }) => piecesOf(lines, count).runs.map(runs => ({ of, runs, body: bodyOf([{ lines, count, runs }]) })))
+      .flatMap(({ of, runs, body }) => body ? [{ of, runs, track: fallOf(body) }] : [])
+    return falls.map(({ of, runs, track }) => ({ of, runs, at: poseAt(track, ms) }))
+  }
+  /** Lines `from` to `to` of a print: as they hang, or each fallen thing's own where that is. `put`: tells the program where. */
+  function drawLines (s: Scene, of: Path, from: number, to: number, put: (at: Values) => void) {
+    if (!s.fallen) return of.draw(from, to)
+    for (const fallen of s.fallen) {
+      if (fallen.of !== of) continue
+      put({ uAt: fallen.at })
+      for (let k = 0; k < fallen.runs.length; k += 2) {
+        const [a, b] = [Math.max(from, fallen.runs[k]), Math.min(to, fallen.runs[k + 1])]
+        if (b > a) of.draw(a, b)
+      }
     }
-    return falls ? poseAt(falls, ms) : under
   }
   function scene (f: Frame): Scene {
     const cam = camera(f.shot, f.w, f.h)
     const P = place(f.pose)
     const down = move(0, -GLASS.t, 0)
     const under = times(P.glass, down)
-    const hang = hangs(f, under)
     // The studio turns with the camera, but never goes under the table or over the top with it.
     const a = f.shot.yaw
     const R = (x: number, y: number, z: number): V3 => [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)]
@@ -609,7 +624,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       cam,
       P,
       under,
-      hang,
+      fallen: falling(f),
       sun,
       lights,
       noz,
@@ -621,7 +636,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   }
 
   /** Lines shown of a big print: the mirror and the shadow need fewer. */
-  const pathValues = (s: Scene, of: Path, look: V3, px: number): Values => ({ uAt: s.hang, uSeen: s.f.look.partSeen, uLook: look, uBead: of.bead, uFat: px, uFlip: 0 })
+  const pathValues = (s: Scene, of: Path, look: V3, px: number): Values => ({ uAt: s.under, uSeen: s.f.look.partSeen, uLook: look, uBead: of.bead, uFat: px, uFlip: 0 })
 
   const RUN = { all: [0, shape.index.length], still: [0, shape.still], moves: [shape.still, shape.index.length - shape.still] } as const
   /** `head`: with what the head and the hose throw, which is left out of a picture that is kept while they move. */
@@ -657,7 +672,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     }
     if (lines > 0 && s.f.look.partSeen > 0.5) {
       pathDepth({ ...pathValues(s, print, by(unit(s.key), 4000), 0.35), uView: s.sun })
-      print.draw(0, lines)
+      drawLines(s, print, 0, lines, pathDepth)
     }
     bindShadow(shadow)
   }
@@ -757,20 +772,20 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       const high = topOf(to)
       g.path({ uHigh: high })
       const inks = s.f.inks
-      if (!inks?.length) print.draw(from, to)
+      if (!inks?.length) drawLines(s, print, from, to, g.path)
       // What was laid before a change keeps its colour: a stretch of the same lines for each.
       else {
         inks.forEach(([start, ink], i) => {
           const [a, b] = [Math.max(from, i ? start : 0), Math.min(to, inks[i + 1]?.[0] ?? to)]
           if (b <= a) return
           g.path({ uInk: ink })
-          print.draw(a, b)
+          drawLines(s, print, a, b, g.path)
         })
       }
     }
     if (loose.count) {
       g.path({ ...value(loose, 0), uNow: loose.far(loose.count), uFresh: s.f.nib && !live ? 0 : s.f.fresh * dark })
-      loose.draw(0, loose.count)
+      drawLines(s, loose, 0, loose.count, g.path)
     }
     if (live && s.f.nib) {
       g.path({ ...value(nib, last), uNow: nib.far(1), uFresh: s.f.fresh * dark })

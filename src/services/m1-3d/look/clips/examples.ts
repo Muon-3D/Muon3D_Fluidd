@@ -17,6 +17,8 @@ export interface Example {
   axes?: ReadonlyArray<{ at: number, x?: number, y?: number, z?: number, ms?: number }>;
   /** A part hangs from the glass: this share of the preview's print. */
   printed?: number;
+  /** What hangs there is several things that haven't met yet. */
+  apart?: boolean;
   /** It goes on growing by this share, over the story. */
   grows?: number;
   /** It is being printed: the head goes along its lines, as reports from a printer would have it. */
@@ -156,6 +158,7 @@ export const EXAMPLES: readonly Example[] = [
   { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true, lights: printed(30) },
   { name: 'plate', title: 'The plate comes off and goes back', steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }], lights: [...READY, ...flash(300, 'ready'), ...flash(3000, 'ready')] },
   { name: 'plate-with-print', title: 'A finished print is taken off with the plate, and the plate goes back without it', before: { part: 'unsensed' }, steps: [{ at: 300, set: { plate: 'off' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4, lights: [{ at: 0, look: 'complete' }, ...flash(300, 'ready'), ...flash(3200, 'ready')] },
+  { name: 'plate-with-parts', title: 'A print that was stopped before its parts met: each falls by itself', before: { part: 'unsensed' }, steps: [{ at: 300, set: { plate: 'off' } }, { at: 3200, set: { plate: 'on' } }], printed: 1, apart: true, lights: [...READY, ...flash(300, 'ready'), ...flash(3200, 'ready')] },
   { name: 'plate-mid-print', title: 'The plate comes off in the middle of a print, and goes back with it', before: PRINTING, steps: [{ at: 300, set: { plate: 'off', activity: 'paused', pauseReason: 'plate_removed' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4, lights: [...printed(40), ...flash(300, 'warning'), ...flash(3200, 'warning')] },
   { name: 'plate-unknown', title: 'The printer can’t say whether the plate is on', steps: [{ at: 300, set: { plate: 'unknown' } }, { at: 3000, set: { plate: 'on' } }], lights: READY },
   { name: 'part', title: 'A finished print, until somebody says the plate is clear', before: PRINTING, steps: [{ at: 600, set: { activity: 'idle', part: 'left', fan: 0, nozzle: { now: 200, target: 0 }, bed: { now: 58, target: 0 } } }, { at: 4000, set: { part: 'none' } }], printed: 1, lights: [...printed(100), { at: 600, look: 'complete' }, { at: 4000, look: 'ready' }] },
