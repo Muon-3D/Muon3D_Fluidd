@@ -24,7 +24,7 @@ class AccountView {
   private leaving = false
   private signingOut = false
 
-  beginSignOut () {
+  noteSignOutRequest () {
     this.signingOut = true
     if (this.leaving) this.rememberChange()
   }

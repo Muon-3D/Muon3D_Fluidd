@@ -279,7 +279,7 @@ const SIGN_OUT_WAIT_MS = 4000
  */
 export async function endClientSession (): Promise<boolean> {
   const view = accountView()
-  view?.beginSignOut()
+  view?.noteSignOutRequest()
   try {
     const call = async (bearer: string) => {
       if (view) {
