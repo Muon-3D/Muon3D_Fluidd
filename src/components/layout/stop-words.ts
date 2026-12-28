@@ -25,11 +25,15 @@ interface Said {
   signIn?: boolean
   /** Another printer saved here has answered at its own address, which is still being asked. */
   savedThere?: boolean
+  /** The one that took it there has an id saved nowhere here. */
+  newIdentity?: boolean
+  /** That id is one the page shows, known here after all. */
+  newKnown?: boolean
 }
 
 /** While another printer saved here answers at its address and the press is still asking there: said at once. */
 export function savedThereNow ({ phase, trying, savedThere, why }: Pick<Said, 'phase' | 'trying' | 'savedThere' | 'why'>): boolean {
-  return phase === 'failed' && trying && !!savedThere && why !== 'elsewhere' && why !== 'taken'
+  return phase === 'failed' && trying && !!savedThere && why !== 'elsewhere'
 }
 
 export const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
@@ -55,7 +59,7 @@ export const STRANGER_THERE = 'Another printer answered at its address too.'
 
 const capital = (text: string) => text && text[0].toUpperCase() + text.slice(1)
 
-export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere }: Said): { title: string, detail: string } | null {
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere, newIdentity, newKnown }: Said): { title: string, detail: string } | null {
   const Name = capital(name)
   if (phase === 'stopped') {
     const too = otherPrinter ? ` ${capital(otherPrinter)}, now at its old address, took the stop too.` : ''
@@ -70,7 +74,13 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
   if (why === 'elsewhere' && setUpAfresh) {
     return { title: `${which}: not confirmed.`, detail: `${OR_ELSE} It may have been set up afresh: add it again afterwards.` }
   }
-  if (savedThereNow({ phase, trying, savedThere, why })) return { title: `${which}: not confirmed.`, detail: `${otherAtAddress(name)} ${OR_ELSE}` }
+  // An id saved nowhere here took it there under another name: by its words, a different printer (the name decides only them).
+  if (why === 'elsewhere' && newIdentity && !newKnown) return { title: `${which}: not confirmed.`, detail: `${otherAtAddress(name)} ${OR_ELSE}` }
+  const saysThere = savedThereNow({ phase, trying, savedThere, why })
+  // While nothing has gone out that is still said first; what is at the address, and what to do, beside it.
+  if (saysThere && why !== 'taken') {
+    return { title: nothingSent ? `NOT stopped: nothing was sent to ${name}` : `${which}: not confirmed.`, detail: `${otherAtAddress(name)} ${OR_ELSE}` }
+  }
   if (why === 'unconfirmed' && trying) return { title: notConfirmedYet(name, nothingSent), detail: OR_ELSE }
   if (why === 'unconfirmed') return { title: `${Name}'s stop is not confirmed. ${OR_ELSE}`, detail: '' }
   if (why === 'refused') {
@@ -80,10 +90,8 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
   if (why === 'withheld') return { title: `Couldn't send the stop to ${name}.`, detail: OR_ELSE }
   if (why === 'unreached') return { title: `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
   if (why === 'taken') {
-    return {
-      title: `NOT stopped: nothing was sent to ${name}`,
-      detail: `${there || 'Another printer'} was the last to answer at ${name}'s address, and has its own stop under All printers. Stop ${name} on its own screen, or unplug it.`
-    }
+    const last = `${there || 'Another printer'} was the last to answer at ${name}'s address, and has its own stop under All printers. Stop ${name} on its own screen, or unplug it.`
+    return { title: `NOT stopped: nothing was sent to ${name}`, detail: saysThere ? `${otherAtAddress(name)} ${last}` : last }
   }
   if (why !== 'unreachable') return null
   return { title: offline ? `Not connected to ${name}. ${OR_ELSE}` : `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }

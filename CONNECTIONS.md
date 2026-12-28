@@ -44,9 +44,12 @@ printer before trusting it. This page says what holds that, and what to do when 
    - An id that is only what the address said before the press opens that printer's own ways at once, and confirms nothing.
    What a real name is stands in one place, for sending and for confirming (KAN-14344, `src/services/control/real-name.ts`):
    never the product's, the apps' or Klipper's and Moonraker's default name, nor an address. In doubt the stop goes.
-   A printer that was set up afresh has a new id at its old address. Where the one that answers there has an id nobody here
-   knows and this printer's own real name, it gets the stop whatever the lists still say, also from its page while that is not
-   connected. It is "not confirmed", and the notice says to add it again (KAN-14344).
+   A printer that was set up afresh has a new id at its old address. Where the one that answers at the address this printer
+   is saved at, or on its open connection, has an id nobody here knows, it gets the stop whatever name it gives, or none, and
+   whatever the lists still say: being online in the account proves nothing. Only once this printer has proved itself by its
+   own key in the same press does nothing more go there, and that proof is never waited for. It is "not confirmed". By this
+   printer's own saved name, or the last one it gave itself, the notice says to add it again; by another name, that a
+   different printer is at its address (KAN-14344, KAN-14583).
    Only the word changes with all this. A press that is not confirmed goes on trying by its own ways until its time is over.
    An address that has said it is another printer saved here gets nothing for that answer, and one nobody here knows that has
    taken the stop there gets no second one. For a printer with an id its own address is still asked again before each try,
@@ -196,6 +199,22 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-14583, `new-identity-13215.spec.ts`, "Hazel is online in the account and a stranger has her old address: her card's stop never goes to the stranger":
+  split in two. Being online in the account proves nothing in a press: an id saved nowhere here that answers at the card's
+  saved address now gets the stop, whatever name it gives, is never "Stopped", and by another name the notice says that a
+  different printer is at the card's address. That is now "Hazel is only online in the account, and an id saved nowhere
+  answers at her saved address under another name: her card's stop goes there, never "Stopped"". The other half, where the
+  printer has proved itself by its own key first and that address gets nothing, is a unit test, "this printer has proved
+  itself by its own key first: an id saved nowhere at its saved address gets nothing" in `stop-right-printer.spec.ts`.
+- KAN-14583, `stop-right-printer.spec.ts`, "a printer that is %s was not installed afresh: a stranger at its old address gets nothing":
+  for the same reason it now gets the stop: "a printer that is %s, with no word from its own key yet: an id saved nowhere at
+  its saved address gets the stop under another name, never "Stopped"".
+- KAN-14583, `new-identity-13215.spec.ts`, "installed afresh: the page works, a stop goes out at once, and the words are true"
+  and "installed afresh while its page is open: the page connects again by itself and works on": an id saved nowhere here
+  under another name than the printer's own is no longer said to be "a new identity". The notice says "Boxwood: not
+  confirmed." and "A different printer is at Boxwood's address. Stop it on the printer's screen, or unplug it." By the
+  printer's own saved name, or the last one it gave itself, it still says it may have been set up afresh.
 
 - KAN-14344, `stop-proof.spec.ts`, "an id it already had at the press does": an id that is only what the address said of itself
   proves nothing, whether it was heard before the press or during it. The stop still goes by it at once. A printer's own id proves

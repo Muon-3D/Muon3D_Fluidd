@@ -912,7 +912,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const isNamesake = (name: string | null): boolean => {
       // Only for the words: it must not cost what follows.
       try {
-        const own = everySaved().filter(i => !!ownId && holds(i, ownId)).concat({ apiUrl, name: target.savedName ?? target.name })
+        // Its saved name, or the last one the printer gave itself; a default name is none (`realName`).
+        const saved = everySaved().filter(i => !!ownId && holds(i, ownId))
+        const gave = saved.flatMap(i => { const n = (i as { ownName?: unknown }).ownName; return typeof n === 'string' ? [{ apiUrl, name: n }] : [] })
+        const own = [...saved, ...gave, { apiUrl, name: target.savedName ?? target.name }]
         return !!name && own.some(i => sameName(i, { apiUrl, name }))
       } catch { return false }
     }

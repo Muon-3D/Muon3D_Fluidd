@@ -1,7 +1,8 @@
 /**
  * KAN-13215: a printer saved here that was installed afresh has a new identity at its old address. Its page works as
- * before, a stop goes out at once, and what is said of it is true: never "Stopped", but that the identity is new. Another
- * printer that is known here is a different matter: its connection is closed, with a sentence that names it.
+ * before, a stop goes out at once, and what is said of it is true: never "Stopped", and by the name it gives either a
+ * different printer or one set up afresh. Another printer that is known here is a different matter: its connection is
+ * closed, with a sentence that names it.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
@@ -18,6 +19,8 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const NEW_ID = 'mockendpointboxwood367a'
 const OLD_ID = 'e5'.repeat(32)
 const HAZEL_ID = 'a7'.repeat(32)
+/** What is said of an id saved nowhere here that answers at Boxwood's address under another name. */
+const DIFFERENT_AT_BOXWOOD = "A different printer is at Boxwood's address. Stop it on the printer's screen, or unplug it."
 
 /** Boxwood saved under its old identity, at the address where the mock answers with the new one. */
 async function saved (page: Page, others: Array<Record<string, unknown>> = [], identity = () => NEW_ID) {
@@ -52,12 +55,12 @@ test('installed afresh: the page works, a stop goes out at once, and the words a
   await pressStop(page)
   await expect.poll(stops, { timeout: 1500 }).toBeGreaterThan(0)
   const notice = page.getByTestId('stop-notice')
-  await expect(notice).toContainText('has a new identity')
-  await expect(notice).toContainText('It calls itself Wellie and took the stop.')
-  await expect(notice).toContainText('installed afresh')
-  await expect(notice).not.toContainText(/stopped\./i)
+  // By another name than its own: a different printer is said, with what to do.
+  await expect(notice).toContainText('Boxwood: not confirmed.')
+  await expect(notice).toContainText(DIFFERENT_AT_BOXWOOD)
+  await expect(notice).not.toContainText(/stopped\.|new identity/i)
   await page.waitForTimeout(5000)
-  await expect(notice).toContainText('has a new identity')
+  await expect(notice).toContainText(DIFFERENT_AT_BOXWOOD)
   expect(await connected(page), 'and after the stop').toBe(true)
 })
 
@@ -97,7 +100,7 @@ test('installed afresh while its page is open: the page connects again by itself
   await expect(page.getByTestId('connection-reconnecting')).toHaveCount(0)
   await pressStop(page)
   await expect.poll(stops, { timeout: 1500 }).toBeGreaterThan(0)
-  await expect(page.getByTestId('stop-notice')).toContainText('has a new identity')
+  await expect(page.getByTestId('stop-notice')).toContainText(DIFFERENT_AT_BOXWOOD)
 })
 
 test('installed afresh, and linked while its page is open: the stop still goes at once to the printer the page shows', async ({ page }) => {
@@ -255,7 +258,7 @@ for (const [how, by, after, section] of [
   })
 }
 
-test('Hazel is online in the account and a stranger has her old address: her card\'s stop never goes to the stranger', async ({ page }) => {
+test('Hazel is only online in the account, and an id saved nowhere answers at her saved address under another name: her card\'s stop goes there, never "Stopped"', async ({ page }) => {
   const sent = await hazelMoved(page, { request: { id: STRANGER, name: 'Smew' }, socket: { id: STRANGER, name: 'Smew' } })
   await page.evaluate(async id => {
     const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
@@ -264,7 +267,11 @@ test('Hazel is online in the account and a stranger has her old address: her car
   await cardsStill(page)
   await page.getByRole('button', { name: /^(More actions for|Options for) Hazel$/ }).first().click()
   await page.getByRole('menuitem', { name: /^Emergency stop/ }).click()
-  await page.waitForTimeout(7000)
-  expect(sent).toEqual({ request: [], socket: [] })
-  await expect(page.getByTestId('stop-notice')).not.toContainText('Smew')
+  // Being online in the account proves nothing in this press, and its own key says nothing here: in doubt, the stop goes.
+  await expect.poll(() => sent.request.length + sent.socket.length, { timeout: 1900 }).toBeGreaterThan(0)
+  const notice = page.getByTestId('stop-notice')
+  await expect(notice).toContainText('Hazel: not confirmed.')
+  await expect(notice).toContainText("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+  await page.waitForTimeout(6500)
+  await expect(notice).not.toContainText(/stopped\.|new identity/i)
 })

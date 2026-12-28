@@ -1287,16 +1287,24 @@ describe('the card of a printer that was installed afresh: as on its own page', 
     ['found on this network', () => { discoveryState.found = [{ endpointId: 'hazel', host: '192.168.1.30' }] as never }],
     ['on a connection Control holds', () => { w.held.add('hazel') }]
   ]
-  it.each(alive)('a printer that is %s was not installed afresh: a stranger at its old address gets nothing', async (_, shows) => {
+  it.each(alive)('a printer that is %s, with no word from its own key yet: an id saved nowhere at its saved address gets the stop under another name, never "Stopped"', async (_, shows) => {
     w.frozen = new Set(['held', 'muon3d'])
     shows()
     pressed('smew')
+    await run(100)
+    expect(w.stops).toContain('smew')
     await run(CANCEL_AFTER_MS)
-    noteAnotherThere(HAZEL, 'smew')
-    w.locked = 401
-    tryStopAgain()
+    expect(w.stops.filter(p => p === 'smew')).toHaveLength(1)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', newIdentity: true, setUpAfresh: false, printerName: 'Hazel' })
+    expect(agreedWords({ ...stopState })?.detail).toContain('A different printer is at Hazel\'s address.')
+  })
+
+  it('this printer has proved itself by its own key first: an id saved nowhere at its saved address gets nothing', async () => {
+    w.held.add('hazel')
+    pressed('smew')
     await run(CANCEL_AFTER_MS)
-    expect(w.stops).not.toContain('smew')
+    expect(w.stops).toEqual(['hazel'])
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel' })
   })
 
   it('a saved name that cannot be read holds nothing back, whatever else is shown (KAN-14344)', async () => {

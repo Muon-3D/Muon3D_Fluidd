@@ -156,7 +156,7 @@ e2e/control/never-false-offline.spec.ts :: KAN-3410: an off-account nearby print
 e2e/control/never-false-offline.spec.ts :: KAN-3411: console-offline printer present over ${route} is not Offline
 e2e/control/never-false-offline.spec.ts :: Pair this browser remembers the admitted printer name and navigates to it
 e2e/control/never-false-offline.spec.ts :: a LAN-discovered printer header does not say Offline when its websocket drops
-e2e/control/new-identity-13215.spec.ts :: Hazel is online in the account and a stranger has her old address: her card's stop never goes to the stranger
+e2e/control/new-identity-13215.spec.ts :: Hazel is only online in the account, and an id saved nowhere answers at her saved address under another name: her card's stop goes there, never "Stopped"
 e2e/control/new-identity-13215.spec.ts :: another printer known here has the address: the connection ends, the page says which one, and a stop does not go there
 e2e/control/new-identity-13215.spec.ts :: installed afresh while its page is open: the page connects again by itself and works on
 e2e/control/new-identity-13215.spec.ts :: installed afresh, and linked while its page is open: the stop still goes at once to the printer the page shows
@@ -743,7 +743,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: a local printer tha
 src/services/control/__tests__/stop-right-printer.spec.ts :: a name of another saved printer that comes after "Stopped" puts the notice right at once
 src/services/control/__tests__/stop-right-printer.spec.ts :: a printer nobody here knows takes the stop at its address: it gets no second one there, and Hazel gets hers once she is back
 src/services/control/__tests__/stop-right-printer.spec.ts :: a printer open by an address with no known id goes nowhere but that address
-src/services/control/__tests__/stop-right-printer.spec.ts :: a printer that is %s was not installed afresh: a stranger at its old address gets nothing
+src/services/control/__tests__/stop-right-printer.spec.ts :: a printer that is %s, with no word from its own key yet: an id saved nowhere at its saved address gets the stop under another name, never "Stopped"
 src/services/control/__tests__/stop-right-printer.spec.ts :: a printer with a known id: sent in the same tick as the press, and resolved
 src/services/control/__tests__/stop-right-printer.spec.ts :: a question still open on it is waited for: another saved printer is never "Stopped"
 src/services/control/__tests__/stop-right-printer.spec.ts :: a refused identity question counts as silence
@@ -869,6 +869,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: the socket saying i
 src/services/control/__tests__/stop-right-printer.spec.ts :: the stop goes out at once, over its open connection too, which stays open, and is never called "Stopped"
 src/services/control/__tests__/stop-right-printer.spec.ts :: the stop goes the moment the address has given an id nobody here knows, once, and is never called "Stopped"
 src/services/control/__tests__/stop-right-printer.spec.ts :: the two minutes run out while a new press still tries: nothing more goes to Oak
+src/services/control/__tests__/stop-right-printer.spec.ts :: this printer has proved itself by its own key first: an id saved nowhere at its saved address gets nothing
 src/services/control/__tests__/stop-right-printer.spec.ts :: though the socket answers before any timer: the address gets exactly one
 src/services/control/__tests__/stop-right-printer.spec.ts :: two entries of one printer: only the mark of the one that was pressed goes
 src/services/control/__tests__/stop-right-printer.spec.ts :: two entries remember Oak, and Oak is stopped from its own card: both forget it
