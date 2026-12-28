@@ -269,6 +269,7 @@ if (directory) {
           await enterPassword(page, state)
           await page.getByRole('button', { name: 'Sign in', exact: true }).click()
           await expect(page.getByRole('heading', { name: 'Sign in faster next time' })).toBeVisible()
+          await expect(page.locator('.fingerprint path')).toHaveCount(16)
           await capture(page, '2-6', theme)
           await page.getByRole('button', { name: 'Add a passkey' }).click()
           await expect.poll(() => state.handoffs.length).toBe(1)
