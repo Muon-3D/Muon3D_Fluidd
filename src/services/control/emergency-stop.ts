@@ -2077,6 +2077,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // With an id, another printer there ends no request way to its own address: that is asked again before each try for the
       // rest of the press, and sent to the moment it may be (`backThere`). Its own connection there is one a press.
       const asksOn = !key && !way.line && !!way.address && way.address === target.apiUrl && !!target.id
+      /** One nobody here knows refused this way's stop there: it is asked first, as after another printer. This way's own, never shared. */
+      let refusedThere = false
       while (!abort.signal.aborted && (first || asksOn || !goneFromThere())) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent. A way's first send is not
         // taken away by that, unless it goes by another printer's key: that one had to be looked at first.
@@ -2085,7 +2087,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if ((done && !tried()) || late?.stopped) return ended()
         // Its first send there is not taken away by another press.
         if (addressDone && !first && !!way.address && way.address === target.apiUrl) return ended()
-        if (!first && asksOn && goneFromThere()) {
+        if (!first && asksOn && (goneFromThere() || refusedThere)) {
           const back = await backThere(way.address!)
           if (over) return
           if (done && !tried()) return ended()
@@ -2094,6 +2096,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             wait = Math.min(MAX_RETRY_MS, wait * 2)
             continue
           }
+          refusedThere = false
         }
         if (key) review(key)
         if (key && dropped.has(key)) return rest(key)
@@ -2213,14 +2216,15 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           const found = way.address ? await whoIsAt(way.address, attempt.said) : null
           const byOther = found?.who === 'other'
           if (!byOther) noteRefused(attempt)
-          // One nobody here knows has refused it there: it gets no second one in this press, and the address is asked on for
-          // this one, as after a refusal of a printer saved here (`backThere`).
+          // One nobody here knows has refused it there: it gets no second one by this way in this press, and the address is
+          // asked on for this one, as after a refusal of a printer saved here (`backThere`). Only this way holds that: the
+          // stop's own connection and the page's go by their own rules, so `elsewhere` is not touched.
           if (asksOn && found?.who === 'other' && !!found.id && isAfresh(found.id)) {
             tookAt.set(way.address!, found.id)
-            elsewhere.add(way.address!)
+            refusedThere = true
           }
           // Where it is another printer, the address is asked on for this one, as after any other answer of it.
-          if (!byOther || over || !asksOn || !elsewhere.has(way.address!)) return ended()
+          if (!byOther || over || !asksOn || !(elsewhere.has(way.address!) || refusedThere)) return ended()
         }
         // It answered, so nobody may say that nothing got there.
         if (answer === 'error' && !attempt.left) noteSent(attempt)

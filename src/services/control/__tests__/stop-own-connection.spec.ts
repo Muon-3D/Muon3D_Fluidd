@@ -24,8 +24,11 @@ const requests = vi.hoisted(() => ({
   called: null as string | null,
   after: 0,
   only: '',
-  /** One address by one: who is there at each question, one after the other, and how long its stop takes, null for never. */
-  at: {} as Record<string, { who: string[], stops: number | null }>
+  /**
+   * One address by one: who is there at each question, one after the other, and how long its stop takes, null for never,
+   * 'refused' where it turns the stop away.
+   */
+  at: {} as Record<string, { who: string[], stops: number | null | 'refused' }>
 }))
 const page = vi.hoisted(() => ({ config: { apiUrl: '', instances: [] as Array<Record<string, unknown>>, uiSettings: { general: {} } }, known: [] as string[], listed: [] as string[] }))
 
@@ -60,6 +63,7 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
         return new Response(JSON.stringify({ result: { endpoint_id: who } }))
       }
       if (one.stops === null) return waits(init?.signal)
+      if (one.stops === 'refused') return new Response('{}', { status: 403 })
       await new Promise(resolve => setTimeout(resolve, one.stops!))
       return new Response('{"result":"ok"}')
     }
@@ -198,6 +202,25 @@ describe('the stop opens a connection of its own', () => {
     press()
     await past(CANCEL_AFTER_MS)
     expect(sent()).toEqual([])
+  })
+
+  it.each([
+    ['from its card', {}],
+    ['from the page header', { store: { state: { config: { apiUrl: HERE, instances: [] } }, getters: {} } as never }]
+  ])('silent for 1.6 s, and a printer nobody here knows has refused the stop by request, %s: it still gets the stop', async (_, over) => {
+    at(SOCKET, method => method === 'server.muon.identity' ? undefined : { result: 'ok' })
+    requests.at['hazel.local'] = { who: ['elm'], stops: 'refused' }
+    press(over)
+    await past(SAYS_WITHIN_MS + 100)
+    expect(sent()).toEqual([SOCKET])
+  })
+
+  it('silent, and the last id named at the address before the press is one nobody here knows, with the address silent too: it gets the stop', async () => {
+    at(SOCKET, method => method === 'server.muon.identity' ? undefined : { result: 'ok' })
+    noteAnotherThere(HERE, 'new-one')
+    press()
+    await past(SAYS_WITHIN_MS + 100)
+    expect(sent()).toEqual([SOCKET])
   })
 
   it('with no id for it the stop goes, and its answer alone is not called stopped', async () => {

@@ -3610,6 +3610,23 @@ describe('another printer answers at its address for a while, during one press',
     expect(w.stops).toContain('hazel')
   })
 
+  it('a printer nobody here knows refuses the stop by request: a page connection made again that says nothing still gets the stop', async () => {
+    onLocal('hazel', HAZEL, 'elm')
+    // The page's own client is not on the address, so the plain request goes there, and is turned away.
+    w.baseURL = ''
+    socket.connection = null
+    w.socketOf = null
+    w.refusing.add('http')
+    press()
+    await run(1000)
+    expect(w.stops).toEqual(['elm'])
+    w.socketOf = 'hazel'
+    w.mute = true
+    socket.connection = { readyState: 1 }
+    await run(1600)
+    expect(w.stops).toContain('hazel')
+  })
+
   it('a printer nobody here knows takes the stop at its address: it gets no second one there, and Hazel gets hers once she is back', async () => {
     w.at[HAZEL] = 'elm'
     setTimeout(() => { w.at[HAZEL] = 'hazel' }, 2000)
