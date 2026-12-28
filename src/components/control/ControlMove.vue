@@ -483,6 +483,7 @@ import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import { bedFrom, type Bed, type Point } from '@/services/control/trackpad'
 import { DragFollow, controlDragHost } from '@/services/control/drag-follow'
 import { JogStream, type JogStatus } from '@/services/control/jog-stream'
+import { tellJog } from '@/services/control/head-orders'
 import { readTrackpadMode, trackpadLiveGate, writeTrackpadMode, type TrackpadMode } from '@/services/control/trackpad-mode'
 import { zKeyWords } from '@/services/control/z-keys'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
@@ -702,6 +703,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   sendJog (script: string): boolean {
     if (this.jogPrinter !== this.panelTarget) return false
     sendScript({ store: this.$store }, script)
+    tellJog(script, this.position, this.gcodeOffset, this.$store.state.printer.printer.configfile?.settings?.muon_jog?.max_xy_speed)
     if (script.includes('STOP=1')) this.addConsoleEntry(script)
     return true
   }

@@ -194,6 +194,8 @@ export interface MotionReport {
 const HORIZON_S = 0.6
 /** Off the file the next turn can't be known, so the head stops sooner: just past the next report's due time. */
 const OFF_PATH_HORIZON_S = 0.35
+/** The same where the end of the move isn't known. */
+const BLIND_S = 0.12
 /** Two reports further apart than this say nothing about which way the head is going now. */
 const DIRECTION_GAP_MS = 600
 /** Further than this from the file's path and the head isn't printing it (a purge, a macro): it is moved by its report alone. */
@@ -254,7 +256,8 @@ export class MotionPredictor {
     const toTargetLength = length(toTarget)
     const p = this.previous
     let heading: Vec3 | null = null
-    if (p && r.at - p.at <= DIRECTION_GAP_MS) {
+    // From where it last stood still, however long ago that was: the first report of a move already shows which way it goes.
+    if (p && (r.at - p.at <= DIRECTION_GAP_MS || (p.velocity === 0 && r.velocity > 0))) {
       const d = sub(r.live, p.live)
       const l = length(d)
       if (l > 0.05) heading = [d[0] / l, d[1] / l, d[2] / l]
@@ -264,10 +267,12 @@ export class MotionPredictor {
       this.reach = toTargetLength
       return
     }
+    // The end of the queue comes up to a second later than the head's place: until then it lies behind.
     const along = toTarget[0] * heading[0] + toTarget[1] * heading[1] + toTarget[2] * heading[2]
     const aside = length(sub(toTarget, [heading[0] * along, heading[1] * along, heading[2] * along]))
     this.heading = heading
-    this.reach = along > 0 && aside < 1 ? along : Infinity
+    // Its end unknown, only a little on: the head may be there already, and running past it would have to be taken back.
+    this.reach = along > 0 && aside < 1 ? along : r.filePosition === null ? r.velocity * BLIND_S : Infinity
   }
 
   /** Where the head is at `now` (ms). */

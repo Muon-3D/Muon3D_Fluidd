@@ -55,6 +55,7 @@ import { plateTaps, screenFrom, type LedStrip, type PlateTap, type ScreenState }
 import { homingEnds } from '@/services/m1-3d/homing-glide'
 import { motionPathFrom, type MotionPath } from '@/services/m1-3d/motion'
 import { modelPose, samePose, type ModelPose } from '@/services/m1-3d/pose'
+import { onHeadOrder } from '@/services/control/head-orders'
 import { savedMaterialName } from '@/services/control/model'
 import { machineState, type Axis, type MachineState } from '@/services/m1-3d/look/clips/state'
 import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode, type Toolpath } from '@/services/m1-3d/toolpath'
@@ -138,6 +139,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   visible = false
   observer: IntersectionObserver | null = null
   stopReports: (() => void) | null = null
+  stopOrders: (() => void) | null = null
   reducedMotionQuery: MediaQueryList | null = null
   reducedMotionListener: ((event: MediaQueryListEvent) => void) | null = null
   /** The system's prefers-reduced-motion, the animations' default. */
@@ -312,6 +314,10 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     } else {
       this.reducedMotionQuery?.addListener?.(this.reducedMotionListener)
     }
+    this.stopOrders = onHeadOrder(order => {
+      this.sync().order(order, performance.now())
+      this.viewer?.wake()
+    })
     this.stopReports = this.$store.subscribeAction({
       after: action => {
         if (action.type === 'printer/onFastNotifyStatusUpdate' && action.payload?.key === 'motion_report') this.report()
@@ -344,6 +350,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     // A change of colour while nobody watches has no place in the print that is known.
     this.sync().unseen()
     this.stopReports?.()
+    this.stopOrders?.()
     if (this.reducedMotionListener) {
       if (this.reducedMotionQuery?.removeEventListener) {
         this.reducedMotionQuery.removeEventListener('change', this.reducedMotionListener)
