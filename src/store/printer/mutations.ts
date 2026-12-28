@@ -29,10 +29,10 @@ export const mutations: MutationTree<PrinterState> = {
     state.printer.endstops = payload
   },
 
-  setPrinterObjectList (state, payload) {
-    if (!state.printer.objects.includes(payload)) {
-      state.printer.objects.push(payload)
-    }
+  setPrinterObjectList (state, keys: string[]) {
+    const listed = new Set<string>(state.printer.objects)
+    for (const key of keys) listed.add(key)
+    if (listed.size !== state.printer.objects.length) state.printer.objects = [...listed]
   },
 
   setClearEndStops (state) {
