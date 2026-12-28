@@ -273,6 +273,86 @@ describe('"Stopped" by an address\'s word: asked once more', () => {
     expect(stopState.phase).toBe('stopped')
   })
 
+  it('the question once more gets no answer, and the one beside the stop names a printer saved here as another 300 ms after "Stopped": taken back', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // The request asks who is there beside its stop at once; its stop is never answered. Its own connection stops at 30 ms.
+    ways = [request(), own(30, 'hazel')]
+    answers = [[330, OAK], [5000, NOBODY]]
+    press()
+    await run(40)
+    expect(stopState.phase).toBe('stopped')
+    await run(250)
+    expect(stopState.phase).toBe('stopped')
+    await run(100)
+    expect(stopState.phase).toBe('failed')
+  })
+
+  it('a stop sent again is asked about by itself: its answer names a printer saved here as another in the second asked once more, which gets no answer: taken back', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // The request is lost at 10 ms and sent again at about 310 ms, while the first answer still stands: that stop is asked
+    // about by itself, and the answer comes about 300 ms after its own connection has stopped at 800 ms.
+    ways = [request([10, 'lost'], [60_000, 'lost']), own(800, 'hazel')]
+    answers = [[20, THIS], [800, OAK], [5000, NOBODY]]
+    press()
+    await run(900)
+    expect(stopState.phase).toBe('stopped')
+    await run(100)
+    expect(stopState.phase).toBe('stopped')
+    await run(400)
+    expect(stopState.phase).toBe('failed')
+    expect(askedAt).toHaveLength(3)
+  })
+
+  it('the one beside the stop names a printer saved here as another 1.5 s after "Stopped", the question once more being over: taken back, not confirmed', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    ways = [request(), own(30, 'hazel')]
+    // The question once more, at 30 ms, gets no answer within its second.
+    answers = [[1530, OAK], [5000, NOBODY]]
+    press()
+    await run(1500)
+    expect(stopState.phase).toBe('stopped')
+    await run(100)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+
+  it('"Stopped" by another press\'s word, which asks nothing once more: this press\'s question beside its stop names a printer saved here as another later, taken back, not confirmed', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    let calls = 0
+    // The first press stops over this connection at 30 ms. On the second one Hazel names herself and its stop is never answered.
+    const first: StopWay = {
+      address: HERE,
+      line: true,
+      send: async (signal, report) => {
+        if (!calls++) return own(30, 'hazel').send(signal, report)
+        await later(5, null)
+        report?.named?.(HERE, 'hazel', 'Hazel')
+        return never()
+      }
+    }
+    ways = [request(), first]
+    // The first press's question beside its stop, the second press's, and the first press's question once more.
+    answers = [[5000, NOBODY], [600, OAK], [5000, NOBODY]]
+    press()
+    await run(10)
+    press()
+    await run(100)
+    expect(stopState.phase).toBe('stopped')
+    await run(600)
+    expect(stopState.phase).toBe('failed')
+  })
+
+  it('a stop sent again is asked about by itself, and its answer names a printer saved here as another after the second asked once more: taken back, not confirmed', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // Sent again at about 310 ms; its answer comes at about 2.3 s, long after the question once more (800 ms to 1.8 s).
+    ways = [request([10, 'lost'], [60_000, 'lost']), own(800, 'hazel')]
+    answers = [[20, THIS], [2000, OAK], [5000, NOBODY]]
+    press()
+    await run(2200)
+    expect(stopState.phase).toBe('stopped')
+    await run(400)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+  })
+
   it('one proven by the printer\'s own key asks nobody', async () => {
     ways = [byKey(10)]
     press()
@@ -300,6 +380,36 @@ describe('"Stopped" by an address\'s word: asked once more', () => {
       expect(stopState.phase).toBe('stopped')
       await run(60)
       expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
+    })
+
+    it('a stop sent again is asked about by itself, and another real name answers in the second asked once more: taken back', async () => {
+      await open(500)
+      // Lost at 10 ms and sent again at about 310 ms, while the first answer still stands.
+      ways = [request([10, 'lost'], [60_000, 'lost'])]
+      savedHere = [{ name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+      const oakByName: Who = { who: 'unknown', name: 'Oak' }
+      answers = [[20, THIS], [700, oakByName], [5000, NOBODY]]
+      press({ id: null, ...onPage([{ name: 'Hazel', apiUrl: HERE }]) })
+      await run(600)
+      expect(stopState.phase).toBe('stopped')
+      await run(300)
+      expect(stopState.phase).toBe('stopped')
+      await run(400)
+      expect(stopState.phase).toBe('failed')
+    })
+
+    it('a stop sent again is asked about by itself, and another real name answers after the second asked once more: taken back', async () => {
+      await open(500)
+      ways = [request([10, 'lost'], [60_000, 'lost'])]
+      savedHere = [{ name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+      const oakByName: Who = { who: 'unknown', name: 'Oak' }
+      // Sent again at about 310 ms; the answer comes at about 2.3 s, after the question once more (500 ms to 1.5 s).
+      answers = [[20, THIS], [2000, oakByName], [5000, NOBODY]]
+      press({ id: null, ...onPage([{ name: 'Hazel', apiUrl: HERE }]) })
+      await run(2200)
+      expect(stopState.phase).toBe('stopped')
+      await run(400)
+      expect(stopState.phase).toBe('failed')
     })
 
     it('another one has named itself there before the answer came: never "Stopped"', async () => {

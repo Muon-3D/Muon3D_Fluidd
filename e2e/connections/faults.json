@@ -726,5 +726,45 @@
         "title": "KAN-14152: a person's own press goes through the whole network, list or not"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14583",
+    "saw": "An address is asked for the whole of a press.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "another printer saved here has its address for a while: it gets nothing, the address is asked on, and Hazel gets the stop once she is back"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "a printer nobody here knows takes the stop at its address: it gets no second one there, and Hazel gets hers once she is back"
+      },
+      {
+        "file": "src/services/control/__tests__/stop-right-printer.spec.ts",
+        "title": "a connection made again to its address during the press counts as the address: once it says it is Hazel, the stop goes over it"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14549",
+    "saw": "Brief local connections kept restarting the countdown and the search. Auto never tried the cloud.",
+    "tests": [
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14549: LAN opened by ${by} keeps dropping after ${ms} ms, searches once and takes the cloud"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14549: LAN opened by ${by} recovers, stays open and gets a fresh countdown at its next loss"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14549: a typed address without an id never records a session for the previous printer"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds"
+      }
+    ]
   }
 ]

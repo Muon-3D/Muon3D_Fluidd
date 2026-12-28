@@ -42,7 +42,7 @@ import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/l
 import { savedName } from '@/services/muon-cloud/directory'
 import { printerNameParts } from '@/util/printer-name'
 import { anotherHere, isActiveSlug, isForeignSlug, pageTarget, plainHostsOnPage, resolveSlug, unsavedFor } from '@/services/printer-pages'
-import { namesDiffer, NO_NAME, sameName, stopName } from './real-name'
+import { namesDiffer, NO_NAME, stopName } from './real-name'
 import { type StopAnswer, type StopReport, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
@@ -400,8 +400,8 @@ function overBluetooth (id: string): Send {
  * always goes out" is about the open connection and an entry without an id, not about this way.
  * With `press` (a known id), a saved address of this printer where nobody has been heard yet gets the stop too, WHO_MS
  * after the press, carrying no sign-in, and whatever it answers is not confirmed (`mayGoUnheard`, KAN-14048).
- * One exception, at the `own` address of a printer saved there that nothing shows alive: an id nobody here knows may be
- * this printer, installed afresh. It gets the stop, as on the printer's own page, and is never called stopped
+ * One exception, at the address this printer is saved at (`own`, or `home`): an id saved nowhere here may be this printer,
+ * set up afresh. It gets the stop whatever name it gives, as on the printer's own page, and is never called stopped
  * (emergency-stop.ts).
  * `line`: who is there is asked, and the stop sent, on this one connection instead of by requests (KAN-14154).
  * `home`: the address this printer is saved at, for a page that is not connected and so has none of its own (KAN-14344).
@@ -421,9 +421,10 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     if (who.verdict === 'match') noteSeen(id, apiUrl)
     if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
     const isNew = who.verdict === 'mismatch' && !knownPrinter(who.foundId) && isSavedAt(id, apiUrl)
-    // By this one's own real name it gets the stop whatever the lists still say: what answers there in this press decides (KAN-14344).
-    const namesake = isNew && (own || home) && isCalled(id, who.foundName)
-    const afresh = namesake || (isNew && own && !await shownAlive(id))
+    // At the address it is saved at, an id saved nowhere here gets the stop whatever name it gives, or none, and whatever the
+    // lists say of this printer being online: in doubt, send. It is never called stopped, and its name decides the words only.
+    // Once this printer has proved itself by its own key in this press, the press is over and nothing goes (`needless`).
+    const afresh = isNew && (own || home)
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
     const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl) && !await shownAlive(id)))
@@ -653,18 +654,6 @@ function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
       !places.some(p => !!p.id && p.id !== idText(id) && p.names.some(n => machine.has(n)))
   } catch {
     return false
-  }
-}
-
-/** Whether `name` is the real name the printer `id` is saved under: what it calls itself, never what a person calls it. */
-function isCalled (id: string, name: string | null): boolean {
-  try {
-    const saved: unknown = store.state.config.instances
-    return !!name && Array.isArray(saved) && (saved as InstanceConfig[]).some(i => idText(i?.endpointId) === idText(id) && sameName(i, { apiUrl: i.apiUrl, name }))
-  } catch (error) {
-    // In doubt it is, and gets the stop.
-    console.error('Emergency stop: the name of the printer at the address could not be compared', error)
-    return true
   }
 }
 

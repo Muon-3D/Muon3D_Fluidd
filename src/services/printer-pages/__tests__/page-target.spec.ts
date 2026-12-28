@@ -160,7 +160,9 @@ describe('where the stop of a waiting page is sent', () => {
   /** By case: the answers at the old address with which a stop goes there. */
   const goes: Record<'with' | 'without', Record<string, Answer[]>> = {
     // KAN-14048: silent or locked, the home address the entry itself still holds gets the stop where nobody was heard yet.
-    with: { nothing: ['this'], 'the same entry': ['this', 'silent', 'locked'], 'another with a key': ['this'], 'another without one': ['this'], 'two others': ['this'] },
+    // There an id saved nowhere here gets it too: at the entry's own saved address it may be this printer, set up afresh
+    // (KAN-14344). Only this entry is saved at that address.
+    with: { nothing: ['this'], 'the same entry': ANSWERS, 'another with a key': ['this'], 'another without one': ['this'], 'two others': ['this'] },
     // The entry still holds that address: it always gets the stop. Another entry with this very name and serial is no other
     // printer by that: a stop goes there, though never to that entry's address or by its key.
     without: { nothing: ['this'], 'the same entry': ANSWERS, 'another with a key': ['this'], 'another without one': ['this'], 'two others': ['this'] }

@@ -23,7 +23,7 @@
         data-tid="stop-silent"
       >Another printer saved for this entry hasn't answered.</span>
       <span v-if="said.detail">{{ said.detail }}</span>
-      <span v-if="state.socketOther && state.why !== 'taken'">{{ otherThere }}</span>
+      <span v-if="state.socketOther && state.why !== 'taken' && !saidDifferent && !nameless">{{ otherThere }}</span>
       <span
         v-if="also"
         data-tid="stop-also"
@@ -70,7 +70,7 @@ import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress from '@/directives/stop-press'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
-import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress } from './stop-words'
+import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress, savedThereNow } from './stop-words'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { allowsCredentialsTo } from '@/services/printer-credentials'
 
@@ -106,7 +106,7 @@ export default class StopNotice extends Vue {
       case 'elsewhere': return this.state.newKnown
         ? `NOT confirmed: ${this.state.newName || 'another printer'} answers at ${name}'s address and took the stop`
         : this.state.newIdentity
-          ? `NOT confirmed: the printer at ${name}'s address has a new identity`
+          ? `NOT confirmed: a different printer is at ${name}'s address`
           : `NOT stopped: the stop reached a different printer, not ${name}`
       case 'denied': return `NOT stopped: another printer has ${name}'s address now`
       case 'unsettled': return `NOT confirmed: nothing says ${name} has stopped`
@@ -160,6 +160,21 @@ export default class StopNotice extends Vue {
     return agreedWords({ ...this.state, signIn: this.signInOffered }) ?? { title: this.title, detail: this.detail }
   }
 
+  /** Another printer saved here answers at its address: the agreed words say so, and nothing beside them repeats it. */
+  get savedThere (): boolean {
+    return savedThereNow(this.state)
+  }
+
+  /** The agreed words already say that a different printer is at the address: nothing beside them repeats it. */
+  get saidDifferent (): boolean {
+    return this.said.detail.includes(otherAtAddress(this.state.printerName))
+  }
+
+  /** One nobody here knows took it there and gave no real name: nothing says it is another printer than this one. */
+  get nameless (): boolean {
+    return this.state.why === 'elsewhere' && this.state.newIdentity && !this.state.newKnown && !this.state.newName
+  }
+
   get otherThere (): string {
     if (this.state.stranger && this.state.phase === 'stopped') return STRANGER_THERE
     return otherAtAddress(this.state.printerName, this.state.stranger ? '' : this.state.there)
@@ -167,7 +182,7 @@ export default class StopNotice extends Vue {
 
   /** Whether the failed press can still get there: never left to wonder about. */
   get after (): string {
-    if (!this.failed || this.state.why === 'unsent') return ''
+    if (!this.failed || this.state.why === 'unsent' || (this.savedThere && this.state.trying && this.state.why !== 'taken')) return ''
     if (!this.state.trying) return 'Control has given up on this stop. It will not be sent later.'
     if (this.state.why === 'taken') return `Control is still asking there for ${this.state.printerName}.`
     // Already said in the headline where that is all there is to say.
