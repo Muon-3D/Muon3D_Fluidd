@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { computed, defineComponent, h, provide, ref } from 'vue'
+import type { AccountPrinter } from '../services/account-api'
 import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
 import AccountOverviewPage from '../views/account/AccountOverviewPage.vue'
 import AccountProfilePage from '../views/account/AccountProfilePage.vue'
@@ -202,6 +203,96 @@ describe('accounts.muon3d.com Account pages', () => {
     w.destroy()
   })
 
+  it('Overview puts reported jobs first and links to the full list after five rows', async () => {
+    stubFetch()
+    const printers = ref<AccountPrinter[]>(Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), name: 'Printer ' + i, last_used_at: 100 - i, last_route: 'ble'
+    })))
+    printers.value[11].job = { state: 'printing', filename: 'Clips.gcode', progress: 0.42 }
+    printers.value[10].job = { state: 'paused', filename: 'Case.gcode', progress: 0.6 }
+    const w = mountInShell(AccountOverviewPage, createMockContext({ printers }))
+    await settled(fetch)
+    const rows = w.findAll('[data-tid="overview-printer-row"]')
+    expect(rows.length).toBe(5)
+    expect(rows.at(0).text()).toContain('Clips · 42%')
+    expect(rows.at(0).text()).toContain('Printing')
+    expect(rows.at(1).text()).toContain('Case · 60% · paused')
+    expect(rows.at(1).text()).toContain('Paused')
+    expect(rows.at(2).text()).toContain('Printer 0')
+    expect(rows.at(2).text()).toContain('Bluetooth')
+    expect(rows.at(2).text()).toContain('Status in Control')
+    expect(w.text()).toContain('5 of 12 · printing first, then most recently used')
+    expect(w.find('[data-tid="overview-printers-more"]').text()).toBe('View all 12 printers')
+    expect(w.find('[data-tid="account-find-printer"]').text()).toBe('Add a printer')
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/job'))).toBe(false)
+    w.destroy()
+  })
+
+  it.each([
+    [new Date(2026, 10, 30), ['DEC', 'MAR', 'JUN', 'SEP', 'NOV']],
+    [new Date(2026, 0, 1), ['FEB', 'MAY', 'AUG', 'NOV', 'JAN']],
+    [new Date(2024, 1, 29), ['MAR', 'JUN', 'SEP', 'DEC', 'FEB']]
+  ] as const)('labels the five positions around the rolling spool at %s', async (date, expected) => {
+    stubFetch()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(date)
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    try {
+      await settled(fetch)
+      const labels = w.findAll('.sp-month').wrappers
+      expect(labels.map(node => node.text())).toEqual(expected)
+      expect(new Set(labels.map(node => node.attributes('x') + ',' + node.attributes('y'))).size).toBe(5)
+      for (const label of labels) {
+        expect(Math.hypot(Number(label.attributes('x')), Number(label.attributes('y')) - 3)).toBeCloseTo(167, 0)
+      }
+    } finally {
+      w.destroy()
+      vi.useRealTimers()
+    }
+  })
+
+  it('fills the last row when the activity response has no busiest printer', async () => {
+    stubFetch()
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    await settled(fetch)
+    expect(w.findAll('.sp-stat')).toHaveLength(3)
+    expect(w.find('.sp-stats--three').exists()).toBe(true)
+    expect(w.find('[data-tid="activity-toggle"]').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('Overview counts down the printing estimate, holds paused time and stops on removal', async () => {
+    stubFetch()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const job = { state: 'printing', progress: 0.5, print_duration: 3610 }
+    const printers = ref<AccountPrinter[]>([
+      { id: 'a', name: 'Printer A', job },
+      { id: 'b', name: 'Printer B', job: { ...job, state: 'paused' } }
+    ])
+    const w = mountInShell(AccountOverviewPage, createMockContext({ printers }))
+    try {
+      await settled(fetch)
+      const times = () => w.findAll('[data-tid="printer-timer"]').wrappers.map(t => t.text())
+      expect(times()).toEqual(['1:00:10 left', '1:00:10 left'])
+      await vi.advanceTimersByTimeAsync(11000)
+      expect(times()).toEqual(['0:59:59 left', '1:00:10 left'])
+      printers.value = [{ id: 'a', name: 'Printer A', job: { ...job, print_duration: 2 } }]
+      await w.vm.$nextTick()
+      expect(times()).toEqual(['0:00:02 left'])
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(times()).toEqual([])
+      expect(w.find('[data-tid="overview-printer-row"]').text()).toContain('Printing')
+      printers.value = [{ id: 'a', name: 'Printer A', job }]
+      await w.vm.$nextTick()
+      expect(vi.getTimerCount()).toBe(1)
+    } finally {
+      w.destroy()
+      const timers = vi.getTimerCount()
+      vi.useRealTimers()
+      expect(timers).toBe(0)
+    }
+  })
+
   it('Overview: Recent activity loads 5, then See all appends 20 by cursor and Show less collapses', async () => {
     const items = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({
       id: `e${from + i}`, kind: 'password_changed', device: 'Chrome on Mac', detail: {}, at: 1_796_000_000 - (from + i) * 60
@@ -226,6 +317,7 @@ describe('accounts.muon3d.com Account pages', () => {
     await settled(fetch)
     expect(w.text()).toContain('Changed your password')
     expect(w.text()).toContain('No sign-ins yet.')
+    expect(w.get('.ov-activity header [data-tid="activity-toggle"]').text()).toBe('See all')
     await w.find('[data-tid="activity-toggle"]').trigger('click')
     await shown(() => expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(25))
     await settled(fetch)

@@ -41,10 +41,9 @@ export function orderProviders (list: readonly Provider[]): BrandProvider[] {
 
 interface StartOptions {
   returnTo?: string
-  loginHint?: string
 }
 
-export function startProvider (id: ProviderId, intent: ProviderIntent, { returnTo, loginHint }: StartOptions = {}): void {
+export function startProvider (id: ProviderId, intent: ProviderIntent, { returnTo }: StartOptions = {}): void {
   // A provider sign-in is a new sign-in: the last person's account tokens go first, with no dependence on the lazy OAuth chunk (KAN-9877).
   clearTokensNow()
   const query = new URLSearchParams({ intent })
@@ -52,6 +51,5 @@ export function startProvider (id: ProviderId, intent: ProviderIntent, { returnT
   if (returnTo?.startsWith('/authorize?') && new URLSearchParams(returnTo.slice(11)).get('client_id')) {
     query.set('return', returnTo)
   }
-  if (loginHint && loginHint.length <= 254) query.set('login_hint', loginHint)
   if (providerIds.includes(id)) location.assign(`/oauth/${id}/start?${query}`)
 }

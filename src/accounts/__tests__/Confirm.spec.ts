@@ -1,10 +1,12 @@
-import { RouterLinkStub, shallowMount } from '@vue/test-utils'
+import { RouterLinkStub, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AccountsFake, accountsResponse } from '../../../e2e/fakes/accounts'
 import Confirm from '../views/Confirm.vue'
 import StaffOnly from '../views/StaffOnly.vue'
 import { getClient } from '../services/clients'
 import { confirmReturn, safeReturn } from '../services/return'
 import AButton from '../ui/AButton.vue'
+import * as session from '../services/session'
 
 const continuation = '/authorize?client_id=admin&state=test'
 const context = {
@@ -34,9 +36,9 @@ async function open (
   const replace = vi.fn().mockResolvedValue(undefined)
   const push = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('fetch', fetch)
-  const wrapper = shallowMount(component, {
+  const wrapper = mount(component, {
     mocks: { $route: { query }, $router: { replace, push } },
-    stubs: { AuthLayout: { template: '<div><slot /></div>' }, RouterLink: RouterLinkStub }
+    stubs: { AuthButton: true, InlineAlert: true, AuthLayout: { template: '<div><slot /></div>' }, RouterLink: RouterLinkStub }
   })
   await new Promise(resolve => setTimeout(resolve, 0))
   return { wrapper, replace, push, fetch }
@@ -48,17 +50,75 @@ describe('staff confirmation', () => {
   it.each([['admin', 'Admin'], ['fleet', 'Fleet'], ['observe', 'Observability']])('signs staff in to %s on this very page, passkey first', async (client, label) => {
     const target = `/authorize?client_id=${client}&state=test`
     const { wrapper, replace, fetch } = await open(problem(401, 'no_session'), { client, return: target })
-    expect(wrapper.find('h1').text()).toBe(`Sign in to ${label}`)
+    expect(wrapper.find('h1').text()).toBe(`Confirm it's you to open ${label}`)
+    expect(wrapper.text()).toContain(`MUON3D staff · ${label}`)
+    expect(wrapper.text()).toContain(`${label} opens only after a passkey sign-in from the last 5 minutes. Nothing of ${label} has loaded yet.`)
+    expect(wrapper.find('.account-chip').exists()).toBe(false)
+    const steps = wrapper.findAll('li')
+    expect(steps.length).toBe(3)
+    expect(steps.at(0).text()).toContain('Signed in with MUON3D')
+    expect(steps.at(0).attributes('aria-current')).toBe('step')
+    expect(steps.at(0).find('span').text()).toBe('needed now')
+    expect(steps.at(1).find('span').text()).toBe('next')
+    expect(steps.at(2).find('span').text()).toBe('not confirmed')
     expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
     expect(wrapper.findComponent(RouterLinkStub).text()).toBe('Other ways to sign in')
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/signin', query: { client, return: target, other: '1' } })
-    expect(wrapper.text()).not.toMatch(/Create an account|Google/)
+    expect(wrapper.text()).not.toMatch(/Create (?:an )?account|Google/)
     expect(replace).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledWith(`/v1/auth/confirm-context?client=${client}`, expect.objectContaining({
       credentials: 'same-origin',
       headers: { Accept: 'application/json, application/problem+json' }
     }))
     wrapper.destroy()
+  })
+
+  it.each([
+    ['google', 'with Google', 40, '40 min ago', '40 minutes ago'],
+    ['passkey', 'with a passkey', 120, '2 h ago', '2 hours ago'],
+    ['password', 'with a password', 1, '1 min ago', '1 minute ago']
+  ])('shows the signed-in method and last passkey age (%s) without deciding freshness here', async (method, label, minutes, short, long) => {
+    const at = new Date(Date.now() - minutes * 60_000).toISOString()
+    const { wrapper } = await open(Response.json({
+      ...context, signed_in: { method, at }, last_passkey_at: at, passkey_fresh: false
+    }), { client: 'admin' })
+    expect(wrapper.get('li span').text()).toBe(`${label} · ${short}`)
+    expect(wrapper.text()).toContain(`Admin needs a passkey sign-in from the last 5 minutes. Your last one was ${long}.`)
+    expect(wrapper.findAll('li').at(1).find('span').text()).toBe('needed now')
+    expect(wrapper.get('authbutton-stub').text()).toBe('Use your passkey')
+    wrapper.destroy()
+  })
+
+  it('shows only known details, keeping the dates of the two steps separate', async () => {
+    const signed_in = { method: 'unknown-method', at: 'invalid' }
+    for (const last_passkey_at of [null, 'invalid', new Date(Date.now() + 3600000).toISOString()]) {
+      const { wrapper } = await open(Response.json({ ...context, signed_in, last_passkey_at, passkey_fresh: false }))
+      expect(wrapper.get('li span').text()).toBe('signed in')
+      expect(wrapper.text()).not.toMatch(/unknown-method|Invalid|NaN|last one was/)
+      expect(wrapper.text()).toContain('Nothing of Admin has loaded yet.')
+      wrapper.destroy()
+    }
+  })
+
+  it('updates both elapsed times without another request or a change to the server decision', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+      const { wrapper, fetch } = await open(Response.json({
+        ...context, signed_in: { method: 'google', at: ago(40) }, last_passkey_at: ago(14)
+      }), { client: 'admin' })
+      expect(wrapper.get('li span').text()).toBe('with Google · 40 min ago')
+      expect(wrapper.text()).toContain('14 min ago')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(wrapper.get('li span').text()).toBe('with Google · 41 min ago')
+      expect(wrapper.text()).toContain('15 min ago')
+      expect(wrapper.get('h1').text()).toBe('Continue to Admin')
+      expect(fetch).toHaveBeenCalledTimes(1)
+      wrapper.destroy()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('sends everybody else who is signed out to the ordinary sign-in', async () => {
@@ -78,7 +138,10 @@ describe('staff confirmation', () => {
   it('without a waiting sign-in a fresh session goes on to the site', async () => {
     const { wrapper } = await open(Response.json(context), { client: 'admin' })
     expect(wrapper.find('h1').text()).toBe('Continue to Admin')
-    expect(wrapper.text()).toContain('Test Person (person@example.test)')
+    expect(wrapper.find('.account-chip__email').text()).toBe(context.account.email)
+    expect(wrapper.get('li').text()).toContain('Signed in as ' + context.account.display_name)
+    expect(wrapper.findAll('li').at(1).text()).toContain('confirmed')
+    expect(wrapper.findAll('li').at(2).get('span').text()).toBe('not confirmed')
     expect(wrapper.findComponent(AButton).props('href')).toBe('https://admin.muon3d.com/')
     wrapper.destroy()
   })
@@ -86,7 +149,12 @@ describe('staff confirmation', () => {
   it('asks a password session for the passkey, with the name and the address below', async () => {
     const { wrapper } = await open(Response.json({ ...context, passkey_fresh: false }))
     expect(wrapper.find('h1').text()).toBe("Confirm it's you to open Admin")
-    expect(wrapper.find('h1 + p').text()).toBe('Test Person (person@example.test)')
+    expect(wrapper.get('.account-chip__email').text()).toBe(context.account.email)
+    expect(wrapper.get('.account-chip__avatar').text()).toBe(context.account.initial)
+    expect(wrapper.get('li').text()).toContain('Signed in as ' + context.account.display_name)
+    expect(wrapper.findAll('li').at(1).attributes('aria-current')).toBe('step')
+    expect(wrapper.findAll('li').at(1).text()).toContain('Passkey in the last 5 minutes')
+    expect(wrapper.findAll('li').at(2).text()).toContain('Live staff session')
     expect(wrapper.find('authbutton-stub').text()).toBe('Use your passkey')
     wrapper.destroy()
   })
@@ -97,7 +165,9 @@ describe('staff confirmation', () => {
     expect(buttons.at(1).text()).toBe('Not you? Use another account')
     buttons.at(1).vm.$emit('click')
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('h1').text()).toBe('Sign in to Admin')
+    expect(wrapper.find('h1').text()).toBe("Confirm it's you to open Admin")
+    expect(wrapper.get('li').attributes('aria-current')).toBe('step')
+    expect(wrapper.find('.account-chip').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Test Person')
     wrapper.destroy()
   })
@@ -123,7 +193,36 @@ describe('staff confirmation', () => {
         expect(wrapper.find('h1').text()).toBe('Your staff session ended')
         expect(wrapper.text()).toContain(why)
         expect(wrapper.find('authbutton-stub').text()).toBe('Confirm with passkey')
+        expect(wrapper.text()).toContain('Confirm with your passkey to continue.')
+        expect(wrapper.get('li.ended b').text()).toBe('Live staff session')
+        expect(wrapper.get('li.ended span').text()).toContain('ended')
+        expect(wrapper.get('li[aria-current]').get('i').text()).toBe(answer.ok ? '2' : '1')
+        expect(wrapper.find('.account-chip').exists()).toBe(answer.ok)
+        if (answer.ok) expect(wrapper.get('li span').text()).toBe('still signed in')
+        expect(wrapper.findAll('authbutton-stub').at(1).text()).toBe('Sign out')
+        expect(wrapper.text()).not.toMatch(/Other ways|another account|Cancel, back|held in this tab/)
         wrapper.destroy()
+      }
+    })
+
+    it('signs out only on request and offers another try after an unfinished sign-out', async () => {
+      const leave = vi.spyOn(session, 'signOut').mockRejectedValueOnce(new Error()).mockResolvedValue(undefined)
+      try {
+        const { wrapper } = await open(Response.json(context), { client: 'admin', ended: 'limit' })
+        expect(leave).not.toHaveBeenCalled()
+        const button = wrapper.findAll('authbutton-stub').at(1)
+        button.vm.$emit('click')
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(wrapper.get('inlinealert-stub').text()).toBe("We couldn't sign you out. Try again.")
+        button.vm.$emit('click')
+        button.vm.$emit('click')
+        await wrapper.vm.$nextTick()
+        expect(leave).toHaveBeenCalledTimes(2)
+        expect(button.attributes('disabled')).toBeDefined()
+        expect(wrapper.find('inlinealert-stub').exists()).toBe(false)
+        wrapper.destroy()
+      } finally {
+        leave.mockRestore()
       }
     })
 
@@ -172,7 +271,8 @@ describe('staff confirmation', () => {
       const { wrapper, fetch } = await page
       await settle()
       expect(get).toHaveBeenCalledTimes(1)
-      expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({ body: '{"purpose":"staff_session"}' }))
+      expect(wrapper.findAll('li').at(1).get('span').text()).toBe('waiting for the tap')
+      expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({ body: undefined }))
       wrapper.destroy()
       // Leaving the page closes the sheet, so the next page can open its own.
       expect((get.mock.calls as unknown as [CredentialRequestOptions][])[0][0].signal?.aborted).toBe(true)
@@ -182,7 +282,7 @@ describe('staff confirmation', () => {
       ['signed out', problem(401, 'no_session'), { client: 'fleet', return: '/authorize?client_id=fleet&state=test' }],
       ['signed in', Response.json({ ...context, passkey_fresh: false }), { client: 'admin' }],
       ['after a session that ended', Response.json({ ...context, passkey_fresh: false }), { client: 'observe', ended: 'idle' }]
-    ])('the request for the passkey says that it is for a staff session (%s)', async (_when, session, query) => {
+    ])('requests ordinary sign-in options at the gate (%s)', async (_when, session, query) => {
       asked()
       const options = Response.json({ ceremony_id: 'cer_1', options: { publicKey: { challenge: 'Y2g' } } })
       const { wrapper, fetch } = await open([session, options], query)
@@ -190,8 +290,8 @@ describe('staff confirmation', () => {
       await settle()
       expect(fetch).toHaveBeenLastCalledWith('/v1/auth/passkey/options', expect.objectContaining({
         method: 'POST',
-        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
-        body: '{"purpose":"staff_session"}'
+        headers: expect.not.objectContaining({ 'Content-Type': expect.anything() }),
+        body: undefined
       }))
       wrapper.destroy()
     })
@@ -204,6 +304,7 @@ describe('staff confirmation', () => {
       expect(button.exists()).toBe(true)
       expect(button.attributes('disabled')).toBeUndefined()
       expect(wrapper.find('inlinealert-stub').exists()).toBe(false)
+      expect(wrapper.findAll('li').at(1).get('span').text()).toBe('needed now')
       wrapper.destroy()
     })
 
@@ -258,7 +359,7 @@ describe('staff confirmation', () => {
 
   it('sends a non-staff account to the staff-only page', async () => {
     const { wrapper, replace } = await open(Response.json({ ...context, staff: false }))
-    expect(replace).toHaveBeenCalledWith({ path: '/staff-only', query: { from: 'admin' } })
+    expect(replace).toHaveBeenCalledWith({ name: 'StaffOnly', query: { from: 'admin' }, params: { return: continuation } })
     wrapper.destroy()
   })
 
@@ -299,11 +400,41 @@ describe('staff confirmation', () => {
     wrapper.destroy()
   })
 
-  it('greets the signed-in person on the staff-only page', async () => {
-    const { wrapper } = await open(Response.json({ ...context, staff: false }), { from: 'admin' }, StaffOnly)
-    expect(wrapper.find('h1').text()).toBe('This area is for Muon3D staff')
-    expect(wrapper.text()).toContain('Test Person')
-    expect(wrapper.findAllComponents(RouterLinkStub).wrappers.map(link => link.props('to'))).toEqual(['/account', '/signin'])
+  it.each(['admin', 'fleet', 'observe'])('shows the non-staff steps and goes to Control or the chooser for %s', async from => {
+    const { wrapper } = await open(Response.json({ ...context, staff: false }), { from }, StaffOnly)
+    expect(wrapper.get('h1').text()).toBe('This area is for Muon3D staff')
+    expect(wrapper.text()).toContain('MUON3D staff only')
+    expect(wrapper.text()).toContain(`You're signed in as ${context.account.display_name}, which isn't a Muon3D staff account.`)
+    expect(wrapper.get('.account-chip__email').text()).toBe(context.account.email)
+    const steps = wrapper.findAll('li')
+    expect(steps.length).toBe(2)
+    expect(steps.at(0).get('b').text()).toBe('Signed in as ' + context.account.display_name)
+    expect(steps.at(0).get('span').text()).toBe('with a passkey')
+    expect(steps.at(1).get('b').text()).toBe('A Muon3D staff account')
+    expect(steps.at(1).get('span').text()).toBe('not on this account')
+    expect(wrapper.get('a.a-btn--primary').attributes('href')).toBe(window.location.origin)
+    expect(wrapper.get('a.a-btn--primary').text()).toBe('Go to Control')
+    const change = wrapper.findComponent(RouterLinkStub)
+    expect(change.text()).toBe('Switch account')
+    expect(change.props('to')).toEqual({ path: '/signin', query: { client: from, other: '1', switch: '1' } })
+    wrapper.destroy()
+  })
+
+  it('makes no claims about an unknown account and carries no unrecognised client to sign-in', async () => {
+    const { wrapper } = await open(problem(401, 'no_session'), { from: 'not-a-site' }, StaffOnly)
+    expect(wrapper.find('.account-chip').exists()).toBe(false)
+    expect(wrapper.find('li').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/not-a-site|not on this account|signed in as/i)
+    expect(wrapper.get('a.a-btn--primary').text()).toBe('Go to Control')
+    expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/signin', query: { switch: '1' } })
+    wrapper.destroy()
+  })
+
+  it('does not describe a staff account as non-staff when the page is opened directly', async () => {
+    const { wrapper } = await open(Response.json(context), { from: 'fleet' }, StaffOnly)
+    expect(wrapper.text()).not.toMatch(/not on this account|isn't a Muon3D staff account/)
+    expect(wrapper.find('.account-chip').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Your own printers, files and sharing are all in Control.')
     wrapper.destroy()
   })
 })
@@ -328,4 +459,18 @@ describe('confirmation return', () => {
   ])('rejects %s', target => {
     expect(confirmReturn({ client: 'admin', return: target })).toBeNull()
   })
+})
+
+it('the fixture distinguishes the staff gate window from session lifetime', ({ onTestFinished }) => {
+  onTestFinished(() => { vi.restoreAllMocks() })
+  const state = new AccountsFake()
+  state.signedIn = { staff: true, name: 'Account', email: '•••', password: '', verified: true, twoStep: false, passkeys: [] }
+  state.signedInWith = 'passkey'
+  const now = Date.now()
+  vi.spyOn(Date, 'now').mockReturnValue(now)
+  for (const age of [300, 301]) {
+    state.lastPasskeyAt = new Date(now - age * 1000).toISOString()
+    const reply = accountsResponse(state, 'GET', '/v1/auth/confirm-context', { client: 'admin' })
+    expect(JSON.parse(String('body' in reply && reply.body))).toMatchObject({ passkey_fresh: age === 300 })
+  }
 })

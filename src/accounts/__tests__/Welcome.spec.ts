@@ -4,6 +4,8 @@ import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { clearPendingSession, keepPendingSession } from '../services/session'
 import Welcome from '../views/Welcome.vue'
+import { FIND_PRINTER_URL } from '../services/links'
+import { APP_LANDING_URL } from '@/services/suite/app-links'
 
 beforeEach(() => {
   keepPendingSession({ token: 'tok', account: { name: 'Nova Person', email: 'n@example.com' } }, 'password')
@@ -84,4 +86,38 @@ it('treats an unregistered client as no client', async () => {
   expect(continueButton(wrapper).attributes('disabled')).toBeUndefined()
   expect(continueButton(wrapper).text()).toContain('Go to your account')
   wrapper.destroy()
+})
+
+it('confirms sign-in and keeps all three next steps separate from the original handoff', async () => {
+  const wrapper = mountWelcome({})
+  try {
+    await vi.dynamicImportSettled()
+    expect(wrapper.get('h1').text()).toBe("You're signed in")
+    expect(document.title).toBe("You're signed in · MUON3D")
+    expect(wrapper.find('.auth-form--dense').exists()).toBe(false)
+    const tiles = wrapper.findAll('.welcome-tiles a').wrappers
+    expect(tiles.map(link => link.get('b').text().split(' (opens')[0].replace(' ↗', ''))).toEqual([
+      'Add a printer', 'Browse the Library', 'Get the app'
+    ])
+    expect(tiles[0].text()).toContain('Find one on this network')
+    expect(tiles[2].text()).toContain('Scan with your phone')
+    expect(tiles.map(link => link.attributes('href'))).toEqual([FIND_PRINTER_URL, 'https://library.muon3d.com', APP_LANDING_URL])
+    for (const tile of tiles) {
+      expect(tile.attributes('rel')).toBe('noopener')
+      expect(tile.attributes('target')).toBe('_blank')
+    }
+    expect(wrapper.get('.welcome-qr svg').exists()).toBe(true)
+    expect(wrapper.get('.welcome-qr').attributes('value')).toBe(APP_LANDING_URL)
+    expect(continueButton(wrapper).text()).toBe('Go to your account')
+  } finally { wrapper.destroy() }
+})
+
+it('keeps the sign-in confirmation when no display name was supplied', async () => {
+  clearPendingSession()
+  const wrapper = mountWelcome({})
+  try {
+    expect(wrapper.get('h1').text()).toBe("You're signed in")
+    expect(wrapper.text()).toContain('Your MUON3D account is ready.')
+    expect(wrapper.text()).not.toContain('Welcome,')
+  } finally { wrapper.destroy() }
 })

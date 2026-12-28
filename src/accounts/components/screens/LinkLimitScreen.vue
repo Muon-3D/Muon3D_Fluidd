@@ -7,14 +7,23 @@
       Too many sign-in links
     </h1>
     <p class="auth-text">
-      You can ask for 5 links an hour. Try again in <Countdown
-        :key="restart"
-        :retry-after-s="seconds"
-        @done="ready = true"
-      />, or sign in another way.
+      You can ask for 5 links an hour.
+      <template v-if="wait.remaining">
+        Try again in <span class="link-time">{{ wait.text }}</span>, or sign in another way.
+      </template>
+      <template v-else>
+        You can ask for a new link now.
+      </template>
+      <span
+        class="auth-visually-hidden"
+        aria-live="polite"
+        aria-atomic="true"
+      >{{ wait.remaining ? wait.announcement : 'You can ask for a new link now.' }}</span>
     </p>
+    <slot />
     <AuthButton
       v-if="passkey"
+      :disabled="busy"
       @click="$emit('passkey')"
     >
       <template #icon>
@@ -24,6 +33,7 @@
     </AuthButton>
     <AuthButton
       v-if="password"
+      :disabled="busy"
       variant="secondary"
       @click="$emit('password')"
     >
@@ -31,18 +41,19 @@
     </AuthButton>
     <AuthButton
       variant="secondary"
-      :disabled="!ready"
-      :aria-describedby="ready ? undefined : 'link-limit-wait'"
+      :disabled="!!wait.remaining || busy"
+      :loading="busy"
+      :aria-describedby="!wait.remaining ? undefined : 'link-limit-wait'"
       @click="$emit('resend')"
     >
-      <template v-if="ready">
+      <template v-if="!wait.remaining">
         Send a new link
       </template>
       <template v-else>
-        New link in <span id="link-limit-wait"><Countdown
-          :key="restart"
-          :retry-after-s="seconds"
-        /></span>
+        New link in <span
+          id="link-limit-wait"
+          class="link-time"
+        >{{ wait.text }}</span>
       </template>
     </AuthButton>
   </div>
@@ -50,21 +61,22 @@
 
 <script lang="ts">
 import { mdiKeyOutline } from '@mdi/js'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, type PropType } from 'vue'
 import AuthButton from '../AuthButton.vue'
-import Countdown from '../Countdown.vue'
+import type { LinkWait } from './link-wait'
 
 export default defineComponent({
   name: 'LinkLimitScreen',
-  components: { AuthButton, Countdown },
+  components: { AuthButton },
   props: {
-    seconds: { type: Number, required: true },
+    wait: { type: Object as PropType<LinkWait>, required: true },
+    busy: Boolean,
     passkey: Boolean,
     password: Boolean
   },
   emits: ['passkey', 'password', 'resend'],
   setup () {
-    return { ready: ref(false), restart: 0, keyIcon: mdiKeyOutline }
+    return { keyIcon: mdiKeyOutline }
   }
 })
 </script>
@@ -74,5 +86,10 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: var(--auth-gap, 16px);
+}
+
+.link-time {
+  font-family: var(--m3d-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 </style>

@@ -83,8 +83,7 @@ export default defineComponent({
   props: {
     providers: { type: Array as PropType<readonly Provider[]>, default: undefined },
     intent: { type: String as PropType<ProviderIntent>, required: true },
-    returnTo: { type: String, default: undefined },
-    loginHint: { type: String, default: undefined }
+    returnTo: { type: String, default: undefined }
   },
   setup (props) {
     const grid = ref<HTMLElement>()
@@ -130,7 +129,7 @@ export default defineComponent({
     function activate (provider: BrandProvider) {
       if (!provider.enabled || pending.value) return
       pending.value = provider.id
-      startProvider(provider.id, props.intent, { returnTo: props.returnTo, loginHint: props.loginHint })
+      startProvider(provider.id, props.intent, { returnTo: props.returnTo })
     }
 
     return { grid, ordered, lastUsedLabelId, pending, activate, names: providerNames }

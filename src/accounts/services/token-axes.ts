@@ -14,6 +14,28 @@ export const TOKEN_APPS = [
 
 export type TokenAppId = typeof TOKEN_APPS[number]['id']
 
+// On older servers Accounts can issue these three permissions.
+export const DEFAULT_GRANTABLE = ['files:read', 'files:write', 'account:read']
+
+/** App suggestions never add a permission outside this session’s choices. */
+export function permissionSources (apps: TokenAppId[], allowed: readonly string[]) {
+  const presets: Record<TokenAppId, string[]> = {
+    control: ['printers:read'],
+    slicer: ['printers:read', 'files:write'],
+    library: ['library:read'],
+    app: ['printers:read'],
+    cli: apps.length === 1 ? ['files:read'] : []
+  }
+  const sources: Record<string, string[]> = {}
+  for (const app of TOKEN_APPS) {
+    if (!apps.includes(app.id)) continue
+    for (const id of presets[app.id]) {
+      if (allowed.includes(id)) (sources[id] ??= []).push(app.label)
+    }
+  }
+  return sources
+}
+
 export interface TokenPermission {
   id: string
   group: 'Printers' | 'Files' | 'Library' | 'Account'
@@ -26,6 +48,7 @@ export interface TokenPermission {
 export const TOKEN_PERMISSIONS: readonly TokenPermission[] = [
   { id: 'printers:read', group: 'Printers', label: 'Read', help: 'Printers, status and camera', verb: 'read printers' },
   { id: 'printers:control', group: 'Printers', label: 'Control', help: 'Start, pause and cancel prints', verb: 'control printers' },
+  { id: 'printers:share', group: 'Printers', label: 'Share', help: 'Invite and remove people', verb: 'share printers' },
   { id: 'files:read', group: 'Files', label: 'Read', help: 'List and download files', verb: 'read files' },
   { id: 'files:write', group: 'Files', label: 'Write', help: 'Upload and delete files', verb: 'write files' },
   { id: 'library:read', group: 'Library', label: 'Read', help: 'Your models and drafts', verb: 'read the Library' },
@@ -36,7 +59,7 @@ export const TOKEN_PERMISSIONS: readonly TokenPermission[] = [
 export const TOKEN_GROUPS = ['Printers', 'Files', 'Library', 'Account'] as const
 
 /** Permissions that need a fresh two-step code to make (the console's rule 3). */
-export const STRONG_PERMISSIONS = ['printers:control', 'files:write', 'library:publish'] as const
+export const STRONG_PERMISSIONS = ['printers:control', 'printers:share', 'files:write', 'library:publish'] as const
 
 export const EXPIRY_CHOICES = [
   { value: '7', label: '7 days' },
@@ -45,14 +68,19 @@ export const EXPIRY_CHOICES = [
   { value: '365', label: '1 year' }
 ] as const
 
-/** Permissions a printer list narrows. Control tokens are not offered one: the console does not make them yet. */
-const PRINTER_SCOPED = ['printers:read', 'files:read', 'files:write']
+/** Permissions a printer list narrows. */
+const PRINTER_WRITES = ['printers:control', 'printers:share', 'files:write']
+const PRINTER_SCOPED = ['printers:read', 'files:read', ...PRINTER_WRITES]
+
+export function writesPrinters (permissions: readonly string[]): boolean {
+  return permissions.some(p => PRINTER_WRITES.includes(p))
+}
 
 /** The console takes at most this many printers on one token. */
 export const MAX_TOKEN_PRINTERS = 100
 
 export function printerPickerApplies (permissions: readonly string[]): boolean {
-  return !permissions.includes('printers:control') && permissions.some(p => PRINTER_SCOPED.includes(p))
+  return permissions.some(p => PRINTER_SCOPED.includes(p))
 }
 
 /**
@@ -66,7 +94,7 @@ export function printerChoiceError (mode: 'all' | 'some', chosen: number, owned:
     if (chosen > MAX_TOKEN_PRINTERS) return `A token can name up to ${MAX_TOKEN_PRINTERS} printers.`
     return ''
   }
-  if (permissions.includes('files:write') && owned > MAX_TOKEN_PRINTERS) {
+  if (writesPrinters(permissions) && owned > MAX_TOKEN_PRINTERS) {
     return `Name the printers this token may use: you have more than ${MAX_TOKEN_PRINTERS}.`
   }
   return ''
@@ -76,7 +104,7 @@ export function printerChoiceError (mode: 'all' | 'some', chosen: number, owned:
 export const CUSTOM_EXPIRY = 'custom'
 
 export const DEFAULT_EXPIRY_DAYS = 90
-/** The console makes no token without an end, and none that lasts over a year. */
+/** Maximum length of a custom, dated token. */
 export const MAX_EXPIRY_DAYS = 365
 export const NAME_MAX = 60
 

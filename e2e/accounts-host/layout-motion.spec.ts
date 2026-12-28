@@ -185,6 +185,7 @@ forEachTheme(theme => {
       page.style.transition = 'none'
     })
     const hash = await page.getByRole('button', { name: 'Finish probe' }).evaluate(button => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a button for the handoff')
       button.click()
       return window.location.hash
     })
@@ -244,17 +245,17 @@ forEachTheme(theme => {
     }))
   })
 
-  test('5.2 wordmark is Krona One 18 px with no letter spacing and the font is loaded', async ({ page }) => {
+  test('5.2 wordmark is Krona One 15 px with 0.24em spacing and the font is loaded', async ({ page }) => {
     await openWithStill(page)
     const wordmark = page.locator('.auth-wordmark')
     await expect(wordmark).toHaveText('MUON3D')
     await expect(wordmark).toHaveCSS('font-family', /^["']?Krona One["']?(?:,|$)/)
-    await expect(wordmark).toHaveCSS('font-size', '18px')
-    await expect(wordmark).toHaveCSS('line-height', '20px')
-    await expect(wordmark).toHaveCSS('letter-spacing', /^(normal|0px)$/)
+    await expect(wordmark).toHaveCSS('font-size', '15px')
+    await expect(wordmark).toHaveCSS('line-height', '16px')
+    await expect(wordmark).toHaveCSS('letter-spacing', '3.6px')
     expect(await page.evaluate(async () => {
       await document.fonts.ready
-      return document.fonts.check('18px "Krona One"') &&
+      return document.fonts.check('15px "Krona One"') &&
         Array.from(document.fonts).some(face => face.family === 'Krona One' && face.status === 'loaded')
     })).toBe(true)
   })
@@ -275,13 +276,14 @@ forEachTheme(theme => {
     expect(readFileSync('src/accounts/services/links.ts', 'utf8')).not.toMatch(/\bimport\b(?!\.meta\.env\b)/)
   })
 
-  test('5.3 H1 is Krona One 26 px over 32 px at weight 400', async ({ page }) => {
+  test('5.3 sign-in headings use bold sans and scale on phones', async ({ page }, info) => {
     await openWithStill(page)
     const h1 = heading(page, 'Layout probe')
-    await expect(h1).toHaveCSS('font-family', /^["']?Krona One["']?(?:,|$)/)
-    await expect(h1).toHaveCSS('font-size', '26px')
-    await expect(h1).toHaveCSS('line-height', '32px')
-    await expect(h1).toHaveCSS('font-weight', '400')
+    const phone = info.project.name === 'host-phone'
+    await expect(h1).toHaveCSS('font-family', await page.locator('body').evaluate(el => getComputedStyle(el).fontFamily))
+    await expect(h1).toHaveCSS('font-size', phone ? '24px' : '28px')
+    await expect(h1).toHaveCSS('line-height', phone ? '30px' : '32px')
+    await expect(h1).toHaveCSS('font-weight', '700')
   })
 
   test('2.3 the still decodes before any scene script and shows until the scene is drawable', async ({ page }) => {

@@ -39,7 +39,7 @@ for (const { width, height } of sizes) {
     })
 
     test('sign-up has no document scroll bar and its footer is reachable, with no step label', async ({ page }) => {
-      await open(page, '/signup?client=fluidd', 'Create your account')
+      await open(page, '/signup?client=fluidd', 'Create an account')
       const column = (await page.locator('.auth-col').boundingBox())!
       expect(column.width).toBeLessThanOrEqual(420)
       expect((await overflow(page)).x).toBe(0)

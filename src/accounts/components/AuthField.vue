@@ -93,7 +93,7 @@ export default defineComponent({
 
 .auth-field__label {
   color: var(--m3d-text-muted);
-  font: 600 13px / 18px var(--m3d-font-sans);
+  font: 600 13px / 16px var(--m3d-font-sans);
 }
 
 .auth-field__well {
@@ -101,9 +101,9 @@ export default defineComponent({
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 48px;
+  height: 52px;
   padding: 0 14px;
-  border-radius: var(--m3d-radius-sm);
+  border-radius: 14px;
   background: var(--m3d-fill);
   --auth-field-error-ring: inset 0 0 0 0 transparent;
 
