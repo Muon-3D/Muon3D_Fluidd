@@ -69,15 +69,24 @@ printer before trusting it. This page says what holds that, and what to do when 
      printer's own address asks on (`backThere`).
    - `savedOtherAt` (`heldThere`): of those, where a printer saved here as another one answered. The only thing that holds
      back the stop's own connection when it says nothing, and the page's connection.
-   - `tookAt` and `refusedThere`: who took or refused the stop there; read only by the request way that got that answer.
+   - `tookAt` and `refusedThere`: who took or refused the stop there. `tookAt` is written by any way that got such an
+     answer; `refusedThere` only by the request way that got it. Both are read by the request ways.
    - The shared answer of who is at an address (one second): for judging and for the words; a send waits for it nowhere,
      and asking on always asks afresh.
-   - `done`, a confirmation by another press (`addressDone`), a printer that has stopped (`late`, `needless`): a proven stop.
+   - `done`, a printer that has stopped (`late`, `needless`): a proven stop.
+   - A confirmation by another press (`addressDone`): it can come from a different id, so it is not a proven stop of this
+     printer, yet it holds back this press's address. To be changed.
    - The kept keys' marks (`dropped`, `finished`, `heldBack`, `saidNo`): each key way's own answer, or the person's word.
    - A connection left (`leftBehind`): it named a printer saved here as another one.
    - In `stop-ways.ts`: the last printer named at an address before the press (`anotherLastAt`) asks first only where it
      is saved here, and only for a printer with an id. A way by a printer's key does not dial an address again where its
      own dial met another printer.
+   - In `stop-ways.ts`, still to be changed:
+     - `metAnother`: any key dial that met a printer other than this one holds back a silent own address. Who was met is
+       not checked against what is saved here.
+     - `shownAlive`: being online in the account holds back a silent own address after Try again, even where the last
+       printer named there is saved nowhere.
+     - `notKnown`: holds back a key way for ten seconds, across presses, where each press should dial afresh.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
@@ -228,6 +237,9 @@ Newest first.
 - KAN-14583, `stop-right-printer.spec.ts`, "a printer that is %s was not installed afresh: a stranger at its old address gets nothing":
   for the same reason it now gets the stop: "a printer that is %s, with no word from its own key yet: an id saved nowhere at
   its saved address gets the stop under another name, never "Stopped"".
+- KAN-14583, `new-identity-13215.spec.ts`, "set up afresh, from its own page that is not connected: the stop goes to its saved
+  address (KAN-14344)": unchanged. Its line `expect(sent).toEqual({ request: [], socket: [] })` is still there; the same
+  line in the Hazel test above was the one taken out, and the guard counts the two as one.
 - KAN-14583, `new-identity-13215.spec.ts`, "installed afresh: the page works, a stop goes out at once, and the words are true"
   and "installed afresh while its page is open: the page connects again by itself and works on": an id saved nowhere here
   under another name than the printer's own is no longer said to be "a new identity". The notice says "Boxwood: not
