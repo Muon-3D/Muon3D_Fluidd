@@ -1191,6 +1191,8 @@ export default defineComponent({
 
 /* A token just made or rotated: the soft accent the secret block uses, for a few seconds. */
 .tok-row--new td { background: var(--m3d-accent-soft); }
+/* On that accent the quiet colours fall under 4.5 to 1. */
+.tok-row--new :is(small, .tok-scope:not(.tok-scope--all)) { color: var(--m3d-text); }
 .tok-act .a-btn--danger { color: color-mix(in srgb, var(--m3d-danger) 55%, var(--m3d-text)); }
 
 /* Phone: each token is a card (E04 6.7′): name on top, then label and value lines, actions last. */

@@ -383,7 +383,7 @@ function bearerRefusal (state: AccountsFake, request: { headers: () => Record<st
   const bearer = /^Bearer\s+(\S+)/.exec(request.headers().authorization ?? '')?.[1]
   // 'fixture-session' is the sign-in page's own legacy session (`signIn` below), valid for its handoff only.
   // The console refuses a client token on these two (a legacy sign-in session may start a handoff).
-  if (bearer && state.validAccess.has(bearer) && (path === '/v1/handoff' || /^\/v1\/printers\/[^/]+\/access$/.test(path))) {
+  if (bearer && bearer !== 'fixture-session' && state.validAccess.has(bearer) && (path === '/v1/handoff' || /^\/v1\/printers\/[^/]+\/access$/.test(path))) {
     return errorResponse(path === '/v1/handoff', 403, 'forbidden', 'a client token cannot do this')
   }
   if (bearer && (state.validAccess.has(bearer) || bearer === 'fixture-session')) {
