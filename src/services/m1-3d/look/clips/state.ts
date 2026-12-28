@@ -46,6 +46,8 @@ export interface MachineState {
   /** The last touch of the plate, while the printer touches it. */
   touch: Touch | null;
   mesh: Mesh | null;
+  /** The printer shakes its toolhead to find its resonance, and says how fast, Hz. The axis only if it is told or follows from what is. */
+  shaking: { axis: 'x' | 'y' | Unknown, hz: number } | null;
   /** The filament ran out and the printer says so. */
   runOut: boolean;
   nozzle: Heat | Unknown;
@@ -84,6 +86,7 @@ export const NOTHING_KNOWN: Readonly<MachineState> = Object.freeze({
   homed: { x: false, y: false, z: false },
   touch: null,
   mesh: null,
+  shaking: null,
   runOut: false,
   nozzle: 'unknown',
   bed: 'unknown',
@@ -109,6 +112,7 @@ export interface MachineFacts {
   homing?: MachineState['homing'];
   touches?: ReadonlyArray<{ x: number, y: number, z: number, homing: boolean }>;
   mesh?: Mesh | null;
+  shaking?: MachineState['shaking'];
   colour?: number | null;
   material?: string | null;
   /** The open prompt's title: loading and unloading aren't reported as a field yet. */
@@ -165,6 +169,7 @@ export function machineState (f: MachineFacts): MachineState {
     homed: done,
     touch: last ? { x: last.x, y: last.y, z: last.z, homing: last.homing, no: touches.length } : null,
     mesh: f.mesh ?? null,
+    shaking: f.shaking ?? null,
     runOut: print === 'paused' && machine.pause_reason === 'filament_out',
     nozzle: heat(p.extruder),
     bed: heat(p.heater_bed),

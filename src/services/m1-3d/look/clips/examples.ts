@@ -44,6 +44,7 @@ export const FITTED: Readonly<MachineState> = Object.freeze({
   homed: { x: true, y: true, z: true },
   touch: null,
   mesh: null,
+  shaking: null,
   runOut: false,
   nozzle: { now: 24, target: 0 },
   bed: { now: 23, target: 0 },
@@ -85,6 +86,8 @@ const after = (p: typeof POINTS[number], n: number) => {
   const pair = taps.slice((n - 1) >> 1 << 1)
   return { x: p.x, y: p.y, z: pair.reduce((a, b) => a + b, 0) / pair.length, taps }
 }
+/** A sweep's frequencies, sped up: half of them, and a second of it in a quarter. */
+const sweep = (axis: 'x' | 'y', from: number, at: number) => Array.from({ length: 41 }, (_, i) => ({ at: at + i * 170, set: { shaking: { axis, hz: from + i * 2 } } }))
 const rainbow = (shift: number, n = 14) => Array.from({ length: n }, (_, i) => [0, 1, 2].map(k => 0.5 + 0.5 * Math.cos((i / n + shift + k / 3) * Math.PI * 2)))
 
 /** The printer's own look when it waits for something to do; most of what happens doesn't change it. */
@@ -140,6 +143,14 @@ export const EXAMPLES: readonly Example[] = [
       ...(k ? [] : [{ at: at - GO_MS - TAP_MS + 120, x: POINTS[i].x, y: POINTS[i].y, z: 3, ms: 480 }, { at: at - 300, z: 0.4, ms: 190 }]),
       { at: at - 80, z: 0, ms: 80 }, { at: at + 60, z: k === POINTS[i].taps.length - 1 ? 3 : 0.4, ms: 90 }
     ]),
+    lights: READY
+  },
+  {
+    name: 'resonance',
+    title: 'Tuning the resonance, first from side to side, then back and forth',
+    before: { activity: 'moving' },
+    steps: [...sweep('x', 30, 700), { at: 7800, set: { shaking: null } }, ...sweep('y', 30, 8900), { at: 16000, set: { shaking: null, activity: 'idle' } }],
+    axes: [{ at: 0, x: 100, y: 100, z: 20 }],
     lights: READY
   },
   { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true, lights: printed(30) },

@@ -59,6 +59,7 @@ import { onHeadOrder } from '@/services/control/head-orders'
 import { savedMaterialName } from '@/services/control/model'
 import { machineState, type Axis, type MachineState, type Mesh } from '@/services/m1-3d/look/clips/state'
 import { LIST_COMES_S, meshSeen, SEEN_S } from '@/services/m1-3d/mesh-run'
+import { shakingSeen, TUNING_SILENT_S } from '@/services/m1-3d/tuning-run'
 import { planFrom, type MeshPlan } from '@/services/maintenance/live-probe'
 import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode, type Toolpath } from '@/services/m1-3d/toolpath'
 import type { DrawnState, M1Viewer } from '@/services/m1-3d/m1-viewer'
@@ -170,6 +171,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   meshPlanAt = 0
   meshTick = 0
   meshTimer = 0
+  shakingTimer = 0
 
   /** Set on destroy so an idle callback still owed does nothing (KAN-525). */
   gone = false
@@ -251,6 +253,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       homing: this.homingNow,
       touches: this.probeTouches.filter(t => t.kind === 'touch').map(({ x, y, z }) => ({ x, y, z, homing: !mesh })),
       mesh,
+      shaking: this.shakingNow,
       colour: this.loadedColour ? parseInt(this.loadedColour.slice(1), 16) : null,
       material: savedMaterialName(this.$store.state.printer.printer.save_variables?.variables),
       prompt: this.$store.state.console.promptDialog?.open ? this.$store.state.console.promptDialog.title : null
@@ -288,6 +291,17 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   onMeshNow (now: Mesh | null) {
     clearTimeout(this.meshTimer)
     if (now) this.meshTimer = window.setTimeout(() => { this.meshTick++ }, (now.over ? SEEN_S : LIST_COMES_S) * 1000 + 300)
+  }
+
+  /** The resonance being tuned, for as long as the printer says so (tuning-run.ts). */
+  get shakingNow (): MachineState['shaking'] {
+    return this.meshTick < 0 ? null : shakingSeen(this.$store.state.console.console, this.$store.state.printer.printer.idle_timeout?.state === 'Printing', Date.now() / 1000)
+  }
+
+  @Watch('shakingNow')
+  onShakingNow (now: MachineState['shaking']) {
+    clearTimeout(this.shakingTimer)
+    if (now) this.shakingTimer = window.setTimeout(() => { this.meshTick++ }, TUNING_SILENT_S * 1000 + 1300)
   }
 
   /** The axes a homing under way is about: what was asked for here; one the printer says it is in by itself may be about them all. */
@@ -397,6 +411,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     this.observer?.disconnect()
     document.removeEventListener('visibilitychange', this.wake)
     clearTimeout(this.meshTimer)
+    clearTimeout(this.shakingTimer)
     this.stop()
   }
 

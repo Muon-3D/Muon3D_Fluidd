@@ -57,6 +57,10 @@ export interface Look {
   inkBefore: V3;
   inkAt: number;
   rings: Ring[];
+  /** Rings that run out over the glass from above the nozzle, wherever that is; `size` as a ring's. */
+  waves: Array<{ size: number, colour: V3, amount: number }>;
+  /** The head is drawn so far from its place while the printer shakes it, mm to the right and to the front (resonance.ts). */
+  shake: [number, number];
   heights: Heights | null;
   /** A light at the nozzle's tip, which goes where the toolhead goes: `spread` 0 to 1 is a ring running out from it. */
   tip: { colour: V3, amount: number, spread: number } | null;
@@ -102,6 +106,8 @@ export const plainLook = (): Look => ({
   inkBefore: [0.53, 0, 0.13],
   inkAt: 1,
   rings: [],
+  waves: [],
+  shake: [0, 0],
   heights: null,
   tip: null,
   lights: {},

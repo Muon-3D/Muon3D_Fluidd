@@ -523,12 +523,14 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     cam = camera(shot, width, height)
     const still = !moving && !drag
     const options = liveRenderOptions(width)
+    // Above the nozzle, once the printer says where that is.
+    if (nozzleKnown) for (const { size, colour, amount } of look.waves) look.rings.push({ x: nozzleAt[0] + 100, y: nozzleAt[2] + 90, size, colour, amount, fill: 0 })
     const frame: Frame = {
       w: width,
       h: height,
       ratio: soft ? Math.min(options.pixelRatio, 1.25) : options.pixelRatio * sharp,
       shot,
-      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + ((i ? ASIDE.head[1] : ASIDE.head[0] + (ASIDE.flush - ASIDE.head[0]) * look.headFlush) - nozzleAt[i * 2]) * look.headAside) as [number, number], off: look.plateOff, over: look.plateOver, since: pull === null ? undefined : now - pull, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
+      pose: { plate: plateDrawn, head: [0, 1].map(i => nozzleAt[i * 2] + ((i ? ASIDE.head[1] : ASIDE.head[0] + (ASIDE.flush - ASIDE.head[0]) * look.headFlush) - nozzleAt[i * 2]) * look.headAside + look.shake[i]) as [number, number], off: look.plateOff, over: look.plateOver, since: pull === null ? undefined : now - pull, fold: look.spineFold, lever: look.leverOpen, unplugged: look.hoseOff, turn: ridge(knob), push },
       day,
       dim: soft ? 1 : 0.25 + 0.75 * ease(enter),
       done: Math.min(printed.done, printCount),

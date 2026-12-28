@@ -279,7 +279,9 @@ export class LiveSync {
 
   frame (now: number): SyncFrame {
     const last = this.predictor.last
-    const predicted = last && (now - last.at < STALE_MS || this.agrees(last.live)) ? this.predictor.at(now) : null
+    // While its resonance is tuned the head stands at its place and trembles: what is reported of that has no way to go on along.
+    const shaken = !!this.clips.last?.shaking
+    const predicted = last && !shaken && (now - last.at < STALE_MS || this.agrees(last.live)) ? this.predictor.at(now) : null
     let position: Vec3 | null = null
     let settling = false
     const ordered = this.ordered?.step(now) ?? null
