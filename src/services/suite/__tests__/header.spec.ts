@@ -140,6 +140,24 @@ describe('one header', () => {
     expect(getComputedStyle(by('menu-theme-auto')).minHeight).toBe('30px')
   })
 
+  it('uses the same account portrait, banner space and row measurements as Control', () => {
+    const style = document.createElement('style')
+    style.textContent = readFileSync('public/img/muon/v1/header.css', 'utf8')
+    document.head.append(style)
+    dispose.push(() => style.remove())
+    draw()
+    by('account').click()
+    const card = by('account-card')
+    const portrait = getComputedStyle(card.querySelector('.mh-face')!)
+    expect([portrait.width, portrait.height, portrait.fontSize]).toEqual(['52px', '52px', '19px'])
+    expect(getComputedStyle(card).padding).toBe('46px 12px 10px')
+    expect(getComputedStyle(card).minHeight).toBe('121px')
+    expect(getComputedStyle(card).borderRadius).toBe('14px')
+    expect(getComputedStyle(by('account-card-name')).lineHeight).toBe('18px')
+    expect(getComputedStyle(by('account-profile')).minHeight).toBe('32px')
+    expect(style.textContent).toMatch(/repeating-radial-gradient[^;]+100% 64px/)
+  })
+
   it('outweighs a later shell focus rule for both links and buttons', () => {
     // Fleet sets an outward ring on .ss-shell :is(button,a,input):focus-visible.
     // A menu is scrollable and clips an outward ring on the very first row.

@@ -67,6 +67,35 @@ test('the eight headers, selector drawings and account menu stay aligned', async
   await expect(page.getByTestId('account')).toHaveCount(8)
 })
 
+test('each profile uses the Control card and keeps its rows inside the viewport', async ({ page }) => {
+  await page.goto('/header-comparison.html')
+  await page.setViewportSize({ width: 1440, height: 980 })
+  await page.evaluate(() => document.fonts.ready)
+  const bars = page.locator('header[data-muon-bar]')
+  await expect(bars).toHaveCount(8)
+  for (const bar of await bars.all()) {
+    await bar.getByTestId('account').click()
+    const menu = bar.getByTestId('account-menu')
+    const bounds = await menu.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      const rel = (selector: string) => {
+        const r = el.querySelector(selector)!.getBoundingClientRect()
+        return [r.x - box.x, r.y - box.y, r.width, r.height].map(Math.round)
+      }
+      return { width: box.width, card: rel('.mh-card'), portrait: rel('.mh-card .mh-face'),
+        name: rel('[data-tid=account-card-name]'), clipped: el.scrollWidth > el.clientWidth || box.right > innerWidth }
+    })
+    expect(bounds.width).toBe(320)
+    expect(bounds.card).toEqual([6, 6, 308, 121])
+    expect(bounds.portrait).toEqual([18, 52, 52, 52])
+    expect(bounds.name.slice(0, 2)).toEqual([80, 82])
+    expect(bounds.name[3]).toBe(18)
+    expect(bounds.clipped).toBe(false)
+    await page.keyboard.press('Escape')
+    await expect(bar.getByTestId('account')).toBeFocused()
+  }
+})
+
 test('later site styles leave keyboard focus and hovered links consistent', async ({ page }) => {
   await page.goto('/header-comparison.html')
   const first = page.locator('header[data-muon-bar]').first()

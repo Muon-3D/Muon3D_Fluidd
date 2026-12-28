@@ -1,4 +1,3 @@
-/* One bar, with room between the two controls for the product's tools. */
 :root {
   --mh-height:64px; --mh-pad:20px; --mh-size:18px;
   --mh-font:"Krona One",system-ui,sans-serif;
@@ -76,16 +75,16 @@ header[data-muon-bar] > .suite-switcher { flex-shrink:0 }
   position:absolute; z-index:1; top:calc(50% + var(--mh-height)/2); margin:0;
   width:min(320px,100vw - 16px); max-height:calc(100vh - var(--mh-height) - 16px);
   max-height:calc(100dvh - var(--mh-height) - 16px); overscroll-behavior:contain;
-  overflow:hidden auto; padding:6px; border:1px solid var(--mh-edge);
-  border-radius:14px; background:var(--mh-card); box-shadow:var(--mh-shadow);
+  overflow:hidden auto; padding:6px;
+  border-radius:14px; background:var(--mh-card); box-shadow:0 0 0 1px var(--mh-edge),var(--mh-shadow);
 }
 .suite-menu { top: 100%; }
 .mh-title { margin:6px 10px 4px; text-transform:uppercase; font-size:11px; letter-spacing:.08em; color:var(--mh-quiet) }
 .mh-menu .mh-note { font-size:13px; margin:6px 10px }
 :is(.mh-slot,.mh-rows) hr { margin:5px 4px; height:1px; border:0; background:var(--mh-edge) }
 :is(.mh-menu,.mh-rows) .mh-row {
-  display:flex; align-items:center; flex:none; gap:10px; width:100%; min-height:38px;
-  padding:5px 10px; border-radius:9px; overflow:hidden; color:var(--mh-ink);
+  display:flex; align-items:center; flex:none; gap:10px; width:100%; min-height:32px;
+  padding:5px 12px; border-radius:9px; overflow:hidden; color:var(--mh-ink);
 }
 .mh-row>svg { color:var(--mh-quiet) }
 .mh-row>svg:last-child { width:15px; height:15px; margin-left:auto }
@@ -100,13 +99,16 @@ header[data-muon-bar] > .suite-switcher { flex-shrink:0 }
 .mh-copy,.mh-card>div { display:grid; min-width:0 }
 .mh-slot b { font-weight:600 }
 .mh-card {
-  display:flex; align-items:center; gap:12px; padding:10px; margin-bottom:4px;
-  border-radius:10px; background:linear-gradient(115deg,color-mix(in srgb,var(--mh-accent) 14%,transparent),transparent);
+  display:flex; align-items:flex-start; gap:10px; padding:46px 12px 10px; margin-bottom:8px;
+  min-height:121px; border-radius:14px;
+  background:repeating-radial-gradient(ellipse at 25% -210%,color-mix(in srgb,var(--mh-accent) 32%,transparent) 0 1px,transparent 1px 7px) 0 0/100% 64px no-repeat var(--mh-fill);
 }
-.mh-card .mh-face { width:44px; height:44px; font-size:17px }
+.mh-card .mh-face { width:52px; height:52px; font-size:19px; box-shadow:0 0 0 3px var(--mh-fill) }
+.mh-card>div { padding-top:30px; gap:2px; line-height:15px }
+.mh-card b { font-weight:700; line-height:18px }
 .mh-card b,.mh-slot small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .mh-slot small { font-size:12.5px; color:var(--mh-quiet) }
-.mh-theme { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:4px; padding:5px 6px; min-height:46px; line-height:30px }
+.mh-theme { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:4px; padding:5px 4px 0 10px; min-height:46px; line-height:30px }
 .mh-choices { display:flex; background:var(--mh-fill); border-radius:20px }
 .mh-theme .mh-choices button { font:500 12px/30px system-ui,sans-serif; border-radius:20px; width:48px; min-height:30px; text-align:center }
 .mh-theme .mh-choices button[aria-checked=true] { color:var(--mh-bg); background:var(--mh-ink) }

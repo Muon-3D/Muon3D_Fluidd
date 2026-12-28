@@ -91,6 +91,5 @@ export default class AccountMenuSections extends Vue {
 .acct-menu .mh-rows { padding-top: 3px; border-top: 1px solid var(--m3d-border); }
 .acct-menu .mh-rows [data-tid=menu-share-waiting] { margin-left: auto; }
 .acct-menu .mh-rows:not([data-signed]) > .mh-details { padding: 0; }
-.acct-menu .mh-rows .mh-row { padding-inline: 12px; min-height: 32px; }
-.acct-menu .mh-rows .mh-theme { padding: 5px 4px 0 10px; }
+.acct-menu .mh-rows .mh-row { min-height: 32px; }
 </style>
