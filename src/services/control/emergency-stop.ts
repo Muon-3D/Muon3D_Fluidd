@@ -2291,8 +2291,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         const answer = way.line ? await sending : await within(sending)
         if (answer === null) {
           const waiting = sending.then(async came => {
-            // Once the press is over, what comes is noted nowhere.
-            if (over || counted) return
+            // Once the press is over, what comes is noted nowhere; while the address is still asked once more, it counts.
+            if ((over && onceMore !== 'open') || counted) return
             try {
               if (await judged(came, attempt)) endedLate = true
             } catch (error) { console.error('Emergency stop: a late answer could not be judged', error) }
