@@ -1,4 +1,5 @@
 e2e/connections/after-a-move.spec.ts :: KAN-13917: a drop just after Auto moves to the local network is said at once
+e2e/connections/after-a-move.spec.ts :: KAN-14549: Auto reaches the cloud when the local socket keeps opening and dropping
 e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a listed printer is found, and no other address is asked
 e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a printer that keeps no list is searched around as before
 e2e/connections/ask-the-printer.spec.ts :: KAN-14152: an empty list is said as what it is, and a press goes through the whole network
@@ -279,6 +280,15 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: he
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: it is still looked for when the search has let go of it and no entry is left that has its id
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: nothing opens it anew while its restart is waited for, and it is opened once that is over
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: one that is away and was last seen before the loss is not opened
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: LAN opened by ${by} keeps dropping after ${ms} ms, searches once and takes the cloud
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: LAN opened by ${by} recovers, stays open and gets a fresh countdown at its next loss
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: a computer clock set back during a session does not hold the cloud back after a loss
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: a local answer before the first close cannot reopen the lost printer
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: a typed address without an id never records a session for the previous printer
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: brief opens before the device's own network came back do not shorten the wait after it
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: one full second of recovery earns a fresh wait even if it ends before the next look
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: when every look catches a brief retry, the cloud waits for a close and still takes over
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a move is dropped when another open begins while the name is asked (KAN-9748)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a real drop (the socket gone and not coming back) is recovered within 30 s
@@ -290,6 +300,7 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: an auto move 
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: an in-place LAN session whose socket blips for 5 s while it reconnects itself is never re-activated
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: backs off automatic retries: 30 s, then longer after each failure, reset by a success
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts a move as worked once its session has lived a while, and starts the waits afresh
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts down a LAN loss between looks after the person chooses Auto (KAN-14549)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts down to the actual cloud dial after LAN loss (${delay}s including backoff)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: counts the shorter settle period when a better route is ready
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: does not take the relay it left itself for lost (KAN-13944)
@@ -622,6 +633,8 @@ src/services/control/__tests__/stop-own-word.spec.ts :: %s says nothing against 
 src/services/control/__tests__/stop-own-word.spec.ts :: a press for that printer confirms at the address: no word of this one
 src/services/control/__tests__/stop-own-word.spec.ts :: a printer saved without an id or a name of its own: another saved printer's real name there, %s
 src/services/control/__tests__/stop-own-word.spec.ts :: a request that is sent again goes by the question asked beside it, not by the one before
+src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself, and another real name answers in the second asked once more: taken back
+src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself: its answer names a printer saved here as another in the second asked once more, which gets no answer: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: an address that says it is another printer gets nothing more, %s
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer from before it opened confirms nothing
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer that takes longer than a second changes nothing any more
@@ -656,7 +669,7 @@ src/services/control/__tests__/stop-own-word.spec.ts :: the address calls itself
 src/services/control/__tests__/stop-own-word.spec.ts :: the other one took it first, and this one answers after: never "Stopped"
 src/services/control/__tests__/stop-own-word.spec.ts :: the page's own connection answers late, as the other one: not said again
 src/services/control/__tests__/stop-own-word.spec.ts :: the printer's own key proves it: said again, and it stands
-src/services/control/__tests__/stop-own-word.spec.ts :: the question once more gets no answer, and the earlier one names a printer saved here as another 300 ms after "Stopped": taken back
+src/services/control/__tests__/stop-own-word.spec.ts :: the question once more gets no answer, and the one beside the stop names a printer saved here as another 300 ms after "Stopped": taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: the same for the entry's own key, where another saved entry holds it
 src/services/control/__tests__/stop-own-word.spec.ts :: the word that waits for a kept key's printer keeps its address: two printers there, and it is no "Stopped"
 src/services/control/__tests__/stop-own-word.spec.ts :: this one first, and then the connection says another one: taken back
