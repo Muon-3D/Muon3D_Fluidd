@@ -32,7 +32,8 @@ export const actions: ActionTree<FilesState, RootState> = {
   async onServerFilesListRoot ({ commit }, payload) {
     const { root } = payload.__request__.params
 
-    commit('setServerFilesListRoot', { root, files: [...payload] })
+    // Root searches and theme lookups only read this snapshot. Vue observes its replacement at the root key.
+    commit('setServerFilesListRoot', { root, files: Object.freeze([...payload]) })
   },
 
   /**
