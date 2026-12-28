@@ -170,7 +170,8 @@ test.describe('KAN-9877 Manage account from Control', () => {
           const response = await fetch('/v1/handoff', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
           return (await response.json()).url
         }, { email: second.email, password: second.password })
-        await tab.goto(handoff + '&next=/v1/auth/providers')
+        // A redirect is not caught by the fake service: a plain file, never the page server's own app and its error overlay.
+        await tab.goto(handoff + '&next=/robots.txt')
         expect(state.signedIn?.email).toBe(second.email)
         expect(await storedToken(page)).toBe(original)
         await link.click()
