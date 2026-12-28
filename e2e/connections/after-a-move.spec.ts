@@ -2,7 +2,7 @@
  * KAN-13917: the local way dropped just after Auto had moved to it, and for a long while the menu said nothing was
  * wrong. A drop is said at the next look, however soon after the move it comes.
  */
-import type { Page } from '@playwright/test'
+import type { Page, WebSocketRoute } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { reachOnLan, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
@@ -34,7 +34,7 @@ async function openConnection (page: Page) {
   await expect(page.getByTestId('connection-submenu')).toBeVisible()
 }
 
-test('KAN-13917: a drop just after Auto moves to the local network is said at once', async ({ page, account }) => {
+async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoutes>[1], retry?: (socket: WebSocketRoute) => void) {
   await useAllRoutes(page, account)
   await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
     json: { name: 'Boxwood', display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' },
@@ -45,7 +45,7 @@ test('KAN-13917: a drop just after Auto moves to the local network is said at on
   let dropAtOnce = false
   let dropped = false
   await page.routeWebSocket(new RegExp(`:${MOCK_PORT}/websocket(?!.*e2e_route=)`), socket => {
-    if (!up) return socket.close()
+    if (!up) return retry ? retry(socket) : socket.close()
     const server = socket.connectToServer()
     server.onMessage(message => {
       if (!up) return
@@ -78,6 +78,10 @@ test('KAN-13917: a drop just after Auto moves to the local network is said at on
   await page.getByTestId('connection-prefer-auto').click()
   await expect.poll(() => dropped, { timeout: 45_000 }).toBe(true)
   await reachOnLan(page, false)
+}
+
+test('KAN-13917: a drop just after Auto moves to the local network is said at once', async ({ page, account }) => {
+  await dropAfterMove(page, account)
   // The press on Auto also goes to the printer's page.
   await backToPrinters(page)
   await openConnection(page)
@@ -87,4 +91,22 @@ test('KAN-13917: a drop just after Auto moves to the local network is said at on
   await expect.poll(async () => await page.getByTestId('lost-connection-text').count() > 0 ||
     (await page.getByTestId('connection-badge-cloud').innerText()).trim() === 'Active', { timeout: 5_000 }).toBe(true)
   await expect(page.getByTestId('connection-badge-lan')).not.toHaveText('Active')
+})
+
+test('KAN-14549: Auto reaches the cloud when the local socket keeps opening and dropping', async ({ page, account }) => {
+  let retries = 0
+  await dropAfterMove(page, account, socket => {
+    // The first request proves the browser saw an open. Let the client schedule its own next try.
+    let opened = false
+    socket.onMessage(() => {
+      if (opened) return
+      opened = true
+      retries++
+      setTimeout(() => socket.close(), 50)
+    })
+  })
+  await expect.poll(() => retries).toBeGreaterThan(1)
+  await expect.poll(() => where(page), { timeout: 20_000 }).toMatchObject({
+    mode: 'auto', activeCloud: ROUTE_PRINTER.id, socketOpen: true, carrying: false
+  })
 })
