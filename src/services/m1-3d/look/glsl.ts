@@ -539,7 +539,8 @@ void main(){
   float high=max(vP.y+107.,1.),z=clamp(vP.z,-104.,127.),wide=9.+high*.22,past=(vP.z-z)/(wide*1.6);
   vec3 l=vec3(0.);
   for(float side=-1.;side<2.;side+=2.){float x=(vP.x-side*15.)/wide;l+=led(vec3(side,0.,z))*exp(-x*x);}
-  l*=exp(-past*past)/(1.+high*.009)*(.86+.28*noise(v*vec2(230.,207.)));
+  // Close over them it is plain to see; a hand's breadth higher little of it is left, as on a real plate.
+  l*=exp(-past*past)/(1.+pow(high/40.,1.8))*(.86+.28*noise(v*vec2(230.,207.)));
   // The toolhead stands in it, softer the further it is from the glass.
   vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.);float d=length(max(q,0.))+min(max(q.x,q.y),0.);
   l*=mix(1.,smoothstep(-14.-high*.12,10.+high*.12,d),uHeadBox.w);
