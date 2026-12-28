@@ -86,8 +86,9 @@ export const actions: ActionTree<GcodePreviewState, RootState> = {
           case 'layers':
             for (const layer of data.layers) layers.push(Object.freeze(layer))
             break
-          case 'parts':
-            for (const part of data.parts) parts.push(Object.freeze(part))
+          case 'outline':
+            if (data.continuation) parts[parts.length - 1].polygon.push(...data.points)
+            else parts.push(Object.freeze({ polygon: data.points }))
             break
           case 'result': {
             if (!moves.length) return failed('')

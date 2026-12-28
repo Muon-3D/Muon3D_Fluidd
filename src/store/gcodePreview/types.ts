@@ -102,7 +102,7 @@ export type ParseGcodeWorkerClientMessage =
   | { action: 'progress', filePosition: number }
   | { action: 'moves', data: Float64Array, start: number, total: number }
   | { action: 'layers', layers: Layer[] }
-  | { action: 'parts', parts: Part[] }
+  | { action: 'outline', points: Point[], continuation: boolean }
   | { action: 'result', paths: PrintPaths, peakFlow: number | null, maxFlow: number | null }
   | { action: 'part', print: Toolpath }
   | { action: 'error' }

@@ -47,10 +47,14 @@ function * read ({ moves, layers, parts, maxFlow }: ReturnType<typeof prepare>, 
     release(layers, i)
     yield
   }
-  for (let i = 0; i < parts.length; i += BATCH) {
-    send({ action: 'parts', parts: parts.slice(i, i + BATCH) })
-    release(parts, i)
-    yield
+  // A part can have more points than a whole batch. Slice the polygon
+  // itself so a single structured clone never carries an unbounded outline.
+  for (const { polygon } of parts) {
+    for (let i = 0; i < Math.max(1, polygon.length); i += BATCH) {
+      send({ action: 'outline', points: polygon.slice(i, i + BATCH), continuation: i > 0 })
+      release(polygon, i)
+      yield
+    }
   }
 
   const transfer = [print.positions.buffer, print.ends.buffer]

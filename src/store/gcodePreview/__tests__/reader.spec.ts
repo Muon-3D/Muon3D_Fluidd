@@ -130,6 +130,22 @@ describe('preview worker and page', () => {
     expect(state.parserProgress).toBe(size)
   })
 
+  it('limits each outline reply by points and keeps every polygon including empty ones', async () => {
+    const { state, open, finished } = preview()
+    const points = Array.from({ length: 4097 }, (_, i) => [i, -i])
+    const text = 'G1 X1\n' + [points, [], [[7, 8]]].map(p => 'EXCLUDE_OBJECT_DEFINE POLYGON=' + JSON.stringify(p)).join('\n')
+    const sizes: number[] = []
+    await open(encode(text))
+    readers[0].addEventListener('message', event => {
+      const { data } = event as MessageEvent
+      if (data.action === 'outline') sizes.push(data.points.length)
+    })
+    await finished()
+    expect(sizes).toEqual([1024, 1024, 1024, 1024, 1, 0, 1])
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(1024)
+    expect(state.parts).toStrictEqual(parseGcode(text, () => {}).parts)
+  })
+
   it('rejects a pending reply after switching printers', async () => {
     const { state, open, store, finished } = preview()
     await open(encode('G1 X5 E2'))
