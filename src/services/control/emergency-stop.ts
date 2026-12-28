@@ -2093,6 +2093,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       const asksOn = !key && !way.line && !!way.address && way.address === target.apiUrl && !!target.id
       /** One nobody here knows refused this way's stop there: it is asked first, as after another printer. This way's own, never shared. */
       let refusedThere = false
+      // eslint-disable-next-line no-unmodified-loop-condition -- `asksOn` is meant to stay: it is what this way is
       while (!abort.signal.aborted && (first || asksOn || !goneFromThere())) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent. A way's first send is not
         // taken away by that, unless it goes by another printer's key: that one had to be looked at first.

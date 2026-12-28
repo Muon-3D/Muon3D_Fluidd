@@ -65,7 +65,8 @@ vi.mock('@/services/muon-cloud/discovery', () => ({
       }
       if (one.stops === null) return waits(init?.signal)
       if (one.stops === 'refused') return new Response('{}', { status: 403 })
-      await new Promise(resolve => setTimeout(resolve, one.stops!))
+      const answersAfter = one.stops
+      await new Promise(resolve => setTimeout(resolve, answersAfter))
       return new Response('{"result":"ok"}')
     }
     if (!requests.answered || !url.startsWith(requests.only)) return waits(init?.signal)
