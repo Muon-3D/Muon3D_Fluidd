@@ -109,6 +109,7 @@
                 <td class="tok-act">
                   <AButton
                     v-if="!row.ended"
+                    icon="rotate-cw"
                     size="sm"
                     write
                     :data-tid="`token-rotate-${row.id}`"
@@ -132,19 +133,21 @@
         </div>
       </ACard>
 
-      <ACard
-        class="tok-span-12"
-        muted
-      >
-        <p class="tok-info">
+      <ACard class="tok-span-12 tok-info">
+        <AIcon
+          name="info"
+          :size="20"
+        />
+        <p>
           <b>A token can never do more than you can,</b> and only the parts you picked.
           See token changes in <a href="/account">Recent activity</a>.
           Apps made by other companies are under <a href="/account/apps">Connected apps</a>.
-          <span
-            v-if="limit"
-            data-tid="tokens-count"
-          >{{ activeCount }} of {{ limit }} tokens.</span>
         </p>
+        <span
+          v-if="limit"
+          class="tok-count"
+          data-tid="tokens-count"
+        >{{ activeCount }} of {{ limit }} tokens.</span>
       </ACard>
     </template>
 
@@ -1111,7 +1114,7 @@ export default defineComponent({
 .tok-col-access { width: 23%; }
 .tok-col-created { width: 10%; }
 .tok-col-expiry { width: 14%; }
-.tok-col-action { width: 168px; }
+.tok-col-action { width: 192px; }
 
 .tok-table thead th {
   height: 36px;
@@ -1160,7 +1163,29 @@ export default defineComponent({
 .tok-id { color: var(--m3d-text); font: 12px var(--m3d-font-mono); }
 .tok-soon { color: color-mix(in srgb, var(--m3d-warning) 72%, var(--m3d-text)); }
 .tok-soon svg { vertical-align: -2px; }
-.tok-info { margin: 0; font-size: 13px; color: var(--m3d-text-muted); }
+.a-card.tok-info {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  font: 400 13px / 20px var(--m3d-font-sans);
+  color: var(--m3d-text-muted);
+}
+
+.tok-info svg { color: var(--m3d-accent-text); }
+.tok-info p { margin: 0; }
+
+.tok-count {
+  justify-self: end;
+  white-space: nowrap;
+  font-family: var(--m3d-font-mono);
+}
+
+@media (max-width: 600px) {
+  .a-card.tok-info { grid-template-columns: auto minmax(0, 1fr); }
+  .tok-count { grid-column: 2; }
+}
+
 .tok-info b { color: var(--m3d-text); }
 .tok-table-wrap { overflow-x: auto; }
 .tok-input--short { max-width: 120px; }

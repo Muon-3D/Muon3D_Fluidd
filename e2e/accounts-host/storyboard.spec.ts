@@ -543,6 +543,11 @@ if (directory) {
         await expect(rows).toHaveCount(4)
         await expect(rows.first()).toContainText('Region 1 · Script')
         await expect(rows.last()).toContainText('No expiry')
+        await expect(page.locator('.tok-info > svg')).toBeVisible()
+        await expect(page.locator('.tok-info [data-tid="tokens-count"]')).toContainText('4 of 20')
+        await expect(rows.first().getByRole('button', { name: 'Rotate' }).locator('svg')).toBeVisible()
+        expect(await rows.first().locator('.tok-act button').evaluateAll(buttons =>
+          new Set(buttons.map(button => button.getBoundingClientRect().top)).size)).toBe(1)
         await capture(page, '6-7', theme)
       })
 

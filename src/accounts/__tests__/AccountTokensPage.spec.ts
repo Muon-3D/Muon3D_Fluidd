@@ -97,6 +97,18 @@ describe('API & tokens page', () => {
     document.body.innerHTML = ''
   })
 
+  it('puts the token count beside the note with an info icon and shows the rotation arrow', async () => {
+    const w = await mountPage()
+    const card = w.get('.tok-info')
+    expect(card.classes()).toContain('a-card')
+    expect(card.classes()).not.toContain('a-card--muted')
+    expect(card.get('svg.a-icon circle').exists()).toBe(true)
+    expect(card.get('p').text()).toContain('See token changes')
+    expect(card.get(tid('tokens-count')).element.previousElementSibling?.tagName).toBe('P')
+    expect(w.get(tid('token-rotate-t1')).get('svg').findAll('path')).toHaveLength(2)
+    expect(w.get(tid('token-rotate-t1')).text()).toBe('Rotate')
+  })
+
   it('lists tokens without any secret', async () => {
     const w = await mountPage()
     const row = w.find(tid('token-row'))
