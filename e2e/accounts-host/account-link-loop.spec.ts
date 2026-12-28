@@ -264,7 +264,7 @@ test.describe('KAN-9877 Manage account from Control', () => {
     await page.goto('/account')
     // It stays on the account page, which says so and leaves the next step to the person, instead of going round again.
     await expect(page.getByText('You are signed out.')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    await expect(page.locator('#acct-content').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
     await expect(page).toHaveURL(/\/account$/)
     await page.waitForTimeout(1000)
     expect(signIns.size).toBe(1)
