@@ -104,7 +104,6 @@
         :help="since"
       />
     </ACard>
-    <ProfileImages class="prof-span" />
 
     <ADialog
       :open="emailOpen"
@@ -146,7 +145,6 @@
 
 <script lang="ts">
 import { computed, defineComponent, ref } from 'vue'
-import ProfileImages from './ProfileImages.vue'
 import AuthField from '../../components/AuthField.vue'
 import { accountsApi, ApiProblem } from '../../services/account-api'
 import { monthYearText } from '../../services/account-models'
@@ -159,7 +157,7 @@ import { useAccountPage } from './page-state'
 
 export default defineComponent({
   name: 'AccountProfilePage',
-  components: { AButton, ACard, ADialog, ARow, AuthField, ProfileImages },
+  components: { AButton, ACard, ADialog, ARow, AuthField },
   setup () {
     const page = useAccountPage()
     const editing = ref(false)
