@@ -1,3 +1,4 @@
+import { currentPrinterGeneration } from '@/services/printer-pages/generation'
 import type { ActionTree } from 'vuex'
 import type { GcodePreviewState, ParseGcodeWorkerClientMessage, ParseGcodeWorkerServerMessage } from './types'
 import type { RootState } from '../types'
@@ -11,7 +12,10 @@ export const actions: ActionTree<GcodePreviewState, RootState> = {
   /**
    * Reset our store
    */
-  async reset ({ commit, dispatch }) {
+  async reset ({ commit, dispatch, state }, options?: { reconnect: boolean }) {
+    if (options?.reconnect && state.file && state.moves.length && !state.parserWorker &&
+        state.source?.generation === currentPrinterGeneration()) return
+    state?.parserWorker?.terminate()
     commit('setReset')
     dispatch('applyViewerDefaults')
   },
@@ -41,6 +45,7 @@ export const actions: ActionTree<GcodePreviewState, RootState> = {
     commit('setParserWorker', worker)
 
     worker.addEventListener('message', (event) => {
+      if (state.parserWorker !== worker) return
       const data: ParseGcodeWorkerClientMessage = event.data
 
       switch (data.action) {

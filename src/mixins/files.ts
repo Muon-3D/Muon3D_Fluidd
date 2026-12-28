@@ -1,5 +1,6 @@
 import type { AppFile, FilesUpload, AppFileThumbnail, KlipperFileMeta } from '@/store/files/types'
 import Vue from 'vue'
+import { previewRequest } from '@/services/gcode-preview/page-state'
 import { Component } from 'vue-property-decorator'
 import type { AxiosRequestConfig, AxiosProgressEvent } from 'axios'
 import { httpClientActions } from '@/api/httpClientActions'
@@ -114,6 +115,7 @@ export default class FilesMixin extends Vue {
    * Loads a gcode file and parses for the gcode-viewer.
    */
   async getGcode (file: AppFile) {
+    const current = previewRequest()
     const sizeInMB = file.size / 1024 / 1024
 
     const result = (
@@ -128,12 +130,17 @@ export default class FilesMixin extends Vue {
         })
     )
 
-    if (result) {
+    if (result && current()) {
       const path = file.path ? `gcodes/${file.path}` : 'gcodes'
-      return await this.getFile<string>(file.filename, path, file.size, {
-        responseType: 'text',
-        transformResponse: [v => v]
-      })
+      try {
+        const response = await this.getFile<string>(file.filename, path, file.size, {
+          responseType: 'text',
+          transformResponse: [v => v]
+        })
+        if (current()) return response
+      } catch (error) {
+        if (current()) throw error
+      }
     }
   }
 

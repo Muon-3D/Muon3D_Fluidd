@@ -24,6 +24,7 @@ import { notifications } from './notifications'
 import { announcements } from './announcements'
 import { wait } from './wait'
 import { gcodePreview } from './gcodePreview'
+import { watchPreviewPrinter } from './gcodePreview/connection'
 import { timelapse } from './timelapse'
 import { parts } from './parts'
 import { webcams } from './webcams'
@@ -36,6 +37,7 @@ Vue.use(Vuex)
 
 export default new Vuex.Store<RootState>({
   strict: (import.meta.env.DEV),
+  plugins: [watchPreviewPrinter],
   modules: {
     socket,
     auth,
@@ -77,7 +79,9 @@ export default new Vuex.Store<RootState>({
       const keys = payload || Object.keys(this.state)
       keys.forEach((key) => {
         if (this.hasModule(key)) {
-          p.push(dispatch(key + '/reset'))
+          // The preview has its own explicit Unload. A lost connection keeps
+          // the completed file while the same printer page is open.
+          p.push(key === 'gcodePreview' ? dispatch('gcodePreview/reset', { reconnect: true }) : dispatch(key + '/reset'))
         }
       })
       return Promise.all(p)

@@ -33,7 +33,12 @@ export const mutations: MutationTree<GcodePreviewState> = {
     state.file = file
   },
 
+  setSource (state, source: GcodePreviewState['source']) {
+    state.source = source
+  },
+
   clearFile (state) {
+    state.source = undefined
     state.file = undefined
   },
 

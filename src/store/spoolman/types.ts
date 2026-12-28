@@ -52,6 +52,8 @@ export interface SpoolmanState {
 }
 
 export interface SpoolSelectionDialogState {
+  /** Only a print requested by Preview is bound to its confirmed connection. */
+  preview?: object;
   show: boolean;
   filename?: string;
   targetMacro?: string;
