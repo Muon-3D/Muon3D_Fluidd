@@ -3,6 +3,7 @@ import Vue from 'vue'
 import { mount as vueMount } from '@vue/test-utils'
 import BluetoothFallbackBanner, { AUTO_DROP_GRACE_MS, AUTO_MOVE_PROVEN_MS } from '../BluetoothFallbackBanner.vue'
 import { cloudState } from '@/services/muon-cloud/state'
+import * as discovery from '@/services/muon-cloud/discovery'
 import { bluetoothDropped, noteBluetoothDropped, noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode, beginOpen, endOpen, openUnderWay } from '@/services/muon-cloud/route-choice'
 import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
@@ -568,6 +569,115 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
     return { vm, connectLocal, answer, untilNextDial, openAndDrop }
   }
   const lost = { id: EID, route: 'lan', fallback: ['cloud'] }
+
+  describe('short socket retries', () => {
+    afterEach(() => { vi.restoreAllMocks() })
+
+    const start = async (by: 'person' | 'Auto') => {
+      const searches: number[] = []
+      vi.spyOn(discovery, 'discoverPrinters').mockImplementation(async () => { searches.push(Date.now()) })
+      let vm
+      if (by === 'Auto') {
+        const move = await moveToLan()
+        await move.answer()
+        vm = move.vm
+      } else {
+        vi.useFakeTimers()
+        store.state.socket = Vue.observable({ open: false, apiConnected: false })
+        store.state.config.apiUrl = location.origin
+        vm = mount(BluetoothFallbackBanner, { computed: { localOpenId: () => EID } }).vm as any
+        banners.push(vm)
+        vm.entryFor = () => ({ cloud: ON_ACCOUNT })
+      }
+      searches.length = 0
+      vm.availability = () => ({ lan: false, cloud: true, ble: false })
+      const began = Date.now()
+      const dials: number[] = []
+      vm.openAuto = vi.fn(async () => {
+        dials.push(Date.now() - began)
+        return false
+      })
+      const drop = async (ms: number) => {
+        await socket(true)
+        await vi.advanceTimersByTimeAsync(ms)
+        await socket(false)
+      }
+      return { vm, began, searches, dials, drop }
+    }
+
+    for (const by of ['person', 'Auto'] as const) {
+      for (const ms of [20, 50, 100, 200, 600]) {
+        it(`KAN-14549: LAN opened by ${by} keeps dropping after ${ms} ms, searches once and takes the cloud`, async () => {
+          const { vm, searches, dials, drop } = await start(by)
+          // The socket retries one second after each close. Some opens straddle a look.
+          const limit = by === 'Auto' ? 16_000 : 4_000
+          for (let elapsed = 0; elapsed < limit; elapsed += ms + 1000) {
+            await drop(ms)
+            await seconds(1)
+          }
+          expect(vm.openAuto).toHaveBeenCalledWith(expect.anything(), 'relay')
+          expect(dials).toHaveLength(1)
+          expect(dials[0]).toBeGreaterThanOrEqual(by === 'Auto' ? 15_000 : 4_000)
+          expect(dials[0]).toBeLessThanOrEqual(limit)
+          expect(searches).toHaveLength(1)
+        })
+      }
+
+      it(`KAN-14549: LAN opened by ${by} recovers, stays open and gets a fresh countdown at its next loss`, async () => {
+        const { searches, dials, drop } = await start(by)
+        await drop(50)
+        await seconds(1)
+        await drop(50)
+        await seconds(1)
+        await socket(true)
+        await seconds(40)
+        expect(autoRetry.current).toBeNull()
+        expect(dials).toEqual([])
+        expect(searches).toHaveLength(1)
+        await socket(false)
+        await seconds(1)
+        expect(autoRetry.current).toMatchObject({ ...lost, secondsLeft: 14 })
+        expect(searches).toHaveLength(2)
+      })
+    }
+
+    it('KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds', async () => {
+      const { vm, began, searches, dials, drop } = await start('Auto')
+      await drop(50)
+      expect(vm.moveFailures[EID]).toBe(1)
+      vm.moveNotBefore[EID] = began + 65_000
+      for (let i = 1; i <= 65; i++) {
+        await vi.advanceTimersByTimeAsync(950)
+        if (i < 65) await drop(50)
+      }
+      expect(searches.map(at => at - began)).toEqual([1000, 31_000, 61_000])
+      expect(dials).toEqual([65_000])
+      await seconds(29)
+      expect(dials).toEqual([65_000])
+    })
+
+    it('KAN-14549: a typed address without an id never records a session for the previous printer', async () => {
+      const { vm, answer } = await moveToLan()
+      await answer()
+      await socket(true)
+      await seconds(2)
+      const previous = vm.lastLive.at
+      await socket(false)
+      await vi.advanceTimersByTimeAsync(100)
+      noteUserOpen(null, `address:${location.origin}`)
+      store.state.config.apiUrl = location.origin
+      try {
+        await socket(true)
+        expect(vm.lastLive?.at).toBe(previous)
+        expect(vm.autoId).toBeNull()
+        await socket(false)
+        await seconds(1)
+        expect(autoRetry.current).toBeNull()
+      } finally {
+        noteUserOpen(EID)
+      }
+    })
+  })
 
   it('counts down a LAN loss between looks after the person chooses Auto (KAN-14549)', async () => {
     vi.useFakeTimers()

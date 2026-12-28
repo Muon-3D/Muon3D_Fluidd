@@ -279,6 +279,10 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: he
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: it is still looked for when the search has let go of it and no entry is left that has its id
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: nothing opens it anew while its restart is waited for, and it is opened once that is over
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14142: one that is away and was last seen before the loss is not opened
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: LAN opened by ${by} keeps dropping after ${ms} ms, searches once and takes the cloud
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: LAN opened by ${by} recovers, stays open and gets a fresh countdown at its next loss
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: a typed address without an id never records a session for the previous printer
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a move is dropped when another open begins while the name is asked (KAN-9748)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a real drop (the socket gone and not coming back) is recovered within 30 s
