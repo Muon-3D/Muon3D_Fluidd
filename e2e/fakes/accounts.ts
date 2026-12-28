@@ -963,7 +963,7 @@ function accountProfile (account: FakeAccount) {
 
 function passkeyFresh (state: AccountsFake) {
   return state.signedInWith === 'passkey' && state.lastPasskeyAt !== null &&
-    Date.now() - Date.parse(state.lastPasskeyAt) < 3600_000
+    Date.now() - Date.parse(state.lastPasskeyAt) <= 300_000
 }
 
 function signIn (state: AccountsFake, account: FakeAccount, method: AccountsFake['signedInWith'] = 'password') {

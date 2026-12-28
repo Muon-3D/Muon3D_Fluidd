@@ -1,5 +1,6 @@
 import { RouterLinkStub, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AccountsFake, accountsResponse } from '../../../e2e/fakes/accounts'
 import Confirm from '../views/Confirm.vue'
 import StaffOnly from '../views/StaffOnly.vue'
 import { getClient } from '../services/clients'
@@ -458,4 +459,18 @@ describe('confirmation return', () => {
   ])('rejects %s', target => {
     expect(confirmReturn({ client: 'admin', return: target })).toBeNull()
   })
+})
+
+it('the fixture distinguishes the staff gate window from session lifetime', ({ onTestFinished }) => {
+  onTestFinished(() => { vi.restoreAllMocks() })
+  const state = new AccountsFake()
+  state.signedIn = { staff: true, name: 'Account', email: '•••', password: '', verified: true, twoStep: false, passkeys: [] }
+  state.signedInWith = 'passkey'
+  const now = Date.now()
+  vi.spyOn(Date, 'now').mockReturnValue(now)
+  for (const age of [300, 301]) {
+    state.lastPasskeyAt = new Date(now - age * 1000).toISOString()
+    const reply = accountsResponse(state, 'GET', '/v1/auth/confirm-context', { client: 'admin' })
+    expect(JSON.parse(String('body' in reply && reply.body))).toMatchObject({ passkey_fresh: age === 300 })
+  }
 })
