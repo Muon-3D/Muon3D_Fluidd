@@ -75,6 +75,8 @@ describe('SuiteSelector', () => {
     expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com/', 'aria-label': 'Library Models to print' })
     expect(library.attributes('target')).toBeUndefined()
     await key('ArrowDown')
+    expect(document.activeElement).toBe(row('design').element)
+    await key('ArrowDown')
     expect(document.activeElement).toBe(row('slicer').element)
     expect(push).not.toHaveBeenCalled()
     await key('Escape')
@@ -214,11 +216,11 @@ describe('SuiteSelector', () => {
     const { wrapper, trigger, row, key, push } = selector()
     await trigger.trigger('click')
     const ids = () => wrapper.findAll('[role="menuitem"]').wrappers.map(w => w.element.getAttribute('data-tid')?.slice('suite-item-'.length))
-    const regular = ['control', 'library', 'slicer', 'design', 'store']
+    const regular = ['control', 'library', 'design', 'slicer', 'store']
     expect(ids()).toEqual(regular)
     signIn('admin')
     await Vue.nextTick()
-    expect(ids()).toEqual([...regular, 'admin', 'fleet'])
+    expect(ids()).toEqual([...regular, 'fleet', 'admin', 'observability'])
     expect(row('fleet').attributes()).toMatchObject({ href: 'https://fleet.muon3d.com/', 'aria-label': 'Fleet Printers, releases and approvals' })
     expect(row('fleet').attributes('target')).toBeUndefined()
     signIn('moderator')

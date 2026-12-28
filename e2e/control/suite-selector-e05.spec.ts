@@ -155,7 +155,7 @@ test.describe('cloud', () => {
     test.skip(isMobile, 'Touch devices show the chevron at rest')
     const fill = await selector(page).evaluate(el => {
       const probe = document.createElement('span')
-      probe.style.backgroundColor = 'var(--m3d-fill)'
+      probe.style.backgroundColor = 'var(--mh-fill)'
       el.append(probe)
       const colour = getComputedStyle(probe).backgroundColor
       probe.remove()
@@ -205,15 +205,14 @@ test.describe('cloud', () => {
     }
     expect(mark.size).toBe('18px')
     expect(['0px', 'normal']).toContain(mark.spacing)
-    expect(product.size).toBe('16px')
+    expect(product.size).toBe('18px')
     // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
     expect(product.weight).toBe('400')
     expect(product.transform).toBe('uppercase')
     expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
     expect(product.family).toBe(mark.family)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
-    // The product is 16 px beside MUON3D at 18 px (KAN-13411), so its capitals are that much lower.
-    expect(Math.abs(product.capHeight - mark.capHeight * 16 / 18)).toBeLessThanOrEqual(1)
+    expect(Math.abs(product.capHeight - mark.capHeight)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
     expect(Math.abs(before - 11)).toBeLessThanOrEqual(1)
     expect(Math.abs(after - 10)).toBeLessThanOrEqual(1)
@@ -242,7 +241,7 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')
     expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
-      ['control', 'library', 'slicer', 'design', 'store'].map(id => `suite-item-${id}`)
+      ['control', 'library', 'design', 'slicer', 'store'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
@@ -446,17 +445,17 @@ test.describe('themes', () => {
       expect(background).not.toBe('')
       backgrounds.push(background)
       await expect(selector(page)).toBeVisible()
-      // CONTROL follows the chosen accent: as is on dark, darkened for contrast on light.
+      // The product word uses the same contrast pair as the other sites.
       const { product, ink } = await page.evaluate(() => {
         const probe = document.createElement('span')
-        probe.style.color = 'var(--m3d-accent)'
+        probe.style.color = 'var(--mh-accent)'
         document.body.append(probe)
         const ink = getComputedStyle(probe).color
         probe.remove()
         return { product: getComputedStyle(document.querySelector('.suite__product')!).color, ink }
       })
-      if (theme === 'dark') expect(product).toBe(ink)
-      else expect(product).not.toBe(ink)
+      expect(product).toBe(ink)
+      expect(product).toBe(theme === 'dark' ? 'rgb(128, 214, 209)' : 'rgb(36, 104, 100)')
       await capture(theme, '2.1')
       if (!isMobile) {
         await selector(page).hover()
