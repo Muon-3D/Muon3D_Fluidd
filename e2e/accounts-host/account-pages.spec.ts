@@ -273,7 +273,7 @@ forEachTheme(theme => {
     await expect(page.getByText('Sign-in alerts')).toBeVisible()
     await attachShot(page, info, `account-notifications-${theme}`)
 
-    await page.locator('[data-tid="account-avatar-menu"]:visible').first().click()
+    await page.locator('[data-tid="account"]:visible').first().click()
     await page.locator('[data-tid="account-sign-out"]:visible').first().click()
     await expect(page).toHaveURL(/\/signin/)
     expect(state.loggedOut).toBe(1)
@@ -507,7 +507,8 @@ forEachTheme(() => {
     await selector.press('ArrowDown')
     const menu = page.locator('[data-tid="suite-menu"]')
     await expect(menu.getByRole('menuitem').first()).toBeFocused()
-    await expect(menu.locator('strong')).toHaveText(['Control', 'Library', 'Slicer', 'Design', 'Store'])
+    await expect(menu.getByRole('menuitem')).toHaveCount(5)
+    await expect(menu.locator('.suite-menu__name')).toHaveText(['Control', 'Library', 'Design', 'Slicer', 'Store'])
     await page.keyboard.press('Escape')
     await expect(selector).toBeFocused()
     const banner = page.getByRole('button', { name: 'Change profile banner' })

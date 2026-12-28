@@ -18,12 +18,7 @@ import type {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-export function initialsOf (name: string | null | undefined, email?: string | null): string {
-  const source = (name || '').trim() || (email || '').split('@')[0] || '?'
-  const words = source.split(/[\s._-]+/).filter(Boolean)
-  if (!words.length) return '?'
-  return Array.from(words[0])[0].toUpperCase()
-}
+export { initials as initialsOf } from '../../services/suite/header'
 
 export function epochSeconds (value: number | string | null | undefined): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value

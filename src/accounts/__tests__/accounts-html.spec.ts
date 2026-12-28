@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 describe('accounts.html', () => {
-  it('accounts.html has the body classes, first-child boot script, preload link and no inline script or style', () => {
+  it('accounts.html has the body classes, first head script before styles, preload link and no inline script or style', () => {
     const html = readFileSync(join(process.cwd(), 'accounts.html'), 'utf8')
     const doc = new DOMParser().parseFromString(html, 'text/html')
 
@@ -15,11 +15,21 @@ describe('accounts.html', () => {
     expect(doc.body.classList.contains('theme--dark')).toBe(true)
     expect(doc.body.classList.contains('theme--light')).toBe(false)
 
+    const firstAsset = doc.head.querySelector('script, link, style')
+    expect(doc.querySelector('#app .mh-loading[role="status"]')).not.toBeNull()
     const firstBodyChild = doc.body.firstElementChild
     expect(firstBodyChild?.tagName).toBe('SCRIPT')
     expect(firstBodyChild?.getAttribute('src')).toBe('/accounts/theme-boot.js')
     expect(firstBodyChild?.hasAttribute('defer')).toBe(false)
     expect(firstBodyChild?.hasAttribute('async')).toBe(false)
+    expect(Array.from(doc.querySelectorAll('script[src*="theme"]'))).toEqual([firstAsset, firstBodyChild])
+    const adapter = readFileSync(join(process.cwd(), 'public/accounts/theme-boot.js'), 'utf8')
+    expect(adapter).toContain('muonTheme')
+    expect(adapter).not.toMatch(/localStorage|matchMedia|cookie|setItem|theme-color|dataset\.theme\s*=[^=]/)
+    expect(firstAsset?.tagName).toBe('SCRIPT')
+    expect(firstAsset?.getAttribute('src')).toBe('/img/muon/v1/muon3d.theme.js')
+    expect(firstAsset?.hasAttribute('defer')).toBe(false)
+    expect(firstAsset?.hasAttribute('async')).toBe(false)
 
     const scripts = Array.from(doc.querySelectorAll('script'))
     expect(scripts.length).toBeGreaterThan(0)
