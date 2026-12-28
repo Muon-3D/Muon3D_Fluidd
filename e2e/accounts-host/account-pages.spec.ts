@@ -305,6 +305,39 @@ forEachTheme(() => {
     }
   })
 
+  test('6.2 checks a requested staff code before creating a device credential', async ({ page }) => {
+    const authenticator = await addVirtualAuthenticator(page)
+    try {
+      const state = await openAccount(page, '/account/security', state => {
+        Object.assign(state.signedIn!, { staff: true, passkeys: [] })
+      })
+      const requests: unknown[] = []
+      await page.route('/v1/me/passkeys/options', route => {
+        const body = route.request().postData()
+        requests.push(body && JSON.parse(body))
+        if (!body) return route.fulfill({ json: { needs: ['code'] } })
+        return route.fulfill({ status: 403, json: { reauth_required: true, error: 'enter a current code from your authenticator app' } })
+      })
+      await page.locator('[data-tid="passkey-add"]').click()
+      const prompt = page.getByRole('dialog', { name: 'Verify your identity' })
+      const next = prompt.getByRole('button', { name: 'Continue' })
+      const first = prompt.getByLabel('Digit 1 of 6')
+      await prompt.getByLabel('Password', { exact: true }).fill(state.signedIn!.password)
+      await next.click()
+      await first.pressSequentially('123456')
+      await next.click()
+      await expect(prompt.getByText(/save your first staff passkey/i)).toBeVisible()
+      await first.pressSequentially('000000')
+      await next.click()
+      await expect(page.getByText('Use a new authenticator code or an unused recovery code and try again.', { exact: true })).toBeVisible()
+      expect(requests).toEqual([null, { code: '000000' }])
+      expect(state.seen).not.toContain('POST /v1/me/passkeys')
+      expect((await authenticator.cdp.send('WebAuthn.getCredentials', { authenticatorId: authenticator.authenticatorId })).credentials).toHaveLength(0)
+    } finally {
+      await authenticator.remove()
+    }
+  })
+
   test('6.2 expired first staff passkey confirmation stays on Security', async ({ page }) => {
     const authenticator = await addVirtualAuthenticator(page)
     try {
