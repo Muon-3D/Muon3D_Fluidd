@@ -2,10 +2,14 @@
   <main
     ref="page"
     class="auth-page"
-    :class="{ 'auth-page--form-only': !showArt }"
+    :class="{ 'auth-page--form-only': !showArt, 'auth-page--gate': art === 'gate' }"
   >
+    <LinkWaitArt
+      v-if="showArt && art === 'signin' && step === 'wait' && wait"
+      :wait="wait"
+    />
     <ArtPanel
-      v-if="showArt"
+      v-else-if="showArt"
       :family="art"
       :step="step"
     />
@@ -46,6 +50,8 @@
 <script lang="ts">
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
 import ArtPanel, { type ArtFamily, type ArtStep } from './ArtPanel.vue'
+import LinkWaitArt from './LinkWaitArt.vue'
+import type { LinkWait } from './screens/link-wait'
 import { useAuthHandoff } from './AuthScreens.vue'
 import { HELP_URL, HOME_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
 
@@ -57,7 +63,7 @@ const links = [
 
 export default defineComponent({
   name: 'AuthLayout',
-  components: { ArtPanel },
+  components: { ArtPanel, LinkWaitArt },
   props: {
     /** `gate`: a staff page. It shows the workshop, and on a phone only the form. */
     art: {
@@ -68,6 +74,7 @@ export default defineComponent({
       type: String as PropType<ArtStep>,
       default: 'choose'
     },
+    wait: { type: Object as PropType<LinkWait>, default: undefined },
     dense: Boolean
   },
   setup (props) {
@@ -116,9 +123,37 @@ export default defineComponent({
   margin-bottom: 32px;
   border-radius: 4px;
   color: var(--m3d-text);
-  font: 18px / 20px var(--m3d-font-display);
-  letter-spacing: 0;
+  font: 400 15px / 16px var(--m3d-font-display);
+  letter-spacing: 0.24em;
   text-decoration: none;
+}
+
+.auth-page--gate ::v-deep .staff-place {
+  margin: 0 0 -8px;
+  color: var(--m3d-accent-text);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.theme--light .auth-page--gate ::v-deep .a-btn--primary {
+  background: color-mix(in srgb, var(--m3d-accent) 96%, black);
+  color: white;
+}
+
+.auth-page--gate {
+  .auth-foot-arrow {
+    display: none;
+  }
+
+  ::v-deep .a-btn {
+    height: 44px;
+
+    @media (width < 768px) {
+      height: 50px;
+      font-size: 15px;
+    }
+  }
 }
 
 // One focus style: an outline ring for keyboard focus only, never a box-shadow as well.

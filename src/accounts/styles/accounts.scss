@@ -26,8 +26,13 @@ body {
 .auth-h1 {
   margin: 0;
   color: var(--m3d-text);
-  font: 400 26px / 32px var(--m3d-font-display);
-  letter-spacing: -0.005em;
+  font: 700 28px / 32px var(--m3d-font-sans);
+  letter-spacing: -0.015em;
+
+  @media (width < 768px) {
+    font-size: 24px;
+    line-height: 30px;
+  }
 
   &.s {
     font-size: 20px;
@@ -38,8 +43,8 @@ body {
 .auth-sub {
   margin: -8px 0 8px;
   color: var(--m3d-text-muted);
-  font-size: 15px;
-  line-height: 24px;
+  font-size: 14px;
+  line-height: 22px;
 
   b {
     color: var(--m3d-text);
@@ -78,6 +83,23 @@ body {
   > * {
     flex: 1 1 160px;
   }
+}
+
+.auth-mail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 44px;
+  border-radius: var(--m3d-radius-pill);
+  background: var(--m3d-fill);
+  color: var(--m3d-text);
+  font: 600 14px var(--m3d-font-sans);
+  text-decoration: none;
+}
+
+.auth-mail:hover {
+  background: var(--m3d-fill-strong);
 }
 
 .auth-page--leaving {

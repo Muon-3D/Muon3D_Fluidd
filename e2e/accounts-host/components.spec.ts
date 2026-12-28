@@ -5,7 +5,7 @@ import { forEachTheme } from './themes'
 async function tokenBackground (locator: Locator, token: string) {
   return locator.evaluate((element, property) => {
     const sample = document.createElement('span')
-    sample.style.backgroundColor = `var(${property})`
+    sample.style.backgroundColor = property.startsWith('--') ? `var(${property})` : property
     element.append(sample)
     const color = getComputedStyle(sample).backgroundColor
     sample.remove()
@@ -19,10 +19,10 @@ forEachTheme(theme => {
     await page.goto('/__layout')
   })
 
-  test('L-14 primary button is 48 px tall with 18 px side padding and a 9 px icon gap', async ({ page }) => {
+  test('Sign-in buttons use the screen size with 18 px side padding and a 9 px icon gap', async ({ page }, testInfo) => {
     for (const name of ['Continue', 'Try again']) {
       const button = page.getByRole('button', { name, exact: true })
-      await expect(button).toHaveCSS('height', '48px', { timeout: 5000 })
+      await expect(button).toHaveCSS('height', testInfo.project.name === 'host-phone' ? '50px' : '44px', { timeout: 5000 })
       await expect(button).toHaveCSS('padding-left', '18px')
       await expect(button).toHaveCSS('padding-right', '18px')
       await expect(button).toHaveCSS('column-gap', '9px')
@@ -30,10 +30,10 @@ forEachTheme(theme => {
     }
   })
 
-  test('L-14 field well is 48 px tall', async ({ page }) => {
+  test('L-14 field well is 52 px tall', async ({ page }) => {
     const field = page.locator('.auth-field__well').first()
-    await expect(field).toHaveCSS('height', '48px', { timeout: 5000 })
-    await expect(field).toHaveCSS('border-radius', '10px')
+    await expect(field).toHaveCSS('height', '52px', { timeout: 5000 })
+    await expect(field).toHaveCSS('border-radius', '14px')
     await expect(field).toHaveCSS('background-color', await tokenBackground(field, '--m3d-fill'))
     await expect(page.getByText('Sample password', { exact: true })).toHaveCSS('font-weight', '600')
     await expect(page.getByText('Sample password', { exact: true })).toHaveCSS('font-size', '13px')
@@ -60,17 +60,20 @@ forEachTheme(theme => {
     await expect(disabled).toBeFocused()
   })
 
-  test('L-20 primary button text is rgb(0, 0, 0) in both themes', async ({ page }) => {
+  test('Primary action uses the theme foreground and accent', async ({ page }) => {
     const button = page.getByRole('button', { name: 'Continue', exact: true })
-    await expect(button).toHaveCSS('color', 'rgb(0, 0, 0)', { timeout: 5000 })
-    await expect(button).toHaveCSS('background-color', await tokenBackground(button, '--m3d-accent'))
+    await expect(button).toHaveCSS('color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)', { timeout: 5000 })
+    const accent = theme === 'light' ? 'color-mix(in srgb, var(--m3d-accent) 96%, black)' : 'var(--m3d-accent)'
+    await expect(button).toHaveCSS('background-color', await tokenBackground(button, accent))
   })
 
-  test('5.7 code boxes are 56 px tall and span the column', async ({ page }, testInfo) => {
+  test('5.7 code boxes are 56 px tall and span the column', async ({ page }) => {
     const group = page.getByRole('group', { name: '6-digit code' })
     const digits = group.getByRole('textbox')
     await expect(digits).toHaveCount(6, { timeout: 5000 })
-    await expect(digits.first()).toHaveCSS('height', testInfo.project.name === 'host-phone' ? '52px' : '56px')
+    await expect(digits.first()).toHaveCSS('height', '56px')
+    await expect(digits.first()).toHaveCSS('font-size', '22px')
+    await expect(digits.first()).toHaveCSS('border-radius', '14px')
     const row = (await group.boundingBox())!
     const first = (await digits.first().boundingBox())!
     const last = (await digits.last().boundingBox())!

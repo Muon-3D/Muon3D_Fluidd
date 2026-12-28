@@ -1,5 +1,6 @@
 import Vue from 'vue'
 import VueRouter, { type RouteConfig } from 'vue-router'
+import { phoneApprovalEnabled } from './services/phone-feature'
 Vue.use(VueRouter)
 
 const NotFound = () => import('./views/NotFound.vue')
@@ -100,9 +101,12 @@ const routes: RouteConfig[] = [
     ]
   },
   { path: '/confirm', component: () => import('./views/Confirm.vue') },
-  { path: '/staff-only', component: () => import('./views/StaffOnly.vue') },
+  { path: '/staff-only', name: 'StaffOnly', component: () => import('./views/StaffOnly.vue') },
   ...(import.meta.env.DEV || import.meta.env.VITE_ACCOUNTS_E2E
     ? [{ path: '/__layout', name: 'LayoutProbe', component: () => import('./views/__dev__/LayoutProbe.vue') }]
+    : []),
+  ...(phoneApprovalEnabled
+    ? [{ path: '/__approval', name: 'PhoneApproval', component: () => import('./views/__dev__/PhoneApproval.vue') }]
     : []),
   { path: '*', name: 'NotFound', component: NotFound }
 ]

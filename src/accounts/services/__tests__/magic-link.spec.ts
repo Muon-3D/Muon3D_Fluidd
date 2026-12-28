@@ -33,3 +33,14 @@ it('sends the poll proof as a header and the request id in the query', async () 
   expect(url).toBe('/v1/auth/magic-link/status?request=a%20b')
   expect((init.headers as Record<string, string>)['Muon-Poll-Proof']).toBe('p1')
 })
+
+it('keeps the current request proof with the emailed code when supplied', async () => {
+  const fetchMock = stub(403, { error: 'two-step', mfa_required: true, mfa_token: 'm1' })
+  await redeemCode('r1', '123456', 'p1')
+  const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1]
+  expect((init.headers as Record<string, string>)['Muon-Poll-Proof']).toBe('p1')
+  expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
+  await redeemCode('r1', '123456')
+  const bare = (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1]
+  expect((bare.headers as Record<string, string>)['Muon-Poll-Proof']).toBeUndefined()
+})

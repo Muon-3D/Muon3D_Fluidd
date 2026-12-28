@@ -1,8 +1,10 @@
 <template>
   <AuthLayout
+    ref="layout"
     v-slot="{ fadeOutAndGo }"
     :art="staff ? 'gate' : 'signin'"
     :step="scene"
+    :wait="wait"
   >
     <div
       v-if="loadingChoices"
@@ -33,14 +35,38 @@
       :focus-filled-inputs="focusEmailOnReturn"
       @screen-change="setScreen"
     >
+      <PasskeyOffer
+        v-if="screen === 'offer' && offerRound"
+        :round="offerRound"
+        @done="completeOffer"
+      >
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+        >
+          {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+          <AuthButton
+            v-if="needsHandoff"
+            variant="link"
+            :disabled="busy"
+            @click="retry(fadeOutAndGo)"
+          >
+            Try again
+          </AuthButton>
+        </InlineAlert>
+      </PasskeyOffer>
       <TwoStepScreen
-        v-if="screen === 'code' && challenge"
+        v-else-if="screen === 'code' && challenge"
         :key="challenge.receivedAt"
         :mfa-token="challenge.token"
         :received-at="challenge.receivedAt"
         :method="challenge.method"
         :origin="challenge.method"
         :email="email"
+        :approval="challenge.approval"
+        :client="clientId === 'fluidd' ? 'Control' : clientName"
+        @scene="challenge.scene = $event"
+        @passkey="startPasskeyInstead(fadeOutAndGo)"
         @back="endChallenge"
         @cancel="cancelChallenge"
         @change="changeEmail(show)"
@@ -73,15 +99,204 @@
           </InlineAlert>
         </template>
       </TwoStepScreen>
-      <template v-else-if="screen === 'choose'">
+      <template v-else-if="screen === 'passkey-cancelled'">
         <h1
           class="auth-h1"
           tabindex="-1"
         >
-          {{ staff ? 'Sign in to ' + staff : 'Sign in' }}
+          Passkey cancelled
+        </h1>
+        <AccountChip
+          v-if="selected"
+          :name="selected.name"
+          :email="selected.email"
+          @change="leavePasskey('known')"
+        />
+        <p class="auth-text">
+          Nothing was signed in. Try again, or use another way.
+        </p>
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+        >
+          {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+        </InlineAlert>
+        <AuthButton
+          :disabled="busy"
+          @click="needsHandoff ? retry(fadeOutAndGo) : passkey(fadeOutAndGo, selected)"
+        >
+          <template #icon>
+            <AIcon name="key-round" />
+          </template>
+          Try again
+        </AuthButton>
+        <AuthButton
+          v-if="selected?.has_password"
+          variant="secondary"
+          :disabled="busy"
+          @click="leavePasskey('password')"
+        >
+          Use password instead
+        </AuthButton>
+        <AuthButton
+          v-if="selected"
+          class="signin-alternative auth-small"
+          variant="link"
+          :disabled="busy"
+          @click="emailLink(show)"
+        >
+          Email me a link
+        </AuthButton>
+        <AuthButton
+          v-else
+          variant="secondary"
+          :disabled="busy"
+          @click="leavePasskey(knownAccounts.length ? 'known' : 'choose')"
+        >
+          Use another way
+        </AuthButton>
+      </template>
+      <template v-else-if="screen === 'passkey' && selected && differentEmail">
+        <h1
+          class="auth-h1 s"
+          tabindex="-1"
+        >
+          You signed in to a different account
         </h1>
         <p
-          v-if="staff"
+          class="auth-text"
+          role="status"
+        >
+          You chose <bdi>{{ selected.email }}</bdi>. You're signed in as <bdi>{{ differentEmail }}</bdi>.
+        </p>
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+        >
+          {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+        </InlineAlert>
+        <AuthButton
+          :disabled="busy || (needsHandoff && !issue)"
+          @click="continuePasskey(fadeOutAndGo)"
+        >
+          Continue
+        </AuthButton>
+        <AuthButton
+          variant="secondary"
+          :disabled="busy"
+          @click="switchPasskeyAccount"
+        >
+          Switch account
+        </AuthButton>
+      </template>
+      <template v-else-if="screen === 'passkey' && selected">
+        <h1
+          class="auth-h1 s"
+          tabindex="-1"
+        >
+          {{ issue ? 'Try another way to sign in' : 'Waiting for your passkey…' }}
+        </h1>
+        <AccountChip
+          :email="selected.email"
+          :name="selected.name"
+          @change="leavePasskey('known')"
+        />
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+        >
+          <template v-if="needsHandoff">
+            {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+            <AuthButton
+              variant="link"
+              :disabled="busy"
+              @click="retry(fadeOutAndGo)"
+            >
+              Try again
+            </AuthButton>
+          </template>
+          <template v-else>
+            {{ issue.kind === 'offline' ? offlineCopy : "We couldn't use a passkey for this account." }}
+          </template>
+        </InlineAlert>
+        <p
+          v-else
+          class="auth-text"
+        >
+          Confirm with your fingerprint, face or screen lock.
+        </p>
+        <div class="auth-row passkey-actions">
+          <AuthButton
+            variant="secondary"
+            @click="leavePasskey('known')"
+          >
+            Cancel
+          </AuthButton>
+          <AuthButton
+            v-if="selected.has_password"
+            variant="secondary"
+            @click="leavePasskey('password')"
+          >
+            Use password instead
+          </AuthButton>
+        </div>
+      </template>
+      <template v-else-if="screen === 'known'">
+        <AccountChooser
+          :accounts="knownAccounts"
+          :client="clientName"
+          :disabled="busy || needsHandoff"
+          @select="selectAccount($event, show, fadeOutAndGo)"
+          @remove="removeAccount"
+          @another="anotherAccount(show)"
+        />
+        <InlineAlert
+          v-if="notice || issue"
+          variant="danger"
+        >
+          {{ notice?.text || (issue?.kind === 'offline' ? offlineCopy : serverCopy) }}
+          <AuthButton
+            v-if="needsHandoff"
+            variant="link"
+            :disabled="busy"
+            @click="retry(fadeOutAndGo)"
+          >
+            Try again
+          </AuthButton>
+        </InlineAlert>
+        <template v-if="hasWebAuthn">
+          <OrDivider />
+          <AuthButton
+            variant="secondary"
+            :disabled="busy || needsHandoff"
+            @click="passkey(fadeOutAndGo)"
+          >
+            <template #icon>
+              <AIcon name="key-round" />
+            </template>
+            Sign in with a passkey
+          </AuthButton>
+        </template>
+      </template>
+      <template v-else-if="screen === 'choose' || screen === 'email'">
+        <BackButton
+          v-if="screen === 'email'"
+          @click="show('choose', 'back')"
+        />
+        <h1
+          class="auth-h1"
+          tabindex="-1"
+        >
+          {{ screen === 'email' ? headings.email : staff ? 'Sign in to ' + staff : 'Sign in' }}
+        </h1>
+        <p
+          v-if="screen === 'email'"
+          class="auth-sub"
+        >
+          Then enter your password to continue to <b>{{ clientName }}</b>.
+        </p>
+        <p
+          v-else-if="staff"
           class="auth-sub"
         >
           Then you confirm with your passkey.
@@ -99,7 +314,7 @@
           {{ notice.text }}
         </InlineAlert>
         <AuthButton
-          v-if="hasWebAuthn && !staff"
+          v-if="screen === 'choose' && hasWebAuthn && !staff"
           :disabled="busy || needsHandoff"
           :loading="busy"
           @click="passkey(fadeOutAndGo)"
@@ -124,12 +339,13 @@
           </AuthButton>
         </InlineAlert>
         <ProviderGrid
+          v-if="screen === 'choose'"
           aria-label="Sign-in providers"
           :providers="providers"
           intent="signin"
           :return-to="validReturn || undefined"
         />
-        <OrDivider />
+        <OrDivider v-if="screen === 'choose'" />
         <form
           class="signin-form"
           novalidate
@@ -166,17 +382,17 @@
           </router-link>
         </p>
         <p
-          v-else
+          v-else-if="screen === 'choose'"
           class="auth-text auth-small"
         >
-          New to MUON3D? <router-link
+          New here? <router-link
             v-if="clientChecked"
             class="auth-link"
             :to="{ path: '/signup', query: forwardQuery }"
           >
-            Create an account
+            Create account
           </router-link>
-          <span v-else>Create an account</span>
+          <span v-else>Create account</span>
         </p>
       </template>
       <template v-else-if="screen === 'link-sent' && linkRequest">
@@ -201,13 +417,29 @@
       </template>
       <template v-else-if="screen === 'link-limit'">
         <LinkLimitScreen
-          :seconds="linkSeconds"
+          :wait="wait"
+          :busy="busy"
           :passkey="hasWebAuthn"
           :password="!!email"
           @passkey="passkey(fadeOutAndGo)"
           @password="show('password')"
           @resend="emailLink(show)"
-        />
+        >
+          <InlineAlert
+            v-if="issue"
+            variant="danger"
+          >
+            {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+            <AuthButton
+              v-if="needsHandoff"
+              variant="link"
+              :disabled="busy"
+              @click="retry(fadeOutAndGo)"
+            >
+              Try again
+            </AuthButton>
+          </InlineAlert>
+        </LinkLimitScreen>
       </template>
       <template v-else-if="screen !== 'code'">
         <BackButton
@@ -375,6 +607,8 @@ import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBefo
 import type { Dictionary, NavigationGuardNext, Route } from 'vue-router/types/router'
 import { cancelledPasskey } from '@/services/account/webauthn'
 import AccountChip from '../components/AccountChip.vue'
+import AccountChooser from '../components/screens/AccountChooser.vue'
+import AIcon from '../ui/AIcon.vue'
 import SpamHint from '../components/SpamHint.vue'
 import type { ArtStep } from '../components/ArtPanel.vue'
 import AuthButton from '../components/AuthButton.vue'
@@ -385,19 +619,23 @@ import BackButton from '../components/BackButton.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import LinkLimitScreen from '../components/screens/LinkLimitScreen.vue'
+import { useLinkWait } from '../components/screens/link-wait'
 import LinkSentScreen from '../components/screens/LinkSentScreen.vue'
 import OrDivider from '../components/OrDivider.vue'
+import PasskeyOffer from '../components/screens/PasskeyOffer.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
 import { ApiProblem, apiFetch, clearTokensNow } from '../services/api'
+import { readApproval, type AppApproval } from '../services/app-approval'
+import { phoneApprovalEnabled } from '../services/phone-feature'
 import { getClient } from '../services/clients'
 import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
-import { signInWithPasskey } from '../services/passkey'
-import { getProviders, providerIds, type Provider } from '../services/providers'
+import { endPasskeySession, signInWithPasskey } from '../services/passkey'
+import { getProviders, providerIds, startProvider, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
-import { clientIdOf, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
+import { clientIdOf, isStepUp, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
 import {
   clearPendingSession, finishSignIn, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
@@ -425,6 +663,10 @@ export const signInHooks: InjectionKey<SignInHooks> = Symbol('SignIn hooks')
 
 const headings: Record<string, string> = {
   choose: 'Sign in',
+  email: 'Enter your email',
+  known: 'Welcome back',
+  passkey: 'Waiting for your passkey…',
+  'passkey-cancelled': 'Passkey cancelled',
   password: 'Enter your password',
   'link-sent': 'Check your email',
   'link-limit': 'Too many sign-in links',
@@ -432,14 +674,20 @@ const headings: Record<string, string> = {
   'forgot-sent': 'Check your email'
 }
 const scenes: Record<string, ArtStep> = {
-  password: 'password', code: 'code', 'forgot-sent': 'code', 'link-sent': 'code', 'link-limit': 'wait'
+  offer: 'passkey', passkey: 'passkey', password: 'password', code: 'code', 'forgot-sent': 'code', 'link-sent': 'code', 'link-limit': 'wait'
 }
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
 const CLIENT_LOOKUP_TIMEOUT_MS = 5000
 type Show = (screen: string, direction?: 'forward' | 'back') => void
 type Go = (url: string) => void
-type Challenge = { token: string, receivedAt: number, method: 'password' | 'link' }
+type Challenge = {
+  token: string
+  receivedAt: number
+  method: 'password' | 'link'
+  approval?: AppApproval
+  scene: ArtStep
+}
 type SignInIssue = AuthIssue | { kind: 'expired', restartUrl: string | null, code?: string, requestId?: string | null }
 const unavailableProviders = providerIds.map(id => ({ id, enabled: false }))
 
@@ -448,6 +696,8 @@ export default defineComponent({
   components: {
     SpamHint,
     AccountChip,
+    AccountChooser,
+    AIcon,
     AuthButton,
     AuthField,
     AuthLayout,
@@ -456,6 +706,7 @@ export default defineComponent({
     Countdown,
     InlineAlert,
     OrDivider,
+    PasskeyOffer,
     ProviderGrid,
     LinkLimitScreen,
     LinkSentScreen,
@@ -478,18 +729,25 @@ export default defineComponent({
     const clientId = clientIdOf(query)
     // "Other ways to sign in" of the staff page (KAN-13151): its drawing and heading, and no new accounts.
     const staff = staffSite(clientId)
-    const initialScreen = query.reset === '1' ? 'forgot' : 'choose'
-    const resetAddressEntry = ref(initialScreen === 'forgot')
+    // An in-app choice from the link page, never read from the URL.
+    const method = !staff && vm.$route.params?.method
+    const initialScreen = ref<string>(query.reset === '1' ? 'forgot' : method === 'password' ? 'email' : 'choose')
+    const layout = ref<InstanceType<typeof AuthLayout>>()
+    const knownAccounts = ref<KnownAccount[]>([])
+    const selected = ref<KnownAccount>()
+    const differentEmail = ref('')
+    let differentSession: SignInSession | undefined
+    let keyRequest: AbortController | undefined
+    const resetAddressEntry = ref(initialScreen.value === 'forgot')
     const forgotFromPassword = ref(false)
     const focusHeadingNext = ref(false)
     const focusEmailOnReturn = ref(false)
     let pendingChangeEmail = false
-    const screenName = ref(initialScreen)
+    const screenName = ref(initialScreen.value)
     const screens = ref<InstanceType<typeof AuthScreens>>()
-    const scene = computed(() => scenes[screenName.value] ?? 'choose')
     const desktop = ref(false)
     provide(signInFocus, desktop)
-    const loadingChoices = ref(initialScreen === 'choose')
+    const loadingChoices = ref(initialScreen.value === 'choose' && method !== 'passkey')
     const configuredProviders = ref<Provider[]>()
     const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
     const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
@@ -513,14 +771,15 @@ export default defineComponent({
     const password = ref('')
     const fieldError = ref('')
     const issue = ref<SignInIssue | null>(null)
-    const notice = ref<Notice | null>(initialScreen === 'choose'
+    const notice = ref<Notice | null>(initialScreen.value === 'choose'
       ? (query.verify === '1'
           ? { text: 'Sign in to finish verifying your email.', variant: 'info' }
           : takeDoneNotice() ?? queryNotice(query.error, query.provider))
       : null)
     const challenge = ref<Challenge | null>(null)
+    const scene = computed(() => challenge.value?.scene ?? scenes[screenName.value] ?? 'choose')
     const linkRequest = ref<LinkRequest | null>(null)
-    const linkSeconds = ref(60)
+    const { startWait, wait } = useLinkWait()
     const limits = ref(0)
     const limited = computed(() => issue.value?.kind === 'limited')
     const retryUntil = new Map<string, number>()
@@ -539,8 +798,8 @@ export default defineComponent({
     }
 
     function focusInitialEmail () {
-      if (desktop.value || (initialScreen === 'choose' && query.error === 'provider_email_unverified')) {
-        const field = document.getElementById(initialScreen === 'choose' ? 'accounts-signin-email' : 'accounts-reset-email')
+      if (desktop.value || (initialScreen.value === 'choose' && query.error === 'provider_email_unverified')) {
+        const field = document.getElementById(initialScreen.value === 'choose' ? 'accounts-signin-email' : 'accounts-reset-email')
         field?.focus()
       }
     }
@@ -556,17 +815,39 @@ export default defineComponent({
     }
 
     function restoreFromCache (event: PageTransitionEvent) {
+      if (event.persisted && screenName.value === 'offer') screens.value?.replace('choose')
+      if (event.persisted && screenName.value === 'passkey') screens.value?.replace('known')
       if (event.persisted && screenName.value === 'code') {
         screens.value?.replace(email.value ? 'password' : 'choose')
       }
     }
 
+    const offerRound = ref<1 | 2>()
+    let resolveOffer: (() => void) | undefined
+
+    function offer (round: 1 | 2) {
+      return new Promise<void>(resolve => {
+        resolveOffer = resolve
+        offerRound.value = round
+        screens.value!.show('offer')
+      })
+    }
+
+    function completeOffer () {
+      resolveOffer?.()
+      resolveOffer = undefined
+    }
+
     function clearOnPageHide () {
+      completeOffer()
       version++
+      keyRequest?.abort()
+      keyRequest = undefined
       password.value = ''
       challenge.value = null
       needsHandoff.value = false
       pendingFinish = null
+      differentSession = undefined
       busy.value = false
     }
 
@@ -599,17 +880,37 @@ export default defineComponent({
       lookupClient()
       getProviders().then(value => { configuredProviders.value = value }).catch(() => {})
 
+      if (method === 'passkey' && hasWebAuthn && layout.value) {
+        passkey(layout.value.fadeOutAndGo)
+        return
+      }
       const expiresAt = performance.now() + 800
       function showChoices (accounts: KnownAccount[] = []) {
         if (!mounted || !loadingChoices.value) return
         window.clearTimeout(knownTimer)
         loadingChoices.value = false
-        if (accounts.length && performance.now() < expiresAt) hooks.known?.(accounts)
+        if (Array.isArray(accounts) && accounts.length && performance.now() < expiresAt) {
+          hooks.known?.(accounts)
+          if (!notice.value && (!staff || query.switch === '1')) {
+            const handles = new Set<string>()
+            for (const account of accounts) {
+              if (account?.handle === '.' || account?.handle === '..') continue
+              if (!account?.handle || typeof account.handle !== 'string' || !account.email || typeof account.email !== 'string' || handles.has(account.handle)) continue
+              handles.add(account.handle)
+              knownAccounts.value.push(account)
+              if (knownAccounts.value.length === 4) break
+            }
+            if (knownAccounts.value.length) {
+              initialScreen.value = screenName.value = 'known'
+              setTitle()
+            }
+          }
+        }
         nextTick(focusInitialEmail)
       }
       knownTimer = window.setTimeout(showChoices, 800)
       apiFetch<{ accounts: KnownAccount[] }>('/v1/auth/known').then(
-        result => showChoices(result.accounts),
+        result => showChoices(result?.accounts),
         () => showChoices()
       )
       if (!loadingChoices.value) nextTick(focusInitialEmail)
@@ -618,7 +919,10 @@ export default defineComponent({
     onBeforeUnmount(() => {
       mounted = false
       version++
+      completeOffer()
+      keyRequest?.abort()
       pendingFinish = null
+      differentSession = undefined
       clientLookupController?.abort()
       window.clearTimeout(knownTimer)
       window.removeEventListener('online', online)
@@ -627,10 +931,30 @@ export default defineComponent({
     })
 
     function setScreen (next: string, direction?: 'forward' | 'back') {
+      // The offer belongs to the sign-in in progress. Leaving it by Back ends that attempt.
+      if (next === 'offer') {
+        if (!offerRound.value) return screens.value?.replace('choose')
+        screenName.value = next
+        challenge.value = null
+        document.title = (offerRound.value === 1 ? 'Sign in faster next time' : 'Set up a passkey') + ' · MUON3D'
+        return
+      }
       version++
+      completeOffer()
+      offerRound.value = undefined
+      if (next !== 'passkey') {
+        keyRequest?.abort()
+        keyRequest = undefined
+        if (next !== 'passkey-cancelled') selected.value = undefined
+      } else if (!keyRequest || !selected.value) {
+        screens.value?.replace('known')
+        return
+      }
       if (needsHandoff.value) clearPendingSession()
       needsHandoff.value = false
       pendingFinish = null
+      differentSession = undefined
+      differentEmail.value = ''
       const editEmail = pendingChangeEmail && next === 'choose'
       pendingChangeEmail = false
       focusEmailOnReturn.value = editEmail
@@ -643,6 +967,10 @@ export default defineComponent({
       password.value = ''
       screenName.value = next
 
+      if (next === 'known' && !knownAccounts.value.length) {
+        screens.value?.replace('choose')
+        return
+      }
       if (next === 'choose') forgotFromPassword.value = false
       if ((next === 'link-sent' && !linkRequest.value) || (next === 'link-limit' && !email.value)) {
         screens.value?.replace(email.value ? 'password' : 'choose')
@@ -661,6 +989,42 @@ export default defineComponent({
       setTitle()
     }
 
+    function anotherAccount (show: Show) {
+      email.value = ''
+      show('choose')
+    }
+
+    function selectAccount (account: KnownAccount, show: Show, go: Go) {
+      if (busy.value || needsHandoff.value) return
+      email.value = account.email
+      const provider = providerIds.find(id => id === account.last_method)
+      if (provider && providers.value?.some(entry => entry.id === provider && entry.enabled)) {
+        busy.value = true
+        startProvider(provider, 'signin', { returnTo: validReturn.value })
+        return
+      }
+      if (account.has_passkey && hasWebAuthn) return passkey(go, account)
+      if (account.has_password) show('password')
+      else show('choose')
+    }
+
+    async function removeAccount (account: KnownAccount) {
+      if (busy.value || needsHandoff.value) return
+      const started = beginAction()
+      try {
+        await apiFetch('/v1/auth/known/' + encodeURIComponent(account.handle), { method: 'DELETE' })
+        if (version !== started) return
+        knownAccounts.value = knownAccounts.value.filter(row => row.handle !== account.handle)
+        if (email.value === account.email) email.value = ''
+        if (!knownAccounts.value.length) screens.value?.replace('choose')
+        else nextTick(() => (vm.$el.querySelector('h1') as HTMLElement | null)?.focus())
+      } catch {
+        if (version === started) notice.value = { text: "We couldn't remove this account. Try again.", variant: 'danger' }
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
     function changeEmail (show: Show) {
       if (busy.value) return
       pendingChangeEmail = true
@@ -668,6 +1032,7 @@ export default defineComponent({
     }
 
     function backTarget (current: string) {
+      if (current === 'password' && knownAccounts.value.some(row => row.email === email.value)) return 'known'
       if (current === 'forgot-sent') return 'forgot'
       if (current === 'forgot') return forgotFromPassword.value && email.value ? 'password' : 'choose'
       return 'choose'
@@ -704,8 +1069,8 @@ export default defineComponent({
       show('forgot')
     }
 
-    function startChallenge (token: string, method: Challenge['method'], show: Show, receivedAt = Date.now()) {
-      challenge.value = { token, method, receivedAt }
+    function startChallenge (token: string, method: Challenge['method'], show: Show, approval?: AppApproval) {
+      challenge.value = { token, method, receivedAt: Date.now(), approval, scene: 'code' }
       show('code')
     }
 
@@ -768,9 +1133,9 @@ export default defineComponent({
         ...handoffOptions(go, started),
         // The opaque same-origin flow is resolved by the console. Skip the optional
         // prompt while it is present; the console owns step-up and remembering.
-        stepUp: typeof query.flow === 'string' && !!query.flow,
+        stepUp: !!staff || isStepUp(query),
         verify: () => vm.$router.push({ path: '/signup/verify', query: forwardQuery.value }),
-        offer: hooks.offer
+        offer: hooks.offer ?? (method === 'password' ? offer : undefined)
       })
     }
 
@@ -811,7 +1176,8 @@ export default defineComponent({
             return
           }
           if (error.status === 403 && typeof error.ext.mfa_token === 'string' && error.ext.mfa_token) {
-            startChallenge(error.ext.mfa_token, 'password', show)
+            const offer = phoneApprovalEnabled && !staff && !isStepUp(query) ? readApproval(error.ext.app_approval) : undefined
+            startChallenge(error.ext.mfa_token, 'password', show, offer)
             return
           }
         }
@@ -825,24 +1191,68 @@ export default defineComponent({
       if (challenge.value) return finishFactor(session, challenge.value.method, go)
     }
 
-    async function passkey (go: Go) {
+    function startPasskeyInstead (go: Go) {
+      screens.value?.replace('choose')
+      return passkey(go)
+    }
+
+    function leavePasskey (screen: 'password' | 'known' | 'choose') {
+      screens.value?.replace(screen)
+    }
+
+    async function passkey (go: Go, account?: KnownAccount) {
       if (busy.value || needsHandoff.value) return
       if (hooks.passkey) {
         hooks.passkey()
         return
       }
+      const request = keyRequest = new AbortController()
+      if (account) {
+        selected.value = account
+        if (screenName.value === 'passkey-cancelled') screens.value?.replace('passkey')
+        else screens.value?.show('passkey')
+      }
       const started = beginAction()
       try {
-        const session = await signInWithPasskey({ staff: !!staff })
-        if (version === started) await finish(session, 'passkey', go, started)
+        const session = await signInWithPasskey(request.signal)
+        if (version !== started) return
+        // The browser can offer any discoverable passkey. Ask before handing a different account to the app.
+        if (account && account.email !== session.account.email) {
+          differentSession = session
+          differentEmail.value = session.account.email
+          document.title = 'You signed in to a different account · MUON3D'
+          return
+        }
+        await finish(session, 'passkey', go, started)
       } catch (error) {
-        if (version === started && !cancelledPasskey(error)) fail(error)
+        if (version !== started || request.signal.aborted) return
+        if (!cancelledPasskey(error)) fail(error)
+        else screens.value?.replace('passkey-cancelled')
       } finally {
+        if (keyRequest === request) keyRequest = undefined
         if (version === started) busy.value = false
       }
     }
 
-    async function finishFactor (session: SignInSession, method: Challenge['method'], go: Go) {
+    async function switchPasskeyAccount () {
+      if (busy.value || !differentSession) return
+      const started = beginAction()
+      try {
+        await endPasskeySession(differentSession)
+        if (started === version) leavePasskey('known')
+      } catch (error) {
+        if (started === version) fail(error)
+      } finally {
+        if (started === version) busy.value = false
+      }
+    }
+
+    function continuePasskey (go: Go) {
+      if (needsHandoff.value) return retry(go)
+      if (differentSession) return finishFactor(differentSession, 'passkey', go)
+    }
+
+    async function finishFactor (session: SignInSession, method: SignInMethod, go: Go) {
       if (busy.value || needsHandoff.value) return
       const started = beginAction()
       try {
@@ -881,7 +1291,7 @@ export default defineComponent({
     }
 
     function linkLimit (seconds: number, show: Show) {
-      linkSeconds.value = seconds
+      startWait(seconds)
       show('link-limit')
     }
 
@@ -922,6 +1332,17 @@ export default defineComponent({
     }
 
     return {
+      offerRound,
+      completeOffer,
+      anotherAccount,
+      knownAccounts,
+      selected,
+      differentEmail,
+      continuePasskey,
+      switchPasskeyAccount,
+      leavePasskey,
+      removeAccount,
+      selectAccount,
       enterCode,
       backToSignIn,
       cancelChallenge,
@@ -940,8 +1361,10 @@ export default defineComponent({
       finishFactor,
       linkLimit,
       linkRequest,
-      linkSeconds,
+      layout,
+      wait,
       startChallenge,
+      startPasskeyInstead,
       clientId,
       fieldError,
       finishMfa,
@@ -994,6 +1417,14 @@ a.auth-link {
   color: color-mix(in srgb, var(--m3d-text-muted) 75%, var(--m3d-text));
 }
 
+.auth-text bdi {
+  overflow-wrap: anywhere;
+}
+
+.passkey-actions {
+  gap: 12px;
+}
+
 .signin-form,
 .signin-skeleton {
   display: flex;
@@ -1002,8 +1433,8 @@ a.auth-link {
 }
 
 .signin-skeleton span {
-  height: 48px;
-  border-radius: var(--m3d-radius-sm);
+  height: 52px;
+  border-radius: 14px;
   background: var(--m3d-fill-2);
 }
 

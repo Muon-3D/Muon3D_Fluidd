@@ -11,7 +11,8 @@ import type {
   AccountEventItem,
   AccountMe,
   AccountPrinter,
-  AccountSession
+  AccountSession,
+  PrinterJob
 } from './account-api'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -106,7 +107,7 @@ export function checkup (me: AccountMe): CheckupSummary {
   const done = steps.filter(s => s.done).length as 0 | 1 | 2 | 3
   const next = steps.find(s => !s.done) ?? null
   const note = me.passkey_prompt === 'hidden' && !hasPasskey
-    ? 'You chose Not now twice, so we no longer ask at sign-in. It stays here.'
+    ? 'You can add a passkey here even when there’s no prompt at sign-in.'
     : null
 
   return { done, steps, next, note }
@@ -125,6 +126,11 @@ export interface PrinterDisplayRow {
   role: 'operator' | 'viewer'
   online: boolean
   pill: PrinterPillKind
+  hasJobState: boolean
+  hasConnection: boolean
+  percent: number | null
+  leftSeconds: number | null
+  observedAt: number
   subLine: string
   note: string
   /** "Shared by {x} · can print" for a shared printer, else ''. Never a live state. */
@@ -145,16 +151,38 @@ export function printerControlUrl (printer: Pick<AccountPrinter, 'id' | 'name'>)
   return `${CONTROL_URL}/${slugForCloudPrinter({ id: printer.id, name: printer.name })}`
 }
 
+function jobName (filename: string | null | undefined): string {
+  const base = (filename || '').split(/[\\/]/).pop() || ''
+  return base.replace(/\.(gcode|gco|g)$/i, '').trim() || 'A print'
+}
+
+// Estimate from the same snapshot as the progress bar. Early prints have too little history.
+function jobLeftSeconds (job: PrinterJob, now: number): number | null {
+  const progress = job.progress ?? 0
+  const printed = job.print_duration ?? 0
+  if (progress < 0.02 || progress >= 1 || printed <= 0) return null
+  const age = job.read_at && job.state === 'printing' ? Math.max(0, now / 1000 - job.read_at) : 0
+  const seconds = Math.round(printed * (1 - progress) / progress - age)
+  return seconds > 0 && Number.isFinite(new Date(now + seconds * 1000).getTime()) ? seconds : null
+}
+
+export function doneClock (seconds: number, now: number): string {
+  const date = new Date(now + seconds * 1000)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
 export function formatPrinterRow (printer: AccountPrinter, now: number = Date.now()): PrinterDisplayRow {
   const shared = Boolean(printer.shared)
   const online = printer.online !== false
   const role: 'operator' | 'viewer' = printer.role === 'viewer' ? 'viewer' : 'operator'
   const sharedBy = printer.sharer?.display_name || printer.shared_by || 'Someone'
 
-  // The console knows only whether a printer is linked and answering; it cannot read a print
-  // job from a browser session (muon-link-cloud printer_reads is token-only), so no job state
-  // is claimed here. The Overview shows "Status in Control" instead of any of these.
-  const pill: PrinterPillKind = online ? 'idle' : 'offline'
+  // Only use the list response. A connection alone says nothing about the print job.
+  const job = printer.job
+  const hasJobState = Boolean(job && ['printing', 'paused', 'standby', 'complete', 'cancelled', 'error'].includes(job.state))
+  let pill: PrinterPillKind = online ? 'idle' : 'offline'
+  let leftSeconds: number | null = null
+  let percent: number | null = null
   let subLine = 'Ready'
   let note = ''
 
@@ -164,6 +192,18 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
   } else if (!online) {
     subLine = 'Not answering'
     note = printer.last_seen ? `seen ${shortAgo(printer.last_seen, now).toLowerCase()}` : ''
+  } else if (job && (job.state === 'printing' || job.state === 'paused')) {
+    pill = job.state
+    leftSeconds = jobLeftSeconds(job, now)
+    const progress = job.progress
+    percent = typeof progress === 'number' && progress >= 0 && progress <= 1 ? Math.round(progress * 100) : null
+    subLine = jobName(job.filename)
+    if (percent !== null) subLine += ` · ${percent}%`
+    if (pill === 'paused') subLine += ' · paused'
+    else if (leftSeconds !== null) subLine += ` · done ${doneClock(leftSeconds, now)}`
+  } else if (job?.state === 'error') {
+    pill = 'error'
+    subLine = `${jobName(job.filename)} · stopped with an error`
   } else if (shared) {
     subLine = role === 'viewer' ? `Shared by ${sharedBy} · can watch` : `Shared by ${sharedBy} · can print`
   }
@@ -225,6 +265,11 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
     role,
     online,
     pill,
+    hasJobState,
+    hasConnection: shared || (online ? Boolean(printer.last_route) : hasJobState),
+    percent,
+    leftSeconds,
+    observedAt: now,
     subLine,
     note,
     shareLine,

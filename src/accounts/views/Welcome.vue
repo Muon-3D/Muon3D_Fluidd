@@ -2,7 +2,6 @@
   <AuthLayout
     v-slot="{ fadeOutAndGo }"
     step="done"
-    dense
   >
     <h1
       class="auth-h1"
@@ -18,9 +17,25 @@
       {{ notice }}
     </p>
     <p class="auth-text">
-      Your MUON3D account is ready.
+      <span v-if="first">Welcome, {{ first }}</span><span v-if="first">. </span>Your MUON3D account is ready.
     </p>
     <div class="welcome-tiles">
+      <a
+        class="welcome-tile welcome-tile--printer"
+        :href="printerUrl"
+        target="_blank"
+        rel="noopener"
+      >
+        <svg
+          class="welcome-symbol"
+          viewBox="0 0 24 24"
+          width="22"
+          height="22"
+          aria-hidden="true"
+        ><path :d="plusIcon" /></svg>
+        <b>Add a printer<span class="auth-visually-hidden"> (opens in a new tab)</span></b>
+        <span>Find one on this network</span>
+      </a>
       <a
         class="welcome-tile"
         :href="libraryUrl"
@@ -28,6 +43,7 @@
         rel="noopener"
       >
         <svg
+          class="welcome-symbol"
           viewBox="0 0 24 24"
           width="26"
           height="26"
@@ -42,14 +58,16 @@
         target="_blank"
         rel="noopener"
       >
-        <svg
-          viewBox="0 0 24 24"
-          width="26"
-          height="26"
+        <qrcode-vue
+          class="welcome-qr"
+          :value="qrUrl"
+          :size="46"
+          render-as="svg"
+          level="M"
           aria-hidden="true"
-        ><path :d="phoneIcon" /></svg>
+        />
         <b>Get the app<span class="auth-visually-hidden"> (opens in a new tab)</span></b>
-        <span>Open the store</span>
+        <span>Scan with your phone</span>
       </a>
     </div>
     <InlineAlert
@@ -83,13 +101,13 @@
 </template>
 
 <script lang="ts">
-import { mdiBookOpenPageVariantOutline, mdiCellphone } from '@mdi/js'
+import { mdiBookOpenPageVariantOutline, mdiPlus } from '@mdi/js'
 import { computed, defineComponent, getCurrentInstance, onMounted, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import { getClient } from '../services/clients'
-import { HELP_URL } from '../services/links'
+import { FIND_PRINTER_URL, HELP_URL } from '../services/links'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import { getPendingSession, retryHandoff, signInIssue, type AuthIssue } from '../services/session'
 import { firstName, takeWelcomeNotice } from '../services/signup'
@@ -110,7 +128,7 @@ function appLink (): string {
 
 export default defineComponent({
   name: 'WelcomeScreen',
-  components: { AuthButton, AuthLayout, InlineAlert },
+  components: { AuthButton, AuthLayout, InlineAlert, QrcodeVue: () => import('qrcode.vue') },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
@@ -123,11 +141,11 @@ export default defineComponent({
     const issue = ref<AuthIssue | null>(null)
     const busy = ref(false)
     const notice = takeWelcomeNotice()
-    const heading = first ? `Welcome, ${first}` : 'Welcome'
+    const heading = "You're signed in"
     const continueLabel = computed(() => clientName.value ? `Continue to ${clientName.value}` : 'Go to your account')
 
     onMounted(async () => {
-      document.title = 'Welcome · MUON3D'
+      document.title = heading + ' · MUON3D'
       if (!clientId) return
       // A slow or hung lookup must not leave Continue disabled: after CLIENT_LOOKUP_MS fall back to the account page.
       const timer = new AbortController()
@@ -168,7 +186,10 @@ export default defineComponent({
       libraryUrl: LIBRARY_URL,
       notice,
       offlineCopy,
-      phoneIcon: mdiCellphone,
+      first,
+      plusIcon: mdiPlus,
+      printerUrl: FIND_PRINTER_URL,
+      qrUrl: APP_LANDING_URL,
       serverCopy
     }
   }
@@ -178,7 +199,7 @@ export default defineComponent({
 <style scoped>
 .welcome-tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -189,16 +210,29 @@ export default defineComponent({
   min-height: 130px;
   padding: 16px;
   gap: 8px;
-  border-radius: var(--m3d-radius-md);
+  border-radius: 22px;
   background: var(--m3d-surface);
   color: var(--m3d-text-muted);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 18px;
+  overflow-wrap: anywhere;
   text-decoration: none;
 }
 
-.welcome-tile svg {
-  fill: var(--m3d-accent);
+.welcome-tile--printer {
+  box-shadow: 0 0 0 2px var(--m3d-accent);
+}
+
+.welcome-symbol {
+  fill: var(--m3d-accent-text);
+}
+
+.welcome-qr {
+  align-self: flex-start;
+  padding: 8px;
+  border-radius: 10px;
+  background: white;
+  line-height: 0;
 }
 
 .welcome-tile b {
@@ -208,12 +242,35 @@ export default defineComponent({
 }
 
 .welcome-tile:hover {
-  background: var(--m3d-surface-2);
+  background: var(--m3d-fill);
+}
+
+.welcome-tile:focus-visible {
+  outline: 3px solid var(--m3d-accent-text);
+  outline-offset: 3px;
 }
 
 @media (width < 768px) {
   .welcome-tiles {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .welcome-tile {
+    display: grid;
+    grid-template-columns: 62px 1fr;
+    align-content: center;
+    row-gap: 4px;
+    min-height: 94px;
+  }
+
+  .welcome-symbol,
+  .welcome-qr {
+    grid-row: 1 / 3;
+    place-self: center;
+  }
+
+  .welcome-tile b {
+    align-self: end;
   }
 }
 </style>

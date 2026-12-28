@@ -26,11 +26,12 @@ export type CodeAnswer =
   | { kind: 'mfa', token: string }
 
 /** A 403 carrying an mfa_token is a normal answer here; every other failure is thrown. */
-export async function redeemCode (requestId: string, code: string): Promise<CodeAnswer> {
+export async function redeemCode (requestId: string, code: string, pollProof = ''): Promise<CodeAnswer> {
   try {
     const session = await apiFetch<SignInSession>('/v1/auth/magic-link/code', {
       method: 'POST',
-      body: { request_id: requestId, code, device: 'accounts-web' }
+      body: { request_id: requestId, code, device: 'accounts-web' },
+      headers: pollProof ? { 'Muon-Poll-Proof': pollProof } : undefined
     })
     return { kind: 'session', session }
   } catch (error) {

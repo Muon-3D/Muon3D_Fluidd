@@ -2,6 +2,7 @@
   <AuthLayout
     v-slot="{ fadeOutAndGo }"
     :step="scene"
+    :wait="wait"
   >
     <div
       v-if="state === 'loading'"
@@ -66,7 +67,6 @@
     <template v-else-if="state === 'done'">
       <ProductTile
         :client-id="info?.client_id || ''"
-        :name="info?.client_name || ''"
       />
       <h1
         class="auth-h1"
@@ -101,25 +101,23 @@
       </p>
     </template>
 
-    <template v-else-if="state === 'limit'">
-      <h1
-        class="auth-h1"
-        tabindex="-1"
+    <LinkLimitScreen
+      v-else-if="state === 'limit'"
+      :wait="wait"
+      :passkey="hasWebAuthn"
+      password
+      :busy="busy"
+      @passkey="useMethod('passkey')"
+      @password="useMethod('password')"
+      @resend="sendNew"
+    >
+      <InlineAlert
+        v-if="issue"
+        variant="danger"
       >
-        Too many sign-in links
-      </h1>
-      <p class="auth-text">
-        You can ask for 5 links an hour. Try again in <Countdown
-          :retry-after-s="limitSeconds"
-        />, or sign in another way.
-      </p>
-      <AuthButton
-        variant="secondary"
-        @click="toSignIn"
-      >
-        Sign in another way
-      </AuthButton>
-    </template>
+        {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+      </InlineAlert>
+    </LinkLimitScreen>
 
     <template v-else>
       <h1
@@ -172,7 +170,8 @@
 import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
-import Countdown from '../components/Countdown.vue'
+import LinkLimitScreen from '../components/screens/LinkLimitScreen.vue'
+import { useLinkWait } from '../components/screens/link-wait'
 import InlineAlert from '../components/InlineAlert.vue'
 import ProductTile from '../components/ProductTile.vue'
 import TwoStepScreen from '../components/screens/TwoStepScreen.vue'
@@ -216,7 +215,7 @@ function relativeTime (iso: string): string {
 
 export default defineComponent({
   name: 'LinkLanding',
-  components: { AuthButton, AuthLayout, Countdown, InlineAlert, ProductTile, TwoStepScreen },
+  components: { AuthButton, AuthLayout, LinkLimitScreen, InlineAlert, ProductTile, TwoStepScreen },
   setup () {
     const vm = getCurrentInstance()!.proxy
 
@@ -234,12 +233,18 @@ export default defineComponent({
     const busy = ref(false)
     const cancelling = ref(false)
     const resent = ref(false)
-    const limitSeconds = ref(60)
+    const { startWait, wait } = useLinkWait()
+    const hasWebAuthn = typeof window.PublicKeyCredential !== 'undefined'
     const challenge = ref<{ token: string, receivedAt: number } | null>(null)
     let session: SignInSession | null = null
     let mounted = true
 
-    const scene = computed(() => state.value === 'failed' ? 'error' : state.value === 'card' || state.value === 'mfa' ? 'code' : 'done')
+    const scene = computed(() => {
+      if (state.value === 'limit') return 'wait'
+      if (state.value === 'failed' && !resent.value) return 'error'
+      if (state.value === 'mfa' || resent.value) return 'code'
+      return 'done'
+    })
     const failHeading = computed(() => failHeadings[failure.value])
     const clientLabel = computed(() => info.value?.client_name || 'your MUON3D account')
     const requestedFrom = computed(() => {
@@ -360,17 +365,24 @@ export default defineComponent({
       }
     }
 
+    function useMethod (method: 'password' | 'passkey') {
+      vm.$router.push({ name: 'SignIn', params: { method }, query: signInTarget.value.query })
+    }
+
     async function sendNew () {
-      if (busy.value) return
+      if (busy.value || (state.value === 'limit' && wait.value.remaining)) return
       busy.value = true
       issue.value = null
       try {
         await apiFetch('/v1/auth/magic-link/resend', { method: 'POST', body: { token } })
-        if (mounted) resent.value = true
+        if (mounted) {
+          resent.value = true
+          state.value = 'failed'
+        }
       } catch (error) {
         if (!mounted) return
         if (error instanceof ApiProblem && error.status === 429) {
-          limitSeconds.value = error.retryAfterS ?? 60
+          startWait(error.retryAfterS ?? 60)
           state.value = 'limit'
         } else {
           fail(error)
@@ -395,7 +407,9 @@ export default defineComponent({
       help: HELP_URL,
       info,
       issue,
-      limitSeconds,
+      hasWebAuthn,
+      useMethod,
+      wait,
       maskedEmail,
       offlineCopy,
       open,
