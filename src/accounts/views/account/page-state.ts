@@ -90,8 +90,13 @@ export function provideAccountPage (): AccountPageState {
     try {
       const current = await accountsApi.me()
       me.value = current
-      if (takeAccountChange()) {
-        showToast({ kind: 'info', text: `You’re now viewing ${current.account.email || current.account.name}.` })
+      const change = takeAccountChange()
+      if (change) {
+        const label = current.account.email || current.account.name
+        const text = change === 'sign-out'
+          ? `You’re still signed in as ${label}. Choose Sign out again to sign out of this account.`
+          : `You’re now viewing ${label}.`
+        showToast({ kind: 'info', text })
       }
       const initial = current.account.images
       accountsApi.images().then(images => {

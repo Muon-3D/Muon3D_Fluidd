@@ -227,15 +227,14 @@ const linkKey = 'muon3d.account.link.pending'
 for (const id of ['google', 'apple']) {
   const row = '[data-tid="provider-row-' + id + '"] button'
   it(id + ' checks the browser session after another tab signs in, even with a valid token here', async () => {
-    const { page, state, other, profile, calls, settle } = await shown(false, AccountSecurityPage)
+    const { page, state, other, profile, calls, settle, fetch } = await shown(false, AccountSecurityPage)
     const firstTab = state.signedIn
     state.signedIn = other
     state.consoleAuth = true
     state.bearerAccount = firstTab
     localStorage.setItem(REFRESH_KEY, 'previous')
-    const get = vi.mocked(fetch)
-    const reply = get.getMockImplementation()!
-    get.mockImplementation(async (path, init) => {
+    const reply = fetch.getMockImplementation()!
+    fetch.mockImplementation(async (path, init) => {
       if (path === '/v1/me') {
         state.bearerAccount = new Headers(init?.headers).get('Authorization') === 'Bearer ' + next ? other : firstTab
       }

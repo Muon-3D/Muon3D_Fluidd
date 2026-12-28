@@ -9,7 +9,7 @@
  * - Tokens sit in localStorage on this origin (https or loopback) and in memory elsewhere, under the same keys
  *   and with the same posture as Control's, which is a different origin.
  */
-import { accountView } from './shown-account'
+import { accountView, requireAccountView } from './shown-account'
 import { buildAuthorizeUrl } from '@/services/oauth/url'
 import { challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
 import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, CALLBACK_PATH, REFRESH_KEY, TOKEN_KEY, TRIP_KEY, clearGeneration, clearTokensNow, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn, memory, session } from './api'
@@ -153,6 +153,22 @@ function readReturn (url: URL, state: string): { code: string } | 'login_require
 async function silent (generation: string): Promise<string | null> {
   if (silentTried || generation !== clearGeneration()) return null
   silentTried = true
+  return browserToken(generation)
+}
+
+/** A provider link starts under the browser session, even with an existing client token. */
+export async function checkProviderAccount () {
+  const view = requireAccountView()
+  const generation = clearGeneration()
+  const bearer = await browserToken(generation)
+  if (!bearer) throw loginRequired()
+  await view.check(bearer, 'write')
+  view.assertOpen()
+  checkAccessToken(bearer)
+  if (generation !== clearGeneration()) throw loginRequired()
+}
+
+async function browserToken (generation: string): Promise<string | null> {
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 5000)
   try {
@@ -210,8 +226,11 @@ function obtain (): Promise<string | null> {
   return inflight
 }
 
+// Only a local check before dispatch can report this rotation.
+const tokenRotated = loginRequired()
+
 export function checkAccessToken (bearer: string) {
-  if (bearer !== read(TOKEN_KEY)) throw loginRequired()
+  if (bearer !== read(TOKEN_KEY)) throw tokenRotated
 }
 
 function loginRequired (): ApiProblem {
@@ -240,7 +259,13 @@ export async function withAccountToken<T> (call: (bearer: string) => Promise<T>)
       next = await obtain()
     }
     if (!next) throw error
-    return await call(next)
+    try {
+      return await call(next)
+    } catch (err) {
+      const latest = read(TOKEN_KEY)
+      if (err !== tokenRotated || !latest || latest === next) throw err
+      return call(latest)
+    }
   }
 }
 
@@ -257,7 +282,7 @@ export async function endClientSession (): Promise<boolean> {
   try {
     const call = async (bearer: string) => {
       if (view) {
-        await view.check(bearer, 'write')
+        await view.check(bearer, 'sign-out')
         checkAccessToken(bearer)
       }
       return apiFetch('/v1/auth/sign-out', { method: 'POST', bearer, headers: view?.headers(bearer) })

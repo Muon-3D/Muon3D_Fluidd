@@ -37,9 +37,9 @@ class AccountView {
     if (!this.open) throw unavailable()
   }
 
-  async check (bearer: string, action: 'profile' | 'write' | 'read') {
+  async check (bearer: string, action: 'profile' | 'write' | 'read' | 'sign-out') {
     this.assertOpen()
-    if (action === 'write' && !this.id) throw unavailable()
+    if ((action === 'write' || action === 'sign-out') && !this.id) throw unavailable()
     if (action === 'read' && this.verified === bearer) return
     // Initial reads and requests sharing a renewal can share the profile lookup.
     if (this.pending?.bearer !== bearer) {
@@ -54,7 +54,7 @@ class AccountView {
       if (typeof id !== 'string' || !id.trim()) throw unavailable()
       if (this.id && this.id !== id) {
         this.leaving = true
-        try { session()?.setItem(noticeKey, '1') } catch { /* Storage is optional. */ }
+        try { session()?.setItem(noticeKey, action === 'sign-out' ? 'sign-out' : '1') } catch { /* Storage is optional. */ }
         window.location.reload()
         throw unavailable()
       }
@@ -90,9 +90,10 @@ export function requireAccountView () {
 
 export function takeAccountChange () {
   try {
-    if (session()?.getItem(noticeKey) !== '1') return false
+    const reason = session()?.getItem(noticeKey)
+    if (reason !== '1' && reason !== 'sign-out') return false
     session()?.removeItem(noticeKey)
-    return true
+    return reason
   } catch {
     return false
   }
