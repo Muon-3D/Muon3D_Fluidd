@@ -1239,7 +1239,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
     /** What the page hears of who is at an address, over its own connection or right after that opened, counts here too. */
     const forgetNames = hearNames(noteSaid)
-    const settleNames = () => { if (over && onceMore !== 'open') forgetNames() }
+    // They may take "Stopped" back for as long as anything may (`mayTakeBackUntil`), not only while the press lasts.
+    const settleNames = () => { if (over && onceMore !== 'open') setTimeout(forgetNames, Math.max(0, mayTakeBackUntil - Date.now())) }
 
     /** Not called stopped yet: a printer tried by a kept key has not answered (`heldWord`). */
     const holdBack = (by: string | null | undefined, counts = true, theirs = false, at?: string) => {
@@ -1491,10 +1492,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     /** The address has answered as another printer, whatever it was asked for: nothing more goes there by itself. */
     const anotherAnswers = (address: string, found: { id?: string, name: string | null }) => {
-      // An answer that comes once the press is over is noted nowhere: what it would hold back is already over. While the
-      // address is asked once more it still counts: another printer there then takes "Stopped" back (`askOnceMore`).
-      if (over && onceMore !== 'open') return
+      // Who named itself there always counts: it may take "Stopped" back, until `mayTakeBackUntil`, whenever it comes.
       noteSaid(address, found.id, found.name)
+      // What it would hold back, here and for other presses, is over once the press is, and the address is no longer asked.
+      if (over && onceMore !== 'open') return
       // With no id of Control's own it is the only way there is: marked only once a stop has gone there. One with an id
       // nobody knows may be the printer meant, installed afresh: it gets the stop until it has taken it (`someoneElse`).
       if (target.id ? !isAfresh(found.id) : denied.length || tries.some(t => t.left && t.address === address)) {
@@ -1581,8 +1582,6 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const askQuietly = async (address: string): Promise<Who> => {
       const ids = ownId ? [ownId] : kept.filter(k => k.own).map(k => k.id)
       const found = await askFor(address, ids.length > 1 ? ids : ids[0] ?? NO_PRINTER)
-      // As for `anotherAnswers`: once the press is over only while the address is asked once more.
-      if (over && onceMore !== 'open') return found
       if (found.who === 'this' && ids.length === 1) noteSaid(address, ids[0])
       if (found.who === 'unknown') noteSaid(address, null, found.name)
       if (found.who !== 'other') return found
