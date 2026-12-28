@@ -197,8 +197,14 @@ export class HomingGlide {
     }
   }
 
-  /** Where to draw each axis: `now`'s place as reported, or where a homing shows it. Null: nobody knows, and nothing says where. */
-  frame (reported: Place, now: number): { place: Place, moving: boolean, guided: boolean } {
+  /**
+   * Where to draw each axis: `now`'s place as reported, or where a homing shows it. Null: nobody knows, and nothing says where.
+   * `live`: where the printer's motion reports have the head. That an axis is homed comes up to a second later than those (the
+   * page gathers it); once it was seen to be found, they are a place already.
+   */
+  frame (told: Place, now: number, live: readonly number[] | null = null): { place: Place, moving: boolean, guided: boolean } {
+    const reported: Place = { ...told }
+    AXES.forEach((a, i) => { if (reported[a] === null && this.active && live && this.found.has(a)) reported[a] = live[i] })
     this.reported = reported
     const place: Place = { ...reported }
     let moving = false

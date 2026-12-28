@@ -314,7 +314,7 @@ export class LiveSync {
     }
 
     this.homing.reducedMotion = this.clips.reducedMotion
-    const homing = this.homing.frame(shown, now)
+    const homing = this.homing.frame(shown, now, position)
 
     let nib: [Vec3, Vec3] | null = null
     let printDone = this.fileDone

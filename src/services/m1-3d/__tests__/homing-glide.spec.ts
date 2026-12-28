@@ -152,6 +152,22 @@ describe('a homing', () => {
     expect(Math.abs(half('x') - half('y'))).toBeLessThan(250)
   })
 
+  it('does so before the page has heard that they are homed, which comes a second later than the way itself', () => {
+    const g = new HomingGlide()
+    const nobody = { x: null, y: null, z: null }
+    g.frame({ x: 190, y: 160, z: 40 }, 0)
+    g.set(ALL, ENDS, 0)
+    g.seeks('y', 0)
+    g.frame(nobody, 600)
+    g.seeks('x', 600)
+    g.frame(nobody, 1200)
+    g.observe([200, 170, 40], 0, 1200)
+    g.observe([180, 149, 40], 130, 1450)
+    g.frame(nobody, 1460, [179, 148, 40])
+    const { place } = g.frame(nobody, 2600, [120, 87, 40])
+    expect([place.x, place.y, place.z]).toEqual([120, 87, 40])
+  })
+
   it('follows the head again once the plate’s turn has come, also when the printer calls it homed a report later', () => {
     const g = new HomingGlide()
     const nobody = { x: null, y: null, z: null }
