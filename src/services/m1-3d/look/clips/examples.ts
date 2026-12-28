@@ -62,13 +62,18 @@ export const FITTED: Readonly<MachineState> = Object.freeze({
 const HOT = { nozzle: { now: 220, target: 220 }, bed: { now: 60, target: 60 } }
 const PRINTING: Partial<MachineState> = { ...HOT, activity: 'printing', part: 'growing', fan: 0.8 }
 
-/** The M1's own twelve places. */
-const PLAN: Array<[number, number]> = []
-for (const y of [13, 94.5, 176]) for (const x of [10, 70, 130, 190]) PLAN.push([x, y])
+/**
+ * Where an M1 measures the whole plate, in its order: Klipper's own generator with the M1's settings (bed_mesh.py). Four by three
+ * places row by row, back and forth; the two over the wiper are left out, and four beside it are measured on the way.
+ */
+const PLAN: Array<[number, number]> = [
+  [10, 13], [40, 15], [73, 35], [102, 35], [135, 15], [190, 13],
+  [190, 94.5], [130, 94.5], [70, 94.5], [10, 94.5],
+  [10, 176], [70, 176], [130, 176], [190, 176]
+]
 /** A plate that hangs: high at the back left, low at the front right, so that every colour is to be seen. */
 const heightAt = (x: number, y: number) => 0.17 * Math.cos(x / 62) + 0.12 * Math.cos(y / 60)
-/** Row by row, back and forth. */
-const POINTS = PLAN.map((_, i) => PLAN[(i >> 2) % 2 ? (i | 3) - (i & 3) : i]).map(([x, y], i) => {
+const POINTS = PLAN.map(([x, y], i) => {
   const z = heightAt(x, y)
   // Two touches; at one place they don't agree, so there are two more, and at another the second pair doesn't either.
   const taps = [z + 0.006, z - 0.006]
