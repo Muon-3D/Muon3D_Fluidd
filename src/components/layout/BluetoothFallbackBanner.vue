@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="reason || remakingSheet || droppedSheet || lostSheet"
+    v-if="reason || remakingSheet || droppedSheet || lostSheet || cloudFallback"
     class="ble-fallback"
     role="status"
     aria-live="polite"
@@ -26,6 +26,10 @@
       <template v-else-if="lostSheet">
         <strong data-tid="route-lost-title">{{ lostSheet.title }}</strong>
         <span>Choose how to connect to {{ lostSheet.name }}.</span>
+      </template>
+      <template v-else-if="cloudFallback">
+        <strong data-tid="auto-cloud-fallback">Auto is using the cloud</strong>
+        <span>The local connection kept dropping. Auto will try it again.</span>
       </template>
       <template v-else>
         <strong>Bluetooth didn't connect, using the cloud instead</strong>
@@ -122,6 +126,9 @@ export const AUTO_SETTLE_MS = 3_000
 export const AUTO_LOOK_MS = 1_000
 /** A session that dropped is left to reconnect itself this long before auto mode moves it. */
 export const AUTO_DROP_GRACE_MS = 15_000
+/** KAN-14566: room for three ten-second connections and their retries. One roam is not a pattern. */
+const DROP_WINDOW_MS = 45_000
+const REPEATED_DROPS = 3
 /** What the page's own reconnecting gets where the printer has just been heard, before another way is taken. */
 export const RECONNECT_HERE_MS = 5_000
 /** A failed or ineffective automatic move after a real drop waits at most this long (the next may be sooner). */
@@ -180,6 +187,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   get reason (): string | null {
     const id = cloudState.activePrinterId
     return id ? bluetoothFellBack(id) : null
+  }
+
+  cloudAfterDrops: string | null = null
+
+  get cloudFallback (): boolean {
+    const key = this.cloudAfterDrops
+    return !!key && this.autoId?.toLowerCase() === key && this.currentRoute(key) === 'cloud'
   }
 
   /** The printer whose dropped route the sheet is about: the open one first, else any. */
@@ -558,6 +572,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.lastLive = null
     this.autoSeen = null
     this.lastLook = null
+    this.localDrops = null
+    this.cloudAfterDrops = null
     this.dropTrial()
   }
 
@@ -568,6 +584,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   @Watch('autoId')
   onAutoId (id: string | null) {
     const key = id?.toLowerCase()
+    if (this.localDrops?.key !== key) this.localDrops = null
+    if (this.cloudAfterDrops !== key) this.cloudAfterDrops = null
     if (this.trial && this.trial.key !== key) this.dropTrial()
     for (const other of Object.keys(this.awaitingLive)) {
       if (other === key) continue
@@ -607,6 +625,31 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   lastLive: { id: string, route: Route, at: number, lostAt?: number, brief?: 'once' | 'repeated' } | null = null
   openedAt = 0
 
+  /** Actual losses, not looks. A retry lasting one look earns grace (KAN-14549), but cannot keep renewing it. */
+  localDrops: { key: string, times: number[], failing: boolean } | null = null
+  lastTickAt = 0
+
+  noteLocalDrop (key: string, now: number) {
+    const last = this.localDrops?.key === key && now - this.openedAt < AUTO_DROP_GRACE_MS ? this.localDrops : null
+    const times = (last?.times ?? []).filter(at => now >= at && now - at <= DROP_WINDOW_MS)
+    times.push(now)
+    // Sub-second retries already share the countdown. Keep that rule for a brief retry of a confirmed session.
+    const failing = times.length >= REPEATED_DROPS && (!!last?.failing || !this.justOpened(now))
+    this.localDrops = { key, times: times.slice(-REPEATED_DROPS), failing }
+  }
+
+  /** A sleeping device can miss both network events. Leave the socket its full grace on waking. */
+  noticeClockGap (now: number) {
+    const gap = now - this.lastTickAt
+    if (this.lastTickAt && (gap < 0 || gap >= AUTO_DROP_GRACE_MS)) {
+      this.localDrops = null
+      this.pendingMove = null
+      this.hereSince = 0
+      if (this.lastLive) this.lastLive = { ...this.lastLive, at: now, brief: undefined }
+    }
+    this.lastTickAt = now
+  }
+
   /** The session has not lived a full look yet. A computer clock that was set back says nothing about that: such a session counts as old. */
   justOpened (now: number): boolean {
     const age = now - this.openedAt
@@ -620,6 +663,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** The network is back: every backoff starts again, and the next look may try at once. */
   resetBackoff () {
+    this.localDrops = null
     this.moveFailures = {}
     this.moveNotBefore = {}
     this.lastMoveTo = {}
@@ -695,6 +739,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const id = this.autoId
     if (!id) return
     const key = id.toLowerCase()
+    this.noticeClockGap(Date.now())
     const move = this.moving?.key === key ? this.moving : null
     if (!open) {
       // The time it has been live starts again if it opens again.
@@ -705,6 +750,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         this.judgeTrial(id, Date.now())
       }
       const look = this.lastLook
+      if (look?.route === 'lan' && look.id.toLowerCase() === key && networkState.online &&
+        !this.busyKey && !activationState.switching && !this.retrying && !openInFlight() && !this.awaited(null)) {
+        this.noteLocalDrop(key, Date.now())
+      }
       // A local answer during that first open predates the loss, even if it came after the last look.
       if (this.lastLive?.id.toLowerCase() === key) this.lastLive.lostAt ??= Date.now()
       if (look?.deferredAt && look.route && look.id.toLowerCase() === key) {
@@ -772,6 +821,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   autoTick () {
     autoRetry.current = null
+    this.noticeClockGap(Date.now())
     // No network on this device: nothing to probe. The 'online' event starts it again.
     if (!networkState.online) return
     this.trackHeld()
@@ -807,13 +857,23 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         return
       }
       this.lastLive = { id, route, at: now }
+      if (route === 'lan') {
+        this.cloudAfterDrops = null
+        if (this.localDrops?.key === key && now - this.openedAt < AUTO_DROP_GRACE_MS) {
+          // KAN-14566: let an available fallback settle across retries, never dial it over a live socket.
+          if (this.pendingMove && !this.availability(id)[this.pendingMove.to]) this.pendingMove = null
+          return
+        }
+        this.localDrops = null
+      }
     }
     const seen = this.lastLive?.id.toLowerCase() === key ? this.lastLive : null
-    const grace = seen && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
+    const drops = seen?.route === 'lan' && this.localDrops?.key === key ? this.localDrops : null
+    const grace = seen && !drops?.failing && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
     const current = route ?? (seen && now < grace ? seen.route : null)
     // This is what tells the page where its printer is now, and that it is gone: at once after a loss, then every 30 s. While
     // the printer is away the search asks for that one and the saved ones; nothing else may be left to wait there.
-    const justLost = !route && seen && (seen.lostAt ?? seen.at) > this.lastDiscover
+    const justLost = !route && seen && !drops?.failing && (seen.lostAt ?? seen.at) > this.lastDiscover
     if ((current !== 'lan' || !route) && (justLost || now - this.lastDiscover >= AUTO_DISCOVER_MS)) {
       this.lastDiscover = now
       discoverPrinters(false, { nearby: false, open: id }).catch(() => {})
@@ -821,6 +881,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const awaited = this.awaited(route)
     const available = this.availability(id)
     if (!route && !this.heardSince(id)) available.lan = false
+    const repeated = drops && (drops.times.length === REPEATED_DROPS || seen?.brief === 'repeated')
+    if (repeated && (available.cloud || available.ble)) available.lan = false
     // Heard where the page is still trying: its own reconnecting is enough there, and keeps what is on the page. It tries at
     // once, and gets a moment before another way is taken; opening the printer anew at that address is none.
     // The moment runs from the first hearing: later ones do not make it longer.
@@ -864,8 +926,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     Vue.set(this.moveNotBefore, key, now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, this.currentRoute(id)))
     let attempt: unknown
     if (to === 'lan') attempt = this.connectLocal(e, true)
-    else if (to === 'cloud') attempt = this.openAuto(e, 'relay')
-    else {
+    else if (to === 'cloud') {
+      if (repeated) this.cloudAfterDrops = key
+      attempt = this.openAuto(e, 'relay')
+    } else {
       const device = bluetoothDeviceFor(id) ?? e.nearby?.device
       if (device) attempt = this.openAuto(e, device)
       else Vue.delete(this.moveNotBefore, key)

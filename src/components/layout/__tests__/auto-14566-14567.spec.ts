@@ -17,7 +17,7 @@ import { activateCloudPrinter, activationState } from '@/services/muon-cloud/act
 import { discoverPrinters, instanceForHost } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
-import { chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
+import { autoRetry, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { borrowCloudPrinter, cloudState } from '@/services/muon-cloud/state'
 import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 
@@ -265,5 +265,64 @@ describe('ten minutes of Auto', () => {
     expect(sessions).toHaveLength(2)
     expect(result.changes).toBe(0)
     expect(result.searches).toBeLessThanOrEqual(6)
+  })
+})
+
+describe('KAN-14566: where the 15 second grace starts again', () => {
+  for (const how of ['one loss', 'two losses then a stable socket', 'Wi-Fi roam', 'sleep'] as const) {
+    it(`KAN-14566: ${how} gets the full wait and no claim of repeated failure`, async () => {
+      const { client, component, report } = await play({ drops: [] })
+      await advance(60_000)
+      if (how !== 'one loss') {
+        for (let n = 0; n < 2; n++) {
+          client.connection?.close()
+          await advance(4_000)
+        }
+        if (how === 'Wi-Fi roam') {
+          window.dispatchEvent(new Event('offline'))
+          await advance(2_000)
+          window.dispatchEvent(new Event('online'))
+        }
+        if (how === 'sleep') vi.setSystemTime(Date.now() + 300_000)
+        if (how === 'two losses then a stable socket') await advance(15_000)
+      }
+      client.reconnectEnabled = false
+      client.connection?.close()
+      await advance(1_000)
+      expect(autoRetry.current).toMatchObject({ secondsLeft: 14, fallback: ['cloud'] })
+      await advance(13_999)
+      expect(report().changes).toBe(0)
+      await advance(1)
+      expect(report().changes).toBe(1)
+      expect(component.text()).not.toContain('dropping')
+    })
+  }
+
+  for (const lasts of [50, 1100, 10_000]) {
+    it(`KAN-14566: a printer that still answers discovery after each ${lasts} ms drop can still fail over`, async () => {
+      const { sessions, component } = await play({ advertised: true, drops: [lasts] })
+      await advance(3 * lasts + 10_000)
+      expect(sessions.some(s => s.way === 'cloud')).toBe(true)
+      expect(component.text()).toContain('dropping')
+    })
+  }
+
+  it('KAN-14566: eight seconds of healthy service between losses cannot renew grace forever', async () => {
+    const { sessions, report } = await play({ drops: [8000] })
+    await advance(30_000)
+    expect(sessions.map(s => s.way)).toEqual(['lan', 'lan', 'lan', 'cloud'])
+    expect(report().searches).toBe(2)
+  })
+
+  it('KAN-14566: a late alternative settles for three seconds and never replaces a live recovery', async () => {
+    const { vm, sessions, entry, client } = await play({ drops: [1100], fixedAt: 8000 })
+    vm.entryFor = () => ({ ...entry(), cloud: { id: EID, online: false } })
+    await advance(7500)
+    vm.entryFor = entry
+    await advance(3499)
+    expect(sessions.every(s => s.way === 'lan')).toBe(true)
+    await advance(20_000)
+    expect(client.connection?.readyState).toBe(1)
+    expect(sessions.every(s => s.way === 'lan')).toBe(true)
   })
 })
