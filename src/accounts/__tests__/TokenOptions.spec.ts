@@ -43,11 +43,11 @@ describe('Token options (6.7′)', () => {
   it('keeps the three current choices and a bounded lifetime without advertised options', async () => {
     const { page, input, checked, submit } = await createPage(memberState())
     expect(page.findAll('[data-tid^="tokens-perm-"]')).toHaveLength(3)
-    expect(button(page, 'No expiry').attributes('aria-disabled')).toBe('true')
-    await button(page, 'No expiry').trigger('click')
+    expect(page.text()).not.toContain('No expiry')
+    expect(page.findAll('.tok-permissions b').wrappers.map(node => node.text())).toEqual(['Files', 'Account'])
     await input('app-slicer').setChecked(true)
     expect(page.find(tid('perm-printers:read')).exists()).toBe(false)
-    expect(page.text()).toContain('Unavailable')
+    expect(page.text()).not.toContain('Unavailable')
     expect(checked('perm-files:write')).toBe(true)
     expect(await submit()).toMatchObject({ expires_in_days: 90, permissions: ['files:write'] })
   })
@@ -109,11 +109,11 @@ describe('Token options (6.7′)', () => {
   it('respects an empty list and ignores unknown options', async () => {
     const state = full()
     state.tokenOptions!.grantable_permissions = ['future']
-    const { page, input, calls } = await createPage(state)
+    const { page, calls } = await memberPage(AccountTokensPage, state)
     expect(page.findAll('[data-tid^="tokens-perm-"]')).toHaveLength(0)
-    await input('app-slicer').setChecked(true)
-    expect(input('create').attributes('aria-disabled')).toBe('true')
-    await page.get('form').trigger('submit')
+    expect(page.find(tid('make')).exists()).toBe(false)
+    expect(page.find('form').exists()).toBe(false)
+    expect(page.text()).not.toContain('Create one')
     expect(calls('/v1/tokens').filter(req => req.method === 'POST')).toHaveLength(0)
   })
 

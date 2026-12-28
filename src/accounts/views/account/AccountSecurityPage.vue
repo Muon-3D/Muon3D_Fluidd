@@ -199,6 +199,7 @@
           </ARow>
 
           <ARow
+            v-if="canChangeLinks"
             title="Emailed sign-in links"
             :help="emailLinksLine"
           >
@@ -700,7 +701,6 @@ export default defineComponent({
     const emailLinksDisabled = computed(() => !canChangeLinks.value || (emailLinksOn.value && !ways.value))
     const addMethod = 'Add a passkey or a password first.'
     const emailLinksLine = computed(() => {
-      if (!canChangeLinks.value) return 'Unavailable for this account'
       if (emailLinksDisabled.value) return `On · ${addMethod}`
       return emailLinksOn.value ? 'On · links work once, for 15 minutes' : 'Off · use another way to sign in'
     })
@@ -723,7 +723,10 @@ export default defineComponent({
           showToast({ kind: 'error', text: addMethod })
           await page.refreshMe()
         } else {
-          linksUnavailable.value = isMissingEndpoint(err)
+          if (isMissingEndpoint(err)) {
+            linksUnavailable.value = true
+            return
+          }
           showToast({ kind: 'error', text: "Couldn't change emailed sign-in links." })
         }
       } finally {
@@ -1077,6 +1080,7 @@ export default defineComponent({
       ways,
       hasPassword,
       twoStepOn,
+      canChangeLinks,
       emailLinksOn,
       emailLinksLine,
       emailLinksBusy,

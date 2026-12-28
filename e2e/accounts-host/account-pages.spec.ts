@@ -211,10 +211,10 @@ forEachTheme(theme => {
 
   test(`6.2 Sign-in & security lists passkeys, methods and Signed in with (${theme})`, async ({ page }, info) => {
     await openAccount(page, '/account/security', state => { state.emailLinks = undefined })
-    await expect(page.locator('[data-tid="security-methods"]')).toContainText('Unavailable')
+    await expect(page.locator('[data-tid="security-methods"]')).not.toContainText('Unavailable')
     await expect(page.locator('[data-tid="passkey-card"]')).toHaveCount(2)
     await expect(page.locator('[data-tid="security-methods"]')).toContainText('Two-step verification')
-    await expect(page.locator('[data-tid="email-links-switch"]')).toHaveAttribute('aria-disabled', 'true')
+    await expect(page.locator('[data-tid="email-links-switch"]')).toHaveCount(0)
     await attachShot(page, info, `account-security-${theme}`)
   })
 

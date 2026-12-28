@@ -58,7 +58,8 @@ describe('Remembered on (6.3)', () => {
 
   it('distinguishes a missing list from a supported empty list', async () => {
     const { page, context, state, settle } = await memberPage(AccountSessionsPage)
-    expect(page.text()).toContain('Remembered browsers are unavailable')
+    expect(page.find('[data-tid="remembered-browsers-card"]').exists()).toBe(false)
+    expect(page.find('[role="alert"]').exists()).toBe(false)
     expect(page.text()).not.toContain('No browser remembers this account')
     state.rememberedBrowsers = []
     context.reloadKey.value++
@@ -68,17 +69,22 @@ describe('Remembered on (6.3)', () => {
   })
 
   it('can retry a browser list error without losing the devices or reloading them', async () => {
-    let retry = false
-    const { page, calls, settle } = await memberPage(AccountSessionsPage, devices(), path => {
+    let retry = true
+    const { page, calls, settle, context } = await memberPage(AccountSessionsPage, devices(), path => {
       if (path === list && !retry) return problem(500, 'try_again')
     })
+    expect(page.findAll(row)).toHaveLength(2)
+    retry = false
+    context.reloadKey.value++
+    await settle()
     expect(page.get('[role="alert"]').text()).toContain('remembered browsers')
     expect(page.findAll(sessions)).toHaveLength(2)
+    const loaded = calls('/v1/me/sessions').length
     retry = true
     await button(page, 'Try again').trigger('click')
     await settle()
     expect(page.findAll(row)).toHaveLength(2)
-    expect(calls('/v1/me/sessions')).toHaveLength(1)
+    expect(calls('/v1/me/sessions')).toHaveLength(loaded)
   })
 
   it('preserves the row on cancellation and on a refused removal', async () => {
@@ -105,7 +111,7 @@ describe('Remembered on (6.3)', () => {
     let finish!: (list: RememberedBrowser[]) => void
     vi.spyOn(accountsApi, 'rememberedBrowsers').mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     const { page, context, settle } = await memberPage(AccountSessionsPage, devices())
-    expect(page.text()).toContain('Loading remembered browsers')
+    expect(page.text()).not.toContain('Loading remembered browsers')
     context.reloadKey.value++
     await settle()
     expect(page.findAll(row)).toHaveLength(2)
@@ -118,7 +124,7 @@ describe('Remembered on (6.3)', () => {
     const { page } = await memberPage(AccountSessionsPage, devices(), path => {
       if (path === list) return Response.json({ browsers: [{ id: '', device_label: 'Browser' }] })
     })
-    expect(page.get('[role="alert"]').text()).toContain('remembered browsers')
+    expect(page.find('[role="alert"]').exists()).toBe(false)
     expect(page.find(action).exists()).toBe(false)
   })
 

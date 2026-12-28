@@ -125,6 +125,7 @@
       </ACard>
 
       <ACard
+        v-if="browsersSupported"
         title="Remembered on"
         class="ses-span-12"
         data-tid="remembered-browsers-card"
@@ -144,11 +145,6 @@
           compact
           title="Couldn't load remembered browsers."
           @retry="loadBrowsers"
-        />
-        <AEmpty
-          v-else-if="browserState === 'unavailable'"
-          title="Remembered browsers are unavailable"
-          line="Choose Remove from this device in the account chooser on each browser."
         />
         <AEmpty
           v-else-if="!browsers.length"
@@ -239,7 +235,8 @@ export default defineComponent({
     const endingAll = ref(false)
 
     const browsers = ref<RememberedBrowser[]>([])
-    const browserState = ref<'loading' | 'ready' | 'unavailable' | 'error'>('loading')
+    const browsersSupported = ref(false)
+    const browserState = ref<'loading' | 'ready' | 'error'>('loading')
     const forgetting = ref('')
     let browserRequest = 0
 
@@ -250,9 +247,11 @@ export default defineComponent({
         const list = await accountsApi.rememberedBrowsers()
         if (current !== browserRequest) return
         browsers.value = list ?? []
-        browserState.value = list ? 'ready' : 'unavailable'
+        browsersSupported.value = list !== null
+        browserState.value = 'ready'
       } catch (err) {
         if (current !== browserRequest) return
+        if (!browsersSupported.value) return
         if (isUnauthorized(err) && redirectToSignIn()) return
         browserState.value = 'error'
       }
@@ -268,7 +267,11 @@ export default defineComponent({
         browsers.value = browsers.value.filter(row => row.id !== browser.id)
         if (browserState.value === 'loading') await loadBrowsers()
         showToast({ kind: 'success', text: `Account forgotten on ${browser.device_label}.` })
-      } catch {
+      } catch (err) {
+        if (isMissingEndpoint(err)) {
+          browsersSupported.value = false
+          return
+        }
         showToast({ kind: 'error', text: 'Couldn’t forget this browser. Try again.' })
       } finally {
         forgetting.value = ''
@@ -339,6 +342,7 @@ export default defineComponent({
     return {
       rows,
       browsers,
+      browsersSupported,
       browserState,
       forgetting,
       forget,

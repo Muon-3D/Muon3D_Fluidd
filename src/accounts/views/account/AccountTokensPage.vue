@@ -10,7 +10,7 @@
         </p>
       </div>
       <AButton
-        v-if="loaded && !loadError"
+        v-if="loaded && !loadError && groups.length"
         variant="primary"
         size="sm"
         icon="plus"
@@ -36,7 +36,7 @@
         <AEmpty
           v-if="loaded && !tokens.length"
           title="No tokens yet"
-          line="Create one for a script or tool that should use the Muon3D API as you."
+          :line="groups.length ? 'Create one for a script or tool that should use the Muon3D API as you.' : ''"
         />
 
         <div
@@ -323,10 +323,7 @@
                 v-for="p in group.items"
                 :key="p.id"
               >
-                <label
-                  v-if="grantable.includes(p.id)"
-                  class="tok-check"
-                >
+                <label class="tok-check">
                   <input
                     type="checkbox"
                     :value="p.id"
@@ -342,10 +339,6 @@
                     >from {{ sources[p.id].join(', ') }}</small>
                   </span>
                 </label>
-                <span
-                  v-else
-                  class="tok-unavailable"
-                >{{ p.label }} · Unavailable</span>
               </div>
             </div>
           </div>
@@ -746,11 +739,14 @@ export default defineComponent({
     const expiries = computed(() => [
       ...EXPIRY_CHOICES,
       { value: CUSTOM_EXPIRY, label: 'Custom' },
-      { value: 'never', label: 'No expiry', icon: 'triangle-alert', disabled: !allowNoExpiry.value, title: allowNoExpiry.value ? undefined : 'An end date is required' }
+      ...(allowNoExpiry.value ? [{ value: 'never', label: 'No expiry', icon: 'triangle-alert' as const }] : [])
     ])
     const customError = computed(() => (days.value === CUSTOM_EXPIRY ? customDaysError(customText.value) : ''))
     const endDate = computed(() => endsOn(expiryDays.value ?? 0))
-    const groups = TOKEN_GROUPS.map(g => ({ name: g, items: TOKEN_PERMISSIONS.filter(p => p.group === g) }))
+    const groups = computed(() => TOKEN_GROUPS.map(name => ({
+      name,
+      items: TOKEN_PERMISSIONS.filter(p => p.group === name && grantable.value.includes(p.id))
+    })).filter(group => group.items.length))
     const copyKey = computed(() => (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘C' : 'Ctrl+C'))
 
     const activeCount = computed(() => tokens.value.filter(t => t.status === 'active').length)
@@ -816,6 +812,7 @@ export default defineComponent({
         if (isUnauthorized(err)) return page.reportFirstLoadError(err)
         if (isMissingEndpoint(err)) {
           tokens.value = []
+          grantable.value = []
           loaded.value = true
           return
         }
@@ -1062,7 +1059,6 @@ export default defineComponent({
       expiries,
       noExpiry,
       allowNoExpiry,
-      grantable,
       sources,
       choosePermission,
       fresh,
@@ -1269,7 +1265,6 @@ export default defineComponent({
 
 .tok-group { display: flex; flex-direction: column; gap: 6px; }
 .tok-group b { color: var(--m3d-text-muted); font: 500 11px / 14px var(--m3d-font-mono); }
-.tok-unavailable { color: var(--m3d-text-muted); font-size: 12px; }
 .tok-group .tok-check { font-size: 12.5px; line-height: 1.35; }
 .tok-check input { flex: none; accent-color: var(--m3d-accent); }
 

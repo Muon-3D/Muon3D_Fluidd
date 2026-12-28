@@ -51,18 +51,19 @@ describe('Emailed sign-in links (6.2)', () => {
     expect(toggle.attributes('aria-checked')).toBe('false')
   })
 
-  it('explains an unavailable setting and never posts offline or without another method', async () => {
+  it('hides an unadvertised setting and never posts offline or without another method', async () => {
     const state = memberState()
     state.emailLinks = undefined
     state.signedIn!.passkeys = []
     state.signedIn!.password = ''
     const { page, context, calls, settle } = await memberPage(AccountSecurityPage, state)
-    const toggle = page.get(selector)
-    expect(toggle.attributes('aria-disabled')).toBe('true')
-    expect(page.text()).toContain('Unavailable')
+    expect(page.find(selector).exists()).toBe(false)
+    expect(page.text()).not.toContain('Unavailable')
     state.emailLinks = true
     await context.refreshMe()
     await settle()
+    const toggle = page.get(selector)
+    expect(toggle.attributes('aria-disabled')).toBe('true')
     expect(page.text()).toContain('Add a passkey or a password first')
     await toggle.trigger('click')
     state.signedIn!.password = '•'
@@ -109,11 +110,15 @@ describe('Emailed sign-in links (6.2)', () => {
     await settle()
     expect(calls(endpoint)).toHaveLength(1)
     expect(toggle.attributes('aria-checked')).toBe('true')
+    if (status === 404) {
+      expect(page.find(selector).exists()).toBe(false)
+      expect(toastState.items).toHaveLength(0)
+      return
+    }
     expect(toastState.items[0].kind).toBe('error')
     if (status === 409) {
       expect(toastState.items[0].text).toContain('Add a passkey or a password first')
       expect(calls('/v1/me')).toHaveLength(2)
     }
-    if (status === 404) expect(toggle.attributes('aria-disabled')).toBe('true')
   })
 })
