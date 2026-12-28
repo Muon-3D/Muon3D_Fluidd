@@ -1,19 +1,8 @@
-/**
- * Plan and emailed data export, from the console (APP-FEEDBACK-CLOUD 1b and 3):
- * `GET /v1/me/plan`, `POST /v1/me/exports` and `GET /v1/me/exports`. The field
- * handling mirrors the app's (muon3d-app PR 260, packages/cloud-client): times
- * arrive as seconds since 1970 or as ISO 8601 text, and the export list as an
- * array or as `{exports: []}`.
- */
+/** Plan and export status from the console. Times can be seconds since 1970 or ISO 8601 text. */
 import type { ExportRequest, PlanSummary } from './api'
 import { dayText } from './model'
 
 export type { ExportRequest, PlanSummary }
-
-/** An export that has been asked for and not yet delivered. */
-export function exportIsOpen (e: Pick<ExportRequest, 'status'>): boolean {
-  return e.status === 'queued' || e.status === 'building'
-}
 
 /** A console time (seconds since 1970, or an ISO 8601 string) as seconds, or null. */
 export function exportTime (t: number | string | null | undefined): number | null {
@@ -23,12 +12,6 @@ export function exportTime (t: number | string | null | undefined): number | nul
     return Number.isNaN(ms) ? null : Math.floor(ms / 1000)
   }
   return null
-}
-
-/** `GET /v1/me/exports` answers a list or `{exports: [...]}`. */
-export function exportsFrom (answer: ExportRequest[] | { exports?: ExportRequest[] } | null | undefined): ExportRequest[] {
-  if (Array.isArray(answer)) return answer
-  return Array.isArray(answer?.exports) ? answer!.exports! : []
 }
 
 export interface PlanView {
@@ -58,15 +41,6 @@ export function planLine (v: Pick<PlanView, 'name' | 'renews' | 'willRenew'>): s
   if (!v.renews) return v.name
   return `${v.name} · ${v.willRenew === false ? 'ends' : 'renews'} ${dayText(v.renews)}`
 }
-
-/** What a copy holds: the storyboard's "Ask for a copy" choices. */
-export type ExportPart = 'account' | 'library' | 'history'
-export type ExportFormat = 'zip' | 'json'
-export const EXPORT_PARTS: Array<{ id: ExportPart, label: string, text?: string }> = [
-  { id: 'account', label: 'Account and access' },
-  { id: 'library', label: 'Library', text: 'Includes your uploaded models' },
-  { id: 'history', label: 'Print history' }
-]
 
 /** Requested → Confirmed → Gathering → Ready (settings/account-data, frame 4). */
 export const EXPORT_STAGES = ['Requested', 'Confirmed', 'Gathering', 'Ready'] as const
