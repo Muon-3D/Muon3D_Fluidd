@@ -71,7 +71,7 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   await page.locator('.v-list-item').getByText('Connect over the cloud', { exact: true }).click()
   await expect.poll(() => where(page), { timeout: 30_000 }).toMatchObject({ socketOpen: true, mode: 'cloud' })
   await backToPrinters(page)
-  await reachOnLan(page)
+  if (!retry) await reachOnLan(page)
   await page.evaluate(async () => {
     const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
     await m.hearNearby()
@@ -79,6 +79,8 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   await openConnection(page)
   dropAtOnce = true
   await page.getByTestId('connection-prefer-auto').click()
+  // KAN-14549: let Auto make the move. While the cloud is still loading the click itself can open a visible LAN.
+  if (retry) await reachOnLan(page)
   await expect.poll(() => dropped, { timeout: 45_000 }).toBe(true)
   await reachOnLan(page, false)
 }
