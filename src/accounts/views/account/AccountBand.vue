@@ -27,10 +27,27 @@
       role="presentation"
     />
 
+    <button
+      type="button"
+      class="acct-band__edit"
+      aria-label="Change profile banner"
+      :disabled="!editable"
+      @click="$emit('edit', 'banner')"
+    >
+      <AIcon
+        class="acct-band__pencil"
+        name="pencil"
+      />
+    </button>
+
     <div class="acct-band__who">
-      <div
+      <button
+        type="button"
+        aria-label="Change profile picture"
+        :disabled="!editable"
         class="acct-band__avatar"
         data-tid="account-band-avatar"
+        @click="$emit('edit', 'picture')"
       >
         <img
           v-if="avatarUrl"
@@ -43,7 +60,12 @@
           class="acct-band__letter"
           data-tid="account-band-letter"
         >{{ initial }}</span>
-      </div>
+        <AIcon
+          class="acct-band__pencil"
+          name="pencil"
+          :size="16"
+        />
+      </button>
       <div class="acct-band__id">
         <div
           class="acct-band__name"
@@ -77,6 +99,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import AIcon from '../../ui/AIcon.vue'
 import { initialsOf, monthYearText } from '../../services/account-models'
 
 const scenesPath = '/vendor/muon3d-scenes/'
@@ -93,7 +116,9 @@ async function registerScenesOnce () {
 
 export default defineComponent({
   name: 'AccountBand',
+  components: { AIcon },
   props: {
+    editable: Boolean,
     name: { type: String, default: '' },
     email: { type: String, default: '' },
     bannerUrl: { type: String, default: '' },
@@ -101,6 +126,7 @@ export default defineComponent({
     createdAt: { type: Number, default: 0 },
     printerCount: { type: Number, default: null as unknown as number }
   },
+  emits: ['edit'],
   setup (props) {
     const html = document.documentElement
     const readTheme = () => (html.dataset.theme === 'light' ? 'light' : 'dark')
@@ -221,20 +247,55 @@ export default defineComponent({
   max-width: calc(100% - 64px);
 }
 
+.acct-band__edit, .acct-band__avatar {
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+.acct-band button:disabled { cursor: default; }
+.acct-band button:focus-visible { outline: 3px solid var(--m3d-accent-text); outline-offset: -4px; }
+.acct-band__edit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  background: transparent;
+}
+.acct-band__pencil {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  padding: 9px;
+  box-sizing: content-box;
+  border-radius: 50%;
+  background: var(--m3d-raised);
+  color: var(--m3d-text);
+  box-shadow: var(--m3d-shadow-float);
+  opacity: 0;
+}
+.acct-band button:enabled:is(:hover, :focus-visible) .acct-band__pencil { opacity: 1; }
+@media (hover: none) {
+  .acct-band button:enabled .acct-band__pencil { opacity: 1; }
+}
+.acct-band__avatar .acct-band__pencil { right: 0; bottom: 0; padding: 5px; }
 .acct-band__avatar {
+  position: relative;
+  box-sizing: border-box;
   display: grid;
   place-items: center;
   flex: none;
   width: 72px;
   height: 72px;
   border-radius: 50%;
-  overflow: hidden;
   background: var(--m3d-surface-2);
   color: var(--m3d-text);
   box-shadow: inset 0 0 0 1px var(--m3d-border-strong), 0 0 0 5px var(--m3d-bg);
 }
 
 .acct-band__photo {
+  border-radius: 50%;
+  min-width: 0;
+  min-height: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -311,7 +372,10 @@ export default defineComponent({
     bottom: 16px;
     gap: 14px;
     max-width: calc(100% - 32px);
+    box-sizing: border-box;
   }
+
+  .acct-band__edit .acct-band__pencil { top: 16px; bottom: auto; }
 
   .acct-band__avatar {
     width: 56px;

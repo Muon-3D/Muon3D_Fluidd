@@ -40,6 +40,21 @@ async function createPage (state = full()) {
 }
 
 describe('Token options (6.7′)', () => {
+  it('labels each group, shows selected permissions and announces changes inside the sheet', async () => {
+    const { page, input } = await createPage()
+    const sheet = page.get('[role="dialog"]')
+    expect(sheet.get('.a-sheet__title').text()).toBe('Create a token')
+    expect(sheet.get('.tok-intro').text()).toContain('only once')
+    expect(sheet.findAll('.tok-permissions [role="group"]').length).toBe(4)
+    expect(input('summary').attributes('aria-live')).toBe('polite')
+    expect(sheet.get('[aria-label="Files"]').get('.tok-selected').text()).toBe('1 of 2')
+    await input('perm-files:write').setChecked(true)
+    expect(sheet.get('[aria-label="Files"]').get('.tok-selected').text()).toBe('2 of 2')
+    expect(sheet.get('.a-sheet__footer').text()).toContain('2 permissions')
+    expect(sheet.get('.tok-confirm').text()).toContain('fresh two-step code')
+    expect(input('create').attributes('form')).toBe(input('form').attributes('id'))
+  })
+
   it('withholds the create action and invitation when token listing is unavailable', async () => {
     const { page, calls } = await memberPage(AccountTokensPage, memberState(), path => {
       if (path === '/v1/tokens') return problem(404, 'unavailable')

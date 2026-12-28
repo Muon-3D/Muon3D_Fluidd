@@ -41,6 +41,18 @@ beforeEach(() => {
 })
 
 describe('All printers (6.1″ and 6.5)', () => {
+  it.each([true, false])('offers the Control finder without a redundant trail, empty list %s', async empty => {
+    const state = printers()
+    if (empty) state.printers = []
+    const { page } = await memberPage(AccountPrintersPage, state)
+    expect(page.text()).not.toContain('Overview')
+    const link = page.get('[data-tid="missing-printer"]')
+    expect(link.text()).toContain("Don't see your printer?")
+    const url = new URL(link.attributes('href')!)
+    expect(url.origin + url.pathname).toBe(FIND_PRINTER_URL)
+    expect(url.search).toBe('?findPrinter=1')
+  })
+
   it('opens each row as one real Control link separate from the actions', async () => {
     const { page } = await memberPage(AccountPrintersPage, printers())
     expect(page.findAll(row)).toHaveLength(7)
