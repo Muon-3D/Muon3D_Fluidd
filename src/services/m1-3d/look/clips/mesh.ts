@@ -1,7 +1,8 @@
-import { middleHeight, tapColour } from '../../live-state'
+import { middleHeight, TAP_SPAN_MM, tapColour } from '../../live-state'
 import type { V3 } from '../rig'
 import { GREY, type Heights, type Ring } from './look'
 import type { Clip } from './play'
+import { surfaceThrough } from './smooth-heights'
 import type { Mesh, MachineState } from './state'
 
 /**
@@ -28,7 +29,7 @@ const NOW_INK: V3 = [0.62, 0.70, 0.72]
 const GROWING = 0.75
 /** The glass in printer millimetres, and how far the colour reaches past the outer points. */
 const [WIDE, DEEP, PAST] = [200, 180, 14]
-const [ACROSS, ROWS] = [28, 24]
+const [ACROSS, ROWS] = [40, 36]
 
 const linear = (hex: number): V3 => [16, 8, 0].map(s => (((hex >> s) & 255) / 255) ** 2.2) as V3
 const near = (a: { x: number, y: number }, x: number, y: number) => Math.abs(a.x - x) < 2 && Math.abs(a.y - y) < 2
@@ -45,8 +46,8 @@ function touchesOf (m: Mesh): Tap[] {
   }
   return all
 }
-/** A place's marks, from the middle out: the spot, and each ring round it, mm. */
-const markSize = (k: number) => k ? 3.6 + 3.1 * k : 3.6
+/** A place's marks, from the middle out: a small spot, and a fine ring round it for each further touch, mm. */
+const markSize = (k: number) => 2.3 + 1.9 * k
 /** How many places are found, when so many touches are drawn: a place comes in with its first. */
 function placesAt (m: Mesh, n: number): number {
   const all = touchesOf(m)
@@ -65,14 +66,6 @@ function coloursOf (m: Mesh): V3[] {
   return c
 }
 
-/** Each value once, in order; places a hair apart are one. */
-const lines = (values: number[]) => values.sort((a, b) => a - b).filter((v, i, all) => !i || v - all[i - 1] > 2)
-/** Where a place lies among the lines: the one before it and the share of the way to the next, never past the ends. */
-function among (at: number[], v: number): [number, number] {
-  let i = 0
-  while (i < at.length - 2 && v > at[i + 1]) i++
-  return [i, Math.min(1, Math.max(0, (v - at[i]) / (at[i + 1] - at[i])))]
-}
 const soft = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k) }
 
 /** The plan's place nearest to the last one found: the one the printer goes to next, row by row in either direction. */
@@ -85,49 +78,38 @@ function nextOf (m: Mesh): [number, number] | null {
 
 const surfaces = new WeakMap<Mesh, { n: number, surface: Heights | null }>()
 /**
- * The heights as a picture over the plate, its edges fading out: it grows around each point as that is found, `n` of them
- * so far. Null while there are too few lines to span one.
+ * The heights over the plate, its edges fading out: it grows around each point as that is found, `n` of them so far. Null while
+ * there is none.
  */
 export function surfaceOf (m: Mesh, n = m.points.length): Heights | null {
   const step = Math.round(n * 8) / 8
   const known = surfaces.get(m)
   if (known?.n === step) return known.surface
   const places = [...m.points, ...(m.planned ?? []).map(([x, y]) => ({ x, y }))]
-  const xs = lines(places.map(p => p.x))
-  const ys = lines(places.map(p => p.y))
   let out: Heights | null = null
-  if (m.points.length && xs.length > 1 && ys.length > 1) {
-    // What each corner of the grid holds: its height, and how far it has come in.
-    const grid = ys.map(y => xs.map(x => {
-      const i = m.points.findIndex(p => near(p, x, y))
-      const come = i < 0 ? 0 : Math.min(1, Math.max(0, step - i))
-      return come ? { z: m.points[i].z, come } : null
-    }))
+  if (step > 0) {
+    const [xs, ys] = [places.map(p => p.x), places.map(p => p.y)]
+    const [x0, x1] = [Math.max(0, Math.min(...xs) - PAST), Math.min(WIDE, Math.max(...xs) + PAST)]
+    const [y0, y1] = [Math.max(0, Math.min(...ys) - PAST), Math.min(DEEP, Math.max(...ys) + PAST)]
+    const here = m.points.slice(0, Math.ceil(step))
+    const high = surfaceThrough(here)
     const middle = middleHeight(marks(m))
-    const [x0, x1] = [Math.max(0, xs[0] - PAST), Math.min(WIDE, xs[xs.length - 1] + PAST)]
-    const [y0, y1] = [Math.max(0, ys[0] - PAST), Math.min(DEEP, ys[ys.length - 1] + PAST)]
-    const rgba = new Uint8Array(ACROSS * ROWS * 4)
+    // How far a point's colour reaches while its neighbours are still missing: about to where they would be.
+    const reach = Math.max(18, Math.sqrt((x1 - x0) * (y1 - y0) / Math.max(1, places.length)))
+    const cells = new Uint8Array(ACROSS * ROWS * 4)
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < ACROSS; c++) {
         const x = x0 + (x1 - x0) * (c + 0.5) / ACROSS
         const y = y0 + (y1 - y0) * (r + 0.5) / ROWS
-        const [i, u] = among(xs, x)
-        const [j, v] = among(ys, y)
-        // A corner that wasn't measured takes no part.
-        let sum = 0
-        let weight = 0
-        for (const [di, dj, w] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) {
-          const corner = grid[j + dj][i + di]
-          if (!corner) continue
-          sum += corner.z * w * corner.come
-          weight += w * corner.come
-        }
-        const hex = tapColour({ x, y, z: weight ? sum / weight : middle, homing: false }, middle)
+        let bare = 1
+        here.forEach((p, i) => { bare *= 1 - Math.min(1, step - i) * Math.exp(-(((x - p.x) ** 2 + (y - p.y) ** 2) / (reach * reach)) * 1.1) })
+        const seen = m.over ? 1 : soft((1 - bare) * 1.35)
         const edge = soft(Math.min(x - x0, x1 - x, y - y0, y1 - y) / PAST)
-        rgba.set([hex >> 16, (hex >> 8) & 255, hex & 255, Math.round(255 * edge * soft(weight * 1.6))], (r * ACROSS + c) * 4)
+        const t = Math.max(-1, Math.min(1, (high(x, y) - middle) / TAP_SPAN_MM))
+        cells.set([Math.round(127.5 + 127.5 * t), 0, 0, Math.round(255 * edge * seen)], (r * ACROSS + c) * 4)
       }
     }
-    out = { across: ACROSS, deep: ROWS, rgba, x0, y0, x1, y1, amount: 0 }
+    out = { across: ACROSS, deep: ROWS, cells, x0, y0, x1, y1, amount: 0 }
   }
   surfaces.set(m, { n: step, surface: out })
   return out
@@ -159,10 +141,10 @@ export const mesh: Clip<MeshState, Drawn> = {
     if (!m.over) {
       const next = nextOf(m)
       for (const [x, y] of m.planned ?? []) {
-        if (!(next && next[0] === x && next[1] === y) && !m.points.some(p => near(p, x, y))) rings.push({ x, y, size: 5.6, colour: PLAN_INK, amount: 0.85 * seen, fill: 0 })
+        if (!(next && next[0] === x && next[1] === y) && !m.points.some(p => near(p, x, y))) rings.push({ x, y, size: 2.6, colour: PLAN_INK, amount: 0.6 * seen, fill: 0 })
       }
       if (next) {
-        rings.push({ x: next[0], y: next[1], size: 8, colour: NOW_INK, amount: 0.9 * seen, fill: 0 })
+        rings.push({ x: next[0], y: next[1], size: 4.6, colour: NOW_INK, amount: 0.8 * seen, fill: 0 })
       }
     }
     touchesOf(m).forEach((t, i) => {
@@ -170,8 +152,8 @@ export const mesh: Clip<MeshState, Drawn> = {
       if (come <= 0) return
       // Over, the marks step back behind the surface that was made of them.
       const size = markSize(t.k) * (m.over ? 0.8 : 1)
-      rings.push({ x: t.x, y: t.y, size: size * (t.k ? 1 : 0.5 + 0.5 * come), colour: colour[i], amount: (t.counts ? 0.95 : 0.35) * seen * come, fill: t.k ? 0 : 1 })
-      if (come < 1) rings.push({ x: t.x, y: t.y, size: size + 15 * come, colour: colour[i], amount: 0.9 * (1 - come) * seen, fill: 0 })
+      rings.push({ x: t.x, y: t.y, size: size * (t.k ? 1 : 0.5 + 0.5 * come), colour: colour[i], amount: (t.counts ? 0.8 : 0.3) * seen * come, fill: t.k ? 0 : 1 })
+      if (come < 1) rings.push({ x: t.x, y: t.y, size: size + 9 * come, colour: colour[i], amount: 0.9 * (1 - come) * seen, fill: 0 })
     })
     look.rings = rings
     if (now && (lit < 1 || !m.over)) {

@@ -11,8 +11,12 @@ export type Part = 'base' | 'spine' | 'bed' | 'rail' | 'head' | 'knob' | 'belt' 
 export interface Light { colour: V3, amount: number }
 /** A ring on the underside of the glass, printer millimetres. `fill` 0 is a thin ring, 1 a disc. */
 export interface Ring { x: number, y: number, size: number, colour: V3, amount: number, fill: number }
-/** Colours over the glass, in rows from the back left: `rgba` has four bytes a cell, stretched smoothly from (x0, y0) to (x1, y1). */
-export interface Heights { across: number, deep: number, rgba: Uint8Array, x0: number, y0: number, x1: number, y1: number, amount: number }
+/**
+ * Measured heights over the glass, in rows from the back left, stretched smoothly from (x0, y0) to (x1, y1): four bytes a cell,
+ * the first how high (0 lowest, 128 in the middle, 255 highest), the last how much of it is seen. The colour is made of the
+ * height for each point of the picture (glsl.ts heightsF), so that there is one gradient and no edge between cells.
+ */
+export interface Heights { across: number, deep: number, cells: Uint8Array, x0: number, y0: number, x1: number, y1: number, amount: number }
 
 /** `amount` 0 to 1 of the way to it. `yaw`, `pitch`: the view to turn to; `at`, `closer`: what to come nearer to, and by how much; `keep`: points to ease back for. */
 export interface Watch { amount: number, yaw?: number, pitch?: number, at?: V3, closer?: number, keep?: V3[] }

@@ -25,7 +25,7 @@ describe('measuring the plate', () => {
     expect(after.rings.filter(spot).map(r => [r.x, r.y])).toEqual([[20, 20], [180, 20]])
     expect(coming[0].amount).toBeLessThan(after.rings.filter(spot)[0].amount)
     // The surface grows around what has been found: something by the first point, nothing where none has been.
-    const alpha = (c: number, r: number) => after.heights!.rgba[(r * after.heights!.across + c) * 4 + 3]
+    const alpha = (c: number, r: number) => after.heights!.cells[(r * after.heights!.across + c) * 4 + 3]
     expect(alpha(3, 3)).toBeGreaterThan(150)
     expect(alpha(3, after.heights!.deep - 4)).toBeLessThan(40)
   })
@@ -59,13 +59,13 @@ describe('measuring the plate', () => {
     const half = at(p, MAP_MS / 2).look.heights!
     const whole = at(p, MAP_MS).look.heights!
     expect(half.amount).toBeLessThan(whole.amount)
-    const colourAt = (c: number, r: number) => Array.from(whole.rgba.slice((r * whole.across + c) * 4, (r * whole.across + c) * 4 + 3))
-    const [low, high] = [colourAt(2, 2), colourAt(whole.across - 3, whole.deep - 3)]
-    expect(low[2]).toBeGreaterThan(low[0])
-    expect(high[0]).toBeGreaterThan(high[2])
+    // 0 lowest, 128 in the middle, 255 highest; the picture makes its colours of that.
+    const highAt = (c: number, r: number) => whole.cells[(r * whole.across + c) * 4]
+    expect(highAt(3, 3)).toBeLessThan(90)
+    expect(highAt(whole.across - 4, whole.deep - 4)).toBeGreaterThan(165)
     // Within the glass, and faded out at its edge.
     expect([whole.x0, whole.y0, whole.x1, whole.y1]).toEqual([6, 6, 194, 174])
-    expect(whole.rgba[3]).toBeLessThan(60)
+    expect(whole.cells[3]).toBeLessThan(60)
     expect(p.words).toBe('The plate has been measured.')
   })
 
@@ -73,7 +73,7 @@ describe('measuring the plate', () => {
     const rows: Array<[number, number]> = [[20, 20], [100, 20], [180, 20], [20, 90], [100, 90], [180, 90]]
     const points = [[20, 20], [100, 20], [180, 20]].map(([x, y]) => ({ x, y, z: 0 }))
     const look = at(player(machine({ mesh: { points, planned: rows, over: false } })), 0).look
-    expect(look.rings.filter(r => r.fill === 0 && r.size > 6).map(r => [r.x, r.y])).toEqual([[180, 90]])
+    expect(look.rings.filter(r => r.fill === 0 && r.size > 4).map(r => [r.x, r.y])).toEqual([[180, 90]])
   })
 
   it('takes the place of the page’s own marks, and fades when the measurement goes', () => {

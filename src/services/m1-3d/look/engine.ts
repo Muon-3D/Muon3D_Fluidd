@@ -468,10 +468,10 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
   function setHeights (h: Heights | null) {
     heightsNow = h
     if (!h) return
-    const key = `${h.across},${h.deep},${h.rgba.join()}`
+    const key = `${h.across},${h.deep},${h.cells.join()}`
     if (key === heightsKey) return
     heightsKey = key
-    heightsTo(h.across, h.deep, h.rgba)
+    heightsTo(h.across, h.deep, h.cells)
   }
 
   // ---- the shadow of the light above
