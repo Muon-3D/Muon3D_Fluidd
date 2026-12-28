@@ -436,7 +436,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
    * as well, or none could draw here, the still picture stays for as long as this page is open.
    */
   lost (forGood = false) {
-    this.stop()
+    // A software renderer can refuse the canvas before the HTTP adapter even
+    // starts. The open printer page still owns the job and its preview.
+    this.releaseViewer()
     if (forGood || performance.now() - this.lostAt < LOST_AGAIN_MS) {
       this.givenUp = true
       return
@@ -453,9 +455,13 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     this.viewer.follow(sync)
   }
 
-  /** Lets the live M1 go, parking it for the next view. */
   stop () {
     this.cancelJob()
+    this.releaseViewer()
+  }
+
+  /** Lets the live M1 go, parking it for the next view. */
+  releaseViewer () {
     const viewer = this.viewer
     const canvas = this.canvas
     if (viewer) {
