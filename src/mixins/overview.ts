@@ -1,6 +1,5 @@
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ControlMixin from './control'
-import { NO_MATERIAL_LOADED } from '@/services/jobs/model'
 import FilesMixin from './files'
 import { SocketActions } from '@/api/socketActions'
 import type { TimeEstimates } from '@/store/printer/types'
@@ -10,7 +9,6 @@ import { jobName } from '@/services/printers-page/model'
 import { preprintFor } from '@/services/jobs/preprint'
 import { sayPrintHeld, startPrintOnSelected } from '@/services/print-start/selected'
 import { plateNoticeFor } from '@/services/plate/ask'
-import { filamentFact, heaterTile, longDuration, spoolFact, type HeaterTile } from '@/services/overview/model'
 import { activeSlug, printerHomePath } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import getFilePaths from '@/util/get-file-paths'
@@ -95,52 +93,11 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
     return (this.$store.getters['printer/getPrintLayers'] as number) || null
   }
 
-  get layerFact (): string | null {
-    if (!this.layer || !this.layers) return null
-    return `${this.layer} of ${this.layers} · ${this.position[2].toFixed(1)} mm`
-  }
-
-  get filamentFact (): string | null {
-    const used = (this.printStats.filament_used as number | undefined) ?? 0
-    const total = (this.currentFile.filament_total as number | undefined) ?? null
-    const grams = (this.currentFile.filament_weight_total as number | undefined) ?? null
-    return filamentFact(used, total, grams)
-  }
-
-  /**
-   * The spool on the printer while it prints: what someone said is loaded,
-   * else what the file was sliced for. The filament tile gives way to Speed
-   * while printing, so this is where it shows (14 Oct 2026: "no spool
-   * attached even though it's printing").
-   */
-  get spoolFact (): string {
-    const fact = spoolFact(this.loadedMaterial?.name ?? null, this.loadedColour, this.printingWith)
-    return fact === NO_MATERIAL_LOADED && this.filamentSensed ? 'Filament loaded' : fact
-  }
-
-  get runningFor (): string | null {
-    const d = this.printStats.print_duration as number | undefined
-    return d ? longDuration(d) : null
-  }
-
-  get slicerSaid (): string | null {
-    const t = this.currentFile.estimated_time as number | undefined
-    return t ? `${longDuration(t)} total` : null
-  }
-
   /** The part's own picture, from its G-code. */
   get jobThumbnail (): string | null {
     const f = this.currentFile
     if (!f?.thumbnails?.length) return null
     return this.getThumbUrl(f, 'gcodes', f.path, true, f.modified) || null
-  }
-
-  get nozzleTile (): HeaterTile | null {
-    return this.nozzle ? heaterTile(this.nozzle.temperature, this.nozzle.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null
-  }
-
-  get bedTile (): HeaterTile | null {
-    return this.bed ? heaterTile(this.bed.temperature, this.bed.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null
   }
 
   get queue (): QueuedJob[] {
