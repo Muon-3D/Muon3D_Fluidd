@@ -121,17 +121,22 @@ describe('a homing', () => {
     // 80 mm a second is 2.7 mm a picture; a jump of the search's numbers is 100 mm and more.
     for (const a of ALL) for (let i = 1; i < drawn.length; i++) expect(Math.abs(drawn[i][a] - drawn[i - 1][a]), `${a} at ${drawn[i].t}`).toBeLessThan(9)
     const during = (now: string) => drawn.filter(d => d.now === now)
-    // Y goes to its stop at 180, and never the other way; X and the plate wait where they were drawn.
-    expect(during('unknown').every(d => d.x === 60 && d.y === 40 && d.z === 50)).toBe(true)
-    expect(during('y').every(d => d.x === 60 && d.z === 50)).toBe(true)
-    const y = during('y').map(d => d.y)
+    // First the plate goes 10 mm up, then Y as much back, as the printer takes them; the rest waits where it was drawn.
+    expect(during('unknown').every(d => d.x === 60 && d.y <= 40 && d.y >= 29.9 && d.z >= 50 && d.z <= 60.1)).toBe(true)
+    // What falls between the last place and the first of the search's numbers isn't told: up to 4 mm.
+    expect(during('unknown').at(-1)!.z).toBeGreaterThan(55)
+    expect(Math.min(...during('unknown').map(d => d.y))).toBeLessThan(33)
+    // Then Y goes to its stop at 180, and X and the plate wait.
+    expect(during('y').every(d => d.x <= 60 && d.x >= 49.9 && d.z > 55 && d.z <= 60.1)).toBe(true)
+    const y = during('y').map(d => d.y).slice(8)
     const top = y.indexOf(Math.max(...y))
     expect(y[top]).toBeGreaterThan(175)
     expect(y.slice(1, top + 1).every((v, i) => v >= y[i])).toBe(true)
-    expect(during('x').at(-1)!.x).toBeGreaterThan(190)
-    expect(during('x').every(d => d.z === 50)).toBe(true)
+    // X goes to its own; from there the head leaves for the place of the touch while the plate still waits.
+    expect(Math.max(...during('x').map(d => d.x))).toBeGreaterThan(190)
+    expect(during('x').every(d => d.z > 55 && d.z <= 60.1)).toBe(true)
     // The plate comes down to the nozzle, never up to where the search's numbers begin.
-    expect(Math.max(...during('z').map(d => d.z))).toBeLessThanOrEqual(50)
+    expect(Math.max(...during('z').map(d => d.z))).toBeLessThanOrEqual(60.1)
     expect(Math.min(...during('z').map(d => d.z))).toBeLessThan(12)
     // The head is meanwhile where the printer says it is.
     expect(during('z').at(-1)!.x).toBeCloseTo(100, 1)
@@ -140,6 +145,46 @@ describe('a homing', () => {
     expect(drawn.at(-1)!.guided).toBe(false)
     expect([drawn.at(-1)!.x, drawn.at(-1)!.y, drawn.at(-1)!.z].map(Math.round)).toEqual([100, 66, 10])
     expect(drawn.filter(d => d.t < over && d.now !== 'none').every(d => d.guided)).toBe(true)
+  })
+
+  it('takes the head to the place of the plate’s touch along both axes at once, as the printer does', () => {
+    const { drawn } = play(new LiveSync())
+    // From the end X has just found, 200 and 170, to 100 and 66.
+    const from = drawn.findIndex(d => d.now !== 'y' && d.x > 199.5)
+    const way = drawn.slice(from).map(d => ({ t: d.t, x: (200 - d.x) / 100, y: (170 - d.y) / 104 }))
+    const half = (k: 'x' | 'y') => way.find(d => d[k] > 0.5)!.t
+    expect(Math.abs(half('x') - half('y'))).toBeLessThan(250)
+  })
+
+  it('only the plate is homed: the head goes over to the touch with the printer, not when the plate comes down', () => {
+    // G28 Z after the wipe: X and Y keep their places (print.cfg, step 3).
+    const g = new HomingGlide()
+    const at = (x: number, y: number, z: number | null = 8) => ({ x, y, z })
+    g.frame(at(100, 13.5), 0)
+    g.set(ALL, ENDS, 0)
+    g.observe([100, 13.5, 8], 0, 0)
+    g.frame(at(100, 13.5), 10)
+    g.observe([97, 41, 8], 130, 250)
+    g.frame(at(97, 41), 260)
+    g.observe([95, 66, 8], 130, 450)
+    const { place } = g.frame(at(95, 66), 1400)
+    expect([place.x, place.y]).toEqual([95, 66])
+  })
+
+  it('does so before the page has heard that they are homed, which comes a second later than the way itself', () => {
+    const g = new HomingGlide()
+    const nobody = { x: null, y: null, z: null }
+    g.frame({ x: 190, y: 160, z: 40 }, 0)
+    g.set(ALL, ENDS, 0)
+    g.seeks('y', 0)
+    g.frame(nobody, 600)
+    g.seeks('x', 600)
+    g.frame(nobody, 1200)
+    g.observe([200, 170, 40], 0, 1200)
+    g.observe([180, 149, 40], 130, 1450)
+    g.frame(nobody, 1460, [179, 148, 40])
+    const { place } = g.frame(nobody, 2600, [120, 87, 40])
+    expect([place.x, place.y, place.z]).toEqual([120, 87, 40])
   })
 
   it('follows the head again once the plate’s turn has come, also when the printer calls it homed a report later', () => {

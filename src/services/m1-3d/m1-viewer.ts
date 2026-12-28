@@ -1,5 +1,5 @@
 import type { LiveSync } from './live-sync'
-import type { LedStrip, PlateTap, ScreenState } from './live-state'
+import type { LedStrip, ScreenState } from './live-state'
 import type { Look } from './look/clips/look'
 import type { Playing } from './look/clips/play'
 import type { LightMode, PartId } from './parts'
@@ -23,8 +23,6 @@ export interface M1Viewer {
   setScreen: (screen: ScreenState) => void;
   /** The LED strips (Klipper's color_data for `neopixel Left` and `neopixel Right`), or nulls to go by the light alone. */
   setLeds: (left: LedStrip, right: LedStrip) => void;
-  /** The touches of the plate to mark; a new one pulses. */
-  setTaps: (taps: PlateTap[]) => void;
   /** Draws while shown; stops drawing while scrolled away or hidden. */
   setActive: (active: boolean) => void;
   /** By day or by night, read again after the theme changes. */

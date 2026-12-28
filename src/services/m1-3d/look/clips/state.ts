@@ -12,8 +12,11 @@ export type Axis = 'x' | 'y' | 'z'
 
 /** One touch of the plate with the nozzle, printer millimetres. `no` counts up, so a second touch of one place is a new one. */
 export interface Touch { x: number, y: number, z: number, no: number, homing: boolean }
-/** A bed measurement: the heights found so far, where the rest will be (null: not told), and whether it is over. */
-export interface Mesh { points: Array<{ x: number, y: number, z: number }>, planned: Array<[number, number]> | null, over: boolean }
+/**
+ * A bed measurement: the heights found so far, where the rest will be (null: not told), and whether it is over. The printer
+ * touches each place twice, and twice again where the two don't agree: `taps` has the height of every touch, in order.
+ */
+export interface Mesh { points: Array<{ x: number, y: number, z: number, taps?: number[] }>, planned: Array<[number, number]> | null, over: boolean }
 /** A heater, °C. A target of 0 is off. */
 export interface Heat { now: number, target: number }
 
@@ -43,6 +46,11 @@ export interface MachineState {
   /** The last touch of the plate, while the printer touches it. */
   touch: Touch | null;
   mesh: Mesh | null;
+  /**
+   * The printer tunes its resonance: it slides its toolhead along an axis, vibrating faster and faster, and says how fast, Hz;
+   * `first`: what it began with. The axis only if it is told or follows from what is.
+   */
+  shaking: { axis: 'x' | 'y' | Unknown, hz: number, first: number } | null;
   /** The filament ran out and the printer says so. */
   runOut: boolean;
   nozzle: Heat | Unknown;
@@ -81,6 +89,7 @@ export const NOTHING_KNOWN: Readonly<MachineState> = Object.freeze({
   homed: { x: false, y: false, z: false },
   touch: null,
   mesh: null,
+  shaking: null,
   runOut: false,
   nozzle: 'unknown',
   bed: 'unknown',
@@ -106,6 +115,7 @@ export interface MachineFacts {
   homing?: MachineState['homing'];
   touches?: ReadonlyArray<{ x: number, y: number, z: number, homing: boolean }>;
   mesh?: Mesh | null;
+  shaking?: MachineState['shaking'];
   colour?: number | null;
   material?: string | null;
   /** The open prompt's title: loading and unloading aren't reported as a field yet. */
@@ -162,6 +172,7 @@ export function machineState (f: MachineFacts): MachineState {
     homed: done,
     touch: last ? { x: last.x, y: last.y, z: last.z, homing: last.homing, no: touches.length } : null,
     mesh: f.mesh ?? null,
+    shaking: f.shaking ?? null,
     runOut: print === 'paused' && machine.pause_reason === 'filament_out',
     nozzle: heat(p.extruder),
     bed: heat(p.heater_bed),

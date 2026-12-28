@@ -19,17 +19,19 @@ function view (over: Record<string, unknown>) {
     viewer: { accurate: true },
     ...over
   }
-  for (const name of ['interactive', 'busyHere', 'holdsPart', 'topView', 'screenVisible']) {
+  for (const name of ['interactive', 'busyHere', 'holdsPart', 'topView', 'screenUsable', 'screenVisible']) {
     Object.defineProperty(c, name, { get: () => computed[name].get.call(c) })
   }
   return c as { topView: boolean, holdsPart: boolean, screenVisible: boolean }
 }
 
 describe('the chosen top view persists across position updates', () => {
-  it('keeps the same screen through heating, and closes on a real print', () => {
+  it('keeps the same screen through heating and through a print, and closes when the printer is gone', () => {
     const heating = { selected: 'screen', busy: true, screenOpen: true, stageState: 'printing' }
     expect(view(heating).screenVisible).toBe(true)
-    expect(view({ ...heating, printLocked: true }).screenVisible).toBe(false)
+    expect(view({ ...heating, printLocked: true }).screenVisible).toBe(true)
+    expect(view({ ...heating, stageState: 'offline' }).screenVisible).toBe(false)
+    expect(view({ ...heating, controlReady: false }).screenVisible).toBe(false)
   })
 
   it('is top-down when the toolhead is selected and the printer idle', () => {

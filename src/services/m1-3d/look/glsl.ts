@@ -539,7 +539,8 @@ void main(){
   float high=max(vP.y+107.,1.),z=clamp(vP.z,-104.,127.),wide=9.+high*.22,past=(vP.z-z)/(wide*1.6);
   vec3 l=vec3(0.);
   for(float side=-1.;side<2.;side+=2.){float x=(vP.x-side*15.)/wide;l+=led(vec3(side,0.,z))*exp(-x*x);}
-  l*=exp(-past*past)/(1.+high*.009)*(.86+.28*noise(v*vec2(230.,207.)));
+  // Close over them it is plain to see; a hand's breadth higher little of it is left, as on a real plate.
+  l*=exp(-past*past)/(1.+pow(high/40.,1.8))*(.86+.28*noise(v*vec2(230.,207.)));
   // The toolhead stands in it, softer the further it is from the glass.
   vec2 q=abs(vP.xz-uHeadBox.xy)-vec2(35.,51.);float d=length(max(q,0.))+min(max(q.x,q.y),0.);
   l*=mix(1.,smoothstep(-14.-high*.12,10.+high*.12,d),uHeadBox.w);
@@ -562,7 +563,19 @@ void main(){float d=length(v),k=(1.-smoothstep(.80,1.,d))*mix(smoothstep(.55,.80
 /** Colours laid over the glass, smooth between the points they stand for. */
 export const heightsF = `${HEAD}
 in vec2 v;out vec4 o;uniform sampler2D uCells;uniform vec4 uTint;
-void main(){vec4 c=texture(uCells,v*.5+.5);float k=c.a*uTint.a;o=vec4(c.rgb*k,k);}`
+// Blended over four by four cells, not two by two: there the slope would break at every cell's edge, and that is seen as a line.
+vec4 cells(vec2 uv){
+  vec2 n=vec2(textureSize(uCells,0)),q=uv*n-.5,f=fract(q);q-=f;
+  vec2 a=(1.-f)*(1.-f)*(1.-f)/6.,b=(4.-6.*f*f+3.*f*f*f)/6.,d=f*f*f/6.,c=1.-a-b-d,s=a+b,t=c+d;
+  vec2 l=(q+b/s-.5)/n,h=(q+1.5+d/t)/n;
+  return (texture(uCells,vec2(l.x,l.y))*s.x+texture(uCells,vec2(h.x,l.y))*t.x)*s.y+(texture(uCells,vec2(l.x,h.y))*s.x+texture(uCells,vec2(h.x,h.y))*t.x)*t.y;
+}
+void main(){vec4 c=cells(v*.5+.5);float t=c.r*2.-1.;
+  // Blue below, green level, red above, as the page's own marks (live-state.ts tapColour); through the middle without a crease.
+  float low=t<0.?t*t*(3.+2.*t):0.,high=t>0.?t*t*(3.-2.*t):0.;
+  low=mix(low,max(-t,0.),.5);high=mix(high,max(t,0.),.5);
+  vec3 ink=vec3(.361,.788,.561)+low*(vec3(.290,.561,.878)-vec3(.361,.788,.561))+high*(vec3(.941,.420,.380)-vec3(.361,.788,.561));
+  float k=c.a*uTint.a;o=vec4(ink*k,k);}`
 /** A fan under its opening: seven swept blades round a hub. uTurn: radians. Or the foam that lies over one. */
 export const fanF = `${HEAD}
 in vec2 v;out vec4 o;uniform float uTurn,uFoam;uniform vec3 uTint3;

@@ -42,13 +42,17 @@ function inverse (m: number[]): number[] {
   return [A, c * h - b * i, b * f - c * e, B, a * i - c * g, c * d - a * f, C, b * g - a * h, a * e - b * d].map(v => v * k)
 }
 
-/** The body made of the first `count` of these lines (six numbers each, printer millimetres). */
-export function bodyOf (sets: Array<{ lines: Float32Array, count: number }>): Body | null {
-  const total = sets.reduce((n, s) => n + s.count, 0)
+/** The body made of the first `count` of these lines (six numbers each, printer millimetres), or of these stretches of them. */
+export function bodyOf (sets: Array<{ lines: Float32Array, count: number, runs?: readonly number[] }>): Body | null {
+  const total = sets.reduce((n, s) => n + (s.runs ? s.runs.reduce((a, v, i) => i % 2 ? a + v : a - v, 0) : s.count), 0)
   if (!total) return null
   const skip = Math.max(1, Math.ceil(total / MOST))
   let high = 0
-  for (const { lines, count } of sets) for (let i = 0; i < count; i += skip) high = Math.max(high, lines[i * 6 + 5])
+  /** One line in `skip` of each stretch, and always its first. */
+  const each = (f: (lines: Float32Array, i: number) => void) => {
+    for (const { lines, count, runs = [0, count] } of sets) for (let k = 0; k < runs.length; k += 2) for (let i = runs[k]; i < runs[k + 1]; i += skip) f(lines, i)
+  }
+  each((lines, i) => { high = Math.max(high, lines[i * 6 + 5]) })
   const reach = new Float64Array((BANDS + 2) * ROUND).fill(-Infinity)
   const found: Array<V3 | undefined> = []
   const ways = Array.from({ length: ROUND }, (_, k) => [Math.cos(k / ROUND * Math.PI * 2), Math.sin(k / ROUND * Math.PI * 2)])
@@ -56,35 +60,33 @@ export function bodyOf (sets: Array<{ lines: Float32Array, count: number }>): Bo
   const m = [0, 0, 0]
   const s = [0, 0, 0, 0, 0, 0]
   const layer = Math.min(0.4, high / 4)
-  for (const { lines, count } of sets) {
-    for (let i = 0; i < count; i += skip) {
-      const o = i * 6
-      const [ax, az, bx, bz, h] = [lines[o] - GLASS.x, lines[o + 1] - GLASS.z, lines[o + 3] - GLASS.x, lines[o + 4] - GLASS.z, lines[o + 5]]
-      const l = Math.hypot(bx - ax, bz - az) + 1e-3
-      const [x, y, z] = [(ax + bx) / 2, -h, (az + bz) / 2]
-      weight += l
-      m[0] += l * x
-      m[1] += l * y
-      m[2] += l * z
-      s[0] += l * x * x
-      s[1] += l * y * y
-      s[2] += l * z * z
-      s[3] += l * x * y
-      s[4] += l * y * z
-      s[5] += l * x * z
-      // The first layer stands on the glass; the last is the top; between them so many bands.
-      for (const band of [h <= layer ? 0 : h >= high - layer ? BANDS + 1 : -1, 1 + Math.min(BANDS - 1, Math.floor(h / high * BANDS))]) {
-        if (band < 0) continue
-        for (let k = 0; k < ROUND; k++) {
-          const at = band * ROUND + k
-          const far = bx * ways[k][0] + bz * ways[k][1]
-          if (far <= reach[at]) continue
-          reach[at] = far
-          found[at] = [bx, band === 0 ? 0 : -h, bz]
-        }
+  each((lines, i) => {
+    const o = i * 6
+    const [ax, az, bx, bz, h] = [lines[o] - GLASS.x, lines[o + 1] - GLASS.z, lines[o + 3] - GLASS.x, lines[o + 4] - GLASS.z, lines[o + 5]]
+    const l = Math.hypot(bx - ax, bz - az) + 1e-3
+    const [x, y, z] = [(ax + bx) / 2, -h, (az + bz) / 2]
+    weight += l
+    m[0] += l * x
+    m[1] += l * y
+    m[2] += l * z
+    s[0] += l * x * x
+    s[1] += l * y * y
+    s[2] += l * z * z
+    s[3] += l * x * y
+    s[4] += l * y * z
+    s[5] += l * x * z
+    // The first layer stands on the glass; the last is the top; between them so many bands.
+    for (const band of [h <= layer ? 0 : h >= high - layer ? BANDS + 1 : -1, 1 + Math.min(BANDS - 1, Math.floor(h / high * BANDS))]) {
+      if (band < 0) continue
+      for (let k = 0; k < ROUND; k++) {
+        const at = band * ROUND + k
+        const far = bx * ways[k][0] + bz * ways[k][1]
+        if (far <= reach[at]) continue
+        reach[at] = far
+        found[at] = [bx, band === 0 ? 0 : -h, bz]
       }
     }
-  }
+  })
   const middle = m.map(v => v / weight) as V3
   const [xx, yy, zz, xy, yz, xz] = [s[0] / weight - middle[0] ** 2, s[1] / weight - middle[1] ** 2, s[2] / weight - middle[2] ** 2, s[3] / weight - middle[0] * middle[1], s[4] / weight - middle[1] * middle[2], s[5] / weight - middle[0] * middle[2]]
   // A single line has no width to turn: a few millimetres are the least.
