@@ -521,6 +521,10 @@ if (directory) {
         await expect(cards).toHaveCount(3)
         await expect(cards.first()).toContainText('Printing')
         await expect(cards.last()).toContainText('Offline')
+        await expect(cards.first().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '64')
+        await expect(cards.first().locator('.printer-state__timer--card')).toContainText('0:14:32 left · done')
+        await expect(cards.first().locator('.pc-remove.a-btn--danger')).toHaveText('Remove')
+        await expect(cards.last().getByRole('progressbar')).toHaveCount(0)
         await capture(page, '6-5', theme)
       })
 

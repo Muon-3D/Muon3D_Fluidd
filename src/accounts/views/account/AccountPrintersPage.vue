@@ -318,12 +318,32 @@
             alt=""
             class="pc-img pc-img--dark"
           >
+          <div
+            v-if="row.percent !== null"
+            class="pc-progress"
+            :class="{ 'pc-progress--paused': row.pill === 'paused' }"
+            role="progressbar"
+            aria-orientation="vertical"
+            :aria-label="`Print progress on ${row.name}`"
+            :aria-valuenow="row.percent"
+          >
+            <i
+              v-for="mark in 4"
+              :key="mark"
+              :style="{ top: mark * 25 + '%' }"
+            />
+            <span
+              class="pc-progress__line"
+              :style="{ height: row.percent + '%' }"
+            ><b>{{ row.percent }}%</b></span>
+          </div>
         </div>
         <div class="pc-body">
           <div class="pc-top">
             <b :title="row.name">{{ row.name }}</b>
             <PrinterState
               v-if="row.hasJobState"
+              card
               :row="row"
             />
             <span
@@ -352,7 +372,7 @@
             Open in Control
           </AButton>
           <AButton
-            variant="text"
+            variant="danger"
             size="sm"
             write
             class="pc-remove"
@@ -1103,10 +1123,12 @@ export default defineComponent({
 }
 
 .prs-card {
+  position: relative;
   grid-column: span 4;
 }
 
 .pc-well {
+  position: relative;
   box-sizing: border-box;
   width: 100%;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -1129,6 +1151,7 @@ export default defineComponent({
 }
 
 .pc-body {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1163,8 +1186,57 @@ export default defineComponent({
   padding: 0 16px 14px;
 }
 
-.pc-remove {
-  color: var(--m3d-danger);
+/* The scale hangs from the plate at the top of the picture. */
+.pc-progress {
+  position: absolute;
+  inset: 0 auto 34px 21px;
+  width: 2px;
+  color: var(--m3d-accent-text);
+}
+
+.pc-progress--paused { color: var(--m3d-warning); }
+
+.pc-progress::before {
+  content: "";
+  position: absolute;
+  inset: 1px 0 -22px;
+  border-left: 1px dotted var(--m3d-border);
+}
+
+.pc-progress i {
+  position: absolute;
+  right: 100%;
+  width: 5px;
+  height: 1px;
+  background: var(--m3d-border);
+}
+
+.pc-progress__line {
+  display: block;
+  position: relative;
+  background: currentColor;
+}
+
+.pc-progress__line::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid;
+  background: var(--m3d-surface-2);
+}
+
+.pc-progress__line b {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  font: 500 11px / 16px var(--m3d-font-mono);
+  background: var(--m3d-surface-2);
 }
 
 .sh-muted {

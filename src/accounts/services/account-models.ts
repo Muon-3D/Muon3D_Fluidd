@@ -166,7 +166,7 @@ function jobLeftSeconds (job: PrinterJob, now: number): number | null {
   return seconds > 0 && Number.isFinite(new Date(now + seconds * 1000).getTime()) ? seconds : null
 }
 
-function doneClock (seconds: number, now: number): string {
+export function doneClock (seconds: number, now: number): string {
   const date = new Date(now + seconds * 1000)
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }

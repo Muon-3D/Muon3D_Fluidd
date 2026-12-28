@@ -95,6 +95,33 @@ describe('All printers (6.1″ and 6.5)', () => {
     expect(page.get(row).find('[role="progressbar"]').exists()).toBe(false)
   })
 
+  it('uses a tinted Remove pill and draws the job percentage and clock on active cards', async () => {
+    route.query.view = 'cards'
+    const { page } = await memberPage(AccountPrintersPage, printers())
+    const cards = page.findAll(card).wrappers
+    const remove = cards[0].get('.pc-remove')
+    expect(remove.text()).toBe('Remove')
+    expect(remove.classes()).toContain('a-btn--danger')
+    expect(cards[0].get('.pc-well [role="progressbar"]').attributes('aria-valuenow')).toBe('50')
+    expect(cards[0].get('.pc-well [role="progressbar"]').text()).toBe('50%')
+    expect(cards[0].get('.pc-progress__line').attributes('style')).toContain('height: 50%')
+    expect(cards[0].get('.printer-state__timer--card').text()).toMatch(/1:01:40 left · done \d\d:\d\d/)
+    expect(cards[1].get('.pc-well [role="progressbar"]').attributes('aria-valuenow')).toBe('60')
+    expect(cards[1].get('.printer-state__timer--card').text()).not.toContain('done')
+    expect(page.findAll('.pc-progress')).toHaveLength(2)
+    expect(page.findAll('.printer-state__timer--card')).toHaveLength(2)
+    await remove.trigger('click')
+    expect(page.get('[role="alertdialog"] h2').text()).toBe('Remove Printer B from your account?')
+  })
+
+  it('shows a reported zero percent without predicting a finish time', async () => {
+    const state = printers()
+    state.printers = [{ id: 'a', name: 'Printer A', job: { state: 'printing', progress: 0 } }]
+    const { page } = await memberPage(AccountPrintersPage, state)
+    expect(page.get('.pc-progress').text()).toBe('0%')
+    expect(page.find('[data-tid="printer-timer"]').exists()).toBe(false)
+  })
+
   it('keeps the estimate anchored across sorting and the switch to smaller cards', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     try {
