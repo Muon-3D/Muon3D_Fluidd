@@ -156,6 +156,39 @@
           Use another way
         </AuthButton>
       </template>
+      <template v-else-if="screen === 'passkey' && selected && differentEmail">
+        <h1
+          class="auth-h1 s"
+          tabindex="-1"
+        >
+          You signed in to a different account
+        </h1>
+        <p
+          class="auth-text"
+          role="status"
+        >
+          You chose <bdi>{{ selected.email }}</bdi>. You're signed in as <bdi>{{ differentEmail }}</bdi>.
+        </p>
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+        >
+          {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+        </InlineAlert>
+        <AuthButton
+          :disabled="busy || (needsHandoff && !issue)"
+          @click="continuePasskey(fadeOutAndGo)"
+        >
+          {{ issue ? 'Try again' : 'Continue' }}
+        </AuthButton>
+        <AuthButton
+          variant="secondary"
+          :disabled="busy"
+          @click="leavePasskey('known')"
+        >
+          Switch account
+        </AuthButton>
+      </template>
       <template v-else-if="screen === 'passkey' && selected">
         <h1
           class="auth-h1 s"
@@ -702,6 +735,8 @@ export default defineComponent({
     const layout = ref<InstanceType<typeof AuthLayout>>()
     const knownAccounts = ref<KnownAccount[]>([])
     const selected = ref<KnownAccount>()
+    const differentEmail = ref('')
+    let differentSession: SignInSession | undefined
     let keyRequest: AbortController | undefined
     const resetAddressEntry = ref(initialScreen.value === 'forgot')
     const forgotFromPassword = ref(false)
@@ -812,6 +847,7 @@ export default defineComponent({
       challenge.value = null
       needsHandoff.value = false
       pendingFinish = null
+      differentSession = undefined
       busy.value = false
     }
 
@@ -885,6 +921,7 @@ export default defineComponent({
       completeOffer()
       keyRequest?.abort()
       pendingFinish = null
+      differentSession = undefined
       clientLookupController?.abort()
       window.clearTimeout(knownTimer)
       window.removeEventListener('online', online)
@@ -915,6 +952,8 @@ export default defineComponent({
       if (needsHandoff.value) clearPendingSession()
       needsHandoff.value = false
       pendingFinish = null
+      differentSession = undefined
+      differentEmail.value = ''
       const editEmail = pendingChangeEmail && next === 'choose'
       pendingChangeEmail = false
       focusEmailOnReturn.value = editEmail
@@ -1174,8 +1213,16 @@ export default defineComponent({
       }
       const started = beginAction()
       try {
-        const session = await signInWithPasskey({ staff: !!staff, handle: account?.handle, signal: request.signal })
-        if (version === started) await finish(session, 'passkey', go, started)
+        const session = await signInWithPasskey({ staff: !!staff, signal: request.signal })
+        if (version !== started) return
+        // The browser can offer any discoverable passkey. Ask before handing a different account to the app.
+        if (account && account.email !== session.account.email) {
+          differentSession = session
+          differentEmail.value = session.account.email
+          document.title = 'You signed in to a different account · MUON3D'
+          return
+        }
+        await finish(session, 'passkey', go, started)
       } catch (error) {
         if (version !== started || request.signal.aborted) return
         if (!cancelledPasskey(error)) fail(error)
@@ -1186,7 +1233,12 @@ export default defineComponent({
       }
     }
 
-    async function finishFactor (session: SignInSession, method: Challenge['method'], go: Go) {
+    function continuePasskey (go: Go) {
+      if (needsHandoff.value) return retry(go)
+      if (differentSession) return finishFactor(differentSession, 'passkey', go)
+    }
+
+    async function finishFactor (session: SignInSession, method: SignInMethod, go: Go) {
       if (busy.value || needsHandoff.value) return
       const started = beginAction()
       try {
@@ -1271,6 +1323,8 @@ export default defineComponent({
       anotherAccount,
       knownAccounts,
       selected,
+      differentEmail,
+      continuePasskey,
       leavePasskey,
       removeAccount,
       selectAccount,

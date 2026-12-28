@@ -26,7 +26,7 @@ afterEach(() => {
   clearPendingSession()
 })
 
-it('asks for this account’s passkeys on selection and renders the waiting page during the browser prompt', async () => {
+it('starts ordinary passkey sign-in on selection and renders the waiting page during the browser prompt', async () => {
   const { state, get } = setup()
   const { page, fetch, button } = await signInPage(state)
   try {
@@ -40,13 +40,11 @@ it('asks for this account’s passkeys on selection and renders the waiting page
     expect(button('Cancel').exists()).toBe(true)
     expect(button('Use password instead').exists()).toBe(true)
     expect(fetch).toHaveBeenCalledWith('/v1/auth/passkey/options', expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ handle: row.handle })
+      method: 'POST', body: undefined
     }))
     expect(get).toHaveBeenCalledTimes(1)
     const request = (get.mock.calls as unknown as [CredentialRequestOptions][])[0][0]
-    expect(request.publicKey?.allowCredentials).toHaveLength(1)
-    const id = request.publicKey!.allowCredentials![0].id as ArrayBuffer
-    expect(Array.from(new Uint8Array(id))).toEqual([1, 2])
+    expect(request.publicKey?.allowCredentials).toEqual([])
     page.destroy()
     expect(request.signal?.aborted).toBe(true)
   } finally { if (page.exists()) page.destroy() }
@@ -76,19 +74,27 @@ it.each([
   } finally { page.destroy() }
 })
 
-it('does not start an unscoped ceremony on a selected account if the server omits its credentials', async () => {
+it('starts a discoverable request even if the credential list is omitted', async () => {
   const { state, get } = setup()
   const { page, button } = await signInPage(state, {}, async (path, init) => path === '/v1/auth/passkey/options'
-    ? answer(state, path, { method: 'POST' })
+    ? Response.json({ ceremony_id: 'test', options: { publicKey: { challenge: 'Y2g' } } })
     : answer(state, path, init))
   try {
     await page.get('.known-choice').trigger('click')
     await settle()
-    expect(get).not.toHaveBeenCalled()
-    expect(page.get('[role=alert]').text()).toContain("We couldn't use a passkey for this account.")
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(page.find('[role=alert]').exists()).toBe(false)
     await button('Use password instead').trigger('click')
     expect(page.get('h1').text()).toBe('Enter your password')
   } finally { page.destroy() }
+})
+
+it('the console options do not distinguish selected handles', async () => {
+  const { state } = setup()
+  for (const handle of [row.handle, 'unknown']) {
+    const reply = answer(state, '/v1/auth/passkey/options', { method: 'POST', body: JSON.stringify({ handle }) })
+    expect(await reply.json()).toMatchObject({ options: { publicKey: { allowCredentials: [] } } })
+  }
 })
 
 it('uses the existing staff purpose when switching accounts, and never starts on arrival', async () => {
@@ -99,20 +105,51 @@ it('uses the existing staff purpose when switching accounts, and never starts on
     await page.get('.known-choice').trigger('click')
     await settle()
     const init = fetch.mock.calls.find(([path]) => path.endsWith('/passkey/options'))![1]!
-    expect(JSON.parse(String(init.body))).toEqual({ purpose: 'staff_session', handle: row.handle })
+    expect(JSON.parse(String(init.body))).toEqual({ purpose: 'staff_session' })
     expect(get).toHaveBeenCalledTimes(1)
   } finally { page.destroy() }
 })
 
-it('finishes through the existing passkey and handoff requests with the checked destination', async () => {
+function assertion () {
   const data = new Uint8Array([1, 2]).buffer
-  const credential = {
+  return {
     type: 'public-key',
     id: 'AQI',
     rawId: data,
     response: { signature: data, clientDataJSON: data, authenticatorData: data }
   }
-  const { state } = setup(vi.fn().mockResolvedValue(credential))
+}
+
+it.each(['Switch account', 'Continue'])('a different passkey account waits for %s before any handoff', async action => {
+  const { state, get } = setup(vi.fn().mockResolvedValue(assertion()))
+  state.accounts[0] = { ...state.accounts[0], ...remembered(2) }
+  const { page, button, go } = await signInPage(state)
+  try {
+    Object.defineProperty(page.element, 'getAnimations', { value: () => [] })
+    await page.get('.known-choice').trigger('click')
+    await settle()
+    expect(page.get('h1').text()).toBe('You signed in to a different account')
+    expect(page.get('[role=status]').text()).toContain("You're signed in as " + state.known[1].email)
+    expect(page.text()).toContain(state.known[0].email)
+    expect(state.seen).not.toContain('POST /v1/handoff')
+    expect(go).not.toHaveBeenCalled()
+    expect(JSON.stringify(history.state)).not.toContain(state.known[1].email)
+    await button(action).trigger('click')
+    if (action === 'Switch account') {
+      await settle()
+      expect(page.get('h1').text()).toBe('Welcome back')
+      expect(state.seen).not.toContain('POST /v1/handoff')
+      expect(go).not.toHaveBeenCalled()
+    } else {
+      await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+      expect(state.seen.filter(c => c === 'POST /v1/handoff')).toHaveLength(1)
+    }
+    expect(get).toHaveBeenCalledTimes(1)
+  } finally { page.destroy() }
+})
+
+it('finishes through the existing passkey and handoff requests with the checked destination', async () => {
+  const { state } = setup(vi.fn().mockResolvedValue(assertion()))
   const target = '/authorize?client_id=fluidd&state=fixture'
   const { page, go } = await signInPage(state, { return: target })
   try {
@@ -128,7 +165,7 @@ it('finishes through the existing passkey and handoff requests with the checked 
   } finally { page.destroy() }
 })
 
-it('closing the browser sheet returns the scene to choose and retry asks for the same account', async () => {
+it('closing the browser sheet returns the scene to choose and retry keeps the choice without sending a handle', async () => {
   const get = vi.fn(pending).mockRejectedValueOnce(new DOMException('', 'NotAllowedError'))
   const { state } = setup(get)
   const { page, button, fetch } = await signInPage(state)
@@ -144,7 +181,7 @@ it('closing the browser sheet returns the scene to choose and retry asks for the
     await settle()
     expect(page.get('h1').text()).toBe('Waiting for your passkey…')
     const options = fetch.mock.calls.filter(([path]) => path.endsWith('passkey/options'))
-    expect(options.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ handle: row.handle }, { handle: row.handle }])
+    expect(options.map(([, init]) => init?.body)).toEqual([undefined, undefined])
     expect(get).toHaveBeenCalledTimes(2)
     expect(state.seen).not.toContain('POST /v1/handoff')
   } finally { page.destroy() }

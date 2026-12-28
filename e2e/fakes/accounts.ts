@@ -524,13 +524,9 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       }, { 'Cache-Control': 'no-store' })
     }
     case 'POST /v1/auth/passkey/options': {
-      const known = state.known.find(row => row.handle === data.handle)
-      const account = known && state.accounts.find(row => row.email === known.email)
-      if (data.handle && !account) return errorResponse(true, 404, 'not_found', 'No account selected')
-      const allowCredentials = account?.passkeys.map(key => ({ type: 'public-key', id: key.id }))
       return json(200, {
         ceremony_id: 'fixture-passkey-ceremony',
-        options: { publicKey: { challenge: 'YWNjb3VudHM', userVerification: 'required', allowCredentials } }
+        options: { publicKey: { challenge: 'YWNjb3VudHM', userVerification: 'required', allowCredentials: [] } }
       })
     }
     case 'POST /v1/auth/passkey': {
