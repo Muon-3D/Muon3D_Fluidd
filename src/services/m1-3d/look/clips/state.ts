@@ -12,8 +12,11 @@ export type Axis = 'x' | 'y' | 'z'
 
 /** One touch of the plate with the nozzle, printer millimetres. `no` counts up, so a second touch of one place is a new one. */
 export interface Touch { x: number, y: number, z: number, no: number, homing: boolean }
-/** A bed measurement: the heights found so far, where the rest will be (null: not told), and whether it is over. */
-export interface Mesh { points: Array<{ x: number, y: number, z: number }>, planned: Array<[number, number]> | null, over: boolean }
+/**
+ * A bed measurement: the heights found so far, where the rest will be (null: not told), and whether it is over. The printer
+ * touches each place twice, and twice again where the two don't agree: `taps` has the height of every touch, in order.
+ */
+export interface Mesh { points: Array<{ x: number, y: number, z: number, taps?: number[] }>, planned: Array<[number, number]> | null, over: boolean }
 /** A heater, °C. A target of 0 is off. */
 export interface Heat { now: number, target: number }
 

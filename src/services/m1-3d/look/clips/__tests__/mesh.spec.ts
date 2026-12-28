@@ -17,7 +17,7 @@ describe('measuring the plate', () => {
     // No height is known anywhere: no colour that would say one.
     expect(at(p, POINT_IN_MS).look.rings.every(r => grey(r.colour))).toBe(true)
     expect(at(p, POINT_IN_MS).look.tip!.colour).toEqual(GREY)
-    expect(p.words).toBe('Measuring the plate, point by point.')
+    expect(p.words).toBe('Measuring the plate, touch by touch.')
     p.set(measuring(1), 1000)
     const coming = at(p, 1000 + POINT_IN_MS / 2).look.rings.filter(spot)
     p.set(measuring(2), 2000)
@@ -91,5 +91,22 @@ describe('measuring the plate', () => {
     p.set(measuring(4, true), 0)
     expect(at(p, 0)).toMatchObject({ moving: false })
     expect(at(p, 0).look.heights!.amount).toBeCloseTo(0.62)
+  })
+
+  it('has a mark of its own for every touch: a spot, a ring round it, and pale ones for a pair that didn’t agree', () => {
+    const p = player()
+    const place = { x: 20, y: 20, z: 0.03 }
+    const touched = (...taps: number[]) => p.set(machine({ mesh: { points: [{ ...place, taps }], planned, over: false } }), 1000 * taps.length)
+    const marks = (n: number) => at(p, 1000 * n + 900).look.rings.filter(r => r.x === 20 && r.y === 20)
+    touched(0.2)
+    expect(marks(1).map(r => r.fill)).toEqual([1])
+    touched(0.2, 0.02)
+    expect(marks(2).map(r => r.fill)).toEqual([1, 0])
+    touched(0.2, 0.02, 0.03, 0.04)
+    const [a, b, c, d] = marks(4)
+    expect(a.size).toBeLessThan(b.size)
+    expect(b.size).toBeLessThan(c.size)
+    expect(c.size).toBeLessThan(d.size)
+    expect([a.amount < 0.5, b.amount < 0.5, c.amount > 0.5, d.amount > 0.5]).toEqual([true, true, true, true])
   })
 })

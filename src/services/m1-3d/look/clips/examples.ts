@@ -59,13 +59,32 @@ export const FITTED: Readonly<MachineState> = Object.freeze({
 const HOT = { nozzle: { now: 220, target: 220 }, bed: { now: 60, target: 60 } }
 const PRINTING: Partial<MachineState> = { ...HOT, activity: 'printing', part: 'growing', fan: 0.8 }
 
+/** The M1's own twelve places. */
 const PLAN: Array<[number, number]> = []
-for (const y of [15, 65, 115, 165]) for (const x of [20, 73, 127, 180]) PLAN.push([x, y])
+for (const y of [13, 94.5, 176]) for (const x of [10, 70, 130, 190]) PLAN.push([x, y])
 /** A plate that hangs: high at the back left, low at the front right, so that every colour is to be seen. */
 const heightAt = (x: number, y: number) => 0.17 * Math.cos(x / 62) + 0.12 * Math.cos(y / 60)
 /** Row by row, back and forth. */
-const POINTS = PLAN.map((_, i) => PLAN[(i >> 2) % 2 ? (i | 3) - (i & 3) : i]).map(([x, y]) => ({ x, y, z: heightAt(x, y) }))
-const POINT_MS = 720
+const POINTS = PLAN.map((_, i) => PLAN[(i >> 2) % 2 ? (i | 3) - (i & 3) : i]).map(([x, y], i) => {
+  const z = heightAt(x, y)
+  // Two touches; at one place they don't agree, so there are two more, and at another the second pair doesn't either.
+  const taps = [z + 0.006, z - 0.006]
+  if (i === 5 || i === 9) taps.unshift(z + 0.13, z - 0.01)
+  if (i === 9) taps.unshift(z - 0.02, z + 0.11)
+  return { x, y, z, taps }
+})
+/** To the next place, and from one touch to the next, as on an M1. */
+const [GO_MS, TAP_MS] = [520, 430]
+/** Every touch: when, at which place, and which it is there. */
+const TAPS = POINTS.flatMap((p, i) => p.taps.map((_, k) => ({ i, k })))
+  .map(({ i, k }, n) => ({ i, k, at: 400 + (i + 1) * GO_MS + n * TAP_MS }))
+const ALL_TAPPED = TAPS[TAPS.length - 1].at + 500
+/** What is known of a place after so many touches: the mean of the last pair, or of what there is of it. */
+const after = (p: typeof POINTS[number], n: number) => {
+  const taps = p.taps.slice(0, n)
+  const pair = taps.slice((n - 1) >> 1 << 1)
+  return { x: p.x, y: p.y, z: pair.reduce((a, b) => a + b, 0) / pair.length, taps }
+}
 const rainbow = (shift: number, n = 14) => Array.from({ length: n }, (_, i) => [0, 1, 2].map(k => 0.5 + 0.5 * Math.cos((i / n + shift + k / 3) * Math.PI * 2)))
 
 /** The printer's own look when it waits for something to do; most of what happens doesn't change it. */
@@ -104,14 +123,23 @@ export const EXAMPLES: readonly Example[] = [
   },
   {
     name: 'mesh',
-    title: 'Measuring the plate, point by point',
+    title: 'Measuring the plate, touch by touch',
     before: { activity: 'moving', mesh: { points: [], planned: PLAN, over: false } },
     steps: [
-      ...POINTS.map((p, i) => ({ at: 400 + i * POINT_MS, set: { touch: { ...p, no: i + 1, homing: false }, mesh: { points: POINTS.slice(0, i + 1), planned: PLAN, over: false } } })),
-      { at: 700 + POINTS.length * POINT_MS, set: { touch: null, mesh: { points: POINTS, planned: PLAN, over: true }, activity: 'idle' as const } }
+      ...TAPS.map(({ i, k, at }, n) => ({
+        at,
+        set: {
+          touch: { x: POINTS[i].x, y: POINTS[i].y, z: POINTS[i].taps[k], no: n + 1, homing: false },
+          mesh: { points: [...POINTS.slice(0, i), after(POINTS[i], k + 1)], planned: PLAN, over: false }
+        }
+      })),
+      { at: ALL_TAPPED, set: { touch: null, mesh: { points: POINTS, planned: PLAN, over: true }, activity: 'idle' as const } }
     ],
-    // Off to the next place, down onto the glass for the touch, and off it again.
-    axes: POINTS.flatMap((p, i) => [{ at: i * POINT_MS, x: p.x, y: p.y, z: 3, ms: 330 }, { at: i * POINT_MS + 330, z: 0, ms: 70 }, { at: i * POINT_MS + 470, z: 3, ms: 100 }]),
+    // Off to the next place, down onto the glass, a little off it, down again.
+    axes: TAPS.flatMap(({ i, k, at }) => [
+      ...(k ? [] : [{ at: at - GO_MS - TAP_MS + 120, x: POINTS[i].x, y: POINTS[i].y, z: 3, ms: 480 }, { at: at - 300, z: 0.4, ms: 190 }]),
+      { at: at - 80, z: 0, ms: 80 }, { at: at + 60, z: k === POINTS[i].taps.length - 1 ? 3 : 0.4, ms: 90 }
+    ]),
     lights: READY
   },
   { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true, lights: printed(30) },

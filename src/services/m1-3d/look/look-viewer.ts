@@ -1,10 +1,9 @@
 import type { DrawnState, M1Viewer } from '../m1-viewer'
 import type { LiveSync } from '../live-sync'
 import type { ModelPose } from '../pose'
-import type { ScreenState, LedStrip, PlateTap } from '../live-state'
-import { light, plainLook, TEAL, type Look, type Part, type Ring, type Watch } from './clips/look'
+import type { ScreenState, LedStrip } from '../live-state'
+import { light, plainLook, TEAL, type Part, type Watch } from './clips/look'
 import type { Playing } from './clips/play'
-import { middleHeight, tapColour, tapKey } from '../live-state'
 import { PlacementSmoother } from '../smooth-placement'
 import { placeAccurate, plateTopAt } from '../klipper-map'
 import { placementToNozzle } from '../drag-map'
@@ -50,7 +49,6 @@ const SOFT_MS = 1000 / 16
 const HELD_GAP_MS = 500
 const HELD_MS = 15_000
 const ENTER_MS = 1300
-const PULSE_MS = 900
 /** A lost graphics context gets this long to come back. */
 const GIVE_UP_MS = 4000
 /** Asked for something and heard nothing for so many seconds: what is drawn is no longer now; and after so many, nobody will answer. */
@@ -159,8 +157,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
   let printNo = 0
   let traceVersion = -1
   let traceCount = -1
-  let taps: PlateTap[] = []
-  const tapSeen = new Map<string, number>()
   /** The strips as they were lit when the printer was heard last. */
   let ledsHeard: { left: V3[], right: V3[] } | null = null
   /** The nozzle's glow and the plate's warmth as drawn: they follow the temperatures, which come a few times a second. */
@@ -335,18 +331,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     tell({ t: 'loose', positions: copy }, [copy.buffer])
   }
 
-  /** Marks where the printer touched the plate, a new one swelling for a moment. True while one does. */
-  function marks (look: Look, now: number, moves: boolean): boolean {
-    const middle = taps.length ? middleHeight(taps) : 0
-    let swelling = false
-    look.rings = taps.map((t): Ring => {
-      const k = moves ? clamp((now - (tapSeen.get(tapKey(t)) ?? 0)) / PULSE_MS, 0, 1) : 1
-      if (k < 1) swelling = true
-      return { x: t.x, y: t.y, size: 2.6 * (1 + 0.9 * Math.sin(k * Math.PI) * (1 - k)), colour: linear(tapColour(t, middle)), amount: 0.9, fill: 1 }
-    })
-    return swelling
-  }
-
   /**
    * Hands the print over. A big one without the lines that nobody can see: that takes seconds, so a worker of its own does
    * it, in every browser, never the page or whoever draws. Until it is done there is no print in the picture.
@@ -449,7 +433,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       look.ledLeft = strips.left
       look.ledRight = strips.right
     }
-    if (marks(look, now, moves)) moving = true
     const heatInto = (breathing: number) => {
       look.nozzle = heat * (nozzleHeats && moves ? 0.93 + 0.07 * breathing : 1)
       look.edge = edgeLight(warmth, plateHeats, breathing, day)
@@ -853,14 +836,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       // As the printer reports them; a white channel adds to all three. How bright they look is the shader's affair (glsl.ts led).
       const strip = (l: LedStrip) => (l ?? []).map(px => [0, 1, 2].map(i => Math.min(1, (px[i] ?? 0) + (px[3] ?? 0) * WHITE[i])) as V3)
       leds = left || right ? { left: strip(left), right: strip(right) } : null
-      invalidate()
-    },
-    setTaps (next) {
-      const now = performance.now()
-      taps = next.slice(-256)
-      const keys = new Set(taps.map(tapKey))
-      for (const k of [...tapSeen.keys()]) if (!keys.has(k)) tapSeen.delete(k)
-      for (const t of taps) if (!tapSeen.has(tapKey(t))) tapSeen.set(tapKey(t), now)
       invalidate()
     },
     setActive: on => gate.setActive(on),

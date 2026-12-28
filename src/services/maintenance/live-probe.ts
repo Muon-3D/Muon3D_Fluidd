@@ -56,6 +56,17 @@ const same = (a: { x: number, y: number }, b: { x: number, y: number }) => Math.
  * homing, or a single PROBE) are left out.
  */
 export function meshPoints (lines: ProbeTouch[]): MeshPoint[] {
+  return meshTouches(lines).map(g => ({
+    x: g[0].x,
+    y: g[0].y,
+    z: g.reduce((s, t) => s + t.z, 0) / g.length,
+    touches: g.length,
+    time: g[g.length - 1].time
+  }))
+}
+
+/** The same touches one by one, a list for each place. */
+export function meshTouches (lines: ProbeTouch[]): ProbeTouch[][] {
   const groups: ProbeTouch[][] = []
   for (const line of lines) {
     const last = groups[groups.length - 1]
@@ -66,13 +77,7 @@ export function meshPoints (lines: ProbeTouch[]): MeshPoint[] {
     if (last && same(last[0], line)) last.push(line)
     else groups.push([line])
   }
-  return groups.map(g => ({
-    x: g[0].x,
-    y: g[0].y,
-    z: g.reduce((s, t) => s + t.z, 0) / g.length,
-    touches: g.length,
-    time: g[g.length - 1].time
-  }))
+  return groups
 }
 
 /** How many PROBE results came in: the M1's Z homing touches the plate twice. */

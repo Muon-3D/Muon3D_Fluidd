@@ -1,5 +1,3 @@
-import { meshPoints, type ProbeTouch } from '@/services/maintenance/live-probe'
-
 /**
  * What the live M1 shows besides where its parts are: the base's round
  * screen, the two LED strips down the trough, and the touches of the plate.
@@ -82,31 +80,6 @@ export interface PlateTap {
   z: number;
   /** A touch homing Z (a PROBE), not a point of the mesh. */
   homing: boolean;
-}
-
-/** A mark's key: where it is and what it is, so a new one can be told from one seen. */
-export const tapKey = (t: PlateTap) => `${t.homing ? 'h' : 'm'}:${t.x.toFixed(1)},${t.y.toFixed(1)}`
-
-/**
- * The touches as the M1 shows them: one mark per mesh point (its touches
- * averaged, as Klipper does), and one per place Z was homed (the M1's two
- * PROBEs there are one mark, showing the last), in the order they came, so
- * the newest is last.
- */
-export function plateTaps (touches: ProbeTouch[]): PlateTap[] {
-  type Mark = PlateTap & { time: number, order: number }
-  const marks: Mark[] = meshPoints(touches)
-    .map((p, order) => ({ x: p.x, y: p.y, z: p.z, homing: false, time: p.time, order }))
-  touches.forEach((t, i) => {
-    if (t.kind === 'result') marks.push({ x: t.x, y: t.y, z: t.z, homing: true, time: t.time, order: i })
-  })
-  marks.sort((a, b) => a.time - b.time || a.order - b.order)
-  const byPlace = new Map<string, Mark>()
-  for (const m of marks) {
-    byPlace.delete(tapKey(m))
-    byPlace.set(tapKey(m), m)
-  }
-  return [...byPlace.values()].map(({ x, y, z, homing }) => ({ x, y, z, homing }))
 }
 
 /** Past this far from the middle of the mesh's heights a mark is fully blue (low) or red (high). */
