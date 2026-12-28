@@ -32,8 +32,17 @@ function stopSetup (text = 'Couldn’t confirm it’s you. Please try again.') {
   showToast({ kind: 'error', text })
 }
 
+function requestedSteps (needs: unknown): string[] {
+  if (needs == null) return []
+  if (typeof needs === 'string') return [needs]
+  if (Array.isArray(needs)) return needs
+  if (typeof needs === 'object' && Object.values(needs).every(flag => typeof flag === 'boolean')) {
+    return Object.entries(needs).filter(([, flag]) => flag).map(([step]) => step)
+  }
+  return ['unknown']
+}
+
 async function requestedProof (page: AccountPageState, needs: string[], entered: ReauthBody) {
-  if (!Array.isArray(needs)) return stopSetup()
   if (needs.includes('custodian')) return stopSetup('Ask your account administrator for help changing how you sign in.')
   if (needs.includes('sign_in')) {
     if (!redirectToSignIn()) stopSetup('Sign in again, then try adding a passkey.')
@@ -76,8 +85,8 @@ export async function enrollPasskey (page: AccountPageState) {
         try {
           let options = await accountsApi.passkeyCreateOptions(session?.token)
           if (!current()) return
-          const needs = options.needs
-          if (needs?.length) {
+          const needs = requestedSteps(options.needs)
+          if (needs.length) {
             const requested = await requestedProof(page, needs, proof)
             if (!requested || !current()) return
             proof = requested
@@ -85,10 +94,10 @@ export async function enrollPasskey (page: AccountPageState) {
           if (firstStaffKey && body.code && normaliseCode(proof.code) === normaliseCode(body.code)) {
             return stopSetup('That code was just used. Try again with a new authenticator code or an unused recovery code.')
           }
-          if (needs?.length) {
+          if (needs.length) {
             options = await accountsApi.passkeyCreateOptions(session?.token, needs.includes('passkey') ? undefined : proof)
             if (!current()) return
-            if (options.needs?.length) return stopSetup()
+            if (requestedSteps(options.needs).length) return stopSetup()
           }
           const credential = await createPasskey(options.options.publicKey)
           if (!current()) return

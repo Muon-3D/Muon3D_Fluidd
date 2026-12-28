@@ -315,10 +315,10 @@ it('translates a bare refusal on an ordinary account call', async () => {
   await expect(accountsApi.endOtherSessions()).rejects.toMatchObject({ status: 403, title: expect.stringMatching(/sign in again/i) })
 })
 
-async function staffOptions (needs: string[] | undefined, repeated = false) {
+async function staffOptions (needs: unknown, repeated = false) {
   const state = stale()
   Object.assign(state.signedIn!, { staff: true, passkeys: [] })
-  const response = (id: string, requested?: string[]) => Response.json({
+  const response = (id: string, requested?: unknown) => Response.json({
     ceremony_id: id, options: { publicKey: { challenge: id } }, needs: requested
   })
   const screen = await memberPage(AccountSecurityPage, state, (path, init) => {
@@ -363,8 +363,10 @@ it('uses the newest options and the same staff code at registration only when re
   expect(saves()).toEqual([{ ceremony_id: 'second', credential: expect.any(Object), name: 'Device', code: 'ABCD-1234' }])
 })
 
-it('stops before the device if options decline the second staff code', async () => {
-  const { submit, saves, state } = await staffOptions(['code'])
+it.each([
+  [['code']], ['code'], [{ code: true }]
+])('stops before the device if options decline the second staff code for %j', async needs => {
+  const { submit, saves, state } = await staffOptions(needs)
   await submit('000000')
   expect(createPasskey).not.toHaveBeenCalled()
   expect(saves()).toEqual([])

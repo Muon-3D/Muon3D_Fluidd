@@ -500,7 +500,7 @@ export const accountsApi = {
 
   passkeys: async () => (await req<{ passkeys: AccountPasskey[] }>('GET', '/v1/me/passkeys')).passkeys ?? [],
   passkeyCreateOptions: (bearer?: string, proof?: ReauthBody) =>
-    registration<{ ceremony_id: string, options: { publicKey: Record<string, unknown> }, needs?: string[] }>('/v1/me/passkeys/options', bearer, proof),
+    registration<{ ceremony_id: string, options: { publicKey: Record<string, unknown> }, needs?: unknown }>('/v1/me/passkeys/options', bearer, proof),
   passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}, bearer?: string) =>
     registration<{ id: string, name: string }>('/v1/me/passkeys', bearer, { ceremony_id: ceremonyId, credential, name, ...reauth }),
   renamePasskey: (id: string, name: string, reauth: ReauthBody = {}) =>
