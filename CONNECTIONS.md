@@ -35,7 +35,9 @@ printer before trusting it. This page says what holds that, and what to do when 
    - Everybody who names themselves at an address during the press counts, whoever heard it: the stop's own ways, the page's
      connection, also one that is left, and the check after opening.
    - After "Stopped" by an address's word the address is asked once more, for at most a second. The notice does not wait for
-     it, and nothing is sent for it. A printer's own key or secure name is not asked about.
+     it, and nothing is sent for it. A printer's own key or secure name is not asked about. The press ends when that second
+     does: until then an answer to a question asked earlier, beside a stop or for a stop sent again, counts as well, and
+     another printer named there takes "Stopped" back, also where the question once more gets no answer (KAN-14583).
    - Only the id a press had confirms it. A printer whose id is learned meanwhile gets the stop too, and is said to have
      stopped by its own name; the one that was pressed is then "not confirmed". The same goes for another press's word.
    - A printer saved without an id is not called stopped where the one that answers has an id another saved entry holds, or
@@ -227,6 +229,20 @@ None at the moment.
 
 Newest first.
 
+- KAN-14583, `page-target.spec.ts`, "with a key, its address names the same entry now, and where it was there answers: %s":
+  for the row "another" the stop now goes to the entry's old address, where before nothing went. Only this entry is saved
+  there, and the printer that answers has an id saved nowhere here: at the entry's own saved address that always gets the
+  stop, as it may be this printer set up afresh (KAN-14344). In its table `goes.with` for "the same entry" is now all four
+  answers, as `goes.without` already had it. The rows "nothing", "another with a key", "another without one" and "two
+  others" are unchanged.
+- KAN-14583, `stop-own-word.spec.ts`: three tests added for one fault. Once "Stopped" had ended the press, an earlier
+  question's answer that named another printer at the address was noted nowhere, also in the second the address is asked
+  once more, so "Stopped" stood. "taken back once: a notice that was closed after that does not come back" was red for it
+  and is unchanged. Added: "the question once more gets no answer, and the one beside the stop names a printer saved here
+  as another 300 ms after "Stopped": taken back", "a stop sent again is asked about by itself: its answer names a printer
+  saved here as another in the second asked once more, which gets no answer: taken back", and, for a printer saved without
+  an id, "a stop sent again is asked about by itself, and another real name answers in the second asked once more: taken
+  back".
 - KAN-14583, `stop-own-connection.spec.ts`, "one that answers there %s, while the old id is still listed: nothing goes
   there, as before": three of its four rows, by another name, by no name and by a name every printer has, held the old
   rule. Being listed, or online in the account, proves nothing in a press: at the card's own saved address an id saved
