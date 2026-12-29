@@ -104,7 +104,21 @@ export const newClientId = (): string => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-const restoredLocal = read<SetupLocal>(LOCAL_KEY)
+/** Set while a page of this tab is up. A reload takes it away first; a duplicated tab copies it. */
+const LIVE_KEY = 'muon.setup.live'
+
+/**
+ * A duplicated tab gets a copy of this tab's storage while this tab goes on. It is another page: it takes its own id and no
+ * claim, so that letting go of the one never releases the other.
+ */
+const duplicated = read<{ up: boolean }>(LIVE_KEY).up === true
+write(LIVE_KEY, { up: true })
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => write(LIVE_KEY, { up: false }))
+  window.addEventListener('pageshow', () => write(LIVE_KEY, { up: true }))
+}
+
+const restoredLocal: Partial<SetupLocal> = duplicated ? {} : read<SetupLocal>(LOCAL_KEY)
 
 export const setupState = Vue.observable({
   state: null as SetupState | null,
@@ -125,6 +139,8 @@ export const setupState = Vue.observable({
   /** When `pending` was first seen in the current undecided stretch: the printer is preparing, not failing. */
   pendingSince: null as number | null,
   lostWrite: null as LostWrite | null,
+  /** The last request got no answer, or only a gateway's: the printer can't be reached just now. Never its refusal. */
+  unreachable: false,
   gate: null as SetupGate | null,
   local: {
     clientId: typeof restoredLocal.clientId === 'string' ? restoredLocal.clientId : newClientId(),
@@ -223,6 +239,7 @@ export const resetSetupState = () => {
   setupState.gate = null
   if (setupState.local.claimed) setLocal({ claimed: false })
   setupState.lostWrite = null
+  setupState.unreachable = false
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null

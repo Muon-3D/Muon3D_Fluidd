@@ -4,7 +4,7 @@ import SetupWifiSteps from '../SetupWifiSteps.vue'
 import SetupStepCard from '../SetupStepCard.vue'
 import { joinErrorCopy, validPsk } from '@/services/muon-setup/wifiCopy'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
-import type { SetupClient } from '@/services/muon-setup/client'
+import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import networkPhone from '@/services/muon-setup/__tests__/fixtures/state.02-network-phone-driver.json'
@@ -62,6 +62,47 @@ beforeEach(() => {
 })
 
 afterEach(() => { vi.restoreAllMocks() })
+
+describe('a printer that cannot be reached', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  const answering = (claim: () => Response) => createSetupClient({
+    overBluetooth: true,
+    transport: { fetch: async (_path, init) => init?.method === 'POST' ? claim() : new Response(JSON.stringify({ result: copy(newState) })) }
+  })
+  const ok = () => new Response(JSON.stringify({ result: { ok: true, error: null, state: null } }))
+
+  it('says so after a 502, which is no refusal, and goes on when the next try succeeds', async () => {
+    vi.useFakeTimers()
+    setupState.state = copy(newState)
+    let claims = 0
+    const wrapper = mount(answering(() => ++claims === 1 ? new Response('Bad Gateway', { status: 502 }) : ok()))
+    await (wrapper.vm as any).start()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).not.toContain('refused that')
+    expect((wrapper.vm as any).writeError).toBe('app.muon.setup.reconnecting.unreachable')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(claims).toBeGreaterThan(1)
+    expect((wrapper.vm as any).writeError).toBeNull()
+    expect(tid(wrapper, 'setup-unreachable').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('shows the words while it lasts, and a real refusal keeps the printer\'s own', async () => {
+    setupState.state = copy(newState)
+    const away = mount(answering(() => new Response('', { status: 504 })))
+    await (away.vm as any).start()
+    await away.vm.$nextTick()
+    expect((away.vm as any).writeError).toBe('app.muon.setup.reconnecting.unreachable')
+    away.destroy()
+    const no = mount(answering(() => new Response(JSON.stringify({ error: { code: 403, message: 'Not from this page.' } }), { status: 403 })))
+    await (no.vm as any).start()
+    await no.vm.$nextTick()
+    expect((no.vm as any).writeError).toContain('Not from this page.')
+    expect(tid(no, 'setup-unreachable').exists()).toBe(false)
+    no.destroy()
+  })
+})
 
 describe('S1 Start', () => {
   it("claims the driver first, then posts the owner's clock, and leaves the language for the first thing the person sets", async () => {

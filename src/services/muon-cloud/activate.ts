@@ -7,7 +7,7 @@
  * dashboard layout lives there), and the socket client adopts a WebSocket that
  * runs through the gateway. Nothing above that layer knows the difference.
  */
-import { waitsForSetup } from '@/services/muon-setup/waiting'
+import { isNewPrinter, openSetup } from '@/services/muon-setup/waiting'
 import Vue from 'vue'
 import store from '@/store'
 import { appInit } from '@/init'
@@ -772,8 +772,9 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
         Vue.$socket.connect(config.apiConfig.socketUrl)
       }
       const connected = config.apiConnected === true
-      if (!connected && waitsForSetup(instance.apiUrl)) {
-        // It answered: it takes only its set-up now, and Control is on the way there.
+      if (!connected && isNewPrinter(instance.apiUrl, instance.endpointId)) {
+        // It was opened, and answered that it is new: its set-up is the way into it.
+        openSetup()
         return false
       }
       if (!connected) {

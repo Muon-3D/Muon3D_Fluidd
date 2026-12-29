@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import VueRouter from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { installSetupFirst, notePrinterNotYet, noteSetupState, notYet, notYetReason, printerIsReady, setupInstead, waitsForSetup } from '../waiting'
+import { installSetupFirst, isNewPrinter, noteNormalAnswer, notePrinterNotYet, noteSetupState, notYet, notYetReason, printerIsReady, waitsForSetup } from '../waiting'
 import { NewPrinter, SETUP } from './new-printer'
 
 Vue.use(VueRouter)
@@ -36,48 +36,75 @@ describe('what a new printer answers to anything but its set-up', () => {
 })
 
 describe('the way to its set-up', () => {
-  it('starts by itself from the printer\'s own page, once, and leaves Not now alone', async () => {
+  const brandNew = () => new NewPrinter().ask({ via: 'lan', method: 'GET', path: SETUP }).body
+  const install = (router: VueRouter, printing = false, suffix = '8A7F') =>
+    installSetupFirst({ router, apiUrl: () => HERE, printing: () => printing, suffixAt: async () => suffix })
+
+  it('starts by itself from the first page on a new printer\'s own address, once, and Back leads back', async () => {
     const router = await routerAt('/')
-    installSetupFirst({ router, apiUrl: () => HERE, isItsPage: () => false, suffixAt: async () => '8A7F' })
-    notePrinterNotYet(HERE, 'nobody_pressed_yet')
+    install(router)
+    noteSetupState(HERE, brandNew())
     await settled()
     expect(router.currentRoute.path).toBe('/printers/new/8a7f')
     await router.push('/')
-    notePrinterNotYet(HERE, 'nobody_pressed_yet')
+    noteSetupState(HERE, brandNew())
     await settled()
     expect(router.currentRoute.path).toBe('/')
   })
 
-  it('also when the printer said it before the page was there', async () => {
-    vi.resetModules()
-    const early = await import('../waiting')
-    early.notePrinterNotYet(HERE, 'nobody_pressed_yet')
-    const router = await routerAt('/')
-    early.installSetupFirst({ router, apiUrl: () => HERE, isItsPage: () => false, suffixAt: async () => '' })
-    await settled()
-    // It did not say who it is: the page that needs no name.
-    expect(router.currentRoute.path).toBe('/setup')
-  })
-
-  it('takes the place of each of its pages, and of no other printer\'s', async () => {
+  it('takes nobody off a printer\'s page', async () => {
     const router = await routerAt('/mallow-8a7f/jobs')
-    installSetupFirst({ router, apiUrl: () => ANOTHER, isItsPage: slug => slug === 'mallow-8a7f', suffixAt: async () => '8a7f' })
-    notePrinterNotYet(`${ANOTHER}/`, 'nobody_pressed_yet')
+    install(router)
+    noteSetupState(HERE, brandNew())
     await settled()
-    expect(router.currentRoute.path).toBe('/printers/new/8a7f')
-    // What the router asks before it opens one (router/index.ts).
-    expect(setupInstead('mallow-8a7f')).toBe('/printers/new/8a7f')
-    expect(setupInstead('walnut-8987')).toBeNull()
-    printerIsReady(ANOTHER)
-    expect(setupInstead('mallow-8a7f')).toBeNull()
+    expect(router.currentRoute.path).toBe('/mallow-8a7f/jobs')
+    expect(waitsForSetup(HERE)).toBe(true)
   })
 
-  it('is not taken for a printer Control is not on', async () => {
-    const router = await routerAt('/walnut-8987')
-    installSetupFirst({ router, apiUrl: () => HERE, isItsPage: () => true, suffixAt: async () => '8a7f' })
-    notePrinterNotYet(ANOTHER, 'nobody_pressed_yet')
+  it('goes nowhere on a refusal alone, nor while a print is known', async () => {
+    const router = await routerAt('/')
+    install(router)
+    notePrinterNotYet(HERE, 'nobody_pressed_yet')
     await settled()
-    expect(router.currentRoute.path).toBe('/walnut-8987')
+    expect(router.currentRoute.path).toBe('/')
+    printerIsReady(HERE)
+    install(router, true)
+    noteSetupState(HERE, brandNew())
+    await settled()
+    expect(router.currentRoute.path).toBe('/')
+  })
+})
+
+describe('the fact that a printer is not set up', () => {
+  const SHARED = 'https://managed.muon.invalid'
+
+  it('is held for 30 seconds at most: older than that it is not known', () => {
+    vi.useFakeTimers()
+    notePrinterNotYet(ANOTHER, 'setup_not_finished')
+    vi.advanceTimersByTime(29_000)
+    expect(waitsForSetup(ANOTHER)).toBe(true)
+    vi.advanceTimersByTime(2000)
+    expect(waitsForSetup(ANOTHER)).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('belongs to the full id, never to an address several printers share', async () => {
+    const { MANAGED_API_URL } = await import('@/services/muon-cloud/origin')
+    notePrinterNotYet(MANAGED_API_URL, 'setup_not_finished')
+    expect(waitsForSetup(MANAGED_API_URL)).toBe(false)
+    notePrinterNotYet(MANAGED_API_URL, 'setup_not_finished', { id: 'aa'.repeat(32) })
+    expect(waitsForSetup(MANAGED_API_URL, 'aa'.repeat(32))).toBe(true)
+    expect(waitsForSetup(MANAGED_API_URL, 'bb'.repeat(32))).toBe(false)
+    expect(waitsForSetup(SHARED, 'bb'.repeat(32))).toBe(false)
+  })
+
+  it('falls with a normal answer of that printer, not with what it always answers', () => {
+    notePrinterNotYet(ANOTHER, 'setup_not_finished')
+    noteNormalAnswer(ANOTHER, '/server/muon/identity')
+    expect(waitsForSetup(ANOTHER)).toBe(true)
+    noteNormalAnswer(ANOTHER, '/server/files/list')
+    expect(waitsForSetup(ANOTHER)).toBe(false)
+    expect(isNewPrinter(ANOTHER)).toBe(false)
   })
 })
 

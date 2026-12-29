@@ -1004,12 +1004,14 @@ app:
         body: "{name} isn't set up yet. A network is chosen in its set-up, and it takes everything else once its set-up is done."
         press_body: "Press the knob on {name} once. Then it opens."
         go: Set up
+        finish: Finish its set-up
       connecting:
         title: Connecting to your printer…
         preparing: Preparing the printer…
         stay_on_wifi: Make sure this phone is still on the Wi-Fi network {ssid}.
       reconnecting:
         title: Reconnecting to {name}…
+        unreachable: "{name} can't be reached right now, trying again."
         check_screen: >-
           Check the printer's screen. If this phone left {name}'s Wi-Fi, join
           {ssid} again.

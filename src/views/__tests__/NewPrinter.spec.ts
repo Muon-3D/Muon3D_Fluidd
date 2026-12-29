@@ -10,7 +10,8 @@ const client = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
   release: vi.fn(async () => {}),
-  stopPrinter: vi.fn(async () => true),
+  stopTarget: vi.fn(() => null),
+  learnPrinter: vi.fn(async () => {}),
   get: vi.fn(async () => null),
   post: vi.fn(async () => null),
   options: vi.fn(async () => ({ languages: [] }))
@@ -172,6 +173,27 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     const link = wrapper.find('[data-tid="new-printer-not-now"]')
     expect(link.attributes('href')).toBe('#/')
     expect(client.start).not.toHaveBeenCalled()
+  })
+
+  it('has the stop at every step, also before Start and before a Bluetooth link', async () => {
+    hosted.route = { kind: 'bluetooth', printer: null }
+    const wrapper = mountPage()
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+  })
+
+  it('a reloaded page goes on with the set-up it holds', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ result: { suffix: '8987' } }) }))
+    client.get.mockImplementation(async () => {
+      setupState.state = { state: 'in_progress', printer: { name: 'Walnut' }, driver: { kind: 'web', client_id: setupState.local.clientId } } as never
+      return setupState.state as never
+    })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    await settled(wrapper)
+    expect(client.start).toHaveBeenCalledTimes(1)
+    wrapper.destroy()
   })
 
   it('Start set-up starts the muon-setup client and shows the walkthrough', async () => {

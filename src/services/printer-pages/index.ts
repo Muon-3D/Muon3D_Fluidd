@@ -480,7 +480,10 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     }
     // In the middle of its set-up it answers a look, and nothing else: its state says whether it is one of those.
     if (identity?.setup === 'new' || identity?.setup === 'in_progress') {
-      httpClientActions.get<{ result: SetupState }>('/server/muon/setup', { timeout }).then(r => noteSetupState(apiUrl, r.data?.result)).catch(() => {})
+      const who = { id: typeof identity.endpoint_id === 'string' ? identity.endpoint_id : '', suffix: typeof identity.suffix === 'string' ? identity.suffix : '' }
+      httpClientActions.get<{ result: SetupState }>('/server/muon/setup', { timeout })
+        .then(r => { if (printerOnNow() === asked) noteSetupState(apiUrl, r.data?.result, who) })
+        .catch(() => {})
     }
     const slug = slugForIdentity(identity as any)
     if (!slug) return null

@@ -48,9 +48,9 @@
     >
       {{ joinElsewhere }}
       <router-link
-        v-if="notSetUp"
+        v-if="notSetUp && setupLink"
         class="cbtn cbtn--sm"
-        to="/setup"
+        :to="setupLink"
         data-tid="wifi-go-to-setup"
       >
         {{ $t('app.muon.setup.not_set_up.go') }}
@@ -554,7 +554,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import '@/icons/more'
 import { useAuxApi } from '@/aux_api/useAuxApi'
 import { PANEL_ONLY_NOTE, classifyRefusal, isPanelOnlyRefusal, notYetMessage, refusedHere, routeFor, panelOnlyMessage } from '@/services/wifi/panel-only'
-import { notYet, notePrinterNotYet, waitsForSetup } from '@/services/muon-setup/waiting'
+import { notYet, notePrinterNotYet, setupPage, waitsForSetup } from '@/services/muon-setup/waiting'
 import { refreshGatePermissions, valueFor } from '@/services/gates'
 import { selectedSettingsKey } from '@/services/settings/printer'
 import type { RefusalKind } from '@/services/wifi/panel-only'
@@ -659,6 +659,10 @@ export default class WifiManagerCard extends Vue {
   /** The printer is new: a network is joined in its set-up. */
   get notSetUp (): boolean {
     return waitsForSetup(this.$store.state?.config?.apiUrl ?? '')
+  }
+
+  get setupLink () {
+    return setupPage()
   }
 
   /** Why no network can be joined from this page, and where it is done instead; null when it can. */

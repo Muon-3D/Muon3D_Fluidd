@@ -4,12 +4,14 @@
  * - `nobody_pressed_yet`: nobody has pressed its knob since it was new. Also after the set-up, until the first press.
  * - `setup_not_finished`: its set-up is not through. Until then it can be looked at, and set up.
  *
- * Neither is an error. Control goes to the printer's set-up by itself, and says nothing in red: this file is where the
- * answers come together and where the way there starts. Nothing is asked of the printer for it.
+ * Neither is an error. Nobody is moved off a printer's page for it: the page says so in one line, with the way to the
+ * set-up. Only Control's first page, on the own address of a printer that says it is new, goes there by itself. This file
+ * is where the answers come together.
  */
 import type VueRouter from 'vue-router'
 import type { RawLocation } from 'vue-router'
 import Vue from 'vue'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { isUndecidedState, type SetupState } from './types'
 
 export type NotYet = 'nobody_pressed_yet' | 'setup_not_finished'
@@ -24,10 +26,17 @@ export function notYetReason (answer: unknown): NotYet | null {
   return notYetReason(data) ?? (error && error !== answer ? notYetReason((error as { data?: unknown }).data) : null)
 }
 
+/** How long the fact "not set up" is held. Older than this it is not known, which is not the same as "not set up". */
+export const FRESH_MS = 30_000
+
 /** The printer that said so last. */
 export const notYet = Vue.observable({
   apiUrl: '',
+  /** Its full id, '' while nothing has said it. */
+  id: '',
   reason: null as NotYet | null,
+  /** Its own set-up state said 'new', or a search did. A refusal alone never says this. */
+  brandNew: false,
   /** The last four characters of its identity, which its set-up page is named by. */
   suffix: ''
 })
@@ -36,85 +45,145 @@ interface Ways {
   router: VueRouter;
   /** The printer Control is on. */
   apiUrl: () => string;
-  /** Whether a page is one of that printer's. */
-  isItsPage: (slug: string) => boolean;
+  /** The full id of the printer Control is on, where `apiUrl` is its address; '' otherwise. */
+  idAt?: (apiUrl: string) => string;
+  /** Whether a print is known to be under way, or a heater is on. */
+  printing?: () => boolean;
+  /** Its set-up state, asked after a refusal that did not come with one. */
+  stateAt?: (apiUrl: string) => Promise<SetupState | null | undefined>;
   /** Its four characters, asked of the printer. */
   suffixAt: (apiUrl: string) => Promise<string>;
 }
 
+/** What is known of who said it. */
+export interface Who {
+  id?: string | null;
+  suffix?: string;
+  brandNew?: boolean;
+}
+
 let ways: Ways | null = null
+let expiry: ReturnType<typeof setTimeout> | null = null
 
 const same = (a: string, b: string) => a.replace(/\/+$/, '').toLowerCase() === b.replace(/\/+$/, '').toLowerCase()
 
+const idOf = (apiUrl: string, id?: string | null) => (id || ways?.idAt?.(apiUrl) || '').toLowerCase()
+
+/**
+ * Whether it is the printer the fact is about. By the full id where both are known. By the address only where one is not, and
+ * never by an address that several printers share.
+ */
+const isThat = (apiUrl: string, id: string) =>
+  id && notYet.id ? id === notYet.id : !isTransportApiUrl(apiUrl) && same(notYet.apiUrl, apiUrl)
+
+function hold () {
+  if (expiry !== null) clearTimeout(expiry)
+  expiry = setTimeout(forget, FRESH_MS)
+}
+
+function forget () {
+  if (expiry !== null) clearTimeout(expiry)
+  expiry = null
+  notYet.reason = null
+  notYet.brandNew = false
+}
+
 /** The printer at `apiUrl` answered that it takes only its set-up now. */
-export function notePrinterNotYet (apiUrl: string, reason: NotYet) {
-  const news = !same(notYet.apiUrl, apiUrl) || notYet.reason === null
-  notYet.apiUrl = apiUrl
-  notYet.reason = reason
-  if (news) notYet.suffix = ''
-  // Said again: its page may have come up meanwhile. `news` alone takes the list's place, so that Not now stands.
-  goToSetup(news)
+export function notePrinterNotYet (apiUrl: string, reason: NotYet, who: Who = {}) {
+  const id = idOf(apiUrl, who.id)
+  if (!apiUrl || (!id && isTransportApiUrl(apiUrl))) return
+  const news = notYet.reason === null || !isThat(apiUrl, id)
+  const brandNew = who.brandNew ?? (!news && notYet.brandNew)
+  const becameNew = brandNew && (news || !notYet.brandNew)
+  if (!isThat(apiUrl, id)) notYet.suffix = ''
+  Object.assign(notYet, { apiUrl, id: id || (news ? '' : notYet.id), reason, brandNew, suffix: who.suffix || notYet.suffix })
+  hold()
+  if (!notYet.suffix) learnSuffix(apiUrl)
+  // A refusal does not say whether it is new: its set-up state does, and is asked once.
+  if (news && who.brandNew === undefined) ways?.stateAt?.(apiUrl).then(state => noteSetupState(apiUrl, state, { id })).catch(() => {})
+  // Only when it is news that it is new: Not now stands.
+  if (becameNew) goFromFirstPage()
+}
+
+function learnSuffix (apiUrl: string) {
+  if (!ways || isTransportApiUrl(apiUrl)) return
+  ways.suffixAt(apiUrl).then(suffix => { if (suffix && same(notYet.apiUrl, apiUrl)) notYet.suffix = suffix }).catch(() => {})
 }
 
 /** A printer that a search found, and that says it is new: its set-up page is told where it answered. */
-export function noteFoundNew (apiUrl: string, suffix: string) {
-  Object.assign(notYet, { apiUrl, reason: 'setup_not_finished', suffix })
+export function noteFoundNew (apiUrl: string, suffix: string, id?: string | null) {
+  Object.assign(notYet, { apiUrl, id: (id ?? '').toLowerCase(), reason: 'setup_not_finished', brandNew: true, suffix })
+  hold()
 }
 
 /**
  * The set-up state of the printer at `apiUrl`, read or announced. Only a printer with `capabilities.app_setup` holds
  * everything else back; an older one can be in the middle of its set-up and is used all the same.
  */
-export function noteSetupState (apiUrl: string, state: SetupState | null | undefined) {
+export function noteSetupState (apiUrl: string, state: SetupState | null | undefined, who: Who = {}) {
   if (!state?.capabilities?.app_setup || isUndecidedState(state)) return
-  if (state.state !== 'complete') notePrinterNotYet(apiUrl, state.needs_press ? 'nobody_pressed_yet' : 'setup_not_finished')
-  else if (state.needs_press) notePrinterNotYet(apiUrl, 'nobody_pressed_yet')
+  const said = { ...who, brandNew: state.state === 'new' }
+  if (state.state !== 'complete') notePrinterNotYet(apiUrl, state.needs_press ? 'nobody_pressed_yet' : 'setup_not_finished', said)
+  else if (state.needs_press) notePrinterNotYet(apiUrl, 'nobody_pressed_yet', said)
   else printerIsReady(apiUrl)
 }
 
-/** Its set-up is through and its knob was pressed: it is a printer like any other. */
+/** Its set-up is through and its knob was pressed, or it answered as any printer does: nothing is held about it. */
 export function printerIsReady (apiUrl: string) {
-  if (same(notYet.apiUrl, apiUrl)) { notYet.reason = null; notYet.suffix = '' }
+  if (!isThat(apiUrl, idOf(apiUrl)) && !same(notYet.apiUrl, apiUrl)) return
+  forget()
+  notYet.suffix = ''
 }
 
-/** Whether the printer at `apiUrl` takes only its set-up. */
-export const waitsForSetup = (apiUrl: string): boolean => !!apiUrl && notYet.reason !== null && same(notYet.apiUrl, apiUrl)
+/** What a printer answers also before and during its set-up, which says nothing about whether it is set up. */
+const ALWAYS_OPEN = /^\/?(server\/muon\/(identity|setup|link)|server\/info|server\/connection|access\/)/
 
-const setupPage = (suffix: string): RawLocation => suffix ? `/printers/new/${suffix.toLowerCase()}` : '/setup'
+/** A request was answered as any printer answers it. */
+export function noteNormalAnswer (apiUrl: string, path: string) {
+  if (notYet.reason !== null && !ALWAYS_OPEN.test(path)) printerIsReady(apiUrl)
+}
 
-/** Whether `slug` is the printer Control is on. Before it has answered, only its four characters tell. */
-const isIts = (slug: string): boolean => !!ways && (ways.isItsPage(slug) || (!!notYet.suffix && slug.toLowerCase().endsWith(`-${notYet.suffix.toLowerCase()}`)))
+/** Whether the printer at `apiUrl` is not set up, as far as was heard in the last 30 seconds. */
+export const waitsForSetup = (apiUrl: string, id?: string | null): boolean =>
+  !!apiUrl && notYet.reason !== null && isThat(apiUrl, idOf(apiUrl, id))
+
+/** Whether it is new, by its own set-up state: nothing is printing on it, and it has no pages to use. */
+export const isNewPrinter = (apiUrl: string, id?: string | null): boolean => notYet.brandNew && waitsForSetup(apiUrl, id)
+
+/** The page of its set-up. Null where there is none to name: the website's own address is no printer's. */
+export function setupPage (): RawLocation | null {
+  if (notYet.suffix) return `/printers/new/${notYet.suffix.toLowerCase()}`
+  return notYet.apiUrl.startsWith(window.location.origin) ? '/setup' : null
+}
+
+/** A person opened a new printer: to its set-up, where Back leads back. */
+export function openSetup () {
+  const page = setupPage()
+  if (ways && page) ways.router.push(page).catch(() => {})
+}
 
 let asking: Promise<string> | null = null
 
-/** `first`: the page came up on this printer just now, so also the list of printers makes way. */
-async function goToSetup (first = false) {
+/** Control's first page, on the own address of a printer that is new: its set-up takes the list's place. */
+async function goFromFirstPage () {
   if (!ways) return
-  const { router, apiUrl, suffixAt } = ways
+  const { router, apiUrl, printing, suffixAt } = ways
   const url = notYet.apiUrl
-  const { path, params } = router.currentRoute
-  const ownList = first && path === '/' && url.startsWith(window.location.origin)
-  if (!waitsForSetup(apiUrl()) || !(params?.printer || ownList)) return
+  const stillThere = () => router.currentRoute.path === '/' && isNewPrinter(apiUrl()) && !printing?.()
+  if (!url.startsWith(window.location.origin) || !stillThere()) return
   if (!notYet.suffix) {
     asking ??= suffixAt(url).finally(() => { asking = null })
     const suffix = await asking
-    if (!waitsForSetup(url)) return
+    if (!stillThere()) return
     notYet.suffix = suffix
   }
-  const slug = router.currentRoute.params?.printer
-  if (waitsForSetup(apiUrl()) && (slug ? isIts(slug) : ownList && router.currentRoute.path === '/')) {
-    router.replace(setupPage(notYet.suffix)).catch(() => {})
-  }
+  const page = setupPage()
+  if (page) router.push(page).catch(() => {})
 }
 
-/** Where a page of this printer leads instead: to its set-up, while it takes nothing else. Null for any other page. */
-export function setupInstead (slug: string | undefined): RawLocation | null {
-  return ways && slug && waitsForSetup(ways.apiUrl()) && isIts(slug) ? setupPage(notYet.suffix) : null
-}
-
-/** From here on Control goes to the set-up of a printer that says it takes nothing else. */
+/** From here on Control knows where the set-up of a new printer is. */
 export function installSetupFirst (to: Ways) {
   ways = to
   // The printer may have said it before there was a page.
-  to.router.onReady(() => goToSetup(true))
+  to.router.onReady(() => goFromFirstPage())
 }

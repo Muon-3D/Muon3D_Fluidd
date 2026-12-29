@@ -36,7 +36,8 @@ async function stopWorks (page: Page, printer: NewPrinter) {
   })).toBe(true)
   await stop.click()
   await expect(page.getByTestId('setup-estop-said').last()).toHaveText('Stopped')
-  expect(printer.asked.filter(a => a.path === '/printer/emergency_stop')).toHaveLength(before + 1)
+  // By every way there is, so not only once.
+  expect(printer.asked.filter(a => a.path === '/printer/emergency_stop').length).toBeGreaterThan(before)
 }
 
 async function chooseWifi (page: Page, options: { plain: boolean }) {
@@ -95,10 +96,12 @@ test.describe('over the printer\'s hotspot', () => {
     await expect(page.getByRole('heading', { name: 'Set up your M1' })).toBeVisible()
   })
 
-  test('a page of the printer opened by its address goes to the set-up, too', async ({ page }) => {
+  test('a page of the printer opened by its address stays, with a line to its set-up', async ({ page }) => {
     await servedByNewPrinter(page)
     await page.goto(`${HOTSPOT}/mallow-8a7f/wifi`)
     await ready(page)
+    await expect(page).toHaveURL(/mallow-8a7f\/wifi/)
+    await page.getByTestId('setup-line-finish').click()
     await expect(page.getByRole('heading', { name: 'Set up your M1' })).toBeVisible()
     await noComplaint(page)
   })

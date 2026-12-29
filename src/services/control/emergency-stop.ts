@@ -250,6 +250,8 @@ export interface StopTarget {
   tried?: KeptKey[];
   /** The saved printers, where there is no `store` to read them from (a card's press). */
   saved?: () => unknown;
+  /** Ways beside those of `StopRoutes.ways`: connections the caller holds open to this printer (the first set-up's). */
+  extra?: () => StopWay[];
 }
 
 export interface StopRoutes {
@@ -2480,6 +2482,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       }
       const own = kept.find(k => sameId(k.id, target.alsoBy))
       add(target, own, true)
+      try {
+        for (const way of target.extra?.() ?? []) ways.push({ way })
+      } catch (error) { console.error('Emergency stop: the caller\'s ways could not be read', error) }
       for (const k of kept) if (k !== own) add({ ...target, id: null, alsoBy: k.id }, k, false)
       pending = ways.length
       alone = !!ways.length && ways.every(({ way }) => way.maybe) && (left || !connectedNow())

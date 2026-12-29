@@ -31,7 +31,7 @@ export type SetupRoute =
   /** A printer on this network, proven to be the one asked for. */
   | { kind: 'lan', origin: string, suffix: string }
   /** Bluetooth: a printer already heard or held, or null to ask the browser's chooser when the person starts. */
-  | { kind: 'bluetooth', printer: NearbyPrinter | null }
+  | { kind: 'bluetooth', printer: NearbyPrinter | null, lan?: { origin: string, suffix: string } }
   /** Hosted, and nothing reached the printer. */
   | { kind: 'none' }
 
@@ -132,9 +132,11 @@ export async function resolveSetupRoute (id: string, signal?: AbortSignal, sourc
   const lan = proven.find(p => sameSuffix(p.suffix, id))
 
   const heard = bluetoothPrinterFor(id, sources)
-  if (heard) return { kind: 'bluetooth', printer: heard }
+  // The address that was proven is kept beside Bluetooth: the stop goes there too.
+  const also = lan ? { lan: { origin: lan.origin, suffix: lan.suffix } } : {}
+  if (heard) return { kind: 'bluetooth', printer: heard, ...also }
   // On another printer's page the chooser is no better guess than saying whose page it is.
-  if (hosted && (sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null }
+  if (hosted && (sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null, ...also }
   if (lan) return { kind: 'lan', origin: lan.origin, suffix: lan.suffix }
   return here ?? { kind: 'none' }
 }

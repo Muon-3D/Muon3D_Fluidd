@@ -9,7 +9,7 @@
   >
     <template #stop>
       <setup-stop
-        :client="client"
+        :client="stopClient"
         :name="shortName"
       />
     </template>
@@ -427,6 +427,8 @@ export default class BluetoothSetupDialog extends Vue {
   private slowTimer: ReturnType<typeof setTimeout> | null = null
   private limitTimer: ReturnType<typeof setTimeout> | null = null
   client: SetupClient | null = null
+  /** What the stop is told: the last connection that was open. */
+  stopClient: SetupClient | null = null
   private session: BleSetupSession | null = null
   /** Bumped by every attempt, so a late answer from an earlier one is dropped. */
   private attempt = 0
@@ -528,7 +530,14 @@ export default class BluetoothSetupDialog extends Vue {
       this.phase = 'failed'
     }
     this.limitTimer = setTimeout(limit, CONNECT_LIMIT_MS)
-    const result = await this.connector(this.printer, { signal: abort.signal, settle: this.settle })
+    const result = await this.connector(this.printer, {
+      signal: abort.signal,
+      settle: this.settle,
+      // The stop has this connection from the moment it is open, also while the printer is still preparing.
+      onTransport: (transport, printerId) => {
+        if (attempt === this.attempt) this.stopClient = createSetupClient({ transport, printerId, overBluetooth: true })
+      }
+    })
     if (attempt !== this.attempt) {
       if (result.ok) result.session.close()
       return
@@ -557,8 +566,9 @@ export default class BluetoothSetupDialog extends Vue {
       this.settle.from ??= Date.now()
       if (setupState.pendingSince !== null) this.settle.pending = true
     }
-    const client = createSetupClient({ transport: session.transport, overBluetooth: true })
+    const client = createSetupClient({ transport: session.transport, printerId: session.printerId, overBluetooth: true })
     this.client = client
+    this.stopClient = client
     // Reads only, every 2 s: they carry the code to the printer's screen.
     client.start()
     session.closed.then(() => this.onDropped(attempt))

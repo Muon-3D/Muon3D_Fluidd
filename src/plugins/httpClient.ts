@@ -3,7 +3,8 @@ import { trackActions } from '@/services/http-actions'
 import { noteHttpRequest } from '@/services/print-start/interrupt'
 import { EventBus } from '@/eventBus'
 import { consola } from 'consola'
-import { notYetReason, notePrinterNotYet } from '@/services/muon-setup/waiting'
+import { noteNormalAnswer, notYetReason, notePrinterNotYet } from '@/services/muon-setup/waiting'
+import { isBackgroundRequest, notYetMessage } from '@/services/muon-setup/refused'
 import axios, { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios'
 import { Globals } from '@/globals'
 import type { Store } from 'vuex'
@@ -90,6 +91,7 @@ const createHttpClient = (store: Store<RootState>) => {
     noteNetworkAnswer()
     switch (response.status) {
       case 200:
+        noteNormalAnswer(response.config.baseURL ?? store.state.config.apiUrl, response.config.url ?? '')
       // We can reasonably assume that successfull moonraker responses
       // determine a user is trusted or authenticated in some way.
         if (
@@ -135,11 +137,14 @@ const createHttpClient = (store: Store<RootState>) => {
       message = error.response.data
     }
 
-    // A printer that is new takes only its set-up: Control goes there, and shows no refusal.
+    // A printer that is new takes only its set-up. Noted; a background read is silent, a press says why.
     const reason = notYetReason(error.response.data)
     if (reason) {
       consola.debug('Not before its set-up', error.config?.url, reason)
       notePrinterNotYet(error.config?.baseURL ?? store.state.config.apiUrl, reason)
+      if (!isBackgroundRequest(error.config?.method, error.config?.url || '')) {
+        EventBus.$emit(notYetMessage(reason, store.getters?.['config/getDisplayName'] || 'The printer'), { type: 'error' })
+      }
       return Promise.reject(error)
     }
 

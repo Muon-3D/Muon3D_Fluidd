@@ -155,7 +155,8 @@ export function searchRows (sources: SearchSources): SearchRow[] {
   for (const row of rows) {
     if (row.linked || row.lan?.link.phase === 'linked' || (row.cloudId && isMine(row.cloudId))) continue
     const setup = row.lan?.setup
-    if (setup === 'new' || setup === 'in_progress') {
+    // In the middle of its set-up it is used as ever; and a print or a fault is said before 'new'.
+    if (setup === 'new' && !['printing', 'paused', 'error'].includes(row.lan?.health?.state ?? '')) {
       row.action = 'set-up'
       row.canLink = false
       row.meta = row.status = 'not set up yet'

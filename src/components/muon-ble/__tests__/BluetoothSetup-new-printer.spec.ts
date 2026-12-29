@@ -178,6 +178,23 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
+  it('sends the stop over the link while the printer is still preparing', async () => {
+    const fetch = vi.fn(async () => new Response('{"result":"ok"}'))
+    const connector = vi.fn((_printer: unknown, options: { onTransport?: (t: object, id: string) => void }) => {
+      options.onTransport?.({ fetch }, 'ab'.repeat(32))
+      return new Promise<BleSetupResult>(() => {})
+    })
+    const wrapper = mount(BluetoothSetupDialog, {
+      propsData: { value: true, printer: MALLOW, connector },
+      stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, BluetoothPrinterRow: true },
+      mocks: { $t: said }
+    })
+    await wrapper.find('[data-tid="setup-estop"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }))
+    wrapper.destroy()
+  })
+
   it('has the emergency stop in the sheet at every moment, and sends it at once', async () => {
     const printer = new NewPrinter()
     const { wrapper, tid, settle } = open(printer)

@@ -1,5 +1,5 @@
 import i18n from '@/plugins/i18n'
-import { waitsForSetup } from '@/services/muon-setup/waiting'
+import { isNewPrinter } from '@/services/muon-setup/waiting'
 import { plateState } from '@/services/plate/reading'
 import { foreignTemperature } from '@/services/foreign-printers/temperatures'
 import { HeaterHistory, heaterText, heaterWord, noPlate, type HeaterTile, type Translator } from '@/services/heater'
@@ -241,8 +241,8 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
   }
   if (e.elsewhere) return 'unreachable'
   if (e.section === 'found' && e.row?.action === 'set-up') return e.row.checkFirst ? 'nearby' : 'new'
-  // Control is on it, or was, and it said that it takes only its set-up.
-  if ((e.saved ?? []).some(s => waitsForSetup(s.apiUrl))) return 'new'
+  // It said just now that it is new. A print, a pause or a fault is said before that.
+  if (!['printing', 'paused', 'error'].includes(e.health) && (e.saved ?? []).some(s => isNewPrinter(s.apiUrl, s.endpointId))) return 'new'
   // Online at the service, but this browser could not reach it: the way in
   // failed, not the printer, so it is not one that needs you.
   // Only when its health came from that way in: a printer Fluidd is on

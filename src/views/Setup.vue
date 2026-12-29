@@ -268,6 +268,7 @@ export default class Setup extends Vue {
     // The page's own client, not Fluidd's socket: it must never run appInit
     // or switch printers (05 §2).
     setupClient().start()
+    setupClient().learnPrinter?.()
     this.loadLanguages()
     this.ticker = window.setInterval(() => { this.now = Date.now() }, 1000)
   }

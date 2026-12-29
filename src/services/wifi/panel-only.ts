@@ -9,7 +9,6 @@
  * other only after a 403 or a 404.
  */
 import Vue from 'vue'
-import i18n from '@/plugins/i18n'
 import { refusal } from '@/services/permissions/api'
 import { notYetReason, type NotYet } from '@/services/muon-setup/waiting'
 
@@ -125,9 +124,7 @@ export function permissionMessage (r: Extract<RefusalKind, { kind: 'permission' 
   return "This printer isn't letting this browser do this."
 }
 
-/** What a printer that is not set up says to an action of its ordinary pages: where the same thing is done now. */
-export const notYetMessage = (reason: NotYet, name: string): string =>
-  i18n.t(reason === 'nobody_pressed_yet' ? 'app.muon.setup.not_set_up.press_body' : 'app.muon.setup.not_set_up.body', { name }).toString()
+export { notYetMessage } from '@/services/muon-setup/refused'
 
 /** What a refused action says. */
 export const panelOnlyMessage = (what: string): string => `${PANEL_ONLY_NOTE}: this printer only lets its own screen ${what}.`

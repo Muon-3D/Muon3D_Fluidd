@@ -1,5 +1,5 @@
 <template>
-  <!-- The emergency stop, there at every moment of set-up: one press, nothing asked, on the way this page has. -->
+  <!-- The emergency stop, there at every moment of set-up: one press, nothing asked. It is the app's own stop. -->
   <div class="setup-stop">
     <button
       type="button"
@@ -21,8 +21,9 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import StopOctagon from '@/components/layout/StopOctagon.vue'
+import { sendStop, stopNotSent, stopShown, stopState, type StopTarget } from '@/services/control/emergency-stop'
 import type { SetupClient } from '@/services/muon-setup/client'
 
 @Component({ components: { StopOctagon } })
@@ -36,13 +37,31 @@ export default class SetupStop extends Vue {
 
   said = ''
   private press = 0
+  private target: StopTarget | null = null
 
-  /** Every press sends, also while an earlier one still waits for its answer. */
+  get phase (): string {
+    return stopState.phase
+  }
+
+  /** Every press sends afresh, over every way there is. With no printer to send to, the press says so. */
   async stop () {
     const press = ++this.press
     this.said = this.$t('app.muon.setup.stop.sending').toString()
-    const stopped = this.client ? await this.client.stopPrinter() : false
-    if (press !== this.press) return
+    const target = this.target = this.client?.stopTarget(this.name) ?? null
+    if (!target) stopNotSent(this.name)
+    const outcome = target ? await sendStop(target) : 'failed'
+    if (press === this.press) this.say(outcome === 'stopped')
+  }
+
+  /** The stop goes on after its first word: a later proof, or one taken back, is said here too. */
+  @Watch('phase')
+  onPhase (phase: string) {
+    if (!this.said || !this.target || stopShown()?.extra !== this.target.extra) return
+    if (phase === 'stopped') this.say(true)
+    else if (phase === 'failed' && !stopState.trying) this.say(false)
+  }
+
+  private say (stopped: boolean) {
     this.said = this.$t(stopped ? 'app.muon.setup.stop.stopped' : 'app.muon.setup.stop.not_confirmed', { name: this.name }).toString()
   }
 }

@@ -1,4 +1,4 @@
-import { notePrinterNotYet, printerIsReady } from '@/services/muon-setup/waiting'
+import { noteFoundNew, printerIsReady } from '@/services/muon-setup/waiting'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { fakePrinter } from '@/services/muon-ble/__tests__/fakes'
@@ -353,11 +353,20 @@ describe('the Printers page', () => {
     const own = entry('local:m', { section: 'local', name: 'Mallow', host: '10.42.0.1', health: 'locked', detail: 'Needs access · 10.42.0.1', saved: [{ name: 'Mallow', apiUrl: 'http://10.42.0.1', socketUrl: '', active: true }] as never })
     const tile = () => printersPage(sources({ directory: { cloud: [], local: [own], found: [] } }))
     expect(tile().groups.flatMap(g => g.tiles)[0].state).toBe('locked')
-    notePrinterNotYet('http://10.42.0.1', 'nobody_pressed_yet')
+    noteFoundNew('http://10.42.0.1', '8a7f')
     expect(tile().groups.flatMap(g => g.tiles)[0]).toMatchObject({ state: 'new', label: 'New', detail: 'Not set up yet' })
     expect(tile().counts.needsYou).toBe(0)
     printerIsReady('http://10.42.0.1')
     expect(tile().groups.flatMap(g => g.tiles)[0].state).toBe('locked')
+  })
+
+  it('says printing, paused and error before new', () => {
+    noteFoundNew('http://10.42.0.1', '8a7f')
+    for (const health of ['printing', 'paused', 'error'] as const) {
+      const own = entry('local:m', { section: 'local', name: 'Mallow', host: '10.42.0.1', health, saved: [{ name: 'Mallow', apiUrl: 'http://10.42.0.1', socketUrl: '', active: true }] as never })
+      expect(printersPage(sources({ directory: { cloud: [], local: [own], found: [] } })).groups.flatMap(g => g.tiles).concat(printersPage(sources({ directory: { cloud: [], local: [own], found: [] } })).printingNow)[0].state).toBe(health)
+    }
+    printerIsReady('http://10.42.0.1')
   })
 })
 

@@ -12,11 +12,12 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
-import { consola } from 'consola'
 import { applyState, driverToken, keepDriverToken, setConnection, setLocal, setupState, undecidedExpired, type SetupGate } from './state'
 import { compareWithPrinter, type Compared, type CompareOptions } from './compare'
 import { thisDevice } from './device'
 import { holdsSetup } from './screen'
+import { CONSOLE_ORIGINS } from '@/services/muon-cloud/api'
+import type { StopAnswer, StopTarget, StopWay } from '@/services/control/emergency-stop'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
 import { isUndecidedState, settleIntervalFor } from './types'
@@ -32,9 +33,7 @@ export const WRITE_TIMEOUT_MS = 10000
 export const DRIVER_RENEW_INTERVAL_MS = 10000
 /** Networks are scanned synchronously on the printer, capped at 15 s (02 §5.5). */
 export const SCAN_TIMEOUT_MS = 20000
-/** How long the emergency stop waits for its answer before it is sent again, and how often it is sent. */
-const STOP_TIMEOUT_MS = 3000
-const STOP_TRIES = 3
+const STOP_PATH = '/printer/emergency_stop'
 /** While somebody at the printer is asked about this page: how often it says that it still waits. */
 export const ASK_AGAIN_MS = 3000
 /** A hung token fetch would otherwise stretch the 1 s reconnect to the write timeout. */
@@ -50,6 +49,9 @@ export class SetupHttpError extends Error {
     this.status = status
   }
 }
+
+/** What something between this page and the printer answers when it cannot reach it. */
+export const GATEWAY_STATUSES = [502, 503, 504]
 
 export interface PostOptions {
   timeoutMs?: number;
@@ -80,8 +82,13 @@ export interface SetupClient {
   release (): Promise<void>;
   /** The characters to compare with the printer's screen. */
   compare (ends?: CompareOptions['ends']): Promise<Compared>;
-  /** The emergency stop, on the way this page has. Resolves to whether the printer said it stopped. */
-  stopPrinter (): Promise<boolean>;
+  /**
+   * What the app's emergency stop (services/control/emergency-stop) is told: this printer, and this page's own connections
+   * as additional ways. Null where this client has no printer: the website's own address is none.
+   */
+  stopTarget (name: string): StopTarget | null;
+  /** Asks who is at this address, so that a stop's answer from there can be proven. */
+  learnPrinter (): Promise<void>;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
    * callers may post it; a refusal is not an error here.
@@ -101,6 +108,8 @@ export interface SetupClientOptions {
   origin?: string;
   /** Send every request here instead of to `origin`. */
   transport?: SetupTransport;
+  /** The printer's full id, where the caller knows it (the Bluetooth link's). */
+  printerId?: string;
   /** Over Bluetooth: no websocket, and the driver claims as `web` (stored as `bluetooth`). */
   overBluetooth?: boolean;
   href?: string;
@@ -171,6 +180,9 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let codeAskedAt = 0
   let reconnectWaitsForVisible = false
   let rpcId = 0
+  let printerId = options.printerId ?? ''
+  /** Stops sent on this page's socket, waiting for their answer. */
+  const stops = new Map<number, (answer: StopAnswer) => void>()
 
   const visible = () => doc.visibilityState !== 'hidden'
   const sendsPlain = () => !options.transport && unencrypted(origin)
@@ -179,7 +191,16 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
-      const response = await doFetch(`${origin}${path}`, { ...init, signal: controller.signal, cache: 'no-store' })
+      let response: Response
+      try {
+        response = await doFetch(`${origin}${path}`, { ...init, signal: controller.signal, cache: 'no-store' })
+      } catch (error) {
+        setupState.unreachable = true
+        throw error
+      }
+      // A gateway's error is no answer of the printer's, and never its refusal.
+      setupState.unreachable = GATEWAY_STATUSES.includes(response.status)
+      if (setupState.unreachable) throw new Error('The printer can\'t be reached right now.')
       const json = await response.json().catch(() => null)
       if (!response.ok) {
         const message = (json as { error?: { message?: string } } | null)?.error?.message ?? response.statusText
@@ -237,7 +258,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   // announces its changes, so it is asked only while there is no state to change: the rest of Control drops the state it
   // holds when it opens a printer, this one included.
   const poll = async () => {
-    if (polling || (socketOpen && setupState.state)) return
+    if (polling || (socketOpen && setupState.state && !setupState.unreachable)) return
     polling = true
     await get()
     polling = false
@@ -287,13 +308,18 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   }
 
   const onMessage = (event: MessageEvent) => {
-    let message: { method?: string, params?: unknown[], id?: number, error?: { code?: number } }
+    let message: { method?: string, params?: unknown[], id?: number, result?: unknown, error?: { code?: number } }
     try {
       message = JSON.parse(typeof event.data === 'string' ? event.data : '')
     } catch {
       return
     }
-    if (message.method === 'notify_muon_setup_changed' && Array.isArray(message.params)) {
+    const stopped = typeof message.id === 'number' ? stops.get(message.id) : undefined
+    if (stopped) {
+      // Only the printer's own "ok" says it stopped.
+      const code = message.error?.code
+      stopped(message.result === 'ok' ? 'stopped' : code === 401 || code === 403 ? 'refused' : 'error')
+    } else if (message.method === 'notify_muon_setup_changed' && Array.isArray(message.params)) {
       applyState(message.params[0] as SetupState)
       settle()
       wantLinkCode()
@@ -335,6 +361,49 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     ws.onmessage = onMessage
     ws.onclose = () => onSocketLost(ws)
     ws.onerror = () => onSocketLost(ws)
+  }
+
+  /** The stop over the Iroh session, which reaches this printer by its own key. */
+  const stopOverTransport: StopWay['send'] = async (signal, report) => {
+    report?.sent()
+    const response = await doFetch(`${origin}${STOP_PATH}`, { method: 'POST', signal, cache: 'no-store' })
+    if (response.status === 401 || response.status === 403) return 'refused'
+    const body: unknown = await response.json().catch((): null => null)
+    return response.ok && !!body && typeof body === 'object' && 'result' in body ? 'stopped' : 'error'
+  }
+
+  const stopOverSocket: StopWay['send'] = (signal, report) => new Promise<StopAnswer>(resolve => {
+    const ws = socket
+    if (!ws || !socketOpen) return resolve('lost')
+    const id = ++rpcId
+    const done = (answer: StopAnswer) => {
+      stops.delete(id)
+      signal.removeEventListener('abort', lost)
+      resolve(answer)
+    }
+    const lost = () => done('lost')
+    stops.set(id, done)
+    signal.addEventListener('abort', lost)
+    try {
+      ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'printer.emergency_stop', id }))
+      report?.sent()
+    } catch {
+      lost()
+    }
+  })
+
+  const stopWays = (): StopWay[] => {
+    if (options.transport) return [{ send: stopOverTransport, open: true }]
+    // Its answer counts only once it is known who is at that address.
+    return socketOpen ? [{ send: stopOverSocket, address: origin, open: true, maybe: true }] : []
+  }
+
+  const learnPrinter = async () => {
+    if (printerId || options.transport || CONSOLE_ORIGINS.includes(origin)) return
+    try {
+      const identity = unwrap<{ endpoint_id?: unknown } | null>(await request('/server/muon/identity', {}, ONESHOT_TIMEOUT_MS))
+      if (typeof identity?.endpoint_id === 'string') printerId = identity.endpoint_id
+    } catch { /* not known: a stop's answer from there stays unproven */ }
   }
 
   const post = async (
@@ -399,11 +468,18 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     if (setupState.local.claimed) setLocal({ claimed: false })
     // Somebody at the printer is asked, or will be: the page says that it is still there until there is an answer.
     if ((kind === 'ask' || kind === 'wait') && running && askTimer === null) {
-      askTimer = setTimeout(() => {
-        askTimer = null
-        if (running && setupState.gate) claimDriver().catch(() => {})
-      }, ASK_AGAIN_MS)
+      askAgain()
     }
+  }
+
+  /** While somebody at the printer is asked. An answer that got lost is asked for again, or the question would hang. */
+  const askAgain = () => {
+    const kind = setupState.gate?.kind
+    if (!running || askTimer !== null || (kind !== 'ask' && kind !== 'wait')) return
+    askTimer = setTimeout(() => {
+      askTimer = null
+      if (running && setupState.gate) claimDriver().then(result => { if (!result) askAgain() }, () => askAgain())
+    }, ASK_AGAIN_MS)
   }
 
   const claimDriver = async () => {
@@ -484,18 +560,21 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       return compareWithPrinter({ ends, post: body => post('driver/compare', body, { rev: false }).catch(() => null) })
     },
 
-    async stopPrinter () {
-      // Sent again rather than waited for: a second stop does no harm, a lost one does.
-      for (let sent = 0; sent < STOP_TRIES; sent++) {
-        try {
-          await request('/printer/emergency_stop', { method: 'POST' }, STOP_TIMEOUT_MS)
-          return true
-        } catch (error) {
-          consola.debug('Emergency stop not confirmed', error)
-        }
+    stopTarget (name) {
+      const own = !options.transport
+      if (own && CONSOLE_ORIGINS.includes(origin)) return null
+      return {
+        id: printerId || null,
+        apiUrl: own ? origin : '',
+        name: name || 'The printer',
+        // Never the app's open connection: that may be another printer's.
+        store: null,
+        lateId: () => printerId || null,
+        extra: stopWays
       }
-      return false
     },
+
+    learnPrinter,
 
     postClock () {
       let tz: string | undefined

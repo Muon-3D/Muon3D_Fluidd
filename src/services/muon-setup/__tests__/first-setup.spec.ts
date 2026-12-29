@@ -143,22 +143,31 @@ describe('a page and a new printer', () => {
     expect(setupState.state?.steps.remote.link).toMatchObject({ code: '482913' })
   })
 
-  it('sends the emergency stop at any moment, claimed or not', async () => {
+  it('has a way for the emergency stop at any moment, claimed or not', async () => {
     const printer = new NewPrinter()
-    expect(await connect(printer).stopPrinter()).toBe(true)
+    const target = connect(printer).stopTarget('Mallow')
+    const [way] = target!.extra!()
+    expect(await way.send(new AbortController().signal)).toBe('stopped')
     expect(printer.asked).toMatchObject([{ method: 'POST', path: '/printer/emergency_stop', status: 200 }])
   })
 
-  it('sends the stop again when no answer comes, and does not say it stopped until the printer has', async () => {
-    let sent = 0
-    const client = createSetupClient({ overBluetooth: true, transport: { fetch: () => ++sent < 3 ? new Promise(() => {}) : Promise.resolve(new Response('{"result":"ok"}')) } })
-    const stopped = client.stopPrinter()
-    await vi.advanceTimersByTimeAsync(6000)
-    expect(await stopped).toBe(true)
-    expect(sent).toBe(3)
-    const silent = createSetupClient({ overBluetooth: true, transport: { fetch: () => new Promise(() => {}) } }).stopPrinter()
-    await vi.advanceTimersByTimeAsync(9000)
-    expect(await silent).toBe(false)
+  it('asks again when the answer is lost while somebody at the printer is being asked', async () => {
+    const answers = [
+      async () => new Response(JSON.stringify({ result: { ok: false, error: { code: 'ask_at_printer', message: '', detail: {} } } })),
+      async (): Promise<Response> => { throw new TypeError('lost') },
+      async () => new Response(JSON.stringify({ result: { ok: true } }))
+    ]
+    let claims = 0
+    const client = createSetupClient({
+      overBluetooth: true,
+      transport: { fetch: (path, init) => init?.method === 'POST' ? answers[Math.min(claims++, 2)]() : new Promise(() => {}) }
+    })
+    clients.push(client)
+    client.start()
+    await client.claimDriver()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(claims).toBe(3)
+    expect(setupState.gate).toBeNull()
   })
 
   it('a printer that does not know yet whether it is new is preparing, not set up', () => {

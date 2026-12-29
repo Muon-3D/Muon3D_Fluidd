@@ -11,6 +11,15 @@
         {{ $t('app.muon.setup.reconnecting.check_screen', { name, ssid: hotspotSsid }) }}
       </template>
     </p>
+    <!-- No answer, or only a gateway's: the page keeps asking, and goes on when the printer answers. -->
+    <p
+      v-if="unreachable && !writeError"
+      class="muon-setup-steps__muted"
+      role="status"
+      data-tid="setup-unreachable"
+    >
+      {{ $t('app.muon.setup.reconnecting.unreachable', { name }) }}
+    </p>
     <!-- The printer answered, but its software has no set-up (a 404): say so, as /setup does. -->
     <setup-step-card
       v-if="unavailable"
@@ -907,7 +916,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { SetupHttpError, type PostOptions, type SetupClient } from '@/services/muon-setup/client'
+import { GATEWAY_STATUSES, POLL_INTERVAL_MS, SetupHttpError, type PostOptions, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
 import { holdsSetup, screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, previousStep } from '@/services/muon-setup/steps'
@@ -1281,6 +1290,7 @@ export default class SetupWifiSteps extends Vue {
 
   beforeDestroy () {
     this.gone = true
+    if (this.claimAgain !== null) clearTimeout(this.claimAgain)
     this.cancelAutoWait?.()
     if (this.hintTimer !== null) clearTimeout(this.hintTimer)
     if (this.ticker !== null) clearInterval(this.ticker)
@@ -1376,6 +1386,17 @@ export default class SetupWifiSteps extends Vue {
     this.writeError = null
   }
 
+  get unreachable (): boolean {
+    return setupState.unreachable
+  }
+
+  private get cannotReach (): string {
+    return this.$t('app.muon.setup.reconnecting.unreachable', { name: this.name }).toString()
+  }
+
+  /** Start's claim got no answer: it is made again until one comes. A claim twice does no harm. */
+  private claimAgain: ReturnType<typeof setTimeout> | null = null
+
   /** Posts a write, and says why it was refused. Resolves to whether it went through. */
   async write (path: string, body: Record<string, unknown> = {}, opts?: PostOptions): Promise<boolean> {
     if (this.busy) return false
@@ -1393,9 +1414,9 @@ export default class SetupWifiSteps extends Vue {
       if (!setupState.gate) this.writeError = writeErrorCopy(result.error, this.name)
       return false
     } catch (error) {
-      this.writeError = error instanceof SetupHttpError
-        ? `${this.name} refused that: ${error.message}`
-        : String((error as Error)?.message ?? error)
+      this.writeError = !(error instanceof SetupHttpError)
+        ? String((error as Error)?.message ?? error)
+        : GATEWAY_STATUSES.includes(error.status) ? this.cannotReach : `${this.name} refused that: ${error.message}`
       return false
     } finally {
       this.busy = false
@@ -1412,8 +1433,11 @@ export default class SetupWifiSteps extends Vue {
     this.writeError = null
     try {
       const claimed = await this.client.claimDriver()
-      if (!claimed) this.writeError = this.$t('app.muon.setup.start.no_answer', { name: this.name }).toString()
-      else if (!claimed.ok && !setupState.gate) this.writeError = writeErrorCopy(claimed.error, this.name)
+      if (!claimed) {
+        this.writeError = this.cannotReach
+        if (this.claimAgain !== null) clearTimeout(this.claimAgain)
+        if (!this.gone) this.claimAgain = setTimeout(() => { this.claimAgain = null; this.start() }, POLL_INTERVAL_MS)
+      } else if (!claimed.ok && !setupState.gate) this.writeError = writeErrorCopy(claimed.error, this.name)
       // The clock and time zone: only this page knows the owner's (02 §5.4). Nothing waits for it.
       else if (claimed.ok) this.client.postClock()
     } catch (error) {

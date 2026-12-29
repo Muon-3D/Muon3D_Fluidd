@@ -43,6 +43,7 @@
         v-if="showBanner"
         :style="{ '--muon-banner-overlap': 'var(--muon-bar-height)' }"
       />
+      <setup-line v-if="!managedConsoleRoute" />
       <!-- <pre>authenticated {{ authenticated }}, socketConnected {{ socketConnected }}, apiConnected {{ apiConnected }}</pre> -->
       <v-container
         fluid
@@ -232,6 +233,7 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
+import SetupLine from '@/components/muon-setup/SetupLine.vue'
 import { klipperShutdowns, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { stopRoutes } from '@/services/control/stop-ways'
@@ -268,6 +270,7 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
     ConnectionBanner,
     ControlBanner,
     StopNotice,
+    SetupLine,
     RecoveryBanner,
     UploadProgress,
     ConnectingScreen,
