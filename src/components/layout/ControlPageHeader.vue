@@ -38,7 +38,7 @@ export default class ControlPageHeader extends Vue {
         : this.signIn || cloudState.ready ? null : undefined,
       staff: accountProducts(account),
       links: { account: accountsHostAccountUrl() },
-      routes: { control: this.go(CONTROL_ROUTES.control), slicer: this.go(CONTROL_ROUTES.slicer) },
+      routes: { control: this.go(CONTROL_ROUTES.control) },
       keep: () => leavingLoses(this.$store),
       newTab: true,
       settings: this.go('/settings/appearance'),

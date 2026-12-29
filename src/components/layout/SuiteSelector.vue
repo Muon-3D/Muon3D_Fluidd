@@ -40,16 +40,15 @@ export default defineComponent({
         if (!isNavigationFailure(error)) throw error
       }
     }
-    const product = () => (vm.$route.name ? vm.$route.name.startsWith('Slice') : /^\/slice(?:\/|$)/.test(vm.$route.path)) ? 'slicer' : 'control'
     const staff = () => accountProducts(cloudState.account)
     const keep = () => leavingLoses(vm.$store)
     onMounted(() => {
       const app = productsFor().find(p => p.id === 'app')
       const options: HeaderOptions = {
-        product: product(),
+        product: 'control',
         staff: staff(),
         keep,
-        routes: { control: go(CONTROL_ROUTES.control), slicer: go(CONTROL_ROUTES.slicer) },
+        routes: { control: go(CONTROL_ROUTES.control) },
         links: app?.address ? { app: appLinkFor(navigator.userAgent, app.address) } : undefined,
         scan: /android|iphone|ipad|ipod/i.test(navigator.userAgent) ? undefined : value => { scan.value = value },
         onProducts (shown) {
@@ -64,7 +63,7 @@ export default defineComponent({
       }
       header = mountHeader(start.value!, null, options)
     })
-    watch(() => vm.$route.fullPath, () => { header.close(); header.update({ product: product() }) })
+    watch(() => vm.$route.fullPath, () => header.close())
     watch([staff, () => open.value && keep()], () => header.update({ staff: staff() }))
     onBeforeUnmount(() => header?.destroy())
     return { start, scan }

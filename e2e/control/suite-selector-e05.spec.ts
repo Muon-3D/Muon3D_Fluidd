@@ -283,13 +283,21 @@ test.describe('cloud', () => {
     expect(context.pages()).toHaveLength(1)
   })
 
-  test('2.1b Slicer stays in this tab', async ({ page, context }) => {
+  test('Slicer follows its own site in this tab', async ({ page, context }) => {
+    const url = 'https://slicer.muon3d.com/'
+    await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '' }))
     await selector(page).click()
+    await expect(page.getByTestId('suite-item-slicer')).toHaveAttribute('href', url)
     await page.getByTestId('suite-item-slicer').click()
-    await expect(page).toHaveURL(/\/slice$/)
-    await expect(selector(page)).toHaveAccessibleName('Muon3D Slicer: switch product')
-    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
+    await expect(page).toHaveURL(url)
     expect(context.pages()).toHaveLength(1)
+  })
+
+  test('a direct Slice link still embeds the slicer within Control', async ({ page }) => {
+    await visit(page, '/slice')
+    await expect(page).toHaveURL(/\/slice$/)
+    await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
+    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
   })
 
   test('2.1b keyboard', async ({ page }) => {

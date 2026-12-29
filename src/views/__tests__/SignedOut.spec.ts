@@ -31,6 +31,9 @@ describe('nearby printer state after signing out', () => {
     await header.get('[data-tid=suite-selector]').trigger('click')
     expect(header.findAll('[role=menuitem]').length).toBe(5)
     expect(header.get('[data-tid=suite-item-library]').attributes('target')).toBe('_blank')
+    expect(header.get('[data-tid=suite-item-slicer]').attributes()).toMatchObject({
+      href: 'https://slicer.muon3d.com/', target: '_blank', rel: 'noopener noreferrer'
+    })
     await header.get('[data-tid=topbar-sign-in]').trigger('click')
     expect((w.vm as SignedOut).accountDialog).toBe(true)
     w.destroy()

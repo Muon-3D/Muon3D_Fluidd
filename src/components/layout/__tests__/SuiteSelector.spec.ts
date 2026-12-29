@@ -5,6 +5,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { stopMarks, stopState } from '@/services/control/emergency-stop'
 import { running } from '@/services/control/stop-running'
 import { countedSend } from '@/services/print-many/sends-running'
+import list from '@/services/suite/muon-products.json'
 import SuiteSelector from '../SuiteSelector.vue'
 
 vi.mock('@/services/muon-cloud/state', async () => {
@@ -63,11 +64,14 @@ afterEach(async () => {
 })
 
 describe('SuiteSelector', () => {
-  it('has Library as a native link and Slicer as a page of Control, reachable by keyboard', async () => {
+  it('offers Library and Slicer as native links reachable by keyboard even within Slice', async () => {
     const { wrapper, trigger, row, key, push } = selector('/slice')
     await trigger.trigger('click')
-    expect(row('slicer').attributes('aria-current')).toBe('page')
-    expect(row('control').attributes('aria-current')).toBeUndefined()
+    expect(row('control').attributes('aria-current')).toBe('page')
+    expect(row('slicer').attributes('aria-current')).toBeUndefined()
+    expect(row('slicer').element.tagName).toBe('A')
+    expect(row('slicer').attributes('href')).toBe(list.products.find(p => p.id === 'slicer')!.address)
+    expect(row('slicer').attributes('target')).toBeUndefined()
     expect(document.activeElement).toBe(row('control').element)
     await key('ArrowDown')
     const library = row('library')
@@ -84,7 +88,7 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
-  it.each([['/', 'Control'], ['/slice', 'Slicer']])('at %s the bar names the product the menu ticks: %s', async (path, name) => {
+  it.each([['/', 'Control'], ['/slice', 'Control']])('at %s the bar names the product the menu ticks: %s', async (path, name) => {
     const { wrapper, trigger, row } = selector(path)
     // Two words, not "MUON3DControl": the button's name has to hold the words people see.
     const seen = trigger.text().replace(/\s+/g, ' ')
@@ -93,6 +97,19 @@ describe('SuiteSelector', () => {
     expect(trigger.attributes('aria-label')!.toLowerCase()).toContain(seen.toLowerCase())
     await trigger.trigger('click')
     expect(row(name.toLowerCase()).attributes('aria-current')).toBe('page')
+    wrapper.destroy()
+  })
+
+  it('follows Slicer without pushing a route, and Control returns to All printers locally', async () => {
+    const { wrapper, trigger, row, push } = selector('/printer/slice')
+    await trigger.trigger('click')
+    const slicer = row('slicer')
+    slicer.element.addEventListener('click', e => e.preventDefault(), { once: true })
+    await slicer.trigger('click')
+    expect(push).not.toHaveBeenCalled()
+    await trigger.trigger('click')
+    await row('control').trigger('click')
+    expect(push).toHaveBeenCalledWith('/')
     wrapper.destroy()
   })
 
@@ -124,6 +141,10 @@ describe('SuiteSelector', () => {
     const busy = selector('/', [{ complete: false, cancelled: false }])
     await busy.trigger.trigger('click')
     expect(busy.row('library').attributes()).toMatchObject(newTab)
+    expect(busy.row('slicer').attributes()).toMatchObject({
+      href: 'https://slicer.muon3d.com/', target: '_blank', rel: 'noopener',
+      'aria-label': 'Slicer Prepare a model for the M1, opens in a new tab'
+    })
     expect(busy.wrapper.find('[data-tid="suite-menu-note"]').text()).toBe('Opens in a new tab, so the upload carries on.')
     busy.wrapper.destroy()
 
