@@ -39,6 +39,7 @@ import * as iroh from '@/services/muon-cloud/iroh'
 import * as bluetooth from '@/services/muon-ble/link'
 import { dismissStop, openPrinter, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
 import { cardStopTarget } from '@/services/control/card-stop'
+import { running, stopRunning } from '@/services/control/stop-running'
 import { stopRoutes } from '@/services/control/stop-ways'
 import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 
@@ -1884,15 +1885,13 @@ describe('KAN-14567: recovered sessions during automatic fallback', () => {
   })
 })
 
-// KAN-14835: work can begin after the background trial's first successful answer.
-it.each(['print', 'upload', 'stop'])('KAN-14835: a %s during the named trial keeps its cloud socket', async work => {
+// KAN-14835: work can begin after the background trial's first successful answer. A print is not such work (KAN-14760, below):
+// it runs in the printer, and no connection carries it.
+it.each(['upload', 'stop'])('KAN-14835: a %s during the named trial keeps its cloud socket', async work => {
   const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [], via: 'secure' })
   await advance(6000)
   expect(wires[1].socket.readyState).toBe(1)
-  const stats = store.state.printer.printer.print_stats
-  const before = stats.state
   try {
-    if (work === 'print') store.commit('printer/setSocketNotify', { key: 'print_stats', payload: { ...stats, state: 'printing' } })
     if (work === 'upload') store.commit('files/setUpdateFileUpload', { filepath: 'test' })
     if (work === 'stop') {
       // The default wire never acknowledges stops. It is deliberately closed by
@@ -1916,24 +1915,24 @@ it.each(['print', 'upload', 'stop'])('KAN-14835: a %s during the named trial kee
     expect(sessions[0].end).toBeUndefined()
     expect(wires[1].socket.readyState).toBe(3)
   } finally {
-    if (work === 'print') store.commit('printer/setSocketNotify', { key: 'print_stats', payload: { ...stats, state: before } })
     if (work === 'upload') store.commit('files/setRemoveFileUpload', 'test')
   }
 })
 
-// KAN-14835: a silent session is retired by the stop itself. Keep its replacement
-// on the relay without starting another trial during the late identity checks.
-it('KAN-14835: a silent stop socket reconnects without a trial during proof', async () => {
+// KAN-14835: a silent session is retired by the stop itself. Its replacement is the relay again. The next trial comes beside
+// that one when it did before (KAN-14760): the press has ended by then, and one that has not holds it off (below).
+it('KAN-14835: a silent stop socket reconnects to the relay, and the next trial costs it nothing', async () => {
   const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [], via: 'secure' })
   await advance(6000)
   await pressStop()
+  expect(stopRunning()).toBe(false)
   await advance(9500)
   expect(sessions.map(s => s.way)).toEqual(['cloud', 'cloud'])
-  expect(wires.filter(w => w.way === 'lan' && w.at > 6000)).toHaveLength(0)
+  expect(wires.filter(w => w.way === 'lan' && w.at > 6000).map(w => w.at)).toEqual([10_000])
 })
 
-// KAN-14835: on a live page a printer can move under an open secure socket.
-// Only a relay read after that loss justifies skipping the normal reconnect grace.
+// KAN-14760: a relay that has just answered says nothing of the name. The lost local connection keeps its whole grace, as
+// before: a short gap in the Wi-Fi is no reason to leave it, and Safari and Firefox don't come back by themselves.
 it.each(['relay', 'old', 'bluetooth'])('KAN-14835: a dropped name and a %s answer on the open page', async evidence => {
   const { sessions, client } = await play({ drops: [], via: 'secure' })
   await advance(2000)
@@ -1947,9 +1946,87 @@ it.each(['relay', 'old', 'bluetooth'])('KAN-14835: a dropped name and a %s answe
       updatedAt: Date.now() - (evidence === 'old' ? 2000 : 0)
     }
     await advance(1000)
-    expect(sessions.map(s => s.way)).toEqual(evidence === 'relay' ? ['lan', 'cloud'] : ['lan'])
+    expect(sessions.map(s => s.way)).toEqual(['lan'])
+    // It comes back by itself, in its grace.
+    await advance(19_000)
+    expect(sessions.map(s => s.way)).toEqual(['lan', 'lan'])
   } finally {
     if (previous) cloudState.status[EID] = previous
     else delete cloudState.status[EID]
   }
+})
+
+// KAN-14760: Auto changes over exactly as it did before a print was looked at. The browser cases' mock printer always prints; the
+// simulation above never did, so a hold on a printing page was red there and green here.
+describe.each(['standby', 'printing', 'paused'])('KAN-14760: a printer that says %s changes nothing about Auto', state => {
+  let before: unknown
+  const say = (payload: unknown) => store.commit('printer/setSocketNotify', { key: 'print_stats', payload })
+  beforeEach(() => {
+    before = store.state.printer.printer.print_stats
+    say({ ...before as object, state })
+  })
+  afterEach(() => { say(before) })
+
+  it('KAN-14760: LAN proves itself beside the relay and takes the page over at the same moment', async () => {
+    const { sessions, wires } = await play({ start: 'cloud', advertised: true, via: 'secure', drops: [] })
+    await advance(16_000)
+    expect(wires.filter(w => w.way === 'lan').map(w => w.at)).toEqual([4000, 16_000])
+    expect(sessions).toEqual([{ at: 0, end: 16_000, way: 'cloud' }, { at: 16_000, way: 'lan' }])
+  })
+
+  it('KAN-14760: a LAN that keeps dropping is tried again on the same times, and never costs the relay', async () => {
+    const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [1100] })
+    await advance(45_000)
+    expect(wires.filter(w => w.way === 'lan').map(w => w.at)).toEqual([4000, 39_000])
+    expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+  })
+
+  it('KAN-14760: Bluetooth goes back to the relay when that is there again', async () => {
+    const { vm, sessions } = await play({ start: 'cloud', drops: [] })
+    bluetooth.useBluetoothFor(EID, fakePrinter().device)
+    const trial = relayTrial()
+    trial.answer.release()
+    await advance(5500)
+    expect(trial.ask).toHaveBeenCalledOnce()
+    expect(vm.currentRoute(EID)).toBe('cloud')
+    expect(sessions).toHaveLength(2)
+  })
+
+  it('KAN-14760: a stop ends the trial in its own turn, goes every way at once, and the next trial comes when it did', async () => {
+    const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [], badSocket: 'pending' })
+    await advance(5100)
+    const trial = wires[1].socket
+    expect(trial.readyState).toBe(0)
+    await pressStop()
+    expect(trial.readyState).toBe(3)
+    await advance(12_000)
+    // Not the socket the stop may open for itself in the tick of the press.
+    expect(wires.filter(w => w.way === 'lan' && w.at !== 5100).map(w => w.at)).toEqual([4000, 10_000])
+    expect(sessions.filter(s => s.way === 'lan')).toEqual([])
+  })
+})
+
+it('KAN-14760: a print begun during the trial does not keep the page on the relay', async () => {
+  const { sessions } = await play({ start: 'cloud', advertised: true, drops: [], via: 'secure' })
+  await advance(6000)
+  const stats = store.state.printer.printer.print_stats
+  store.commit('printer/setSocketNotify', { key: 'print_stats', payload: { ...stats, state: 'printing' } })
+  try {
+    await advance(10_000)
+    expect(sessions).toEqual([{ at: 0, end: 16_000, way: 'cloud' }, { at: 16_000, way: 'lan' }])
+  } finally { store.commit('printer/setSocketNotify', { key: 'print_stats', payload: stats }) }
+})
+
+// What holds a working route while a stop is being sent is the running press itself, for as long as it runs.
+it('KAN-14760: no trial starts beside a stop that is still being sent, and one starts once it has ended', async () => {
+  const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [] })
+  const press = {}
+  running.add(press)
+  try {
+    await advance(12_000)
+    expect(wires.filter(w => w.way === 'lan')).toEqual([])
+    expect(sessions).toEqual([{ at: 0, way: 'cloud' }])
+  } finally { running.delete(press) }
+  await advance(4000)
+  expect(wires.filter(w => w.way === 'lan')).toHaveLength(1)
 })

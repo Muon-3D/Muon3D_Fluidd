@@ -1552,7 +1552,6 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // A cloud socket can itself drop and retry on this same page while LAN proves itself.
     return () => !!id && !move?.signal.aborted && generation === currentOpenGeneration() && routeMode(id) === 'auto' &&
       account === cloudState.account?.id && !switchBusy() &&
-      (!live || !['printing', 'paused'].includes(this.$store.state.printer?.printer?.print_stats?.state ?? '')) &&
       (live ? cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() : !this.$store.state.socket?.open)
   }
 

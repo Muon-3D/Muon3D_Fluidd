@@ -449,34 +449,28 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     }
   })
 
-  // KAN-14835: a hanging opening probe belongs to this name already.
-  // Starting a parallel move can outlive a request to refresh the address.
-  it('KAN-14835: no parallel trial during an outstanding name probe on the relay', async () => {
+  // KAN-14760: a name still being asked holds nothing. Beside it there may be a pinned address that answers at once. The minute
+  // after an address check is what the name gets left alone for (above).
+  it('KAN-14835: an outstanding name probe on the relay does not hold the trial up', async () => {
     const { noteNameTry, forgetTries } = await import('@/services/muon-cloud/secure-tries')
     const { vm } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
     const name = 'abcdefghijklmnopqrst.muonlan.net'
     vm.localRouteFor = () => ({ kind: 'secure', name })
     try {
       noteNameTry(EID, new Promise(() => {}), name)
-      await seconds(8)
-      expect(probe).not.toHaveBeenCalled()
-      expect(inPlace).not.toHaveBeenCalled()
-      noteNameTry(EID, Promise.resolve('reached'), name)
       await seconds(6)
       expect(inPlace).toHaveBeenCalledTimes(1)
     } finally { forgetTries() }
   })
 
-  // KAN-14835: a working relay must keep carrying the job, including while paused.
-  it.each(['printing', 'paused'])('KAN-14835: Auto defers a live upgrade while %s', async state => {
+  // KAN-14760: the relay carries the page, not the job. A page that waited for the end of a print stayed on it for hours.
+  it.each(['standby', 'printing', 'paused'])('KAN-14760: Auto makes a live upgrade while %s at the usual time', async state => {
     setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
     Object.assign(store.state.printer.printer, { print_stats: { state } })
     try {
-      await seconds(12)
-      expect(inPlace).not.toHaveBeenCalled()
+      await seconds(6)
+      expect(inPlace).toHaveBeenCalledTimes(1)
     } finally { Reflect.deleteProperty(store.state.printer.printer, 'print_stats') }
-    await seconds(6)
-    expect(inPlace).toHaveBeenCalledTimes(1)
   })
 
   it('a relay session with the secure name reachable moves to the LAN exactly once, in place, never over the cloud', async () => {

@@ -736,6 +736,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   moveNotBefore: Record<string, number> = {}
   stopNetworkWatch: (() => void) | null = null
   stopOpenWatch: (() => void) | null = null
+  /** Until when a press on the stop holds off the address check, and only that. */
   proofUntil = 0
   stopProofWatch: (() => void) | null = null
   stopRetryWatch: (() => void) | null = null
@@ -1016,7 +1017,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const seen = this.lastLive?.id.toLowerCase() === key ? this.lastLive : null
     const drops = this.recentDrops?.key === key && this.recentDrops.route === seen?.route ? this.recentDrops : null
     const grace = seen && !drops?.failing && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
-    let current = route ?? (seen && now < grace ? seen.route : null)
+    const current = route ?? (seen && now < grace ? seen.route : null)
     // This is what tells the page where its printer is now, and that it is gone: at once after a loss, then every 30 s. While
     // the printer is away the search asks for that one and the saved ones; nothing else may be left to wait there.
     const justLost = !route && seen && !drops?.failing && (seen.lostAt ?? seen.at) > this.lastDiscover
@@ -1026,9 +1027,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const awaited = this.awaited(route)
     const available = this.availability(id)
+    // The only thing of the address check that Auto sees (KAN-14835): the printer was asked to say its address again, and its
+    // name keeps the old one for a minute. In everything else Auto changes over, waits and falls back as before it (KAN-14760).
     if (this.checks.waiting(key)) available.lan = false
-    const job = this.$store.state.printer?.printer?.print_stats?.state
-    if (route && (now < this.proofUntil || job === 'printing' || job === 'paused')) return
     // KAN-14567: a long upgrade wait protects a working page only. Recovery keeps its short cap.
     if (route) {
       for (const way of AUTO_ORDER) {
@@ -1044,19 +1045,6 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     // need not wait for that dial's retry. With no alternative, keep the short recovery cap.
     const failed = !route && this.failedDial?.key === key ? this.failedDial.to : null
     if (failed && AUTO_ORDER.some(way => way !== failed && available[way])) available[failed] = false
-    // A relay answer newer than the loss of this very name is already
-    // proof of a working fallback. Keep retry limits for failed dials.
-    const status = cloudState.status[key]
-    const entry = !route && seen?.route === 'lan' && available.cloud && !failed && status?.reachable &&
-      status.via === 'relay' && status.updatedAt > (seen.lostAt ?? seen.at) && now - status.updatedAt < 30000
-      ? this.entryFor(id)
-      : null
-    const local = entry && this.localRouteFor(entry)
-    const relayNow = local?.kind === 'secure' && this.$store.state.config.apiUrl === 'https://' + local.name
-    if (relayNow) {
-      current = null
-      available.lan = false
-    }
     const repeated = drops?.route === 'lan' && (drops.times.length === REPEATED_DROPS || seen?.brief === 'repeated')
     // KAN-14566: repeated relay losses must give the radio a turn even with a fresh online list.
     const failingCloud = drops?.route === 'cloud' && drops.failing && available.ble
@@ -1083,11 +1071,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.pendingMove = { id: key, to, since: now }
     }
     const retry = failed && to !== failed ? 0 : this.moveNotBefore[key] ?? 0
-    const until = relayNow && to === 'cloud'
-      ? retry
-      : this.pendingMove
-        ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, retry, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
-        : grace
+    const until = this.pendingMove
+      ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, retry, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
+      : grace
     if (lost && (!to || now < until)) {
       // A close between looks can leave a fraction of a second. Show grace to the nearest second,
       // keeping one on screen until it actually expires. Never round the deadline itself.
@@ -1100,7 +1086,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       }
     }
     // Let the settle clock run across short cloud retries. Only a gap can take LAN.
-    if (to === 'lan' && (noLanTrial || (route === 'cloud' && triesOf(key).name === 'asking'))) return
+    if (to === 'lan' && noLanTrial) return
     if (awaited || !to || now < until || (!upgrade && current) || switchBusy()) return
     this.pendingMove = null
     const e = this.entryFor(id)
@@ -1190,9 +1176,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.cancelRemake?.()
       this.moving?.cancel()
     }, true)
-    // KAN-14835: the stop can still hear a conflicting identity after its
-    // last send. Leave a live session in place through the longest press
-    // (10 s) and its final identity read (1 s). Recovery of a drop continues.
+    // KAN-14835: the stop can still hear a conflicting identity after its last send. No address check through the longest
+    // press (10 s) and its final identity read (1 s). The route itself is held by nothing but a running stop (switchBusy)
+    // and never by a print (KAN-14760): when Auto changes over is not for the check to decide.
     this.stopProofWatch = onStopPressed(() => { this.proofUntil = Date.now() + 11000 })
     this.stopRetryWatch = onTryAgain(this.tryAgain)
     this.stopNetworkWatch = onNetworkBack(() => {
