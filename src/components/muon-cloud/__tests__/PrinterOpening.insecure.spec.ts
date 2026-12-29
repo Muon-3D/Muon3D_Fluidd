@@ -345,6 +345,8 @@ describe('KAN-13799: printers that go by the name of the address', () => {
 // KAN-14831: a hotspot range is only a clue. No timer, address or consent is needed to explain the next steps.
 it('KAN-14831: an unsaved page helps from the first render through silence, until a way answers', async () => {
   const before = page.target
+  const access = discoveryState.lanAccess
+  discoveryState.lanAccess = 'granted'
   page.target = null as never
   page.state.notOpened = null
   const w = show()
@@ -370,6 +372,35 @@ it('KAN-14831: an unsaved page helps from the first render through silence, unti
   } finally {
     w.destroy()
     page.target = before
+    discoveryState.lanAccess = access
     page.state.notOpened = null
+  }
+})
+
+// KAN-14831: following a direct link skips Home's permission check. Do not infer silence or hide an identity error.
+it('KAN-14831: a fresh link checks browser access without asking to connect', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  const query = vi.fn(async () => ({ state: 'denied' }))
+  vi.stubGlobal('navigator', { onLine: true, permissions: { query } })
+  page.target = null as never
+  page.state.notOpened = null
+  discoveryState.lanAccess = null
+  const w = show()
+  try {
+    expect(w.text()).not.toContain("can't be reached from here")
+    await new Promise(resolve => setTimeout(resolve))
+    expect(query).toHaveBeenCalledOnce()
+    expect(w.find('h2').text()).toBe('Local access blocked')
+    expect(page.open).not.toHaveBeenCalled()
+    activationState.error = 'This address now reaches a different printer.'
+    await Vue.nextTick()
+    expect(w.text()).toContain(activationState.error)
+  } finally {
+    w.destroy()
+    vi.unstubAllGlobals()
+    page.target = before
+    discoveryState.lanAccess = access
+    activationState.error = null
   }
 })

@@ -206,3 +206,12 @@ it('KAN-14831: a locked listing has no online or attention count', () => {
   expect(tile.entry).toMatchObject({ health: 'locked', host: null })
   expect(buildStatusStrip([tile]).items.map(i => i.label)).toEqual(['All · 1', '0 online'])
 })
+
+// KAN-14831: a list refresh must not hide a working account session or its current job.
+it('KAN-14831: live account readings take precedence over a locked discovery record', () => {
+  const status = { [BOXWOOD]: { reachable: true, state: 'printing', updatedAt: NOW, progress: 0.42, filename: 'part.gcode' } } as DirectorySources['status']
+  const [tile] = listing({ account: [owned(BOXWOOD, true)], activeCloudId: BOXWOOD, status, cloudNearby: [{ ...listed, access: 'locked' }] }).groups[0].tiles
+  expect(matchesStatusFilter(tile, 'online')).toBe(true)
+  expect(matchesStatusFilter(tile, 'printing')).toBe(true)
+  expect(tile).toMatchObject({ state: 'printing', job: { progress: 42 } })
+})
