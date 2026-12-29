@@ -1087,7 +1087,7 @@
 
     // Reserve the strip from opening to close. A result can come and go
     // while typing, so it must never choose the dialog's layer or position.
-    .muon-shell .v-dialog__content:has(.v-dialog--active.command-bar__dialog) {
+    .muon-shell:has(.stop-notice) :is(.v-dialog__content:has(.v-dialog--active.command-bar__dialog)) {
       z-index: 10001 !important;
     }
 

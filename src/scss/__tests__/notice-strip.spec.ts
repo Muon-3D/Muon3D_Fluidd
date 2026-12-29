@@ -347,6 +347,10 @@ describe('KAN-14806 notice strip', () => {
     }
     search.classList.remove('v-dialog--active')
     expect(style('.v-dialog__content').zIndex).toBe('')
+    app.querySelector('.stop-notice')!.remove()
+    search.classList.add('v-dialog--active')
+    expect(style('.v-dialog__content').zIndex).toBe('')
+    expect(style('.command-bar__dialog').maxHeight).toBe('calc(var(--notice-room) - 56px)')
   })
 
   it('keeps detached printer actions without a menu-with-stop class below the notice', () => {

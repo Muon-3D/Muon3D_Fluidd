@@ -155,9 +155,11 @@ test.describe('short screen with a notice', () => {
       await Promise.all(el.closest('.v-dialog')!.getAnimations().map(a => a.finished))
     })
     const before = await bar.boundingBox()
+    const layer = page.locator('.v-dialog__content').filter({ has: bar })
     for (const query of ['Emergency stop', 'Emergency stopx', 'Emergency stop']) {
       await input.fill(query)
       await expect(row).toHaveCount(query.endsWith('x') ? 0 : 1)
+      await expect(layer).toHaveCSS('z-index', '10001')
       await whole(input, 1)
       await whole(stop)
       await whole(retry, 40)
