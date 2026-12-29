@@ -178,6 +178,41 @@ describe('M1 mixed scripts', () => {
     expect(vm.commandRefusal).toMatch(/sensor/i)
   })
 
+  it.each(['move question', 'start question', 'move read', 'start read', 'newer message', 'edited line'])('reports a partial send interrupted during a %s without replacing newer feedback', async where => {
+    const waiting = where.endsWith('question')
+    const start = where.startsWith('start')
+    if (waiting) lacksPlate()
+    else Vue.set(status, 'm1_machine', { missing: { home_z: [], home_xy: [], print: [] } })
+    show(SetupPartsDialog, true)
+    const w = show(Console)
+    const vm = w.vm as any
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: status.m1_machine })
+    let finish!: () => void
+    const read = new Promise(resolve => { finish = () => resolve(answer) })
+    const get = vi.spyOn(httpClientActions, 'get').mockReturnValue(read as never)
+    vm.command = 'M107\n' + (start ? 'SDCARD_PRINT_FILE FILENAME=sample.gcode' : 'G28')
+    const pending = vm.send()
+    await tick()
+    expect(sent()).toEqual(['M107'])
+    if (waiting) expect(partsGate.pending).not.toBeNull()
+    expect(get).toHaveBeenCalledTimes(waiting ? 0 : start ? 2 : 1)
+    notePrintInterrupted()
+    if (where === 'newer message') vm.commandRefusal = 'Only the emergency stop was sent.'
+    if (where === 'edited line') vm.command = 'STATUS'
+    clearPending()
+    finish()
+    await pending
+    await tick()
+    expect(sent()).toEqual(['M107'])
+    if (where === 'newer message') expect(vm.commandRefusal).toBe('Only the emergency stop was sent.')
+    else if (where === 'edited line') expect(vm.commandRefusal).toBe('')
+    else {
+      expect(w.find('[role="alert"]').text()).toContain('The rest was not sent.')
+      expect(vm.commandRefusal).toMatch(/interrupted|cancel|pause/i)
+    }
+  })
+
   it.each(['M112', 'M 112'])('leaves %s alone on the immediate stop path', command => {
     const vm = show(Console).vm as any
     lacksPlate()
