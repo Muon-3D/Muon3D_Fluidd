@@ -623,11 +623,33 @@ The following expectations now distinguish the list from a reply, with no change
 
 ## KAN-14835 · A printer moved to another Wi-Fi network
 
-- KAN-14835 replaces “the relay starts after the head start, and no plain request is made” with a zero-delay requirement for Auto. The plain request stays forbidden.
+- KAN-14835 keeps “the relay starts after the head start, and no plain request is made” as it was. “KAN-14835: an online Auto route starts after the head start of a silent name, sooner the second time” holds the two waits, 700 and 250 ms.
 - KAN-14835 extends “KAN-14831: all 21 languages carry the listing and opening words” to require two more distinct translations.
 - KAN-14835 extends “KAN-14760: an affected installed version cannot start a queued update” with earlier builds and the last second before the fix. An explicit exception belongs to one build pair.
 - KAN-14835 registers address-check.spec.ts in suite.json. The console enforces the shared rate limit. Control asks only for the open printer with a working relay after the matching secure name fails.
-- The stop keeps every route during the check and DNS wait. Auto waits out a press and its final identity check before starting another trial on a live page. The browser restrictions in KAN-14567 still apply.
+- The stop keeps every route during the check and DNS wait. A press and its final identity check hold off the address check, which is new. When Auto changes over is not changed by them: a running stop holds every change of way, as before. The browser restrictions in KAN-14567 still apply.
+
+## KAN-14760 · When Control connects, falls back and holds a way is as before
+
+What a page shows of a printer follows the evidence. What it does to reach it does not change with that. The first version of
+KAN-14835 changed four things there, each now as it was:
+
+- Auto stayed on the way it had for as long as a print ran, and for 11 s after a press on the stop. A print runs in the printer:
+  no connection carries it. A page opened during a print stayed on the internet, or on Bluetooth, for hours.
+- The relay went ahead of the secure name, however fast that answered. Every linked printer in the same room was opened over the
+  internet. In Safari and Firefox, where Auto makes no trial beside a working way (KAN-14567), it stayed there.
+- A lost local connection was given up at the first relay reading, without its 15 s.
+- An account printer the console had lost, heard over Bluetooth, was not opened over Bluetooth first when its card said more.
+
+The one new hold in Auto is the minute after an address check, in which the name still has the old address.
+
+- KAN-14760 “KAN-14835: Auto defers a live upgrade while %s” becomes “KAN-14760: Auto makes a live upgrade while %s at the usual time”, with an idle printer beside the printing and the paused one.
+- KAN-14760 “KAN-14835: a %s during the named trial keeps its cloud socket” is about an upload and a stop. A print has its own test, “KAN-14760: a print begun during the trial does not keep the page on the relay”.
+- KAN-14760 “KAN-14835: a silent stop socket reconnects to the relay, and the next trial costs it nothing” names the time of the next trial. “KAN-14760: no trial starts beside a stop that is still being sent, and one starts once it has ended” holds what protects the press.
+- KAN-14760 “KAN-14835: a dropped name and a %s answer on the open page” requires the grace after each of the three answers, and the return of the local socket in it.
+- KAN-14760 “KAN-14835: an outstanding name probe on the relay does not hold the trial up” replaces “KAN-14835: no parallel trial during an outstanding name probe on the relay”.
+- KAN-14760 takes out “KAN-14835: the deferred pinned route is tried once when the relay cannot carry the printer”. The pinned address is tried beside the name again, before the relay, by the tests above it in `wt-open-paths.spec.ts`.
+- KAN-14831 “KAN-13413: a printer that can't be reached here is said to be that, with Bluetooth and no "Connect anyway"” expects “Maple can't be reached from here.” The service lists the printer behind the same internet connection. That does not put it on this network, and the words come only after a real try. Its other expectations and its time limit stay.
 
 ## KAN-14760 · Listing checks and the last printer reading
 

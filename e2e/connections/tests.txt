@@ -318,8 +318,8 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: on
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: when every look catches a brief retry, the cloud waits for a close and still takes over
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14566: only the test clock ticks the banner and teardown retires it
-src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14835: Auto defers a live upgrade while %s
-src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14835: no parallel trial during an outstanding name probe on the relay
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14760: Auto makes a live upgrade while %s at the usual time
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14835: an outstanding name probe on the relay does not hold the trial up
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14835: wait for this relay and this name, then stay on the relay throughout DNS expiry
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a move is dropped when another open begins while the name is asked (KAN-9748)
@@ -455,9 +455,16 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: the late 
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: the named socket fails but pinned WebTransport proves itself beside cloud
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: without a relay config the grant cannot start a trial beside Bluetooth
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: without hints LAN opens only after cloud loss even across short retries
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14760: Bluetooth goes back to the relay when that is there again
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14760: LAN proves itself beside the relay and takes the page over at the same moment
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14760: a LAN that keeps dropping is tried again on the same times, and never costs the relay
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14760: a print begun during the trial does not keep the page on the relay
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14760: a printer that says %s changes nothing about Auto
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14760: a stop ends the trial in its own turn, goes every way at once, and the next trial comes when it did
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14760: no trial starts beside a stop that is still being sent, and one starts once it has ended
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a %s during the named trial keeps its cloud socket
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a dropped name and a %s answer on the open page
-src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a silent stop socket reconnects without a trial during proof
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a silent stop socket reconnects to the relay, and the next trial costs it nothing
 src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts :: KAN-14142: the link dialog, when the search %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": Connect anyway is offered: %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": never says that it can be opened
@@ -1632,7 +1639,7 @@ src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: anything else
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: denied and prompt read as the list page does; granted and unknown say nothing
 src/services/muon-cloud/__tests__/connect-failure-lines.spec.ts :: moves each older http entry for the printer to the working address, with the id an old entry lacked
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: Bluetooth failing leaves no held route and falls to the question
-src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: KAN-14835: an online Auto route starts without a head start for a silent name
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: KAN-14835: an online Auto route starts after the head start of a silent name, sooner the second time
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: KAN-14835: the address check is a bodyless POST scoped to one printer
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a %s answer from Muon3D is not "no access"
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a device this browser may already use counts as detected
@@ -1728,6 +1735,10 @@ src/services/muon-cloud/__tests__/direct-address.spec.ts :: what to do next when
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: where it was looked for, and what to do next
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: with no id nothing is proven, and the first answer is taken as before
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: without that press asks the network nothing and opens nothing, for a printer with no secure way too (KAN-13413)
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14760: a saved printer listed as locked is not called offline before anything has been tried
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14760: a saved printer still says to open it while the browser has not been asked
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14760: a saved printer that did not answer at %s is not reachable from here, and not before
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14760: opens over Bluetooth first whatever its card has to say of it
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: Offline with last seen survives a same-internet listing and local silence
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: Only a failed check turns Checking into Not reachable from here
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a %s reply expires in five minutes even on a refreshed listing
@@ -2253,7 +2264,6 @@ src/services/muon-cloud/__tests__/ways-in.spec.ts :: on an iPhone: the account, 
 src/services/muon-cloud/__tests__/ways-in.spec.ts :: private addresses and one printer's own .local name, once each; nothing public, shared or the hotspot
 src/services/muon-cloud/__tests__/ways-in.spec.ts :: the laptop's record: a stale address and no .local name still gives the name, and where the service lists it
 src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: 10. does not break into an action sent over HTTP, checked again at the last moment
-src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: KAN-14835: the deferred pinned route is tried once when the relay cannot carry the printer
 src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a browser without WebTransport is as before
 src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a client build without the call opens nothing, and the plain way waits for the person as for every printer (KAN-13413)
 src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a hash the printer does not have opens nothing
@@ -2364,7 +2374,7 @@ src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 7: says it is
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 8: no switch under %s
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: 9: the asking ends when the printer is %s
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: KAN-14060: an engine that answers "not asked yet" for the local network is told the same of a slow name
-src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: KAN-14835: the relay starts immediately, and no plain request is made
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: KAN-14760: a name that answers after %i ms opens the printer here, however ready the relay is
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a click on a scan result goes to the page of the printer, where the reason is
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a failure while the tab was out of sight is never the router
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: a name slower than its head start still opens the printer when nothing else does
@@ -2385,6 +2395,7 @@ src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: in Safari too
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: never answers and nothing else opens: the slow line
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: never answers: the fallback stays, and the router is never blamed
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: the next load gives the name its five seconds again: a reload is not a reason to go plain sooner (KAN-13413)
+src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: the relay starts after the head start, and no plain request is made
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: the same from the relay
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: times out twice: the slow line, never the router
 src/services/printer-pages/__tests__/open-fast-fallback.spec.ts :: while the browser asks about the local network, nothing else starts before the person answers

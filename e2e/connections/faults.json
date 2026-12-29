@@ -1262,5 +1262,69 @@
         "title": "KAN-14760: names and suffixes precede setup for %i secure candidates"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A page opened over the internet or Bluetooth stayed there for as long as the printer printed.",
+    "tests": [
+      {
+        "file": "e2e/connections/auto-settles-14567.spec.ts",
+        "title": "KAN-14567: repeated local drops never end a working cloud session in Auto"
+      },
+      {
+        "file": "src/components/layout/__tests__/auto-14566-14567.spec.ts",
+        "title": "KAN-14760: LAN proves itself beside the relay and takes the page over at the same moment"
+      },
+      {
+        "file": "src/components/layout/__tests__/auto-14566-14567.spec.ts",
+        "title": "KAN-14760: Bluetooth goes back to the relay when that is there again"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14760: Auto makes a live upgrade while %s at the usual time"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A linked printer in the same room was opened over the internet although its secure name answered at once.",
+    "tests": [
+      {
+        "file": "src/services/printer-pages/__tests__/open-fast-fallback.spec.ts",
+        "title": "KAN-14760: a name that answers after %i ms opens the printer here, however ready the relay is"
+      },
+      {
+        "file": "e2e/control/connect-direct-address-6283.spec.ts",
+        "title": "Auto, the name blocked and Muon3D there: Muon3D carries it, and the plain address is never asked (KAN-12442)"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A printer the console had lost was no longer opened over Bluetooth first once its card had something else to say.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14760: opens over Bluetooth first whatever its card has to say of it"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A saved printer that had not answered stayed at \"Not checked yet\", and one the browser must first be asked for no longer said to open it.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14760: a saved printer that did not answer at %s is not reachable from here, and not before"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14760: a saved printer still says to open it while the browser has not been asked"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14760: a saved printer listed as locked is not called offline before anything has been tried"
+      }
+    ]
   }
 ]
