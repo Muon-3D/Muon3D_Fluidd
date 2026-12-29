@@ -50,6 +50,14 @@ export default class OctoPrintAdapter extends SocketAdapter {
     await this.poll()
   }
 
+  private readings (temps: any) {
+    if (!temps || !Object.keys(temps).length) return this.status.temps
+    return [
+      temp('nozzle', temps.tool0?.actual, temps.tool0?.target),
+      temp('bed', temps.bed?.actual, temps.bed?.target)
+    ].filter((item): item is NonNullable<typeof item> => item !== null)
+  }
+
   protected onMessage (data: string) {
     let message: any
     try {
@@ -57,9 +65,9 @@ export default class OctoPrintAdapter extends SocketAdapter {
     } catch {
       return
     }
-    if (message === null) return
+    if (!message || typeof message !== 'object' || Array.isArray(message)) return
     const current = message.current ?? message.history
-    if (!current) return
+    if (!current) return this.setStatus({}, 'printer')
     const state = current.state ?? {}
     const flags = state.flags ?? {}
     const printing = !!flags.printing
@@ -68,20 +76,14 @@ export default class OctoPrintAdapter extends SocketAdapter {
     const job = current.job ?? {}
     const progress = clampProgress(current.progress?.completion, true)
     const temps = Array.isArray(current.temps) ? current.temps[current.temps.length - 1] : current.temps
-    const readings = temps
-      ? [
-          temp('nozzle', temps.tool0?.actual, temps.tool0?.target),
-          temp('bed', temps.bed?.actual, temps.bed?.target)
-        ].filter((item): item is NonNullable<typeof item> => item !== null)
-      : this.status.temps
     this.setStatus({
       state: paused ? 'paused' : error ? 'error' : printing ? 'printing' : state.text === 'Offline' ? 'offline' : 'idle',
       message: typeof state.text === 'string' ? state.text : null,
       file: job.file?.path ?? job.file?.name ?? null,
       progress,
       timeLeft: typeof current.progress?.printTimeLeft === 'number' ? current.progress.printTimeLeft : null,
-      temps: readings
-    })
+      temps: this.readings(temps)
+    }, 'printer')
   }
 
   protected onOpen (socket: WebSocket) {
@@ -122,16 +124,14 @@ export default class OctoPrintAdapter extends SocketAdapter {
       const flags = state.flags ?? {}
       const offline = state.text === 'Offline' || state.text === 'Closed'
       const connectionError = state.text === 'Error' || state.text === 'Offline after error'
-      const temps = printer.temperature ?? {}
       this.setStatus({
         state: offline ? 'offline' : connectionError ? 'error' : flags.paused ? 'paused' : flags.error ? 'error' : flags.printing ? 'printing' : 'idle',
         message: state.text ?? null,
         file: job.job?.file?.path ?? job.job?.file?.name ?? null,
         progress: clampProgress(job.progress?.completion, true),
         timeLeft: typeof job.progress?.printTimeLeft === 'number' ? job.progress.printTimeLeft : null,
-        temps: [temp('nozzle', temps.tool0?.actual, temps.tool0?.target), temp('bed', temps.bed?.actual, temps.bed?.target)]
-          .filter((item): item is NonNullable<typeof item> => item !== null)
-      })
+        temps: this.readings(printer.temperature)
+      }, 'printer')
     } catch {
       this.setStatus({ state: 'offline' })
     }

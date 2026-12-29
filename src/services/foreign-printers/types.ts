@@ -75,11 +75,14 @@ export interface ForeignCredentials {
   apiKey?: string
 }
 
+// Only a message from the printer renews retained readings. Local patches omit the source.
+export type StatusListener = (status: ForeignStatus, source?: 'printer') => void
+
 export interface ForeignAdapter {
   readonly kind: DirectKind
   readonly capabilities: ForeignCapabilities
   readonly status: ForeignStatus
-  onStatus (cb: (s: ForeignStatus) => void): () => void
+  onStatus (cb: StatusListener): () => void
   connect (): Promise<void>
   close (): void
   pause (): Promise<void>

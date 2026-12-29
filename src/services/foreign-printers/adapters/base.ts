@@ -4,7 +4,8 @@ import type {
   ForeignAdapter,
   ForeignCapabilities,
   ForeignStatus,
-  ForeignTemp
+  ForeignTemp,
+  StatusListener
 } from '../types'
 
 export const defaultAdapterDeps = (): AdapterDeps => ({
@@ -72,7 +73,7 @@ export abstract class SocketAdapter implements ForeignAdapter {
   protected closed = false
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private retryDelay = 2000
-  private listeners = new Set<(status: ForeignStatus) => void>()
+  private listeners = new Set<StatusListener>()
 
   protected readonly deps: AdapterDeps
 
@@ -80,15 +81,15 @@ export abstract class SocketAdapter implements ForeignAdapter {
     this.deps = deps
   }
 
-  onStatus (cb: (status: ForeignStatus) => void): () => void {
+  onStatus (cb: StatusListener): () => void {
     this.listeners.add(cb)
     cb(this.status)
     return () => this.listeners.delete(cb)
   }
 
-  protected setStatus (patch: Partial<ForeignStatus>) {
+  protected setStatus (patch: Partial<ForeignStatus>, source?: 'printer') {
     this.status = { ...this.status, ...patch }
-    this.listeners.forEach(listener => listener(this.status))
+    this.listeners.forEach(listener => listener(this.status, source))
   }
 
   protected openSocket (url: string, protocols?: string | string[]): Promise<void> {
@@ -107,7 +108,9 @@ export abstract class SocketAdapter implements ForeignAdapter {
         this.onOpen(socket)
         resolve()
       }
-      socket.onmessage = event => this.onMessage(String(event.data))
+      socket.onmessage = event => {
+        if (this.socket === socket) this.onMessage(String(event.data))
+      }
       socket.onerror = () => {
         if (!opened) reject(new Error('WebSocket connection failed'))
         this.disconnected(socket)

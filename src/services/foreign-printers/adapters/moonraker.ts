@@ -66,7 +66,7 @@ export default class MoonrakerAdapter extends SocketAdapter {
     } catch {
       return
     }
-    if (message === null) return
+    if (!message || typeof message !== 'object' || Array.isArray(message)) return
     if (message.error) {
       this.setStatus({ state: 'error', message: String(message.error.message ?? 'Moonraker rejected the request') })
       return
@@ -76,7 +76,10 @@ export default class MoonrakerAdapter extends SocketAdapter {
       return
     }
     const payload = message.method === 'notify_status_update' ? message.params?.[0] : message.result?.status
-    if (!payload || typeof payload !== 'object') return
+    if (!payload || typeof payload !== 'object') {
+      if (message.method || 'result' in message) this.setStatus({}, 'printer')
+      return
+    }
     for (const name of Object.keys(OBJECTS)) {
       if (payload[name] && typeof payload[name] === 'object') this.telemetry[name] = { ...this.telemetry[name], ...payload[name] }
     }
@@ -99,7 +102,7 @@ export default class MoonrakerAdapter extends SocketAdapter {
       progress,
       timeLeft,
       temps
-    })
+    }, 'printer')
   }
 
   private async readCamera () {

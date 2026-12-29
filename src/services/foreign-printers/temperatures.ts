@@ -1,20 +1,20 @@
 import { Globals } from '@/globals'
 import { heaterHistory, heaterText, heaterWord, type Translator } from '@/services/heater'
-import type { ForeignPrinterRecord, ForeignStatus, ForeignTemp } from './types'
+import type { ForeignPrinterRecord, ForeignStatus, ForeignTemp, StatusListener } from './types'
 
 // Direct adapters use the LAN socket's two quiet intervals.
 const SILENCE_MS = 2 * Globals.SOCKET_PING_INTERVAL
 const unavailable = (s: ForeignStatus) => s.state === 'error' || s.state === 'offline' || s.state === 'connecting'
 
-/** Adapter patches retain the same temps array on disconnect, socket open and camera updates.
- * Expire only the display. An open socket alone cannot revive an earlier report. */
-export function trackTemperatures (publish: (status: ForeignStatus) => void) {
+/** A printer can send deltas or heartbeats for a steady reading. Expire only the display. */
+export function trackTemperatures (publish: (status: ForeignStatus) => void): StatusListener {
   let last: ForeignStatus | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  return (status: ForeignStatus) => {
-    const fresh = last?.temps !== status.temps
+  return (status, source) => {
+    const down = unavailable(status)
+    const fresh = source === 'printer' && !down
     const tempsAt = fresh ? Date.now() : last?.tempsAt
-    const tempsExpired = unavailable(status) || (!fresh && !!last?.tempsExpired)
+    const tempsExpired = down || (!fresh && last?.tempsExpired !== false)
     last = { ...status, tempsAt, tempsExpired }
     if (fresh || tempsExpired) {
       clearTimeout(timer)

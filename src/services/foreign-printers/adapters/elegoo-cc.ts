@@ -41,11 +41,11 @@ export default class ElegooCentauriAdapter extends SocketAdapter {
     } catch {
       return
     }
-    if (message === null) return
+    if (!message || typeof message !== 'object' || Array.isArray(message)) return
     const mainboard = message.MainboardID
     if (typeof mainboard === 'string' && mainboard) this.record.serial = mainboard
     const status = message.Status
-    if (status) {
+    if (status && typeof status === 'object') {
       const info = status.PrintInfo ?? {}
       const code = Number(info.Status)
       const label = status.CurrentStatus?.[0]
@@ -68,14 +68,16 @@ export default class ElegooCentauriAdapter extends SocketAdapter {
         file: typeof info.Filename === 'string' ? info.Filename : null,
         progress: clampProgress(info.Progress, true) ?? (elapsed !== null && total ? clampProgress(elapsed / total) : null),
         timeLeft: elapsed !== null && total !== null ? Math.max(0, total - elapsed) : null,
-        temps
-      })
+        temps: ['TempOfNozzle', 'TempOfHotbed', 'TempOfBox'].some(key => key in status) ? temps : this.status.temps
+      }, 'printer')
     }
     if (typeof message.Topic === 'string' && message.Topic.startsWith('sdcp/response/')) this.onResponse(message)
     const response = message.Data?.Data ?? message.Data ?? {}
     const videoUrl = response.VideoUrl ?? message.VideoUrl
     if (typeof videoUrl === 'string') {
       this.setStatus({ cameraUrl: localCameraUrl(videoUrl, this.record.host) })
+    } else if (!status && message.Data?.Cmd !== 386) {
+      this.setStatus({}, 'printer')
     }
   }
 

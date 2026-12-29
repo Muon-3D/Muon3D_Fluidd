@@ -30,23 +30,27 @@ export default class CrealityAdapter extends SocketAdapter {
   }
 
   protected onMessage (data: string) {
-    if (data === 'ok') return
+    if (data === 'ok') return this.setStatus({}, 'printer')
     let message: any
     try {
       message = JSON.parse(data)
     } catch {
       return
     }
-    if (message === null) return
+    if (!message || typeof message !== 'object' || Array.isArray(message)) return
     if (message.ModeCode === 'heart_beat') {
       this.socket?.send('ok')
-      return
+      return this.setStatus({}, 'printer')
     }
     this.telemetry = { ...this.telemetry, ...message }
+    const cameraUrl = localCameraUrl(this.telemetry.cameraUrl ?? this.telemetry.videoUrl, this.record.host)
+    if (Object.keys(message).every(key => key === 'cameraUrl' || key === 'videoUrl')) {
+      return this.setStatus({ cameraUrl })
+    }
     const error = Number(this.telemetry.err?.errcode ?? 0) !== 0
     const state = Number(this.telemetry.state)
     this.setStatus({
-      cameraUrl: localCameraUrl(this.telemetry.cameraUrl ?? this.telemetry.videoUrl, this.record.host),
+      cameraUrl,
       state: error ? 'error' : state === 5 ? 'paused' : state === 1 ? 'printing' : 'idle',
       message: error ? String(this.telemetry.err?.errinfo ?? 'Printer error') : null,
       file: this.telemetry.printFileName ?? null,
@@ -56,7 +60,7 @@ export default class CrealityAdapter extends SocketAdapter {
         temp('nozzle', this.telemetry.nozzleTemp, this.telemetry.targetNozzleTemp),
         temp('bed', this.telemetry.bedTemp0, this.telemetry.targetBedTemp0)
       ].filter((item): item is NonNullable<typeof item> => item !== null)
-    })
+    }, 'printer')
   }
 
   private command (field: 'pause' | 'stop', value: number): Promise<void> {

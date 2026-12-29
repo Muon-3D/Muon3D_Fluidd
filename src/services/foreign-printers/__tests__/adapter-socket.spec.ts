@@ -132,6 +132,7 @@ it.each([
   ['elegoo-cc', { Status: { CurrentStatus: [0] } }],
   ['moonraker', { method: 'notify_proc_stat_update', params: [{}] }],
   ['octoprint', { event: { type: 'Connected' } }],
+  ['octoprint', { current: { temps: {} } }],
   ['octoprint', { current: { temps: [] } }]
 ] as const)('%s keeps steady readings live on %j until twenty seconds of silence', async (kind, reply) => {
   const { adapter, sockets, record } = setup(kind)
@@ -204,6 +205,9 @@ it('renews retained OctoPrint readings on completed polls and expires them while
     answer = { state: { text: 'Operational' } }
     await vi.advanceTimersByTimeAsync(21000)
     expect(latest).toMatchObject({ tempsAt: Date.now(), tempsExpired: false, temps: [{ actual: 23 }] })
+    answer = { temperature: {} }
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(latest).toMatchObject({ tempsAt: Date.now(), temps: [{ actual: 23 }] })
     fetch.mockImplementation(() => new Promise<Response>(() => {}))
     await vi.advanceTimersByTimeAsync(20000)
     expect(latest).toMatchObject({ state: 'idle', tempsExpired: true })
