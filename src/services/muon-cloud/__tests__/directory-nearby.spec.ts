@@ -186,3 +186,23 @@ it('KAN-14831: all 21 languages carry the listing and opening words', () => {
     expect(Object.values(words).join(' ')).not.toMatch(/\d+\.\d+\./)
   }
 })
+
+// KAN-14831: a successful identity check isn't a job report. A new listing cannot renew an old answer.
+it('KAN-14831: identity alone stays distinct from idle, and a later list needs fresh evidence', async () => {
+  const { ConnectingWatch, CONNECTING_LIMIT_MS } = await import('@/services/printers-page/model')
+  const connecting = new ConnectingWatch()
+  const confirmed = { ...listed, identityCheck: 'answered' as const }
+  const page = (now: number) => printersPage({
+    directory: directory({ cloudNearby: [confirmed] }), status: {}, signedIn: false, groups: [], activeJob: null, now, connecting
+  })
+  expect(page(NOW).found[0].state).toBe('here')
+  expect(page(NOW + CONNECTING_LIMIT_MS).found[0].state).toBe('here')
+  expect(listing().found[0].state).toBe('unconfirmed')
+})
+
+// KAN-14831: a locked listing keeps its privacy and existing actions but isn't counted as a live fault.
+it('KAN-14831: a locked listing has no online or attention count', () => {
+  const [tile] = listing({ cloudNearby: [{ ...listed, access: 'locked' }] }).found
+  expect(tile.entry).toMatchObject({ health: 'locked', host: null })
+  expect(buildStatusStrip([tile]).items.map(i => i.label)).toEqual(['All · 1', '0 online'])
+})

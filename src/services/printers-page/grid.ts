@@ -142,7 +142,7 @@ export function matchesStatusFilter (
   browserOnline = true
 ): boolean {
   if (filter === 'all') return true
-  if (tile.state === 'unconfirmed' || (tile.entry.beside?.access === 'locked' && !tile.entry.stopOnly)) return false
+  if (tile.state === 'unconfirmed' || (tile.entry.beside?.access === 'locked' && !tile.entry.lan)) return false
   if (isCardOffline(tile, browserOnline)) return filter === 'offline'
   switch (filter) {
     // A pending connection alone doesn't confirm a live printer; one on this network is there, read yet or not.

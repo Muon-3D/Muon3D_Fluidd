@@ -525,46 +525,36 @@ export function printerDirectory (input: DirectorySources): Directory {
     const id = e.cloud?.id ?? e.endpointId
     const carrying = !!id && !!src.viaBluetooth?.(id)
     if (carrying) e.route = 'bluetooth'
-    // KAN-14831: keep every opening and stop target intact, including a locked printer's private routes.
-    if (id && e.beside && !e.lan && !e.active && e.beside.access !== 'locked' && !e.cloud?.online) {
-      const status = src.status[id]
-      if (status?.reachable || carrying) {
-        e.health = status?.reachable ? cloudHealth(true, status) : 'online'
-        e.detail = status?.reachable ? cloudDetail(true, status) : 'Connected · Bluetooth'
-      } else if (besideBrowser(id)) {
-        e.health = 'available'
-        e.detail = 'On this network'
-      } else if (heard(e.nearby)) {
-        e.health = 'nearby'
-        e.detail = NEARBY_DETAIL
-      } else {
-        e.health = 'unconfirmed'
-        e.detail = listingLabel(e.beside, src.lanAccess)
-        if (e.row) e.row.meta = e.detail
-      }
-      continue
-    }
-    if (e.health !== 'offline' && !(carrying && e.health === 'searching')) continue
+    // KAN-14831: a listing supplies candidates, independently of what has actually answered.
+    const listed = e.beside && !e.lan && !e.active && e.beside.access !== 'locked' && !e.cloud?.online
+    if (!listed && e.health !== 'offline' && !(carrying && e.health === 'searching')) continue
     // Without a key and with no printer at its address that it can be: what answers there is another one (KAN-13412).
     if (!id && !e.lan) continue
-    if (!hasReachableRoute({ endpointId: id, apiUrl: e.saved[0]?.apiUrl ?? e.lan?.apiUrl }, src)) continue
+    if (!listed && !hasReachableRoute({ endpointId: id, apiUrl: e.saved[0]?.apiUrl ?? e.lan?.apiUrl }, src)) continue
     const status = id ? src.status[id] : undefined
     if (carrying || status?.reachable) {
       e.health = status?.reachable ? cloudHealth(true, status) : 'online'
       e.detail = `${status?.reachable ? cloudDetail(true, status) : 'Connected'}${carrying ? ' · via Bluetooth' : ''}`
+    } else if (besideBrowser(id) || e.lan) {
+      e.health = 'available'
+      e.detail = 'On this network'
     } else if (heard(e.nearby)) {
       e.health = 'nearby'
       e.detail = NEARBY_DETAIL
+    } else if (e.beside) {
+      e.health = 'unconfirmed'
+      e.detail = listingLabel(e.beside, src.lanAccess)
+      if (e.row) e.row.meta = e.detail
     } else {
       e.health = 'available'
-      e.detail = e.lan || besideBrowser(id) ? 'On this network' : 'Available over the cloud'
+      e.detail = 'Available over the cloud'
     }
   }
   // KAN-13413: a printer on a hotspot in the same office stood here as "found on this network" and "Ready". Once this page
   // has asked for it everywhere the service knows it to be, and nothing answered, it isn't called that any more.
   for (const e of [...cloud, ...local, ...found]) {
     const id = e.cloud?.id ?? e.endpointId
-    if (id && !e.active && !e.lan && !e.cloud?.online && !src.status[id]?.reachable && !besideBrowser(id) && e.route !== 'bluetooth' && src.elsewhere?.(id)) e.elsewhere = true
+    if (id && !e.active && !e.lan && !e.cloud?.online && !heard(e.nearby) && !src.status[id]?.reachable && !besideBrowser(id) && e.route !== 'bluetooth' && src.elsewhere?.(id)) e.elsewhere = true
   }
 
   // By its key, whatever its card says of it: the locked, the ones only heard over Bluetooth, and the open one too.

@@ -217,7 +217,7 @@ function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watc
   if (offlineForBrowser(e, online, now)) return { state: 'offline', stalled: false }
   // On this network, but its own status read failed: not reachable from this browser, not still reading.
   if (state === 'here' && !e.active && readFailed(e, unread)) return { state: 'unreachable', stalled: true }
-  if (!watch) return { state, stalled: false }
+  if (!watch || (state === 'here' && e.section === 'found' && e.beside)) return { state, stalled: false }
   // Waiting on nothing: no answering status row (none, or one that says unreachable), no LAN record, no socket.
   // "On this network" with nothing read waits the same way, so an unread printer cannot sit there for ever. One that
   // the browser keeps this page from asking is not waiting on anything but the person's click (KAN-12442).
@@ -249,7 +249,9 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     case 'nearby': return 'nearby'
     case 'reconnecting': return 'reconnecting'
     // A matching identity alone says nothing about a job or readiness.
-    case 'available': return e.section === 'found' && !e.beside ? 'ready' : e.detail.startsWith('On this network') ? 'here' : 'connecting'
+    case 'available':
+      if (e.section === 'found') return e.beside ? 'here' : 'ready'
+      return e.detail.startsWith('On this network') ? 'here' : 'connecting'
     default: return 'connecting'
   }
 }
@@ -302,6 +304,7 @@ function statusJob (s: PrinterStatus | undefined): TileJob | null {
  * service's, while it reaches the printer; else the one this network gave.
  */
 function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): PrinterStatus | undefined {
+  if (e.health === 'unconfirmed' || e.beside?.access === 'locked') return undefined
   const cloud = e.cloud ? status[e.cloud.id] : e.beside && status[e.beside.printerId]
   const lan = e.lan?.health?.status
   return cloud?.reachable ? cloud : lan ?? cloud
@@ -385,9 +388,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
   } else if (state === 'here') {
-    detail = e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
+    detail = e.section === 'found' ? '' : e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
   } else if (e.elsewhere) {
-    detail = 'Same internet connection, another network'
+    detail = e.detail
   } else if (stalled) {
     detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
