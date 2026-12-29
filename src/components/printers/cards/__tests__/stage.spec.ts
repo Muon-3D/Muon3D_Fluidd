@@ -7,7 +7,7 @@ vi.mock('../facts', () => ({ factsOf: () => state.facts }))
 vi.mock('@/services/startup/idle', () => ({ pageStill: () => new Promise<void>(resolve => { state.still = resolve }) }))
 
 const quiet: QuietFacts = {
-  listed: true, stop: false, tiles: [], cloud: {}, now: 0, open: { connected: false, ready: false, state: '', print: '', heaters: [] }
+  listed: true, stop: false, looking: false, seen: new Map(), tiles: [], cloud: {}, now: 0, open: { connected: false, ready: false, state: '', print: '', heaters: [] }
 }
 const frames = new Map<number, FrameRequestCallback>()
 let clock = 0
@@ -132,7 +132,7 @@ describe('when the pictures on the cards play', () => {
   })
 
   it.each([
-    ['a printer prints', { tiles: [{ state: 'printing' }] }],
+    ['a printer prints', { tiles: [{ key: 'a', state: 'printing', entry: {} }] }],
     ['a stop is pressed', { stop: true }],
     ['the printers are not known', { listed: false }]
   ])('never while %s: nothing plays, nothing is queued, the line is shown', async (_, over) => {
@@ -166,7 +166,7 @@ describe('when the pictures on the cards play', () => {
   })
 
   it('a printer that is printing when the page stands still: no journey this visit', async () => {
-    await start({ tiles: [{ state: 'printing' }] as never })
+    await start({ tiles: [{ key: 'a', state: 'printing', entry: {} }] as never })
     become({})
     expect(playing()).toBeUndefined()
   })

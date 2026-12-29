@@ -22,6 +22,11 @@ async function printers (page: Page, doing: { state?: string, target?: number } 
     extruder: { temperature: 23, target: 0 }, heater_bed: { temperature: 23, target: 0 }
   }), { ticks: false })
   own.state.answers['printer.emergency_stop'] = 'ok'
+  // This tab's printer is read by plain requests too: the mock answers those mid-print, so say what its socket says.
+  await page.route('**/printer/objects/query**', route => route.fulfill({
+    headers: CORS,
+    json: { result: { status: { webhooks: { state: 'ready' }, print_stats: { state: 'standby', filename: '' }, extruder: { temperature: 23, target: 0 }, heater_bed: { temperature: 23, target: 0 } } } }
+  }))
   const said: number[] = []
   await page.route('**/v1/links/nearby', route => route.fulfill({
     headers: CORS,
@@ -185,9 +190,8 @@ test('with reduced motion: the still picture with its line', async ({ page }) =>
   await expect(page.locator('.print-cards__route')).toBeVisible()
 })
 
-test('the stop in a card\'s menu, pressed while the journey runs, reaches the printer within half a second', async ({ page }) => {
-  const { said } = await printers(page)
-  await open(page)
+/** Presses the pretend printer's stop from its three dots while the journey runs, and times it to the printer. */
+async function stopWhilePlaying (page: Page, said: number[]) {
   await cardsStill(page)
   const dots = page.locator(`.printer-more[aria-label$=" ${PRETEND.name}"]`).first()
   await dots.scrollIntoViewIfNeeded()
@@ -208,6 +212,32 @@ test('the stop in a card\'s menu, pressed while the journey runs, reaches the pr
   expect(said[0] - pressed).toBeLessThan(500)
   console.log(`[cards] stop sent ${said[0] - pressed} ms after the press`)
   await expect(deck(page)).not.toHaveAttribute('data-playing', /.*/)
+}
+
+test('the stop in a card\'s menu, pressed while the journey runs, reaches the printer within half a second', async ({ page }) => {
+  const { said } = await printers(page)
+  await open(page)
+  await stopWhilePlaying(page, said)
+})
+
+test.describe('with a printer on the account that is switched off', () => {
+  // No home network to search but the pretend printer's: a printer that is off counts once the search has ended.
+  test.use({ signedIn: true, homeNetwork: 'own' })
+
+  test('the cards play once all the same, and a stop pressed meanwhile arrives at once', async ({ page, account }) => {
+    account.printers = [{ id: 'e5'.repeat(32), name: 'Elm M1', model: 'M1', state: 'offline', online: false, role: 'owner', shared: false, last_seen_at: null }]
+    await countFrames(page)
+    const { said } = await printers(page)
+    await open(page)
+    await expect(page.getByText('Elm M1').first()).toBeAttached()
+    await expect(page.getByText(/Offline/).first()).toBeAttached()
+    await stopWhilePlaying(page, said)
+    // Once: the journey is not started again, however the printers are read after this.
+    await page.keyboard.press('Escape')
+    const at = await frames(page)
+    await page.waitForTimeout(4000)
+    expect(await frames(page)).toBe(at)
+  })
 })
 
 // Pictures for review, not a check: PRINT_CARDS_SHOTS=<folder>.
