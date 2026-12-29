@@ -1284,7 +1284,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (!move.signal.aborted) undo()
       }
     }
-    return Promise.resolve(this.run(e.key, open, !!route, radio ? 'ble' : 'cloud', id, move)).then(opened => {
+    const way = radio ? 'ble' : 'cloud'
+    const opening = move ? this.run(e.key, open, !!route, way, id, move) : this.run(e.key, open, !!route, way, id)
+    return Promise.resolve(opening).then(opened => {
       // A picked route is held: no other is tried, and the person is told and offered the rest.
       if (opened === false && route && !auto && this.refusedKey !== e.key) {
         this.failRoute(e, route === 'relay' ? 'cloud' : 'bluetooth',

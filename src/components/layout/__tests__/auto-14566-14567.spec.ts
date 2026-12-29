@@ -336,7 +336,7 @@ describe('ten minutes of Auto', () => {
 })
 
 describe('KAN-14566: where the 15 second grace starts again', () => {
-  for (const how of ['one loss', 'two losses then a stable socket', 'Wi-Fi roam', 'sleep'] as const) {
+  for (const how of ['one loss', 'two losses then a stable socket', 'Wi-Fi roam', 'sleep', 'sleep while connected'] as const) {
     it(`KAN-14566: ${how} gets the full wait and no claim of repeated failure`, async () => {
       const { client, component, report, vm } = await play({ drops: [] })
       await advance(60_000)
@@ -350,6 +350,7 @@ describe('KAN-14566: where the 15 second grace starts again', () => {
           await advance(2_000)
           window.dispatchEvent(new Event('online'))
         }
+        if (how === 'sleep while connected') vi.setSystemTime(Date.now() + 300_000)
         if (how === 'sleep') {
           // KAN-14566: wake while still disconnected. The old grace must not be spent in sleep.
           client.reconnectEnabled = false
@@ -949,7 +950,7 @@ describe('KAN-14567: pressing Prefer on a selected route', () => {
   })
 })
 
-describe('KAN-14567: a late cloud result after a newer decision', () => {
+describe.each(['success', 'failure'])('KAN-14567: a late cloud %s after a newer decision', outcome => {
   for (const change of ['retry', 'choice', 'network', 'account'] as const) {
     it(`KAN-14567: changing ${change} during a cloud dial cannot inherit its late failure`, async () => {
       const { vm } = await play({ drops: [1100] })
@@ -959,6 +960,7 @@ describe('KAN-14567: a late cloud result after a newer decision', () => {
       const close = vi.fn()
       vi.mocked(borrowCloudPrinter).mockImplementationOnce(async id => {
         await gate.wait
+        if (outcome === 'failure') throw new Error('grant failed')
         return { ...await borrow(id), close }
       })
       try {
@@ -974,7 +976,7 @@ describe('KAN-14567: a late cloud result after a newer decision', () => {
         expect.soft(activationState.switching).toBeNull()
         gate.release()
         await advance(0)
-        expect(close).toHaveBeenCalled()
+        if (outcome === 'success') expect(close).toHaveBeenCalled()
         expect(config.apiUrl).not.toBe(MANAGED_API_URL)
         expect(vm.routeWaits.waiting(EID, 'cloud', Date.now())).toBe(false)
         expect(vm.moveNotBefore[EID]).toBeUndefined()
@@ -1437,9 +1439,8 @@ describe('KAN-14567: the last check belongs to activation', () => {
 
   it('KAN-14567: an online event during page load still judges the installed LAN socket', async () => {
     const gate = barrier()
-    const { vm } = await play({ start: 'cloud', advertised: true, drops: [], changing: async way => {
-      if (way === 'lan') await gate.wait
-    } })
+    const changing = async (way: Way) => { if (way === 'lan') await gate.wait }
+    const { vm } = await play({ start: 'cloud', advertised: true, drops: [], changing })
     await advance(16_100)
     window.dispatchEvent(new Event('online'))
     gate.release()

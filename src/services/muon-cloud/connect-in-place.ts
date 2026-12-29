@@ -426,10 +426,12 @@ async function overWebTransport (o: ConnectInPlaceOptions, id: string, target: W
   const carried = cloudState.printers.some(p => p.id.toLowerCase() === id.toLowerCase() && p.online)
   const signal = o.move?.signal
   let cancel: () => void
-  const pending = signal ? Promise.race([dial, new Promise<null>(resolve => {
-    cancel = () => resolve(null)
-    signal.addEventListener('abort', cancel)
-  })]) : dial
+  const pending = signal
+    ? Promise.race([dial, new Promise<null>(resolve => {
+      cancel = () => resolve(null)
+      signal.addEventListener('abort', cancel)
+    })])
+    : dial
   const lan = carried ? within(pending, WT_BESIDE_MS) : pending
   const named = probe && new Promise<'name'>(resolve => { probe.then(reach => { if (reach === 'reached') resolve('name') }, () => {}) })
   const first = await (named ? Promise.race([lan, named]) : lan).finally(() => signal?.removeEventListener('abort', cancel))

@@ -377,6 +377,7 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a changed
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a cloud retry loop also paces discovery without a local alternative
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a held ${way} starts in the tick of the press, even under backoff
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a hosted LAN press takes the row from Auto in the same tick
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a late cloud %s after a newer decision
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a local trial cancelled by a new open leaves no new wait
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a pause after the ${to} grant keeps the LAN socket that recovered
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a press on a different row during the trial frees both rows when it finishes
