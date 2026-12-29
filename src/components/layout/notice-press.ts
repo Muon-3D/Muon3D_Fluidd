@@ -7,7 +7,9 @@ export const stops = '[data-action="estop"], [data-tid="estop"], [data-tid="comm
 interface Finger { target: Element, cancelUntil: number, cleanup: () => void }
 
 const button = 'button, a[href], [role="button"], [role="menuitem"], [role="option"]'
-const ordinary = (el: Element) => !isStop(el) && !el.closest(`${stops}, .printer-more, [data-stop-menu]`)
+// A single finger on an opener still has a browser click to come. If covered
+// while down, that click must not turn into a mousedown on Try again.
+const ordinary = (el: Element) => !isStop(el) && !el.closest(stops)
 
 /** Only a press already down when its layer will move or its button will be
  * covered belongs to the old layout. Never intercept a stop or a fresh press. */

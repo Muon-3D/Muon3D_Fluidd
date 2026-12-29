@@ -371,3 +371,18 @@ it('leaves a stationary, uncovered menu button alone', async () => {
   await show()
   expect(touch(button, 'touchend')).toBe(false)
 })
+
+it('cancels a lift over retry from scrolled dots, never a new tap on the opener', async () => {
+  vi.stubGlobal('scrollY', 300)
+  const dots = document.querySelector('.printer-more')!
+  dots.getBoundingClientRect = () => new DOMRect(180, 150, 44, 44)
+  press(dots, 'pointerdown')
+  touch(dots, 'touchstart')
+  await show()
+  press(dots, 'pointerup')
+  expect(touch(dots, 'touchend')).toBe(true)
+  vi.stubGlobal('scrollY', 0)
+  dots.getBoundingClientRect = () => new DOMRect(180, 450, 44, 44)
+  touch(dots, 'touchstart')
+  expect(touch(dots, 'touchend')).toBe(false)
+})
