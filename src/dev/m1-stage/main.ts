@@ -1,3 +1,4 @@
+import { purgeReports } from './purge-reports'
 import { LiveSync } from '@/services/m1-3d/live-sync'
 import { createLookViewer } from '@/services/m1-3d/look/look-viewer'
 import { loadModel } from '@/services/m1-3d/look/model'
@@ -77,20 +78,13 @@ const motion = motionPathFrom(Array.from({ length: path.count }, (_, i) => {
   return { x, y, z, e: 1, f: SPEED * 60, filePosition: i + 1 }
 }))
 let reportedAt = -Infinity
-/** The same while it draws its purge line, which is in no file: where it is, and that filament comes out. */
-function purge (e: Example, at: number, now: number) {
-  if (now - reportedAt < 250) return
-  reportedAt = now
-  const [here, next] = [axesAt(e, at), axesAt(e, at + 100)]
-  const live: [number, number, number] = [here.x, here.y, here.z]
-  const velocity = Math.hypot(next.x - here.x, next.y - here.y) * 10
-  sync.observe({ at: now, live, velocity, extruderVelocity: here.z < 0.2 && velocity > 1 ? 4 : 0, target: live, speedFactor: 1, filePosition: 0 })
-}
+let purgeUsed = 0
+let nextReport = 0
 /** What a printer at work reports four times a second: where it is on its file, and how fast. */
 function follow (from: number, ms: number, now: number) {
   if (now - reportedAt < 250) return
   reportedAt = now
-  const start = Math.round(from * path.count)
+  const start = Math.max(1, Math.round(from * path.count))
   const at = motion.t[start] + ms / 1000
   let i = start
   while (i < motion.count - 1 && motion.t[i] < at) i++
@@ -98,14 +92,14 @@ function follow (from: number, ms: number, now: number) {
   const place = [motion.x, motion.y, motion.z].map(a => a[i - 1] + (a[i] - a[i - 1]) * k) as [number, number, number]
   axesNow = { x: place[0], y: place[1], z: place[2] }
   // Five millimetres of filament a second.
-  sync.setUsed(ms / 200)
+  sync.setUsed(purgeUsed + ms / 200)
   sync.observe({ at: now, live: place, velocity: SPEED, extruderVelocity: 3, target: [motion.x[i + 4], motion.y[i + 4], motion.z[i + 4]], speedFactor: 1, filePosition: i + 60 })
 }
 let axesNow = { x: 100, y: 90, z: 40 }
 let drawn: DrawnState | null = null
 let frames = 0
 let machine: MachineState = { ...FITTED }
-let story: { example: Example, from: number } | null = null
+let story: { example: Example, from: number, reports: ReturnType<typeof purgeReports> } | null = null
 /** Which of the printer's status lights a story shows now, by name. */
 let lit = ''
 const lessMotion = () => !modelSettings.animations || matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -144,6 +138,7 @@ function play (name: string) {
   const example = exampleOf(name)
   if (!example) throw new Error(`no such state: ${name}; there are ${EXAMPLES.map(e => e.name).join(', ')}`)
   ;(form.elements.namedItem('play') as HTMLSelectElement).value = name
+  sync.setPath(null)
   sync.setPath(example.prints ? motion : null)
   const hangs = example.apart ? parts() : path
   viewer.setPrint(example.printed !== undefined ? hangs : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
@@ -152,7 +147,10 @@ function play (name: string) {
   sync.newPrint()
   sync.trace.clear()
   sync.unseen()
-  story = { example, from: performance.now() }
+  reportedAt = -Infinity
+  nextReport = purgeUsed = 0
+  sync.setUsed(0)
+  story = { example, from: performance.now(), reports: purgeReports(example) }
 }
 
 function tick () {
@@ -162,8 +160,12 @@ function tick () {
     const ends = Math.max(1500, lastOf(example)) + 3000
     if (example.grows && sync.setFileDone(Math.round((example.printed! + example.grows * Math.min(1, at / 8000)) * path.count))) viewer.wake()
     const purging = !!example.purges && at < example.purges
-    if (purging) purge(example, at, performance.now())
-    else if (example.prints) follow(example.printed!, at - (example.purges ?? 0), performance.now())
+    while (nextReport < story.reports.length && story.reports[nextReport].at <= at) {
+      const { used, ...report } = story.reports[nextReport++]
+      sync.setUsed(purgeUsed = used)
+      sync.observe({ ...report, at: story.from + report.at })
+    }
+    if (!purging && example.prints) follow(example.printed!, at - (example.purges ?? 0), performance.now())
     lit = lookAt(example.lights ?? [], at) ?? ''
     tell(stateAt(example, at, !lessMotion()), example.prints && !purging ? axesNow : axesAt(example, at))
     if (at > ends && !example.prints) {
