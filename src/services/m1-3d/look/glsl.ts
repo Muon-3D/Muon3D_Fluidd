@@ -422,7 +422,7 @@ void main(){
  */
 export const pathV = `${HEAD}
 layout(location=0) in vec3 a;layout(location=1) in vec3 b;layout(location=2) in float far;
-layout(location=3) in vec2 dimensions;out float vHalf;
+layout(location=3) in vec2 dimensions;out float vHalf,vLow;
 uniform mat4 uView,uAt;uniform vec3 uLook,uBead;uniform float uFat,uFlip;out vec3 vP,vD,vW;out vec2 vS;out float vFar,vZ;
 void main(){
   int corner=gl_VertexID&3;bool end=corner>1;float s=(corner&1)==0?-1.:1.;
@@ -439,13 +439,15 @@ void main(){
   // The first layer, seen from above through the glass, faces up.
   if(a.z<=halfSize.y*2.+.02&&v.y>.12)w=normalize(mix(w,vec3(0,1,0),.9));
   vW=w;vS=vec2(s,halfSize.y*2./max(r*2.,1e-3));vFar=far-(end?0.:l);vZ=b.z;
+  // How far it stays from the glass: a line with a size of its own reaches down by its height, so a thick purge line touches it.
+  vLow=dimensions.y>0.?max(b.z-dimensions.y,0.):b.z;
   vec4 q=vec4(vP,1.);if(uFlip>0.)q.y=-314.-q.y;gl_Position=uView*q;
 }`
 export const pathF = (light: string) => `${HEAD}${light}
-in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uNow,uHigh,uFresh,uLit,uFat,uSeen,uNear;uniform vec3 uInk;in float vHalf;
+in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uNow,uHigh,uFresh,uLit,uFat,uSeen,uNear;uniform vec3 uInk;in float vHalf,vLow;
 void main(){
   // Over the satin glass once more: what touches it from below stays clear, what hangs further from it is lost in it.
-  float near=uNear>0.?exp(-vZ/uNear):1.;if(near<.04)discard;
+  float near=uNear>0.?exp(-vLow/uNear):1.;if(near<.04)discard;
   if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   vec3 v=normalize(uEye-vP),w=normalize(vW),n;float s=clamp(vS.x,-1.,1.);
   // Beads while they are wider than a pixel, a smooth wall when they are not.
