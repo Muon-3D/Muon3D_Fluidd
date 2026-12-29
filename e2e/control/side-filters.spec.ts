@@ -42,6 +42,8 @@ test('the printer toolbar holds its place across counts, text sizes and locales'
         if (Math.abs(centre('view-grid') - top) > 1 || Math.abs(centre('connect-bluetooth') - top) > 1 ||
           document.documentElement.scrollWidth > width || strip.scrollHeight > strip.clientHeight + 1 ||
           rect('page-title').right > rect('view-grid').left || rect('connect-bluetooth').right > width ||
+          rect('view-list').right > rect('connect-bluetooth').left ||
+          (width >= 1024 && (rect('connect-bluetooth').right > rect('printers-strip').left || strip.scrollWidth > strip.clientWidth)) ||
           (width >= 1024 ? Math.abs(centre('printers-strip') - top) > 1 : rect('printers-strip').top <= rect('page-title').bottom)) failed.push(lang)
       }
       const positions = () => ids.map(id => [rect(id).x, rect(id).y, rect(id).width, rect(id).height])

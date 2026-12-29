@@ -7,9 +7,6 @@
       >
         All printers
       </h1>
-      <div class="phead__filters">
-        <slot />
-      </div>
       <div class="phead__tools">
         <div
           :class="showView ? 'seg' : 'phead__reserve'"
@@ -69,6 +66,9 @@
           ><path :d="links === 'full' ? 'M5 4h14M6 13l6-6 6 6M6 20l6-6 6 6' : 'M5 4h14M6 7l6 6 6-6M6 14l6 6 6-6'" /></svg>
           <span>{{ linksLabel }}</span>
         </button>
+      </div>
+      <div class="phead__filters">
+        <slot />
       </div>
       <!-- Not drawn (KAN-13415): the page shows its printers. Someone who can't see it hears the count, and when it changes. -->
       <p
@@ -138,7 +138,7 @@ export default class PrintersHeader extends Vue {
 
   .phead__bar {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) auto;
+    grid-template-columns: max-content auto minmax(0, 1fr);
     min-width: 0;
     align-items: center;
     gap: 10px 14px;
