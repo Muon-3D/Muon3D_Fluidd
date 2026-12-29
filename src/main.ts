@@ -78,6 +78,7 @@ const startup = window.muonStartup
 if (startup) {
   startup.leave = leavePageAfterStops
   if (!startup.pending()) throw new Error('Startup expired')
+  startup.progress?.()
 }
 
 // KAN-2198: no automatic sign-in trip away from a printer's page while a file is uploading to it.
@@ -183,6 +184,7 @@ function bootControl () {
 
 function startApp (sessionCheck: Promise<void>) {
   if (startup && !startup.pending()) return
+  startup?.progress?.()
   // The check at accounts and appInit run independently: even a stalled service
   // must not hold up mounting the app, its emergency stop included. initCloud
   // adopts its result later; until then a printer page opens nothing by its name
@@ -196,6 +198,7 @@ function startApp (sessionCheck: Promise<void>) {
   appInit()
     .then(async (config: InitConfig) => {
       if (startup && !startup.pending()) return
+      startup?.progress?.()
       consola.debug('Loaded App Configuration', config)
       // KAN-12618: read now, before anything awaits: a later open changes what is active.
       const loadGeneration = currentOpenGeneration()

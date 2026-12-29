@@ -139,6 +139,14 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   var root = document.getElementById('app')
   var loader = document.getElementById('muon-loader')
   var waiting = true
+  var watchdog
+  /* Native imports and preloads expose completion, not byte events. The largest
+     raw module takes ~55 s at 256 kbit/s. Count silence between real milestones. */
+  function advance () {
+    if (!pending()) return
+    clearTimeout(watchdog)
+    watchdog = setTimeout(fail, 60000)
+  }
   function ownsPage () {
     return window.muonStartup === startup && root && root === document.getElementById('app') &&
       loader && loader === document.getElementById('muon-loader')
@@ -152,6 +160,7 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   }
   var startup = window.muonStartup = {
     pending: pending,
+    progress: advance,
     mount: finish,
     giveUp: function () { if (finish()) showError() }
   }
@@ -168,12 +177,16 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     if (r) { r.then(function (ok) { if (!ok && ownsPage()) showError() }); return }
     showError()
   }
-  /* 740 KiB gzipped takes 61 s at 100 kbit/s. Leave room for setup, parsing and app init. */
-  var watchdog = setTimeout(fail, 120000)
+  advance()
+  /* The head now includes exactly the hints for this page. Ignore subsequent
+     background activity, including API retries and the loader animations. */
+  var hints = document.head.querySelectorAll('link[rel="modulepreload"], link[rel="preload"]')
+  for (var j = 0; j < hints.length; j++) hints[j].addEventListener('load', advance, { once: true })
+  if (window.__muonHostConfig) window.__muonHostConfig.then(function (config) { if (config) advance() })
   var boot = function () {}
   window.muonAppMayStart = new Promise(function (resolve) { boot = resolve })
   window.muonStartFailed = fail
-  import(ENTRY).catch(fail)
+  import(ENTRY).then(advance, fail)
   var went = false
   function go () {
     if (went || !pending()) return
@@ -186,6 +199,8 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
       l.rel = 'stylesheet'
       l.crossOrigin = 'anonymous'
       var next = function () {
+        l.onload = null
+        advance()
         if (pending() && ++done === CSS.length) { progress(0.5); boot() }
       }
       l.onload = next

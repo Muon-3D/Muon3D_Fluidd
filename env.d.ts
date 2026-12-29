@@ -54,6 +54,7 @@ interface Window {
   /** The built loader owns startup until failure or the synchronous handoff to Vue. */
   muonStartup?: {
     pending: () => boolean
+    progress?: () => void
     mount: () => boolean
     giveUp: () => void
     leave?: typeof import("@/services/control/leave-page").leavePageAfterStops
