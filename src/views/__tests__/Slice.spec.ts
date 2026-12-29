@@ -394,7 +394,11 @@ describe('Slice layout: the slicer is the page', () => {
     expect(wrapper.find('.slice-head').exists()).toBe(false)
     expect(wrapper.find('[data-tid=slice-tile]').exists()).toBe(false)
     expect(wrapper.find('[data-tid=slice-printer]').exists()).toBe(false)
-    expect(wrapper.get('[data-tid=slice-opening]').text()).toBe('Opening the slicer…')
+    const opening = wrapper.get('[data-tid=slice-opening]')
+    expect(opening.text()).toBe('Opening the slicer…')
+    expect(opening.attributes('role')).toBe('status')
+    expect(opening.get('.mh-loading:empty').attributes('aria-hidden')).toBe('true')
+    expect(opening.find('.slice-view__spinner').exists()).toBe(false)
     wrapper.destroy()
   })
 

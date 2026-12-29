@@ -3,6 +3,7 @@ import vue from '@vitejs/plugin-vue2'
 import path from 'path'
 import { cpSync, existsSync, readFileSync, realpathSync, renameSync } from 'fs'
 import { readFile } from 'fs/promises'
+import { accountsStyles } from './vite.config.accounts-css'
 
 const pkg = JSON.parse(
   readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
@@ -124,6 +125,7 @@ export default defineConfig(() => {
     },
 
     css: {
+      postcss: { plugins: [accountsStyles()] },
       preprocessorOptions: {
         css: { charset: false },
         scss: {
@@ -151,6 +153,8 @@ export default defineConfig(() => {
 
     build: {
       outDir: 'dist-accounts',
+      minify: 'terser',
+      terserOptions: { compress: { passes: 2 } },
       manifest: true,
       // ARCH 11 sets font-src 'self': never inline small font subsets as data: URIs.
       assetsInlineLimit: 0,

@@ -2,7 +2,7 @@ import { Icons } from '@/globals'
 import { glassIcons } from '@/util/glass-icons'
 import { useIconTable } from '@/icons/table'
 import { followBreakpoints } from './breakpoint-sync'
-import { rememberedDark } from '@/services/startup/loader'
+import { controlDark } from '@/services/suite/control-dark'
 import Vue from 'vue'
 import Vuetify from 'vuetify/lib'
 import { Ripple } from 'vuetify/lib/directives'
@@ -24,7 +24,7 @@ const vuetify = new Vuetify({
     values: { ...Icons, ...glassIcons } as Partial<VuetifyIcons>
   },
   theme: {
-    dark: rememberedDark(),
+    dark: controlDark(),
     options: {
       customProperties: true
     },

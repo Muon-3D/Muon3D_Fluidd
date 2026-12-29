@@ -81,3 +81,21 @@ test('5.8 the left nav on a computer, and On this page as a disclosure on a phon
     await expect(page.getByRole('heading', { level: 1, name: 'Terms of service', exact: true })).toBeVisible()
   }
 })
+
+test('public documents offer the Account switcher, sign-in and the sign-up return on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/legal/terms?from=signup')
+  const bar = page.getByRole('banner')
+  const selector = bar.getByRole('button', { name: 'Muon3D Account: switch product' })
+  const signIn = bar.getByRole('button', { name: 'Sign in', exact: true })
+  await expect(selector).toBeVisible()
+  await expect(signIn).toBeVisible()
+  await expect(bar.getByRole('button', { name: /Back to sign up/ })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  expect(await bar.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  await selector.click()
+  await expect(bar.getByRole('menuitem')).toHaveCount(5)
+  await page.keyboard.press('Escape')
+  await signIn.click()
+  await expect(page).toHaveURL(/\/signin$/)
+})

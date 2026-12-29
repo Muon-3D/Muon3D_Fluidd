@@ -1,33 +1,37 @@
 <template>
-  <main class="not-found">
-    <div class="not-found__col">
-      <a
-        class="not-found__wordmark"
-        :href="homeUrl"
-        aria-label="MUON3D home"
-      >MUON3D</a>
-      <h1
-        class="auth-h1"
-        tabindex="-1"
-      >
-        Page not found
-      </h1>
-      <router-link
-        to="/signin"
-        class="auth-link"
-      >
-        Go to sign-in
-      </router-link>
-    </div>
-  </main>
+  <div>
+    <public-account-header />
+    <main class="not-found">
+      <div class="not-found__col">
+        <h1
+          class="auth-h1"
+          tabindex="-1"
+        >
+          Page not found
+        </h1>
+        <router-link
+          to="/signin"
+          class="auth-link"
+        >
+          Go to sign-in
+        </router-link>
+        <a
+          class="auth-link"
+          :href="homeUrl"
+        >Muon3D home</a>
+      </div>
+    </main>
+  </div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from 'vue'
+import PublicAccountHeader from '../components/PublicAccountHeader.vue'
 import { HOME_URL } from '../services/links'
 
 export default defineComponent({
   name: 'NotFound',
+  components: { PublicAccountHeader },
   data () {
     return { homeUrl: HOME_URL }
   },
@@ -39,7 +43,7 @@ export default defineComponent({
 
 <style lang="scss" scoped>
 .not-found {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--mh-height));
   padding: 64px 20px 32px;
   box-sizing: border-box;
 }
@@ -51,28 +55,6 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-.not-found__wordmark {
-  align-self: flex-start;
-  border-radius: 4px;
-  text-decoration: none;
-  font-family: var(--m3d-font-display);
-  font-size: 18px;
-  line-height: 20px;
-  letter-spacing: 0;
-  color: var(--m3d-text);
-  margin-bottom: 32px;
-}
-
-.not-found__col a.not-found__wordmark:focus {
-  outline: none;
-}
-
-.not-found__col a.not-found__wordmark:focus-visible {
-  outline: 3px solid var(--m3d-focus-ring);
-  outline-offset: 2px;
-  box-shadow: none;
 }
 
 .auth-h1 {

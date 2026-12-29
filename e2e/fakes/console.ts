@@ -201,7 +201,8 @@ export async function answerConsole (route: Route, state: ConsoleState) {
       account: { ...state.account, display_name: state.account.name },
       endpoint_id: null,
       ...(state.staffRole === undefined ? {} : { staff_role: state.staffRole }),
-      staff_roles: [],
+      // as the console does it: both fields say the same (muon-console staff.rs, staff_roles_json)
+      staff_roles: state.staffRole === 'admin' ? ['staff'] : state.staffRole === 'moderator' ? ['moderator'] : [],
       beta: { member: false, since: null },
       orgs: [],
       passkey_prompt: 'hidden',

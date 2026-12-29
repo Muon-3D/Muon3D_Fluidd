@@ -3,12 +3,16 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <script src="/img/muon/v1/muon3d.theme.js"></script>
+    <link rel="stylesheet" href="/img/muon/v1/header.css">
     <title>Sign in · MUON3D</title>
     <link rel="preload" href="/fonts/krona-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   </head>
   <body class="v-application theme--dark">
     <script src="/accounts/theme-boot.js"></script>
-    <div id="app"></div>
+    <div id="app">
+      <div class="mh-loading mh-page" role="status" aria-label="Loading"></div>
+    </div>
     <script type="module" src="/src/accounts/main.ts"></script>
   </body>
 </html>
