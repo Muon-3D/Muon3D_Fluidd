@@ -358,6 +358,9 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
     hostConfig = { ...config, endpoints: hostList(config.endpoints), blacklist: hostList(config.blacklist) }
   }
 
+  // Count completed startup work even if the next request takes a long time.
+  const progress = window.muonStartup?.progress
+  progress?.()
   configureModelsTransport(hostConfig)
 
   if (!(Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage)) {
@@ -370,6 +373,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   // Load the API Config
   if (!apiConfig) {
     apiConfig = await getApiConfig(hostConfig)
+    progress?.()
   }
 
   // KAN-12763: something real is being loaded, so the printer the page could not start on is no longer the one in hand.
@@ -386,6 +390,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Init authentication
   await store.dispatch('auth/initAuth')
+  progress?.()
 
   // Load any configuration we may have in moonrakers db
   let refused = false
@@ -401,6 +406,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
     }
 
     const result = await getMoorakerDatabase(apiConfig, NAMESPACE)
+    progress?.()
 
     refused = result.refused
     apiAuthenticated = result.apiAuthenticated
