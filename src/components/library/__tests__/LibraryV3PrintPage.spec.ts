@@ -220,12 +220,12 @@ describe('Library v3 print page: review findings', () => {
     expect(addressed.find('[data-tid="library-print-report"]').attributes('href')).toBe('https://library.muon3d.com/p/pocket-robot#report')
   })
 
-  it('Slice and print goes to the slicer with the library parameter, version and file', async () => {
+  it('Slice and print goes to the slicer as a public model, never as an item of the person\'s own', async () => {
     const detail = { id: 'p1', version: 3, files: [{ id: 'f1', role: 'project', format: '3mf', name: 'a.3mf', size_bytes: 1, sha256: 'x' }] }
     vi.stubEnv('VUE_MUON_SLICER_URL', '')
-    expect((await page({}, service(detail))).find('[data-tid="library-print-slice"]').attributes('href')).toBe('https://slicer.muon3d.com/?library=p1&version=3&file=f1')
+    expect((await page({}, service(detail))).find('[data-tid="library-print-slice"]').attributes('href')).toBe('/slice?publication=p1&version=3&file=f1')
     vi.stubEnv('VUE_MUON_SLICER_URL', 'https://slicer.example.test/embed.html')
-    expect((await page({}, service(detail))).find('[data-tid="library-print-slice"]').attributes('href')).toBe('https://slicer.example.test/?library=p1&version=3&file=f1')
+    expect((await page({}, service(detail))).find('[data-tid="library-print-slice"]').attributes('href')).toBe('/slice?publication=p1&version=3&file=f1')
   })
 
   it('has one Save, in the Print panel, and no sign-in line inside the signed-in history', async () => {
