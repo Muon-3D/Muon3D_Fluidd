@@ -7,7 +7,6 @@ import Components from 'unplugin-vue-components/vite'
 import { VuetifyResolver } from 'unplugin-vue-components/resolvers'
 import path from 'path'
 import content from '@originjs/vite-plugin-content'
-import monacoEditorPluginModule from 'vite-plugin-monaco-editor'
 import checker from 'vite-plugin-checker'
 import version from './vite.config.inject-version'
 import startup, { offlineSet } from './vite.config.startup'
@@ -16,6 +15,7 @@ import { cpSync, readFileSync, realpathSync } from 'fs'
 import { controlEntry } from './scripts/control-entry.mjs'
 import { muonLinkWeb } from './tools/muon-link-web'
 import { onlyUsedUtilities } from './vite.config.utility-css'
+import editor from './vite.config.editor'
 
 // Control must mount without waiting for either of the shared assets.
 const inlineControlHeader: Plugin = {
@@ -31,18 +31,6 @@ const inlineControlHeader: Plugin = {
     }
   }
 }
-
-// Fix for incorrect typings on vite-plugin-monaco-editor
-const isObjectWithDefaultFunction = (module: unknown): module is { default: typeof monacoEditorPluginModule } => (
-  module != null &&
-  typeof module === 'object' &&
-  'default' in module &&
-  typeof module.default === 'function'
-)
-
-const monacoEditorPlugin = isObjectWithDefaultFunction(monacoEditorPluginModule)
-  ? monacoEditorPluginModule.default
-  : monacoEditorPluginModule
 
 // The banner's scene (KAN-9889) is loaded at run time from /vendor/muon3d-scenes/, outside the bundle graph, so the
 // build copies the pinned release beside the app: the scene code and the contours stills, not the other families.
@@ -71,6 +59,11 @@ function copyScenes (): Plugin {
     }
   }
 }
+
+const sourceAliases = [
+  { find: '@', replacement: path.resolve(__dirname, './src') },
+  { find: /^semver$/, replacement: path.resolve(__dirname, './src/util/versions.ts') }
+]
 
 const MDNS_NAME = 'muon-m1-serialnumberhere.local'
 
@@ -179,9 +172,7 @@ export default defineConfig(async ({ command, mode }) => {
     version(),
     startup(),
     content(),
-    monacoEditorPlugin({
-      languageWorkers: ['editorWorkerService', 'json', 'css']
-    }),
+    editor(),
     // Vitest runs after the separate type-check; do not start another
     // compiler alongside its workers.
     // Not under e2e (Playwright): its overlay would sit over the page and take the clicks;
@@ -227,7 +218,7 @@ export default defineConfig(async ({ command, mode }) => {
 
   resolve: {
     alias: [
-      { find: '@', replacement: path.resolve(__dirname, './src') },
+      ...sourceAliases,
       // One Vue for everyone. A package that asks for it with require() is given another file than one that imports it,
       // so the main file carried the whole of Vue twice (KAN-13770).
       ...(testing ? [] : [{ find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm.js' }])

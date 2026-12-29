@@ -344,6 +344,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   configureModelsTransport(hostConfig)
 
+  const firstLoad = !apiConfig
   if (!(Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage)) {
     for (const endpoint of hostConfig.endpoints) {
       apiConfig = Vue.$filters.getApiUrls(endpoint)
@@ -372,6 +373,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   await store.dispatch('auth/initAuth')
 
   // Load any configuration we may have in moonrakers db
+  let lanList: Promise<string | null> | undefined
   let refused = false
   let apiConnected = true
   let apiAuthenticated = true
@@ -384,7 +386,13 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
       continue
     }
 
-    const result = await getMoorakerDatabase(apiConfig, NAMESPACE)
+    const settings = getMoorakerDatabase(apiConfig, NAMESPACE)
+    // On the first local open the serving printer's list can travel beside the settings.
+    // Only store.init publishes it. Switches and connected transports keep their existing order.
+    if (firstLoad && apiConfig.apiUrl && !isTransportApiUrl(apiConfig.apiUrl)) {
+      lanList ??= store.dispatch('config/readLanList')
+    }
+    const result = await settings
 
     refused = result.refused
     apiAuthenticated = result.apiAuthenticated
@@ -423,7 +431,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   if (apiConnected && !apiAuthenticated) store.commit('auth/setAuthenticated', false)
 
   // apiConfig could have empty strings, meaning we have no valid connection.
-  await store.dispatch('init', { apiConfig, hostConfig, apiConnected })
+  await store.dispatch('init', { apiConfig, hostConfig, apiConnected, lanList })
 
   // Replaced by a later switch while it loaded: that one owns the address. Its result is not read.
   if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated, localRefusal: false }

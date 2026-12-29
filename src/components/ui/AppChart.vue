@@ -22,7 +22,9 @@ import { Vue, Component, Prop, Watch, Ref } from 'vue-property-decorator'
 import type { ECharts } from 'echarts'
 import { merge } from 'lodash-es'
 
-@Component({})
+@Component({
+  components: { EChart: () => import('@/services/charts/diagnostics-chart') }
+})
 export default class AppChart extends Vue {
   @Prop({ type: Array, required: true })
   readonly data!: unknown[]

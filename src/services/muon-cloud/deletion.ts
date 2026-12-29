@@ -1,9 +1,14 @@
-import Vue from 'vue'
+import type Vue from 'vue'
 import { observeMembership } from './menu-session'
 
 /** Shared by both console clients and the UI; never part of the printer's resettable store. */
-export const deletionState = Vue.observable<{ deleteAfter: number | null }>({ deleteAfter: null })
+export const deletionState: { deleteAfter: number | null } = { deleteAfter: null }
 let revision = 0
+
+/** The session can answer before the UI loads. Vue 2 observes this same object in place. */
+export function observeDeletionState (runtime: typeof Vue): void {
+  runtime.observable(deletionState)
+}
 
 export const deletionRevision = (): number => revision
 

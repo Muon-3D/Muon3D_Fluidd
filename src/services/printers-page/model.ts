@@ -465,11 +465,22 @@ export function printersPage (src: PageSources): PrintersPage {
 
   const { cloud, local } = src.directory
   const grouped = new Set<string>()
+  // Continue the search where the last group member left off, remembering the first entry for each id.
+  const byId = new Map<string | undefined, DirectoryEntry>()
+  let next = 0
+  const current = (id: string) => {
+    while (next < cloud.length && !byId.has(id)) {
+      const entry = cloud[next++]
+      const key = entry.cloud?.id
+      if (!byId.has(key)) byId.set(key, entry)
+    }
+    return byId.get(id)
+  }
   // A printer that the person said has a new key takes the place its older entry has in the account's groups.
   const isNow = (id: string) => [...cloud, ...local].find(e => e.older?.some(o => o.cloud?.id === id && !(e.newKey && keyOf(o) === e.newKey.from)))
   for (const g of src.groups) {
     const members = g.printers
-      .map(id => cloud.find(e => e.cloud?.id === id) ?? isNow(id))
+      .map(id => current(id) ?? isNow(id))
       .filter((e): e is DirectoryEntry => !!e && !grouped.has(e.key))
     members.forEach(e => grouped.add(e.key))
     groups.push(group(g.id, g.name, place(members.map(e => tileFor(e, src, g.name)), true), true))

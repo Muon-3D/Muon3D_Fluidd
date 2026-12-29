@@ -95,9 +95,5 @@ export const mutations: MutationTree<MacrosState> = {
         }
       })
     }
-  },
-
-  setExpanded (state, expanded: number[]) {
-    Vue.set(state, 'expanded', expanded)
   }
 }

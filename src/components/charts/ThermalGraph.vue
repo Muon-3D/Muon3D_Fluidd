@@ -87,6 +87,7 @@ const TICK_MS = 1000
 interface Live {
   ring: SeriesRing
   handle: GraphHandle | null
+  requested: boolean
   timer: number | null
   unsubscribe: (() => void) | null
   resizer: ResizeObserver | null
@@ -147,7 +148,7 @@ export default class ThermalGraph extends Vue {
 
   created () {
     const retention = Number(this.$store.getters['charts/getChartRetention']) || 1200
-    const state: Live = { ring: new SeriesRing(Math.ceil(retention) + 60), handle: null, timer: null, unsubscribe: null, resizer: null, observer: null, inView: true, destroyed: false, pending: null, signature: '' }
+    const state: Live = { ring: new SeriesRing(Math.ceil(retention) + 60), handle: null, requested: false, timer: null, unsubscribe: null, resizer: null, observer: null, inView: true, destroyed: false, pending: null, signature: '' }
     live.set(this, state)
     state.ring.seed(this.$store.getters['charts/getChartData'] ?? [])
     state.unsubscribe = this.$store.subscribe((mutation: { type: string, payload: any }) => {
@@ -159,15 +160,12 @@ export default class ThermalGraph extends Vue {
 
   mounted () {
     const state = live.get(this)!
-    createGraph(this.$refs.plot as HTMLElement).then(handle => {
-      if (state.destroyed) { handle.dispose(); return }
-      state.handle = handle
-      this.draw()
-    }).catch(() => { /* No canvas (an old browser): the legend still works. */ })
     state.timer = window.setInterval(() => this.tick(), TICK_MS)
     document.addEventListener('visibilitychange', this.onVisibility)
     if (typeof IntersectionObserver !== 'undefined') {
+      state.inView = false
       state.observer = new IntersectionObserver(entries => {
+        if (state.destroyed) return
         const was = this.shouldDraw()
         state.inView = entries[entries.length - 1]?.isIntersecting !== false
         if (!was && this.shouldDraw()) this.tick()
@@ -179,6 +177,7 @@ export default class ThermalGraph extends Vue {
       state.resizer.observe(this.$refs.plot as HTMLElement)
     }
     this.paintValues()
+    this.draw()
   }
 
   updated () { this.paintValues() }
@@ -236,7 +235,18 @@ export default class ThermalGraph extends Vue {
 
   draw () {
     const state = live.get(this)
-    if (!state?.handle || !this.shouldDraw()) return
+    if (!state || !this.shouldDraw()) return
+    // The graph is below the fold on a phone. Keep recording from mount, but fetch the renderer only on first view.
+    if (!state.handle) {
+      if (state.requested) return
+      state.requested = true
+      createGraph(this.$refs.plot as HTMLElement).then(handle => {
+        if (state.destroyed) { handle.dispose(); return }
+        state.handle = handle
+        this.draw()
+      }).catch(() => { /* No canvas (an old browser): the legend still works. */ })
+      return
+    }
     const to = Date.now()
     const from = to - this.windowSeconds * 1000
     const width = Math.max(120, (this.$refs.plot as HTMLElement).clientWidth || 600)

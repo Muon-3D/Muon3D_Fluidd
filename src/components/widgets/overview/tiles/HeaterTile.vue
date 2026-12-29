@@ -208,7 +208,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import { reconnectGrace } from '@/services/recovery/planned-restart'
-import OverviewMixin from '@/mixins/overview'
+import { OverviewTileMixin } from '@/mixins/overview'
 import { heaterTile, type HeaterTile as HeaterReading } from '@/services/overview/model'
 import FilamentActionsMixin from '@/mixins/filament-actions'
 import type { Heater } from '@/store/printer/types'
@@ -225,7 +225,7 @@ type Kind = 'hotend' | 'bed'
  * an exact target, the materials, show on graph, PID, and cool down.
  */
 @Component({ components: { TileShell, NumberField, ToggleSwitch, HeaterSparkline } })
-export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMixin) {
+export default class HeaterTile extends Mixins(OverviewTileMixin, FilamentActionsMixin) {
   @Prop({ type: String, default: 'hotend' }) readonly kind!: Kind
 
   open = false

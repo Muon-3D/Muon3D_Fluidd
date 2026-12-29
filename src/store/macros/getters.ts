@@ -11,6 +11,18 @@ export const MACRO_DEFAULTS = {
   order: undefined
 }
 
+// Rebuild with the getter so edits are reflected. A duplicate keeps the first match, like Array.find.
+function firstBy<T, K extends keyof T> (rows: T[], field: K) {
+  const index = new Map<T[K], T>()
+  if (!Array.isArray(rows)) return index
+  for (const row of rows) {
+    if (!row) continue
+    const key = row[field]
+    if (!index.has(key)) index.set(key, row)
+  }
+  return index
+}
+
 export const getters: GetterTree<MacrosState, RootState> = {
 
   /**
@@ -18,13 +30,15 @@ export const getters: GetterTree<MacrosState, RootState> = {
    * Should include the macro's config.
    */
   getMacros: (state, getters, rootState) => {
+    const preferences = firstBy(state.stored, 'name')
+    const categories = firstBy(state.categories, 'id')
     const macros = Object.keys(rootState.printer.printer)
       .filter(key => /^gcode_macro (?!_)/.test(key))
       .map(key => {
         const lowerCaseKey = key.toLocaleLowerCase()
         const name = lowerCaseKey.split(' ', 2)[1]
         const config = rootState.printer.printer.configfile.settings[lowerCaseKey]
-        const stored = state.stored.find(macro => macro.name === name)
+        const stored = preferences.get(name)
         const variables = rootState.printer.printer[key]
 
         const macro: Macro = {
@@ -37,7 +51,7 @@ export const getters: GetterTree<MacrosState, RootState> = {
 
         // Handle categories, incl those that no longer exist.
         if (stored?.categoryId) {
-          const category = state.categories.find(category => category.id === stored.categoryId)
+          const category = categories.get(stored.categoryId)
 
           if (category) {
             macro.category = category
