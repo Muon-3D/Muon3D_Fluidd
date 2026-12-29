@@ -261,7 +261,7 @@ describe('leaving the page while it waits to shut down', () => {
     await ctx.onLeave(route('Jobs'), route('System'), next)
     expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveCancels('Walnut', RESTART_WORDS.heatersUnseen), expect.anything())
     expect(next).toHaveBeenCalledWith(false)
-    ctx.hotendTemp = 50
+    ctx.hotendTemp = 49
     await wait(1_000)
     expect(checksItself ? ctx.$httpClient.post : ctx.hostShutdown).toHaveBeenCalledTimes(1)
   })
