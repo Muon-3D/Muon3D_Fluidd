@@ -736,6 +736,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   moveNotBefore: Record<string, number> = {}
   stopNetworkWatch: (() => void) | null = null
   stopOpenWatch: (() => void) | null = null
+  proofUntil = 0
+  stopProofWatch: (() => void) | null = null
   stopRetryWatch: (() => void) | null = null
 
   /** A press clears this printer's waits, including a trial which must not later put one back. */
@@ -986,7 +988,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const now = Date.now()
     const key = id.toLowerCase()
-    if (route === 'cloud') this.checkAddress(key, now)
+    if (route === 'cloud' && now >= this.proofUntil) this.checkAddress(key, now)
     if (route === 'lan') this.checks.answered(key)
     if (route) this.settleMove(id, route)
     this.expireMoves(now)
@@ -1026,7 +1028,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const available = this.availability(id)
     if (this.checks.waiting(key)) available.lan = false
     const job = this.$store.state.printer?.printer?.print_stats?.state
-    if (route && (job === 'printing' || job === 'paused')) return
+    if (route && (now < this.proofUntil || job === 'printing' || job === 'paused')) return
     // KAN-14567: a long upgrade wait protects a working page only. Recovery keeps its short cap.
     if (route) {
       for (const way of AUTO_ORDER) {
@@ -1173,6 +1175,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.cancelRemake?.()
       this.moving?.cancel()
     }, true)
+    // KAN-14835: the stop can still hear a conflicting identity after its
+    // last send. Leave a live session in place through the longest press
+    // (10 s) and its final identity read (1 s). Recovery of a drop continues.
+    this.stopProofWatch = onStopPressed(() => { this.proofUntil = Date.now() + 11000 })
     this.stopRetryWatch = onTryAgain(this.tryAgain)
     this.stopNetworkWatch = onNetworkBack(() => {
       if (this.moving?.controller.taken) return
@@ -1192,6 +1198,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (this.autoTimer) clearInterval(this.autoTimer)
     this.stopNetworkWatch?.()
     this.stopOpenWatch?.()
+    this.stopProofWatch?.()
     this.stopRetryWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)
   }

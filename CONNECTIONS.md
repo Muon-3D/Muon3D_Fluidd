@@ -610,3 +610,11 @@ The following expectations now distinguish the list from a reply, with no change
 - KAN-14831 “comes back when the list is read again” requires fresh evidence before restoring local presence.
 - KAN-14831 “offers both nearby routes and keeps discovered printers reachable” retains both actions for all three account states. Only Bluetooth has answered.
 - KAN-14831 “a saved printer the service finds beside this browser” and “recognises independent evidence” check the same local route before and after an identity reply.
+
+## KAN-14835 · A printer moved to another Wi-Fi network
+
+- KAN-14835 replaces “the relay starts after the head start, and no plain request is made” with a zero-delay requirement for Auto. The plain request stays forbidden.
+- KAN-14835 extends “KAN-14831: all 21 languages carry the listing and opening words” to require two more distinct translations.
+- KAN-14835 extends “KAN-14760: an affected installed version cannot start a queued update” with earlier builds and the last second before the fix. An explicit exception belongs to one build pair.
+- KAN-14835 registers address-check.spec.ts in suite.json. The console enforces the shared rate limit. Control asks only for the open printer with a working relay after the matching secure name fails.
+- The stop keeps every route during the check and DNS wait. Auto waits out a press and its final identity check before starting another trial on a live page. The browser restrictions in KAN-14567 still apply.
