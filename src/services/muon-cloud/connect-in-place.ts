@@ -22,7 +22,7 @@ import { hostName, plainKey, resumePlain } from './plain-choice'
 import { plainIsOver } from './plain-over'
 import { noteNameTry } from './secure-tries'
 import { whyNotSecure } from './why-not-secure'
-import { tryLocalUpgrade } from './auto-local'
+import { canTrialLanBesideLive, tryLocalUpgrade } from './auto-local'
 import { switchBusy } from './switch-busy'
 import { stopRunning } from '@/services/control/stop-running'
 import { stopsOver } from '@/services/control/after-stops'
@@ -309,7 +309,9 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
   // cannot displace an established route or bypass its socket proof.
   const controlled = autoRunning()
   const automatic = () => routeMode(id) === 'auto' && onFallback(id) && (controlled || autoRunning() || store.state.socket?.open)
-  const allowed = () => ['auto', 'lan'].includes(routeMode(id)) && !wantsBluetoothFor(id) && !automatic()
+  // Even a held local choice can have a working plain or pinned fallback when the name catches up.
+  const allowed = () => ['auto', 'lan'].includes(routeMode(id)) && !wantsBluetoothFor(id) && !automatic() &&
+    (!store.state.socket?.open || !onFallback(id) || canTrialLanBesideLive())
   let reach = await probe
   let quick = 0
   for (;;) {
@@ -477,6 +479,8 @@ async function overWebTransport (o: ConnectInPlaceOptions, id: string, target: W
  * click: the browser's local-network question belongs to that gesture, and the probe is the first thing this does.
  */
 export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlaceResult> {
+  // WebTransport dials before tryLocalUpgrade sees the pinned session (KAN-14567).
+  if (o.upgrade && !canTrialLanBesideLive()) return { ok: false, why: 'failed' }
   const instance = o.name ? secureInstance(o.name, o.label, o.endpointId ?? o.printerId) : null
   const id = o.printerId ?? o.endpointId ?? null
   // Not again for a probe handed back: it was tried beside that one.

@@ -10,6 +10,16 @@ import { noteDifferentPrinter } from './activate'
 import { compareIdentity, verifyLocalIdentity } from './identity-check'
 import { switchBusy } from './switch-busy'
 
+/**
+ * KAN-14567: a cancelled handshake can hold back the stop's own socket to that host.
+ * Only Chromium proved same-host delivery. Require its exact engine brand in UA Client
+ * Hints. Compatibility strings (including Chrome on iOS) and missing hints prove nothing.
+ */
+export function canTrialLanBesideLive (): boolean {
+  const hints = (globalThis.navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } } | undefined)?.userAgentData
+  return Array.isArray(hints?.brands) && hints.brands.some(entry => entry?.brand === 'Chromium')
+}
+
 const LIVE_FOR_MS = 12_000
 const ANSWER_MS = 4_000
 
@@ -50,6 +60,7 @@ async function openProbe (id: string, candidate: Candidate, wanted: Check, signa
 export async function tryLocalUpgrade (
   id: string, candidate: Candidate, move: AbortController, current: Check, take: (ready: Check) => Promise<boolean>
 ): Promise<boolean> {
+  if (!canTrialLanBesideLive()) return false
   let socket: PrinterSocket | null = null
   let timer: ReturnType<typeof setTimeout>
   let ended = false

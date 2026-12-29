@@ -29,7 +29,8 @@
       </template>
       <template v-else-if="cloudFallback">
         <strong data-tid="auto-cloud-fallback">Auto is using the cloud</strong>
-        <span>The local connection kept dropping. Auto will try it again.</span>
+        <span v-if="lanTrials">The local connection kept dropping. Auto will try it again.</span>
+        <span v-else>The local connection kept dropping. Choose Local network in Connection to try again.</span>
       </template>
       <template v-else>
         <strong>Bluetooth didn't connect, using the cloud instead</strong>
@@ -72,6 +73,7 @@
 import Vue from 'vue'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { canTrialLanBesideLive } from '@/services/muon-cloud/auto-local'
 import { cloudState } from '@/services/muon-cloud/state'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
@@ -198,6 +200,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   cloudAfterDrops: string | null = null
+
+  get lanTrials (): boolean {
+    return canTrialLanBesideLive()
+  }
 
   get cloudFallback (): boolean {
     const key = this.cloudAfterDrops
@@ -990,6 +996,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         if (way !== route && this.routeWaits.waiting(key, way, now)) available[way] = false
       }
     }
+    // KAN-14567: keep discovery and the person's choices. A barred trial must neither
+    // earn a failure nor block the move from Bluetooth to cloud.
+    const noLanTrial = this.sessionOpen && !this.lanTrials
+    if (noLanTrial && route === 'ble' && available.cloud) available.lan = false
     if (!route && !this.heardSince(id)) available.lan = false
     // A name may stay listed even though its socket never opened. A different, eligible way
     // need not wait for that dial's retry. With no alternative, keep the short recovery cap.
@@ -1035,6 +1045,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         fallback: AUTO_ORDER.filter(r => r !== lost.route && available[r])
       }
     }
+    // Let the settle clock run across short cloud retries. Only a gap can take LAN.
+    if (to === 'lan' && noLanTrial) return
     if (awaited || !to || now < until || (!upgrade && current) || switchBusy()) return
     this.pendingMove = null
     const e = this.entryFor(id)
