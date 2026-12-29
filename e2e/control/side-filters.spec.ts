@@ -20,6 +20,8 @@ test('the printer toolbar holds its place across counts, text sizes and locales'
   const measurements = []
   for (const width of [1024, 1023, 320]) {
     await page.setViewportSize({ width, height: 800 })
+    // The page takes a new width a moment later (its breakpoint waits 200 ms): measure the settled one.
+    await page.waitForTimeout(400)
     const report = await page.evaluate(async ({ width, locales }) => {
       const by = (id: string) => document.querySelector<HTMLElement>(`[data-tid="${id}"]`)!
       const rect = (id: string) => by(id).getBoundingClientRect()

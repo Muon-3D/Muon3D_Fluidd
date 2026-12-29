@@ -45,7 +45,8 @@ for (const mode of ['design', 'slice', 'slice-local']) {
     }
     await page.goto(`${PRINTER}/jobs`)
     await ready(page)
-    await page.getByTestId('rail-' + tool).click()
+    // The rail's data-tid sits on the tooltip around the link: press the link itself.
+    await page.locator('.app-rail').getByRole('link', { name: tool === 'design' ? /^Design/ : /^Slice/ }).click()
     const button = page.frameLocator(tool === 'design' ? 'iframe[title=Design]' : '.slice-view__frame').locator('button')
     await expect(button).toBeEnabled()
     await button.focus()

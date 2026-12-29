@@ -1,5 +1,7 @@
 <template>
+  <!-- The key (KAN-14840): the tooltip moves its link out of its own element, so a link that changes its kind would be drawn nowhere. -->
   <v-tooltip
+    :key="href ? 'outside' : 'inside'"
     right
     :disabled="!compact"
     open-delay="150"
