@@ -33,15 +33,19 @@ var MUON_ASSET_KEY = 'muon.assetReload'
 var MUON_STARTUP_KEY = 'muon.startupReload'
 var MUON_ASSET_WINDOW_MS = 60000
 /* A download or Stay can leave this page here after beforeunload. A page in the back-forward cache waits for pageshow. */
+var MUON_LEAVE_MS = 5000
 var muonLeavingUntil = 0
+var muonPageHidden = false
 if (typeof window !== 'undefined' && window.addEventListener) {
-  window.addEventListener('beforeunload', function () { muonLeavingUntil = Date.now() + 5000 })
-  window.addEventListener('pagehide', function () { muonLeavingUntil = Infinity })
-  window.addEventListener('pageshow', function (e) { if (e.persisted) muonLeavingUntil = 0 })
+  window.addEventListener('beforeunload', function () { muonLeavingUntil = Date.now() + MUON_LEAVE_MS })
+  window.addEventListener('pagehide', function () { muonPageHidden = true })
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) { muonPageHidden = false; muonLeavingUntil = 0 }
+  })
 }
 function muonAssetRecovery (env) {
   function wanted () {
-    return Date.now() >= muonLeavingUntil && (!env.wanted || env.wanted())
+    return !muonPageHidden && Date.now() >= muonLeavingUntil && (!env.wanted || env.wanted())
   }
   if (env.dev || !wanted()) return false
   var now = env.now()
@@ -177,7 +181,8 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     return window.muonStartup === startup && root && root === document.getElementById('app') &&
       loader && loader === document.getElementById('muon-loader')
   }
-  function pending () { return !!(waiting && Date.now() >= muonLeavingUntil && ownsPage()) }
+  /* Only recovery waits out beforeunload. A one-shot import or sheet cannot wait. */
+  function pending () { return !!(waiting && !muonPageHidden && ownsPage()) }
   /* The advice and retry link are siblings of the loader. Observe the whole
      document through the worker/leave wait. Never handle the press itself. */
   /* The loader can paint while the last part of the HTML is still in flight. */
@@ -240,7 +245,17 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     env.wanted = function () {
       return pending() && !(idle === true && resumed) && !pressed && navigator.onLine !== false && href === window.location.href
     }
-    env.reloaded = function () { waiting = false }
+    env.reloaded = function () {
+      waiting = false
+      /* reload() can return without leaving. Allow late work after the same
+         grace period, with manual retry for a missed import. Keep attempted set. */
+      var retry = setTimeout(function () {
+        if (muonPageHidden || !ownsPage()) return
+        waiting = true
+        manual()
+      }, MUON_LEAVE_MS)
+      window.addEventListener('pagehide', function () { clearTimeout(retry) }, { once: true })
+    }
     var r = muonAssetRecovery(env)
     if (r) { r.then(function (ok) { if (!ok && pending()) manual() }); return }
     manual()
