@@ -1,5 +1,6 @@
 import { shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EventBus } from '@/eventBus'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
 import * as stops from '@/services/control/emergency-stop'
 import Camera, { redactCameraUrl } from '../Camera.vue'
@@ -238,24 +239,56 @@ describe('Camera full screen', () => {
     expect(wrapper.findComponent(NoWayLine).exists()).toBe(false)
   })
 
-  it('can still exit on a phone without a fullscreen API when the stream ends', async () => {
-    Reflect.deleteProperty(root, 'requestFullscreen')
+  it.each(['missing', 'rejected', 'throws'])('leaves the page usable with one explanation when fullscreen is %s', async kind => {
+    const message = vi.spyOn(EventBus, '$emit')
+    if (kind === 'missing') Reflect.deleteProperty(root, 'requestFullscreen')
+    if (kind === 'rejected') enter.mockRejectedValueOnce(new Error())
+    if (kind === 'throws') enter.mockImplementationOnce(() => { throw new Error() })
     await wrapper.get(toggle).trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(wrapper.find('.camera-stage--full').exists()).toBe(false)
+    expect(wrapper.get('[data-tid="camera-details-trigger"]').element.closest('[inert]')).toBeNull()
+    expect(message).toHaveBeenCalledOnce()
+    expect(message.mock.calls[0][0]).toBe('Full screen is unavailable in this browser.')
     await wrapper.setData({ streamError: true })
-    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
-    await wrapper.get(toggle).trigger('click')
     expect(wrapper.find(toggle).exists()).toBe(false)
     expect(leave).not.toHaveBeenCalled()
   })
 
-  it('keeps a page-sized picture on refusal and exits with Escape', async () => {
-    enter.mockRejectedValueOnce(new Error())
+  it('keeps Exit when the stream ends and restores the page with Escape', async () => {
     await wrapper.get(toggle).trigger('click')
+    await wrapper.setData({ streamError: true })
     expect(wrapper.get(toggle).text()).toBe('Exit full screen')
+    expect(wrapper.get('.camera-stage__item').element.closest('[inert]')).not.toBeNull()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await wrapper.vm.$nextTick()
+    expect(wrapper.find(toggle).exists()).toBe(false)
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it.each([true, false])('isolates the chips and details until native exit (phone %s)', async phone => {
+    wrapper.destroy()
+    wrapper = mountCamera([front, side], 'front', phone)
+    const covered = ['camera-chips', phone ? 'camera-details-trigger' : 'camera-info']
+    await wrapper.get(toggle).trigger('click')
+    for (const tid of covered) expect(wrapper.get(`[data-tid="${tid}"]`).element.closest('[inert]')).not.toBeNull()
+    expect(wrapper.get(toggle).element.closest('[inert]')).toBeNull()
+    change(null)
+    await wrapper.vm.$nextTick()
+    for (const tid of covered) expect(wrapper.get(`[data-tid="${tid}"]`).element.closest('[inert]')).toBeNull()
+  })
+
+  it('allows another attempt after refusal and follows browser history exit', async () => {
+    enter.mockRejectedValueOnce(new Error())
+    await wrapper.get(toggle).trigger('click')
+    await wrapper.get(toggle).trigger('click')
+    expect(enter).toHaveBeenCalledTimes(2)
+    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await wrapper.vm.$nextTick()
     expect(wrapper.get(toggle).text()).toBe('Full screen')
-    expect(leave).not.toHaveBeenCalled()
+    expect(leave).toHaveBeenCalledOnce()
   })
 
   it('exits when switching printers', async () => {
@@ -296,7 +329,8 @@ describe('Camera full screen', () => {
     })
     Object.defineProperty(root, 'requestFullscreen', { value: () => request })
     await wrapper.get(toggle).trigger('click')
-    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(wrapper.find('.camera-stage--full').exists()).toBe(false)
     wrapper.destroy()
     complete()
     await request
