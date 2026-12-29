@@ -10,7 +10,8 @@
  * Every press dials the printer's own way anew, whatever was refused before it (KAN-14048): the ways over a held connection
  * send on it, and the ways beside them make their own.
  */
-import { heardThere, knownThere, namedLast, noteAnotherThere, noteSeen, seenThere, spellings, useAliases } from './connection-proof'
+import Vue from 'vue'
+import { heardThere, namedLast, noteAnotherThere, noteSeen, seenThere, spellings, useAliases } from './connection-proof'
 import { signInFor } from './sign-in'
 import { openLine, socketOf, type StopLine } from './stop-socket'
 import { idText, idTexts, normalId } from '@/services/muon-cloud/ids'
@@ -26,7 +27,10 @@ import { CLOUD_NEARBY_TTL_MS, freshNearby } from '@/services/muon-cloud/local-pr
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
+import { forgetFailed, triesOf } from '@/services/muon-cloud/secure-tries'
+import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
+import { noSessionKnown } from '@/services/muon-cloud/api'
 import { postOnce } from '@/services/muon-cloud/iroh'
 import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { compareNames, printerWords } from '@/services/muon-cloud/printer-names'
@@ -168,9 +172,14 @@ function overHeld (id: string): Send {
   }
 }
 
-/** After a printer did not know this browser's key, the least wait before that way dials it again: it lets few such in. */
+/**
+ * After a printer did not know this browser's key, the least wait before that way dials it again in the same press: it lets
+ * few such in. Every press dials each way afresh (`newPress`).
+ */
 export const UNKNOWN_KEY_GAP_MS = 10_000
 const notKnown = new Map<string, number>()
+/** A new press: what a printer said of this browser's key in an earlier one holds back none of its ways. */
+const newPress = () => notKnown.clear()
 
 /** Whether `way` is waiting out UNKNOWN_KEY_GAP_MS. */
 const gapHolds = (way: string): boolean => Date.now() - (notKnown.get(way) ?? -Infinity) < UNKNOWN_KEY_GAP_MS
@@ -182,7 +191,7 @@ export function forgetStopGaps () {
 
 /**
  * One dial of this press's own. What it says decides: a key that was removed ends the way, one not known waits
- * UNKNOWN_KEY_GAP_MS over all presses, and anything else is tried again while the press lives.
+ * UNKNOWN_KEY_GAP_MS within this press, and anything else is tried again while the press lives.
  */
 async function freshDial (way: string, dial: () => Promise<Response>): Promise<StopAnswer> {
   if (gapHolds(way)) return 'lost'
@@ -277,7 +286,7 @@ function overNewLan (id: string, press: Press): Send {
           if (ordinary && pairableRefusal(error) === 'unknown') notKnown.set(gapKey(addr), Date.now())
           if (/^wt: wrong printer/.test(message)) {
             another.add(addr)
-            press.metAnother.add(hostOfUrl(plainUrl(addr)))
+            metThere(addr, id, press)
           }
           throw error
         }
@@ -415,6 +424,8 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     if (who.verdict === 'match') report?.named?.(apiUrl, id)
     if (who.verdict === 'mismatch') report?.named?.(apiUrl, who.foundId, who.foundName)
     if (who.verdict === 'unknown' && who.foundName) report?.named?.(apiUrl, null, who.foundName)
+    // Once the press is over, what was answered is noted nowhere.
+    if (signal.aborted) return 'lost'
     // At the printer's own address, one that answers that it can't say who it is gets the stop all the same: it is then
     // reported as not confirmed. Silence, or another printer's answer, does not.
     const cannot = own && who.verdict === 'unknown' && !!who.cannot
@@ -427,7 +438,7 @@ function atOtherAddress (id: string, apiUrl: string, own = false, press?: Press,
     const afresh = isNew && (own || home)
     // Silent or locked, where this printer was seen earlier and no other since: sent once the question has had its
     // time (WHO_MS), and never counted as stopped.
-    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl) && !await shownAlive(id)))
+    const blind = !cannot && (who.verdict === 'unknown' || who.verdict === 'refused') && (seenThere(id, apiUrl) || (own && afreshLastAt(id, apiUrl)))
     let nobody = !cannot && !blind && (who.verdict === 'unknown' || who.verdict === 'refused') && unheard()
     if (nobody) {
       // Time for a dial by this printer's key to meet another printer at this address first.
@@ -483,11 +494,8 @@ function atLostAddress (target: StopTarget, entry: InstanceConfig, line?: StopLi
     const signIn = signInFor(apiUrl)
     // Held to no printer's key, so whoever is there is named.
     const who = line ? await line.who(['none']) : await verifyLocalIdentity(apiUrl, ['none'], WHO_MS, signIn)
-    const last = knownThere(apiUrl)
-    const goes = who.verdict === 'mismatch'
-      ? isIt(who.foundId, who.foundName)
-      // Silent or locked: only where this printer was the last to say who it is there, since this page last changed network.
-      : !!last && isIt(last, stopRoutes.nameOf?.(last))
+    // Silent or locked: it goes, as for any printer saved without an id. Nothing heard or kept before the press holds it back.
+    const goes = who.verdict === 'mismatch' ? isIt(who.foundId, who.foundName) : true
     if (goes && who.verdict === 'mismatch') noteSeen(who.foundId, apiUrl)
     else if (who.verdict === 'mismatch') noteAnotherThere(apiUrl, who.foundId)
     if (!goes || signal.aborted || report?.needless?.()) return 'lost'
@@ -642,6 +650,18 @@ function isHomeAddress (apiUrl: string): boolean {
  * where nothing was heard since this page last changed network, no printer saved under another id is, and no dial of this
  * press met another one. In doubt, not.
  */
+/**
+ * A dial by this printer's key met another printer at `addr`, which does not say which one it is: the address itself is
+ * asked. Only a printer saved here as another one counts (`metAnother`); one nobody here knows, or no answer, holds nothing
+ * back, and nothing waits for the question.
+ */
+function metThere (addr: string, id: string, press: Press) {
+  const url = plainUrl(addr)
+  askWho(url, [id]).then(found => {
+    if (found?.verdict === 'mismatch' && !!found.foundId && knownPrinter(found.foundId)) press.metAnother.add(hostOfUrl(url))
+  }).catch(() => { /* nobody named: nothing held back */ })
+}
+
 function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
   try {
     if (!isHomeAddress(apiUrl) || !isSavedAt(id, apiUrl) || heardThere(apiUrl)) return false
@@ -654,24 +674,6 @@ function mayGoUnheard (id: string, apiUrl: string, press: Press): boolean {
       !places.some(p => !!p.id && p.id !== idText(id) && p.names.some(n => machine.has(n)))
   } catch {
     return false
-  }
-}
-
-/**
- * Whether anything shows the printer `id` alive under that id: then another id at its address is not this one installed
- * afresh, whose old id answers nowhere. In doubt it is alive, and nothing is sent to the other one.
- */
-async function shownAlive (id: string): Promise<boolean> {
-  const same = (other: unknown) => typeof other === 'string' && other.toLowerCase() === idText(id)
-  try {
-    return cloudState.printers.some(p => same(p?.id) && p.online) ||
-      Object.entries(cloudState.status ?? {}).some(([key, status]) => same(key) && !!status?.reachable) ||
-      discoveryState.cloud.some(p => same(p?.printerId)) || (discoveryState.found ?? []).some(p => same(p?.endpointId)) ||
-      !!heldLanSession(id) || backgroundBluetoothFor(id) ||
-      // Held already, not one that is still being made.
-      !!await Promise.race([heldConnection(id), Promise.resolve(null)])
-  } catch {
-    return true
   }
 }
 
@@ -893,7 +895,76 @@ function savedEntry (entry: object | string): InstanceConfig | undefined {
   return typeof entry === 'string' ? list.find(i => i.stopMark === entry) : list[entryIn(list, entry as InstanceConfig)]
 }
 
+/** What the lists say of each printer by its id, as they were last seen here: '' for one that has gone from them. */
+const listedAs = new Map<string, string>()
+
+/** Each listed printer's name, addresses and certificates, as one text: changed, it is read again (`listChanged`).
+ */
+function listings (): string {
+  try {
+    const cloud = (discoveryState.cloud ?? []).map(p => [idText(p.printerId), JSON.stringify([p.secureName, p.localAddrs, p.wt?.cert_hashes, p.stopAt])])
+    const found = (discoveryState.found ?? []).filter(p => p.endpointId).map(p => [idText(p.endpointId), JSON.stringify([p.host, p.aliases])])
+    return JSON.stringify([...cloud, ...found].sort())
+  } catch {
+    return '[]'
+  }
+}
+
+/** Shown anew by a list (gone and back, or with another address, name or certificate): earlier failures are in doubt. */
+function listChanged (text: string) {
+  const now = new Map<string, string>()
+  for (const [id, as] of JSON.parse(text) as Array<[string, string]>) now.set(id, `${now.get(id) ?? ''}${as}`)
+  for (const [id, as] of now) {
+    if (listedAs.has(id) && listedAs.get(id) !== as) {
+      try { forgetFailed(id) } catch (error) { console.error('Emergency stop: an earlier failure could not be forgotten', error) }
+    }
+    listedAs.set(id, as)
+  }
+  for (const id of listedAs.keys()) if (!now.has(id)) listedAs.set(id, '')
+}
+
+new Vue().$watch(listings, listChanged, { immediate: true })
+
+/** A request from this https page to `url` never leaves it, or the printer's secure name has not answered in this session. */
+function shutFromHere (url: string, id: string): boolean {
+  // This computer itself is not shut in, and nor is a page on its own origin.
+  try {
+    if (new URL(url).origin === location.origin) return false
+  } catch { /* judged by what follows */ }
+  if (/^http:\/\//i.test(url)) return !/^http:\/\/(localhost|127\.[\d.]+|\[::1\])(?=[:/]|$)/i.test(url)
+  try {
+    return !!id && triesOf(id).name === 'unreachable' && isPrinterSecureOrigin(new URL(url))
+  } catch {
+    return false
+  }
+}
+
+/** The way without the name may still work: it is offered to this browser, and has not failed in this session. */
+function wtMayWork (id: string): boolean {
+  const { lan } = triesOf(id)
+  return offersLan(id) && lan !== 'missing' && lan !== 'failed'
+}
+
+/**
+ * Whether it is a fact that nothing from this page can reach `target` (KAN-14730). In doubt it is not: whatever might still get
+ * there, or has not been tried, or is not known yet, says no. For words only: what is sent, and when, does not depend on it.
+ */
+function noWay (target: StopTarget): boolean {
+  if (location.protocol !== 'https:' || lnaSupported() || cloudState.account) return false
+  // A sign-in kept here and not refused may yet give a way, and so may one the console has not yet answered about.
+  if (!cloudState.ready || !noSessionKnown()) return false
+  // Until the list of this network has been read, the printer's secure name may not be known here.
+  if (!discoveryState.cloudChecked) return false
+  const key = String(target.id || target.alsoBy || '')
+  const id = key ? cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key : ''
+  if (id && (cloudRouteOpen(id) || backgroundBluetoothFor(id) || wantsBluetoothFor(id) || heldConnection(id) || heldLanSession(id) || wtMayWork(id))) return false
+  const urls = [target.apiUrl, ...(id ? [...otherAddresses(target, id), ...listedAddresses(id)] : [])].filter(url => !!url)
+  // With no address at all nothing says which ways it has.
+  return !!urls.length && urls.every(url => shutFromHere(url, id))
+}
+
 export const stopRoutes: StopRoutes = {
+  noWay,
   connected: () => ({ ...connected(), slug: router.currentRoute?.params?.printer }),
   knows: knownPrinter,
   anotherLastAt,
@@ -942,6 +1013,16 @@ export const stopRoutes: StopRoutes = {
   sameEntry (a, b) {
     const [one, two] = [savedEntry(a), savedEntry(b)]
     return !!one && one === two
+  },
+
+  namesGiven (id) {
+    const is = (other: unknown) => !!other && idText(other) === idText(id)
+    const names: unknown[] = [
+      cloudState.printers.find(p => is(p.id))?.name,
+      discoveryState.found.find(l => is(l.endpointId))?.name,
+      discoveryState.cloud.find(c => is(c.printerId))?.name
+    ]
+    return names.filter((n): n is string => typeof n === 'string' && !!n)
   },
 
   nameOf (id) {
@@ -997,8 +1078,9 @@ export const stopRoutes: StopRoutes = {
     try { id = cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key } catch { /* as the press has it */ }
     const first = ways.length
     const press: Press = { at: Date.now(), metAnother: new Set() }
-    add(() => ({ send: overHeld(id), maybe: !heldConnection(id) }))
-    add(() => heldLanSession(id) ? { send: overHeldLan(id) } : null)
+    newPress()
+    add(() => ({ send: overHeld(id), maybe: !heldConnection(id), open: true }))
+    add(() => heldLanSession(id) ? { send: overHeldLan(id), open: true } : null)
     add(() => offersLan(id) ? { send: overNewLan(id, press) } : null)
     // Signed in, it is asked even where the list of printers does not have this one: the list may be old.
     add(() => cloudState.account || cloudRouteOpen(id) ? { send: overMuon3d(id), ...(cloudRouteOpen(id) ? {} : { maybe: true }) } : null)
@@ -1019,7 +1101,7 @@ export const stopRoutes: StopRoutes = {
       const known = target.id && !target.lost ? press : undefined
       const proves = own && !!target.id && !target.lost
       const home = !!target.id && !target.lost && !target.apiUrl && isSavedAt(id, apiUrl)
-      add(() => ({ send: atOtherAddress(id, apiUrl, proves, known, undefined, home), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : {}) }))
+      add(() => ({ send: atOtherAddress(id, apiUrl, proves, known, undefined, home), maybe: anotherLastAt(id, apiUrl), ...(own ? { address: apiUrl } : { asksItself: true }) }))
       add(() => socketOf(apiUrl)
         ? {
             send: onLine(apiUrl, own, (line, signal, report) => atOtherAddress(id, apiUrl, proves, known, line, home)(signal, report)),
@@ -1029,7 +1111,7 @@ export const stopRoutes: StopRoutes = {
           }
         : null)
     }
-    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]), maybe: true }))
+    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]), maybe: true, asksItself: true }))
     return target.id ? ways : ways.map((way, i) => i < first ? way : { ...way, also: true })
   }
 }

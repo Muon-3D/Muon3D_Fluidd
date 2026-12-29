@@ -31,6 +31,8 @@ interface Said {
   newKnown?: boolean
   /** The real name it gave, '' for none or a default one: with none, nothing says it is another printer. */
   newName?: string
+  /** As it was pressed, nothing from this page could reach the printer (KAN-14730). */
+  noWay?: boolean
 }
 
 /**
@@ -42,6 +44,11 @@ export function savedThereNow ({ phase, savedThere, why }: Pick<Said, 'phase' | 
 }
 
 export const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
+
+/** Beside the stop, before a press, where nothing from this page can reach the printer (KAN-14730). */
+export function noWayLine (name: string): string {
+  return `This browser can't reach ${name}. To stop it, use its own screen or unplug it.`
+}
 
 /** From 2 s, while the press lasts: one wording in Control and both apps. Where nothing has left the device, it says so. */
 export function notConfirmedYet (name: string, nothingSent = false): string {
@@ -64,8 +71,10 @@ export const STRANGER_THERE = 'Another printer answered at its address too.'
 
 const capital = (text: string) => text && text[0].toUpperCase() + text.slice(1)
 
-export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere, newIdentity, newKnown, newName }: Said): { title: string, detail: string } | null {
+export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere, newIdentity, newKnown, newName, noWay }: Said): { title: string, detail: string } | null {
   const Name = capital(name)
+  // Said from the start and never softened: only its own "Stopped" changes it. That another printer took it is more exact.
+  if (noWay && (phase === 'sending' || (phase === 'failed' && why !== 'elsewhere'))) return { title: `The stop did NOT reach ${name}.`, detail: OR_ELSE }
   if (phase === 'stopped') {
     const too = otherPrinter ? ` ${capital(otherPrinter)}, now at its old address, took the stop too.` : ''
     return { title: `${Name} stopped.`, detail: `It has to restart before it can do anything else.${too}` }
