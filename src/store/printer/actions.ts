@@ -135,17 +135,15 @@ export const actions: ActionTree<PrinterState, RootState> = {
    * Stores the printers object list.
    */
   async onPrinterObjectsList ({ commit }, payload) {
-    // Given our object list, subscribe to any data we'd want constant updates for
-    // and prepopulate our store.
-    let intendedSubscriptions = {}
-    payload.objects.forEach((k: string) => {
-      if (!k.includes('menu')) {
-        intendedSubscriptions = { ...intendedSubscriptions, [k]: null }
-      }
-      let key = k
-      if (k.includes(' ')) key = key.replace(' ', '.')
-      commit('setPrinterObjectList', key)
-    })
+    // Build the request once. The store also lists menus and uses dots in place of the first space.
+    const entries: [string, null][] = []
+    const keys: string[] = []
+    for (const key of payload.objects) {
+      if (!key.includes('menu')) entries.push([key, null])
+      keys.push(key.replace(' ', '.'))
+    }
+    const intendedSubscriptions = Object.fromEntries(entries)
+    commit('setPrinterObjectList', keys)
 
     // Over Bluetooth, a lean subscription: the full one's first answer (~330 KB) would hold
     // Moonraker's ping past its timeout, and the socket would close before it was through (KAN-9668).

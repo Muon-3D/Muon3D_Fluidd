@@ -119,7 +119,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import MacroRunMixin from '@/mixins/macro-run'
-import OverviewMixin from '@/mixins/overview'
+import { OverviewTileMixin } from '@/mixins/overview'
 import { type ShownMacro } from '@/mixins/macros'
 import { QUICK_BUSY_BLOCKED, QUICK_MOVE_IDS, defaultQuick, quickSlots } from '@/services/overview/quick-defaults'
 import type { TileMenuItem } from '@/services/overview/tiles'
@@ -136,7 +136,7 @@ import TileDialog from './TileDialog.vue'
  * needs a value asks for it here. All of them, grouped, are in a dialog.
  */
 @Component({ components: { TileShell, TileDialog, ControlMacros: () => import('@/components/control/ControlMacros.vue') } })
-export default class MacrosTile extends Mixins(MacroRunMixin, OverviewMixin) {
+export default class MacrosTile extends Mixins(MacroRunMixin, OverviewTileMixin) {
   dialog = false
 
   /** XS: icon-only. */

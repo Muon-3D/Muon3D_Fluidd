@@ -10,9 +10,15 @@ const MAX_ATTEMPTS = 12
 /** The first read waits this long: a healthy database answers in a few ms, and the mount waits for no more than this (measured: 1.17 s mount healthy, +0.9 s with a 1 s wait). */
 export const FIRST_READ_MS = 300
 
-/** Starts the first read; call it at the top of start-up so it runs in step with appInit. */
-export function startFirstRead (): Promise<ForeignReadOutcome> {
-  return readForeignOutcome(FIRST_READ_MS)
+/** The 300 ms budget limits the mount, not the useful lifetime of the read.
+ * Race only at handoff. When both have settled, the first entry (the answer)
+ * wins, even if the deadline passed while appInit was still running. */
+export function startFirstRead () {
+  const read = readForeignOutcome(DB_WRITE_TIMEOUT_MS).catch(() => ({ status: 'failed' as const }))
+  const deadline = new Promise<ForeignReadOutcome>(resolve => {
+    setTimeout(() => resolve({ status: 'slow' }), FIRST_READ_MS)
+  })
+  return () => Promise.race([read, deadline])
 }
 
 /**
@@ -37,7 +43,7 @@ export async function loadForeignRecords (
   /** A read already under way (started at the top of start-up, in step with appInit), so its wait is not added to the mount. */
   started?: Promise<ForeignReadOutcome>
 ): Promise<void> {
-  const first = await (started ?? startFirstRead())
+  const first = await (started ?? readForeignOutcome(FIRST_READ_MS))
   if (first.status === 'ok') {
     setForeignRecords(first.records)
     return

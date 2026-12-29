@@ -56,8 +56,8 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
-import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
-import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts'
+import { drawSetup, nextSetupStep, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
+import { gateMissing, missingFor } from '@/services/setup-anim/parts'
 import { clearPending, partsGate } from '@/services/setup-anim/gate'
 
 /** The picture's side, in CSS pixels. */
@@ -107,7 +107,7 @@ export default class SetupPartsDialog extends Vue {
   }
 
   get step (): SetupStep | null {
-    return stepToShow(this.steps)
+    return nextSetupStep(this.steps)
   }
 
   get message () {

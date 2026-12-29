@@ -82,6 +82,31 @@ const parseLanInstances = (value: unknown): InstanceConfig[] | null => {
   return instances
 }
 
+async function readLanList (): Promise<string | null> {
+  // muon/lan-printers.json is the printer's own file. An https page the printer does not serve itself (the hosted
+  // site, or any other host) has none, so it is never asked for there (it only logged a 404 in the console).
+  if (location.protocol === 'https:' && !isPrinterSecureOrigin()) return null
+  // This runs inside the start-up (store `init` awaits it), so a file that never answers must not hold the page on
+  // its splash: the read gives up after LAN_PRINTERS_TIMEOUT_MS and the page starts with no discovered printers (KAN-10103).
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), LAN_PRINTERS_TIMEOUT_MS)
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}muon/lan-printers.json`, {
+      cache: 'no-store',
+      redirect: 'error',
+      signal: controller.signal
+    })
+    if (!response.ok) return null
+    const text = await response.text()
+    return text.length <= LONGEST_LIST ? text : null
+  } catch (error) {
+    consola.debug('Local printer discovery is unavailable', error)
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export const actions: ActionTree<ConfigState, RootState> = {
   /**
    * Reset our store
@@ -90,25 +115,13 @@ export const actions: ActionTree<ConfigState, RootState> = {
     commit('setReset')
   },
 
-  /** Reads the list the serving printer keeps of the printers it hears. True when there was one, also an empty one. */
-  async discoverLanInstances ({ commit }): Promise<boolean> {
-    // muon/lan-printers.json is the printer's own file. An https page the printer does not serve itself (the hosted
-    // site, or any other host) has none, so it is never asked for there (it only logged a 404 in the console).
-    // Control served by the printer, over http or on its own secure name, is unchanged.
-    if (location.protocol === 'https:' && !isPrinterSecureOrigin()) return false
-    // This runs inside the start-up (store `init` awaits it), so a file that never answers must not hold the page on
-    // its splash: the read gives up after LAN_PRINTERS_TIMEOUT_MS and the page starts with no discovered printers (KAN-10103).
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), LAN_PRINTERS_TIMEOUT_MS)
+  readLanList,
+
+  /** Publish the serving printer's list only once saved instances are in place. An empty list still counts. */
+  async discoverLanInstances ({ commit }, started?: Promise<string | null>): Promise<boolean> {
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}muon/lan-printers.json`, {
-        cache: 'no-store',
-        redirect: 'error',
-        signal: controller.signal
-      })
-      if (!response.ok) return false
-      const text = await response.text()
-      if (text.length > LONGEST_LIST) return false
+      const text = await (started ?? readLanList())
+      if (!text) return false
       const instances = parseLanInstances(JSON.parse(text))
       if (!instances) return false
       commit('setLanInstances', instances)
@@ -116,8 +129,6 @@ export const actions: ActionTree<ConfigState, RootState> = {
     } catch (error) {
       consola.debug('Local printer discovery is unavailable', error)
       return false
-    } finally {
-      clearTimeout(timer)
     }
   },
 

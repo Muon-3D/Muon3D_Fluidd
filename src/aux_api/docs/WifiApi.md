@@ -13,7 +13,6 @@ All URIs are relative to *http://localhost*
 |[**wifiForgetWifiForgetDelete**](#wififorgetwififorgetdelete) | **DELETE** /wifi/forget | Wifi Forget|
 |[**wifiScanWifiScanGet**](#wifiscanwifiscanget) | **GET** /wifi/scan | Wifi Scan|
 |[**wifiStatusWifiDeviceStatusGet**](#wifistatuswifidevicestatusget) | **GET** /wifi/device/status | Wifi Status|
-|[**wifiSwitchWifiUpPost**](#wifiswitchwifiuppost) | **POST** /wifi/up | Wifi Switch|
 
 # **getDetailsWifiShowGet**
 > { [key: string]: ResponseGetDetailsWifiShowGetValue; } getDetailsWifiShowGet()
@@ -448,58 +447,6 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 |**200** | Successful Response |  -  |
-
-[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
-
-# **wifiSwitchWifiUpPost**
-> any wifiSwitchWifiUpPost()
-
-Start or switch to a known connection by its SSID.
-
-### Example
-
-```typescript
-import {
-    WifiApi,
-    Configuration
-} from './api';
-
-const configuration = new Configuration();
-const apiInstance = new WifiApi(configuration);
-
-let ssid: string; // (default to undefined)
-
-const { status, data } = await apiInstance.wifiSwitchWifiUpPost(
-    ssid
-);
-```
-
-### Parameters
-
-|Name | Type | Description  | Notes|
-|------------- | ------------- | ------------- | -------------|
-| **ssid** | [**string**] |  | defaults to undefined|
-
-
-### Return type
-
-**any**
-
-### Authorization
-
-No authorization required
-
-### HTTP request headers
-
- - **Content-Type**: Not defined
- - **Accept**: application/json
-
-
-### HTTP response details
-| Status code | Description | Response headers |
-|-------------|-------------|------------------|
-|**200** | Successful Response |  -  |
-|**422** | Validation Error |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
 

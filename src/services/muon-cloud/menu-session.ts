@@ -1,11 +1,10 @@
-import Vue from 'vue'
 import { onAccountCleared } from './account-events'
 import type { CloudAccount } from './cloud-account'
 
 // The first session read precedes the app. Retain only the current account's
 // menu inputs, without importing product code or persisting profile data.
 interface MenuSession { id: string, roles: string[] | undefined, legacy: string | null }
-export const menuSession = Vue.observable<{ current: MenuSession | null }>({ current: null })
+export const menuSession: { current: MenuSession | null } = { current: null }
 
 onAccountCleared(next => {
   if (menuSession.current?.id !== next.id) menuSession.current = null

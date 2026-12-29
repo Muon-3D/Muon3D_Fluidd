@@ -44,7 +44,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import OverviewMixin from '@/mixins/overview'
+import { OverviewTileMixin } from '@/mixins/overview'
 import TileShell from './TileShell.vue'
 import { printModeCommand, readPrintModes, type PrintModes } from '@/services/control/print-mode'
 import { stillLoading } from '@/services/muon-ble/lean-subscribe'
@@ -55,7 +55,7 @@ import { stillLoading } from '@/services/muon-ble/lean-subscribe'
  * A printer without fan_modes says so; speed and flow are not a stand-in.
  */
 @Component({ components: { TileShell } })
-export default class PrintModeTile extends Mixins(OverviewMixin) {
+export default class PrintModeTile extends Mixins(OverviewTileMixin) {
   get modes (): PrintModes | null {
     const commands = this.$store.getters['printer/getAvailableCommands'] as Record<string, unknown> | undefined
     return readPrintModes(this.$store.state.printer.printer.fan_modes, commands)
