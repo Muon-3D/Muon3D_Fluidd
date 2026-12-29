@@ -1936,7 +1936,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
     const reword = () => {
       if (shown !== press || stopState.phase !== 'failed' || stopState.why === 'elsewhere') return
-      stopState.why = verdict()
+      // A late send or silence cannot undo a final refusal. Who answered and where it went still count.
+      const why = verdict()
+      if (stopState.why !== 'refused' || why !== 'unconfirmed') stopState.why = why
       stopState.sentTo = sentTo()
       stopState.nothingSent = nothingLeft()
     }
