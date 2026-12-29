@@ -93,14 +93,6 @@ app:
         à fila
   gcode:
     label:
-      show_next_layer: Mostrar camada seguinte
-      show_parts: Mostrar partes
-      show_current_layer: Apresentar camada atual
-      show_retractions: Mostrar retrações
-      follow_progress: Seguir progresso
-      show_extrusions: Apresentar extrusões
-      show_moves: Mostrar movimentos
-      show_previous_layer: Mostrar camada anterior
     msg:
       confirm: O arquivo "%{filename}" tem %{size}, o que pode consumir bastante recurso
         para o seu sistema. Tem a certeza?

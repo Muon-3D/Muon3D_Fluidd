@@ -102,14 +102,6 @@ app:
       crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: Folyamat követése
-      show_current_layer: Aktuális réteg megjelenítése
-      show_extrusions: Extrudálások megjelenítése
-      show_moves: Mozgások megjelenítése
-      show_next_layer: Következő réteg megjelenítése
-      show_parts: Részek mutatása
-      show_previous_layer: Előző réteg megjelenítése
-      show_retractions: Visszahúzások megjelenítése
     msg:
       confirm: >-
         A fájl "%{filename}" mérete %{size}, megterhelheti a rendszert.

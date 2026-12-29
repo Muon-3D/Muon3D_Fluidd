@@ -100,14 +100,6 @@ app:
       crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: Sledi napredku
-      show_current_layer: Prikaži trenutno plast
-      show_extrusions: Prikaži iztiske
-      show_moves: Prikaži pomike
-      show_next_layer: Prikaži naslednjo plast
-      show_parts: Prikaži kose
-      show_previous_layer: Prikaži prejšnjo plast
-      show_retractions: Prikaži umike
     msg:
       confirm: >-
         Datoteka "%{filename}" je velika %{size}. To lahko povzroči dodatno obremenitev

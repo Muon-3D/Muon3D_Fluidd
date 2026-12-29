@@ -93,14 +93,6 @@ app:
       crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: Volg vordering
-      show_current_layer: Wys die huidige laag
-      show_extrusions: Wys ekstrusies
-      show_moves: Wys bewegings
-      show_next_layer: Wys volgende laag
-      show_parts: Wys parte
-      show_previous_layer: Wys vorige laag
-      show_retractions: Wys terugtrekkings
     msg:
       confirm: >-
         Die lêer "%{filename}" is %{size}, dit mag hulpbronintensief wees vir

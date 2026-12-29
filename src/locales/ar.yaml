@@ -74,12 +74,6 @@ app:
       root_disabled: '{root} الجذر غير متوفر الرجاء مراجعة السجل'
   gcode:
     label:
-      follow_progress: متابعة التقدم
-      show_extrusions: عرض التدفقات
-      show_moves: عرض التنقلات
-      show_next_layer: عرض الطبقة التالية
-      show_previous_layer: عرض الطبقة السابقة
-      show_retractions: عرض التراجعات
     msg:
       confirm: >-
         The file "%{filename}" is %{size}, this might be resource intensive for

@@ -346,14 +346,6 @@ app:
       updating: A atualizar...
   gcode:
     label:
-      show_previous_layer: Mostrar camada anterior
-      show_extrusions: Apresentar extrusões
-      show_retractions: Mostrar retracções
-      follow_progress: Seguir progresso
-      show_moves: Mostrar movimentos
-      show_current_layer: Apresentar camada actual
-      show_next_layer: Mostrar camada seguinte
-      show_parts: Mostrar partes
     msg:
       confirm: O ficheiro "%{filename}" tem %{size}, o que pode ser bastante intensivo
         para o seu sistema. Tem a certeza?

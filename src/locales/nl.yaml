@@ -103,14 +103,6 @@ app:
       crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
     label:
-      follow_progress: Volg voortgang
-      show_extrusions: Toon extrusies
-      show_moves: Toon bewegingen
-      show_next_layer: Toon volgende laag
-      show_previous_layer: Toon vorige laag
-      show_retractions: Toon terugtrekpunten
-      show_current_layer: Toon huidige laag
-      show_parts: Toon onderdelen
     msg:
       confirm: >-
         Het bestand "% {filename}" is% {size}, dit kan resource-intensief zijn

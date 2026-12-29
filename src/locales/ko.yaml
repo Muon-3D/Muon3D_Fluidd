@@ -98,14 +98,6 @@ app:
       crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
     label:
-      follow_progress: 진행상황 따라가기
-      show_extrusions: 압출 보이기
-      show_moves: 움직임 보이기
-      show_next_layer: 다음 레이어 보기
-      show_previous_layer: 이전 레이어 보기
-      show_retractions: 리트렉션 보이기
-      show_current_layer: 현재 레이어 표시
-      show_parts: 부품 표시
     msg:
       confirm: >-
         "%{filename}" 파일은 %{size}입니다. 시스템 리소스를 많이 사용할 수 있습니다. 확실합니까?

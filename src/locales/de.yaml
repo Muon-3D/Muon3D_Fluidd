@@ -108,14 +108,6 @@ app:
       crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
     label:
-      follow_progress: Fortschritt folgen
-      show_extrusions: Extrusionen zeigen
-      show_moves: Bewegungen zeigen
-      show_next_layer: Nächste Schicht zeigen
-      show_previous_layer: Vorherige Schicht zeigen
-      show_retractions: Retracten zeigen
-      show_current_layer: Aktuelle Schicht anzeigen
-      show_parts: Teile anzeigen
     msg:
       confirm: >-
         Die Datei "%{filename}" ist %{size} groß, dies kann sehr

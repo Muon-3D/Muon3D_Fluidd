@@ -103,14 +103,6 @@ app:
         para subir
   gcode:
     label:
-      follow_progress: Seguir el progreso
-      show_current_layer: Mostrar capa actual
-      show_extrusions: Mostrar extrusiones
-      show_moves: Mostrar movimientos
-      show_next_layer: Mostrar capa siguiente
-      show_previous_layer: Mostrar capa anterior
-      show_retractions: Mostrar retracciones
-      show_parts: Mostrar partes
     msg:
       confirm: >-
         El archivo "%{filename}" pesa %{size}. Esto podría usar muchos recursos

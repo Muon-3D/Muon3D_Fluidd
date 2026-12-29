@@ -90,14 +90,6 @@ app:
       moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
   gcode:
     label:
-      follow_progress: Слідкувати за прогресом
-      show_current_layer: Показувати поточний шар
-      show_extrusions: Показувати екструзію
-      show_moves: Показувати переміщення
-      show_next_layer: Показувати наступний шар
-      show_parts: Показувати частини
-      show_previous_layer: Показувати попередній шар
-      show_retractions: Показувати відкат
     msg:
       confirm: >-
         Розмір файлу "%{filename}" є %{size}, це може бути ресурсоємним процесом

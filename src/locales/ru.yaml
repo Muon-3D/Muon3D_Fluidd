@@ -105,14 +105,6 @@ app:
       crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: Отслеживать печати
-      show_current_layer: Текущий слой
-      show_extrusions: Экструдер
-      show_moves: Путь перемещения
-      show_next_layer: Следующий слой
-      show_parts: Показать границы модели
-      show_previous_layer: Предыдущий слой
-      show_retractions: Откаты
     msg:
       confirm: >-
         Файл "%{filename}" имеет размер %{size}, что может быть ресурсоёмкой задачей

@@ -84,14 +84,6 @@ app:
         https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
   gcode:
     label:
-      follow_progress: 跟隨打印進度
-      show_current_layer: 顯示當前層
-      show_extrusions: 顯示已打印部分
-      show_moves: 顯示移動走線
-      show_next_layer: 顯示下一層
-      show_parts: 顯示零件
-      show_previous_layer: 顯示上一層
-      show_retractions: 顯示回抽
     msg:
       confirm: '文件 "%{filename}" 大小為 %{size}，這可能會導致系統短暫失去響應，是否確認？'
   general:

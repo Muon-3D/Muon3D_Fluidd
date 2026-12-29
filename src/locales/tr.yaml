@@ -102,14 +102,6 @@ app:
       crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: İlerlemeyi takip et
-      show_current_layer: Geçerli katmanı göster
-      show_extrusions: Ekstrüzyonları göster
-      show_moves: Hareketleri göster
-      show_next_layer: Sonraki katmanı göster
-      show_parts: Parçaları göster
-      show_previous_layer: Önceki katmanı göster
-      show_retractions: Geri çekilmeleri göster
     msg:
       confirm: >-
         "%{filename}" dosyası %{size} büyüklüğünde,

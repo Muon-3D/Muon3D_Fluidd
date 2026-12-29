@@ -106,14 +106,6 @@ app:
         ici pour les télécharger
   gcode:
     label:
-      follow_progress: Suivre la progression
-      show_extrusions: Afficher les extrusions
-      show_moves: Afficher les déplacements
-      show_next_layer: Afficher la couche suivante
-      show_previous_layer: Afficher la couche précédente
-      show_retractions: Aficher les rétractations
-      show_current_layer: Afficher la couche actuelle
-      show_parts: Afficher les pièces
     msg:
       confirm: >-
         Le fichier "%{filename}" est de %{size}, ce qui peut être coûteux en ressources
