@@ -1,7 +1,8 @@
 <template>
   <div
     class="camera-page"
-    :class="{ 'camera-page--phone': isMobileViewport }"
+    :inert="full ? undefined : inert"
+    :class="{ 'camera-page--phone': isMobileViewport, 'camera-page--full': full }"
     data-tid="camera-page"
     @keydown.esc="closeDetails"
   >
@@ -16,6 +17,7 @@
         <div
           v-if="cameras.length > 1 || isMobileViewport"
           ref="detailsBar"
+          :inert="full ? '' : undefined"
           class="camera-tile__bar"
         >
           <nav
@@ -92,12 +94,14 @@
             ref="item"
             :key="`${camera.uid}:${attempt}`"
             :camera="camera"
+            :inert="streamError || stale ? '' : undefined"
             fullscreen
             class="camera-stage__item"
           />
 
           <div
             v-if="streamError"
+            :inert="stale ? '' : undefined"
             class="camera-stage__error"
             role="alert"
             data-tid="camera-error"
@@ -122,7 +126,7 @@
           </div>
 
           <div
-            v-else
+            v-else-if="!stale"
             class="camera-stage__live"
             data-tid="camera-live"
           >
@@ -132,7 +136,7 @@
           </div>
 
           <div
-            v-if="hasLights"
+            v-if="hasLights && !stale"
             class="camera-stage__side"
           >
             <button
@@ -162,7 +166,7 @@
             class="camera-stage__glass"
           >
             <button
-              v-if="!streamError"
+              v-if="!streamError && !stale"
               type="button"
               class="camera-stage__pill"
               data-tid="camera-stage-snapshot"
@@ -192,6 +196,7 @@
 
       <aside
         v-if="!isMobileViewport"
+        :inert="full ? '' : undefined"
         class="camera-tile camera-tile--info"
         data-tid="camera-info"
       >
@@ -321,7 +326,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins, Watch } from 'vue-property-decorator'
+import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import type { RawLocation } from 'vue-router'
 import BrowserMixin from '@/mixins/browser'
 import OverviewMixin from '@/mixins/overview'
@@ -351,8 +356,21 @@ import type { WebcamConfig } from '@/store/webcams/types'
  */
 @Component({ components: { CameraItem, CameraSettings, ProtectedNotice, NoWayLine } })
 export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
+  @Prop(String) readonly inert?: string
+
   detailsOpen = false
-  full = false
+  requesting = false
+
+  get full () {
+    return cameraPage.full
+  }
+
+  // In full screen the page still owns Exit. Apply the router's stale lock to
+  // the picture and its controls separately so Exit stays in the tab order.
+  get stale () {
+    return this.full && this.inert !== undefined
+  }
+
   /** The stream's picture failed to load; Retry draws it again. */
   streamError = false
   attempt = 0
@@ -599,6 +617,8 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     EventBus.bus.$on('camera-fullscreen', this.fillScreen)
     document.addEventListener('click', this.onDocumentClick)
     document.addEventListener('fullscreenchange', this.onFullscreenChange)
+    window.addEventListener('popstate', this.leaveFullScreen)
+    window.addEventListener('pagehide', this.leaveFullScreen)
     document.addEventListener('keydown', this.onKeydown)
   }
 
@@ -609,6 +629,8 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     EventBus.bus.$off('camera-fullscreen', this.fillScreen)
     document.removeEventListener('click', this.onDocumentClick)
     document.removeEventListener('fullscreenchange', this.onFullscreenChange)
+    window.removeEventListener('popstate', this.leaveFullScreen)
+    window.removeEventListener('pagehide', this.leaveFullScreen)
     document.removeEventListener('keydown', this.onKeydown)
     this.leaveFullScreen()
   }
@@ -633,25 +655,39 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   }
 
   onFullscreenChange () {
-    if (document.fullscreenElement !== document.documentElement) this.full = false
+    if (document.fullscreenElement !== document.documentElement) cameraPage.full = false
+    else if (this.requesting) cameraPage.full = true
   }
 
+  @Watch('$route.fullPath')
   leaveFullScreen () {
+    this.requesting = false
     if (!this.full) return
-    this.full = false
+    cameraPage.full = false
     if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {})
   }
 
-  fillScreen () {
+  async fillScreen () {
     if (this.full) return this.leaveFullScreen()
-    if (!this.$refs.stage || document.fullscreenElement) return
-    // Keep the page's one header stop and its notice in the fullscreen element. On phones
-    // without the API (or if declined), the picture still fills the page under the bar.
-    this.full = true
-    document.documentElement.requestFullscreen?.().then(() => {
-      // Navigation may have finished before the browser answered.
-      if (!this.full && document.fullscreenElement === document.documentElement) return document.exitFullscreen()
-    }).catch(() => {})
+    if (this.requesting || !this.$refs.stage || this.manage || document.fullscreenElement) return
+    const root = document.documentElement
+    this.requesting = true
+    try {
+      // Request the document to keep the original header and notice. Until
+      // the browser accepts, leave the ordinary page completely usable.
+      await root.requestFullscreen()
+    } catch {
+      if (this.requesting) EventBus.$emit('Full screen is unavailable in this browser.', { type: 'warning', timeout: 5000 })
+      this.requesting = false
+      return
+    }
+    if (!this.requesting) {
+      // Escape or navigation won the race with the browser.
+      if (document.fullscreenElement === root) document.exitFullscreen().catch(() => {})
+      return
+    }
+    this.requesting = false
+    cameraPage.full = document.fullscreenElement === root
   }
 
   /**
@@ -924,11 +960,29 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
   }
 
   // A filter on the page would anchor the fixed stage to the old tile area on disconnect.
-  // Keep the stale picture grey and leave the page's inert state alone.
-  .camera-page.muon-stale:has(.camera-stage--full) {
+  // Dim the stale picture alone. The opaque stage catches taps even without a frame.
+  .camera-page--full.muon-stale {
     filter: none;
+    opacity: 1;
+    pointer-events: auto;
 
-    .camera-stage__item { filter: grayscale(0.5); }
+    .camera-stage__item, .camera-stage__error {
+      filter: grayscale(0.5);
+      opacity: 0.55;
+    }
+  }
+
+  .camera-stage--full {
+    .camera-stage__glass {
+      right: calc(12px + env(safe-area-inset-right, 0px));
+      bottom: var(--camera-bottom);
+    }
+
+    .camera-stage__error {
+      bottom: calc(52px + var(--camera-bottom));
+      overflow-y: auto;
+      justify-content: safe center;
+    }
   }
 
   .camera-stage__reach {
@@ -1089,13 +1143,52 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
 </style>
 
 <style lang="scss">
-  // Lift the picture over the rail and tabs, keeping the bar and the page's dialogs above it.
-  :where(.muon-shell:has(.camera-stage--full)) {
-    .muon-content { z-index: 100 !important; }
+  // Keep the normal content stacking context below the header's detached
+  // menus. Remove covered content from layout, including late banners.
+  .muon-shell--camera {
+    --camera-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    --camera-room: calc(100dvh - var(--muon-bar-height) - var(--camera-bottom) - 72px);
+
+    .app-rail, .app-tab-bar, .footer,
+    .muon-content > :not(.camera-page, .connection-lines) {
+      display: none !important;
+    }
+
     .v-app-bar.app-header { z-index: 101 !important; }
 
+    .muon-content > .connection-lines {
+      position: fixed;
+      z-index: 101;
+      bottom: var(--camera-bottom);
+      left: calc(12px + env(safe-area-inset-left, 0px));
+      display: block;
+      max-width: calc(100% - 340px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+      max-height: 35dvh;
+      overflow: auto;
+      overflow-wrap: anywhere;
+
+      > * { margin: 0; }
+    }
+
+    // Leave room beside Exit for the connection title on narrow screens.
+    @media (max-width: 599px) {
+      .muon-content > .connection-lines { max-width: calc(100% - 190px); }
+      .conn-bar { padding: 8px; }
+      .conn-bar__text span, .conn-bar__icon, .conn-bar__btn,
+      .connection-lines:has(> *) ~ .camera-page [data-tid="camera-stage-snapshot"] {
+        display: none;
+      }
+    }
+
+    .muon-notices__menu, .muon-account__menu {
+      position: fixed;
+      top: calc(var(--muon-bar-height) + 8px) !important;
+      max-height: var(--camera-room) !important;
+      overflow-y: auto;
+    }
+
     .stop-notice {
-      max-height: calc(100dvh - var(--muon-bar-height) - 24px);
+      max-height: var(--camera-room);
       overflow-y: auto;
     }
   }
