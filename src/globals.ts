@@ -60,7 +60,6 @@ export const Globals = Object.freeze({
         macros: { name: 'macros', dispatch: 'macros/initMacros' },
         console: { name: 'console', dispatch: 'console/initConsole' },
         charts: { name: 'charts', dispatch: 'charts/initCharts' },
-        cameras: { name: 'cameras', dispatch: 'webcams/initLegacyCameras', migrate_only: true },
         webcams: { name: 'webcams', dispatch: 'webcams/initWebcams' },
         layout: { name: 'layout', dispatch: 'layout/initLayout' }
       }
