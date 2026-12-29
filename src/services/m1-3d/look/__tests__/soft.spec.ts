@@ -108,6 +108,29 @@ describe('without a graphics chip', () => {
     expect(['over', 'strips']).toContain(how())
   })
 
+  it('shows the last strip report when the fine picture finishes even if no more frames arrive', async () => {
+    engine.keep.mockClear()
+    engine.drawOver.mockClear()
+    engine.drawQuick.mockClear()
+    engine.keep.mockImplementationOnce(function * () { for (let i = 0; i < 10; i++) yield i; return true })
+    // Change the camera once to start building a new fine picture.
+    const report = async (light: number) => {
+      const f = frame(0.4, { ledRight: strip(light) })
+      f.shot.yaw = 1
+      take({ t: 'frame', f, still: true })
+      await vi.advanceTimersByTimeAsync(5)
+    }
+    await report(0.4)
+    expect(engine.keep).toHaveBeenCalledOnce()
+    await report(0.6)
+    await report(0.8)
+    expect(engine.drawOver).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(engine.drawQuick).toHaveBeenCalledOnce()
+    expect(engine.keep).toHaveBeenCalledOnce()
+    expect(engine.drawOver.mock.calls.at(-1)?.[0].look).toMatchObject({ ledLeft: strip(0.4), ledRight: strip(0.8) })
+  })
+
   it('draws the rest again as soon as anything else is new, and puts it aside anew', async () => {
     await show(frame(0.5))
     expect(how()).toBe('strips')

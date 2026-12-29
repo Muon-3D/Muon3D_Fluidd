@@ -33,7 +33,8 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
   await page.route(`${ORIGIN}/bff/session`, route => {
     sessions.push({ body: route.request().postDataJSON(), csrf: route.request().headers()['x-muon-csrf'] })
     signedIn = true
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ account: account.account, expires_at: 2_000_000_000, idle_expires_at: 1_900_000_000 }) })
+    const now = Math.floor(Date.now() / 1000)
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ account: account.account, expires_at: now + 86_400, idle_expires_at: now + 3600 }) })
   })
   // No cookie session until /bff/session made it: the console answers 401 to a bare /v1/me, as the real one does.
   await page.route(`${ORIGIN}/v1/me`, route => (signedIn

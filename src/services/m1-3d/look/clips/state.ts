@@ -194,9 +194,9 @@ export function machineState (f: MachineFacts): MachineState {
 
 function doing (f: MachineFacts, print: string, faults: readonly string[], activity: unknown): MachineState['activity'] {
   if (!f.online) return 'offline'
-  if (f.updating) return 'updating'
   // The firmware's own word for a halt; an emergency stop ends there too.
   if (f.printer.webhooks?.state === 'shutdown' || f.printer.webhooks?.state === 'error') return 'stopped'
+  if (f.updating) return 'updating'
   if (!f.ready) return 'unknown'
   if (print === 'paused') return 'paused'
   if (activity === 'waiting' || activity === 'preparing') return activity

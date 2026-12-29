@@ -9,9 +9,10 @@ const answer = (route: Route, body: unknown, status = 200) => route.fulfill({
 })
 
 export async function switchingAccounts (page: Page, origin = CONSOLE) {
-  const printer = (id: string, name: string) => ({ id, name, model: 'M1', state: 'ready', online: false, last_seen: 1, role: 'operator' })
-  const alice = consoleState({ account: { id: 'alice', name: 'Alice', email: 'alice@example.test', created_at: 1 }, printers: [printer('alice-printer', 'Alice only')] })
-  const bob = consoleState({ account: { id: 'bob', name: 'Bob', email: 'bob@example.test', created_at: 1 }, printers: [printer('bob-printer', 'Bob only')] })
+  const now = Math.floor(Date.now() / 1000)
+  const printer = (id: string, name: string) => ({ id, name, model: 'M1', state: 'ready', online: false, last_seen: now - 86_400, role: 'operator' })
+  const alice = consoleState({ account: { id: 'alice', name: 'Alice', email: 'alice@example.test', created_at: now - 365 * 86_400 }, printers: [printer('alice-printer', 'Alice only')] })
+  const bob = consoleState({ account: { id: 'bob', name: 'Bob', email: 'bob@example.test', created_at: now - 365 * 86_400 }, printers: [printer('bob-printer', 'Bob only')] })
   const seen: Array<{ path: string, token: string }> = []
   let hold: 'refresh' | 'printers' | null = null
   let release = () => {}

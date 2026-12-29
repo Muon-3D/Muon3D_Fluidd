@@ -39,6 +39,14 @@ describe('the machine’s state, from what the printer reports', () => {
     expect([homing('xyz', 'y'), homing('', 'x'), homing('xy', 'unknown'), homing('')]).toEqual(['y', 'x', 'unknown', 'none'])
   })
 
+  it.each(['shutdown', 'error'])('keeps the picture frozen during an update while firmware reports %s', state => {
+    const updating = { ready: false, updating: true }
+    const printer = { webhooks: { state } }
+    expect(machineState(facts(printer, updating)).activity).toBe('stopped')
+    expect(machineState(facts(printer, { ...updating, online: false })).activity).toBe('offline')
+    expect(machineState(facts({}, updating)).activity).toBe('updating')
+  })
+
   it('says what it is doing: a stop before everything but a lost connection, a pause before a fault', () => {
     const doing = (printer: Record<string, any>, more: Partial<MachineFacts> = {}) => machineState(facts(printer, more)).activity
     expect(doing({ print_stats: { state: 'printing' } }, { online: false })).toBe('offline')
