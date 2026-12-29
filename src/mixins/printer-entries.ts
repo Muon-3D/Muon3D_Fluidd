@@ -303,6 +303,12 @@ function letGoAfterOpen (letGo: () => unknown): void {
     .catch(error => { consola.warn('A connection could not be let go of', error) })
 }
 
+// A Bluetooth fallback can require rebinding the shared endpoint. Never do
+// this over the cloud socket if it came back while preparing the radio.
+function managedSocketOpen (id: string) {
+  return cloudState.activePrinterId === id && Vue.$socket?.connection?.readyState === 1
+}
+
 /**
  * Opens `e` the way `route` says. `auto` is auto mode's own move (the banner's
  * failover, or Connect locally's fall back to Muon3D): it opens the route but
@@ -316,9 +322,10 @@ async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice,
   const mine = currentOpenGeneration()
   const account = cloudState.account?.id
   const mode = routeMode(id)
+  const toRadio = move && route && route !== 'relay' && !wantsBluetoothFor(id)
   // KAN-14567: the page can recover and send work while any of the grants is pending.
   const wanted = () => {
-    if (move && (switchBusy() || mine !== currentOpenGeneration() || account !== cloudState.account?.id || mode !== routeMode(id))) move.abort()
+    if (move && ((toRadio && managedSocketOpen(id)) || switchBusy() || mine !== currentOpenGeneration() || account !== cloudState.account?.id || mode !== routeMode(id))) move.abort()
     return !move?.signal.aborted && (!auto || routeMode(id) === 'auto')
   }
   if (!wanted()) return false
@@ -1273,7 +1280,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (move.taken || routeMode(id) === 'ble') return
         letGoAfterOpen(() => {
           stopUsingBluetoothFor(id)
-          dropCloudConnection(id)
+          if (!managedSocketOpen(id)) dropCloudConnection(id)
         })
       }
       move.signal.addEventListener('abort', undo)
