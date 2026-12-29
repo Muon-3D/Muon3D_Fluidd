@@ -180,9 +180,9 @@ it('KAN-14831: all 21 languages carry the listing and opening words', () => {
   expect(Object.keys(locales)).toHaveLength(21)
   for (const locale of Object.values(locales)) {
     const words = locale.default.app.listing
-    expect(Object.keys(words).sort()).toEqual(['blocked', 'checking', 'help', 'hotspot', 'internet', 'moved', 'permission', 'restartIdle', 'silent', 'title', 'unsaved', 'unsupported'])
+    expect(Object.keys(words).sort()).toEqual(['blocked', 'checking', 'help', 'hotspot', 'internet', 'moved', 'permission', 'restartIdle', 'silent', 'title', 'unchecked', 'unsaved', 'unsupported'])
     expect(words.title.match(/\{name\}/g)).toHaveLength(1)
-    expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(12)
+    expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(13)
     expect(Object.values(words).join(' ')).not.toMatch(/\d+\.\d+\./)
   }
 })
@@ -244,7 +244,7 @@ it('KAN-14835: no online claim from stale or failed relay, only dated jobs', () 
   }).groups[0].tiles[0]
   for (const reachable of [true, false]) {
     const item = tile(reachable)
-    expect(matchesStatusFilter(item, 'online')).toBe(false)
+    expect(matchesStatusFilter(item, 'online')).toBe(true)
     expect(item.detail).not.toMatch(/online|printing/i)
     if (reachable) expect(item).toMatchObject({ stale: true, state: 'printing', job: { file: 'part.gcode', secondsLeft: null } })
     else expect(item.job).toBeNull()
@@ -282,7 +282,7 @@ it.each(['printing', 'paused', 'idle', 'error'])('KAN-14835: keeps the dated %s 
       expect(rowDetail(item, false)).toBe(cardStatePill(item).label)
       expect(item.temps).toMatchObject({ nozzle: 200, bed: 60 })
       if (state === 'printing' || state === 'paused') expect(item.job).toMatchObject({ progress: 43, file: 'part.gcode' })
-      expect(matchesStatusFilter(item, 'online')).toBe(false)
+      expect(matchesStatusFilter(item, 'online')).toBe(true)
     }
   }
 })
@@ -389,7 +389,8 @@ it('KAN-14835: missing state and invalid dates never imply idle', async () => {
       status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt, state } }
     }).groups[0].tiles
     expect(canStart(tile)).toBe(false)
-    expect(cardStatePill(tile).label).not.toMatch(/Idle/)
+    expect(cardStatePill(tile).tone).toBe('off')
+    expect(cardStatePill(tile).label).toBe(state ? 'Idle, time unknown' : 'Not checked yet')
   }
 })
 
@@ -399,7 +400,7 @@ it.each(['printing', 'paused'] as const)('KAN-14835: a failed poll retains the l
     status: { [BOXWOOD]: { reachable: false, error: 'offline', updatedAt: NOW, lastContactAt: NOW - 180000, state, progress: 0.43 } }
   }).offline
   expect(tile).toMatchObject({ state: 'offline', lastPrint: state, job: { progress: 43 } })
-  expect(cardStatePill(tile, NOW).label).toBe('Offline · last seen 3 min ago')
+  expect(cardStatePill(tile, NOW).label).toBe(`Offline · ${state === 'printing' ? 'Printing' : 'Paused'} 43%, 3 min. ago`)
 })
 
 it.each(['reconnecting', 'unreachable', 'offline', 'aged'])('KAN-14835: keeps the last job in filters and dates it on every row when %s', error => {
@@ -435,4 +436,16 @@ it.each([NaN, Infinity, Number.MAX_VALUE, NOW + 1, undefined])('KAN-14835: gives
     status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt: updatedAt as number, state: 'paused' } }
   }).groups[0].tiles
   expect(item.label).toBe('Paused, time unknown')
+})
+
+it('KAN-14835: silence on an online account printer cannot replace its job with a local permission prompt', () => {
+  const page = listing({
+    lanAccess: 'prompt',
+    account: [owned(BOXWOOD, true)],
+    status: { [BOXWOOD]: { reachable: false, updatedAt: NOW, lastContactAt: NOW - 6000, error: 'offline', state: 'printing' } }
+  })
+  const printer = page.groups[0].tiles[0] ?? page.offline[0]
+  expect(printer.label).toContain('Printing, 6 sec. ago')
+  expect(printer.lastPrint).toBe('printing')
+  expect(page.printingNow).toContain(printer)
 })

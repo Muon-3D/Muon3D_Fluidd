@@ -4,7 +4,7 @@
     :class="{ 'is-active': !!entry.active, 'is-dim': dim }"
     role="button"
     tabindex="0"
-    :data-health="entry.health"
+    :data-health="entry.dated ? 'offline' : entry.health"
     @click="$emit('open')"
     @keydown.enter.self="$emit('open')"
   >
@@ -26,7 +26,7 @@
       </span>
       <span
         class="muon-card__detail"
-        :class="`is-${entry.health}`"
+        :class="`is-${entry.dated ? 'offline' : entry.health}`"
         :title="statusTitle"
       >
         <v-progress-circular
@@ -144,7 +144,7 @@ export default class PrinterCard extends Vue {
   }
 
   get statusTitle () {
-    if (this.entry.health === 'unconfirmed') return this.statusDetail
+    if (this.entry.dated || this.entry.health === 'unconfirmed') return this.statusDetail
     return healthLabel(this.entry.health)
   }
 
@@ -153,6 +153,7 @@ export default class PrinterCard extends Vue {
   }
 
   get thumbState (): ThumbState {
+    if (this.entry.dated) return 'offline'
     if (this.entry.health === 'printing' || this.entry.health === 'paused') return 'printing'
     if (this.entry.health === 'offline' || this.entry.health === 'unconfirmed') return 'offline'
     return 'idle'

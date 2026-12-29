@@ -39,6 +39,7 @@ export interface DirectoryEntry {
   name: string;
   endpointId: string | null;
   health: PrinterHealth;
+  dated?: boolean;
   /** The line under the name. */
   detail: string;
   /** Its address on this network now, when it answered on one. */

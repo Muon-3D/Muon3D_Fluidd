@@ -427,9 +427,12 @@ class StatusSilence extends Error {
 
 async function pollOne (printer: CloudPrinter) {
   const signal = sessionAbort.signal
+  const initial = cloudState.status[printer.id]
   const unavailable = (error: string) => {
     if (signal.aborted) return
-    Vue.set(cloudState.status, printer.id, { ...cloudState.status[printer.id], reachable: false, via: undefined, error, updatedAt: Date.now() })
+    const previous = cloudState.status[printer.id]
+    const lastContactAt = previous?.reachable ? previous.updatedAt : previous?.lastContactAt
+    Vue.set(cloudState.status, printer.id, { ...previous, lastContactAt, reachable: false, via: undefined, error, updatedAt: Date.now() })
   }
   // The printer answered and refused this browser: a result, not silence. Left unset the card said Connecting for good (KAN-3585).
   // A status already read stays: a refusal never marks a working route down (offline-detection.spec.ts).
@@ -461,6 +464,12 @@ async function pollOne (printer: CloudPrinter) {
     const latest = cloudState.printers.find(p => p.id === printer.id)
     if (!latest) return
     const read = statusFrom(s)
+    // Older firmware may omit print_stats. It has not reported that a known job ended.
+    const previous = cloudState.status[printer.id]
+    if ((!read.state || read.state === 'klipper unknown') && (previous?.state === 'printing' || previous?.state === 'paused')) {
+      unavailable('reconnecting')
+      return
+    }
     noteReading(printer.id, read.state, asked)
     const presence = bluetoothCarrying(printer.id) ? 'online' : consolePresence(latest)
     Vue.set(cloudState.status, printer.id, {
@@ -473,6 +482,9 @@ async function pollOne (printer: CloudPrinter) {
     } as PrinterStatus)
   } catch (error) {
     if (requestRefused(error)) return refused()
+    // A late failure only describes the read that was sent, never a newer answer.
+    const latestRead = cloudState.status[printer.id]
+    if (latestRead !== initial && latestRead?.reachable) return
     if (overBluetooth && !signal.aborted) noteBluetoothFailure(printer.id, error)
     const failed = (pollFailures.get(printer.id) ?? 0) + 1
     pollFailures.set(printer.id, failed)

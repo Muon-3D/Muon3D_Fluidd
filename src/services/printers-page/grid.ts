@@ -143,7 +143,15 @@ export function matchesStatusFilter (
   browserOnline = true
 ): boolean {
   if (filter === 'all') return true
-  if (tile.stale || tile.state === 'unconfirmed' || (tile.entry.section === 'found' && tile.entry.beside?.access === 'locked')) return false
+  // A filter keeps the printer and its menu. The dated pill distinguishes it from live readings.
+  if (tile.lastState && filter !== 'offline') {
+    if (filter === 'online') return true
+    if (filter === 'printing') return tile.lastState === 'printing'
+    if (filter === 'attention') return isNeedsAttention({ state: tile.lastState })
+    if (filter === 'idle') return tile.lastState === 'ready'
+    return false
+  }
+  if ((tile.stale && !tile.lastState) || tile.state === 'unconfirmed' || (tile.entry.section === 'found' && tile.entry.beside?.access === 'locked')) return false
   if (isCardOffline(tile, browserOnline)) return filter === 'offline'
   switch (filter) {
     // A pending connection alone doesn't confirm a live printer; one on this network is there, read yet or not.

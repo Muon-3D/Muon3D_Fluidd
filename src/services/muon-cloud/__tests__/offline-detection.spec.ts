@@ -220,3 +220,12 @@ it('KAN-14835: a poll without a job state cannot erase or renew a known print', 
   await vi.advanceTimersByTimeAsync(3000)
   expect(state.cloudState.status[printer.id]).toMatchObject({ state: 'printing', lastContactAt: before.lastContactAt })
 })
+
+it('KAN-14835: a silent in-flight query cannot undo a newer reading', async () => {
+  fake.fetchPause = new Promise<void>(() => {})
+  await vi.advanceTimersByTimeAsync(3000)
+  const sample = { state: 'printing', reachable: true, updatedAt: Date.now(), via: 'relay' as const }
+  state.cloudState.status = { [printer.id]: sample }
+  await vi.advanceTimersByTimeAsync(state.STATUS_TIMEOUT_MS)
+  expect(state.cloudState.status[printer.id]).toEqual(sample)
+})

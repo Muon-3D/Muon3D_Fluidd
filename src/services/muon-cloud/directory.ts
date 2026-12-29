@@ -15,6 +15,7 @@
  * is the last resort, as in `searchRows`.
  */
 import type { InstanceConfig } from '@/store/config/types'
+import { datedStatus } from './dated-status'
 import { Globals } from '@/globals'
 import { compareNames } from './printer-names'
 import { idText, idTexts } from './ids'
@@ -187,7 +188,7 @@ function fromLanHealth (h: LanHealth | undefined): PrinterHealth {
 
 export function healthLabel (h: PrinterHealth): string {
   switch (h) {
-    case 'unconfirmed': return listingText('checking')
+    case 'unconfirmed': return listingText('unchecked')
     case 'online': return 'Online'
     case 'printing': return 'Printing'
     case 'paused': return 'Paused'
@@ -541,7 +542,7 @@ export function printerDirectory (input: DirectorySources): Directory {
     } else if (heard(e.nearby)) {
       e.health = 'nearby'
       e.detail = NEARBY_DETAIL
-    } else if (e.cloud && !e.cloud.online) {
+    } else if (e.cloud && (!e.cloud.online || status?.state)) {
       // A listing is no new evidence about a printer the console has lost.
       continue
     } else if (e.beside) {
@@ -566,6 +567,16 @@ export function printerDirectory (input: DirectorySources): Directory {
   const older = src.looked ? foldOlder([...cloud, ...local, ...found], answers, src.newKeys ?? []) : { gone: new Set<DirectoryEntry>(), over: [], apart: [] }
   const shown = (list: DirectoryEntry[]) => older.gone.size ? list.filter(e => !older.gone.has(e)) : list
 
+  for (const entry of cloud) {
+    if (entry.active === 'local' || entry.route || !entry.cloud) continue
+    const status = src.status[entry.cloud.id]
+    if (!status?.reachable && entry.lan?.health?.status?.reachable) continue
+    const lost = entry.health === 'offline' || entry.health === 'reconnecting' || (entry.health === 'error' && !status?.reachable)
+    const dated = datedStatus(status, src.presenceNow ?? now, lost)
+    if (!dated) continue
+    entry.dated = true
+    entry.detail = lost ? `${entry.health === 'error' ? 'Not reachable' : healthLabel(entry.health)} · ${dated.label}` : dated.label
+  }
   const foreign = foreignEntries(src.foreign ?? [])
   return { cloud: shown(cloud), local: shown(local), found, foreign, joined, questions, stopIds, newKeysOver: older.over, apart: older.apart }
 }

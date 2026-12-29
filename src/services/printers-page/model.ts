@@ -1,4 +1,5 @@
-import i18n from '@/plugins/i18n'
+import { currentReading, CURRENT_MS, type ReadingState } from '@/util/last-reading'
+import { datedStatus } from '@/services/muon-cloud/dated-status'
 import { plateState } from '@/services/plate/reading'
 import { foreignTemperature } from '@/services/foreign-printers/temperatures'
 import { HeaterHistory, heaterText, heaterWord, noPlate, type HeaterTile, type Translator } from '@/services/heater'
@@ -50,6 +51,8 @@ export interface PrinterTile {
   /** A dated observation, excluded from current status and finish estimates. */
   stale?: boolean;
   startBlocked?: boolean;
+  lastState?: ReadingState;
+  observedAt?: number;
   /** Keep print actions in place when a failed read changes the connection label. */
   lastPrint?: 'printing' | 'paused';
   lastContactAt?: number;
@@ -391,14 +394,14 @@ export function canStart (tile: PrinterTile): boolean {
   return tile.state === 'ready' && !tile.stale && !tile.startBlocked
 }
 
-function lastReading (state: TileState, job: TileJob | null, elapsed: number): string {
-  const seconds = Math.floor(elapsed / 1000)
-  const unit = seconds < 60 ? 'second' : seconds < 3600 ? 'minute' : seconds < 86400 ? 'hour' : 'day'
-  const scale = { second: 1, minute: 60, hour: 3600, day: 86400 }
-  const format = new Intl.RelativeTimeFormat(i18n.locale.replace('_', '-'), { style: 'short' })
-  const age = format.format(-Math.floor(seconds / scale[unit]), unit)
-  const progress = (state === 'printing' || state === 'paused') && job?.progress != null ? ` ${job.progress}%` : ''
-  return i18n.t('app.last_state.reading', { state: i18n.t(`app.last_state.${state}`).toString() + progress, age }).toString()
+// The alternate card's shortcut only opens files. Print eligibility remains stricter.
+export function quickStart (tile: PrinterTile): boolean {
+  return !tile.stale && !tile.lastPrint && ['ready', 'error', 'locked', 'new', 'nearby'].includes(tile.state)
+}
+
+export function canResume (tile: PrinterTile, opening = false): boolean {
+  return !opening && !tile.lastPrint && !tile.stale && tile.state === 'paused' &&
+    (tile.observedAt === undefined || currentReading(tile.observedAt))
 }
 
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
@@ -408,15 +411,13 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   const last = e.cloud && src.status[e.cloud.id]
   const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
   const relay = last?.via === 'relay' && last.reachable && e.active !== 'local' && !e.route
-  const age = relay ? now - last.updatedAt : 0
-  const invalid = !Number.isFinite(age) || age < 0
-  const stale = (invalid || age >= 30000) && ['printing', 'paused', 'ready', 'error'].includes(state)
-  if (relay && !invalid && age < 30000) src.connecting?.watchRelay(last.updatedAt + 30000)
-  const lastPrint = last?.lastContactAt && !last.reachable && !e.lan && !e.route && e.active !== 'local' &&
-    (state === 'offline' || state === 'reconnecting' || state === 'unreachable') &&
-    (last.state === 'printing' || last.state === 'paused')
-    ? last.state
-    : undefined
+  const lost = state === 'offline' || state === 'reconnecting' || state === 'unreachable'
+  const dated = e.active !== 'local' && !e.route && !(e.lan?.health?.status?.reachable && !last?.reachable)
+    ? datedStatus(last, now, lost) : undefined
+  const observedAt = relay ? last.updatedAt : dated?.at
+  const stale = !!dated || (relay && !currentReading(observedAt, now))
+  if (relay && !stale) src.connecting?.watchRelay(last.updatedAt + CURRENT_MS)
+  const lastPrint = lost && (dated?.state === 'printing' || dated?.state === 'paused') ? dated.state : undefined
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
   const startBlocked = state === 'ready' && e.active !== 'local' && !foreign &&
@@ -433,8 +434,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
         layers: null,
         ...foreignTemps
       }
-    : e.active ? src.activeJob ?? (stale || lastPrint ? statusJob(status) : null) : statusJob(status)
-  if ((stale || lastPrint) && job) job = { ...job, secondsLeft: null }
+    : stale ? statusJob(last) : e.active ? src.activeJob : statusJob(status)
+  if (stale && job) job = { ...job, secondsLeft: null }
   const temps = foreign ? (foreign.temps.length ? foreignTemps : null) : e.active ? src.activeTemps ?? (stale ? statusTemps(status) : null) ?? job : statusTemps(status)
   const parts = printerNameParts(e.name)
   const viaBluetooth = e.route === 'bluetooth'
@@ -460,7 +461,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   }
   let detail: string
   if (stale) {
-    label = invalid || startBlocked ? listingText('checking') : lastReading(state, job, age)
+    const reading = dated?.label ?? listingText('unchecked')
+    label = lost ? `${state === 'unreachable' ? 'Not reachable' : label} · ${reading}` : reading
     detail = jobName(job?.file ?? null) ?? ''
   } else if (state === 'unconfirmed') {
     detail = e.detail
@@ -502,6 +504,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     state,
     stale,
     startBlocked,
+    observedAt,
+    lastState: dated?.state,
     lastPrint,
     tone: stale ? 'off' : TONES[state],
     label,
@@ -610,7 +614,7 @@ export function printersPage (src: PageSources): PrintersPage {
   const allKnown = [...all, ...other]
   // A printer found on this network that is printing leads too: it is
   // printing now, whoever's it is.
-  const printingNow = [...all, ...found].filter(t => !t.stale && (t.state === 'printing' || t.state === 'paused'))
+  const printingNow = [...all, ...found].filter(t => t.lastPrint || t.state === 'printing' || t.state === 'paused')
   const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(t => !t.stale && f(t)).length
   src.connecting?.sweep()
 
