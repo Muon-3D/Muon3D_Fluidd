@@ -19,15 +19,18 @@ const tries = Vue.observable({ by: {} as Record<string, Tries> })
 /** The secure name's question still open, by printer, and since when. */
 const probes = new Map<string, { at: number, probe: Promise<SecureReach> }>()
 
+/** An id from damaged saved data is not always text: it must not throw, as connection-proof's `idText`. */
+const keyOf = (id: string) => String(id).toLowerCase()
+
 function note (id: string, change: Tries) {
-  Vue.set(tries.by, id.toLowerCase(), { ...tries.by[id.toLowerCase()], ...change })
+  Vue.set(tries.by, keyOf(id), { ...tries.by[keyOf(id)], ...change })
 }
 
 export const noteHere = (id: string, here: NonNullable<Tries['here']>) => note(id, { here })
 /** A way without the name that was still being tried when the network changed: what it comes to says nothing now. */
 const lanBefore = new Set<string>()
 export function noteLanTry (id: string, lan: NonNullable<Tries['lan']>) {
-  const key = id.toLowerCase()
+  const key = keyOf(id)
   if (lan === 'asking') lanBefore.delete(key)
   else if (lanBefore.delete(key)) return
   note(id, { lan })
@@ -41,7 +44,7 @@ export function forgetFailed (id: string) {
 }
 
 export function noteNameTry (id: string, probe: Promise<SecureReach>) {
-  const key = id.toLowerCase()
+  const key = keyOf(id)
   const mine = { at: Date.now(), probe }
   probes.set(key, mine)
   note(id, { name: 'asking' })
@@ -61,12 +64,12 @@ export const PAGE_AFTER_MS = 5000
  * its five seconds (KAN-13413). True when it answered.
  */
 export async function nameAnswersFirst (id: string): Promise<boolean> {
-  const open = probes.get(id.toLowerCase())
+  const open = probes.get(keyOf(id))
   if (!open) return false
   return await within(open.probe, Math.max(0, open.at + PAGE_AFTER_MS - Date.now())) === 'reached'
 }
 
-export const triesOf = (id: string): Tries => tries.by[id.toLowerCase()] ?? {}
+export const triesOf = (id: string): Tries => tries.by[keyOf(id)] ?? {}
 
 // On another network nothing heard before says anything any more (KAN-14730).
 if (typeof window !== 'undefined') {

@@ -32,7 +32,8 @@ let turns = 0
 export function noteSeen (id: string | null | undefined, address: string) {
   if (!id || !address) return
   // Anything that answers by its id puts an earlier failure to reach it in doubt.
-  forgetFailed(id)
+  // For words only: it is called from inside the stop's ways, and may never cost them.
+  try { forgetFailed(id) } catch (error) { console.error('Emergency stop: an earlier failure could not be forgotten', error) }
   const turn = ++turns
   for (const spelt of spellings(address)) {
     last.set(spelt, { id: idText(id), named: idText(id), turn })

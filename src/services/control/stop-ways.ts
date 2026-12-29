@@ -915,7 +915,9 @@ function listChanged (text: string) {
   const now = new Map<string, string>()
   for (const [id, as] of JSON.parse(text) as Array<[string, string]>) now.set(id, `${now.get(id) ?? ''}${as}`)
   for (const [id, as] of now) {
-    if (listedAs.has(id) && listedAs.get(id) !== as) forgetFailed(id)
+    if (listedAs.has(id) && listedAs.get(id) !== as) {
+      try { forgetFailed(id) } catch (error) { console.error('Emergency stop: an earlier failure could not be forgotten', error) }
+    }
     listedAs.set(id, as)
   }
   for (const id of listedAs.keys()) if (!now.has(id)) listedAs.set(id, '')

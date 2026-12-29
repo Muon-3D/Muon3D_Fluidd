@@ -1947,8 +1947,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       if (over && Date.now() > mayTakeBackUntil) return
       wayUsed = true
       if (shown !== press || !stopState.noWay) return
-      stopState.noWay = false
-      reword()
+      // Words only, and called from inside the ways: nothing here may cost a send.
+      try {
+        stopState.noWay = false
+        reword()
+      } catch (error) { console.error('Emergency stop: the notice could not be updated', error) }
     }
     const noteSent = (attempt: typeof tries[number]) => {
       attempt.left = true
@@ -2064,7 +2067,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       }
       const address = isTransportApiUrl(apiUrl) ? undefined : apiUrl
       const since = Date.now()
-      const attempt: typeof tries[number] = { address, open: isOpen }
+      // Its time is that of this send, open or not: the question asked with it goes by it. It is counted only when noted as sent.
+      const attempt: typeof tries[number] = { address, open: isOpen, sentAt: since }
       if (isOpen) {
         tries.push(attempt)
         noteSent(attempt)
@@ -2124,7 +2128,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         reword()
         otherWays()
       })
-      if (address) askBeside(address, since)
+      if (address) askBeside(address, attempt)
     }
 
     /** Who said it is at `address` on a connection of the stop's own, before that sends: whether it is another printer. */
