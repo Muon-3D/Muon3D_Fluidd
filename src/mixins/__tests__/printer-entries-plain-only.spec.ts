@@ -448,3 +448,36 @@ describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => 
     expect(resolveSlug(slug)).toMatchObject({ kind: 'local', instance: { apiUrl: 'http://192.168.2.77' } })
   })
 })
+
+describe('a saved card on Home', () => {
+  function home () {
+    const c = component()
+    c.$router = { push: vi.fn(async () => {}) }
+    c.$route = { params: {} }
+    c.$emit = vi.fn()
+    return c
+  }
+
+  for (const why of ['unsupported', 'unencrypted'] as const) {
+    it(`KAN-14760: a saved card goes to its page when the address is ${why}`, async () => {
+      direct.mockResolvedValue({ ok: false, why })
+      const c = home()
+      await c.openEntry(entry())
+      expect(c.$router.push).toHaveBeenCalledOnce()
+      expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
+      expect(c.routeProblem).toBeNull()
+      expect(c.askMuonLocal).toBe(false)
+      expect(plainChosen(plainKey(FERRET, null))).toBe(false)
+    })
+  }
+
+  it('KAN-14760: without local access the saved card tries Bluetooth before going to its page', async () => {
+    direct.mockResolvedValue({ ok: false, why: 'unsupported' })
+    const c = home()
+    c.connectOverBluetooth = vi.fn(async () => false)
+    await c.openEntry(entry({ nearby: {} as never }))
+    expect(c.connectOverBluetooth).toHaveBeenCalledOnce()
+    expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
+    expect(c.connectOverBluetooth.mock.invocationCallOrder[0]).toBeLessThan(c.$router.push.mock.invocationCallOrder[0])
+  })
+})
