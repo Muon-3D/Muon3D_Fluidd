@@ -16,7 +16,7 @@ const press = (el: Element, type: string, pointerId = 1) =>
 
 beforeEach(() => {
   vi.useFakeTimers()
-  Object.assign(view, { height: 568, offsetTop: 0 })
+  Object.assign(view, { height: 568, width: 320, offsetTop: 0 })
   bottom = 201.25
   vi.stubGlobal('visualViewport', view)
   vi.stubGlobal('ResizeObserver', class {
@@ -64,7 +64,8 @@ it('shares the measured lower edge, including fractional pixels, until dismissal
   expect(edge()).toBe('')
 })
 
-it('keeps the header and every row’s menu column clear and follows the visual viewport', async () => {
+it('keeps the header and an unscrollable menu column clear and follows the visual viewport', async () => {
+  document.querySelector('.printer-more')!.getBoundingClientRect = () => new DOMRect(248, 118, 44, 44)
   const el = await show()
   expect(el.style.top).toBe('76px')
   expect(parseFloat(el.style.left) + parseFloat(el.style.width)).toBeLessThanOrEqual(240)
@@ -150,4 +151,56 @@ it('lets a pinned layer finish measuring before using the edge and releases it o
   stopState.phase = 'idle'
   await wrapper.vm.$nextTick()
   expect(panel.hasAttribute('data-notice-layer')).toBe(false)
+})
+
+it('uses the full content width above later rows, even scrolled behind the notice', async () => {
+  const el = await show()
+  expect([el.style.left, el.style.width]).toEqual(['12px', '296px'])
+  vi.stubGlobal('scrollY', 300)
+  document.querySelector('.printer-more')!.getBoundingClientRect = () => new DOMRect(248, 118, 44, 44)
+  resize()
+  expect([el.style.left, el.style.width]).toEqual(['12px', '296px'])
+})
+
+it('shortens the notice before narrowing it for a first row', async () => {
+  document.querySelector('.printer-more')!.getBoundingClientRect = () => new DOMRect(248, 200, 44, 44)
+  const el = await show()
+  expect([el.style.width, el.style.height]).toEqual(['296px', '116px'])
+})
+
+// The offending menu and neighbour boxes from the two pointer types in Chrome.
+it.each([
+  [320, 568, 240, 28, 236, 34, 275, 78, 319],
+  [390, 844, 240, 70, 306, 34, 278, 78, 322],
+  [1280, 420, 196, 348, 564, 402, 167, 422, 207],
+  [1280, 420, 196, 348, 564, 402, 163, 446, 207],
+  [1440, 900, 248, 318, 503, 402, 571, 446, 615],
+  [1440, 900, 248, 1055, 1315, 1311, 318, 1355, 362]
+])('fits the menu below the notice and clear of neighbouring dots at %ix%i (edge %i, left %i, right %i, neighbour %i,%i)', async (width, height, edge, left, right, x, y, end, base) => {
+  Object.assign(view, { width, height })
+  vi.stubGlobal('innerWidth', width)
+  vi.stubGlobal('innerHeight', height)
+  bottom = edge
+  await show()
+  const dots = document.querySelector('.printer-more')!
+  dots.getBoundingClientRect = () => new DOMRect(x, y, end - x, base - y)
+  press(dots, 'pointerdown')
+  press(dots, 'pointerup')
+  const menu = document.createElement('div')
+  if (left === 1055) menu.className = 'v-menu__content menu-with-stop menuable__content__active'
+  else menu.setAttribute('data-pinned', '')
+  menu.getBoundingClientRect = () => new DOMRect(left, edge + 8, right - left, 300)
+  document.body.appendChild(menu)
+  await wrapper.vm.$nextTick()
+  const place = () => ['--layer-top', '--layer-room'].map(key => parseFloat(menu.style.getPropertyValue(key)))
+  const [top, room] = place()
+  expect(top).toBeGreaterThanOrEqual(edge + 8)
+  expect(room).toBeGreaterThanOrEqual(96)
+  expect(top + room).toBeLessThanOrEqual(height)
+  expect(top >= base + 8 || top + room <= y - 8).toBe(true)
+  vi.advanceTimersByTime(600)
+  expect(place()).toEqual([top, room])
+  stopState.phase = 'idle'
+  await wrapper.vm.$nextTick()
+  expect(menu.style.getPropertyValue('--layer-room')).toBe('')
 })
