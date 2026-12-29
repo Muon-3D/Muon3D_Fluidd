@@ -5,7 +5,7 @@ import { rememberPasskey } from '../../services/passkey-hint'
 import { endPasskeySession } from '../../services/passkey'
 import type { SignInSession } from '../../services/session'
 import { showToast } from '../../ui/toast'
-import { enrollmentReason, hasStaffRole } from '../../services/confirmation'
+import { enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
 import { words } from '../../services/words'
 import type { AccountPageState } from './page-state'
 
@@ -66,6 +66,17 @@ async function requestedProof (page: AccountPageState, needs: string[], entered:
   return page.withReauth(ask, words.firstCode, 'code')
 }
 
+// Which ways would the server take? Its list comes with a refusal, so this
+// sends the write with no ceremony and no proof. The server judges the proof
+// first, and with no ceremony nothing can be saved. No list: as before.
+async function askWays () {
+  try {
+    await accountsApi.passkeyCreate('', { id: '', response: { clientDataJSON: '' } }, '')
+  } catch (err) {
+    if (err instanceof ApiProblem && err.status === 403 && possibleProofs(err.ext)) return err.ext
+  }
+}
+
 export async function enrollPasskey (page: AccountPageState) {
   const me = page.me.value
   if (!me) return
@@ -75,9 +86,15 @@ export async function enrollPasskey (page: AccountPageState) {
   const firstStaffKey = hasStaffRole(me) && !me.sign_in?.passkeys
   const expired = Symbol('expired confirmation')
 
+  // Only an account that would be asked for a passkey needs the list before
+  // anything is shown. Every other account gets it with a refused save.
+  const listed = hasStaffRole(me) && me.sign_in?.passkeys ? await askWays() : undefined
+  if (!current()) return
+
   const register = async (body: ReauthBody) => {
     if (!current()) return
-    const session = body.password ? await confirm(me.account.email, body) : null
+    // A listed proof goes with the write itself, which is where it is judged.
+    const session = body.password && !listed ? await confirm(me.account.email, body) : null
     try {
       if (session && (!session.token || !me.account.id || session.account?.id !== me.account.id)) {
         throw new ApiProblem({ status: 403, title: '', detail: '', code: 'account_changed', ext: {}, request_id: null, retryAfterS: null })
@@ -110,9 +127,24 @@ export async function enrollPasskey (page: AccountPageState) {
             return await save(proof)
           } catch (err) {
             // The server checks confirmation before consuming the ceremony.
-            if (!(err instanceof ApiProblem) || err.status !== 403 || err.ext.reauth_required !== true || !current()) throw err
+            if (!(err instanceof ApiProblem) || err.status !== 403 || !current()) throw err
+            const ways = possibleProofs(err.ext)
+            if (err.ext.reauth_required !== true && !ways) throw err
             const methods = me.sign_in
             const ask = async (answer: ReauthBody) => answer
+            if (ways) {
+              const answer = await page.withReauth(ask, words.addReason, 'enroll', err.ext)
+              if (!answer || !current()) return
+              if (!answer.password) return accountsApi.passkeyCreate(options.ceremony_id, credential, name, answer)
+              try {
+                return await save(answer)
+              } catch (again) {
+                // Here a recovery code does not count: do not suggest one.
+                if (again instanceof ApiProblem && again.status === 403 && !ways.includes('password_recovery_code') &&
+                  /authenticator|current code/i.test(again.detail)) return stopSetup(words.newAppCode)
+                throw again
+              }
+            }
             if (!methods?.password && !methods?.passkeys && (!firstStaffKey || /sign in again/i.test(err.detail))) {
               return stopSetup(words.signIn)
             }
@@ -136,7 +168,7 @@ export async function enrollPasskey (page: AccountPageState) {
       // the write itself, even on a freshly confirmed session.
       const result = await (firstStaffKey && !!session
         ? page.withReauth(finish, 'To save your first staff passkey, wait for a new authenticator code or use an unused recovery code. Your device may then ask you to create the passkey.', 'code')
-        : finish(firstStaffKey ? body : {}))
+        : finish(firstStaffKey || listed ? body : {}))
       if (result && result !== expired && current()) rememberPasskey(me.account.id)
       return result
     } finally {
@@ -144,7 +176,7 @@ export async function enrollPasskey (page: AccountPageState) {
     }
   }
 
-  const result = await page.withReauth(register, enrollmentReason(me), 'enroll')
+  const result = await page.withReauth(register, enrollmentReason(me, listed), 'enroll', listed)
   if (result !== expired) return result
   if (!current()) return
 

@@ -57,7 +57,7 @@ import { defineComponent, onBeforeUnmount, ref } from 'vue'
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
 import type { AccountMe, accountsApi, ReauthBody } from '../../services/account-api'
 import { ApiProblem, apiFetch } from '../../services/api'
-import { confirmationChoices, enrollmentReason, hasStaffRole } from '../../services/confirmation'
+import { confirmationChoices, enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
 import { words } from '../../services/words'
 import { rememberPasskey } from '../../services/passkey-hint'
 import { getPendingSession, signInSessionRequest } from '../../services/session'
@@ -128,7 +128,8 @@ export default defineComponent({
             const methods = me.sign_in
             const staff = hasStaffRole(me)
             staffHelp.value = staff
-            if (error.ext.reauth_required !== true || !methods || (!methods.passkeys && (staff ? !methods.two_step : !methods.password))) throw error
+            const ways = possibleProofs(error.ext) ? error.ext : undefined
+            if (!methods || (!ways && (error.ext.reauth_required !== true || (!methods.passkeys && (staff ? !methods.two_step : !methods.password))))) throw error
             // This sign-in has no account-page bearer. Bind both requests
             // to the same pending session as the registration.
             const passkeyApi: ProofApi = {
@@ -142,8 +143,8 @@ export default defineComponent({
             if (!current()) throw error
             const proof = await new Promise<ReauthBody | null>(resolve => {
               resolveProof = resolve
-              const mode = staff ? (methods.passkeys ? 'enroll' : 'code') : 'normal'
-              prompt.value = { ...confirmationChoices(me, mode, error.ext), reason: enrollmentReason(me), passkeyApi }
+              const mode = ways ? 'enroll' : staff ? (methods.passkeys ? 'enroll' : 'code') : 'normal'
+              prompt.value = { ...confirmationChoices(me, mode, ways), reason: enrollmentReason(me, ways), passkeyApi }
             })
             if (!current() || !proof) throw error
             return save(proof)

@@ -13,7 +13,7 @@ import {
 import { startAccountView, takeAccountChange } from '../../services/shown-account'
 import { clearGeneration, TOKEN_KEY } from '../../services/api'
 import { showToast } from '../../ui/toast'
-import { confirmationChoices, hasStaffRole, type ConfirmationMode } from '../../services/confirmation'
+import { confirmationChoices, hasStaffRole, possibleProofs, type ConfirmationMode, type LaterProof } from '../../services/confirmation'
 import { words } from '../../services/words'
 
 function requiresSecondFactor (error: unknown) {
@@ -25,7 +25,9 @@ export interface ReauthPrompt {
   open: boolean
   accountId?: string
   staff?: boolean
-  emailOffered?: boolean
+  listed?: boolean
+  later?: LaterProof[]
+  allowRecovery?: boolean
   needsCode: boolean
   codeOnly?: boolean
   recentOnly?: boolean
@@ -164,10 +166,12 @@ export function provideAccountPage (): AccountPageState {
     const generation = clearGeneration()
     const methods = account?.sign_in
     const staff = hasStaffRole(account)
-    const needsPasskey = mode === 'passkey' || (staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode))
+    // Adding a passkey, with the server's own list of ways: one dialog, no rule of ours.
+    const listed = mode === 'enroll' && Boolean(possibleProofs(answer))
+    const needsPasskey = !listed && (mode === 'passkey' || (staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode)))
     const needsPassword = mode === 'password-only' || mode === 'password-code' || (mode === 'password' && methods?.password)
     try {
-      if (['enroll', 'password', 'method'].includes(mode) && staff && !methods?.passkeys && !methods?.two_step) {
+      if (!listed && ['enroll', 'password', 'method'].includes(mode) && staff && !methods?.passkeys && !methods?.two_step) {
         showToast({ kind: 'error', text: words.adminHelp })
         return
       }
