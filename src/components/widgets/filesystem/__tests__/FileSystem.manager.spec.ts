@@ -230,6 +230,18 @@ describe('file manager: upload', () => {
     expect($confirm).not.toHaveBeenCalled()
   })
 
+  it('upload and print ends in the one start call for that file, and only after a yes', async () => {
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh() as never)
+    const start = vi.spyOn(SocketActions, 'printerPrintStart').mockImplementation(vi.fn() as any)
+    for (const yes of [false, true]) {
+      const { vm, $confirm } = mountFiles({ path: 'gcodes/parts', confirm: yes })
+      vi.spyOn(vm, 'uploadFiles').mockResolvedValue(['parts/a.gcode'])
+      await vm.handleUpload([new File(['x'], 'a.gcode')], true)
+      expect($confirm).toHaveBeenCalledTimes(1)
+      expect(start.mock.calls).toEqual(yes ? [['parts/a.gcode']] : [])
+    }
+  })
+
   it('does not print after a batch of files, or when the printer changed mid-upload', async () => {
     const { vm } = mountFiles()
     const again = vi.spyOn(vm, 'printAgain').mockResolvedValue(undefined)
