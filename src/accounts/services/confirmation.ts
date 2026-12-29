@@ -29,7 +29,7 @@ export function confirmationChoices (me: AccountMe | null, mode: ConfirmationMod
     hasPasskey: !['password', 'password-code', 'password-only', 'code'].includes(mode) && passkeys,
     codeOnly,
     recentOnly: mode === 'enroll' && !staff && !password && !passkeys,
-    emailOffered: mode === 'normal' && emailOffered(answer)
+    emailOffered: (mode === 'normal' || (mode === 'enroll' && !staff)) && emailOffered(answer)
   }
 }
 

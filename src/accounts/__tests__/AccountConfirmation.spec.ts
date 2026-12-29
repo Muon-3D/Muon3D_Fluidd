@@ -555,3 +555,74 @@ it.each([true, false])('reads a future email option only from this refusal (offe
   context.cancelReauth()
   await request
 })
+
+it('stops asking a passwordless account for codes once the server requires a new sign-in', async () => {
+  const state = stale()
+  Object.assign(state.signedIn!, { staff: true, passkeys: [], password: '' })
+  const { context, page, settle } = await memberPage(AccountSecurityPage, state)
+  await page.get(add).trigger('click')
+  context.submitReauth({ code: '123456' })
+  await settle()
+  expect(context.reauth.value.open).toBe(false)
+  expect(toastState.items[0].text).toMatch(/sign in again/i)
+  expect(state.signedIn!.passkeys).toHaveLength(0)
+})
+
+it('honours an explicit second factor request after refreshing a stale session with a passkey', async () => {
+  const { context, settle } = await memberPage(AccountSecurityPage, stale())
+  let calls = 0
+  const result = context.withReauth(async body => {
+    calls++
+    if (calls === 3) return body
+    throw new ApiProblem({
+      status: 403,
+      code: calls === 1 ? 'reauth_required' : 'second_factor_required',
+      title: '',
+      detail: '',
+      ext: { reauth_required: true },
+      request_id: null,
+      retryAfterS: null
+    })
+  })
+  await settle()
+  expect(context.reauth.value.hasPasskey).toBe(true)
+  context.submitReauth({})
+  await settle()
+  expect(context.reauth.value).toMatchObject({ open: true, hasPassword: false, hasPasskey: false, codeOnly: true })
+  context.submitReauth({ code: '123456' })
+  expect(await result).toEqual({ code: '123456' })
+})
+
+it('offers the future email slot on the specific enrollment retry that advertised it', async () => {
+  const state = memberState()
+  const { context, page, settle } = await memberPage(AccountSecurityPage, state, (path, init) => {
+    if (path === keys && init.method === 'POST') {
+      return problem(403, 'reauth_required', { reauth_required: true, possible_proofs: ['email_code'] })
+    }
+  })
+  await page.get(add).trigger('click')
+  expect(context.reauth.value.emailOffered).toBe(false)
+  context.submitReauth({ password: state.signedIn!.password, code: '123456' })
+  await settle()
+  expect(context.reauth.value.emailOffered).toBe(true)
+  context.cancelReauth()
+  await settle()
+})
+
+it('the simulated reauth challenge lists only the current account’s passkeys', async () => {
+  const state = memberState()
+  await memberPage(AccountSecurityPage, state)
+  const result = await accountsApi.passkeyReauthOptions()
+  expect(result.options.publicKey.allowCredentials).toEqual([{ id: 'key', type: 'public-key' }])
+})
+
+it('allows code confirmation when setting a first staff password without a passkey', async () => {
+  const state = memberState()
+  Object.assign(state.signedIn!, { staff: true, passkeys: [], password: '' })
+  const { context, settle } = await memberPage(AccountSecurityPage, state)
+  const result = context.withReauth(body => accountsApi.changePassword('•'.repeat(12), body), 'Confirm', 'password')
+  await settle()
+  expect(context.reauth.value).toMatchObject({ open: true, codeOnly: true, hasPassword: false })
+  context.submitReauth({ code: '123456' })
+  expect(await result).toBeTruthy()
+})

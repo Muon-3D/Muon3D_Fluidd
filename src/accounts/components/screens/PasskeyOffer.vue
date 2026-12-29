@@ -122,12 +122,13 @@ export default defineComponent({
             ...request, body: { ...registration, ...proof }
           })
           const result = await save({}).catch(async error => {
-            if (!current() || !(error instanceof ApiProblem) || error.status !== 403 || error.ext.reauth_required !== true) throw error
+            if (!current() || !(error instanceof ApiProblem) || error.status !== 403) throw error
             const me = await apiFetch<AccountMe>('/v1/me', { ...request, method: 'GET', cache: 'no-store' })
             if (!current() || !session.account.id || me.account.id !== session.account.id) throw error
             const methods = me.sign_in
-            const staff = staffHelp.value = hasStaffRole(me)
-            if (!methods || (!methods.passkeys && (staff ? !methods.two_step : !methods.password))) throw error
+            const staff = hasStaffRole(me)
+            staffHelp.value = staff
+            if (error.ext.reauth_required !== true || !methods || (!methods.passkeys && (staff ? !methods.two_step : !methods.password))) throw error
             // This sign-in has no account-page bearer. Bind both requests
             // to the same pending session as the registration.
             const passkeyApi: ProofApi = {

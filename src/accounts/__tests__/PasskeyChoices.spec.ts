@@ -143,3 +143,15 @@ it('never broadens an empty account allow list to all discoverable keys', async 
   expect(w.find('#acct-reauth-password').exists()).toBe(true)
   w.destroy()
 })
+
+it('forgets a stale hint on a definite miss but keeps the phone and password available', async () => {
+  localStorage.setItem(hint, 'yes')
+  get.mockResolvedValueOnce(null)
+  const w = open()
+  await w.get(here).trigger('click')
+  await vi.waitFor(() => expect(w.find(here).exists()).toBe(false))
+  expect(localStorage.getItem(hint)).toBeNull()
+  expect(w.get(phone).exists()).toBe(true)
+  expect(w.get('#acct-reauth-password').exists()).toBe(true)
+  w.destroy()
+})

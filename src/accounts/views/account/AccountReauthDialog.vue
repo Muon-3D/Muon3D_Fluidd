@@ -142,7 +142,7 @@
 import { words } from '../../services/words'
 import { HELP_URL } from '../../services/links'
 import { clearGeneration } from '../../services/api'
-import { passkeyHere, rememberPasskey, supportsImmediateGet } from '../../services/passkey-hint'
+import { forgetPasskey, passkeyHere, rememberPasskey, supportsImmediateGet } from '../../services/passkey-hint'
 import { computed, defineComponent, onBeforeUnmount, ref, watch, type PropType } from 'vue'
 import { cancelledPasskey, passkeysSupported, usePasskey } from '@/services/account/webauthn'
 import CodeBoxes from '../../components/CodeBoxes.vue'
@@ -264,9 +264,13 @@ export default defineComponent({
         if (cancelledPasskey(err)) {
           note.value = words.cancelledKey
         } else if (err instanceof DOMException && err.name === 'NotFoundError') {
-          if (choice === 'local') local.value = false
+          if (choice === 'local') {
+            forgetPasskey(props.accountId)
+            local.value = false
+          }
           note.value = words.noKey
         } else if (err instanceof ApiProblem && err.status === 409 && err.code !== 'account_changed') {
+          forgetPasskey(props.accountId)
           noKeys.value = true
           note.value = words.noKey
         } else {

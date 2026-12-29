@@ -113,10 +113,12 @@ export async function enrollPasskey (page: AccountPageState) {
             if (!(err instanceof ApiProblem) || err.status !== 403 || err.ext.reauth_required !== true || !current()) throw err
             const methods = me.sign_in
             const ask = async (answer: ReauthBody) => answer
-            if (!firstStaffKey && !methods?.password && !methods?.passkeys) return stopSetup('Sign in again, then try adding a passkey.')
+            if (!methods?.password && !methods?.passkeys && (!firstStaffKey || /sign in again/i.test(err.detail))) {
+              return stopSetup(words.signIn)
+            }
             const retry = firstStaffKey
               ? await page.withReauth(ask, 'Enter a new authenticator code or an unused recovery code to finish saving this passkey.', 'code')
-              : await page.withReauth(ask, enrollmentReason(me), 'enroll')
+              : await page.withReauth(ask, enrollmentReason(me), 'enroll', err.ext)
             if (!retry || !current()) return
             // Passkey confirmation updates the page session itself.
             if (!firstStaffKey && !retry.password) return accountsApi.passkeyCreate(options.ceremony_id, credential, name)

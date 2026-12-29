@@ -280,3 +280,26 @@ it.each([true, false])('uses the pending bearer for an existing passkey after th
     expect(saves).toBe(2)
   } finally { page.destroy() }
 })
+
+it('points to the administrator when the server refuses staff enrollment without any available proof', async () => {
+  const { page, button, go } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys') {
+        state.signedIn!.staff = true
+        return Response.json({ error: 'HTTP 403' }, { status: 403 })
+      }
+      return answer(state, path, init)
+    }
+  })
+  const rawId = new Uint8Array([1]).buffer
+  const create = vi.fn().mockResolvedValue({ rawId, response: { clientDataJSON: rawId, attestationObject: rawId } })
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } })
+  try {
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(page.text()).toContain('No passkey was added.'))
+    expect(page.text()).toContain('administrator')
+    expect(page.text()).not.toContain('403')
+    expect(page.find('form').exists()).toBe(false)
+    expect(go).not.toHaveBeenCalled()
+  } finally { page.destroy() }
+})

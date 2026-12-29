@@ -526,7 +526,8 @@ function confirmChange (state: AccountsFake, call: string, body: Record<string, 
     if (!checked) return refuse('enter a current code from your authenticator app')
   }
   if (body.password === undefined && (call !== 'PUT /v1/me/password' || !me.password) && fresh) return
-  if (!me.password || me.password !== body.password) return refuse('enter your password to confirm it is you')
+  if (!me.password) return refuse('sign in again to confirm it is you')
+  if (me.password !== body.password) return refuse('enter your password to confirm it is you')
   if (me.twoStep && !checked && !spendCode(state, body.code)) return refuse('enter a current code from your authenticator app')
 }
 
@@ -823,7 +824,17 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/me/reauth/passkey/options':
       if (!state.signedIn?.passkeys.length) return json(409, { error: 'No passkeys' })
       state.reauthPending = true
-      return json(200, { ceremony_id: 'fixture-reauth', options: { publicKey: { challenge: 'Zm9v', rpId: 'muon3d.com', userVerification: 'required' } }, expires_at: Math.floor(Date.now() / 1000) + 300 })
+      return json(200, {
+        ceremony_id: 'fixture-reauth',
+        options: {
+          publicKey: {
+            challenge: 'Zm9v',
+            userVerification: 'required',
+            allowCredentials: state.signedIn.passkeys.map(({ id }) => ({ id, type: 'public-key' }))
+          }
+        },
+        expires_at: Math.floor(Date.now() / 1000) + 300
+      })
     case 'POST /v1/me/reauth/passkey': {
       const pending = state.reauthPending
       state.reauthPending = false
