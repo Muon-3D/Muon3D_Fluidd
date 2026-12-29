@@ -39,7 +39,8 @@
         :aria-disabled="c.reason ? 'true' : undefined"
         :title="c.tooltip"
         :data-tid="`qc-${c.name}`"
-        @click="runCommand(c)"
+        v-command-press
+        @click="runCommand(c, $event)"
       >
         <frame-icon
           :name="c.icon"
@@ -100,6 +101,7 @@
       class="macros__values"
       data-tid="macro-send"
       aria-label="Quick command values"
+      v-command-press
       @submit.prevent="submitMacro"
     >
       <h3>{{ selected.title }}</h3>
@@ -215,10 +217,10 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
     return RESTART_COMMANDS.map(r => ({ ...r, reason: restartReason(this.restartRefusal) }))
   }
 
-  runCommand (c: QuickCommand) {
+  runCommand (c: QuickCommand, event?: Event) {
     // Disabled in words, not by the browser, so the reason stays readable and focusable.
     if (c.reason) return
-    this.run(c.macro)
+    this.run(c.macro, event)
   }
 
   restartWith (r: { name: string, reason: string }) {

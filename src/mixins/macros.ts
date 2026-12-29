@@ -1,4 +1,5 @@
-import { macroBody, macroMoves, macroParts } from '@/services/macros/moves'
+import { commandReader } from '@/services/macros/moves'
+import { paused } from '@/services/setup-anim/readiness'
 import { Component, Vue } from 'vue-property-decorator'
 import type { Macro } from '@/store/macros/types'
 import type { ConsoleEntry } from '@/store/console/types'
@@ -21,6 +22,7 @@ export interface ShownMacro extends ArrangedMacro {
   /** The group a person put it in under Settings › Macros, which wins over the automatic one. */
   userGroup: string | null;
   disabledWhilePrinting: boolean;
+  immediate: boolean;
   color: string;
 }
 
@@ -64,34 +66,29 @@ export default class MacrosMixin extends Vue {
     ]
     const used = macroUse(sent, sources.map(s => s.name))
     const stored = new Map((this.$store.getters['macros/getMacros'] as Macro[]).map(m => [m.name.toUpperCase(), m]))
+    const status = this.$store.state.printer.printer
+    const read = commandReader(status)
+    const changing = paused(status, this.$store.getters['printer/getPrinterState'])
     return arrangeMacros(sources, hooks, used)
       .filter(m => !m.name.startsWith('_'))
       .flatMap(m => {
         const s = stored.get(m.name)
         if (s && !s.visible) return []
-        const code = macroBody(this.$store.state.printer.printer, m.name)
-        if (macroParts(m.name, code) === 'print') return []
+        const check = read(m.name)
+        if (!check || check.action === 'print') return []
         return [{
           ...m,
           userGroup: s?.category?.name ?? null,
-          disabledWhilePrinting: !!s?.disabledWhilePrinting || macroMoves(m.name, code),
+          immediate: check.immediate,
+          disabledWhilePrinting: !check.immediate && !(changing && check.filament) && (!!s?.disabledWhilePrinting || !!check.action),
           color: s?.color ?? ''
         }]
       })
   }
 
-  /**
-   * A real print is running or paused (print_stats, Klipper's own record). Moving the toolhead is off then, so the macros that
-   * are plain moves (Home, Park, Center…: the Moving group) are not offered as buttons (KAN-2606).
-   */
-  get printingNow (): boolean {
-    const state = String(this.$store.state.printer.printer.print_stats?.state ?? '').toLowerCase()
-    return state === 'printing' || state === 'paused'
-  }
-
-  /** The macros to offer as buttons now: all of them, less the plain moves while a print runs. The Macros page itself still lists every one. */
+  /** Keep the list stable. The checks run again at the button, including when busy. */
   get offeredMacros (): ShownMacro[] {
-    return this.printingNow ? this.arrangedMacros.filter(m => m.group !== 'moving') : this.arrangedMacros
+    return this.arrangedMacros
   }
 
   /** The groups in order, each sorted best first; groups set under Settings › Macros come first. */

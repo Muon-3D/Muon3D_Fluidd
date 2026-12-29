@@ -1,4 +1,4 @@
-import { holdCommand } from '@/services/control/movement'
+import { explain } from '@/services/control/movement'
 import { Component, Mixins } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
 import MacrosMixin, { type ShownMacro } from '@/mixins/macros'
@@ -27,7 +27,7 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
   get fields (): MacroField[] { return macroFields(this.formGcode) }
   get preview (): string | null { return this.selected ? macroCommand(this.selected.name, this.fields, this.values) : null }
 
-  async submitMacro () {
+  async submitMacro (event?: Event) {
     this.formError = ''
     const current = this.arrangedMacros.find(m => m.name === this.selected?.name)
     if (!current || this.panelTarget !== this.formTarget || this.gcodeOf(current.name) !== this.formGcode) {
@@ -38,19 +38,22 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
     }
     const command = this.preview
     if (!command) { this.formError = 'Enter each required value. Use one number or word without spaces, quotes or command separators.'; return }
-    if (holdCommand(this, command, () => { if (this.preview === command) this.submitMacro() })) return
-    if (await this.sendTypedGcode(command)) this.selected = null
+    const target = this.formTarget
+    const selected = this.selected
+    const unchanged = () => this.selected === selected && this.preview === command && this.panelTarget === target
+    if (await this.sendTypedGcode(command, { event, current: unchanged }) && unchanged()) this.selected = null
   }
 
   tooltipOf (macro: ShownMacro): string {
     return [macro.name, macro.description, macro.internal].filter(Boolean).join(' · ')
   }
 
-  run (macro: ShownMacro) {
-    if (!this.controlReady || (macro.disabledWhilePrinting && this.busy)) return
+  run (macro: ShownMacro, event?: Event) {
+    if (!this.controlReady) return explain(this, this.controlLock)
+    if (macro.disabledWhilePrinting && this.busy) return explain(this, this.moveLockReason)
     this.commandRefusal = ''; this.formError = ''
     if (!macro.params.length) {
-      if (!holdCommand(this, macro.name, () => this.run(macro))) this.sendTypedGcode(macro.name)
+      this.sendTypedGcode(macro.name, { event })
       return
     }
     this.selected = macro

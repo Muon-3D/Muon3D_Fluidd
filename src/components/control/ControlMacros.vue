@@ -38,7 +38,8 @@
         :disabled="!controlReady || (macro.disabledWhilePrinting && busy)"
         :title="tooltipOf(macro)"
         :data-tid="`macro-${macro.name}`"
-        @click="run(macro)"
+        v-command-press
+        @click="run(macro, $event)"
       >
         <span class="macros__title">{{ macro.title }}</span>
         <span class="macros__name">{{ macro.name }}{{ macro.params.length ? ' · values' : '' }}</span>
@@ -79,7 +80,8 @@
               :disabled="!controlReady || (macro.disabledWhilePrinting && busy)"
               :title="tooltipOf(macro)"
               :data-tid="`macro-${macro.name}`"
-              @click="run(macro)"
+              v-command-press
+              @click="run(macro, $event)"
             >
               <span class="macros__title">{{ macro.title }}</span>
               <span class="macros__name">{{ macro.name }}</span>
@@ -107,6 +109,7 @@
       class="macros__values"
       data-tid="macro-send"
       aria-label="Quick command values"
+      v-command-press
       @submit.prevent="submitMacro"
     >
       <h3>{{ selected.title }}</h3>

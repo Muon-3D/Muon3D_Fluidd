@@ -23,7 +23,8 @@
         :aria-label="iconOnly ? c.title : undefined"
         :data-macro="c.key"
         data-tid="macro-chip"
-        @click="c.go()"
+        v-command-press
+        @click="c.go($event)"
       >
         <frame-icon :name="c.icon" />
         <span
@@ -64,6 +65,7 @@
       class="macros__values mt__form"
       data-tid="macro-send"
       aria-label="Quick command values"
+      v-command-press
       @submit.prevent="submitMacro"
     >
       <h3>{{ selected.title }}</h3>
@@ -117,12 +119,12 @@
 </template>
 
 <script lang="ts">
-import { holdCommand } from '@/services/control/movement'
+import { pressFor } from '@/services/control/press'
 import { Component, Mixins } from 'vue-property-decorator'
 import MacroRunMixin from '@/mixins/macro-run'
 import OverviewMixin from '@/mixins/overview'
 import { type ShownMacro } from '@/mixins/macros'
-import { QUICK_BUSY_BLOCKED, QUICK_MOVE_IDS, defaultQuick, quickSlots } from '@/services/overview/quick-defaults'
+import { QUICK_BUSY_BLOCKED, defaultQuick, quickSlots } from '@/services/overview/quick-defaults'
 import type { TileMenuItem } from '@/services/overview/tiles'
 import { macroIcon } from '@/services/macros/icon'
 import TileShell from './TileShell.vue'
@@ -183,21 +185,21 @@ export default class MacrosTile extends Mixins(MacroRunMixin, OverviewMixin) {
   }
 
   /** What the buttons are: for L the default set (or the picks) cut to the width, else the old automatic pick. */
-  get tiles (): Array<{ key: string, title: string, icon: string, tip: string, disabled: boolean, go: () => void }> {
+  get tiles (): Array<{ key: string, title: string, icon: string, tip: string, disabled: boolean, go: (event?: Event) => void }> {
     const ready = this.controlReady
-    const ofMacro = (m: ShownMacro) => ({ key: m.name, title: m.title, icon: this.iconOf(m), tip: this.tooltipOf(m), disabled: !ready || (m.disabledWhilePrinting && this.busy), go: () => this.run(m) })
+    const ofMacro = (m: ShownMacro) => ({ key: m.name, title: m.title, icon: this.iconOf(m), tip: this.tooltipOf(m), disabled: !ready || (m.disabledWhilePrinting && this.busy), go: (event?: Event) => this.run(m, event) })
     if (this.size !== 'L') return this.chips.map(ofMacro)
     if (this.quickCommandPicks !== null) return this.quickCommandList(this.slots.shown).map(ofMacro)
-    return defaultQuick(this.have).filter(d => !(this.printLocked && QUICK_MOVE_IDS.has(d.id))).slice(0, this.slots.shown).map(d => {
+    return defaultQuick(this.have).filter(d => !(this.printLocked && d.id === 'home')).slice(0, this.slots.shown).map(d => {
       const macro = this.arrangedMacros.find(m => m.name === d.found)
       const send = d.gcode ?? d.found
-      const go = d.id === 'home' ? () => this.home() : macro && !d.gcode ? () => this.run(macro) : () => this.sendDefault(send)
-      return { key: d.id, title: d.title, icon: d.icon, tip: d.gcode ? `${d.title} (${d.gcode})` : d.found, disabled: !ready || (this.busy && (QUICK_BUSY_BLOCKED.has(d.id) || !!macro?.disabledWhilePrinting)), go }
+      const go = (event?: Event) => {
+        if (d.id === 'home') this.home('', pressFor(event))
+        else if (macro && !d.gcode) this.run(macro, event)
+        else this.sendTypedGcode(send, { event })
+      }
+      return { key: d.id, title: d.title, icon: d.icon, tip: d.gcode ? `${d.title} (${d.gcode})` : d.found, disabled: !ready || (this.busy && !macro?.immediate && (QUICK_BUSY_BLOCKED.has(d.id) || !!macro?.disabledWhilePrinting)), go }
     })
-  }
-
-  sendDefault (code: string) {
-    if (!holdCommand(this, code, () => this.sendDefault(code))) this.sendTypedGcode(code)
   }
 
   /** The icon for a macro: by what its name says it does, else the bolt. */
