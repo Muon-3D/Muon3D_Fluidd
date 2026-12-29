@@ -82,9 +82,17 @@ async function short (page: Page, panel: Locator, ...targets: Locator[]) {
   for (const target of [...targets, page.getByTestId('stop-try-again')]) await hit(target)
 }
 
+async function fullHeading (page: Page) {
+  const strip = page.locator('.stop-notice__strip')
+  if (page.viewportSize()!.width < 600) {
+    await whole(strip.locator('b'))
+    await expect(strip.locator('small')).toBeHidden()
+  } else await expect(strip).toBeHidden()
+}
+
 async function full (page: Page) {
   await settle(page)
-  await expect(page.locator('.stop-notice__strip')).toBeHidden()
+  await fullHeading(page)
   for (const action of actions(page)) await hit(action)
   await expect(page.locator('.stop-notice strong')).not.toHaveCSS('white-space', 'nowrap')
   return read(page)
@@ -553,6 +561,139 @@ async function whole (target: Locator) {
   }), String(target)).toEqual({ fits: true, clear: true })
 }
 
+test.describe('phone notice above the words', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 } })
+
+  test.describe('on the printers page', () => {
+    test.use({ signedIn: true })
+
+    test('at 150% even negative room leaves the whole verdict, actions and advice', async ({ page }) => {
+      await threeNearby(page, 'list')
+      await page.addStyleTag({
+        content: `
+        html { font-size: 150% !important; }
+        .stop-notice { font-size: 22.5px !important; }
+        .stop-notice .cbtn { font-size: 21px !important; }
+      `
+      })
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+      await settle(page)
+      // Move the first opener up without changing its width or the page scroll.
+      await page.locator('.printer-more:visible').first().evaluate(el => {
+        const button = el as HTMLElement
+        button.style.transform = `translateY(${58 - el.getBoundingClientRect().top}px)`
+      })
+      await longNotice(page)
+      const banner = page.getByTestId('stop-notice')
+      const title = banner.locator('.stop-notice__strip b')
+      await expect(title).toHaveText('NOT stopped')
+      await whole(title)
+      await whole(actions(page)[0])
+      await hit(actions(page)[1])
+      await whole(banner.locator('.stop-notice__more small'))
+      await whole(banner.locator('.stop-notice__more span'))
+      expect(await banner.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        const bounds = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+        const name = el.querySelector('bdi')!
+        const advice = bounds('.stop-notice__more')
+        const retry = bounds('[data-tid="stop-try-again"]')
+        return {
+          negative: parseInt(getComputedStyle(el).getPropertyValue('--notice-space')) < 0,
+          clippedName: name.clientWidth > 0 && name.clientWidth < name.scrollWidth,
+          ordered: bounds('b').bottom <= retry.top && retry.bottom <= advice.top && advice.bottom <= box.bottom,
+          words: bounds('.stop-notice__text').height
+        }
+      })).toEqual({ negative: true, clippedName: true, ordered: true, words: 0 })
+    })
+
+    for (const width of [320, 390]) {
+      test(`same boxes through list arrival, banner and viewport changes at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 568 })
+        await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        // The offline banner is part of the cards view.
+        await page.goto('/?view=cards')
+        await ready(page)
+        await expect(page.locator('.printers')).toBeVisible()
+        await longNotice(page)
+        const positions = () => Promise.all(actions(page).map(action => action.boundingBox()))
+        const before = await positions()
+        const arrival = page.locator(`.printer-more[aria-label$=" ${NEARBY[0].name}"]`).first()
+        await expect(arrival).toHaveCount(0)
+        const check = async () => {
+          await settle(page)
+          expect(await positions()).toEqual(before)
+          for (const action of actions(page)) await hit(action)
+        }
+        await page.evaluate(async printers => {
+          const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services/muon-cloud/state.ts'].join('/'))
+          cloudState.printers = printers.map(({ id, name }) => ({
+            id, name, online: true, model: 'M1', state: 'idle', role: 'owner', shared: false, last_seen_at: null
+          }))
+        }, NEARBY)
+        await expect(arrival).toBeVisible()
+        await check()
+        for (const online of [false, true]) {
+          await page.evaluate(async online => {
+            const { networkState } = await import(/* @vite-ignore */ ['', 'src', 'services/connection/network.ts'].join('/'))
+            networkState.online = online
+          }, online)
+          await expect(page.locator('.home-note--offline')).toHaveCount(online ? 0 : 1)
+          await check()
+        }
+        for (const height of [476, 640]) {
+          await page.setViewportSize({ width, height })
+          await check()
+        }
+      })
+    }
+  })
+
+  for (const width of [320, 390]) {
+    test(`a touch at the old retry centre lands on the first Not confirmed frame at ${width}px`, async ({ page, open }) => {
+      await page.setViewportSize({ width, height: 568 })
+      const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      printer.state.answers['printer.emergency_stop'] = 'ok'
+      await open('/wifi')
+      // Establish a real retry target on the fake printer.
+      await headerStop(page).click()
+      await expect(page.locator('.stop-notice--stopped')).toBeVisible()
+      await notice(page)
+      const before = await Promise.all(actions(page).map(action => action.boundingBox()))
+      const box = before[0]!
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      const cdp = await page.context().newCDPSession(page)
+      const calls = printer.called('printer.emergency_stop').length
+      const samples = await page.evaluate(async point => {
+        const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+        Object.assign(stopState, { phase: 'sending', why: null, noWay: false })
+        await frame()
+        const verdict = () => document.querySelector('.stop-notice__strip b')?.textContent
+        const sending = verdict()
+        const absent = !document.querySelector('[data-tid="stop-try-again"]')
+        const start = performance.now()
+        Object.assign(stopState, { phase: 'failed', why: 'unconfirmed', printerName: 'M'.repeat(40) })
+        await frame()
+        const boxes = ['stop-try-again', 'stop-close'].map(id => {
+          const { x, y, width, height } = document.querySelector(`[data-tid="${id}"]`)!.getBoundingClientRect()
+          return { x, y, width, height }
+        })
+        const target = document.elementFromPoint(point.x, point.y)?.closest('button')?.dataset.tid
+        return { sending, absent, verdict: verdict(), boxes, target, ms: performance.now() - start }
+      }, point)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+      await test.info().attach('retry frame', { body: JSON.stringify(samples), contentType: 'application/json' })
+      expect(samples).toMatchObject({ sending: 'Sending', absent: true, verdict: 'Not confirmed', boxes: before, target: 'stop-try-again' })
+      await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(calls + 1)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect(page.locator('.stop-notice--stopped')).toBeVisible()
+      expect(printer.called('printer.emergency_stop')).toHaveLength(calls + 1)
+      await hit(headerStop(page))
+    })
+  }
+})
+
 test.describe('narrow retry position', () => {
   test.use({ viewport: { width: 320, height: 568 } })
 
@@ -662,7 +803,7 @@ test.describe('short verdict at 150% text', () => {
 
 async function restored (page: Page) {
   await expect(page.getByTestId('stop-close')).toBeVisible()
-  await expect(page.locator('.stop-notice__strip')).toBeHidden()
+  await fullHeading(page)
   await expect(page.locator('.stop-notice strong')).not.toHaveCSS('white-space', 'nowrap')
   await hit(page.getByTestId('stop-close'))
 }
