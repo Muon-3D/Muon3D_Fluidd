@@ -606,6 +606,7 @@ test.describe('KAN-14835 unlinked printer', () => {
     await lna(page, 'granted', IP)
     await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
     await page.route(`https://${SECURE}/**`, route => route.abort('namenotresolved'))
+    await page.route(`http://localhost:${MOCK_PORT}/**`, route => route.abort('addressunreachable'))
     await page.goto(`${HOSTED}/${SLUG}`)
     await expect(page.getByTestId('listing-help')).toHaveText("It has changed its Wi-Fi. Switch it off and on again, then it's found here.")
     await expect(headerStop(page)).toBeVisible()

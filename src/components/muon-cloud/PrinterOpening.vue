@@ -483,9 +483,19 @@ export default class PrinterOpening extends Vue {
   // A direct link can arrive before Home has queried the permission. Reading it never raises a prompt.
   linkAccess: LocalAccess = null
 
-  @Watch('listingHelp', { immediate: true })
+  get needsLinkAccess (): boolean {
+    if (discoveryState.lanAccess != null || this.linkAccess !== null) return false
+    if (this.listingHelp) return true
+    const id = this.wanted?.id?.toLowerCase()
+    if (!id) return false
+    const tried = triesOf(id)
+    return (tried.name === 'late' || tried.name === 'unreachable') &&
+      discoveryState.cloud.some(row => !row.linked && row.printerId.toLowerCase() === id && !!row.secureName && row.secureName === tried.probed)
+  }
+
+  @Watch('needsLinkAccess', { immediate: true })
   async checkLinkAccess () {
-    if (this.listingHelp && discoveryState.lanAccess == null && this.linkAccess === null) {
+    if (this.needsLinkAccess) {
       this.linkAccess = await localNetworkPermission()
     }
   }
@@ -505,7 +515,7 @@ export default class PrinterOpening extends Vue {
     const now = presenceClock()
     if (access === 'granted' && !discoveryState.cloudFailed && discoveryState.cloudChecked && discoveryState.cloudAt &&
         now - discoveryState.cloudAt < CLOUD_NEARBY_TTL_MS && !cloudState.printers.some(p => p.id.toLowerCase() === id) &&
-        row.secureName && (!tried.probed || tried.probed === row.secureName) && tried.completed && now - tried.completed < CLOUD_NEARBY_TTL_MS &&
+        row.secureName && tried.probed === row.secureName && tried.completed && now - tried.completed < CLOUD_NEARBY_TTL_MS &&
         (tried.name === 'late' || tried.name === 'unreachable')) {
       return { title: listingText('title', this.short), line: listingText('moved') }
     }

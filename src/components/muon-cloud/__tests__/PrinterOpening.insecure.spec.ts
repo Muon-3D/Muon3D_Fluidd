@@ -65,7 +65,7 @@ const show = () => mount(PrinterOpening, { localVue, vuetify: new Vuetify(), pro
 const whole = (because: string) => `${because[0].toUpperCase()}${because.slice(1)}.`
 const tid = (w: ReturnType<typeof show>, id: string) => w.find(`[data-tid="${id}"]`)
 const said = (w: ReturnType<typeof show>, id: string) => tid(w, id).text().replace(/\s+/g, ' ')
-const name = async (reach: SecureReach) => { noteNameTry(ID, Promise.resolve(reach)); await new Promise(resolve => setTimeout(resolve)) }
+const name = async (reach: SecureReach) => { noteNameTry(ID, Promise.resolve(reach), NAME); await new Promise(resolve => setTimeout(resolve)) }
 
 beforeEach(() => {
   forgetTries()
