@@ -478,10 +478,116 @@ it('cancels the outstanding departure when config is exhausted during recovery',
   expect(p.location.reload).not.toHaveBeenCalled()
 })
 
-it.each(['beforeunload', 'pagehide'])('blocks handoff during %s even before the deadline', event => {
+it.each(['main', 'mount', 'stylesheet'])('keeps %s available during a beforeunload that stays', async step => {
   const p = load()
-  p.page.dispatchEvent(new Event(event))
+  const startup = p.page.muonStartup!
+  p.entry()
+  await tick(300)
+  if (step !== 'stylesheet') p.css()
+  await tick(0)
+  expect(p.main).toHaveBeenCalledTimes(step === 'stylesheet' ? 0 : 1)
+  if (step === 'mount') startup.progress!()
+  p.page.dispatchEvent(new Event('beforeunload'))
+  await tick(1000)
+  if (step === 'stylesheet') {
+    p.css()
+    await tick(0)
+    expect(p.main).toHaveBeenCalledOnce()
+  }
+  if (step !== 'mount') {
+    // main checks pending on evaluation, after the entry starts the import.
+    expect(startup.pending()).toBe(true)
+    startup.progress!()
+  }
+  expect(startup.mount()).toBe(true)
+  expect(startup.mount()).toBe(false)
+  await tick(limit)
+  expect(p.location.reload).not.toHaveBeenCalled()
+})
+
+it('a second beforeunload extends only the reload guard', async () => {
+  const p = load()
+  p.page.dispatchEvent(new Event('beforeunload'))
+  await tick(1000)
+  p.page.dispatchEvent(new Event('beforeunload'))
+  await tick(4000)
+  p.page.muonStartFailed!()
+  await tick(0)
+  expect(p.location.reload).not.toHaveBeenCalled()
+  expect(sessionStorage.getItem('muon.assetReload')).toBeNull()
+  expect(p.failed()).toBe(true)
+  expect(p.page.muonStartup!.mount()).toBe(true)
+})
+
+it('blocks handoff on pagehide even before the deadline', () => {
+  const p = load()
+  p.page.dispatchEvent(new Event('pagehide'))
   expect(p.page.muonStartup!.mount()).toBe(false)
+})
+
+it.each(['before', 'after'])('resumes a cached page hidden %s main arrives', async order => {
+  const p = load()
+  const startup = p.page.muonStartup!
+  p.entry()
+  await tick(300)
+  p.css()
+  await tick(0)
+  expect(p.main).toHaveBeenCalledOnce()
+  if (order === 'after') startup.progress!()
+  p.page.dispatchEvent(new Event('beforeunload'))
+  expect(startup.pending()).toBe(true)
+  p.page.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+  await tick(6000)
+  expect(startup.pending()).toBe(false)
+  expect(startup.mount()).toBe(false)
+  p.page.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(startup.pending()).toBe(true)
+  if (order === 'before') startup.progress!()
+  expect(startup.mount()).toBe(true)
+  expect(startup.mount()).toBe(false)
+  await tick(limit)
+  expect(p.location.reload).not.toHaveBeenCalled()
+})
+
+it('keeps late main out after an issued reload and pagehide', async () => {
+  const p = load()
+  p.entry()
+  await tick(300)
+  p.css()
+  await tick(0)
+  expect(p.main).toHaveBeenCalledOnce()
+  await tick(limit)
+  expect(p.location.reload).toHaveBeenCalledOnce()
+  expect(p.page.muonStartup!.pending()).toBe(false)
+  expect(p.page.muonStartup!.mount()).toBe(false)
+  p.page.dispatchEvent(new Event('pagehide'))
+  await tick(limit)
+  expect(p.page.muonStartup!.mount()).toBe(false)
+  expect(sessionStorage.getItem('muon.startupReload')).toBe('1')
+})
+
+it('reopens a reload that never left after five seconds without another automatic attempt', async () => {
+  const p = load()
+  p.location.reload.mockImplementation(() => { p.page.dispatchEvent(new Event('beforeunload')) })
+  await tick(limit)
+  expect(p.location.reload).toHaveBeenCalledOnce()
+  await tick(4999)
+  expect(p.page.muonStartup!.mount()).toBe(false)
+  await tick(1)
+  expect(p.page.muonStartup!.pending()).toBe(true)
+  expect(p.failed()).toBe(true)
+  p.page.muonStartFailed!()
+  await tick(2 * limit)
+  expect(p.page.muonAssetRecovery()).toBe(false)
+  expect(p.location.reload).toHaveBeenCalledOnce()
+  expect(sessionStorage.getItem('muon.startupReload')).toBe('1')
+  p.entry()
+  p.css()
+  await tick(0)
+  expect(p.main).toHaveBeenCalledOnce()
+  expect(p.page.muonStartup!.mount()).toBe(true)
+  expect(p.failed()).toBe(false)
+  expect(sessionStorage.getItem('muon.startupReload')).toBeNull()
 })
 
 it('closes handoff as soon as reload returns, before its promise settles', async () => {
