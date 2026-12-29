@@ -9,6 +9,9 @@ import { within, type SecureReach } from './secure-head-start'
 interface Tries {
   /** Its secure name: still being asked, or what became of it. */
   name?: SecureReach | 'asking';
+  /** KAN-14835: a failed probe only describes this name, on this network. */
+  probed?: string;
+  completed?: number;
   /** The way without the name: being tried, up, failed, or not in this page's own client. */
   lan?: 'asking' | 'up' | 'failed' | 'missing';
   /** Whether it says who it is at any address it is known by here. Only read, never opened (KAN-13413). */
@@ -43,15 +46,15 @@ export function forgetFailed (id: string) {
   if (lan === 'failed') note(id, { lan: undefined })
 }
 
-export function noteNameTry (id: string, probe: Promise<SecureReach>) {
+export function noteNameTry (id: string, probe: Promise<SecureReach>, probed?: string) {
   const key = keyOf(id)
   const mine = { at: Date.now(), probe }
   probes.set(key, mine)
-  note(id, { name: 'asking' })
+  note(id, { name: 'asking', probed, completed: undefined })
   const done = (name: SecureReach) => {
     if (probes.get(key) !== mine) return
     probes.delete(key)
-    note(id, { name })
+    note(id, { name, completed: Date.now() })
   }
   probe.then(done, () => done('unreachable'))
 }

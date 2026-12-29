@@ -73,6 +73,10 @@
 import Vue from 'vue'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { AddressChecks } from '@/services/muon-cloud/address-check'
+import { cloudApi } from '@/services/muon-cloud/api'
+import { triesOf, noteNameTry } from '@/services/muon-cloud/secure-tries'
+import { probeSecureApi } from '@/services/muon-cloud/connect-in-place'
 import { canTrialLanBesideLive } from '@/services/muon-cloud/auto-local'
 import { cloudState } from '@/services/muon-cloud/state'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
@@ -926,6 +930,34 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
   }
 
+  private readonly checks = new AddressChecks(id => cloudApi.addressCheck(id))
+  private nextProbe = new Map<string, number>()
+
+  // KAN-14835: only a ready, managed session for the same account printer
+  // proves the relay. Neither its online flag nor a Bluetooth socket counts.
+  checkAddress (id: string, now: number) {
+    const state = this.$store.state
+    if (!state.socket.ready || !isManagedApiUrl(state.config.apiUrl) || !this.accountId ||
+        switchBusy() || document.visibilityState === 'hidden') return
+    const printer = cloudState.printers.find(p => p.id.toLowerCase() === id)
+    const entry = this.entryFor(id)
+    const local = entry && this.localRouteFor(entry)
+    if (!printer || local?.kind !== 'secure') return
+    const tried = triesOf(id)
+    if (tried.name === 'asking' || this.checks.waiting(id)) return
+    if (tried.probed === local.name && tried.completed && now - tried.completed < 60000) {
+      if (tried.name === 'unreachable' || tried.name === 'late') {
+        void this.checks.failed(id, printer.role)
+      } else if (tried.name === 'reached') this.checks.answered(id)
+      return
+    }
+    // On engines where WebSocket trials could obstruct a stop, only
+    // recheck HTTP. Also refresh evidence during Auto's longer backoffs.
+    if (now < (this.nextProbe.get(id) ?? 0)) return
+    this.nextProbe.set(id, now + 60000)
+    noteNameTry(id, probeSecureApi(local.name), local.name)
+  }
+
   autoTick () {
     autoRetry.current = null
     this.noticeClockGap(Date.now())
@@ -954,6 +986,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const now = Date.now()
     const key = id.toLowerCase()
+    if (route === 'cloud') this.checkAddress(key, now)
+    if (route === 'lan') this.checks.answered(key)
     if (route) this.settleMove(id, route)
     this.expireMoves(now)
     this.judgeTrial(id, now)
@@ -990,6 +1024,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const awaited = this.awaited(route)
     const available = this.availability(id)
+    if (this.checks.waiting(key)) available.lan = false
+    const job = this.$store.state.printer?.printer?.print_stats?.state
+    if (route && (job === 'printing' || job === 'paused')) return
     // KAN-14567: a long upgrade wait protects a working page only. Recovery keeps its short cap.
     if (route) {
       for (const way of AUTO_ORDER) {
