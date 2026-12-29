@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import { mount as vueMount } from '@vue/test-utils'
 import BluetoothFallbackBanner, { AUTO_DROP_GRACE_MS, AUTO_MOVE_PROVEN_MS } from '../BluetoothFallbackBanner.vue'
@@ -46,7 +46,13 @@ const mount = (c: typeof BluetoothFallbackBanner, options: Options = {}) =>
 
 const ON_ACCOUNT = { id: EID, name: 'Walnut', model: 'M1', version: '1.0.0', linked_at: 1, last_seen: 1, online: true, online_since: 1, role: 'operator' } as unknown as (typeof cloudState.printers)[number]
 
+// The upgrade and cancellation scenarios below exercise the Chromium path (KAN-14567).
+beforeEach(() => {
+  Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: { brands: [{ brand: 'Chromium' }] } })
+})
+
 afterEach(() => {
+  Reflect.deleteProperty(navigator, 'userAgentData')
   cloudState.printers.splice(0)
   cloudState.account = null
   chooseRouteMode(EID, 'auto')

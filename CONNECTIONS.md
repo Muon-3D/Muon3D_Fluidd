@@ -231,6 +231,19 @@ printer before trusting it. This page says what holds that, and what to do when 
     by itself. A printer saved by its name that was off can take about four minutes to show as there. Opening it waits for
     none of this.
 
+21. **Auto keeps a working connection until the preferred way has proved itself.** Three local losses in 45 s
+    can no longer keep renewing the 15 s grace (KAN-14566). Brief retries keep the shared countdown from
+    KAN-14549. A stable 15 s, a network return or a gap in the clock starts a fresh window. The page searches
+    at the first loss and at most every 30 s once the losses repeat. Only browsers reporting the exact
+    `Chromium` brand in User-Agent Client Hints may try a LAN socket beside a working connection.
+    There, a separate socket must answer `server.info` twice, 12 s apart, at a printer that answered with
+    its own key. The normal opener checks identity again. Elsewhere, including when hints are missing,
+    discovery continues and the person can choose Connect locally. Auto can open LAN once the session drops.
+    A failed way waits 30 s, doubling up to ten minutes with a little
+    spread, independently of which way worked in between (KAN-14567). The page's own reconnect and the short
+    recovery cap still apply when it is down. A chosen way starts immediately. Try again clears this printer's
+    waits. None of these waits applies to a stop, and the probe never carries one.
+
 ## The ways
 
 | Way | When | In the browser suite |
@@ -309,6 +322,22 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-14567 adds `beforeEach` to the Vitest import in `src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts`.
+  Its existing LAN upgrade cases now supply the Chromium hint. All assertions remain unchanged.
+
+- KAN-14567 covers WebKit holding the stop's new socket behind a cancelled trial. In `auto-settles-14567.spec.ts`
+  Chromium still exercises both short drops, cancellation and a half-open handshake. WebKit and Firefox
+  require zero local dials while cloud stays live. All three check the stop's independent socket at the
+  printer within the original two seconds, including during and after a manual local choice.
+  For those browsers that cannot trial LAN, `after-a-move.spec.ts` drops cloud before Auto opens LAN,
+  `card-connection-10439.spec.ts` chooses LAN before releasing it to Auto and `route-hold.spec.ts` checks
+  that cloud stays up until a press. The drop, fallback and route assertions and time limits stand.
+
+- KAN-14566 and KAN-14567 add `auto-14566-14567.spec.ts` and `auto-settles-14567.spec.ts` to `suite.json`.
+  In `after-a-move.spec.ts` the printer now drops the page's first local socket after its token request.
+  This keeps the drop just after activation for KAN-13917 and KAN-14549. The earlier read-only trial asks for
+  no token. The original expectations and time limits stand.
 
 - KAN-14730, `nearby-only-reload.spec.ts`, "on a narrow screen with a long name, on ${where}: …" no longer has "its page" among
   its places: that case loaded the printer's page directly, where the list of this network is not read, so no line stands.

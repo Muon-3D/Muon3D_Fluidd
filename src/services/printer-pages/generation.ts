@@ -9,9 +9,12 @@ let printerGeneration = 0
 
 /** What gives way to an open: the search of the network (KAN-14142). */
 const givesWay = new Set<() => void>()
+const onLeaving = new Set<() => void>()
 
-export function onOpenStarted (give: () => void): void {
+export function onOpenStarted (give: () => void, onExit = false): () => void {
   givesWay.add(give)
+  if (onExit) onLeaving.add(give)
+  return () => { givesWay.delete(give); onLeaving.delete(give) }
 }
 
 /**
@@ -36,6 +39,8 @@ export function currentOpenGeneration (): number {
 let toAllPrinters = 0
 
 export function noteAllPrinters (): void {
+  // KAN-14567: the banner survives this navigation. Its pending move must not.
+  onLeaving.forEach(cancel => cancel())
   toAllPrinters++
   backOnOpen = false
 }

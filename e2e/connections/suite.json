@@ -17,6 +17,14 @@
       ]
     },
     {
+      "file": "connections/auto-settles-14567.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/back-elsewhere.spec.ts",
       "browsers": [
         "chromium",
@@ -465,6 +473,7 @@
     "src/__tests__/page-title-13817.spec.ts",
     "src/components/common/__tests__/RegisterServiceWorker-stop.spec.ts",
     "src/components/connection/__tests__/connection-rows.spec.ts",
+    "src/components/layout/__tests__/auto-14566-14567.spec.ts",
     "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
     "src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts",
     "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",

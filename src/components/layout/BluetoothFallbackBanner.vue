@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="reason || remakingSheet || droppedSheet || lostSheet"
+    v-if="reason || remakingSheet || droppedSheet || lostSheet || cloudFallback"
     class="ble-fallback"
     role="status"
     aria-live="polite"
@@ -26,6 +26,11 @@
       <template v-else-if="lostSheet">
         <strong data-tid="route-lost-title">{{ lostSheet.title }}</strong>
         <span>Choose how to connect to {{ lostSheet.name }}.</span>
+      </template>
+      <template v-else-if="cloudFallback">
+        <strong data-tid="auto-cloud-fallback">Auto is using the cloud</strong>
+        <span v-if="lanTrials">The local connection kept dropping. Auto will try it again.</span>
+        <span v-else>The local connection kept dropping. Choose Local network in Connection to try again.</span>
       </template>
       <template v-else>
         <strong>Bluetooth didn't connect, using the cloud instead</strong>
@@ -68,7 +73,10 @@
 import Vue from 'vue'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { canTrialLanBesideLive } from '@/services/muon-cloud/auto-local'
 import { cloudState } from '@/services/muon-cloud/state'
+import { wtTargetById } from '@/services/muon-cloud/wt-route'
+import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters, lanAddresses } from '@/services/muon-cloud/discovery'
 import { activeSlug } from '@/services/printer-pages'
@@ -76,6 +84,8 @@ import { printerAwaited } from '@/services/system/restart'
 import { offlineScreen } from '@/services/updates/model'
 import { updateWatch } from '@/services/updates/watch'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { noteOpenStarted, onOpenStarted } from '@/services/printer-pages/generation'
+import { onStopPressed } from '@/services/print-start/interrupt'
 import { networkState, onNetworkBack } from '@/services/connection/network'
 import { stopRunning } from '@/services/control/stop-running'
 import { stopsOver } from '@/services/control/after-stops'
@@ -96,6 +106,7 @@ import { nearbyState } from '@/services/muon-ble/nearby'
 import { webBluetooth } from '@/services/muon-ble/webBluetooth'
 import {
   AUTO_ORDER,
+  AutoRouteWaits,
   autoMove,
   autoAwaiting,
   autoRetry,
@@ -104,6 +115,8 @@ import {
   dropChoices,
   endOpen,
   openInFlight,
+  onTryAgain,
+  retryAuto,
   nextAutoSeen,
   noteRelayLost,
   relayLostAt,
@@ -111,6 +124,7 @@ import {
   chooseRouteMode,
   routeMode,
   userOpenTarget,
+  type AutoMove,
   type DropChoice,
   type Route,
   type RouteAvailability
@@ -122,6 +136,9 @@ export const AUTO_SETTLE_MS = 3_000
 export const AUTO_LOOK_MS = 1_000
 /** A session that dropped is left to reconnect itself this long before auto mode moves it. */
 export const AUTO_DROP_GRACE_MS = 15_000
+/** KAN-14566: room for three ten-second connections and their retries. One roam is not a pattern. */
+const DROP_WINDOW_MS = 45_000
+const REPEATED_DROPS = 3
 /** What the page's own reconnecting gets where the printer has just been heard, before another way is taken. */
 export const RECONNECT_HERE_MS = 5_000
 /** A failed or ineffective automatic move after a real drop waits at most this long (the next may be sooner). */
@@ -180,6 +197,17 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   get reason (): string | null {
     const id = cloudState.activePrinterId
     return id ? bluetoothFellBack(id) : null
+  }
+
+  cloudAfterDrops: string | null = null
+
+  get lanTrials (): boolean {
+    return canTrialLanBesideLive()
+  }
+
+  get cloudFallback (): boolean {
+    const key = this.cloudAfterDrops
+    return !!key && this.autoId?.toLowerCase() === key && this.currentRoute(key) === 'cloud'
   }
 
   /** The printer whose dropped route the sheet is about: the open one first, else any. */
@@ -250,6 +278,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.clearHeld()
     if (choice === 'auto') {
       // Auto takes it from here: the best route there is, after its usual settle.
+      retryAuto(sheet.id)
       chooseRouteMode(sheet.id, 'auto')
       this.autoSeen = sheet.id
       return
@@ -309,7 +338,18 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   async tryBluetoothAgain (id: string, automatic = false) {
     const e = this.entryFor(id)
     const device = bluetoothDeviceFor(id) ?? e?.nearby?.device ?? null
-    if (!e || this.retrying) return
+    if (!e || (this.retrying && !this.moving)) return
+    if (automatic) {
+      if (!device || this.moving || openInFlight() || switchBusy()) return
+      this.retrying = true
+      try {
+        if (await this.retryRadio(id, e, device)) this.noteAutoRetry(id, !!bluetoothDropped(id))
+      } finally {
+        this.retrying = false
+      }
+      return
+    }
+    retryAuto(id)
     this.retrying = true
     beginOpen()
     try {
@@ -318,7 +358,18 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     } finally {
       this.retrying = false
       endOpen()
-      if (automatic) this.noteAutoRetry(id, !!bluetoothDropped(id))
+    }
+  }
+
+  /** KAN-14567: a radio retry is also automatic, even for a held Bluetooth choice. */
+  async retryRadio (id: string, e: DirectoryEntry, device: NonNullable<ReturnType<typeof bluetoothDeviceFor>>) {
+    if (openInFlight() || switchBusy()) return false
+    const { move, finish } = this.startMove(id.toLowerCase(), 'ble')
+    try {
+      await this.connectCloud(e, device, routeMode(id) === 'auto', false, move.controller)
+      return !move.controller.signal.aborted
+    } finally {
+      if (!move.controller.signal.aborted) finish()
     }
   }
 
@@ -326,6 +377,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** The printer whose lost link is being made again, and what it is called. */
   remaking: { id: string, name: string } | null = null
+  cancelRemake: (() => void) | null = null
 
   get remakingSheet (): { name: string, line: string } | null {
     return this.remaking && {
@@ -356,19 +408,18 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const mine = this.remaking = { id, name }
     try {
       for (const wait of REMAKE_AFTER_MS) {
-        if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+        // KAN-14567: the wait belongs to this page, just like the open on either side.
+        if (wait && !await new Promise<boolean>(resolve => {
+          const timer = setTimeout(() => { this.cancelRemake = null; resolve(true) }, wait)
+          this.cancelRemake = () => { clearTimeout(timer); this.cancelRemake = null; resolve(false) }
+        })) return
         // A stop pressed as the link was lost may be going out over the connection a new one would replace.
         if (stopRunning() && !await stopsOver(() => !!bluetoothDropped(id))) return
         const e = this.entryFor(id)
         const device = bluetoothDeviceFor(id)
         // Back already, or the person chose another way or printer.
         if (!bluetoothDropped(id) || (this as unknown as { _isDestroyed?: boolean })._isDestroyed || !e || !device || !this.mayRemake(id)) return
-        beginOpen()
-        try {
-          await this.connectCloud(e, device, routeMode(id) === 'auto')
-        } finally {
-          endOpen()
-        }
+        if (!await this.retryRadio(id, e, device)) return
         if (!bluetoothDropped(id)) return
       }
     } finally {
@@ -473,7 +524,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   availability (id: string): RouteAvailability {
     const e = this.entryFor(id)
     return {
-      lan: this.lanReachable(e),
+      lan: this.lanReachable(e) || (!!e && !!wtTargetById(id)),
       // The list says online for up to its poll after the relay is gone: not while the relay just failed.
       cloud: !!e?.cloud?.online && relayTrusted(relayLostAt(e.cloud.id), cloudState.printersAsOf, Date.now()),
       ble: (!!e?.nearby || !!bluetoothDeviceFor(id)) && !this.radioOff
@@ -558,7 +609,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.lastLive = null
     this.autoSeen = null
     this.lastLook = null
-    this.dropTrial()
+    this.recentDrops = null
+    this.cloudAfterDrops = null
+    this.resetBackoff()
   }
 
   /**
@@ -568,6 +621,14 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   @Watch('autoId')
   onAutoId (id: string | null) {
     const key = id?.toLowerCase()
+    if (this.moving && this.moving.key !== key) {
+      const old = this.moving.key
+      this.moving.cancel?.()
+      Vue.delete(this.moveNotBefore, old)
+    }
+    if (this.failedDial?.key !== key) this.failedDial = null
+    if (this.recentDrops?.key !== key) this.recentDrops = null
+    if (this.cloudAfterDrops !== key) this.cloudAfterDrops = null
     if (this.trial && this.trial.key !== key) this.dropTrial()
     for (const other of Object.keys(this.awaitingLive)) {
       if (other === key) continue
@@ -607,31 +668,106 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   lastLive: { id: string, route: Route, at: number, lostAt?: number, brief?: 'once' | 'repeated' } | null = null
   openedAt = 0
 
+  /** Actual losses, not looks. A retry lasting one look earns grace (KAN-14549), but cannot keep renewing it. */
+  recentDrops: { key: string, route: Route, times: number[], failing: boolean } | null = null
+  lastTickAt = 0
+
+  noteDrop (key: string, route: Route, now: number) {
+    const recent = this.recentDrops
+    const last = recent?.key === key && recent.route === route && now - this.openedAt < AUTO_DROP_GRACE_MS ? recent : null
+    const times = (last?.times ?? []).filter(at => now >= at && now - at <= DROP_WINDOW_MS)
+    times.push(now)
+    // Sub-second retries already share the countdown. Keep that rule for a brief retry of a confirmed session.
+    const failing = times.length >= REPEATED_DROPS && (!!last?.failing || !this.justOpened(now))
+    this.recentDrops = { key, route, times: times.slice(-REPEATED_DROPS), failing }
+  }
+
+  /** A sleeping device can miss both network events. Leave the socket its full grace on waking. */
+  noticeClockGap (now: number) {
+    const gap = now - this.lastTickAt
+    if (this.lastTickAt && (gap < 0 || gap >= AUTO_DROP_GRACE_MS)) {
+      // KAN-14566: keep the remaining waits, not deadlines on a clock now in the future.
+      if (gap < 0) {
+        this.routeWaits.shift(gap)
+        for (const waits of [this.moveNotBefore, this.retryNotBefore]) {
+          for (const key of Object.keys(waits)) waits[key] += gap
+        }
+        for (const waiting of Object.values(this.awaitingLive)) {
+          waiting.at += gap
+          if (waiting.before) waiting.before += gap
+        }
+        if (this.trial) {
+          this.trial.since += gap
+          if (this.trial.before) this.trial.before += gap
+        }
+        if (this.moving?.liveAt) this.moving.liveAt += gap
+        if (this.moving?.before) this.moving.before += gap
+        if (this.openedAt) this.openedAt += gap
+        if (this.heldDownSince) this.heldDownSince += gap
+        if (this.lastDiscover) this.lastDiscover += gap
+        if (this.lastLive?.lostAt) this.lastLive.lostAt += gap
+        this.lastReturn = 0
+      }
+      this.recentDrops = null
+      this.pendingMove = null
+      // A timer deferred during a brief open belongs to the old clock too.
+      if (this.lastLook) this.lastLook = { id: this.lastLook.id, route: this.lastLook.route }
+      this.hereSince = 0
+      if (this.lastLive) this.lastLive = { ...this.lastLive, at: now, brief: undefined }
+    }
+    this.lastTickAt = now
+  }
+
   /** The session has not lived a full look yet. A computer clock that was set back says nothing about that: such a session counts as old. */
   justOpened (now: number): boolean {
     const age = now - this.openedAt
     return age >= 0 && age < AUTO_LOOK_MS
   }
 
+  /** KAN-14567: what each way has earned, independently of the short hold on a page that is down. */
+  routeWaits = new AutoRouteWaits()
+
   /** Per printer: automatic connect tries that failed in a row, and when the next may run (KAN-9446). */
   moveFailures: Record<string, number> = {}
   moveNotBefore: Record<string, number> = {}
   stopNetworkWatch: (() => void) | null = null
+  stopOpenWatch: (() => void) | null = null
+  stopRetryWatch: (() => void) | null = null
+
+  /** A press clears this printer's waits, including a trial which must not later put one back. */
+  tryAgain (key: string) {
+    if (this.remaking?.id.toLowerCase() === key) this.cancelRemake?.()
+    if (this.moving?.key === key) this.moving.cancel?.()
+    if (this.failedDial?.key === key) this.failedDial = null
+    if (this.trial?.key === key) this.trial = null
+    if (this.pendingMove?.id === key) this.pendingMove = null
+    if (this.lastLive?.id.toLowerCase() === key) this.lastLive = null
+    if (this.recentDrops?.key === key) this.recentDrops = null
+    if (this.cloudAfterDrops === key) this.cloudAfterDrops = null
+    if (autoRetry.current?.id === key) autoRetry.current = null
+    this.routeWaits.clear(key)
+    Vue.delete(this.awaitingLive, key)
+    Vue.delete(this.moveFailures, key)
+    Vue.delete(this.moveNotBefore, key)
+    Vue.delete(this.retryFailures, key)
+    Vue.delete(this.retryNotBefore, key)
+  }
 
   /** The network is back: every backoff starts again, and the next look may try at once. */
   resetBackoff () {
+    this.cancelRemake?.()
+    this.moving?.cancel?.()
+    this.failedDial = null
+    this.recentDrops = null
     this.moveFailures = {}
     this.moveNotBefore = {}
-    this.lastMoveTo = {}
+    this.routeWaits = new AutoRouteWaits()
     this.awaitingLive = {}
     this.trial = null
     this.retryFailures = {}
     this.retryNotBefore = {}
     this.pendingMove = null
   }
-
-  /** The route the last automatic move per printer aimed at: only repeating the same one backs off. */
-  lastMoveTo: Record<string, Route> = {}
 
   /**
    * The wait before the next automatic move after `failures` in a row. A live session that keeps being re-opened
@@ -652,7 +788,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
    * The move being opened now: since when its new way is live, and whether it was and has closed. It may do both before
    * the open returns.
    */
-  moving: { key: string, to: Route, liveAt: number, dropped?: boolean } | null = null
+  moving: { key: string, to: Route, liveAt: number, dropped?: boolean, before?: number, controller: AutoMove, cancel: () => void } | null = null
+
+  /** No socket at all on this way. Give another available way a turn before reopening the same address. */
+  failedDial: { key: string, to: Route } | null = null
 
   /** A move whose session has been live, until it has lived long enough to count as worked. */
   trial: { key: string, to: Route, since: number, before?: number } | null = null
@@ -669,7 +808,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const proven = now - trial.since >= AUTO_MOVE_PROVEN_MS
     if (alive && !proven) return
     this.trial = null
-    this.noteMoveResult(id, alive && proven)
+    this.noteMoveResult(id, trial.to, alive && proven, true)
     if (!alive && this.moveFailures[key] === 1) Vue.delete(this.moveNotBefore, key)
   }
 
@@ -695,6 +834,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const id = this.autoId
     if (!id) return
     const key = id.toLowerCase()
+    this.noticeClockGap(Date.now())
     const move = this.moving?.key === key ? this.moving : null
     if (!open) {
       // The time it has been live starts again if it opens again.
@@ -705,6 +845,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         this.judgeTrial(id, Date.now())
       }
       const look = this.lastLook
+      if (look?.route && look.id.toLowerCase() === key && networkState.online &&
+        !this.busyKey && !activationState.switching && !this.retrying && !openInFlight() && !this.awaited(null)) {
+        const lost = Date.now()
+        this.noteDrop(key, look.route, lost)
+        // A stable connection gets the whole grace, even if it closed just before the next look.
+        if (this.lastLive?.id.toLowerCase() === key && lost - this.openedAt >= AUTO_DROP_GRACE_MS) this.lastLive.at = lost
+      }
       // A local answer during that first open predates the loss, even if it came after the last look.
       if (this.lastLive?.id.toLowerCase() === key) this.lastLive.lostAt ??= Date.now()
       if (look?.deferredAt && look.route && look.id.toLowerCase() === key) {
@@ -718,6 +865,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const route = this.currentRoute(id)
     this.lastLook = { id, route }
     if (!route) return
+    this.failedDial = null
     this.openedAt = Date.now()
     if (move && route === move.to) Object.assign(move, { liveAt: this.openedAt, dropped: false })
     // KAN-14549: a retry can die between looks, or straddle one. Keep the first loss for grace and discovery.
@@ -737,7 +885,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const waiting = this.awaitingLive[key]
     if (!waiting) return
     Vue.delete(this.awaitingLive, key)
-    if (route !== waiting.to) return this.noteMoveResult(id, false)
+    if (route !== waiting.to) return this.noteMoveResult(id, waiting.to, false)
     this.trial = { key, to: route, since: Date.now(), before: waiting.before }
   }
 
@@ -747,7 +895,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       const waiting = this.awaitingLive[key]
       if (now - waiting.at < AUTO_DROP_GRACE_MS) continue
       Vue.delete(this.awaitingLive, key)
-      this.noteMoveResult(key, false)
+      this.noteMoveResult(key, waiting.to, false)
     }
   }
 
@@ -758,20 +906,29 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   /** One automatic connect try ended: a failed one waits longer before the next. */
-  noteMoveResult (id: string, ok: boolean) {
+  noteMoveResult (id: string, to: Route, ok: boolean, seenLive = false) {
     const key = id.toLowerCase()
     if (ok) {
+      this.routeWaits.clear(key, to)
       Vue.delete(this.moveFailures, key)
       Vue.delete(this.moveNotBefore, key)
       return
     }
     const failures = (this.moveFailures[key] ?? 0) + 1
     Vue.set(this.moveFailures, key, failures)
-    Vue.set(this.moveNotBefore, key, Date.now() + this.moveDelay(failures, this.currentRoute(id)))
+    const now = Date.now()
+    this.routeWaits.failed(key, to, now)
+    // No live session: pace the page's repeated opens as before. A failed side probe holds only its own way.
+    if (this.currentRoute(id)) Vue.delete(this.moveNotBefore, key)
+    else {
+      if (!seenLive) this.failedDial = { key, to }
+      Vue.set(this.moveNotBefore, key, now + this.moveDelay(failures, null))
+    }
   }
 
   autoTick () {
     autoRetry.current = null
+    this.noticeClockGap(Date.now())
     // No network on this device: nothing to probe. The 'online' event starts it again.
     if (!networkState.online) return
     this.trackHeld()
@@ -807,20 +964,52 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         return
       }
       this.lastLive = { id, route, at: now }
+      if (now - this.openedAt >= AUTO_DROP_GRACE_MS) {
+        this.recentDrops = null
+        this.routeWaits.clear(key, route)
+      }
+      if (route === 'lan') this.cloudAfterDrops = null
+      if (route === 'lan' || (route === 'cloud' && this.pendingMove?.to === 'ble')) {
+        if (this.recentDrops?.route === route && this.recentDrops.key === key) {
+          // KAN-14566: let an available fallback settle across retries, never dial it over a live socket.
+          if (this.pendingMove && !this.availability(id)[this.pendingMove.to]) this.pendingMove = null
+          return
+        }
+      }
     }
     const seen = this.lastLive?.id.toLowerCase() === key ? this.lastLive : null
-    const grace = seen && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
+    const drops = this.recentDrops?.key === key && this.recentDrops.route === seen?.route ? this.recentDrops : null
+    const grace = seen && !drops?.failing && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
     const current = route ?? (seen && now < grace ? seen.route : null)
     // This is what tells the page where its printer is now, and that it is gone: at once after a loss, then every 30 s. While
     // the printer is away the search asks for that one and the saved ones; nothing else may be left to wait there.
-    const justLost = !route && seen && (seen.lostAt ?? seen.at) > this.lastDiscover
+    const justLost = !route && seen && !drops?.failing && (seen.lostAt ?? seen.at) > this.lastDiscover
     if ((current !== 'lan' || !route) && (justLost || now - this.lastDiscover >= AUTO_DISCOVER_MS)) {
       this.lastDiscover = now
       discoverPrinters(false, { nearby: false, open: id }).catch(() => {})
     }
     const awaited = this.awaited(route)
     const available = this.availability(id)
+    // KAN-14567: a long upgrade wait protects a working page only. Recovery keeps its short cap.
+    if (route) {
+      for (const way of AUTO_ORDER) {
+        if (way !== route && this.routeWaits.waiting(key, way, now)) available[way] = false
+      }
+    }
+    // KAN-14567: keep discovery and the person's choices. A barred trial must neither
+    // earn a failure nor block the move from Bluetooth to cloud.
+    const noLanTrial = this.sessionOpen && !this.lanTrials
+    if (noLanTrial && route === 'ble' && available.cloud) available.lan = false
     if (!route && !this.heardSince(id)) available.lan = false
+    // A name may stay listed even though its socket never opened. A different, eligible way
+    // need not wait for that dial's retry. With no alternative, keep the short recovery cap.
+    const failed = !route && this.failedDial?.key === key ? this.failedDial.to : null
+    if (failed && AUTO_ORDER.some(way => way !== failed && available[way])) available[failed] = false
+    const repeated = drops?.route === 'lan' && (drops.times.length === REPEATED_DROPS || seen?.brief === 'repeated')
+    // KAN-14566: repeated relay losses must give the radio a turn even with a fresh online list.
+    const failingCloud = drops?.route === 'cloud' && drops.failing && available.ble
+    if (failingCloud) available.cloud = false
+    if (repeated && (available.cloud || available.ble)) available.lan = false
     // Heard where the page is still trying: its own reconnecting is enough there, and keeps what is on the page. It tries at
     // once, and gets a moment before another way is taken; opening the printer anew at that address is none.
     // The moment runs from the first hearing: later ones do not make it longer.
@@ -841,70 +1030,101 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     else if (this.pendingMove?.id !== key || this.pendingMove.to !== to) {
       this.pendingMove = { id: key, to, since: now }
     }
+    const retry = failed && to !== failed ? 0 : this.moveNotBefore[key] ?? 0
     const until = this.pendingMove
-      ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, this.moveNotBefore[key] ?? 0, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
+      ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, retry, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
       : grace
     if (lost && (!to || now < until)) {
+      // A close between looks can leave a fraction of a second. Show grace to the nearest second,
+      // keeping one on screen until it actually expires. Never round the deadline itself.
+      const seconds = (until - now) / 1000
       autoRetry.current = {
         id: key,
         route: lost.route,
-        secondsLeft: until > now ? Math.ceil((until - now) / 1000) : null,
+        secondsLeft: seconds > 0 ? Math.max(1, until === grace ? Math.round(seconds) : Math.ceil(seconds)) : null,
         fallback: AUTO_ORDER.filter(r => r !== lost.route && available[r])
       }
     }
-    if (awaited || !to || now < until || (!upgrade && current)) return
+    // Let the settle clock run across short cloud retries. Only a gap can take LAN.
+    if (to === 'lan' && noLanTrial) return
+    if (awaited || !to || now < until || (!upgrade && current) || switchBusy()) return
     this.pendingMove = null
     const e = this.entryFor(id)
     if (!e) return
-    // A different target than the last one is a fresh start; only the same one repeated backs off.
-    if (this.lastMoveTo[key] !== to) Vue.delete(this.moveFailures, key)
-    this.lastMoveTo[key] = to
+    // A local session the person started may never have had an automatic move to judge.
+    if (repeated && to !== 'lan' && !this.routeWaits.waiting(key, 'lan', now)) this.routeWaits.failed(key, 'lan', now)
+    if (failingCloud && to === 'ble' && !this.routeWaits.waiting(key, 'cloud', now)) this.routeWaits.failed(key, 'cloud', now)
     const before = this.moveNotBefore[key]
     // Held until it ends; a failure replaces this with the longer wait.
-    Vue.set(this.moveNotBefore, key, now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, this.currentRoute(id)))
+    const hold = now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, route)
+    Vue.set(this.moveNotBefore, key, hold)
+    const { move, finish } = this.startMove(key, to, before)
+    const { controller } = move
+    this.trial = null
+    const restore = () => this.restoreWait(key, move.before)
+    controller.signal.addEventListener('abort', restore)
     let attempt: unknown
-    if (to === 'lan') attempt = this.connectLocal(e, true)
-    else if (to === 'cloud') attempt = this.openAuto(e, 'relay')
-    else {
+    if (to === 'lan') {
+      attempt = this.connectLocal(e, { move: controller })
+    } else if (to === 'cloud') {
+      if (repeated) this.cloudAfterDrops = key
+      attempt = this.openAuto(e, 'relay')
+    } else {
       const device = bluetoothDeviceFor(id) ?? e.nearby?.device
       if (device) attempt = this.openAuto(e, device)
-      else Vue.delete(this.moveNotBefore, key)
     }
-    if (attempt === undefined) return
-    const move = { key, to, liveAt: 0, dropped: false }
-    this.moving = move
-    this.trial = null
-    beginOpen()
+    if (attempt === undefined) return controller.abort()
+    this.failedDial = null
     // A move that ends live on another route than the one asked for did not move: it waits like a failure.
-    Promise.resolve(attempt).then(ok => {
+    Promise.resolve(attempt).catch(() => false).then(ok => {
+      // Try again, a new choice or a network return invalidates late results on every route.
+      controller.signal.removeEventListener('abort', restore)
+      if (controller.signal.aborted || this.moving !== move) return
       // Taken over by another open that is still running: no verdict on the way.
-      if (ok === undefined && this.busyKey) return this.restoreWait(key, before)
-      if (ok !== true) return this.noteMoveResult(id, false)
+      if (ok === undefined && this.busyKey) return restore()
+      if (ok !== true) return this.noteMoveResult(id, to, false)
       // Opened (HTTP answered): the session is expected on `to`. Hold it as that route while the socket comes up,
       // and count the move a success only once it is seen live there (or a failure if it never is).
       const done = Date.now()
       this.lastLive = { id, route: to, at: done }
       // No longer the printer Auto looks after: nothing to judge or to await.
-      if (this.autoId?.toLowerCase() !== key) return this.restoreWait(key, before)
+      if (this.autoId?.toLowerCase() !== key) return restore()
       // Already live there while the open ran: nothing is left to wait for.
       if (move.liveAt || move.dropped) {
-        this.trial = { key, to, since: move.liveAt || done, before }
+        this.trial = { key, to, since: move.liveAt || done, before: move.before }
         return this.judgeTrial(id, done)
       }
-      Vue.set(this.awaitingLive, key, { to, at: done, before })
+      Vue.set(this.awaitingLive, key, { to, at: done, before: move.before })
       const live = this.currentRoute(id)
       if (live) this.settleMove(id, live)
-    }, () => this.noteMoveResult(id, false)).finally(() => {
-      // Its own move is over: a socket that opens from now on is not this one's to mark.
+    }).finally(() => {
+      if (!controller.signal.aborted) finish()
+    })
+  }
+
+  startMove (key: string, to: Route, before?: number) {
+    // KAN-14567: one owner from the first HTTP question through activation. Release it
+    // synchronously so App can reconnect in this same network-return event.
+    const controller: AutoMove = new AbortController()
+    noteOpenStarted(true)
+    const move = { key, to, before, liveAt: 0, dropped: false, controller, cancel: () => controller.abort() }
+    this.moving = move
+    beginOpen()
+    const offStop = onStopPressed(() => { if (!controller.taken) controller.abort() })
+    const finish = () => {
+      controller.signal.removeEventListener('abort', finish)
+      offStop()
       if (this.moving === move) this.moving = null
       endOpen()
-    })
+    }
+    controller.signal.addEventListener('abort', finish)
+    return { move, finish }
   }
 
   /** An auto-mode move: the same open as a chosen route, but the choice stays auto. */
   openAuto (e: DirectoryEntry, route: Parameters<PrinterEntriesMixin['connectCloud']>[1]) {
     // `auto`: the open moves the session but records no choice (no held mode, no kept relay choice).
-    return this.connectCloud(e, route, true)
+    return this.connectCloud(e, route, true, false, this.moving?.controller)
   }
 
   /** The switcher closes after an open; here there is nothing to close. */
@@ -912,7 +1132,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   mounted () {
     this.autoTimer = setInterval(() => this.autoTick(), AUTO_LOOK_MS)
+    this.stopOpenWatch = onOpenStarted(() => {
+      this.cancelRemake?.()
+      this.moving?.cancel()
+    }, true)
+    this.stopRetryWatch = onTryAgain(this.tryAgain)
     this.stopNetworkWatch = onNetworkBack(() => {
+      if (this.moving?.controller.taken) return
       this.resetBackoff()
       // The socket retries itself now: the hold on the route it was on starts again, so nothing re-opens on top of it.
       // Brief opens before that were the network's, not the way's (KAN-14549).
@@ -922,10 +1148,14 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   beforeDestroy () {
+    this.cancelRemake?.()
+    this.moving?.cancel?.()
     autoRetry.current = null
     autoAwaiting.on = false
     if (this.autoTimer) clearInterval(this.autoTimer)
     this.stopNetworkWatch?.()
+    this.stopOpenWatch?.()
+    this.stopRetryWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)
   }
 }
