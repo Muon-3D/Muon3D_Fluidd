@@ -280,6 +280,18 @@ for (const width of [390, 1280]) {
       await read('standby', 0)
       await expect(pill).toHaveText('Idle')
       await expect(page.getByTestId('card-menu-start')).toBeEnabled()
+      await page.keyboard.press('Escape')
+      await read('printing', 0)
+      await page.getByTestId('strip-printing').click()
+      await page.evaluate(() => {
+        Object.defineProperty(Intl, 'RelativeTimeFormat', { configurable: true, get () { throw new RangeError() } })
+      })
+      await read('printing', 120000)
+      await expect(pill).toHaveText('Printing 43%, 2 min ago')
+      await expect(page.getByTestId('strip-printing')).toHaveAttribute('aria-pressed', 'true')
+      await tile.getByTestId('home-card-more-cloud:' + ROUTE_PRINTER.id).click()
+      await expect(rows.first()).toHaveAttribute('data-action', 'estop')
+      await expect(rows.first()).toBeEnabled()
     } finally { release() }
   })
 }

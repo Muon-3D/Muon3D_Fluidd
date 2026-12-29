@@ -488,12 +488,18 @@ src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: shows whi
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: shows without the internet, which is a reason of its own; not without any network
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: with nothing more than the reason known, "Try again" stays, and no button without words
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and keeps its stop first
+src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: an active card rechecks the live pause at dispatch
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: keeps old %s readings and controls together
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: loss after a %s report keeps print actions and the offline detail
+src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: missing print stats on an answering printer still allow browsing Jobs
+src/components/printers/__tests__/HomeCard.spec.ts :: a second press on a restored connection never revives the first Resume
+src/components/printers/__tests__/HomeCard.spec.ts :: checks elapsed wall time after sleep even before the timer runs (relay dial %s)
 src/components/printers/__tests__/HomeCard.spec.ts :: connects when the Bluetooth link is up and no route is active (KAN-10442)
+src/components/printers/__tests__/HomeCard.spec.ts :: disables Resume in place when %s
 src/components/printers/__tests__/HomeCard.spec.ts :: disables Start print when %s
 src/components/printers/__tests__/HomeCard.spec.ts :: does not infer local discovery from a cached nearby record (host: %s)
 src/components/printers/__tests__/HomeCard.spec.ts :: does the same for an account printer when the browser has no network
+src/components/printers/__tests__/HomeCard.spec.ts :: drops a Resume still waiting after %i ms on each press
 src/components/printers/__tests__/HomeCard.spec.ts :: is Offline, and not on this network, for an account printer when the browser has no network
 src/components/printers/__tests__/HomeCard.spec.ts :: is neither once the network is back
 src/components/printers/__tests__/HomeCard.spec.ts :: keeps the live relay route on an online card
@@ -502,8 +508,10 @@ src/components/printers/__tests__/HomeCard.spec.ts :: never puts the route line'
 src/components/printers/__tests__/HomeCard.spec.ts :: offers no live cloud or network route on an Offline card, though a relay session is up
 src/components/printers/__tests__/HomeCard.spec.ts :: omits a repeated offline label when last seen and file are unknown
 src/components/printers/__tests__/HomeCard.spec.ts :: opens the share intent for the selected printer without opening the printer
+src/components/printers/__tests__/HomeCard.spec.ts :: rechecks a %s paused reading at the relay
 src/components/printers/__tests__/HomeCard.spec.ts :: refuses ${id} before dispatch for a non-active card with role %s
 src/components/printers/__tests__/HomeCard.spec.ts :: renders a route-free %s card for detail %s
+src/components/printers/__tests__/HomeCard.spec.ts :: reports a waiting and later sent %s without cancelling
 src/components/printers/__tests__/HomeCard.spec.ts :: shows Offline when the page says so, whatever else the card holds
 src/components/printers/__tests__/HomeCard.spec.ts :: shows known Details for a %s printer without connecting
 src/components/printers/__tests__/HomeCard.spec.ts :: shows the link and lets the user disconnect it while on %s
@@ -519,10 +527,14 @@ src/components/printers/__tests__/NewKeyNote.spec.ts :: takes no second answer w
 src/components/printers/__tests__/NewKeyNote.spec.ts :: the older entry can be opened, and has its own menu with its own stop
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: no Start action when %s
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: no quick Start for an aged idle reading
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Resume stays disabled for the last pause
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Start opens files when %s
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Start remains for a current answer without print stats
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: keeps Start for a viewer: the gate only covers Pause and Resume
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: leaves a non-cloud (LAN) entry alone: %s stays
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: shows ${label} to a %s
 src/components/printers/__tests__/PrintersParts.spec.ts :: KAN-14760: the network card names its setup action and keeps the selected row
+src/components/printers/__tests__/PrintersParts.spec.ts :: KAN-14835: an offline list row and Printing now show the same dated pause
 src/components/printers/__tests__/PrintersParts.spec.ts :: falls back to what the page knows when no time is known
 src/components/printers/__tests__/PrintersParts.spec.ts :: has its title, a muted count and a note
 src/components/printers/__tests__/PrintersParts.spec.ts :: hides the view switch when there are no saved printers
@@ -1728,15 +1740,20 @@ src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: identit
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: live account readings take precedence over a locked discovery record
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: permission and browser limits are different from a silent printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: a failed poll retains the last successful %s observation
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: a local presence reply cannot clear a lost print or permit Resume
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: all 21 languages explain the update warning and offer a retry
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: each language names the four last states with a place for age
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: gives a plain fallback for time %s
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: idle eligibility ends at thirty seconds between page ticks
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: keeps both cards when Intl is %s
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: keeps the dated %s reading at the relay boundary
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: keeps the last job in filters and dates it on every row when %s
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: missing state and invalid dates never imply idle
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: neither a stale idle read nor a connection without job status permits printing
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: no online claim from stale or failed relay, only dated jobs
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: only a recent relay answer counts as online through the internet
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: relay progress and both old heaters survive without a filename
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: silence on an online account printer cannot replace its job with a local permission prompt
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not attach an ambiguous Bluetooth name to a legacy saved printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not bring a previous account's printers back (KAN-2249)
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: is Offline again once the advert is older than the window
@@ -1987,6 +2004,9 @@ src/services/muon-cloud/__tests__/no-lan-sweep-http.spec.ts :: still runs the lo
 src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts :: "Search again" does not fetch http either, and offers no printer address
 src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts :: clears service sightings on sign-in, switch and sign-out without reviving a late response
 src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts :: opening the printers page issues no http request: no sweep, no probes
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: KAN-14835: a poll without a job state cannot erase or renew a known print
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: KAN-14835: a same-account session refresh and refused first poll preserve the known print
+src/services/muon-cloud/__tests__/offline-detection.spec.ts :: KAN-14835: a silent in-flight query cannot undo a newer reading
 src/services/muon-cloud/__tests__/offline-detection.spec.ts :: a status refusal (%s) never marks the route down or redials
 src/services/muon-cloud/__tests__/offline-detection.spec.ts :: does not call one slow read Offline
 src/services/muon-cloud/__tests__/offline-detection.spec.ts :: does not hide console offline when no Bluetooth route is carrying the printer
@@ -2711,6 +2731,7 @@ src/util/__tests__/reload-waits-for-stop.spec.ts :: no stop: the page is loaded 
 src/util/__tests__/reload-waits-for-stop.spec.ts :: pressed while the worker is still being asked: the reload already on its way waits too
 src/util/__tests__/reload-waits-for-stop.spec.ts :: the stop never waits: it is sent in the press itself, whatever the reload is doing
 src/views/__tests__/Printers.quickActionGate.spec.ts :: KAN-14835: a late Start event cannot open Jobs after the reading expires
+src/views/__tests__/Printers.quickActionGate.spec.ts :: KAN-14835: a pending open or a last reading cannot dispatch quick Resume
 src/views/__tests__/Printers.quickActionGate.spec.ts :: does not gate Start
 src/views/__tests__/Printers.quickActionGate.spec.ts :: does not gate a non-cloud entry (LAN behaviour is unchanged)
 src/views/__tests__/Printers.quickActionGate.spec.ts :: refuses pause and resume for role %s, fail-closed
