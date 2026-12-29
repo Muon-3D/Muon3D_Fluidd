@@ -37,6 +37,7 @@
           v-stop-on-landing
           v-stop-press="aimStop"
           class="stop-menu__stop"
+          :aria-label="words"
           data-tid="estop"
           @click="enterPress"
           @mousedown.native.prevent

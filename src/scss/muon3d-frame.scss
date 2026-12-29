@@ -1038,15 +1038,82 @@
     }
   }
 
-  // Budget for the same row before a menu opens, even at 150% text.
-  // A narrow card wraps to three 21px lines at 1.5, plus the list's
-  // 6px insets and the 4px gap. This exceeds the dense row (2rem + 16px).
+  // Below the shortest ordinary landscape window, use the available width
+  // before breaking a name. Even at 150%, the first three lines always
+  // include the complete action. Only the tail of a long name can elide.
+  @mixin wide-stop-menu {
+    z-index: 10001 !important;
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+
+  @media (height < 320px) {
+    // A connection submenu can replace the stop, and a tile can lack one.
+    .muon-shell .home-card-menu[data-pinned],
+    .muon-shell .v-menu__content.menu-with-stop {
+      z-index: 9999 !important;
+    }
+
+    .muon-shell .v-menu__content:has(.menu-estop, .stop-menu__stop, .acct-menu__stop) {
+      @include wide-stop-menu;
+    }
+
+    body .muon-shell .home-card-menu[data-pinned]:has(.home-card-menu__item--estop) {
+      @include wide-stop-menu;
+      top: var(--notice-edge) !important;
+
+      // With only 8px beside the menu the desktop connection panel
+      // must open inside it, clear of even the tallest stop row.
+      .home-card-menu__flyout {
+        --stop-inset: calc(8px + var(--stop-lines, 3) * 26px);
+        left: auto;
+        right: 0;
+        top: var(--stop-inset) !important;
+        max-width: 100% !important;
+        max-height: calc(var(--notice-room) - var(--stop-inset));
+      }
+
+      .home-card-menu__panel:not(.home-card-menu__flyout) {
+        max-height: var(--notice-room) !important;
+      }
+    }
+
+    .muon-shell :is(.home-card-menu__item--estop, .menu-estop, .stop-menu__stop, .acct-menu__stop) {
+      .stop-octagon { flex-shrink: 0; }
+
+      :is(.home-card-menu__label, .menu-estop__title, .stop-menu__title, .acct-menu__title) {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: var(--stop-lines, 3);
+        min-width: 0;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        line-height: 1.2;
+      }
+    }
+
+    // Allow another line whenever it fits with the dense row's padding
+    // (16px), list inset (6px) and border. The clearance returns at 111px.
+    @for $lines from 4 through 7 {
+      $needed: ceil($lines * 21px * 1.2) + 24px;
+      @media (width < 600px) and (height >= #{112px + $needed}),
+             (width >= 600px) and (height >= #{120px + $needed}) {
+        .muon-shell { --stop-lines: #{$lines}; }
+      }
+    }
+  }
+
+  // Keep the reviewed clearance boundary, including the original 1.5
+  // line spacing, both before and after a notice arrives.
   $row: ceil(3 * 21px * 1.5) + 6px + 4px + 6px;
   @media (width < 600px) and (height < #{56px + 56px + $row}),
          (width >= 600px) and (height < #{64px + 56px + $row}) {
     .muon-shell { --notice-edge: var(--muon-bar-height); }
 
-    // Keep the horizontal pin. The usual 72px top and 96px panel
+    // The usual 72px top and 96px panel
     // can each clip the enlarged first entry with the keyboard up.
     body .muon-shell .home-card-menu[data-pinned] {
       top: var(--muon-bar-height) !important;
@@ -1056,10 +1123,29 @@
       }
     }
 
-    // Stop menus already stand above the notice (10001). The switcher
-    // and search use Vuetify's ordinary stack above the page (1).
-    body:has(.v-dialog--active.command-bar__dialog, .v-dialog--active.printer-switch__sheet, .menuable__content__active.printer-switch__menu) .stop-notice {
-      z-index: 2;
+    @for $lines from 4 through 5 {
+      $needed: ceil($lines * 21px * 1.2) + 24px;
+      @media (width < 600px) and (height >= #{56px + $needed}),
+             (width >= 600px) and (height >= #{64px + $needed}) {
+        .muon-shell { --stop-lines: #{$lines}; }
+      }
+    }
+
+    // Keep the notice above ordinary layers. Only search with a stop
+    // result needs the same priority as a stop menu.
+    .muon-shell .v-dialog__content:has(.v-dialog--active.command-bar__dialog [data-tid="command-estop"]) {
+      z-index: 10001 !important;
+    }
+
+    .muon-shell .printer-switch__menu,
+    .muon-shell .v-dialog.printer-switch__sheet,
+    .muon-shell .v-dialog__content .v-dialog.command-bar__dialog:not(:has([data-tid="command-estop"])) {
+      top: calc(var(--notice-edge) + 56px) !important;
+      max-height: calc(var(--notice-room) - 56px) !important;
+    }
+
+    .muon-shell .printer-switch__sheet .printer-switch__sheet-body {
+      max-height: calc(var(--notice-room) - 56px);
     }
 
     // Let the footer scroll away before it squeezes out the result.

@@ -289,6 +289,7 @@
           v-stop-press="aim"
           type="button"
           class="acct-menu__item acct-menu__stop"
+          :aria-label="stopWords"
           role="menuitem"
           data-tid="estop"
           @keydown.enter="$event.repeat && $event.preventDefault()"
@@ -297,7 +298,7 @@
           <frame-icon
             name="estop"
             small
-          />{{ stopWords }}
+          /><span class="acct-menu__title">{{ stopWords }}</span>
         </button>
         <sign-in-card
           @sign-in="menu = false; openDialog('sign-in')"

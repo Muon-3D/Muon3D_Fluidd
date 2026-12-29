@@ -270,15 +270,101 @@ describe('KAN-14806 notice strip', () => {
     expect(style('.command-bar__list').minHeight).toBe('48px')
   })
 
-  it('puts the notice below the switcher and search only while open', () => {
+  it.each([
+    ['home-card-menu__item--estop', 'home-card-menu__label'],
+    ['menu-estop', 'menu-estop__title'],
+    ['acct-menu__stop', 'acct-menu__title'],
+    ['stop-menu__stop', 'stop-menu__title']
+  ])('widens the low %s menu and clamps the label alone, with or without a notice', (row, title) => {
+    const pinned = row.startsWith('home')
+    app.insertAdjacentHTML('beforeend', `<div class="${pinned ? 'home-card-menu' : 'v-menu__content'}" data-pinned>
+      <button class="${row}"><svg class="stop-octagon"></svg><span class="${title}">Emergency stop, ${'W'.repeat(40)}</span></button>
+    </div>`)
+    const menu = '[data-pinned]'
+    expect(style(menu).left).not.toBe('8px')
+    for (const has of [false, true]) {
+      sheet.textContent = withHas(has, false, true)
+      if (!has) {
+        expect(style(menu).left).not.toBe('8px')
+        continue
+      }
+      for (const previous of [true, false]) {
+        if (!previous) app.querySelector('.stop-notice')!.remove()
+        expect(style(menu).left).toBe('8px')
+        expect(style(menu).right).toBe('8px')
+        expect(style(menu).minWidth).toBe('0')
+        expect(style(menu).maxWidth).toBe('none')
+        expect(style('button.' + row).overflow).not.toBe('hidden')
+        expect(style('.stop-octagon').flexShrink).toBe('0')
+        const words = style('.' + title)
+        expect(words.overflow).toBe('hidden')
+        expect(words.display).toBe('-webkit-box')
+        expect(words.overflowWrap).toBe('anywhere')
+        expect(words.lineHeight).toBe('1.2')
+      }
+    }
+  })
+
+  it.each([
+    [320, 222, 5], [320, 223, 3], [568, 160, 3], [600, 230, 5], [600, 231, 3]
+  ])('budgets the enlarged lines at %ix%i using only the screen', (width, height, lines) => {
+    const root = parse(css)
+    let budget = 3
+    root.walkDecls('--stop-lines', decl => {
+      expect(decl.parent).toMatchObject({ selector: '.muon-shell' })
+      const media = decl.parent!.parent!
+      if (media.type !== 'atrule' || media.name !== 'media') throw new Error('Missing viewport limit')
+      const applies = media.params.split(',').some(query =>
+        [...query.matchAll(/\((width|height) (<|>=) (\d+)px\)/g)].every(([, axis, op, px]) => {
+          const size = axis === 'width' ? width : height
+          return op === '<' ? size < Number(px) : size >= Number(px)
+        }))
+      if (applies) budget = Number(decl.value)
+    })
+    expect(budget).toBe(lines)
+    expect(css).toContain('-webkit-line-clamp:var(--stop-lines, 3)')
+  })
+
+  it('leaves the connection flyout inside the widened card below its stop', () => {
     sheet.textContent = withHas(true, false, true)
-    const layer = document.createElement('div')
-    app.append(layer)
-    for (const panel of ['command-bar__dialog', 'printer-switch__sheet', 'printer-switch__menu']) {
-      layer.className = panel
-      expect(style('.stop-notice').zIndex).toBe('')
-      layer.classList.add(panel.endsWith('menu') ? 'menuable__content__active' : 'v-dialog--active')
-      expect(style('.stop-notice').zIndex).toBe('2')
+    app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned>
+      <button class="home-card-menu__item--estop"></button><div class="home-card-menu__flyout"></div>
+    </div>`)
+    const flyout = style('.home-card-menu__flyout')
+    expect(flyout.right).toBe('0px')
+    // jsdom drops auto offsets and offsets with custom properties.
+    const offsets: string[] = []
+    parse(sheet.textContent).walkRules(/ \.home-card-menu__flyout$/, rule => {
+      rule.walkDecls(/^(left|top)$/, decl => { offsets.push(decl.toString()) })
+    })
+    expect(offsets).toEqual(['left:auto', 'top:var(--stop-inset) !important'])
+    expect(flyout.maxHeight).toBe('calc(var(--notice-room) - var(--stop-inset))')
+  })
+
+  it('keeps the notice above the switcher and search unless search actually offers a stop', () => {
+    sheet.textContent = withHas(true, false, true)
+    app.insertAdjacentHTML('beforeend', `<div class="printer-switch__sheet v-dialog--active"></div>
+      <div class="printer-switch__menu menuable__content__active"></div>
+      <div class="v-dialog__content"><div class="command-bar__dialog v-dialog--active"></div></div>`)
+    expect(style('.stop-notice').zIndex).toBe('')
+    expect(style('.printer-switch__menu').maxHeight).toBe('calc(var(--notice-room) - 56px)')
+    const search = app.querySelector('.command-bar__dialog')!
+    expect(style('.v-dialog__content').zIndex).toBe('')
+    search.innerHTML = '<button data-tid="command-estop"></button>'
+    expect(style('.v-dialog__content').zIndex).toBe('10001')
+    expect(style('.stop-notice').zIndex).toBe('')
+    search.classList.remove('v-dialog--active')
+    expect(style('.v-dialog__content').zIndex).toBe('')
+  })
+
+  it('keeps a connection panel or a tile with no stop below the verdict', () => {
+    sheet.textContent = withHas(true, false, true)
+    app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned></div>
+      <div class="v-menu__content menu-with-stop"></div>`)
+    for (const [selector, row] of [['.home-card-menu', 'home-card-menu__item--estop'], ['.menu-with-stop', 'menu-estop']]) {
+      expect(style(selector).zIndex).toBe('9999')
+      app.querySelector(selector)!.innerHTML = `<button class="${row}" data-action="estop"></button>`
+      expect(style(selector).zIndex).toBe('10001')
     }
   })
 })

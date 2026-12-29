@@ -38,6 +38,7 @@
           v-stop-on-landing
           v-stop-press="aim"
           class="menu-estop"
+          :aria-label="`Emergency stop, ${name}`"
           data-action="estop"
           data-tid="menu-estop"
           draggable="true"
