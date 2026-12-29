@@ -3,13 +3,13 @@
     app
     clipped-left
     flat
-    class="app-header"
-    :class="{ 'app-header--phone': phone, 'app-header--suite': v3, 'app-header--printer': printerFrame }"
+    class="app-header app-header--suite"
+    :class="{ 'app-header--phone': phone, 'app-header--printer': printerFrame }"
     color="transparent"
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
   >
-    <cloud-suite-selector v-if="v3" />
+    <cloud-suite-selector />
 
     <!-- A phone: the printer you're on, its alerts, and the emergency stop. -->
     <template v-if="phone">
@@ -17,29 +17,6 @@
         v-if="printerFrame"
         phone
       />
-      <router-link
-        v-else-if="!v3"
-        to="/"
-        class="app-header__brand app-header__brand--grow"
-        aria-label="MUON3D Control, all printers"
-        :aria-current="onHome ? 'page' : undefined"
-        data-tid="header-brand"
-      >
-        <span
-          class="muon-wordmark"
-          data-tid="header-wordmark"
-        >MUON3D</span>
-        <!-- Not drawn: it keeps the two words apart, as in SuiteSelector.vue. -->
-        {{ ' ' }}
-        <span
-          class="app-header__brand-rule"
-          aria-hidden="true"
-        />
-        <span
-          class="app-header__product"
-          data-tid="header-product"
-        >Control</span>
-      </router-link>
 
       <div class="app-header__actions">
         <!-- On a printer, Quick actions take the search icon's place; with none chosen, search stays. -->
@@ -80,29 +57,6 @@
 
     <!-- A computer: where you are, what the printer is doing, the emergency stop. -->
     <template v-else>
-      <router-link
-        v-if="!v3"
-        to="/"
-        class="app-header__brand"
-        aria-label="MUON3D Control, all printers"
-        :aria-current="onHome ? 'page' : undefined"
-        data-tid="header-brand"
-      >
-        <span
-          class="muon-wordmark"
-          data-tid="header-wordmark"
-        >MUON3D</span>
-        {{ ' ' }}
-        <span
-          class="app-header__brand-rule"
-          aria-hidden="true"
-        />
-        <span
-          class="app-header__product"
-          data-tid="header-product"
-        >Control</span>
-      </router-link>
-
       <printer-switch-button v-if="printerFrame" />
       <nav
         v-else-if="!v3 && !onHome"
@@ -232,6 +186,7 @@ import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
+import CloudSuiteSelector from './ProductSwitcher.vue'
 import PrinterSwitchButton from './PrinterSwitchButton.vue'
 import QuickActionsMenu from './QuickActionsMenu.vue'
 import FrameMixin from '@/mixins/frame'
@@ -265,8 +220,7 @@ import type { Device } from '@/store/power/types'
     AppUploadAndPrintBtn,
     PrinterSwitchButton,
     QuickActionsMenu,
-    // Keep the explicit async import separate from the auto-registered component.
-    CloudSuiteSelector: () => import('./SuiteSelector.vue')
+    CloudSuiteSelector
   }
 })
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {
@@ -330,7 +284,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     return this.$route.name ?? ''
   }
 
-  /** All printers (`/`): the brand link is the current page there, since no other place in the bar is (KAN-7821). */
   get onHome (): boolean {
     return this.$route?.path === '/'
   }
@@ -901,59 +854,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  .app-header__brand {
-    display: flex;
-    flex: none;
-
-    // One lock-up: MUON3D and Control share a baseline (CONTROL a little smaller, KAN-9443).
-    // The box hugs the text and the bar centres it, in line with the nav and the search.
-    align-items: baseline;
-    align-self: center;
-    padding-right: 8px;
-    color: var(--m3d-text) !important;
-    text-decoration: none;
-
-    // Harry (KAN-7798): text colour, 18px, no tracking. The extra .app-header keeps the
-    // glass look's html[data-m3d-style=glass] .muon-wordmark (muted, .75rem, .24em) from ever winning.
-    .app-header & .muon-wordmark {
-      color: var(--m3d-text);
-      font-size: 18px;
-      letter-spacing: normal;
-    }
-  }
-
-  // The line between MUON3D and the product, as in the suite lock-up (SuiteSelector.vue).
-  .app-header__brand-rule {
-    flex: none;
-    width: 1.5px;
-    height: 13.9px;
-    margin: 0 10px 0 11px;
-    background: var(--m3d-text-muted);
-    opacity: 0.55;
-  }
-
-  .app-header__product {
-    // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
-    color: var(--m3d-accent-text);
-    font-family: var(--m3d-font-display);
-    text-transform: uppercase;
-    font-size: 16px; // KAN-9443: a little smaller than MUON3D (18px), on its baseline; the suite lock-up's size (KAN-13411)
-    letter-spacing: normal;
-    line-height: 1;
-    white-space: nowrap;
-  }
-
-  .app-header__brand--grow {
-    flex: 1 1 0;
-    min-width: 0;
-
-    // A phone's bar has no room for both beside five icons: the product's name alone, as in the suite lock-up (KAN-13411).
-    .app-header__brand-rule,
-    .muon-wordmark {
-      display: none;
-    }
-  }
-
   .app-header__upload {
     display: none;
   }
@@ -1118,8 +1018,14 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     max-width: 100vw;
   }
 
+  // Never overflow-x: clip here: Safari 27 cuts at the bottom as well, and the product menu, which hangs out of the bar, isn't
+  // drawn (KAN-14822). What is cut at the sides doesn't widen the page either: the bar has contain: layout.
+  .app-header {
+    contain: layout;
+  }
+
   .app-header :deep(.v-toolbar__content) {
-    overflow-x: clip;
+    clip-path: inset(-100vh 0);
   }
 
   .app-header:has(.app-header__stop) :deep(.v-toolbar__content) {
@@ -1173,10 +1079,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     .app-header__actions,
     .app-header__actions :deep(> *) {
       flex: none;
-    }
-
-    .app-header__brand--grow {
-      overflow: hidden;
     }
   }
 
@@ -1256,18 +1158,10 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // Narrower windows keep every control at full size: the printer switch
-  // gives up width first (its status line has its own ellipsis), then the
-  // wordmark goes, as the rail's first icon opens every printer too.
+  // The printer switch gives up width first (its status line has its own ellipsis).
   @media (max-width: 1023px) {
     .app-header :deep(.printer-switch__button) {
       min-width: 0 !important;
-    }
-  }
-
-  @media (max-width: 899px) {
-    .app-header:not(.app-header--phone) .app-header__brand {
-      display: none;
     }
   }
 </style>

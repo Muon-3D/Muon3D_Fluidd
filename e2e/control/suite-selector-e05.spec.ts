@@ -283,13 +283,21 @@ test.describe('cloud', () => {
     expect(context.pages()).toHaveLength(1)
   })
 
-  test('2.1b Slicer stays in this tab', async ({ page, context }) => {
+  test('Slicer follows its own site in this tab', async ({ page, context }) => {
+    const url = 'https://slicer.muon3d.com/'
+    await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '' }))
     await selector(page).click()
+    await expect(page.getByTestId('suite-item-slicer')).toHaveAttribute('href', url)
     await page.getByTestId('suite-item-slicer').click()
-    await expect(page).toHaveURL(/\/slice$/)
-    await expect(selector(page)).toHaveAccessibleName('Muon3D Slicer: switch product')
-    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
+    await expect(page).toHaveURL(url)
     expect(context.pages()).toHaveLength(1)
+  })
+
+  test('a direct Slice link still embeds the slicer within Control', async ({ page }) => {
+    await visit(page, '/slice')
+    await expect(page).toHaveURL(/\/slice$/)
+    await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
+    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
   })
 
   test('2.1b keyboard', async ({ page }) => {
@@ -419,11 +427,52 @@ test.describe('signed in', () => {
 
 test.describe('printerHosted', () => {
   test.use({ printerHosted: true })
-  test('2.1 the top bar existing controls include the printer-origin brand', async ({ page }) => {
+  test('offline Library opens separately and leaves the printer and header stop in place', async ({ page, context }) => {
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await visit(page, `${PRINTER}/jobs`)
+    const stop = page.getByTestId('header-stop')
+    await stop.click({ trial: true })
+    const original = page.url()
+    await context.route('https://library.muon3d.com/**', route => route.abort('internetdisconnected'))
+    await context.setOffline(true)
+    try {
+      await selector(page).click()
+      const library = page.getByTestId('suite-item-library')
+      await expect(menu(page).getByText('These need the internet.', { exact: true })).toBeVisible()
+      await expect(library).toHaveAttribute('target', '_blank')
+      const [tab] = await Promise.all([context.waitForEvent('page'), library.click()])
+      await expect(page).toHaveURL(original)
+      await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
+      await expect(menu(page)).toHaveCount(0)
+      await expect(page.getByText('These need the internet.', { exact: true })).toHaveCount(0)
+      await stop.click({ trial: true })
+      await tab.close()
+    } finally {
+      await context.setOffline(false)
+    }
+  })
+
+  test('2.1 the product menu opens without internet on the printer origin', async ({ page }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await visit(page)
-    await expect(page.getByTestId('header-brand')).toBeVisible()
-    await expect(selector(page)).toHaveCount(0)
+    await expect(page.getByTestId('header-brand')).toHaveCount(0)
+    await expect(selector(page)).toBeVisible()
+    await page.context().setOffline(true)
+    try {
+      await selector(page).click()
+      await expect(menu(page)).toBeVisible()
+      await expect(menu(page).getByRole('menuitem')).toHaveCount(5)
+      await expect(menu(page).getByText('These need the internet.', { exact: true })).toBeVisible()
+      await expect(page.getByTestId('suite-item-control')).toHaveAttribute('aria-current', 'page')
+      for (const id of ['library', 'design', 'slicer', 'store']) {
+        await expect(menu(page).locator(`a[data-tid="suite-item-${id}"]`)).toHaveAttribute('href', /^https:\/\//)
+      }
+      for (const id of ['fleet', 'admin', 'observability']) await expect(page.getByTestId(`suite-item-${id}`)).toHaveCount(0)
+    } finally {
+      await page.context().setOffline(false)
+    }
+    await expect(menu(page)).toBeVisible()
+    await expect(menu(page)).not.toContainText('These need the internet.')
   })
 })
 

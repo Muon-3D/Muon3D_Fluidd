@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { trackTemperatures } from './temperatures'
 import { createAdapter } from './adapters'
 import { foreignRegistry, noteForeignForgotten, setForeignRecords } from './registry'
 import { forgetForeign, getCredentials, readForeign } from './store'
@@ -164,7 +165,8 @@ export async function connectAll (): Promise<void> {
     const adapter = createAdapter(record, credentials)
     adapters.set(record.id, adapter)
     let persistedSerial = record.serial
-    adapter.onStatus(status => {
+    adapter.onStatus(trackTemperatures(status => {
+      if (adapters.get(record.id) !== adapter) return
       Vue.set(liveForeign.status, record.id, status)
       if (record.serial && record.serial !== persistedSerial) {
         persistedSerial = record.serial
@@ -172,7 +174,7 @@ export async function connectAll (): Promise<void> {
           .then(({ updateForeign }) => updateForeign(record.id, { serial: record.serial }))
           .catch(() => {})
       }
-    })
+    }))
     await adapter.connect().catch(() => {
       Vue.set(liveForeign.status, record.id, { ...liveForeign.status[record.id], state: 'offline' })
     })

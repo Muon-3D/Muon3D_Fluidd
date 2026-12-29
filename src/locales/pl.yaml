@@ -1,4 +1,16 @@
 app:
+  heater_state:
+    unknown: "Brak danych"
+    noPlate: "Brak płyty"
+    hot: "Gorące"
+    chamber: "Komora"
+    "off": "Wył."
+    heating: "Grzanie"
+    cooling: "Stygnie"
+    holding: "U celu"
+    old: "Poprzednio"
+    nozzle: "Dysza"
+    bed: "Stół"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

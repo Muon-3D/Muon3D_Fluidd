@@ -1,30 +1,6 @@
 import { colourName } from '@/services/control/model'
 
-/** A heater's tile: its temperature, its target, and in words how close it is. */
-export interface HeaterTile {
-  temperature: number;
-  target: number;
-  status: 'unknown' | 'off' | 'heating' | 'cooling' | 'at temperature';
-  /** 0 to 1, how far it has come from cold to its target, for the bar under it. */
-  progress: number;
-}
-
-/** Within this many °C of its target a heater is at temperature: the deadband that keeps sensor noise from flickering Heating/Cooling (KAN-9460). */
-export const HEATER_DEADBAND_C = 2
-
-/**
- * The same, while a print runs (KAN-2499): the part fan or a new layer's target takes a nozzle a few degrees off
- * for a moment, which is not the printer heating up again.
- */
-export const HEATER_PRINTING_DEADBAND_C = 8
-
-export function heaterTile (temperature: number, target: number, ambient = 22, printing = false): HeaterTile {
-  if (!Number.isFinite(temperature) || !Number.isFinite(target)) return { temperature, target, status: 'unknown', progress: 0 }
-  if (!target) return { temperature, target: 0, status: 'off', progress: 0 }
-  const progress = Math.min(1, Math.max(0, (temperature - ambient) / Math.max(1, target - ambient)))
-  if (Math.abs(temperature - target) <= (printing ? HEATER_PRINTING_DEADBAND_C : HEATER_DEADBAND_C)) return { temperature, target, status: 'at temperature', progress: 1 }
-  return { temperature, target, status: temperature < target ? 'heating' : 'cooling', progress }
-}
+export { heaterTile, HEATER_DEADBAND_C, HEATER_PRINTING_DEADBAND_C, HEATER_HOT_WARN_C, type HeaterTile } from '@/services/heater'
 
 /** Grams if the slicer said how heavy, else metres: "3.1 of 7.5 g", "1.04 of 2.51 m". */
 export function filamentFact (usedMm: number, totalMm: number | null, totalGrams: number | null): string | null {

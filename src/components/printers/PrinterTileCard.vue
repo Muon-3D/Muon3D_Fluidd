@@ -121,6 +121,11 @@
         />
         {{ detailText }}
       </span>
+      <span
+        v-for="line in tile.heaterLines"
+        :key="line"
+        class="heater-line"
+      >{{ line }}</span>
     </div>
 
     <div
@@ -239,6 +244,11 @@
           />
           {{ detailText }}
         </span>
+        <span
+          v-for="line in tile.heaterLines"
+          :key="line"
+          class="heater-line"
+        >{{ line }}</span>
         <span
           v-if="warning && !isDisabled"
           class="tile__warning"
@@ -955,4 +965,5 @@ export default class PrinterTileCard extends Vue {
     align-self: center;
     margin-top: 0;
   }
+  .heater-line { display: block; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 </style>

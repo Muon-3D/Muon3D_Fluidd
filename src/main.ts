@@ -24,6 +24,7 @@ import VueMeta from 'vue-meta'
 // Init.
 import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
+import { observeDeletionState } from './services/muon-cloud/deletion'
 import { initCloud, onPrinterUnlinked, reconcileStoredSession } from './services/muon-cloud/state'
 import { setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { askAgainWhenSeen, startSession } from './services/startup/session-start'
@@ -34,6 +35,7 @@ import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallb
 import { connectedEndpointId } from './services/people-access/identity'
 import { currentOpenGeneration, sinceAllPrinters } from './services/printer-pages/generation'
 import { answersPlain, connectByAddress, directFailure } from './services/muon-cloud/direct-address'
+import { leavePageAfterStops } from './services/control/leave-page'
 import { askAfterOpen, askBeforeReconnect } from './services/control/after-open'
 import {
   activeSlug,
@@ -68,8 +70,18 @@ import { startFirstPaint } from './services/startup/first-paint/state'
 import Blur from '@/directives/blur'
 import { restoreUiStyle } from '@/util/ui-style'
 import { followStartup } from '@/services/startup/heard'
+import { loadForeignRecords, startFirstRead } from './services/foreign-printers/load'
 import { isHostedControl } from '@/services/panel-keyboard'
 import { followMotionSetting } from '@/services/m1-3d/device-settings'
+
+// A late import can still start this page while a retry is offered.
+// Install the departure guard even if navigation already won.
+const startup = window.muonStartup
+if (startup) {
+  startup.leave = leavePageAfterStops
+  if (!startup.pending()) throw new Error('Startup no longer active')
+  startup.progress?.()
+}
 
 // KAN-2198: no automatic sign-in trip away from a printer's page while a file is uploading to it.
 setPageBusyCheck(() => store.state.files.uploads.length > 0)
@@ -84,7 +96,7 @@ setLoaderProgress(0.8)
 // loader's wordmark stays when there is none (/setup, /sign-in, first run).
 const cachedSlot = document.querySelector<HTMLElement>(`#${LOADER_ID} .muon-loader__cached`)
 // First paint (KAN-5929, flag) takes the whole first screen: the cached last state would sit under it.
-startupState.cachedShown = !firstPaintEnabled() && !!cachedSlot && renderCachedState(cachedSlot, readSnapshot(), window.location.pathname)
+startupState.cachedShown = !firstPaintEnabled() && !!cachedSlot && renderCachedState(cachedSlot, readSnapshot(), window.location.pathname, { $i18n: i18n })
 if (startupState.cachedShown) document.getElementById(LOADER_ID)?.classList.add('muon-loader--cached')
 
 // Directives...
@@ -94,6 +106,7 @@ Vue.directive('blur', Blur)
 Vue.component('EChart', () => import('./vue-echarts-chunk'))
 
 // Use any Plugins
+Vue.use(observeDeletionState)
 Vue.use(FiltersPlugin)
 Vue.use(VueMeta)
 Vue.use(ColorSetPlugin, {})
@@ -126,6 +139,7 @@ window.muonTheme?.subscribe(() => store.dispatch('config/applyAppearance'))
 if (firstPaintEnabled()) startFirstPaint()
 
 const mountApp = () => {
+  if (startup && !startup.mount()) return
   Vue.config.productionTip = false
   new Vue({
     i18n,
@@ -168,22 +182,25 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
  */
 function bootControl () {
   const session = startSession()
-  session.known.then(() => startApp(session.checked))
+  // Only read local records here. Keep publication and connections behind the same session and appInit gates.
+  const savedPrinters = startFirstRead()
+  session.known.then(() => startApp(session.checked, savedPrinters))
 }
 
-function startApp (sessionCheck: Promise<void>) {
+function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof startFirstRead>) {
+  if (startup && !startup.pending()) return
+  startup?.progress?.()
   // The check at accounts and appInit run independently: even a stalled service
   // must not hold up mounting the app, its emergency stop included. initCloud
   // adopts its result later; until then a printer page opens nothing by its name
   // alone (sessionUnknown, KAN-13799).
   onPrinterUnlinked(forgetUnlinkedPrinter)
-  // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
-  // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
-  const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
   // The first page's own chunk comes beside appInit; a warm load would otherwise wait for the router to ask for it.
   fetchFirstPage()
   appInit()
     .then(async (config: InitConfig) => {
+      if (startup && !startup.pending()) return
+      startup?.progress?.()
       consola.debug('Loaded App Configuration', config)
       // KAN-12618: read now, before anything awaits: a later open changes what is active.
       const loadGeneration = currentOpenGeneration()
@@ -197,17 +214,18 @@ function startApp (sessionCheck: Promise<void>) {
           // KAN-9701: an IndexedDB that never answers must not hold up the mount. The first read waits 0.3 s;
           // then the app mounts with the saved browser-only printers marked as loading (not as none), and they
           // are merged in when the database answers.
-          const { loadForeignRecords } = await import('./services/foreign-printers/load')
           await loadForeignRecords(() => {
             import('./services/foreign-printers/live').then(live => live.connectLate()).catch(() => {})
             // An address that named one of them was waiting for it.
             const wanted = router.currentRoute?.params?.printer
             if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
-          }, undefined, savedPrinters)
+          }, undefined, savedPrinters())
         }
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)
       }
+
+      if (startup && !startup.pending()) return
 
       // Init the socket plugin
       Vue.use(SocketPlugin, {
@@ -283,6 +301,9 @@ function startApp (sessionCheck: Promise<void>) {
       }))
     })
     .catch((e) => {
+      // A failed host read has already had its one fallback.
+      if (startup) startup.giveUp()
+      else document.getElementById(LOADER_ID)?.classList.add('muon-loader--failed')
       consola.debug('Error attempting to init App:', e)
     })
 }

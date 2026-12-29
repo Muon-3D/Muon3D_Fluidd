@@ -11,6 +11,7 @@
  * Imports only the pure filament-record reader (no store, no network), so both callers can use it without a cycle.
  */
 
+import { plateState } from '@/services/plate/reading'
 import { readFilamentRecord } from '@/services/control/filament-record'
 
 /** A printer's live state. `reachable` and `error` say how the read went. */
@@ -27,6 +28,7 @@ export interface PrinterStatus {
   filamentUsed?: number;
   extruder?: { temperature: number, target: number };
   bed?: { temperature: number, target: number };
+  plate?: ReturnType<typeof plateState>;
   position?: number[];
   /** Machine faults the printer reports (m1_machine.faults): codes, empty when none or when it has no such object. */
   faults?: string[];
@@ -61,7 +63,8 @@ export const STATUS_OBJECTS = [
   'gcode_move=speed_factor,extrude_factor',
   'webhooks',
   'save_variables',
-  'm1_machine=faults'
+  'm1_machine=faults,conditions',
+  'bed_removal_detector=bedRemoved'
 ].join('&')
 
 export const STATUS_QUERY = `/printer/objects/query?${STATUS_OBJECTS}`
@@ -101,6 +104,7 @@ export function statusFrom (s: Record<string, any>): Omit<PrinterStatus, 'reacha
     filamentUsed: s.print_stats?.filament_used,
     extruder: s.extruder,
     bed: s.heater_bed,
+    plate: plateState(s, !!s.m1_machine, s.heater_bed?.temperature),
     position: s.toolhead?.position,
     speedFactor: s.gcode_move?.speed_factor,
     extrudeFactor: s.gcode_move?.extrude_factor,

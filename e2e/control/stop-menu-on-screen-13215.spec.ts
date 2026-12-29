@@ -1,11 +1,12 @@
 /**
  * KAN-13215: Emergency stop is wholly on the screen, with nothing over it, as any printer's menu opens: whatever the
  * window's size, the printer's place in the list and how far the page is scrolled. It stands still from the first frame
- * it is drawn, also while the list changes, and no menu lies over another printer's three dots.
+ * it is drawn, also while the list changes, and every menu must be reached clear of every printer's three dots.
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { NEARBY, threeNearby } from './three-nearby'
+import { inspectMenu, type CoveredDots } from './menu-layout'
 import { intoView } from './cards-still'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
@@ -87,29 +88,31 @@ const watch = (page: Page) => page.evaluate(() => {
   look()
 })
 
-/** What is wrong with the open menu of the dots at `index`, in words. Empty when all is as it must be. */
-const wrong = (page: Page, index: number) => entry(page).evaluate((el, { dots, index }) => {
-  const said: string[] = []
-  const r = el.getBoundingClientRect()
-  if (r.top < 0 || r.left < 0 || r.bottom > window.innerHeight || r.right > document.documentElement.clientWidth) {
-    said.push(`off the screen at ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`)
-  }
-  for (const [x, y] of [[r.width / 2, r.height / 2], [4, 4], [r.width - 4, 4], [4, r.height - 4], [r.width - 4, r.height - 4]]) {
-    const top = document.elementFromPoint(r.x + x, r.y + y)
-    if (!el.contains(top)) said.push(`under ${top?.tagName}.${top?.getAttribute('class')?.split(' ')[0]} at ${Math.round(x)},${Math.round(y)}`)
-  }
-  // The menu over any three dots: a second press there would find another printer's stop, or one never meant.
-  const m = el.closest('.v-menu__content')!.getBoundingClientRect()
-  document.querySelectorAll(dots).forEach((other, i) => {
-    const o = other.getBoundingClientRect()
-    if (o.width && Math.min(o.right, m.right) - Math.max(o.left, m.left) >= 1 && Math.min(o.bottom, m.bottom) - Math.max(o.top, m.top) >= 1) {
-      said.push(`over ${i === index ? 'its own' : other.getAttribute('aria-label')} dots: ${[m.left, m.top, m.right, m.bottom].map(Math.round)} on ${[o.left, o.top, o.right, o.bottom].map(Math.round)}`)
-    }
-  })
-  const seen = [...new Set((window as any).__seen as string[])]
-  if (seen.length !== 1) said.push(`moved: ${seen.slice(0, 5).join(' | ')}`)
-  return said
-}, { dots: DOTS, index })
+const wrong = async (page: Page, index: number) => (await entry(page).evaluate(inspectMenu, { dots: DOTS, index })).said
+
+/** One press on the picture outside the menu, then one at the original point. No scrolling or retrying either press. */
+async function switchPrinter (page: Page, touch: boolean, target: CoveredDots) {
+  const press = (x: number) => touch ? page.touchscreen.tap(x, target.y) : page.mouse.click(x, target.y)
+  const dots = page.locator(DOTS).nth(target.index)
+  const outside = await dots.evaluate((el, y) => {
+    const stage = el.closest('.now')!.querySelector('.now__stage')!
+    const r = stage.getBoundingClientRect()
+    const x = r.x + r.width / 2
+    if (!stage.contains(document.elementFromPoint(x, y))) throw new Error('No clear press on the picture')
+    return x
+  }, target.y)
+  await press(outside)
+  await expect(entry(page)).toHaveCount(0)
+  await expect(page.locator('.v-menu__content:visible')).toHaveCount(0)
+  await expect(dots).toHaveAccessibleName(target.name)
+  expect(await dots.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), target)).toBe(true)
+  await watch(page)
+  await press(target.x)
+  await expect(dots).toHaveAttribute('aria-expanded', 'true')
+  await expect(entry(page)).toHaveAccessibleName(target.name.replace(/^Printing options for /, 'Emergency stop, '))
+  await page.waitForTimeout(520)
+  expect(await wrong(page, target.index), target.name).toEqual([])
+}
 
 /** The window's sizes with a browser's bars taken off a phone's, turned, and computers', one of them low. */
 const WITH_NOTICES = [[390, 664], [375, 553], [844, 340], [390, 844], [320, 568], [1280, 420], [1440, 900]] as const
@@ -148,13 +151,19 @@ for (const view of ['cards', 'list']) {
         const end = await scroll()
         for (const dots of await pressable(page)) {
           if (reached.has(dots.index)) continue
-          reached.add(dots.index)
           await scroll()
           await watch(page)
           const index = await pressDots(page, dots.name, hasTouch, dots.name)
           await expect(entry(page), dots.name).toBeVisible()
           await page.waitForTimeout(520)
-          for (const what of await wrong(page, index)) off.push(`${dots.name}: ${what}`)
+          await expect(entry(page)).toHaveAccessibleName(dots.name.replace(/^(More actions|Options|Printing options) for /, 'Emergency stop, '))
+          const { said, covered } = await entry(page).evaluate(inspectMenu, { dots: DOTS, index, switching: true })
+          for (const what of said) off.push(`${dots.name}: ${what}`)
+          if (covered.length) {
+            expect(covered).toHaveLength(1)
+            await switchPrinter(page, hasTouch, covered[0])
+            // Still require the original menu clear of ALL dots further down the page.
+          } else reached.add(dots.index)
           await page.keyboard.press('Escape')
           await expect(entry(page)).toHaveCount(0)
         }

@@ -57,6 +57,14 @@ describe('PrinterStill', () => {
     expect(eagerWrapper.find('img').attributes('loading')).toBe('eager')
   })
 
+  it('in a row, where the dark picture can’t be made out: the near one, without a background', () => {
+    for (const dark of [true, false]) {
+      const img = mount(PrinterStill, { propsData: { size: 'row' }, mocks: { $store: makeStore(dark) } }).find('img')
+      expect(img.attributes('src')).toContain('m1-thumb')
+      expect(img.attributes('width')).toBe(img.attributes('height'))
+    }
+  })
+
   it('cut size is 140 by 112', () => {
     const wrapper = mount(PrinterStill, {
       propsData: { size: 'cut' },
@@ -67,6 +75,17 @@ describe('PrinterStill', () => {
     const el = wrapper.element as HTMLElement
     expect(el.style.width).toBe('140px')
     expect(el.style.height).toBe('112px')
+  })
+
+  it('never shows a leftover print on an offline card in either theme', async () => {
+    for (const dark of [true, false]) {
+      const wrapper = mount(PrinterStill, { propsData: { printing: true }, mocks: { $store: makeStore(dark) } })
+      const theme = dark ? 'dark' : 'light'
+      expect(wrapper.get('img').attributes('src')).toContain('m1-card-' + theme)
+      await wrapper.setProps({ offline: true })
+      expect(wrapper.get('img').attributes('src')).toContain('m1-card-empty-' + theme)
+      wrapper.destroy()
+    }
   })
 
   it('offline dims to 0.35', () => {

@@ -1,3 +1,5 @@
+import { liveHeater, type HeaterHistory } from '@/services/heater'
+import { presenceClock } from '@/services/muon-cloud/local-presence'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -46,6 +48,8 @@ function placesOf (page: object): Places {
 export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
   readonly mixedContentNote = "Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open Control in Chrome."
 
+  private readonly heaterHistory = new Map<string, HeaterHistory>()
+
   /** The print on the printer Fluidd is on now, from its own socket. */
   get activeJob (): TileJob | null {
     if (!this.printerPrinting && !this.printerPaused) return null
@@ -58,8 +62,8 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
       secondsLeft: left > 0 ? left : null,
       layer: (this.$store.getters['printer/getPrintLayer'] as number) || null,
       layers: (this.$store.getters['printer/getPrintLayers'] as number) || null,
-      nozzle: typeof printer.extruder?.temperature === 'number' ? Math.round(printer.extruder.temperature) : null,
-      bed: typeof printer.heater_bed?.temperature === 'number' ? Math.round(printer.heater_bed.temperature) : null,
+      nozzle: Number.isFinite(printer.extruder?.temperature) ? Math.round(printer.extruder.temperature) : null,
+      bed: Number.isFinite(printer.heater_bed?.temperature) ? Math.round(printer.heater_bed.temperature) : null,
       nozzleTarget: typeof printer.extruder?.target === 'number' ? printer.extruder.target : null,
       bedTarget: typeof printer.heater_bed?.target === 'number' ? printer.heater_bed.target : null,
       material: loadedRecord(printer.save_variables?.variables) ?? null
@@ -69,14 +73,13 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
   /** Heater temperatures of the printer Fluidd is on now, even while idle. */
   get activeTemps (): TileTemps | null {
     const printer = this.$store.state.printer.printer
-    const nozzle = typeof printer.extruder?.temperature === 'number' ? Math.round(printer.extruder.temperature) : null
-    const bed = typeof printer.heater_bed?.temperature === 'number' ? Math.round(printer.heater_bed.temperature) : null
-    if (nozzle === null && bed === null) return null
+    if (!printer.extruder && !printer.heater_bed) return null
     return {
-      nozzle,
-      bed,
-      nozzleTarget: typeof printer.extruder?.target === 'number' ? printer.extruder.target : null,
-      bedTarget: typeof printer.heater_bed?.target === 'number' ? printer.heater_bed.target : null
+      readings: { nozzle: liveHeater(this.$store, 'extruder'), bed: liveHeater(this.$store, 'heater_bed') },
+      nozzle: printer.extruder?.temperature ?? null,
+      bed: printer.heater_bed?.temperature ?? null,
+      nozzleTarget: printer.extruder?.target ?? null,
+      bedTarget: printer.heater_bed?.target ?? null
     }
   }
 
@@ -87,6 +90,7 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
   /** Another account, or none: every tile starts its "Connecting" limit afresh. */
   @Watch('account')
   onAccountChanged () {
+    this.heaterHistory.clear()
     connectingWatch.reset()
     this.connectingTick++
   }
@@ -123,6 +127,9 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
       status: cloudState.status,
       activeJob: this.activeJob,
       activeTemps: this.activeTemps,
+      heaterHistory: this.heaterHistory,
+      words: this,
+      now: presenceClock(),
       signedIn: !!this.account,
       routeHold,
       connecting: connectingWatch,

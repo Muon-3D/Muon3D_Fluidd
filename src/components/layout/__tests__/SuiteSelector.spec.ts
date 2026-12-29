@@ -1,10 +1,12 @@
-import Vue from 'vue'
+import Vue, { watch } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { cloudState } from '@/services/muon-cloud/state'
+import { cloudUnreachable, noteCloudReached, noteCloudUnreachable } from '@/services/muon-cloud/outage'
 import { stopMarks, stopState } from '@/services/control/emergency-stop'
 import { running } from '@/services/control/stop-running'
 import { countedSend } from '@/services/print-many/sends-running'
+import list from '@/services/suite/muon-products.json'
 import SuiteSelector from '../SuiteSelector.vue'
 
 vi.mock('@/services/muon-cloud/state', async () => {
@@ -24,11 +26,13 @@ function signIn (staff_role: unknown) {
   cloudState.account = { id: 'a', staff_role } as typeof cloudState.account
 }
 
-function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: boolean }> = []) {
+function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: boolean }> = [], hosted = true) {
   const push = vi.fn().mockResolvedValue(undefined)
+  const route = Vue.observable({ path, name: '', fullPath: path })
+  const getters = { 'config/getHostConfig': { hosted } }
   const wrapper = mount(SuiteSelector, {
     attachTo: document.body,
-    mocks: { $route: { path }, $router: { push }, $store: { state: { files: { uploads } } } },
+    mocks: { $route: route, $router: { push }, $store: { getters, state: { files: { uploads } } } },
     stubs: {
       FrameIcon: { props: ['name'], template: '<svg :data-icon="name" />' },
       SuiteQrCode: { props: ['value'], template: '<canvas :data-value="value" />' }
@@ -38,7 +42,7 @@ function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: bo
   const row = (id: string) => wrapper.find(`[data-tid="suite-item-${id}"]`)
   const key = (key: string) => wrapper.find('[role="menu"]').trigger('keydown', { key })
   const qr = () => wrapper.find('[data-tid="suite-app-qr"] canvas')
-  return { wrapper, push, trigger, row, key, qr }
+  return { wrapper, push, trigger, row, key, qr, route }
 }
 
 // The phone app has no address yet, so the list hides it: the code's behaviour is tried against a list that has one.
@@ -63,11 +67,106 @@ afterEach(async () => {
 })
 
 describe('SuiteSelector', () => {
-  it('has Library as a native link and Slicer as a page of Control, reachable by keyboard', async () => {
+  const internet = 'These need the internet.'
+
+  it('shows a single offline line only in the printer menu and keeps Library separate through recovery', async () => {
+    const { wrapper, trigger, row, key, push } = selector('/printer', [], false)
+    try {
+      window.dispatchEvent(new Event('offline'))
+      await trigger.trigger('click')
+      expect(wrapper.get('[role=menu]').findAll('.mh-note').wrappers.map(w => w.text())).toEqual([internet])
+      expect(wrapper.text()).not.toMatch(/error/i)
+      await key('ArrowDown')
+      window.dispatchEvent(new Event('online'))
+      await Vue.nextTick()
+      expect(wrapper.text()).not.toContain(internet)
+      expect(document.activeElement).toBe(row('library').element)
+      window.dispatchEvent(new Event('offline'))
+      await Vue.nextTick()
+      expect(wrapper.get('[role=menu]').text()).toContain(internet)
+      const library = row('library')
+      library.element.addEventListener('click', e => e.preventDefault(), { once: true })
+      await library.trigger('click')
+      expect(library.attributes('target')).toBe('_blank')
+      expect(push).not.toHaveBeenCalled()
+      expect(wrapper.text()).not.toContain(internet)
+    } finally {
+      wrapper.destroy()
+      window.dispatchEvent(new Event('online'))
+    }
+  })
+
+  it('updates the open printer menu on a missed cloud answer, an answer and expiry', async () => {
+    vi.useFakeTimers()
+    const { wrapper, trigger } = selector('/', [], false)
+    try {
+      await trigger.trigger('click')
+      expect(wrapper.text()).not.toContain(internet)
+      noteCloudUnreachable()
+      await Vue.nextTick()
+      expect(wrapper.get('[role=menu]').text()).toContain(internet)
+      noteCloudReached()
+      await Vue.nextTick()
+      expect(wrapper.text()).not.toContain(internet)
+      noteCloudUnreachable()
+      await Vue.nextTick()
+      expect(wrapper.text()).toContain(internet)
+      vi.advanceTimersByTime(60_000)
+      await Vue.nextTick()
+      expect(wrapper.text()).not.toContain(internet)
+    } finally {
+      wrapper.destroy()
+      noteCloudReached()
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves hosted Control unchanged even offline with no cloud answer', async () => {
+    const { wrapper, trigger, row } = selector()
+    // Existing connection banners read this on demand. Menu updates must not wake them.
+    const changed = vi.fn()
+    const unwatch = watch(cloudUnreachable, changed)
+    try {
+      window.dispatchEvent(new Event('offline'))
+      noteCloudUnreachable()
+      await trigger.trigger('click')
+      expect(wrapper.text()).not.toContain(internet)
+      expect(row('library').attributes('target')).toBeUndefined()
+      expect(changed).not.toHaveBeenCalled()
+    } finally {
+      unwatch()
+      wrapper.destroy()
+      noteCloudReached()
+      window.dispatchEvent(new Event('online'))
+    }
+  })
+
+  it('keeps printer-served Control open for every product and staff link even when idle', async () => {
+    const { wrapper, trigger, row, push } = selector('/printer/slice', [], false)
+    await trigger.trigger('click')
+    expect(row('library').attributes('target')).toBe('_blank')
+    signIn('admin')
+    await Vue.nextTick()
+    for (const id of ['library', 'design', 'slicer', 'store', 'fleet', 'admin', 'observability']) {
+      const link = row(id)
+      expect(link.element.tagName, id).toBe('A')
+      expect(link.attributes(), id).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' })
+      expect(link.attributes('aria-label'), id).toMatch(/opens in a new tab$/)
+    }
+    expect(row('control').attributes('aria-current')).toBe('page')
+    await row('control').trigger('click')
+    expect(push).toHaveBeenCalledWith('/')
+    wrapper.destroy()
+  })
+
+  it('offers Library and Slicer as native links reachable by keyboard even within Slice', async () => {
     const { wrapper, trigger, row, key, push } = selector('/slice')
     await trigger.trigger('click')
-    expect(row('slicer').attributes('aria-current')).toBe('page')
-    expect(row('control').attributes('aria-current')).toBeUndefined()
+    expect(row('control').attributes('aria-current')).toBe('page')
+    expect(row('slicer').attributes('aria-current')).toBeUndefined()
+    expect(row('slicer').element.tagName).toBe('A')
+    expect(row('slicer').attributes('href')).toBe(list.products.find(p => p.id === 'slicer')!.address)
+    expect(row('slicer').attributes('target')).toBeUndefined()
     expect(document.activeElement).toBe(row('control').element)
     await key('ArrowDown')
     const library = row('library')
@@ -84,7 +183,7 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
-  it.each([['/', 'Control'], ['/slice', 'Slicer']])('at %s the bar names the product the menu ticks: %s', async (path, name) => {
+  it.each([['/', 'Control'], ['/slice', 'Control']])('at %s the bar names the product the menu ticks: %s', async (path, name) => {
     const { wrapper, trigger, row } = selector(path)
     // Two words, not "MUON3DControl": the button's name has to hold the words people see.
     const seen = trigger.text().replace(/\s+/g, ' ')
@@ -93,6 +192,35 @@ describe('SuiteSelector', () => {
     expect(trigger.attributes('aria-label')!.toLowerCase()).toContain(seen.toLowerCase())
     await trigger.trigger('click')
     expect(row(name.toLowerCase()).attributes('aria-current')).toBe('page')
+    wrapper.destroy()
+  })
+
+  it('closes the menu on navigation to either Slice route and keeps Control current', async () => {
+    const { wrapper, route, row } = selector()
+    const button = () => wrapper.get('[data-tid=suite-selector]')
+    for (const [name, path] of [['Slice', '/printer/slice'], ['Slice (no printer)', '/slice']]) {
+      await button().trigger('click')
+      Object.assign(route, { name, path, fullPath: path })
+      await Vue.nextTick()
+      expect(wrapper.find('[role=menu]').exists()).toBe(false)
+      expect(button().attributes('aria-label')).toBe('Muon3D Control: switch product')
+      await button().trigger('click')
+      expect(row('control').attributes('aria-current')).toBe('page')
+      await button().trigger('click')
+    }
+    wrapper.destroy()
+  })
+
+  it('follows Slicer without pushing a route, and Control returns to All printers locally', async () => {
+    const { wrapper, trigger, row, push } = selector('/printer/slice')
+    await trigger.trigger('click')
+    const slicer = row('slicer')
+    slicer.element.addEventListener('click', e => e.preventDefault(), { once: true })
+    await slicer.trigger('click')
+    expect(push).not.toHaveBeenCalled()
+    await trigger.trigger('click')
+    await row('control').trigger('click')
+    expect(push).toHaveBeenCalledWith('/')
     wrapper.destroy()
   })
 
@@ -124,6 +252,12 @@ describe('SuiteSelector', () => {
     const busy = selector('/', [{ complete: false, cancelled: false }])
     await busy.trigger.trigger('click')
     expect(busy.row('library').attributes()).toMatchObject(newTab)
+    expect(busy.row('slicer').attributes()).toMatchObject({
+      href: 'https://slicer.muon3d.com/',
+      target: '_blank',
+      rel: 'noopener',
+      'aria-label': 'Slicer Prepare a model for the M1, opens in a new tab'
+    })
     expect(busy.wrapper.find('[data-tid="suite-menu-note"]').text()).toBe('Opens in a new tab, so the upload carries on.')
     busy.wrapper.destroy()
 

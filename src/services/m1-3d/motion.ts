@@ -1,4 +1,4 @@
-import type { Move } from '@/store/gcodePreview/types'
+import type { Move } from '@/services/gcode-preview/moves'
 
 /**
  * Where the head is between the printer's updates.

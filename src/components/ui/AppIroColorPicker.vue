@@ -7,7 +7,6 @@
 <script lang="ts">
 import { Component, Vue, Prop, Ref, Watch, VModel } from 'vue-property-decorator'
 import iro from '@jaames/iro'
-import { IroColor } from '@irojs/iro-core'
 import type { ColorPickerProps, IroColorPicker } from '@jaames/iro/dist/ColorPicker'
 
 @Component({})
@@ -48,7 +47,7 @@ export default class AppColorPicker extends Vue {
     }
   }
 
-  handleColorChange (color: IroColor) {
+  handleColorChange (color: iro.Color) {
     this.inputValue = color.hexString
   }
 }

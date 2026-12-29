@@ -72,7 +72,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import OverviewMixin from '@/mixins/overview'
+import { OverviewTileMixin } from '@/mixins/overview'
 import { signed, type TileMenuItem } from '@/services/overview/tiles'
 import TileShell from './TileShell.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
@@ -85,7 +85,7 @@ import { meshSpan, zNudgeRefusal } from '@/services/control/safe-move'
  * the three dots, and only for printers that can.
  */
 @Component({ components: { TileShell, SegPicker } })
-export default class ZOffsetTile extends Mixins(OverviewMixin) {
+export default class ZOffsetTile extends Mixins(OverviewTileMixin) {
   open = false
   step = 0.005
   readonly stepOptions: SegOption[] = [0.005, 0.01, 0.025, 0.05].map(v => ({ value: v, label: String(v) }))

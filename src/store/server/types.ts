@@ -5,16 +5,8 @@ export interface ServerState {
   peripherals: Peripherals;
   can_uuids: Record<string, CanbusUuid[]> | null;
   config: ServerConfig;
-  moonraker_stats: ServerSystemStat[];
   throttled_state: ServerThrottledState | null;
   cpu_temp: number | null;
-}
-
-export interface ServerSystemStat {
-  time: number;
-  cpu_usage: number;
-  memory: number;
-  mem_units: string;
 }
 
 export interface ServerThrottledState {

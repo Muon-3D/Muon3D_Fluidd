@@ -76,7 +76,7 @@ test.describe('desktop pointer', () => {
     await expect(page.getByTestId('m1-part-plate')).toHaveAttribute('aria-pressed', 'true')
     const label = page.getByTestId('m1-parts-label')
     await expect(label).toContainText('Build plate')
-    await expect(label).toContainText(/°C · (mesh loaded|no mesh)/)
+    await expect(label).toContainText(/\d+° At temperature · (mesh loaded|no mesh)/)
     await expect(page.locator('.m1-parts__leader line')).toHaveCount(1)
     // Selected, it stays named while the pointer is on the stage; off the stage it lets go (Jack, 11 Nov, KAN-2093).
     await page.waitForTimeout(500)
@@ -120,7 +120,7 @@ test('the keyboard reaches every part: arrows and 1–4 move, Esc clears', async
   await page.keyboard.press('ArrowRight')
   await expect(page.getByTestId('m1-part-toolhead')).toBeFocused()
   await expect(label).toHaveAttribute('data-part', 'toolhead')
-  await expect(page.getByTestId('m1-part-toolhead')).toHaveAttribute('aria-label', /^Toolhead, \d+ °C · (homed|not homed)$/)
+  await expect(page.getByTestId('m1-part-toolhead')).toHaveAttribute('aria-label', /^Toolhead, \d+° At temperature · (homed|not homed)$/)
 
   await page.keyboard.press('4')
   await expect(page.getByTestId('m1-part-screen')).toBeFocused()

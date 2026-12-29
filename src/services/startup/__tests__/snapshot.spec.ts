@@ -74,6 +74,8 @@ describe('renderCachedState', () => {
     expect(renderCachedState(el, snap(), '/boxwood-367a/jobs')).toBe(true)
     expect(el.querySelector('.muon-loader__status-file')?.textContent).toBe('benchy.gcode')
     expect(el.querySelector('.muon-loader__status-temps')?.textContent).toContain('210')
+    expect(el.querySelector('.muon-loader__status-temps')?.textContent).toContain('Nozzle — Unknown · Old 210°')
+    expect(el.querySelector('.muon-loader__status-temps')?.textContent).toContain('Bed — Unknown · Old 60°')
     expect(el.querySelector('.muon-loader__status-when')?.textContent).toContain('as of')
   })
 

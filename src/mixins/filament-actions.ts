@@ -1,3 +1,4 @@
+import { heaterText, heaterWord, liveHeater } from '@/services/heater'
 import Vue from 'vue'
 import { Component, Mixins } from 'vue-property-decorator'
 import ControlMixin from './control'
@@ -105,7 +106,9 @@ export default class FilamentActionsMixin extends Mixins(ControlMixin) {
     if (!this.controlReady || !('command' in plan)) return false
     if ('confirm' in plan) {
       const target = liveTarget(this)
-      const ok = await this.$confirm(plan.confirm.text, {
+      const nozzle = liveHeater(this.$store, 'extruder', this.nozzle)
+      const heat = `${heaterWord(this, 'nozzle')} ${heaterText(this, nozzle).text}`
+      const ok = await this.$confirm(`${plan.confirm.text} ${heat}`, {
         title: plan.confirm.title,
         buttonTrueText: plan.confirm.yes,
         buttonFalseText: plan.confirm.no
