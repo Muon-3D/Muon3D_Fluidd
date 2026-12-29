@@ -34,8 +34,10 @@ import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, 
 import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
 import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
-import { holdMovement } from '@/services/control/movement'
-import { partsReady } from '@/services/setup-anim/readiness'
+import { CHANGED, explain, IN_FLIGHT, runMovement } from '@/services/control/movement'
+import { pressFor, type Expired } from '@/services/control/press'
+import { partsReady, pressExpired } from '@/services/setup-anim/readiness'
+import type { PartsAction } from '@/services/setup-anim/parts'
 import { EventBus } from '@/eventBus'
 import type { LoadedFilament } from '@/services/jobs/model'
 import { fastPercent, materialMaxFlow, peakFlow, speedChoices, type SpeedChoice } from '@/services/control/speed'
@@ -56,6 +58,14 @@ let motionTimer: ReturnType<typeof setTimeout> | null = null
 const peakFlows = new WeakMap<readonly Move[], number | null>()
 
 type Axis = 'X' | 'Y' | 'Z'
+
+interface HandPress {
+  expired?: Expired
+  current?: () => boolean
+  sent?: () => void
+  refused?: (reason: string) => void
+}
+
 export type LimitKey = 'VELOCITY' | 'ACCEL' | 'SQUARE_CORNER_VELOCITY' | 'MINIMUM_CRUISE_RATIO' | 'ACCEL_TO_DECEL'
 
 const limitSetting: Record<LimitKey, string> = {
@@ -81,17 +91,22 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return this.commandControlAvailable && this.klippyReady && this.klippyConnected
   }
 
-  adjustZ (by: number) {
-    if (!this.controlReady || !this.isHomed('Z') || this.hasWait(this.$waits.onZAdjust)) return
-    // Idle, a nudge closer moves the head (MOVE=1): not while a hand move or a
-    // script is still in flight, or it runs from where they leave the head (KAN-1745).
-    if (!this.busy && by < 0) {
-      const wait = this.handMoveWait()
-      if (wait) { this.refuseMove(wait); return }
-    }
-    if (!partsReady(this.$store.state.printer.printer, 'home_z')) return
+  readonly pressFor = pressFor
+
+  adjustZ (by: number, expired = pressExpired()) {
     const command = zAdjustCommand(by, true)
-    if (command) this.sendGcode(command, this.$waits.onZAdjust)
+    if (!command) return
+    const refusal = () => this.controlLock || (!this.isHomed('Z') ? 'Home Z first.' : '') ||
+      (this.hasWait(this.$waits.onZAdjust) ? IN_FLIGHT : '')
+    const why = refusal()
+    if (why) return this.refuseMove(why)
+    const send = () => this.sendGcode(command, this.$waits.onZAdjust)
+    // Layer tuning during a print is already running under the printer's
+    // control. Only an idle adjustment starts a new hand move.
+    if (this.printLocked) return send()
+    runMovement(this, 'home_z', send, {
+      label: 'app.fitted.move', expired, refusal: () => refusal() || (by < 0 ? this.handMoveWait() : '')
+    })
   }
 
   get panelTarget (): string {
@@ -210,7 +225,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * check, the moment the printer is ready. After a few seconds it is dropped,
    * and the page says so. `run` is the whole press.
    */
-  holdMove (run: (panel: ControlMixin) => unknown, ready: () => boolean = () => !this.handMoveWait()) {
+  holdMove (run: (panel: ControlMixin) => unknown, ready: () => boolean, expired: Expired) {
     const target = this.panelTarget
     holdPress(target, () => {
       // The panel that held it may have gone (a view changed under it): another on the same printer makes the press.
@@ -221,7 +236,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
         return
       }
       // A print began, or this is another printer now: the press is moot (Klipper's state decides, the page just doesn't send).
-      if (target !== panel.panelTarget || panel.printLocked) return
+      if (target !== panel.panelTarget || panel.printLocked) return panel.refuseMove(panel.moveLockReason || CHANGED)
       const before = sentCount.n
       run(panel)
       // Taken, then not sent because the printer is now busy with something that isn't this page's move: say so.
@@ -229,7 +244,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
         handState.notice = 'That press was not sent: the printer is busy with something else.'
         handState.noticeKind = 'dropped'
       }
-    }, () => this.isGone() || ready())
+    }, () => this.isGone() || ready(), expired)
   }
 
   get toolhead () {
@@ -644,24 +659,63 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     this.sendHandGcode(['SAVE_GCODE_STATE NAME=_ui_movement', 'G90', ...steps.map(line), 'RESTORE_GCODE_STATE NAME=_ui_movement'].join('\n'))
   }
 
+  /**
+   * A new press may wait behind the previous hand move. A confirmed move
+   * never queues again. Check the axes and plan from the current position
+   * only after the read, even if the person spent time fitting parts.
+   */
+  handStep (action: PartsAction, axes: string, press: HandPress, retry: (panel: ControlMixin, expired: Expired) => void, send: () => boolean): boolean | 'held' {
+    const expired = press.expired ?? pressExpired()
+    const wait = () => axes ? this.handMoveWait() : this.homeMustWait() ? IN_FLIGHT : ''
+    const why = () => {
+      if (press.current?.() === false) return CHANGED
+      if (this.controlLock || this.moveLockReason) return this.controlLock || this.moveLockReason
+      if (axes && !this.isHomed(axes)) return 'Home ' + axes + ' first.'
+      if (axes && ![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return 'Set the jog speeds in Settings first.'
+      return ''
+    }
+    const refuse = (reason: string) => {
+      press.refused?.(reason)
+      return explain(this, reason)
+    }
+    const reason = why()
+    if (reason) return refuse(reason)
+    if (wait() && partsReady(this.$store.state.printer.printer, action)) {
+      this.holdMove(panel => retry(panel, expired), () => !wait(), expired)
+      return 'held'
+    }
+    const result = runMovement(this, action, () => {
+      if (!send()) return false
+      press.sent?.()
+      return true
+    }, {
+      label: axes ? 'app.fitted.move' : '', expired, own: () => this.busyWithOwnMove,
+      refusal: () => why() || wait(), refuse
+    })
+    return typeof result === 'boolean' ? result : 'held'
+  }
+
   /** A step along one axis, cut short at the machine's limits, kept out of the bed's no-go regions. */
-  moveBy (axis: Axis, distance: number) {
-    if (!this.controlReady || this.busy || !this.isHomed(axis) || !Number.isFinite(distance)) return
-    if (![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return
-    if (holdMovement(this, axis === 'Z' ? 'home' : 'home_xy', () => { if (!this.handMoveWait()) this.moveBy(axis, distance) }, 'app.fitted.move', this.busyWithOwnMove)) return
-    if (this.handMoveWait()) { this.holdMove(p => p.moveBy(axis, distance)); return }
+  moveBy (axis: Axis, distance: number, expired = pressExpired()) {
+    if (!Number.isFinite(distance)) return this.refuseMove('Enter a distance to move.')
+    return this.handStep(axis === 'Z' ? 'home' : 'home_xy', axis, { expired },
+      p => p.moveBy(axis, distance, expired), () => this.stepAxis(axis, distance))
+  }
+
+  stepAxis (axis: Axis, distance: number): boolean {
     const i = 'XYZ'.indexOf(axis)
     const signed = this.inverted(axis) ? -distance : distance
     const target = clampTo(this.position[i] + signed, this.axisMin[i], this.axisMax[i])
     const by = Math.round((target - this.position[i]) * 1000) / 1000
-    if (!by) return
+    if (!by) return explain(this, 'The head is already at that limit.')
     const realTo = [0, 1, 2].map(j => Number(this.position[j])) as [number, number, number]
     realTo[i] = target
     const plan = this.planHandMove(realTo)
-    if (!plan.ok) { this.refuseMove(plan.reason); return }
+    if (!plan.ok) return explain(this, plan.reason)
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
     else this.sendHandMove(`${axis}${by}`, axis === 'Z' ? this.zSpeed : this.xySpeed)
     this.markHandMove(realTo, plan.lifted ? plan.steps : null)
+    return true
   }
 
   /**
@@ -669,11 +723,13 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * Sent through moveTo, so it gets the same checks as every hand move
    * (homed, not printing, the hand-move wait and the no-go planner).
    */
-  moveByXY (dx: number, dy: number): boolean | 'held' {
-    if (!this.controlReady || this.busy || !this.isHomed('XY') || !Number.isFinite(dx) || !Number.isFinite(dy)) return false
-    if (![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return false
-    if (holdMovement(this, 'home_xy', () => { if (!this.handMoveWait()) this.moveByXY(dx, dy) }, 'app.fitted.move', this.busyWithOwnMove)) return false
-    if (this.handMoveWait()) { this.holdMove(p => p.moveByXY(dx, dy)); return 'held' }
+  moveByXY (dx: number, dy: number, expired = pressExpired()): boolean | 'held' {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return explain(this, 'Enter a distance to move.')
+    return this.handStep('home_xy', 'XY', { expired },
+      p => p.moveByXY(dx, dy, expired), () => this.stepXY(dx, dy))
+  }
+
+  stepXY (dx: number, dy: number): boolean {
     // Planned from the toolhead (commanded) position and sent as a relative
     // step, as moveBy does, so a position that lags can't swallow a step.
     const realTo = [0, 1, 2].map(j => Number(this.position[j])) as [number, number, number]
@@ -685,7 +741,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       by[i] = Math.round((target - this.position[i]) * 1000) / 1000
       realTo[i] = target
     })
-    if (!by[0] && !by[1]) return false
+    if (!by[0] && !by[1]) return explain(this, 'The head is already at that limit.')
     const plan = this.planHandMove(realTo)
     if (!plan.ok) { this.refuseMove(plan.reason); return false }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
@@ -719,21 +775,25 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   /** To a place given in G-code coordinates, inside the machine and out of the bed's no-go regions. True when it was sent. */
-  moveTo (place: { X?: number, Y?: number, Z?: number }): boolean | 'held' {
-    if (!this.controlReady || this.busy || ![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return false
+  moveTo (place: Place, press: HandPress = {}): boolean | 'held' {
+    const target = { ...place }
+    const axes = (['X', 'Y', 'Z'] as Axis[]).filter(axis => target[axis] !== undefined).join('')
+    if (!axes) return explain(this, 'Nothing to move.')
+    return this.handStep(target.Z === undefined ? 'home_xy' : 'home', axes, press,
+      (p, expired) => p.moveTo(target, { ...press, expired }), () => this.goToPlace(target))
+  }
+
+  goToPlace (place: Place): boolean {
     const parts: string[] = []
     let rate = this.xySpeed
     for (const axis of ['X', 'Y', 'Z'] as Axis[]) {
       const value = place[axis]
       if (value === undefined) continue
       const i = 'XYZ'.indexOf(axis)
-      if (!this.isHomed(axis) || !Number.isFinite(value) || value < this.axisMin[i] || value > this.axisMax[i]) return false
+      if (!Number.isFinite(value) || value < this.axisMin[i] || value > this.axisMax[i]) return explain(this, 'That spot is outside the machine.')
       parts.push(`${axis}${value}`)
       if (axis === 'Z') rate = Math.min(rate, this.zSpeed)
     }
-    if (!parts.length) return false
-    if (holdMovement(this, place.Z === undefined ? 'home_xy' : 'home', () => { if (!this.handMoveWait()) this.moveTo(place) }, 'app.fitted.move', this.busyWithOwnMove)) return false
-    if (this.handMoveWait()) { this.holdMove(p => p.moveTo(place)); return 'held' }
     const offset = this.gcodeOffset ?? [0, 0, 0]
     const realTo = (['X', 'Y', 'Z'] as Axis[]).map((a, i) => place[a] !== undefined ? (place[a] as number) + offset[i] : Number(this.position[i])) as [number, number, number]
     const plan = this.planHandMove(realTo)
@@ -759,15 +819,13 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return partsReady(this.$store.state.printer.printer, 'home_xy')
   }
 
-  home (axes = '') {
-    // Loading: it has not said yet whether a print runs or is paused.
-    if (!this.controlReady || this.busy || this.printerState === 'loading') return
+  home (axes = '', expired = pressExpired()) {
     const action = axes === 'Z' ? 'home_z' : axes === 'XY' ? 'home_xy' : 'home'
-    if (holdMovement(this, action, () => { if (!this.homeMustWait()) this.home(axes) }, '', this.busyWithOwnMove)) return
-    // Home goes behind a move or script still in flight (Klipper would queue it anyway; the page says so), but needs no head position.
-    if (this.homeMustWait()) { this.holdMove(p => p.home(axes), () => !this.homeMustWait()); return }
-    noteSent()
-    this.sendHandGcode(axes ? `G28 ${axes.split('').join(' ')}` : 'G28', this.homeWait(axes))
+    return this.handStep(action, '', { expired }, p => p.home(axes, expired), () => {
+      noteSent()
+      this.sendHandGcode(axes ? `G28 ${axes.split('').join(' ')}` : 'G28', this.homeWait(axes))
+      return true
+    })
   }
 
   homing (axes = ''): boolean {

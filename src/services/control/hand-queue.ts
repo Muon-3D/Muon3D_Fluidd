@@ -78,9 +78,9 @@ function pump () {
  * Hold a press until `ready()` says the printer can take it. One press only: a newer one replaces it.
  * `run` makes the whole press again, with every check, so what was true when it was made is read afresh.
  */
-export function holdPress (printer: string, run: () => void, ready: () => boolean) {
+export function holdPress (printer: string, run: () => void, ready: () => boolean, expired = pressExpired()) {
   clearNotice()
-  pending = { run, ready, expired: retrying?.expired ?? pressExpired(), mark: retrying?.mark ?? interruptMark(), printer }
+  pending = { run, ready, expired: retrying?.expired ?? expired, mark: retrying?.mark ?? interruptMark(), printer }
   handState.held = true
   if (timer === null) timer = setInterval(pump, POLL_MS)
 }

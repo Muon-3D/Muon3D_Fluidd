@@ -40,7 +40,8 @@
           :aria-label="trackpadOnly ? 'Home all' : undefined"
           title="Home all (G28)"
           data-tid="home-all"
-          @click="home()"
+          v-command-press
+          @click="home('', pressFor($event))"
         >
           <v-progress-circular
             v-if="homing()"
@@ -64,7 +65,8 @@
           aria-label="Home Z"
           title="Home Z (G28 Z)"
           data-tid="home-z"
-          @click="home('Z')"
+          v-command-press
+          @click="home('Z', pressFor($event))"
         >
           <v-progress-circular
             v-if="homing('Z')"
@@ -362,7 +364,8 @@
                     :disabled="!canMoveXY"
                     :aria-busy="moveInFlight ? 'true' : undefined"
                     :data-tid="`jog-${b.id}`"
-                    @click="b.run()"
+                    v-command-press
+                    @click="b.run(pressFor($event))"
                   >
                     {{ b.text }}
                   </button>
@@ -377,7 +380,8 @@
                   :disabled="!canMoveZ"
                   :aria-busy="moveInFlight ? 'true' : undefined"
                   data-tid="jog-z-up"
-                  @click="moveBy('Z', step)"
+                  v-command-press
+                  @click="moveBy('Z', step, pressFor($event))"
                 >
                   {{ zKeys.up.text }}
                 </button>
@@ -394,7 +398,8 @@
                   :disabled="!canMoveZ"
                   :aria-busy="moveInFlight ? 'true' : undefined"
                   data-tid="jog-z-down"
-                  @click="moveBy('Z', -step)"
+                  v-command-press
+                  @click="moveBy('Z', -step, pressFor($event))"
                 >
                   {{ zKeys.down.text }}
                 </button>
@@ -870,7 +875,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   get jogButtons () {
     return jogLayout().map(b => ({
       ...b,
-      run: () => (b.dx && b.dy ? this.moveByXY(b.dx * this.step, b.dy * this.step) : b.dx ? this.moveBy('X', b.dx * this.step) : this.moveBy('Y', b.dy * this.step))
+      run: (expired?: () => boolean) => (b.dx && b.dy ? this.moveByXY(b.dx * this.step, b.dy * this.step, expired) : b.dx ? this.moveBy('X', b.dx * this.step, expired) : this.moveBy('Y', b.dy * this.step, expired))
     }))
   }
 

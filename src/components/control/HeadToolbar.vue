@@ -10,7 +10,8 @@
       aria-label="Home XY"
       :title="homeXYReason || 'Home XY'"
       data-tid="home-xy"
-      @click="home('XY')"
+      v-command-press
+      @click="home('XY', pressFor($event))"
     >
       <v-progress-circular
         v-if="homing('XY')"
@@ -36,7 +37,8 @@
       aria-label="Home all"
       title="Home all"
       data-tid="home-all"
-      @click="home()"
+      v-command-press
+      @click="home('', pressFor($event))"
     >
       <v-progress-circular
         v-if="homing()"
