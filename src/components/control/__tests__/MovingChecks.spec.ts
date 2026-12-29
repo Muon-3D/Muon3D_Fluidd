@@ -77,7 +77,10 @@ describe('a macro that moves', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it.each(['busy', 'loading', 'parts'])('leaves moving macros out of the palette for %s', condition => {
+  it.each(['busy', 'loading', 'parts'])('keeps hidden and print-start macros out of the palette for %s', condition => {
+    for (const macro of store.getters['macros/getMacros']) macro.visible = macro.name === 'led_mode'
+    store.getters['macros/getMacros'].push({ name: 'indirect', visible: true })
+    Vue.set(store.state.printer.printer.configfile.settings, 'gcode_macro indirect', { gcode: 'M23 file.gcode' })
     if (condition === 'parts') lacks(['plate_absent'], ['toolhead_disconnected'])
     else store.getters['printer/getPrinterState'] = condition
     const categories = (getters.getVisibleMacros as any)({ categories: [] }, { getMacrosByCategory: () => store.getters['macros/getMacros'] }, store.state, store.getters)

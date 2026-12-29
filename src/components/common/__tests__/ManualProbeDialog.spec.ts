@@ -143,10 +143,12 @@ it('lets a disconnected person close the dialog locally without sending an abort
   wrapper.destroy()
 })
 
-it('does not step the nozzle with the build plate removed', () => {
-  const { wrapper, state, vm } = show()
+it('never steps or accepts once the probe session ends with the plate removed', () => {
+  const { wrapper, state, getters, vm } = show()
+  getters['printer/getIsManualProbeActive'] = false
   Vue.set(state.printer.printer, 'm1_machine', { missing: { home_z: ['plate_absent'], home_xy: [] } })
   vm.sendTestZ('-0.1')
+  vm.sendAccept()
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   wrapper.destroy()
 })

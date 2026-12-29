@@ -395,3 +395,60 @@ it.each(['chip', 'prompt', 'macro'])('counts the initial %s press even without a
   await button.trigger('click')
   expect(sent()).toEqual([source === 'chip' ? 'G28' : 'CENTER'])
 })
+
+describe('macro buttons and command lifetime', () => {
+  it.each(['M600', 'M701', 'M702', 'FILAMENT_LOAD', 'FILAMENT_UNLOAD', 'FILAMENT_CHANGE'])('leaves %s available during a filament change', async name => {
+    state('paused')
+    lacksPlate()
+    define(name, 'G28 X Y\nG1 Z5')
+    const panel = show(ControlMacros, true)
+    const button = panel.find('[data-tid="macro-' + name + '"]')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    expect(sent()).toEqual([name])
+    expect(partsGate.pending).toBeNull()
+  })
+
+  it.each(['typed line', 'prompt', 'macro body', 'nested macro', 'account', 'pagehide', 'other tab', 'lost plate', 'lost connection'])('invalidates a pending read on a change to the %s', async what => {
+    define('TRIP', 'SECOND')
+    define('SECOND', 'G1 Z5')
+    lacksPlate()
+    status.m1_machine.missing.home_z = []
+    let finish!: () => void
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: { missing: { home_z: [], home_xy: [] } } })
+    const read = new Promise(resolve => { finish = () => resolve(answer) })
+    vi.spyOn(httpClientActions, 'get').mockReturnValue(read as never)
+    const vm = what === 'prompt' ? prompt('TRIP').vm as any : show(Console).vm as any
+    if (what === 'prompt') vm.handleClick(vm.dialog.items[0])
+    else {
+      vm.command = 'TRIP'
+      vm.send()
+    }
+    expect(sent()).toEqual([])
+    switch (what) {
+      case 'typed line': vm.command = 'G28'; break
+      case 'prompt': store.state.console.promptDialog.open = false; break
+      case 'macro body': define('TRIP', 'G28'); break
+      case 'nested macro': define('SECOND', 'G28'); break
+      case 'account': store.getters['auth/getAuthenticated'] = false; store.getters['auth/getAuthenticated'] = true; break
+      case 'lost connection': store.getters['socket/getConnectionState'] = false; store.getters['socket/getConnectionState'] = true; break
+      case 'lost plate': status.m1_machine.missing.home_z = ['plate_absent']; status.m1_machine.missing.home_z = []; break
+      case 'pagehide': window.dispatchEvent(new Event('pagehide')); break
+      case 'other tab': window.dispatchEvent(new StorageEvent('storage', { key: 'parts-press' })); break
+    }
+    finish()
+    await tick()
+    expect(sent()).toEqual([])
+  })
+
+  it('keeps the permission check for an explicit viewer', async () => {
+    const button = { type: 'button', text: 'Cancel', command: 'CANCEL_PRINT' }
+    Vue.set(store.state.console, 'promptDialog', { open: true, items: [button], footerButtons: [] })
+    const w = show(Prompt, true, { commandControlAvailable: () => false, noControlReason: () => 'Viewer' })
+    await tick()
+    expect(w.find('[data-tid="printer-prompt-item-0"]').attributes('disabled')).toBeDefined()
+    ;(w.vm as any).handleClick(button)
+    expect(sent()).toEqual([])
+  })
+})

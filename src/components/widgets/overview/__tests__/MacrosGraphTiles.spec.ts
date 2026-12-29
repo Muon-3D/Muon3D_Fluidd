@@ -40,9 +40,14 @@ describe('MacrosTile', () => {
   it('locks a macro that is not for use while printing, and every chip when not ready', async () => {
     const store = tileStore({ printing: true })
     withMacros(store, macroList)
+    const settings = store.state.printer.printer.configfile.settings
+    settings['gcode_macro park'].gcode = 'G1 X10'
+    settings['gcode_macro purge'].gcode = 'G1 E10'
     const w = mountMacros(store)
-    // KAN-2606: a macro that is a plain move (PARK) is not offered at all while a print runs.
-    expect(w.find('[data-macro="PARK"]').exists()).toBe(false)
+    const park = w.find('[data-macro="PARK"]')
+    expect(park.attributes('disabled')).toBeDefined()
+    await park.trigger('click')
+    expect(sent()).toEqual([])
     expect(w.find('[data-macro="PURGE"]').attributes('disabled')).toBeUndefined()
     Vue.set(store.getters, 'printer/getKlippyReady', false)
     await w.vm.$nextTick()
@@ -61,6 +66,20 @@ describe('MacrosTile', () => {
     expect(w.find('[data-macro="load"]').attributes('disabled')).toBeUndefined()
     expect(w.find('[data-macro="lights-off"]').attributes('disabled')).toBeUndefined()
     w.destroy()
+  })
+
+  it.each(['M107', 'PAUSE', 'CANCEL_PRINT'])('keeps an urgent park button on both dashboard sizes for %s', async action => {
+    const store = tileStore({ printing: true })
+    withMacros(store, [{ name: 'PARK_PRINTER', disabledWhilePrinting: true }])
+    store.state.printer.printer.configfile.settings['gcode_macro park_printer'].gcode = 'G28\n' + action
+    for (const size of ['M', 'L']) {
+      const w = mount(MacrosTile, tileMount(store, { propsData: { size }, stubs: { ...tileMount(store).stubs, 'control-macros': true } }))
+      const chip = w.find(size === 'L' ? '[data-macro="park"]' : '[data-macro="PARK_PRINTER"]')
+      expect(chip.attributes('disabled')).toBeUndefined()
+      await chip.trigger('click')
+      w.destroy()
+    }
+    expect(sent()).toEqual(['PARK_PRINTER', 'PARK_PRINTER'])
   })
 
   it('opens every macro in a dialog and keeps the console behind the three dots', async () => {
