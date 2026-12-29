@@ -66,6 +66,7 @@
 </template>
 
 <script lang="ts">
+import { noticeRoom } from './notice-room'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress from '@/directives/stop-press'
 import { Component, Vue, Watch } from 'vue-property-decorator'
@@ -204,7 +205,23 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped' || this.state.phase === 'none') this.timer = window.setTimeout(dismissStop, SHOWS_MS)
   }
 
+  room: ReturnType<typeof noticeRoom> | null = null
+
+  mounted () {
+    this.room = noticeRoom()
+    this.fit()
+  }
+
+  updated () {
+    this.fit()
+  }
+
+  fit () {
+    this.room?.show(this.$el instanceof HTMLElement ? this.$el : null)
+  }
+
   beforeDestroy () {
+    this.room?.destroy()
     this.clear()
   }
 
@@ -235,42 +252,53 @@ export default class StopNotice extends Vue {
     position: fixed;
     z-index: 10000;
     top: calc(var(--muon-bar-height, 64px) + 8px);
-    left: 50%;
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) 40px;
     align-items: center;
-    gap: 10px 14px;
-    width: max-content;
-    max-width: min(620px, calc(100vw - 24px));
-    padding: 14px 16px;
+    gap: 4px 8px;
+    padding: 6px 10px;
     border-radius: 18px;
     background: var(--m3d-raised, var(--m3d-surface));
     box-shadow: 0 0 0 1px var(--m3d-border-strong), var(--m3d-shadow-float);
     color: var(--m3d-text);
     font-size: 15px;
-    transform: translateX(-50%);
-  }
-
-  // A phone's bar is 8px lower, and the notice keeps its place.
-  @media (width < 600px) {
-    .stop-notice {
-      top: calc(var(--muon-bar-height, 56px) + 16px);
-    }
   }
 
   .stop-notice--failed {
-    width: min(620px, calc(100vw - 24px));
     background: color-mix(in srgb, var(--m3d-danger) 22%, var(--m3d-surface));
     box-shadow: 0 0 0 2px var(--m3d-danger), var(--m3d-shadow-float);
   }
 
   .stop-notice__text {
     display: flex;
-    flex: 1 1 220px;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    align-self: stretch;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .stop-notice:not(:has(button)) .stop-notice__text {
+    grid-column: 2 / -1;
+    grid-row: 1 / -1;
+  }
+
+  .stop-notice:not(:has(button)) > :first-child {
+    grid-row: 1 / -1;
+  }
+
+  .stop-notice .cbtn {
+    justify-self: end;
+    max-width: 100%;
+    padding-inline: 8px;
+    white-space: normal;
+    line-height: 1.1;
   }
 
   .stop-notice__icon {
@@ -302,6 +330,8 @@ export default class StopNotice extends Vue {
   }
 
   .stop-notice__close {
+    grid-column: 3;
+    grid-row: 2;
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -315,6 +345,55 @@ export default class StopNotice extends Vue {
   @media (prefers-reduced-motion: reduce) {
     .stop-notice__dot {
       animation: none;
+    }
+  }
+</style>
+
+<style lang="scss">
+  // Detached layers share the measured edge. Keep the horizontal anchors
+  // chosen by their openers, and scroll long lists within the visible room.
+  html.has-notice {
+    --layer-top: calc(var(--notice-edge) + 8px);
+    --layer-room: calc(var(--notice-bottom) - var(--layer-top));
+
+    // Let the last row scroll above the keyboard without moving earlier rows.
+    .muon-shell > .v-application--wrap {
+      margin-bottom: max(0px, calc(100vh - var(--notice-bottom)));
+    }
+
+    .v-dialog__content,
+    .home-card-menu[data-pinned],
+    .v-menu__content:not(.home-card-menu__panel):has([data-action="estop"], [data-tid="estop"], .muon-switcher) {
+      position: fixed !important;
+      top: var(--layer-top) !important;
+      max-height: var(--layer-room) !important;
+    }
+
+    .home-card-menu[data-pinned] .home-card-menu__panel:not(.home-card-menu__flyout) {
+      max-height: var(--layer-room) !important;
+    }
+
+    .v-dialog__content {
+      height: var(--layer-room) !important;
+      transition-property: z-index;
+
+      .v-dialog.v-dialog--fullscreen {
+        position: absolute;
+        top: 0 !important;
+        height: 100% !important;
+        transition-property: opacity, transform;
+      }
+
+      .v-bottom-sheet,
+      .v-dialog.command-bar__dialog {
+        margin-block: 0;
+        max-height: 100% !important;
+        overflow-y: auto;
+      }
+
+      .command-bar {
+        max-height: min(640px, var(--layer-room));
+      }
     }
   }
 </style>
