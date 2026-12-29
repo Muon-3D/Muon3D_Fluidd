@@ -58,20 +58,32 @@ test('KAN-14760: just the new printer offers setup and its card starts that prin
   await expect(start).toHaveCount(1)
   await start.click()
   await expect(page).toHaveURL(hosted + '/setup/find?p=' + fresh)
+  const confirm = page.getByRole('button', { name: 'Set up New M1 · CDCD', exact: true })
+  await expect(confirm).toBeVisible()
+  expect(setup).toEqual([])
+  await confirm.click()
   await expect.poll(() => setup.length).toBeGreaterThan(0)
   expect([...new Set(setup)]).toEqual([secure])
 })
 
 // A generic link must not run the printer-served client against the hosted site or pick a saved device.
-test('KAN-14760: Set up here finds the only new printer on a mixed network', async ({ page }) => {
-  const setup = await network(page)
-  await page.goto(hosted + '/setup')
-  await page.getByRole('link', { name: 'Set up here' }).click()
-  await expect(page).toHaveURL(hosted + '/setup/find')
-  await expect(page.getByRole('heading', { name: 'New M1' })).toBeVisible()
-  await expect.poll(() => setup.length).toBeGreaterThan(0)
-  expect([...new Set(setup)]).toEqual([secure])
-})
+for (const width of [390, 1280]) {
+  test(`KAN-14760: Set up here waits for a named choice at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const setup = await network(page)
+    await page.goto(hosted + '/setup')
+    await page.getByRole('link', { name: 'Set up here' }).click()
+    await expect(page).toHaveURL(hosted + '/setup/find')
+    const confirm = page.getByRole('button', { name: 'Set up New M1 · CDCD', exact: true })
+    await expect(confirm).toBeVisible()
+    await expect(page.getByTestId('setup-find-walk')).toHaveCount(0)
+    expect(setup).toEqual([])
+    await confirm.click()
+    await expect(page.getByRole('heading', { name: 'New M1' })).toBeVisible()
+    await expect.poll(() => setup.length).toBeGreaterThan(0)
+    expect([...new Set(setup)]).toEqual([secure])
+  })
+}
 
 // A lookup hint does not identify the device at the name. Even its first setup read must be withheld.
 test('KAN-14760: the QR link never starts setup on a mismatched printer', async ({ page }) => {

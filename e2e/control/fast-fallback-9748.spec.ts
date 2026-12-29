@@ -223,3 +223,58 @@ test('KAN-14835: the working relay survives a stale name and one address check',
   expect(page.url()).toBe(before)
   expect(await page.locator('html').getAttribute('data-continuity')).toBe('same')
 })
+
+// KAN-14835: keep the menu open across the boundary. A later poll cannot renew this sample.
+for (const width of [390, 1280]) {
+  test(`KAN-14835: relay readings age in place without replacing print controls at ${width}`, async ({ page, account }, info) => {
+    await page.setViewportSize({ width, height: 800 })
+    await useAllRoutes(page, account, { printer: BEHIND_RELAY })
+    await hosted(page, 'fails at once')
+    const tile = page.getByTestId('printer-tile-cloud:' + ROUTE_PRINTER.id)
+    const pill = tile.getByTestId('card-state-pill')
+    const rows = page.locator('.home-card-menu__item:visible')
+    const read = (state: string, age: number) => page.evaluate(async ({ id, state, age }) => {
+      const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
+      const start = performance.now()
+      cloudState.status = { ...cloudState.status, [id]: {
+        reachable: true, via: 'relay', updatedAt: Date.now() - age, state, filename: 'part.gcode', progress: 0.43,
+        extruder: { temperature: 200, target: 205 }, bed: { temperature: 60, target: 60 }
+      } }
+      return new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start))))
+    }, { id: ROUTE_PRINTER.id, state, age })
+    // Hold the background poll while the test supplies readings to the same store.
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await page.route(BEHIND_RELAY + '/**', async route => {
+      await gate
+      await route.abort().catch(() => {})
+    })
+    try {
+      await page.goto(HOSTED + '/?view=grid')
+      await expect(tile).toBeVisible()
+      await read('printing', 0)
+      await expect(pill).toHaveText('Printing')
+      await tile.locator('.printer-more').click()
+      await expect(rows.first()).toHaveAttribute('data-action', 'estop')
+      const stop = await rows.first().boundingBox()
+      for (const state of ['printing', 'paused']) {
+        const ms = await read(state, 120000)
+        info.annotations.push({ type: 'two-frames-ms', description: String(ms) })
+        await expect(pill).toHaveText(state === 'printing' ? /Printing 43%, 2 min\.? ago/ : /Paused 43%, 2 min\.? ago/)
+        await expect(tile).toContainText('Old 200°')
+        await expect(tile).toContainText('Old 60°')
+        await expect(rows.nth(2)).toHaveAttribute('data-action', state === 'printing' ? 'pause' : 'resume')
+        await expect(rows.nth(3)).toHaveAttribute('data-action', 'stop')
+        await expect(page.getByTestId('card-menu-start')).toHaveCount(0)
+        expect(await rows.first().boundingBox()).toEqual(stop)
+      }
+      await read('standby', 30000)
+      await expect(pill).toHaveText(/Idle, .*ago/)
+      await expect(page.locator('[data-action="start"]:not([aria-disabled="true"])')).toHaveCount(0)
+      await expect(rows.first()).toHaveAttribute('data-action', 'estop')
+      await read('standby', 0)
+      await expect(pill).toHaveText('Idle')
+      await expect(page.getByTestId('card-menu-start')).toBeEnabled()
+    } finally { release() }
+  })
+}

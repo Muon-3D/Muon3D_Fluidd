@@ -565,7 +565,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
 // KAN-14831: hold the real route across the first paint. Measure help separately from the eventual open.
 test.describe('KAN-14831 public connection only', () => {
   test.use({ signedIn: false })
-  for (const width of [1280, 375]) {
+  for (const width of [1280, 390, 375]) {
     test(`KAN-14831: first paint and late secure reply at width ${width}`, async ({ page, account }, info) => {
       account.printers = []
       await page.setViewportSize({ width, height: 800 })
@@ -602,15 +602,51 @@ test.describe('KAN-14831 public connection only', () => {
 // KAN-14835: the ordinary instructions stay until the secure name has actually failed.
 test.describe('KAN-14835 unlinked printer', () => {
   test.use({ signedIn: false })
-  test('KAN-14835: a freshly listed printer with a silent secure name explains a power cycle', async ({ page, account }) => {
-    account.printers = []
-    await lna(page, 'granted', IP)
-    await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
-    await page.route(`https://${SECURE}/**`, route => route.abort('namenotresolved'))
-    await page.route(`http://localhost:${MOCK_PORT}/**`, route => route.abort('addressunreachable'))
-    await page.goto(`${HOSTED}/${SLUG}`)
-    await expect(page.getByTestId('listing-help')).toHaveText("It has changed its Wi-Fi. Switch it off and on again, then it's found here.")
-    await expect(headerStop(page)).toBeVisible()
-    await expectOnlyWho(page)
-  })
+  for (const width of [390, 1280]) {
+    test(`KAN-14831: Checking until the identity request fails at ${width}`, async ({ page, account }) => {
+      account.printers = []
+      await page.setViewportSize({ width, height: 800 })
+      await lna(page, 'granted', IP)
+      await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      const identity = `https://${SECURE}/server/muon/identity`
+      await page.route(identity, async route => {
+        await held
+        await route.abort('namenotresolved').catch(() => {})
+      })
+      const request = page.waitForRequest(identity)
+      const tile = page.getByTestId('printer-tile-found:' + ID)
+      try {
+        await page.goto(`${HOSTED}/?view=grid`)
+        await request
+        await expect(tile.getByTestId('card-state-pill')).toHaveText('Checking')
+        await expect(tile).not.toContainText('Not reachable from here')
+      } finally { release() }
+      await expect(tile.getByTestId('card-state-pill')).toHaveText('Not reachable from here')
+      await expectOnlyWho(page)
+    })
+
+    test(`KAN-14835: a silent name only suggests a power cycle after idle at ${width}`, async ({ page, account }) => {
+      account.printers = []
+      await page.setViewportSize({ width, height: 800 })
+      await lna(page, 'granted', IP)
+      await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
+      await page.route(`https://${SECURE}/**`, route => route.abort('namenotresolved'))
+      await page.route(`http://localhost:${MOCK_PORT}/**`, route => route.abort('addressunreachable'))
+      await page.goto(`${HOSTED}/${SLUG}`)
+      const help = page.getByTestId('listing-help')
+      const possible = 'It may have changed its Wi-Fi.'
+      await expect(help).toHaveText(possible)
+      for (const state of ['printing', 'standby', 'paused']) {
+        await page.evaluate(async ({ id, state }) => {
+          const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
+          cloudState.status = { ...cloudState.status, [id]: { reachable: false, state, lastContactAt: Date.now(), updatedAt: Date.now() } }
+        }, { id: ID, state })
+        await expect(help).toHaveText(state === 'standby' ? possible + ' Switch it off and on again only if it is still idle.' : possible)
+        await expect(headerStop(page)).toBeVisible()
+      }
+      await expectOnlyWho(page)
+    })
+  }
 })
