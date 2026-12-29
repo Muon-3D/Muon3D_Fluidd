@@ -167,3 +167,11 @@ describe("a printer's sections", () => {
     expect(sectionForKey('f', { ...simple, foreign: true })).toBeUndefined()
   })
 })
+
+it('places Design after Slice with its own page and G D, only where enabled', () => {
+  const enabled = { ...everything, design: true }
+  expect(ids(enabled).slice(3, 6)).toEqual(['slice', 'design', 'camera'])
+  expect(sectionForKey('d', enabled)).toBe(sectionOf('/design'))
+  expect(sectionForKey('d', everything)).toBeUndefined()
+  expect(sectionForKey('d', { ...enabled, foreign: true })).toBeUndefined()
+})

@@ -122,3 +122,22 @@ describe('the page a route is, without its printer', () => {
     expect(pageOfRoute(router.resolve(path).route)).toBe(page)
   })
 })
+
+it('keeps Design in the printer frame without a printer upload target', () => {
+  vi.stubEnv('VITE_CONTROL_DESIGN_TAB', 'true')
+  try {
+    const route = router.resolve('/boxwood-367a/design').route
+    expect(route.name).toBe('Design')
+    expect(route.meta).toMatchObject({ frame: 'printer', printerIndependent: true, fullPage: true, noMode: true, keepOnPrinterSwitch: true })
+    expect(route.meta?.fileDropRoot).toBeUndefined()
+    expect(scopedPath('/design', 'local')).toBe('/local/design')
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('does not load a bookmarked Design page in a disabled build', () => {
+  const route = router.resolve('/boxwood-367a/design').route
+  const next = vi.fn()
+  const guard = route.matched[0].beforeEnter as unknown as NavigationGuard
+  guard(route, router.resolve('/').route, next)
+  expect(next).toHaveBeenCalledWith('/boxwood-367a')
+})

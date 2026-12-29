@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { designTabEnabled } from '@/services/suite/design-link'
 import VueRouter, { type NavigationGuard, type RouteConfig, type Route } from 'vue-router'
 import { applyLegacyHash } from './legacyHash'
 import { readSignedOut } from '@/services/account/signed-out-note'
@@ -204,6 +205,16 @@ const printerRoutes: Array<RouteConfig> = [
       // The slicer fills the page under the bar, beside the rail.
       fullPage: true
     }
+  },
+  {
+    path: `${P}/design`,
+    name: 'Design',
+    component: () => import('@/views/Design.vue'),
+    beforeEnter: (to, from, next) => {
+      if (!designTabEnabled()) return next('/' + to.params.printer)
+      defaultRouteConfig.beforeEnter!(to, from, next)
+    },
+    meta: { printerIndependent: true, keepOnPrinterSwitch: true, frame: 'printer', noMode: true, fullPage: true }
   },
   {
     // Your Library (KAN-521): the prints saved from Slice, the account's, so

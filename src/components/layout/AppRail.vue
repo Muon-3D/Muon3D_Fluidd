@@ -23,27 +23,18 @@
 
       <div class="app-rail__rule" />
 
-      <template v-for="section in mainSections">
-        <app-rail-link
-          :key="section.id"
-          :to="sectionTo(section)"
-          :icon="section.icon"
-          :label="section.label"
-          :keys="keysFor(section.key)"
-          :active="currentSection === section"
-          :compact="compact"
-          :data-tid="`rail-${section.id}`"
-        />
-        <app-rail-link
-          v-if="section.id === 'control' && designTo"
-          :key="`${section.id}-design`"
-          :href="designTo"
-          icon="design"
-          label="Design"
-          :compact="compact"
-          data-tid="rail-design"
-        />
-      </template>
+      <app-rail-link
+        v-for="section in mainSections"
+        :key="section.id"
+        :to="sectionTo(section)"
+        :href="section.id === 'design' ? designExternal : undefined"
+        :icon="section.icon"
+        :label="section.label"
+        :keys="keysFor(section.key)"
+        :active="currentSection === section"
+        :compact="compact"
+        :data-tid="`rail-${section.id}`"
+      />
 
       <div
         v-if="toolSections.length"
@@ -147,6 +138,7 @@ import { NOT_CONNECTED, routeLabel } from '@/services/connection/route-label'
 import { isActiveSlug } from '@/services/printer-pages'
 import { railWifiLine, wifiCurrentState, type RailWifiLine } from '@/services/wifi/current'
 import { startWifiCurrentPoll } from '@/services/wifi/current-poller'
+import { probeDesign } from '@/services/suite/design-frame'
 import { probeSlicer } from '@/services/slicer-bridge/slicerUrl'
 import AppRailLink from './AppRailLink.vue'
 import NetworkQuickMenu from './NetworkQuickMenu.vue'
@@ -164,6 +156,7 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
 
   created () {
     probeSlicer()
+    if (!this.sectionContext.foreign) probeDesign()
   }
 
   get compact (): boolean {
