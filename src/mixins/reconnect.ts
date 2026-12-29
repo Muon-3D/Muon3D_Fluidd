@@ -3,6 +3,7 @@ import StateMixin from './state'
 import { appInit } from '@/init'
 import { activateCloudPrinter, webTransportReopen } from '@/services/muon-cloud/activate'
 import { tryAccountAfterLocalRefusal } from '@/services/muon-cloud/account-fallback'
+import { autoRetry, retryAuto } from '@/services/muon-cloud/route-choice'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
@@ -80,6 +81,7 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   async tryNow () {
+    retryAuto(this.viaCloud ? cloudState.activePrinterId : this.activeInstance?.endpointId ?? autoRetry.current?.id)
     // The same printer again: a stop still holds the address to what was there before.
     noteOpenStarted(true)
     // KAN-9478: a saved printer held at an old http address on the https page: its nearby secure name first.

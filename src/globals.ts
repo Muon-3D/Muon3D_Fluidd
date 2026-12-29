@@ -1,3 +1,4 @@
+// A separate module lets Rollup keep the paths in icons/more.ts on their own pages.
 import {
   mdiCheck,
   mdiWindowClose,
@@ -8,7 +9,7 @@ import {
   mdiTrashCanOutline,
   mdiShieldAccountOutline,
   mdiHandBackRightOutline
-} from '@mdi/js'
+} from '@mdi/js/mdi.js?frame'
 
 /**
  * Global, static constants.

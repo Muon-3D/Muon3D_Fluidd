@@ -29,6 +29,7 @@ import {
   type PrinterReset,
   type AccessHandoff
 } from './api'
+import { noteNoSession } from './session-answer'
 import { announceToOtherTabs, cookieMode, cookieSignedIn, markCookieSignedIn, onOtherTabs } from './session'
 import { watchFocus } from './focus-check'
 import { centralLoginEnabled, clearSilentAttempt, holdSilentSignIn, redirectUri, signInAgainOnPrinterOrigin, signOutCentral, takeCallbackOnce } from './centralLogin'
@@ -738,6 +739,7 @@ let refusingDropped = false
 /** Raised by every sign-out the person asks for: what a refused session put off until after a stop is then not done. */
 let handSignOuts = 0
 function sessionRefused (force = false, reason?: string): Promise<void> {
+  noteNoSession()
   if (!refusing) {
     refusingReason = reason
     refusingEmail = cloudState.account?.email
@@ -974,6 +976,7 @@ async function reconcileCookieSession (): Promise<void> {
     me = await cloudApi.meWithoutRefresh()
   } catch (error) {
     // The cookie is gone or ended: this tab is signed out too. Anything else (offline, a failing console) says nothing.
+    if (error instanceof CloudError && error.status === 401) noteNoSession()
     if (error instanceof CloudError && error.status === 401 && (cloudState.account || cookieSignedIn())) await dropSession()
     return
   }
@@ -1115,6 +1118,7 @@ setSessionHooks({
       // Only a refusal ends the session. A console that did not answer leaves the pair in place, unconfirmed, and the
       // retry finishes the check.
       if (error instanceof CloudError && error.status === 401) {
+        noteNoSession()
         await dropSession()
         return false
       }
@@ -1152,6 +1156,7 @@ async function completeCentralSignIn (): Promise<string | null> {
       }
       return result.returnTo
     case 'signed_out':
+      noteNoSession()
       // No browser session at accounts: this tab stays signed out. Signing in is the person's click, never a
       // trip started here (a signed-out visit must not be sent to the sign-in page).
       return result.returnTo

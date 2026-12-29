@@ -3,6 +3,10 @@
     class="printer-opening"
     data-tid="printer-opening"
   >
+    <no-way-line
+      :target="stopTarget"
+      :name="short"
+    />
     <!-- The person's press on "Connect over Bluetooth", from the choice to the open printer: it stands above every other word. -->
     <template v-if="overBluetooth">
       <v-progress-circular
@@ -395,6 +399,7 @@ import PrinterRouteProblem from './PrinterRouteProblem.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
 import { activationState } from '@/services/muon-cloud/activate'
+import { retryAuto } from '@/services/muon-cloud/route-choice'
 import { cloudState } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
@@ -409,13 +414,15 @@ import { pageHead, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords, typ
 import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
 import { PAGE_AFTER_MS } from '@/services/muon-cloud/secure-tries'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { openPrinter, type StopTarget } from '@/services/control/emergency-stop'
+import NoWayLine from '@/components/layout/NoWayLine.vue'
 
 /**
  * Shown on a printer's page while Fluidd is on another printer: opening the
  * one the address names, or why it can't. Never the last printer's page under
  * this printer's address.
  */
-@Component({ components: { BluetoothWay, PrinterAccessRequest, PrinterRouteProblem, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
+@Component({ components: { NoWayLine, BluetoothWay, PrinterAccessRequest, PrinterRouteProblem, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
 export default class PrinterOpening extends Vue {
   @Prop({ type: String, required: true })
   readonly slug!: string
@@ -457,6 +464,12 @@ export default class PrinterOpening extends Vue {
 
   get short (): string {
     return (this.wanted?.name ?? this.name).split(/\s*·\s*/)[0]
+  }
+
+  /** Who the stop on this page is for, as a press would take it now. */
+  stopTarget (): StopTarget | null {
+    // Another page is another printer.
+    return this.slug ? openPrinter(this.$store) : null
   }
 
   get overBluetooth (): boolean {
@@ -701,6 +714,7 @@ export default class PrinterOpening extends Vue {
 
   /** The person pressed Open, or Try again. */
   retry () {
+    retryAuto(this.wanted?.id)
     activationState.error = null
     openPrinterAt(this.slug, true).catch(() => {})
   }

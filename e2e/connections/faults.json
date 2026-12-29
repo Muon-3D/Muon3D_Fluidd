@@ -766,5 +766,49 @@
         "title": "KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14566",
+    "saw": "The local connection kept dropping after a second or more. Auto kept restarting its countdown and never went to cloud.",
+    "tests": [
+      {
+        "file": "src/components/layout/__tests__/auto-14566-14567.spec.ts",
+        "title": "KAN-14566: LAN lasts ${drops.join(', ')} ms, then drops on every retry"
+      },
+      {
+        "file": "src/components/layout/__tests__/auto-14566-14567.spec.ts",
+        "title": "KAN-14566: eight seconds of healthy service between losses cannot renew grace forever"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14567",
+    "saw": "A printer answering discovery but losing its local socket kept pulling the page off a working cloud session. Cancelling a half-open LAN trial in WebKit then delayed the stop’s own socket.",
+    "tests": [
+      {
+        "file": "src/components/layout/__tests__/auto-14566-14567.spec.ts",
+        "title": "KAN-14567: LAN answers but keeps dropping, cloud stays up"
+      },
+      {
+        "file": "src/components/layout/__tests__/auto-14566-14567.spec.ts",
+        "title": "KAN-14567: after five minutes LAN works again"
+      },
+      {
+        "file": "e2e/connections/auto-settles-14567.spec.ts",
+        "title": "KAN-14567: repeated local drops never end a working cloud session in Auto"
+      },
+      {
+        "file": "e2e/connections/auto-settles-14567.spec.ts",
+        "title": "KAN-14567: the stop closes a half-open LAN trial and reaches the same host on its own socket"
+      },
+      {
+        "file": "e2e/connections/auto-settles-14567.spec.ts",
+        "title": "KAN-14567: the stop reaches the same host while Connect locally awaits HTTP identity"
+      },
+      {
+        "file": "e2e/connections/auto-settles-14567.spec.ts",
+        "title": "KAN-14567: after Connect locally the stop reaches the printer on its own socket"
+      }
+    ]
   }
 ]
