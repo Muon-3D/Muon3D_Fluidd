@@ -212,13 +212,13 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
   chooseRouteMode(ID, 'ble')
   useBluetoothFor(ID, device)
   const transport = new ManagedIrohPrinterTransport({
-    authorizedSession: { contractVersion: 'managed-iroh/v1', sessionId: 'test', tenantId: 'test', printerId: ID, relayUrl: 'https://relay.invalid', expiresAt: '2099-01-01T00:00:00Z' },
+    authorizedSession: { contractVersion: 'managed-iroh/v1', sessionId: 'test', tenantId: 'test', printerId: ID, relayUrl: 'https://relay.invalid', expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
     createEndpoint: async () => ({ openRelay: async () => new IrohPrinter(await dialPrinter(endpoint, ID)), close () {} })
   })
   await transport.fetch('/server/info')
   Vue.$socket.releaseTransportSocket(true)
   bindHttpClientToPrinterTransport(Vue.$httpClient, transport)
-  cloudState.printers = options.linked === false ? [] : [{ id: ID, name: 'Boxwood · 367A', model: 'M1', version: '1', linked_at: 1, last_seen: Date.now() / 1000, online: true, role: options.operator ? 'operator' : undefined }]
+  cloudState.printers = options.linked === false ? [] : [{ id: ID, name: 'Boxwood · 367A', model: 'M1', version: '1', linked_at: Math.floor(Date.now() / 1000) - 86_400, last_seen: Date.now() / 1000, online: true, role: options.operator ? 'operator' : undefined }]
   cloudState.activePrinterId = ID
   await appInit({ apiUrl: MANAGED_API_URL, socketUrl: MANAGED_SOCKET_URL, name: 'Boxwood · 367A' }, store.state.config.hostConfig)
   Vue.$socket.adoptTransportSocket(await transport.openWebSocket('/websocket'), () => transport.openWebSocket('/websocket'))

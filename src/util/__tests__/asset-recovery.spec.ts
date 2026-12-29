@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { assetRecoverySource } from '../../../vite.config.startup'
+import startup, { assetRecoverySource } from '../../../vite.config.startup'
 
 // The very text the built page's bootstrap inlines.
 // eslint-disable-next-line no-new-func
@@ -97,4 +97,71 @@ describe('asset recovery', () => {
     expect(location.href).toBe('https://app.muon3d.com/boxwood/jobs?tab=a#frag')
     expect(api.muonStripCacheBust(env)).toBe(false)
   })
+})
+
+describe('asset failure during an account redirect (KAN-14243)', () => {
+  function startPage () {
+    vi.useFakeTimers()
+    const html = (startup() as any).transformIndexHtml.handler('<head></head><body></body>', {}) as string
+    const script = html.match(/<script>([\s\S]*)<\/script>/)![1].replace('import(ENTRY)', 'new Promise(function () {})')
+    const { env, location, history, store } = makeEnv()
+    const page = Object.assign(new EventTarget() as EventTarget & {
+      muonStartFailed: () => void
+      muonAssetRecovery: (leave?: (go: () => void) => void) => false | Promise<boolean>
+    }, { location, history, sessionStorage: env.getStorage() })
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'navigator', script)(page, {})
+    function redirect () {
+      // location.replace starts leaving. next(false) restores Control's root before the new document arrives.
+      page.dispatchEvent(new Event('beforeunload'))
+      location.href = new URL('/', location.href).href
+    }
+    return { page, redirect, location, history, store }
+  }
+
+  it('does not replace the pending navigation with a reload of Control home', async () => {
+    const { page, redirect, location, history, store } = startPage()
+    redirect()
+    page.muonStartFailed()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(location.reload).not.toHaveBeenCalled()
+    expect(history.replaceState).not.toHaveBeenCalled()
+    expect(store[KEY]).toBeUndefined()
+  })
+
+  it('can recover again a few seconds after a departure that never happened', async () => {
+    const { page, redirect, location } = startPage()
+    redirect()
+    expect(page.muonAssetRecovery()).toBe(false)
+    await vi.advanceTimersByTimeAsync(5000)
+    await expect(page.muonAssetRecovery()).resolves.toBe(true)
+    expect(location.reload).toHaveBeenCalledOnce()
+  })
+
+  it('checks again at the delayed reload and releases the unused attempt', async () => {
+    const { page, redirect, location, history } = startPage()
+    const recovery = page.muonAssetRecovery(go => {
+      redirect()
+      go()
+    })
+    await expect(recovery).resolves.toBe(false)
+    expect(location.reload).not.toHaveBeenCalled()
+    expect(history.replaceState).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(5000)
+    await expect(page.muonAssetRecovery()).resolves.toBe(true)
+    expect(location.reload).toHaveBeenCalledOnce()
+  })
+})
+
+it('keeps a hidden page from recovering until restored from the back-forward cache', async () => {
+  vi.useFakeTimers()
+  const page = new EventTarget()
+  // eslint-disable-next-line no-new-func
+  const recover = new Function('window', assetRecoverySource + '; return muonAssetRecovery')(page)
+  const { env } = makeEnv()
+  page.dispatchEvent(new Event('pagehide'))
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(recover(env)).toBe(false)
+  page.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  await expect(recover(env)).resolves.toBe(true)
 })
