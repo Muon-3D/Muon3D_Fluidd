@@ -15,11 +15,18 @@
       {{ $t('app.fitted.held') }}
     </p>
     <p
-      v-if="pending && !step"
+      v-if="pending && (pending.uncertain || !step)"
       class="m3-dlg__text"
       data-tid="parts-question"
     >
-      {{ $t(ready ? 'app.fitted.question' : 'app.fitted.check') }}
+      {{ $t(pending.uncertain ? 'app.fitted.uncertain' : ready ? 'app.fitted.question' : 'app.fitted.check') }}
+    </p>
+    <p
+      v-if="pending && !step && refusal"
+      class="m3-dlg__text"
+      role="alert"
+    >
+      {{ refusal }}
     </p>
     <div
       v-show="!!step"
@@ -103,7 +110,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
 import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts'
-import { atWork, partsReady, pressExpired, reportedParts, setupPage } from '@/services/setup-anim/readiness'
+import { atWork, partsReady, partsRefusal, pressExpired, reportedParts, setupPage } from '@/services/setup-anim/readiness'
 import { answerParts, clearPending, needParts, partsGate, PRESS_KEY, type PendingParts } from '@/services/setup-anim/gate'
 
 /** The picture's side, in CSS pixels. */
@@ -149,8 +156,12 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
       this.klippyConnected && !atWork(this.status, this.printerState)
   }
 
+  get refusal () {
+    return this.pending ? partsRefusal(this.status, this.pending.action, this.pending.required) : ''
+  }
+
   get ready () {
-    return !!this.pending && this.available && partsReady(this.status, this.pending.action, true)
+    return !!this.pending && this.available && !this.refusal
   }
 
   beforeStart (queue: boolean) {
@@ -161,9 +172,9 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
     const current = () => generation === this.generation && !late() && this.available && partsReady(this.status, 'print', required)
     if (!this.available || !missingFor(this.status, 'print').length) return { current, required }
     const wait = new Promise<boolean>(resolve => {
-      needParts(this.status, 'print', () => {
+      needParts(this.status, 'print', expired => {
         generation = this.generation
-        late = this.expired
+        late = expired
         resolve(true)
       }, String(this.$t(queue ? 'app.fitted.queue' : 'app.fitted.print')), () => resolve(false))
     })
@@ -199,7 +210,7 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
     if (!pending || !this.ready || (pressed !== pending && !accessible)) return
     if (pressed === pending && this.expired()) return clearPending()
     if (!pressed) this.expired = pressExpired()
-    answerParts(pending)
+    answerParts(pending, this.expired)
   }
 
   /** A held print the person closed: shown again only for a new hold. */

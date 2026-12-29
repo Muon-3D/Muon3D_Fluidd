@@ -1,6 +1,7 @@
 app:
   fitted:
     held: "Kanselleer die druk voordat jy onderdele aanbring. Die drukker begin sodra alles aangebring is."
+    uncertain: "Control kan nie bepaal of dit die drukker laat beweeg nie."
     question: "Alles is aangebring. Hande weg en plaat leeg?"
     check: "Gaan die drukker na voor jy voortgaan."
     later: "Nie nou nie"

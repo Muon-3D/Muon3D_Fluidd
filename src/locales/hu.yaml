@@ -1,6 +1,7 @@
 app:
   fitted:
     held: "Az alkatrészek felszerelése előtt szakítsa meg a nyomtatást. A nyomtató azonnal elindul, amint minden a helyére kerül."
+    uncertain: "A Control nem tudja megállapítani, hogy ez a parancs megmozdítja-e a nyomtatót."
     question: "Minden a helyén. A keze távol van és a lap üres?"
     check: "Folytatás előtt ellenőrizze a nyomtatót."
     later: "Most nem"

@@ -1,6 +1,7 @@
 app:
   fitted:
     held: "Cancel the print before fitting parts. This printer starts as soon as everything is fitted."
+    uncertain: "Control can't tell whether this moves the printer."
     question: "Everything is fitted. Hands clear and plate empty?"
     check: "Check the printer before continuing."
     later: "Not now"

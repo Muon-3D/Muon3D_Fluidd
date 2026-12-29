@@ -1,6 +1,7 @@
 app:
   fitted:
     held: "Pred namestitvijo delov prekličite tiskanje. Tiskalnik začne tiskati takoj, ko so vsi deli nameščeni."
+    uncertain: "Control ne more ugotoviti, ali bo ta ukaz povzročil premik tiskalnika."
     question: "Vse je nameščeno. So roke umaknjene in plošča prazna?"
     check: "Pred nadaljevanjem preverite tiskalnik."
     later: "Ne zdaj"

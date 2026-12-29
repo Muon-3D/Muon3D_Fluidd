@@ -1,6 +1,7 @@
 app:
   fitted:
     held: "Anuluj druk przed montażem części. Drukarka uruchomi się natychmiast po zamontowaniu wszystkich części."
+    uncertain: "Control nie może ustalić, czy to polecenie wprawi drukarkę w ruch."
     question: "Wszystko zamontowane. Ręce poza drukarką i płyta pusta?"
     check: "Sprawdź drukarkę przed kontynuowaniem."
     later: "Nie teraz"

@@ -1,6 +1,7 @@
 app:
   fitted:
     held: "Cancele a impressão antes de montar as peças. A impressora começa assim que tudo estiver montado."
+    uncertain: "O Control não consegue determinar se este comando faz a impressora mover-se."
     question: "Tudo montado. Mãos afastadas e placa vazia?"
     check: "Verifique a impressora antes de continuar."
     later: "Agora não"

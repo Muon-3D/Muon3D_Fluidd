@@ -1,6 +1,7 @@
 app:
   fitted:
     held: "Annuleer de print voordat je onderdelen plaatst. De printer start zodra alles op zijn plek zit."
+    uncertain: "Control kan niet bepalen of de printer hierdoor beweegt."
     question: "Alles zit op zijn plek. Handen weg en plaat leeg?"
     check: "Controleer de printer voordat je verdergaat."
     later: "Nu niet"

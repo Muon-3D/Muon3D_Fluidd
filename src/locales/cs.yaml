@@ -1,6 +1,7 @@
 app:
   fitted:
     held: "Před nasazením dílů zrušte tisk. Tiskárna začne tisknout hned po nasazení všech dílů."
+    uncertain: "Control nedokáže určit, zda tento příkaz způsobí pohyb tiskárny."
     question: "Vše je nasazeno. Máte ruce mimo tiskárnu a je podložka prázdná?"
     check: "Před pokračováním zkontrolujte tiskárnu."
     later: "Teď ne"
