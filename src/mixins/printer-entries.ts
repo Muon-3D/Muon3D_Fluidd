@@ -1393,7 +1393,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    */
   async connectLocalFromHostedPage (e: DirectoryEntry, route: LocalRoute, picked = true, hold = picked): Promise<boolean | undefined> {
     this.holdKey = e.key
-    this.chainWanted = sinceAllPrinters()
+    const wanted = this.chainWanted = sinceAllPrinters()
     try {
       const id = e.cloud?.id ?? e.endpointId
       let result: InPlaceResult = { ok: false, why: 'unreachable' }
@@ -1446,6 +1446,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       let own = null as (RouteWords & { line: string }) | null
       // The question's words, read again when more is known.
       let ask = null as (() => { line: string, detail?: string } | null) | null
+      let unsupported = false
       const plain = async (): Promise<boolean | undefined> => {
         const direct = await this.connectByAddressFor(e, id)
         if (this.refusedKey === e.key) return false
@@ -1455,6 +1456,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         }
         if (this.notice === LNA_PREPROMPT) this.notice = null
         if (direct.why === 'stale') return
+        unsupported = direct.why === 'unsupported'
         if (direct.why === 'blocked') why = 'blocked'
         // The secure name has its own words for the router blocking it; without one, this was the whole attempt.
         // "Connect anyway" is asked with its own reason, whatever became of the name (KAN-13413).
@@ -1511,6 +1513,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         this.notice = null
         return true
       }
+      // A saved card still has a page when this browser cannot use its address. Only after Auto's other ways.
+      if (unsupported && e.section === 'local' && e.saved.length && wanted() && this.goToItsPage(e)) return
       // Never the sign-in page from here (KAN-6283): another network gets its own line and the routes that are there.
       if (own && (own.asks || why !== 'weak')) {
         this.notice = null

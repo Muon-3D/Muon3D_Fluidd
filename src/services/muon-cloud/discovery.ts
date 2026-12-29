@@ -242,9 +242,13 @@ export function sameLanPrinter (lan: LanPrinter, printerId: string, name: string
 let nearbyAccount = 0
 /** Moves when the network changes, so a read begun on the old network is not taken for the new one. */
 let nearbyEpoch = 0
+// A saved page can use a read already under way. Explicit refreshes always start their own.
+let nearbyReads = 0
 
 onAccountCleared(() => {
   const account = ++nearbyAccount
+  nearbyReads = 0
+  discoveryState.cloudFailed = false
   discoveryState.lastContact = {}
   discoveryState.cloud = []
   discoveryState.lastListed = []
@@ -261,11 +265,12 @@ export const NEARBY_WAIT_MS = 5000
 const watcher = new Vue()
 
 /** Resolves once the service's nearby list has been read, or after `ms`: a slow service never holds the page for good. */
-export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
-  if (discoveryState.cloudChecked) return Promise.resolve()
+export function nearbyKnown (ms = NEARBY_WAIT_MS, enough = () => false): Promise<void> {
+  const ready = () => discoveryState.cloudChecked || enough()
+  if (ready()) return Promise.resolve()
   return new Promise(resolve => {
     const done = () => { stop(); clearTimeout(timer); resolve() }
-    const stop = watcher.$watch(() => discoveryState.cloudChecked, checked => { if (checked) done() })
+    const stop = watcher.$watch(ready, checked => { if (checked) done() })
     const timer = setTimeout(done, ms)
   })
 }
@@ -329,7 +334,9 @@ function keepListed (rows: CloudNearbyPrinter[]) {
  * Asks the Muon3D service which printers, linked or not, share this browser's network, over IPv4 and, best effort,
  * IPv6 (KAN-9651). The IPv4 rows are shown as they arrive; the IPv6 ones are added when they do.
  */
-export async function refreshCloudNearby () {
+export async function refreshCloudNearby ({ ifUnknown = false } = {}) {
+  if (ifUnknown && (discoveryState.cloudChecked || nearbyReads)) return
+  nearbyReads++
   const account = nearbyAccount
   // An answer that was on its way when the network changed describes the old network: it is dropped.
   const epoch = nearbyEpoch
@@ -352,15 +359,21 @@ export async function refreshCloudNearby () {
       discoveryState.cloudFailed = true
     }
   } finally {
-    if (account === nearbyAccount) discoveryState.cloudChecked = true
+    if (current() && !ifUnknown) discoveryState.cloudChecked = true
   }
   const rows6 = await over6
-  if (!current() || !rows6.length) return
-  const known = new Set(discoveryState.cloud.map(p => p.printerId))
-  discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
-  keepListed(discoveryState.cloud)
-  discoveryState.cloudAt = Date.now()
-  for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
+  if (!current()) return
+  nearbyReads--
+  if (rows6.length) {
+    const known = new Set(discoveryState.cloud.map(p => p.printerId))
+    discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
+    keepListed(discoveryState.cloud)
+    discoveryState.cloudAt = Date.now()
+    for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
+  }
+  // KAN-14760: the saved page can use a route at once, but cannot rule one out on a
+  // failed read or while the second answer is still on its way.
+  if (ifUnknown && !discoveryState.cloudFailed) discoveryState.cloudChecked = true
 }
 
 /**
@@ -1578,6 +1591,7 @@ export function lanLinkAvailability (link: LanLinkStatus, id?: string | null, em
  */
 export function invalidateCloudNearby () {
   nearbyEpoch++
+  nearbyReads = 0
   discoveryState.cloud = []
   discoveryState.lastListed = []
   discoveryState.cloudAt = 0

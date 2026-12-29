@@ -12,6 +12,7 @@
  * `/server/muon/identity` once it answers, so an address made before that
  * (from a saved IP, say) is corrected to the printer's real one.
  */
+import { afterFirstPaint } from '@/services/startup/idle'
 import { normalId } from '@/services/muon-cloud/ids'
 import Vue from 'vue'
 import { gateRefusal, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
@@ -629,17 +630,22 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
     if (nearbyWatchers.get(slug) === stop) nearbyWatchers.delete(slug)
   }
   nearbyWatchers.set(slug, stop)
-  unwatch = watcher.$watch(() => besideSecureName(id), name => {
-    if (!name) return
+  // This watcher replaces the WebTransport-only one for the same slug. Keep both ways.
+  const before = printerOnNow()
+  unwatch = watcher.$watch(() => besideSecureName(id) || !!wtTargetById(id), available => {
+    if (!available) return
     stop()
     const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
-    if (!isCurrent() || isActiveSlug(slug)) return
-    openOverSecureName(id, label, isCurrent)
+    if (!isCurrent() || isActiveSlug(slug) || printerOnNow() !== before || switchBusy()) return
+    beginOpen()
+    openOverSecureName(id, label, isCurrent, { mayTakeOver: () => isCurrent() && !switchBusy() })
       // Held on "Connect locally": it stays on this network and says so, never moved onto Muon3D by a late list.
       .then(opened => opened === 'refused' ? (heldLocal(id) ? (isCurrent() ? stayedLocal(label, slug) : false) : openViaAccount(id, isCurrent)) : opened)
+      .then(opened => { if (opened === true && isCurrent()) tookOff(true) })
       .catch(error => {
         if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
       })
+      .finally(endOpen)
   })
   const timer = setTimeout(stop, 60_000)
 }
@@ -692,6 +698,12 @@ function heldLocal (id: string | null | undefined): boolean {
 async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolean, o: { plain: boolean, pressed?: boolean, slug?: string }): Promise<boolean | 'stale'> {
   const slug = o.slug ?? slugForInstance(instance)
   plainHostsFor(instance)
+  // Start only the missing read, alongside the existing bounded wait. A known name never waits for it.
+  if (o.slug && !instance.temporary && !discoveryState.cloudChecked) {
+    afterFirstPaint(() => {
+      if (isCurrent() && !isActiveSlug(slug)) refreshCloudNearby({ ifUnknown: true }).catch(() => {})
+    })
+  }
   if (o.pressed) {
     const byAddress = await openByAddress(instance, isCurrent, slug)
     if (byAddress !== false || printerPagesState.notOpened) return byAddress
@@ -720,7 +732,10 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
   // name one; a service that is slow or blocked then no longer holds up the only way in.
   const account = hasSession() || sessionUnknown() ? accountKnown() : Promise.resolve()
   const known = !!besideSecureName(id)
-  if (!known) await nearbyKnown(plain ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
+  if (!known) {
+    await nearbyKnown(plain ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS,
+      () => discoveryState.cloudFailed || !!besideSecureName(id) || !!wtTargetById(id))
+  }
   if (!isCurrent()) return 'stale'
   const viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true, temporary: instance.temporary })
   if (viaName === true || viaName === 'stale') return viaName
@@ -852,10 +867,20 @@ async function sayWhy (instance: InstanceConfig, slug: string, isCurrent: () => 
   if (lnaSupported()) return offerPlain(instance, slug, isCurrent)
   if (printerPagesState.notOpened || !isCurrent()) return
   const id = instance.endpointId ?? null
-  const line = `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine(linkedAs(id))}`
-  printerPagesState.reason ??= line
+  const line = () => `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine(linkedAs(id))}`
+  const held = { slug, line: line(), ask: false, link: unlinkedId(id), muonLocal: asksMuonLocal(id) }
+  printerPagesState.reason ??= held.line
   keepStopAddresses(instance)
-  printerPagesState.notOpened = { slug, line, ask: false, link: unlinkedId(id), muonLocal: asksMuonLocal(id) }
+  printerPagesState.notOpened = held
+  // A late list can change the explanation even when it offers no route. Leave a newer answer alone.
+  if (id && !discoveryState.cloudChecked && !discoveryState.cloudFailed) {
+    nearbyKnown(60_000, () => discoveryState.cloudFailed).then(() => {
+      if (!isCurrent() || printerPagesState.notOpened !== held) return
+      const previous = held.line
+      held.line = line()
+      if (printerPagesState.reason === previous) printerPagesState.reason = held.line
+    })
+  }
 }
 
 /** Between two looks at whether a printer is on this network, where the service's list has not named it yet. */

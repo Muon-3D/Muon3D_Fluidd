@@ -39,8 +39,8 @@ export function whyNotSecure (id: string | null | undefined): WhyNotSecure {
   const want = id.toLowerCase()
   const row = discoveryState.cloud.find(p => p.printerId.toLowerCase() === want)
   if (!row) {
-    if (!discoveryState.cloudChecked) return 'pending'
     if (discoveryState.cloudFailed) return 'no-service'
+    if (!discoveryState.cloudChecked) return 'pending'
     // Emptied and not read again yet: the network has just changed.
     return discoveryState.cloudAt ? 'not-here' : 'pending'
   }
