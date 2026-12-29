@@ -5,7 +5,7 @@
  */
 import { currentAccount } from '@/services/muon-cloud/account-events'
 import Vue from 'vue'
-import { HOT_C } from '@/services/updates/policy'
+import { HEATER_HOT_WARN_C } from '@/services/heater'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 export type RestartRowId = 'klipper' | 'boards' | 'computer' | 'shutdown'
@@ -84,12 +84,13 @@ export function runningLine (eta: number): string {
 export function shutdownHeatLine (temp: number | null): string {
   if (temp === null || !Number.isFinite(temp)) return ''
   const t = Math.round(temp)
-  if (temp <= HOT_C) return `Hotend is ${t} °C: safe to shut down.`
-  return `Hotend is ${t} °C: the fan cools it to ${HOT_C} °C first, then it shuts down, so heat doesn't creep up the heatsink.`
+  // Match heater.ts: at the threshold itself the hotend is still hot.
+  if (temp < HEATER_HOT_WARN_C) return `Hotend is ${t} °C: safe to shut down.`
+  return `Hotend is ${t} °C: the fan cools it below ${HEATER_HOT_WARN_C} °C first, then it shuts down, so heat doesn't creep up the heatsink.`
 }
 
 export function needsCooling (temp: number | null): boolean {
-  return temp !== null && Number.isFinite(temp) && temp > HOT_C
+  return temp !== null && Number.isFinite(temp) && temp >= HEATER_HOT_WARN_C
 }
 
 /** Moonraker has no Stop (it is this page); Muon link has none while this page reaches the printer through it. */

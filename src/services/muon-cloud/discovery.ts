@@ -49,6 +49,7 @@ import type { WtNearby } from './wt'
 import { heldByAccount } from './endpoint-hooks'
 import { plainWays } from './known-addresses'
 import { isOwnHotspot } from './private-address'
+import { GENERIC_SCAN_NETWORK } from './scan-network'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { noteReading } from '@/services/control/restarts'
 import { onOpenStarted } from '@/services/printer-pages/generation'
@@ -1128,7 +1129,7 @@ async function sweep (controller: AbortController, whole: boolean) {
     // The page's own network first: what is asked first is asked at once, the rest as the browser lets go of the others.
     await range(own)
     if (signal.aborted) return
-    discoveryState.network = 'this network'
+    discoveryState.network = GENERIC_SCAN_NETWORK
     const answering = new Set<string>()
     // One address per slot, so the pool's bound holds for the two asked of each network too.
     const gateways = COMMON_NETWORKS.filter(n => !own.includes(n)).flatMap(n => [`${n}.1`, `${n}.254`])
