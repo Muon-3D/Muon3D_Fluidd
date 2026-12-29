@@ -1936,6 +1936,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** A send, an answer, or news of who is at an address, can change what the notice says. */
     const reword = () => {
       if (shown !== press || stopState.phase !== 'failed' || stopState.why === 'elsewhere') return
+      // Even an earlier try can report sent after the final refusal. A proven stop speaks through press.stopped.
+      if (stopState.why === 'refused') return
       stopState.why = verdict()
       stopState.sentTo = sentTo()
       stopState.nothingSent = nothingLeft()
@@ -1958,8 +1960,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       if (attempt.open) usedAWay()
       // From here on "nothing was sent" is not true any more: the words are those for a stop on its way.
       deniedThere = false
-      // A way that sends again after a refusal waits for an answer again.
-      attempt.refused = false
+      // A live way can send again after a refusal. Permission reported after the answer is not another send.
+      if (!attempt.came || attempt.stopped) attempt.refused = false
       sayAlso()
       reword()
     }
