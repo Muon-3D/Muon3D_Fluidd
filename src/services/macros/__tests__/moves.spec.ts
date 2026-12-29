@@ -36,3 +36,23 @@ describe('macros that move', () => {
 it.each(['SDCARD_PRINT_FILE FILENAME=test.gcode', 'PRINT_START BED=60', 'M23 test.gcode\nM24'])('recognises a print inside a stored macro with %s', code => {
   expect(macroParts('CUSTOM', code)).toBe('print')
 })
+
+describe('literal commands', () => {
+  it.each([
+    'RESPOND TYPE=command MSG="action:prompt_footer_button Cancel|CANCEL_AND_CLOSE|error"',
+    'RESPOND MSG="G28; PAUSE"', 'M117 G28', 'M118 M107', '# CANCEL_PRINT', '; G1 X3',
+    '{% set text = "M107" %}', '{% set example =\n  "BED_MESH_CALIBRATE" %}',
+    '{action_respond_info("G28")}', '{action_raise_error("PAUSE")}', '{# G1 Z4 #}'
+  ])('ignores %s', body => {
+    expect(macroMoves('MESSAGE', body)).toBe(false)
+    expect(macroParts('MESSAGE', body)).toBeNull()
+  })
+
+  it.each(['M104S0', 'M104 S0.0', 'N2 m25*17', 'M140', 'M106 S0', 'SET_FAN_SPEED FAN=part SPEED=0', 'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0', 'M107.1', 'CANCEL_AND_CLOSE', '_CANCEL_CALIBRATE_PROBE', 'ABORT_PRINT', 'PAUSE_BASE'])('prioritises %s even inside a moving macro', line => {
+    expect(macroMoves('PARK', 'G28\n' + line)).toBe(false)
+  })
+
+  it.each(['M104 S0.5', 'M104 S0 S220', 'M106', 'SET_FAN_SPEED FAN=part SPEED=0.6', 'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=210', 'M250', 'M1070', 'M117 CANCEL_PRINT', 'RESPOND MSG="M107"', 'SET_PAUSE_NEXT_LAYER ENABLE=1 MACRO=PAUSE'])('does not mistake %s for a cancellation or shutdown', line => {
+    expect(macroMoves('PARK', 'G28\n' + line)).toBe(true)
+  })
+})
