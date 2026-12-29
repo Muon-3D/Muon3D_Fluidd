@@ -354,9 +354,13 @@ describe('KAN-14806 visual strip', () => {
       Object.defineProperty(text, 'clientHeight', { value: 160 })
       resize()
       expect(notice.style.getPropertyValue('--notice-space')).toBe('')
-      expect(notice.hasAttribute('data-overflow')).toBe(false)
+      expect(notice.hasAttribute('data-overflow')).toBe(true)
+      Object.defineProperty(text, 'clientHeight', { value: 200 })
+      resize()
+      expect(notice.hasAttribute('data-overflow')).toBe(true)
       // On a tall page the viewport can shrink without resizing a single line or the page.
-      Object.defineProperty(text, 'clientHeight', { value: 100 })
+      notice.removeAttribute('data-overflow')
+      Object.defineProperty(text, 'clientHeight', { value: 179 })
       window.dispatchEvent(new Event('resize'))
       expect(notice.hasAttribute('data-overflow')).toBe(true)
       disconnect.mockClear()
@@ -371,6 +375,24 @@ describe('KAN-14806 visual strip', () => {
       page.remove()
       vi.unstubAllGlobals()
     }
+  })
+
+  it('drops the old room on navigation even when the page size stays the same', async () => {
+    Object.assign(stopState, { phase: 'failed', why: 'unconfirmed' })
+    const w = shallowMount(StopNotice, { mocks: { $route: { fullPath: '/' } } })
+    const notice = w.get(NOTICE).element as HTMLElement
+    notice.style.setProperty('--notice-space', '40px')
+    notice.setAttribute('data-overflow', '')
+    w.vm.$route.fullPath = '/wifi'
+    await w.vm.$nextTick()
+    expect(notice.style.getPropertyValue('--notice-space')).toBe('')
+    expect(notice.hasAttribute('data-overflow')).toBe(true)
+    stopState.phase = 'idle'
+    await w.vm.$nextTick()
+    stopState.phase = 'sending'
+    await w.vm.$nextTick()
+    expect(w.get(NOTICE).element.hasAttribute('data-overflow')).toBe(false)
+    w.destroy()
   })
 
   it('keeps the scrolling hint and advice outside the words and out of the announcement', () => {

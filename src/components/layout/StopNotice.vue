@@ -35,7 +35,6 @@
       <span v-if="after">{{ after }}</span>
     </div>
     <div
-      ref="more"
       hidden
       aria-hidden="true"
       class="stop-notice__more"
@@ -246,6 +245,13 @@ export default class StopNotice extends Vue {
     this.watchRoom()
   }
 
+  @Watch('$route.fullPath')
+  onPageChange () {
+    if (!this.$refs.words) return
+    (this.$el as HTMLElement).style.removeProperty('--notice-space')
+    this.watchRoom()
+  }
+
   // Measure only while the notice exists. Observe the page and individual lines, not
   // the capped box whose height changes when the hint appears.
   watchRoom () {
@@ -254,7 +260,6 @@ export default class StopNotice extends Vue {
     const words = this.$refs.words as HTMLElement | undefined
     if (!words || typeof ResizeObserver === 'undefined') return
     const notice = this.$el as HTMLElement
-    const more = this.$refs.more as HTMLElement
     const fit = () => {
       // Only the phone layout and the fallback for a missing strip can scroll.
       const style = getComputedStyle(notice)
@@ -270,14 +275,14 @@ export default class StopNotice extends Vue {
       }
       notice.style.setProperty('--notice-space', space)
 
-      // Would the words fit if we gave back the hint and its row gap?
-      const hint = more.offsetHeight
-      const available = words.clientHeight + (hint ? hint + parseFloat(style.rowGap) : 0)
-      notice.toggleAttribute('data-overflow', words.scrollHeight > available)
+      // The hint shares the advice row and stays until this notice leaves the DOM.
+      if (words.scrollHeight > words.clientHeight) notice.setAttribute('data-overflow', '')
     }
     const observer = new ResizeObserver(fit)
     const main = document.querySelector('.muon-main')
     if (main) observer.observe(main)
+    const printers = document.querySelector('.printers')
+    if (printers) observer.observe(printers)
     for (const line of Array.from(words.children)) observer.observe(line)
     window.addEventListener('resize', fit)
     this.stopWatchingRoom = () => {
