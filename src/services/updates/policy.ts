@@ -1,3 +1,4 @@
+import { HOT_C } from '../heat-limit'
 /**
  * The printer's own choices about updates (KAN-1925), as Settings › Updates
  * shows them. Jack, 9 Nov: a new version always downloads into the spare
@@ -77,7 +78,7 @@ export function restartBlocked (i: RestartGuardInput): string {
 }
 
 /** A heater that is on or still at least this warm counts as hot. */
-export const HOT_C = 50
+export { HOT_C }
 
 export function anyHot (heaters: Array<{ temperature?: number, target?: number }>): boolean {
   return heaters.some(h => (h.target ?? 0) > 0 || (h.temperature ?? 0) >= HOT_C)

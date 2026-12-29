@@ -28,3 +28,8 @@ describe('placeLine (frame 2.18)', () => {
     expect(placeOf(tile('ready'))).toBeNull()
   })
 })
+
+it('includes residual heat in the home detail while keeping the location', () => {
+  const printer = { ...tile('ready', { location: 'Lab' }), heaterLines: ['Nozzle 75° Cooling', 'Bed 48° Off'] }
+  expect(placeLine(printer, { onThisNetwork: true })).toBe('Nozzle 75° Cooling · Bed 48° Off · Ready · at the Lab')
+})

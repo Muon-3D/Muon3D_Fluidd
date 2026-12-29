@@ -16,9 +16,8 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import idle from '@/assets/m1/m1-idle.jpg'
-import printing from '@/assets/m1/m1-printing.jpg'
-import offline from '@/assets/m1/m1-offline.jpg'
+import idle from '@/assets/m1/m1-cutout.webp'
+import printing from '@/assets/m1/m1-cutout-part.webp'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
 
 /**
@@ -34,9 +33,7 @@ export default class PrinterStage extends Vue {
   readonly height?: number
 
   get src (): string {
-    if (this.state === 'printing') return printing
-    if (this.state === 'offline') return offline
-    return idle
+    return this.state === 'printing' ? printing : idle
   }
 }
 </script>
@@ -49,7 +46,7 @@ export default class PrinterStage extends Vue {
     justify-content: center;
     overflow: hidden;
     border-radius: 18px;
-    /* The product shot is on white and multiplied in, so its stage stays light in either theme; the live M1 draws its own. */
+    /* The picture is taken by day's light, so its stage stays light in either theme; the live M1 draws its own. */
     background: radial-gradient(120% 90% at 50% 40%, #eceef0 0%, #d8dbdf 62%, #c4c8cd 100%);
   }
 
@@ -62,6 +59,9 @@ export default class PrinterStage extends Vue {
     max-width: 92%;
     max-height: 92%;
     object-fit: contain;
-    mix-blend-mode: multiply;
+  }
+
+  .printer-stage--off .printer-stage__m1 {
+    filter: saturate(0.12) opacity(0.45);
   }
 </style>

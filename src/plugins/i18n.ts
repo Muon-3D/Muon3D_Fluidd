@@ -32,28 +32,32 @@ const i18n = new VueI18n({
 // Pre apply the en language for fallback.
 i18n.setLocaleMessage('en', messages)
 
-const loadedLanguages: Locale[] = []
+const loading = new Map<Locale, Promise<void>>()
+let requested = 0
+let applied = 0
 
 export const loadLocaleMessagesAsync = async (locale: Locale) => {
-  // If already loaded, and currently selected.
-  if (loadedLanguages.length > 0 && i18n.locale === locale) {
-    return locale
-  }
-
-  // If already loaded, but not the currently selected.
-  if (loadedLanguages.includes(locale)) {
-    i18n.locale = locale
-    return locale
-  }
-
-  // Not loaded
   try {
-    const messages = await I18nLocales[locale]()
-
-    i18n.setLocaleMessage(locale, messages)
-    loadedLanguages.push(locale)
-    i18n.locale = locale
-    return locale
+    const installed = i18n.availableLocales.includes(locale)
+    if (!installed && !Object.prototype.hasOwnProperty.call(I18nLocales, locale)) return i18n.locale
+    const request = ++requested
+    if (!installed) {
+      // Startup and restored settings can ask for the same locale together.
+      let ready = loading.get(locale)
+      if (!ready) {
+        ready = I18nLocales[locale]()
+          .then(messages => i18n.setLocaleMessage(locale, messages))
+          .finally(() => loading.delete(locale))
+        loading.set(locale, ready)
+      }
+      await ready
+    }
+    // Only a successful selection supersedes an earlier download.
+    if (request > applied) {
+      applied = request
+      if (i18n.locale !== locale) i18n.locale = locale
+    }
+    return i18n.locale
   } catch {
     return i18n.locale
   }

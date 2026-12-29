@@ -15,6 +15,18 @@ app:
     title: "ここから {name} に接続できません。"
     hotspot: "プリンターが、この端末では使用していないアクセスポイントに接続している可能性があります。"
     help: "この端末をプリンターと同じ Wi-Fi に接続してください。または、プリンターの画面でこの端末の Wi-Fi を選択してください。プリンターをアカウントにリンクすると、どこからでも開けます。"
+  heater_state:
+    unknown: "不明"
+    noPlate: "プレートなし"
+    hot: "高温"
+    chamber: "チャンバー"
+    "off": "オフ"
+    heating: "加熱中"
+    cooling: "冷却中"
+    holding: "設定温度"
+    old: "前回"
+    nozzle: "ノズル"
+    bed: "ベッド"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

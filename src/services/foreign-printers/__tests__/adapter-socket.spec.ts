@@ -89,3 +89,30 @@ it.each([
 it('OctoPrint polls after receiving HTTP 204 from login', async () => {
   await expectOctoPrintPolling(new Response(null, { status: 204 }))
 })
+
+it.each(['notify_klippy_shutdown', 'notify_klippy_disconnected'])('keeps the last reading old across %s and a camera update', async method => {
+  const { adapter, sockets } = setup('moonraker')
+  const { trackTemperatures } = await import('../temperatures')
+  vi.useFakeTimers()
+  try {
+    let latest = adapter.status
+    adapter.onStatus(trackTemperatures(status => { latest = status }))
+    await adapter.connect()
+    const tempsAt = Date.now()
+    sockets[0].message(JSON.stringify({ result: { status: { extruder: { temperature: 75, target: 0 } } } }))
+    expect(latest).toMatchObject({ tempsAt, temps: [{ actual: 75 }], tempsExpired: false })
+    vi.advanceTimersByTime(1000)
+    sockets[0].message(JSON.stringify({ method }))
+    expect(latest).toMatchObject({ state: 'error', tempsAt, tempsExpired: true, temps: [{ actual: 75 }] })
+    ;(adapter as any).setStatus({ cameraUrl: null, state: 'idle' })
+    expect(latest).toMatchObject({ tempsAt, tempsExpired: true })
+    sockets[0].message(JSON.stringify({ method: 'notify_status_update', params: [{ extruder: { temperature: 54 } }] }))
+    vi.advanceTimersByTime(19999)
+    expect(latest).toMatchObject({ tempsAt: tempsAt + 1000, tempsExpired: false })
+    vi.advanceTimersByTime(1)
+    expect(latest).toMatchObject({ tempsExpired: true, state: 'idle' })
+  } finally {
+    adapter.close()
+    vi.useRealTimers()
+  }
+})

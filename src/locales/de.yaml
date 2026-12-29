@@ -15,6 +15,18 @@ app:
     title: "{name} ist von hier aus nicht erreichbar."
     hotspot: "Der Drucker ist möglicherweise mit einem Hotspot verbunden, den dieses Gerät nicht nutzt."
     help: "Verbinde dieses Gerät mit demselben WLAN wie den Drucker. Oder wähle auf dem Druckerdisplay das WLAN dieses Geräts aus. Oder verknüpfe den Drucker mit deinem Konto, um ihn von überall aus zu öffnen."
+  heater_state:
+    unknown: "Unbekannt"
+    noPlate: "Keine Platte"
+    hot: "Heiß"
+    chamber: "Bauraum"
+    "off": "Aus"
+    heating: "Heizt"
+    cooling: "Kühlt ab"
+    holding: "Soll erreicht"
+    old: "Alt"
+    nozzle: "Düse"
+    bed: "Druckbett"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

@@ -15,6 +15,18 @@ app:
     title: "Não é possível acessar {name} daqui."
     hotspot: "A impressora pode estar conectada a um ponto de acesso que este dispositivo não usa."
     help: "Conecte este dispositivo à mesma rede Wi-Fi da impressora. Ou escolha a rede Wi-Fi deste dispositivo na tela da impressora. Ou vincule a impressora à sua conta para abri-la de qualquer lugar."
+  heater_state:
+    unknown: "Sem dados"
+    noPlate: "Sem placa"
+    hot: "Quente"
+    chamber: "Câmara"
+    "off": "Desligado"
+    heating: "Aquecendo"
+    cooling: "Resfriando"
+    holding: "No alvo"
+    old: "Anterior"
+    nozzle: "Bico"
+    bed: "Mesa"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

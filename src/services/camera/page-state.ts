@@ -1,6 +1,7 @@
 import Vue from 'vue'
 
-/** What Camera's header shares with the page: the line under its title. */
+/** Camera state shared with the page title and navigation. */
 export const cameraPage = Vue.observable({
-  subtitle: ''
+  subtitle: '',
+  full: false
 })

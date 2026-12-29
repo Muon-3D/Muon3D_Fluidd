@@ -1,17 +1,31 @@
+import { markRaw } from 'vue'
+import { currentPrinterGeneration } from '@/services/printer-pages/generation'
 import type { ActionTree } from 'vuex'
-import type { GcodePreviewState, ParseGcodeWorkerClientMessage, ParseGcodeWorkerServerMessage } from './types'
+import type { GcodePreviewState, Layer, Move, Part, ParseGcodeWorkerClientMessage } from './types'
 import type { RootState } from '../types'
 import type { AppFile } from '@/store/files/types'
-import { consola } from 'consola'
-import { fileMaxFlow } from '@/services/control/speed'
+import { cancelDownload } from '@/services/gcode-preview/download'
+import { startReader, stopReader, READ_ERROR } from '@/services/gcode-preview/reader'
+import { unpackMoves } from '@/services/gcode-preview/move-batch'
 
-import ParseGcodeWorker from '../../workers/parseGcode.worker.ts?worker'
+// Freezing a whole array walks every index in JavaScriptCore. Keep the
+// individually frozen records and reject writes without visiting them again.
+// markRaw also keeps Vue's deep watchers out of the array.
+function publish<T> (items: T[]): T[] {
+  return new Proxy(markRaw(items), {
+    set: () => false,
+    deleteProperty: () => false,
+    defineProperty: () => false,
+    setPrototypeOf: () => false
+  })
+}
 
 export const actions: ActionTree<GcodePreviewState, RootState> = {
   /**
    * Reset our store
    */
   async reset ({ commit, dispatch }) {
+    dispatch('terminateParserWorker')
     commit('setReset')
     dispatch('applyViewerDefaults')
   },
@@ -23,75 +37,90 @@ export const actions: ActionTree<GcodePreviewState, RootState> = {
     commit('setViewerState', { showMoves: config.showMoves !== false, showRetractions: config.showRetractions !== false })
   },
 
-  async terminateParserWorker ({ commit, state }) {
-    if (state.parserWorker) {
-      const worker = state.parserWorker
-
-      commit('setParserWorker', null)
-
-      worker.terminate()
-
-      commit('clearFile')
-    }
+  terminateParserWorker ({ commit, state }, owner?: Worker) {
+    if (!owner) cancelDownload(state)
+    if (!state.parserWorker || (owner && owner !== state.parserWorker)) return
+    stopReader(state.parserWorker)
+    commit('clearPreview')
   },
 
-  async loadGcode ({ commit, getters, state, rootState }, payload: { file: AppFile; gcode: string }) {
-    const worker = new ParseGcodeWorker()
-
-    commit('setParserWorker', worker)
-
-    worker.addEventListener('message', (event) => {
-      const data: ParseGcodeWorkerClientMessage = event.data
-
-      switch (data.action) {
-        case 'progress': {
-          commit('setParserProgress', data.filePosition)
-          break
-        }
-
-        case 'result': {
-          try {
-            commit('setMoves', data.moves)
-            commit('setLayers', data.layers)
-            commit('setParts', data.parts)
-            commit('setParserProgress', payload.file.size ?? payload.gcode.length)
-
-            if (rootState.config.uiSettings.gcodePreview.hideSinglePartBoundingBox && data.parts.length <= 1) {
-              commit('setViewerState', { showParts: false })
-            }
-          } catch (error) {
-            consola.error('Parser worker error', error)
-          }
-
-          if (state.parserWorker) {
-            commit('setParserWorker', null)
-
-            worker.terminate()
-          }
-
-          if (getters.getMoves.length === 0) {
-            commit('clearFile')
-          }
-
-          break
-        }
-      }
-    })
-
-    commit('setParserProgress', 0)
-    commit('setMoves', [])
-    commit('setLayers', [])
-    // Slicers write their settings at the start or the end; the middle is moves.
-    const text = payload.gcode as string
-    commit('setMaxFlow', fileMaxFlow(text.length > 400_000 ? `${text.slice(0, 100_000)}\n${text.slice(-300_000)}` : text))
-
-    commit('setFile', payload.file)
-
-    const message: ParseGcodeWorkerServerMessage = {
-      action: 'parse',
-      gcode: payload.gcode
+  loadGcode ({ commit, state, rootState }, { file, gcode }: { file: AppFile, gcode: ArrayBuffer }) {
+    cancelDownload(state)
+    if (state.parserWorker) stopReader(state.parserWorker)
+    commit('clearPreview')
+    const generation = currentPrinterGeneration()
+    const api = rootState.config.apiUrl
+    const size = file.size ?? gcode.byteLength
+    const diameter = Number(rootState.printer.printer.configfile?.settings?.extruder?.filament_diameter) || 1.75
+    const config = rootState.config.uiSettings.gcodePreview
+    let moves: Move[] = []
+    const layers: Layer[] = []
+    const parts: Part[] = []
+    let worker: Worker
+    const current = () => {
+      if (state.parserWorker !== worker) return false
+      if (generation === currentPrinterGeneration() && api === rootState.config.apiUrl) return true
+      stopReader(worker)
+      commit('clearPreview')
+      return false
+    }
+    const failed = (reason = READ_ERROR) => {
+      if (!current()) return
+      stopReader(worker)
+      commit('clearPreview', reason)
     }
 
-    worker.postMessage(message)
+    // Keep batches private until the file is complete. Vue sees one immutable
+    // result and never walks the moves to make them reactive.
+    const receive = (data: ParseGcodeWorkerClientMessage) => {
+      if (!current()) return
+      try {
+        switch (data.action) {
+          case 'progress':
+            commit('setParserProgress', data.filePosition)
+            return
+          case 'moves':
+            if (!data.start) moves = new Array(data.total)
+            unpackMoves(data.data, moves, data.start)
+            break
+          case 'layers':
+            for (const layer of data.layers) layers.push(Object.freeze(layer))
+            break
+          case 'outline':
+            if (data.continuation) parts[parts.length - 1].polygon.push(...data.points)
+            else parts.push(Object.freeze({ polygon: data.points }))
+            break
+          case 'result': {
+            if (!moves.length) return failed('')
+            stopReader(worker)
+            const { paths, maxFlow, peakFlow } = data
+            Object.freeze(paths.print)
+            if (paths.motion) Object.freeze(paths.motion)
+            commit('setPreview', {
+              moves: publish(moves),
+              layers: publish(layers),
+              parts: publish(parts),
+              paths: Object.freeze(paths),
+              maxFlow,
+              peakFlow,
+              parserProgress: size,
+              parserWorker: null
+            })
+            if (config.hideSinglePartBoundingBox && parts.length <= 1) commit('setViewerState', { showParts: false })
+            return
+          }
+          default: return failed()
+        }
+        worker.postMessage({ action: 'next' })
+      } catch {
+        failed()
+      }
+    }
+    try {
+      worker = startReader({ action: 'parse', gcode, diameter }, receive, failed)
+      commit('setPreview', { file, parserWorker: worker })
+    } catch {
+      commit('clearPreview', READ_ERROR)
+    }
   }
 }

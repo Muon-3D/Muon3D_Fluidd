@@ -15,6 +15,18 @@ app:
     title: "{name} kan nie van hier af bereik word nie."
     hotspot: "Die drukker is dalk aan ’n warmkol gekoppel waarby dié toestel nie aangesluit het nie."
     help: "Koppel dié toestel aan dieselfde Wi-Fi as die drukker. Of kies dié toestel se Wi-Fi op die drukker se skerm. Of koppel die drukker aan jou rekening om dit van enige plek af oop te maak."
+  heater_state:
+    unknown: "Onbekend"
+    noPlate: "Geen plaat"
+    hot: "Warm"
+    chamber: "Kamer"
+    "off": "Af"
+    heating: "Verhit"
+    cooling: "Koel af"
+    holding: "Op temperatuur"
+    old: "Oud"
+    nozzle: "Spuitkop"
+    bed: "Bed"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

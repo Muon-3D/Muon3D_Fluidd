@@ -3,14 +3,17 @@
     class="stage-still"
     :class="{ 'stage-still--pale': state === 'offline' }"
   >
-    <img
-      :src="src"
-      alt=""
-      width="1340"
-      height="1126"
-      fetchpriority="high"
-      class="stage-still__m1"
-    >
+    <div class="stage-still__room">
+      <img
+        :src="src"
+        alt=""
+        width="2680"
+        height="1126"
+        fetchpriority="high"
+        class="stage-still__m1"
+        :style="{ height, left: `${50 - shift * 100}%` }"
+      >
+    </div>
     <slot />
   </div>
 </template>
@@ -18,27 +21,33 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
-
-const DARK = new URL('../../assets/m1/m1-stage-dark.webp', import.meta.url).href
-const LIGHT = new URL('../../assets/m1/m1-stage-light.webp', import.meta.url).href
-const DARK_LOW = new URL('../../assets/m1/m1-stage-print-dark.webp', import.meta.url).href
-const LIGHT_LOW = new URL('../../assets/m1/m1-stage-print-light.webp', import.meta.url).href
+import { stillHeight, stillPicture } from '@/services/m1-3d/look/still'
 
 /**
  * The Overview's stage before the live M1 draws on it, and where it can't: the same machine in the same light, seen from the
- * same place, so the live one fades in where it stands. It is one fixed picture and says nothing about the printer: no
- * print, no filament's colour, a dark screen. Offline it is pale. tools/m1-stage-stills.mjs makes the pictures.
+ * same place and as large, so the live one fades in where it stands. It is one fixed picture and says nothing about the
+ * printer: no print, no filament's colour, an empty screen. Offline it is pale. tools/m1-stage-stills.mjs makes the pictures.
  */
 @Component({})
 export default class StageStill extends Vue {
   @Prop({ type: String, default: 'idle' })
   readonly state!: ThumbState
 
+  /** So much of the stage's width it stands further left, for what else is shown there. */
+  @Prop({ type: Number, default: 0 })
+  readonly shift!: number
+
+  /** Something hangs from the plate, or is about to: the live view then looks from lower down. */
+  get low (): boolean {
+    return this.state === 'printing'
+  }
+
   get src (): string {
-    const dark = this.$vuetify.theme.dark
-    // While a print runs the live view looks from lower down.
-    if (this.state === 'printing') return dark ? DARK_LOW : LIGHT_LOW
-    return dark ? DARK : LIGHT
+    return stillPicture(this.$vuetify.theme.dark, this.low)
+  }
+
+  get height (): string {
+    return stillHeight(this.low)
   }
 }
 </script>
@@ -51,14 +60,23 @@ export default class StageStill extends Vue {
     background: var(--m3d-preview-bg);
   }
 
-  /* Cropped at the edges, not squeezed: there is only room there. The live view fits the machine in the same way. */
-  .stage-still__m1 {
+  /* What the picture is measured by; its own box, for the stage's other parts are not to be held in one. */
+  .stage-still__room {
     position: absolute;
     inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    container-type: size;
+  }
+
+  /* As high as still.ts says, and its middle on the stage's. It is wider than the stage: there is only room at its sides. */
+  .stage-still__m1 {
+    position: absolute;
+    top: 50%;
     display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+    width: auto;
+    max-width: none;
+    transform: translate(-50%, -50%);
   }
 
   .stage-still--pale .stage-still__m1 {

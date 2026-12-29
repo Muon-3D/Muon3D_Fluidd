@@ -42,14 +42,14 @@ export const mutations: MutationTree<LayoutState> = {
 
         if (migratableLayoutKey) {
           const defaultLayout = defaultState.layouts[migratableLayoutKey]
-          const defaultComponentIds = Object.values(defaultLayout).flat().map(card => card.id)
           const currentComponentIds = Object.values(currentLayout).flat().map(card => card.id)
 
           for (const [containerKey, defaultContainerComponents] of Object.entries(defaultLayout)) {
             const currentContainerComponents = currentLayout[containerKey] || []
 
             currentLayout[containerKey] = [
-              ...currentContainerComponents.filter(component => defaultComponentIds.includes(component.id)),
+              // Preserve saved rows for older clients without creating more of their cards.
+              ...currentContainerComponents,
               ...defaultContainerComponents.filter(component => !currentComponentIds.includes(component.id))
             ]
           }

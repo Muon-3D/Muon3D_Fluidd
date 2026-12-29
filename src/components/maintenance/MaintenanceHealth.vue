@@ -49,6 +49,7 @@
 </template>
 
 <script lang="ts">
+import { liveHeater } from '@/services/heater'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import MaintenanceMixin from '@/mixins/maintenance'
 import MaintenanceTile from './MaintenanceTile.vue'
@@ -84,7 +85,8 @@ export default class MaintenanceHealth extends Mixins(MaintenanceMixin) {
       klippyReady: !!this.klippyReady,
       version: printer.info?.software_version,
       mcus: mcus.map(m => ({ name: m.name, awake: Number(m.last_stats?.mcu_awake) })),
-      heaters: heaters.map(h => ({ name: h.name, temperature: h.temperature, maxTemp: h.maxTemp })),
+      words: this,
+      heaters: heaters.map(h => ({ name: h.name, temperature: h.temperature, maxTemp: h.maxTemp, reading: liveHeater(this.$store, h.key || h.name, h) })),
       bedMesh: this.supportsBedMesh
         ? { loaded: this.meshMeasured, status: checkStatus('bedMesh', meshAt, Date.now()), spread: figures?.spread ?? null, measured: meshAt ? daysAgo(meshAt, Date.now()) : '' }
         : null,

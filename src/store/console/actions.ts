@@ -4,7 +4,6 @@ import type { ConsoleEntry, ConsoleFilter, ConsoleState, PromptDialogButton, Pro
 import type { RootState } from '../types'
 import { SocketActions } from '@/api/socketActions'
 import DOMPurify from 'dompurify'
-import { takeRightWhile } from 'lodash-es'
 
 /** The console history was loaded once in this tab: the next load is a reconnect. */
 let consoleLoaded = false
@@ -93,17 +92,14 @@ export const actions: ActionTree<ConsoleState, RootState> = {
       if (consoleLoaded && rootState.config?.uiSettings?.console?.clearOnReconnect === true) commit('setLastCleared')
       consoleLoaded = true
 
-      const dialogEntries = entries
-        .filter(entry => (
-          entry.type === 'action' &&
-          entry.message.startsWith('// action:prompt_')
-        ))
-
-      const dialogEntriesAfterEnd = takeRightWhile(dialogEntries, entry => entry.message !== '// action:prompt_end')
-      const dialogEntriesAfterBegin = takeRightWhile(dialogEntriesAfterEnd, entry => entry.message !== '// action:prompt_begin')
-
-      dialogEntriesAfterBegin
-        .forEach(entry => dispatch('onUpdatePromptDialog', entry))
+      // Only prompt lines following the last bare begin or end are still pending.
+      const pending: ConsoleEntry[] = []
+      for (const entry of entries) {
+        if (entry.type !== 'action' || !entry.message.startsWith('// action:prompt_')) continue
+        if (entry.message === '// action:prompt_end' || entry.message === '// action:prompt_begin') pending.length = 0
+        else pending.push(entry)
+      }
+      pending.forEach(entry => dispatch('onUpdatePromptDialog', entry))
     }
   },
 

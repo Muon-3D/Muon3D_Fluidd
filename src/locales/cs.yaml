@@ -15,6 +15,18 @@ app:
     title: "Tiskárna {name} není odsud dostupná."
     hotspot: "Možná je připojená k hotspotu, ke kterému toto zařízení připojené není."
     help: "Připojte toto zařízení ke stejné Wi-Fi jako tiskárnu. Nebo na displeji tiskárny vyberte Wi-Fi tohoto zařízení. Nebo tiskárnu propojte se svým účtem a otevřete ji odkudkoli."
+  heater_state:
+    unknown: "Neznámá"
+    noPlate: "Bez podložky"
+    hot: "Horké"
+    chamber: "Komora"
+    "off": "Vypnuto"
+    heating: "Ohřev"
+    cooling: "Chladne"
+    holding: "Na teplotě"
+    old: "Starší"
+    nozzle: "Tryska"
+    bed: "Podložka"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

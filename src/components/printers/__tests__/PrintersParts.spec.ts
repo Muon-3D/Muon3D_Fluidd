@@ -220,3 +220,15 @@ it('KAN-14760: the network card names its setup action and keeps the selected ro
   await button.trigger('click')
   expect(w.emitted('action')![0]).toEqual([tile, 'set-up'])
 })
+
+it('shows textual heater states on print cards, discovered rows and offline rows', () => {
+  const heaterLines = ['Nozzle 75° Cooling', 'Bed — Unknown']
+  const tile = found({ state: 'printing', job: { progress: 10, nozzle: 75, bed: null }, heaterLines })
+  const propsData = { tile, tiles: [tile], variant: 'wide', actionsFor: () => [] }
+  for (const component of [PrintingNowCard, FoundList, OfflineList]) {
+    const w = shallowMount(component as typeof PrintingNowCard, { propsData, stubs: { 'v-icon': true, 'frame-icon': true } })
+    expect(w.text()).toContain(heaterLines[0])
+    expect(w.text()).toContain(heaterLines[1])
+    w.destroy()
+  }
+})

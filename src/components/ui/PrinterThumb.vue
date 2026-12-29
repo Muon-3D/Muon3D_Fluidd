@@ -15,9 +15,8 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import idle from '@/assets/m1/m1-idle-thumb.jpg'
-import printing from '@/assets/m1/m1-printing-thumb.jpg'
-import offline from '@/assets/m1/m1-offline-thumb.jpg'
+import idle from '@/assets/m1/m1-thumb.webp'
+import printing from '@/assets/m1/m1-thumb-part.webp'
 
 export type ThumbState = 'idle' | 'printing' | 'offline'
 
@@ -31,9 +30,7 @@ export default class PrinterThumb extends Vue {
   readonly state!: ThumbState
 
   get src (): string {
-    if (this.state === 'printing') return printing
-    if (this.state === 'offline') return offline
-    return idle
+    return this.state === 'printing' ? printing : idle
   }
 }
 </script>
@@ -50,11 +47,14 @@ export default class PrinterThumb extends Vue {
       width: 100%;
       height: 100%;
       object-fit: cover;
-      mix-blend-mode: multiply;
     }
   }
 
   .printer-thumb--off {
     background: radial-gradient(120% 90% at 50% 40%, #d9d9dd 0%, #bdbdc3 70%, #a8a8af 100%);
+
+    img {
+      filter: saturate(0.12) opacity(0.45);
+    }
   }
 </style>

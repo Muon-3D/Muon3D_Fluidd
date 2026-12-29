@@ -15,6 +15,18 @@ app:
     title: "{name} adlı yazıcıya buradan erişilemiyor."
     hotspot: "Yazıcı, bu cihazın bağlı olmadığı bir erişim noktasına bağlı olabilir."
     help: "Bu cihazı yazıcıyla aynı Wi-Fi ağına bağlayın. Veya yazıcının ekranında bu cihazın Wi-Fi ağını seçin. Yazıcıyı her yerden açabilmek için hesabınıza da bağlayabilirsiniz."
+  heater_state:
+    unknown: "Bilinmiyor"
+    noPlate: "Plaka yok"
+    hot: "Sıcak"
+    chamber: "Hazne"
+    "off": "Kapalı"
+    heating: "Isınıyor"
+    cooling: "Soğuyor"
+    holding: "Hedefte"
+    old: "Önceki"
+    nozzle: "Nozul"
+    bed: "Tabla"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

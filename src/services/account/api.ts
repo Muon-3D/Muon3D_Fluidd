@@ -5,7 +5,6 @@
  * console leaves them out, and the pages say "Coming soon" for them.
  */
 import { accountRequest } from './client'
-import type { CreatedToken, CreateTokenBody, PersonalToken } from './tokenTypes'
 import type { ConnectedApp } from './connectedAppTypes'
 
 /** `GET /v1/me`'s account. */
@@ -90,19 +89,6 @@ export interface AccountEvent {
   at: number;
 }
 
-export interface Passkey {
-  id: string;
-  name: string;
-  created_at: number;
-  last_used_at: number | null;
-}
-
-export interface Identity {
-  provider: 'apple' | 'google' | string;
-  email: string | null;
-  created_at: number;
-}
-
 export interface ConsoleConfig {
   passkey_rp_id?: string;
   social?: { apple?: boolean, google?: boolean };
@@ -174,13 +160,6 @@ export interface JoinApproval {
   expires_at: number;
 }
 
-/** A session the sign-in page gets: kept only for the handoff. */
-export interface SignInAnswer {
-  token: string;
-  refresh_token?: string;
-  account: AccountDetails;
-}
-
 /**
  * New (muon-link-cloud KAN-1389): a credential change answers `session`, the
  * caller's new access and refresh token, and `null` when there is nothing to
@@ -198,21 +177,16 @@ export const accountApi = {
 
   sessions: () => json<{ sessions: Session[] }>('GET', '/v1/me/sessions'),
   endSession: (id: string) => json<{ ok: boolean }>('DELETE', `/v1/me/sessions/${encodeURIComponent(id)}`),
-  /** Ends the named browser and all its clients, even when given a child session ID. */
-  endDevice: (id: string) => json<{ ok: boolean, ended: number }>('DELETE', `/v1/me/devices/${encodeURIComponent(id)}`),
   /** New: every session but this one (`others`), or every one (`all`). */
   endSessions: (scope: 'others' | 'all') => json<{ ok: boolean, ended?: number }>('DELETE', `/v1/me/sessions?scope=${scope}`),
   events: () => json<{ events: AccountEvent[] }>('GET', '/v1/me/events'),
 
-  passkeys: () => json<{ passkeys: Passkey[] }>('GET', '/v1/me/passkeys'),
-  passkeyCreateOptions: () => json<{ ceremony_id: string, options: { publicKey: Record<string, unknown> } }>('POST', '/v1/me/passkeys/options'),
   passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: Reauth = {}) =>
     json<{ id: string, name: string } & Rekeyed>('POST', '/v1/me/passkeys', { ceremony_id: ceremonyId, credential, name, ...reauth }),
   /** New. */
   renamePasskey: (id: string, name: string, reauth: Reauth = {}) => json<{ id: string, name: string }>('PATCH', `/v1/me/passkeys/${encodeURIComponent(id)}`, { name, ...reauth }),
   removePasskey: (id: string, reauth: Reauth = {}) => json<{ ok: boolean } & Rekeyed>('DELETE', `/v1/me/passkeys/${encodeURIComponent(id)}`, reauth),
 
-  identities: () => json<{ identities: Identity[] }>('GET', '/v1/me/identities'),
   unlinkIdentity: (provider: string, reauth: Reauth = {}) => json<{ ok: boolean } & Rekeyed>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
 
   totpBegin: (reauth: Reauth = {}) => json<{ secret: string, otpauth_url: string } & Rekeyed>('POST', '/v1/me/totp', reauth),
@@ -222,32 +196,14 @@ export const accountApi = {
   newRecoveryCodes: (reauth: Reauth = {}) => json<{ ok: boolean, recovery_codes: string[], recovery_generated_at?: number } & Rekeyed>('POST', '/v1/me/totp/recovery-codes', reauth),
 
   changePassword: (newPassword: string, reauth: Reauth = {}) => json<{ ok: boolean } & Rekeyed>('PUT', '/v1/me/password', { new_password: newPassword, ...reauth }),
-  changeEmail: (email: string, reauth: Reauth = {}) => json<{ ok: boolean }>('PUT', '/v1/me/email', { email, ...reauth }),
-  /** New. */
-  cancelEmailChange: () => json<{ ok: boolean }>('DELETE', '/v1/me/email/pending'),
-  resendVerification: () => json<{ ok: boolean, already_verified?: boolean }>('POST', '/v1/me/email/verification'),
 
   /** New. */
   preferences: async () => preferencesFrom(await json<{ preferences: EmailPreferences }>('GET', '/v1/me/preferences')),
   /** Any of the four, flat. */
   setPreferences: async (patch: Partial<EmailPreferences>) => preferencesFrom(await json<{ preferences: EmailPreferences }>('PUT', '/v1/me/preferences', patch)),
 
-  /**
-   * The whole account as one JSON file: the raw response, to save. A console
-   * that wants a fresh sign-in for it answers `reauth_required`; the password
-   * then goes in a POST, since a GET has no body.
-   */
-  exportAccount: (reauth?: Reauth) => reauth
-    ? accountRequest<Response>('POST', '/v1/me/export', reauth, { raw: true })
-    : accountRequest<Response>('GET', '/v1/me/export', undefined, { raw: true }),
-  retention: () => json<Record<string, unknown>>('GET', '/v1/retention'),
   /** The plan, credits left and when they renew (the console's proxy of the model service). */
   plan: () => json<PlanSummary>('GET', '/v1/me/plan'),
-  /** Asks for the data export to be built and emailed. Takes the same confirmation as deleting the account. 202; 409 one is open; 429 once a day. */
-  requestExport: (reauth: Reauth = {}, choice: { parts?: string[], format?: string } = {}) =>
-    json<ExportRequest>('POST', '/v1/me/exports', { ...choice, ...reauth }),
-  /** The last few export requests: a list, or `{exports: []}`. */
-  exports: () => json<ExportRequest[] | { exports: ExportRequest[] }>('GET', '/v1/me/exports'),
 
   /**
    * Schedules deletion with a 14-day grace period. The page requires the
@@ -257,13 +213,6 @@ export const accountApi = {
     json<{ ok: boolean, delete_after?: number, unlinked?: number }>('DELETE', '/v1/me', reauth),
   /** New. */
   cancelDeletion: () => json<{ ok: boolean, account?: AccountDetails }>('POST', '/v1/me/deletion/cancel'),
-
-  /** Personal access tokens (KAN-904): a signed-in session only. */
-  tokens: () => json<{ tokens: PersonalToken[] }>('GET', '/v1/tokens'),
-  /** The token is in the answer and nowhere else. `reauth` is the fresh two-step code a strong token takes. */
-  createToken: (body: CreateTokenBody, reauth: Reauth = {}) =>
-    json<CreatedToken>('POST', '/v1/tokens', Object.keys(reauth).length ? { ...body, reauth } : body),
-  revokeToken: (id: string) => json<{ id: string, revoked: boolean }>('DELETE', `/v1/tokens/${encodeURIComponent(id)}`),
 
   /** Connected apps (KAN-905): the OAuth apps the account let in. A signed-in session only. */
   connectedApps: () => json<{ apps: ConnectedApp[] }>('GET', '/v1/me/connected-apps'),

@@ -24,6 +24,7 @@ const boot = vi.hoisted(() => ({
 vi.mock('vue', () => ({
   default: class {
     static config = {}
+    static observable<T> (value: T) { return value }
     static directive () {}
     static component () {}
     static use () {}

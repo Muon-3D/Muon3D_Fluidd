@@ -261,17 +261,16 @@ describe('the top bar', () => {
     }
   })
 
-  it('the brand link name holds its visible text, and it is the current page only on All printers', () => {
-    const onPrinter = bar().find('[data-tid="header-brand"]')
-    expect(onPrinter.attributes('aria-label')).toBe('MUON3D Control, all printers')
-    expect(onPrinter.attributes('aria-current')).toBeUndefined()
-    const home = bar({ onHome: () => true }).find('[data-tid="header-brand"]')
-    expect(home.attributes('aria-current')).toBe('page')
-    const phone = bar({ phone: () => true, printerFrame: () => false, onHome: () => true }).find('[data-tid="header-brand"]')
-    expect(phone.attributes('aria-label')).toBe('MUON3D Control, all printers')
-    // Two words, not "MUON3DControl": the link's name has to hold the words people see.
-    for (const link of [home, phone]) expect(link.text().replace(/\s+/g, ' ')).toBe('MUON3D Control')
-    expect(phone.attributes('aria-current')).toBe('page')
+  it.each([false, true])('uses the same product menu on a printer origin and keeps the printer switch (phone %s)', phone => {
+    for (const printer of [true, false]) {
+      const w = bar({ phone: () => phone, printerFrame: () => printer, onHome: () => !printer }, false, printer ? undefined : ALL)
+      expect(w.findAll('[data-tid="suite-selector"]')).toHaveLength(1)
+      expect(w.classes()).toContain('app-header--suite')
+      expect(w.find('[data-tid="header-brand"]').exists()).toBe(false)
+      expect(w.find('printerswitchbutton-stub').exists()).toBe(printer)
+      expect(stops(w)).toBe(printer ? 1 : 0)
+      w.destroy()
+    }
   })
 })
 

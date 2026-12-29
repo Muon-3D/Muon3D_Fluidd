@@ -114,3 +114,9 @@ describe('what the printer is doing', () => {
     expect(meshProgress({ points, total: null, homingTouches: 2, homedAtStart: false, bed }).text).toBe('Touching point 4 · the last was +0.111 mm')
   })
 })
+
+it('reports a cooling or unreadable bed alongside homing', () => {
+  const at = (temperature: number) => meshProgress({ points: [], total: 12, homingTouches: 0, homedAtStart: false, bed: { temperature, target: 0 } })
+  expect(at(51)).toMatchObject({ phase: 'homing', text: 'Homing · Bed 51.0° Cooling' })
+  expect(at(NaN).text).toContain('Bed — Unknown')
+})

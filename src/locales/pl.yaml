@@ -15,6 +15,18 @@ app:
     title: "Drukarka {name} jest stąd niedostępna."
     hotspot: "Drukarka może być połączona z hotspotem, z którego to urządzenie nie korzysta."
     help: "Połącz to urządzenie z tą samą siecią Wi-Fi co drukarka. Lub wybierz sieć Wi-Fi tego urządzenia na ekranie drukarki. Możesz też połączyć drukarkę z kontem, aby otwierać ją z dowolnego miejsca."
+  heater_state:
+    unknown: "Brak danych"
+    noPlate: "Brak płyty"
+    hot: "Gorące"
+    chamber: "Komora"
+    "off": "Wył."
+    heating: "Grzanie"
+    cooling: "Stygnie"
+    holding: "U celu"
+    old: "Poprzednio"
+    nozzle: "Dysza"
+    bed: "Stół"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

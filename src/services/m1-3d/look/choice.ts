@@ -25,3 +25,18 @@ export function softChoice (): boolean | null {
   const v = asked('m1soft')
   return v === '1' ? true : v === '0' ? false : null
 }
+
+/** ?m1cut=0 or 1: the machine alone before black or white, for pictures of it without its studio (tools/m1-stage-stills.mjs). */
+export function cutChoice (): number | undefined {
+  const v = asked('m1cut')
+  return v === '0' || v === '1' ? Number(v) : undefined
+}
+
+/**
+ * ?m1key=1.8,5: so many times the main light, and the soft one from the front, on the machine and not on what is behind it, for
+ * the same pictures.
+ */
+export function keyChoice (): [number, number] | undefined {
+  const [key, front = 1] = (asked('m1key') ?? '').split(',').map(Number)
+  return key > 0 && key <= 3 && front >= 0 && front <= 12 ? [key, front] : undefined
+}

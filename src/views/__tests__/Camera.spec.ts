@@ -1,5 +1,8 @@
 import { shallowMount, type Wrapper } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EventBus } from '@/eventBus'
+import NoWayLine from '@/components/layout/NoWayLine.vue'
+import * as stops from '@/services/control/emergency-stop'
 import Camera, { redactCameraUrl } from '../Camera.vue'
 import { cameraPage } from '@/services/camera/page-state'
 import type { WebcamConfig } from '@/store/webcams/types'
@@ -54,6 +57,7 @@ function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone
     },
     stubs: {
       'camera-item': true,
+      NoWayLine,
       'camera-actions': true,
       'frame-icon': true,
       'camera-settings': { render: (h: any) => h('div', { attrs: { 'data-tid': 'camera-settings-stub' } }) },
@@ -175,6 +179,206 @@ describe('Camera stream details on a phone', () => {
     expect(https).not.toContain('viewer')
     expect(https).not.toContain('#token')
     expect(redactCameraUrl('rtsp://user:pass@camera.local/live')).toBe('rtsp://camera.local/live')
+  })
+})
+
+describe('Camera full screen', () => {
+  const toggle = '[data-tid="camera-stage-fullscreen"]'
+  const root = document.documentElement
+  let wrapper: Wrapper<Camera>
+  let current: Element | null
+  const change = (element: Element | null) => {
+    current = element
+    document.dispatchEvent(new Event('fullscreenchange'))
+  }
+  const enter = vi.fn(async () => change(root))
+  const leave = vi.fn(async () => change(null))
+
+  beforeEach(() => {
+    current = null
+    enter.mockClear()
+    leave.mockClear()
+    Object.defineProperty(root, 'requestFullscreen', { configurable: true, value: enter })
+    Object.defineProperties(document, {
+      fullscreenElement: { configurable: true, get: () => current },
+      exitFullscreen: { configurable: true, value: leave }
+    })
+    wrapper = mountCamera([front])
+  })
+
+  afterEach(() => {
+    wrapper.destroy()
+    Reflect.deleteProperty(root, 'requestFullscreen')
+    Reflect.deleteProperty(document, 'fullscreenElement')
+    Reflect.deleteProperty(document, 'exitFullscreen')
+    vi.restoreAllMocks()
+  })
+
+  it('keeps the whole page including the header and notice, and follows native exit', async () => {
+    await wrapper.get(toggle).trigger('click')
+    expect(enter).toHaveBeenCalledOnce()
+    expect(current).toBe(root)
+    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
+    change(null)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(leave).not.toHaveBeenCalled()
+  })
+
+  it('shows the existing reachability line only in the expanded picture for the current printer', async () => {
+    const printer = { id: null, apiUrl: '', name: 'Printer', savedName: 'M1', store: null }
+    const target = vi.spyOn(stops, 'openPrinter').mockReturnValue(printer)
+    const noWay = vi.spyOn(stops, 'stopHasNoWay').mockReturnValue(true)
+    expect(wrapper.findComponent(NoWayLine).exists()).toBe(false)
+    await wrapper.get(toggle).trigger('click')
+    expect(wrapper.get('[data-tid="stop-no-way"]').text()).toContain("This browser can't reach M1.")
+    expect(noWay).toHaveBeenCalledWith(printer)
+    expect(target).toHaveBeenCalledWith(wrapper.vm.$store)
+    await wrapper.get(toggle).trigger('click')
+    expect(leave).toHaveBeenCalledOnce()
+    expect(wrapper.findComponent(NoWayLine).exists()).toBe(false)
+  })
+
+  it.each(['missing', 'rejected', 'throws'])('leaves the page usable with one explanation when fullscreen is %s', async kind => {
+    const message = vi.spyOn(EventBus, '$emit')
+    if (kind === 'missing') Reflect.deleteProperty(root, 'requestFullscreen')
+    if (kind === 'rejected') enter.mockRejectedValueOnce(new Error())
+    if (kind === 'throws') enter.mockImplementationOnce(() => { throw new Error() })
+    await wrapper.get(toggle).trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(wrapper.find('.camera-stage--full').exists()).toBe(false)
+    expect(wrapper.get('[data-tid="camera-details-trigger"]').element.closest('[inert]')).toBeNull()
+    expect(message).toHaveBeenCalledOnce()
+    expect(message.mock.calls[0][0]).toBe('Full screen is unavailable in this browser.')
+    await wrapper.setData({ streamError: true })
+    expect(wrapper.find(toggle).exists()).toBe(false)
+    expect(leave).not.toHaveBeenCalled()
+  })
+
+  it('keeps Exit when the stream ends and restores the page with Escape', async () => {
+    await wrapper.get(toggle).trigger('click')
+    await wrapper.setData({ streamError: true })
+    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
+    expect(wrapper.get('.camera-stage__item').element.closest('[inert]')).not.toBeNull()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find(toggle).exists()).toBe(false)
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it.each([true, false])('isolates the chips and details until native exit (phone %s)', async phone => {
+    wrapper.destroy()
+    wrapper = mountCamera([front, side], 'front', phone)
+    const covered = ['camera-chips', phone ? 'camera-details-trigger' : 'camera-info']
+    await wrapper.get(toggle).trigger('click')
+    for (const tid of covered) expect(wrapper.get(`[data-tid="${tid}"]`).element.closest('[inert]')).not.toBeNull()
+    expect(wrapper.get(toggle).element.closest('[inert]')).toBeNull()
+    change(null)
+    await wrapper.vm.$nextTick()
+    for (const tid of covered) expect(wrapper.get(`[data-tid="${tid}"]`).element.closest('[inert]')).toBeNull()
+  })
+
+  it('does not call a stale frame live or offer its actions, then recovers without leaving full screen', async () => {
+    await wrapper.get(toggle).trigger('click')
+    await wrapper.setProps({ inert: '' })
+    expect(wrapper.find('[data-tid="camera-live"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="camera-stage-snapshot"]').exists()).toBe(false)
+    expect(wrapper.get(toggle).element.closest('[inert]')).toBeNull()
+    await wrapper.setData({ streamError: true })
+    expect(wrapper.get('[data-tid="camera-retry"]').element.closest('[inert]')).not.toBeNull()
+    expect(wrapper.get(toggle).element.closest('[inert]')).toBeNull()
+    await wrapper.setProps({ inert: undefined })
+    expect(wrapper.get('[data-tid="camera-retry"]').element.closest('[inert]')).toBeNull()
+    await wrapper.get('[data-tid="camera-retry"]').trigger('click')
+    expect(wrapper.get('[data-tid="camera-stage-snapshot"]').element.closest('[inert]')).toBeNull()
+    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
+  })
+
+  it('allows another attempt after refusal and follows browser history exit', async () => {
+    enter.mockRejectedValueOnce(new Error())
+    await wrapper.get(toggle).trigger('click')
+    await wrapper.vm.$nextTick()
+    await wrapper.get(toggle).trigger('click')
+    expect(enter).toHaveBeenCalledTimes(2)
+    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it('leaves full screen before the page enters the back-forward cache', async () => {
+    await wrapper.get(toggle).trigger('click')
+    window.dispatchEvent(new Event('pagehide'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it('exits when switching printers', async () => {
+    await wrapper.get(toggle).trigger('click')
+    wrapper.vm.onPrinterSwitch()
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it('exits when the last camera disappears', async () => {
+    await wrapper.get(toggle).trigger('click')
+    Object.defineProperty(wrapper.vm, 'camera', { value: null })
+    wrapper.vm.onCameraChange()
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the camera fullscreen on navigation', async () => {
+    await wrapper.get(toggle).trigger('click')
+    wrapper.destroy()
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a different fullscreen element alone', async () => {
+    await wrapper.get(toggle).trigger('click')
+    change(document.body)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    await wrapper.get(toggle).trigger('click')
+    expect(leave).not.toHaveBeenCalled()
+  })
+
+  it('allows only one outstanding request and cancels it on page hide', async () => {
+    let finish!: () => void
+    const request = new Promise<void>(resolve => { finish = resolve })
+    enter.mockImplementationOnce(() => request)
+    await wrapper.get(toggle).trigger('click')
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    await wrapper.get(toggle).trigger('click')
+    expect(enter).toHaveBeenCalledOnce()
+    window.dispatchEvent(new Event('pagehide'))
+    change(root)
+    finish()
+    await request
+    await wrapper.vm.$nextTick()
+    expect(current).toBeNull()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it('releases a request that completes after navigation', async () => {
+    let complete!: () => void
+    const request = new Promise<void>(resolve => {
+      complete = () => {
+        change(root)
+        resolve()
+      }
+    })
+    Object.defineProperty(root, 'requestFullscreen', { value: () => request })
+    await wrapper.get(toggle).trigger('click')
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(wrapper.find('.camera-stage--full').exists()).toBe(false)
+    wrapper.destroy()
+    complete()
+    await request
+    expect(document.fullscreenElement).toBeNull()
+    expect(leave).toHaveBeenCalledOnce()
   })
 })
 

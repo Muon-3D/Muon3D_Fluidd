@@ -9,10 +9,12 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { ownAvatar } from '@/services/account/avatar-state'
 import { accountsHostAccountUrl } from '@/services/account/links'
 import { accountProducts } from '@/services/admin/membership'
+import { controlHomeV3 } from '@/services/flags'
 import { leavingLoses } from '@/services/control/leaving-loses'
 import { CONTROL_ROUTES } from '@/services/suite/products'
 import type { HeaderOptions } from '@/services/suite/header'
 import SiteHeader from './SiteHeader.vue'
+import { productNote } from './product-note'
 
 // Standalone Control routes have no printer toolbar. Use their existing session
 // and confirmation flow without another request or a new way to end a session.
@@ -38,9 +40,10 @@ export default class ControlPageHeader extends Vue {
         : this.signIn || cloudState.ready ? null : undefined,
       staff: accountProducts(account),
       links: { account: accountsHostAccountUrl() },
-      routes: { control: this.go(CONTROL_ROUTES.control), slicer: this.go(CONTROL_ROUTES.slicer) },
+      routes: { control: this.go(CONTROL_ROUTES.control) },
       keep: () => leavingLoses(this.$store),
       newTab: true,
+      productNote: productNote(!controlHomeV3(this.$store?.getters?.['config/getHostConfig'])),
       settings: this.go('/settings/appearance'),
       signIn: this.signIn || this.go('/sign-in'),
       signOut: this.reviewSignOut || this.go('/sign-out')

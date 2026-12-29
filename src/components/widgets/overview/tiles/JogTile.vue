@@ -168,7 +168,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import OverviewMixin from '@/mixins/overview'
+import { OverviewTileMixin } from '@/mixins/overview'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import { zKeyWords } from '@/services/control/z-keys'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
@@ -189,7 +189,7 @@ export const JOG_STEPS = [0.1, 1, 10, 100]
  * "Printing" only for a real print (KAN-2120).
  */
 @Component({ components: { TileShell, SegPicker, HeadToolbar } })
-export default class JogTile extends Mixins(OverviewMixin) {
+export default class JogTile extends Mixins(OverviewTileMixin) {
   readonly Y_BACK = Y_BACK
   /** Right on the pad is the right of the machine, as the trackpad draws it (M1_VIEW). */
   readonly X_RIGHT = X_RIGHT

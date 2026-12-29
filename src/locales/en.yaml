@@ -15,6 +15,18 @@ app:
     title: "{name} can't be reached from here."
     hotspot: "It may be connected to a hotspot that this device hasn't joined."
     help: "Connect this device to the same Wi-Fi as the printer. Or choose this device's Wi-Fi on the printer's screen. Or link the printer to your account to open it from anywhere."
+  heater_state:
+    unknown: "Unknown"
+    noPlate: "No plate"
+    hot: "Hot"
+    chamber: "Chamber"
+    "off": "Off"
+    heating: "Heating"
+    cooling: "Cooling"
+    holding: "At temperature"
+    old: "Old"
+    nozzle: "Nozzle"
+    bed: "Bed"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

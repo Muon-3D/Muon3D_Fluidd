@@ -15,6 +15,18 @@ app:
     title: "從這裏無法連接到 {name}。"
     hotspot: "打印機可能連接到此裝置尚未加入的熱點。"
     help: "將此裝置連接到與打印機相同的 Wi-Fi。或者，在打印機螢幕上選擇此裝置使用的 Wi-Fi。也可以將打印機連結到你的帳戶，隨時隨地開啟它。"
+  heater_state:
+    unknown: "未知"
+    noPlate: "沒有打印板"
+    hot: "高溫"
+    chamber: "腔室"
+    "off": "關閉"
+    heating: "加熱中"
+    cooling: "冷卻中"
+    holding: "已達目標"
+    old: "上次"
+    nozzle: "噴嘴"
+    bed: "熱床"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

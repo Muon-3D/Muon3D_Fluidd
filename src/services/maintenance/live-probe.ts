@@ -1,3 +1,5 @@
+import { heaterTile, heaterText, heaterWord, type HeaterTile, type Translator } from '@/services/heater'
+
 /**
  * Following a bed measurement as it happens, from what Klipper prints.
  *
@@ -189,22 +191,21 @@ export function meshProgress (s: {
   homingTouches: number;
   /** Whether X, Y and Z were all homed when the measurement began: then nothing homes first. */
   homedAtStart: boolean;
-  bed: { temperature: number, target: number } | null;
+  bed: { temperature: number, target: number } | HeaterTile | null;
+  words?: Translator;
 }): MeshProgress {
   const done = s.points.length
   const total = s.total && s.total >= done ? s.total : null
   if (!done) {
-    if (s.bed && s.bed.target > 0 && s.bed.temperature < s.bed.target - 2) {
-      return { phase: 'heating', text: `Warming the plate to ${Math.round(s.bed.target)}°C`, done, total }
+    const bed = s.bed && ('status' in s.bed ? s.bed : heaterTile(s.bed.temperature, s.bed.target))
+    const words = s.words ?? {}
+    if (bed?.status === 'heating') {
+      return { phase: 'heating', text: s.words ? `${heaterWord(words, 'bed')} ${heaterText(words, bed).withTarget}` : `Warming the plate to ${Math.round(bed.target!)}°C`, done, total }
     }
     const touches = s.homingTouches
-    if (s.homedAtStart && !touches) return { phase: 'homing', text: 'Moving to the first point', done, total }
-    return {
-      phase: 'homing',
-      text: touches ? `Homing: finding the plate (touch ${touches})` : 'Homing',
-      done,
-      total
-    }
+    const task = touches ? `Homing: finding the plate (touch ${touches})` : s.homedAtStart ? 'Moving to the first point' : 'Homing'
+    const note = bed && (bed.status === 'cooling' || bed.status === 'unknown') ? ` · ${heaterWord(words, 'bed')} ${heaterText(words, bed).text}` : ''
+    return { phase: 'homing', text: task + note, done, total }
   }
   if (total !== null && done >= total) return { phase: 'finishing', text: 'Working out the mesh', done, total }
   const last = s.points[done - 1]

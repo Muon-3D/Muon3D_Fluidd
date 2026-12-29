@@ -20,6 +20,11 @@
       </span>
       <div class="row__text">
         <span class="row__title">{{ tile.name }}</span>
+        <span
+          v-for="line in tile.heaterLines"
+          :key="line"
+          class="heater-line"
+        >{{ line }}</span>
         <span class="row__sub mono">{{ host(tile) }}</span>
         <span
           v-if="about(tile)"
@@ -148,6 +153,11 @@
         </span>
         <div class="row__text">
           <span class="row__title">{{ tile.name }}</span>
+          <span
+            v-for="line in tile.heaterLines"
+            :key="line"
+            class="heater-line"
+          >{{ line }}</span>
           <span class="row__sub mono">{{ host(tile) }}</span>
           <span
             v-if="pickOf(tile).reason"
@@ -467,4 +477,5 @@ export default class FoundList extends Vue {
     border-color: var(--m3d-accent);
     background: var(--m3d-accent);
   }
+  .heater-line { display: block; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 </style>

@@ -53,7 +53,7 @@ test.describe('printer-hosted Control', () => {
   test('Printers header and signed-in account menu omit the embedded Library', async ({ page }) => {
     await page.goto('/')
     await ready(page)
-    await expect(page.getByTestId('header-brand')).toBeVisible()
+    await expect(page.getByTestId('suite-selector')).toBeVisible()
     await expect(page.locator('.app-header a[href^="/library"]')).toHaveCount(0)
     await page.getByTestId('account').click()
     await expect(page.getByTestId('account-manage')).toBeVisible()

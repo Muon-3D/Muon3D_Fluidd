@@ -84,18 +84,11 @@
               aria-hidden="true"
             >
               <img
-                :src="m1Light"
+                :src="m1Small"
                 alt=""
                 width="44"
                 height="44"
-                class="pr-thumb__img pr-thumb__img--light"
-              >
-              <img
-                :src="m1Dark"
-                alt=""
-                width="44"
-                height="44"
-                class="pr-thumb__img pr-thumb__img--dark"
+                class="pr-thumb__img"
               >
             </span>
             <span class="pr-name-col">
@@ -664,8 +657,7 @@
 <script lang="ts">
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router/composables'
-import m1Light from '@/assets/m1/m1-card-empty-light.webp'
-import m1Dark from '@/assets/m1/m1-card-empty-dark.webp'
+import m1Small from '@/assets/m1/m1-thumb.webp'
 import { formatHours, level, moveCell, SPOOL_SWEEP, spoolPath } from '@/services/history/year'
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import { CONTROL_URL, FIND_PRINTER_URL } from '../../services/links'
@@ -978,8 +970,7 @@ export default defineComponent({
     watch(() => page.reloadKey.value, loadSecondary)
 
     return {
-      m1Light,
-      m1Dark,
+      m1Small,
       controlUrl: CONTROL_URL,
       findPrinterUrl: FIND_PRINTER_URL,
       allRows,
@@ -1141,10 +1132,6 @@ export default defineComponent({
   height: 100%;
   padding: 3px;
   object-fit: contain;
-}
-
-.pr-thumb__img--light {
-  display: none;
 }
 
 .pr-name-col {
@@ -1752,15 +1739,5 @@ export default defineComponent({
     width: auto;
     text-align: left;
   }
-}
-</style>
-
-<style>
-html[data-theme='light'] .pr-thumb__img--light {
-  display: block;
-}
-
-html[data-theme='light'] .pr-thumb__img--dark {
-  display: none;
 }
 </style>

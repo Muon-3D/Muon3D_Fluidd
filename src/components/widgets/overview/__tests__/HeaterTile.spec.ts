@@ -110,7 +110,9 @@ describe('HeaterTile', () => {
     const store = tileStore()
     Vue.set(store.state.printer.printer, 'bed_removal_detector', { bedRemoved: true })
     const w = mountHeater(store, 'bed')
-    expect(w.text()).toContain('Bed disconnected')
+    expect(w.find('[data-tid="tile-state"]').text()).toBe('No plate')
+    expect(w.text()).not.toMatch(/disconnected|Unknown|Off/)
+    expect(w.classes()).not.toContain('ht--disconnected')
     expect(w.find('[data-tid="tile-door"]').attributes('disabled')).toBeDefined()
     w.destroy()
   })
@@ -334,4 +336,74 @@ describe('HeaterTile', () => {
       expect(src).toMatch(/prefers-reduced-motion: reduce\) \{ \.ht--heating \.ht__arrow, \.ht--cooling \.ht__arrow \{ animation: none; \} \}/)
     })
   })
+})
+
+describe.each(['hotend', 'bed'] as const)('%s residual heat', kind => {
+  it('warns from 50 and keeps warning until 48, including on a compact tile', async () => {
+    const store = tileStore()
+    const h = store.getters['printer/getHeaters'][kind === 'bed' ? 1 : 0]
+    Object.assign(h, { temperature: 50, target: 0 })
+    const w = mountHeater(store, kind)
+    const state = w.find('[data-tid="tile-state"]')
+    expect(state.text()).toBe('Cooling')
+    for (const [temperature, cooling] of [[51, true], [50, true], [49, true], [48.1, true], [48, false], [47, false], [49, false]] as const) {
+      h.temperature = temperature
+      await Vue.nextTick()
+      expect(state.text()).toBe(cooling ? 'Cooling' : 'Off')
+      expect(w.classes().includes('ht--cooling')).toBe(cooling)
+      expect(w.find('[data-tid="tile-door"]').attributes('aria-describedby')).toBe(state.attributes('id'))
+      expect(state.attributes('id')).toBeTruthy()
+    }
+    w.destroy()
+  })
+
+  it.each([NaN, null, Infinity])('shows a dash and unknown for %s', value => {
+    const store = tileStore()
+    Object.assign(store.getters['printer/getHeaters'][kind === 'bed' ? 1 : 0], { temperature: value, target: 0 })
+    const w = mountHeater(store, kind)
+    expect(w.find('[data-tid="heater-value"]').text()).toBe('—')
+    expect(w.find('[data-tid="tile-state"]').text()).toBe('Unknown')
+    expect(w.classes()).not.toContain('ht--cooling')
+    w.destroy()
+  })
+
+  it('marks the last value old on disconnect or stall and never clears heat with stale data', async () => {
+    const store = tileStore()
+    const h = store.getters['printer/getHeaters'][kind === 'bed' ? 1 : 0]
+    Object.assign(h, { temperature: 51, target: 0 })
+    const w = mountHeater(store, kind)
+    Vue.set(store.state, 'socket', { stalled: true })
+    await Vue.nextTick()
+    expect(w.text()).toContain('Old 51.0°')
+    store.getters['socket/getConnectionState'] = false
+    store.state.socket.stalled = false
+    await Vue.nextTick()
+    expect(w.find('[data-tid="heater-value"]').text()).toBe('—')
+    expect(w.text()).toContain('Unknown')
+    expect(w.classes()).not.toContain('ht--cooling')
+    Vue.set(store.state.printer.printer, 'readingsStale', true)
+    store.getters['socket/getConnectionState'] = true
+    h.temperature = 20
+    await Vue.nextTick()
+    expect(w.text()).toContain('Old 20.0°')
+    h.temperature = 49
+    store.state.printer.printer.readingsStale = false
+    await Vue.nextTick()
+    expect(w.text()).toContain('Cooling')
+    w.destroy()
+  })
+})
+
+it('does not select the Off preset while cooling or display a missing target as zero', async () => {
+  const store = tileStore()
+  const h = store.getters['printer/getHeaters'][0]
+  h.target = 0
+  const w = mountHeater(store, 'hotend')
+  await w.find('[data-tid="tile-door"]').trigger('click')
+  expect(w.find('[data-tid="heater-off"]').classes()).not.toContain('hp__preset--on')
+  h.target = null
+  await Vue.nextTick()
+  expect((w.find('input[aria-label="Hotend target"]').element as HTMLInputElement).value).toBe('')
+  expect(w.find('[data-tid="tile-state"]').text()).toBe('Unknown')
+  w.destroy()
 })
