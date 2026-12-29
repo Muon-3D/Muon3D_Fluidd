@@ -632,8 +632,10 @@ src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" by another pre
 src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" by another press's word, which asks nothing once more: this press's question beside its stop names a printer saved here as another later, taken back, not confirmed
 src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" was taken back, and the other one takes the stop as well: it is not said again
 src/services/control/__tests__/stop-own-word.spec.ts :: "not this printer": a retry whose question takes its time looks again before it sends, and another printer named there meanwhile gets nothing
+src/services/control/__tests__/stop-own-word.spec.ts :: "this" at 50 ms, then a printer saved here as another names itself there at 1.5 s: "Stopped" is taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: %s before that: what was taken on it stays unproven
 src/services/control/__tests__/stop-own-word.spec.ts :: %s says nothing against it: stopped, as ever
+src/services/control/__tests__/stop-own-word.spec.ts :: a late "ok" from the address, which names a printer saved here as another, after the press: "Stopped" is taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a press for that printer confirms at the address: no word of this one
 src/services/control/__tests__/stop-own-word.spec.ts :: a printer saved here as another names itself over the page's connection 300 ms after "Stopped": taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a printer saved without an id or a name of its own: another saved printer's real name there, %s

@@ -1678,7 +1678,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** Heard after the press is over, with "Stopped" standing: another printer took the stop too. Words only. */
     const sayTookToo = (name: string | null) => {
       other = calledInstead(name)
-      if (shown === press) show('stopped', press.target, other, null, false, sentTo())
+      if (shown !== press) return
+      show('stopped', press.target, other, null, false, sentTo())
+      // The same words as for any other printer that took it (`someoneElse`).
+      sayStranger()
     }
 
     /** Another printer took the stop at `address`: said at once, and loudly, unless the one meant has confirmed another way. */
