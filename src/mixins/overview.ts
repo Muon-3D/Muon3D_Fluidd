@@ -1,4 +1,5 @@
 import { Component, Mixins, Prop } from 'vue-property-decorator'
+import { liveHeater } from '@/services/heater'
 import ControlMixin from './control'
 import { NO_MATERIAL_LOADED } from '@/services/jobs/model'
 import FilesMixin from './files'
@@ -10,7 +11,7 @@ import { jobName } from '@/services/printers-page/model'
 import { preprintFor } from '@/services/jobs/preprint'
 import { sayPrintHeld, startPrintOnSelected } from '@/services/print-start/selected'
 import { plateNoticeFor } from '@/services/plate/ask'
-import { filamentFact, heaterTile, longDuration, spoolFact, type HeaterTile } from '@/services/overview/model'
+import { filamentFact, longDuration, spoolFact, type HeaterTile } from '@/services/overview/model'
 import { activeSlug, printerHomePath } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import getFilePaths from '@/util/get-file-paths'
@@ -136,11 +137,11 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
   }
 
   get nozzleTile (): HeaterTile | null {
-    return this.nozzle ? heaterTile(this.nozzle.temperature, this.nozzle.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null
+    return this.nozzle ? liveHeater(this.$store, 'extruder', this.nozzle) : null
   }
 
   get bedTile (): HeaterTile | null {
-    return this.bed ? heaterTile(this.bed.temperature, this.bed.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null
+    return this.bed ? liveHeater(this.$store, 'heater_bed', this.bed) : null
   }
 
   get queue (): QueuedJob[] {

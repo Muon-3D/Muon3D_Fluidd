@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "Sem dados"
+    off: "Desligado"
+    heating: "Aquecendo"
+    cooling: "Resfriando"
+    holding: "No alvo"
+    old: "Anterior"
+    nozzle: "Bico"
+    bed: "Mesa"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

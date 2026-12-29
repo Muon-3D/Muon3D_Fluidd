@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "Unbekannt"
+    off: "Aus"
+    heating: "Heizt"
+    cooling: "Kühlt ab"
+    holding: "Soll erreicht"
+    old: "Alt"
+    nozzle: "Düse"
+    bed: "Druckbett"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

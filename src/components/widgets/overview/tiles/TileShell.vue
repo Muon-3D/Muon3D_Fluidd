@@ -11,6 +11,7 @@
       class="ot__door"
       :type="hasPopover ? 'button' : undefined"
       :aria-expanded="hasPopover ? (open ? 'true' : 'false') : undefined"
+      :aria-describedby="hasPopover && state ? `${popId}-state` : undefined"
       :aria-controls="hasPopover ? popId : undefined"
       :aria-label="hasPopover ? `${title} controls` : undefined"
       :disabled="hasPopover && locked ? true : undefined"
@@ -31,6 +32,7 @@
         <slot name="head" />
         <span
           v-if="state"
+          :id="`${popId}-state`"
           class="ot__state"
           :class="`ot__state--${tone}`"
           data-tid="tile-state"

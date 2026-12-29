@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "Sconosciuta"
+    off: "Spento"
+    heating: "Riscalda"
+    cooling: "Si raffredda"
+    holding: "A temperatura"
+    old: "Precedente"
+    nozzle: "Ugello"
+    bed: "Piano"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

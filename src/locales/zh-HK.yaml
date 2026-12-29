@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "未知"
+    off: "關閉"
+    heating: "加熱中"
+    cooling: "冷卻中"
+    holding: "已達目標"
+    old: "上次"
+    nozzle: "噴嘴"
+    bed: "熱床"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

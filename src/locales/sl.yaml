@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "Neznano"
+    off: "Izklop"
+    heating: "Segreva"
+    cooling: "Ohlaja se"
+    holding: "Na cilju"
+    old: "Prejšnja"
+    nozzle: "Šoba"
+    bed: "Miza"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

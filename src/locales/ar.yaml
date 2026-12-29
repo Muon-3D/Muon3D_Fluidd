@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "غير معروف"
+    off: "متوقف"
+    heating: "تسخين"
+    cooling: "تبريد"
+    holding: "بلغ الهدف"
+    old: "قديم"
+    nozzle: "الفوهة"
+    bed: "السرير"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

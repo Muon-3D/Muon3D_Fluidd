@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "Unknown"
+    off: "Off"
+    heating: "Heating"
+    cooling: "Cooling"
+    holding: "At temperature"
+    old: "Old"
+    nozzle: "Nozzle"
+    bed: "Bed"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

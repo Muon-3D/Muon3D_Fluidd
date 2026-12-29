@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "Onbekend"
+    off: "Uit"
+    heating: "Verwarmt"
+    cooling: "Koelt af"
+    holding: "Op temperatuur"
+    old: "Oud"
+    nozzle: "Spuitmond"
+    bed: "Bed"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

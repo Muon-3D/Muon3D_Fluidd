@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "Neznámá"
+    off: "Vypnuto"
+    heating: "Ohřev"
+    cooling: "Chladne"
+    holding: "Na teplotě"
+    old: "Starší"
+    nozzle: "Tryska"
+    bed: "Podložka"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

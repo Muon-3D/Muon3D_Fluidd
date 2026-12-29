@@ -124,3 +124,12 @@ describe('the spool on a printing printer', () => {
     expect(spoolFact(null, null, null)).toBe('No material loaded')
   })
 })
+
+it('classifies before rounding, with no hot history on first sight', () => {
+  expect([51, 50.01, 50, 49, 48, 47].map(t => heaterTile(t, 0).status)).toEqual(['cooling', 'cooling', 'off', 'off', 'off', 'off'])
+  expect(heaterTile(51, 0).progress).toBe(0)
+  for (const invalid of [NaN, Infinity, null]) {
+    expect(heaterTile(invalid, 0).status).toBe('unknown')
+    expect(heaterTile(25, invalid).status).toBe('unknown')
+  }
+})

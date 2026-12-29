@@ -1,4 +1,13 @@
 app:
+  heater_state:
+    unknown: "Неизвестно"
+    off: "Выкл."
+    heating: "Нагрев"
+    cooling: "Остывает"
+    holding: "Цель достигнута"
+    old: "Ранее"
+    nozzle: "Сопло"
+    bed: "Стол"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

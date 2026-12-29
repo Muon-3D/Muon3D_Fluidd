@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { heaterHistory } from '@/services/heater'
 import type { MutationTree } from 'vuex'
 import type { PrinterState } from './types'
 import { defaultState } from './state'
@@ -19,6 +20,9 @@ export const mutations: MutationTree<PrinterState> = {
    */
   setReadingsStale (state, stale: boolean) {
     Vue.set(state.printer, 'readingsStale', stale)
+    if (!stale) {
+      for (const key of state.printer.heaters?.available_heaters ?? []) heaterHistory(state.printer).read(key, state.printer[key])
+    }
   },
 
   setPrinterInfo (state, payload) {
@@ -66,6 +70,10 @@ export const mutations: MutationTree<PrinterState> = {
             Vue.set(state.printer[payload.key], p, payload.payload[p])
           }
         })
+      }
+      // Keep the warning across page changes, even when no heater view is mounted.
+      if (!state.printer.readingsStale && /^(extruder\d*|heater_bed|heater_generic .+)$/.test(payload.key)) {
+        heaterHistory(state.printer).read(payload.key, state.printer[payload.key])
       }
     } else {
       // I don't think this'd get called.
