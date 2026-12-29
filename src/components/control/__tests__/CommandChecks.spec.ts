@@ -15,6 +15,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { fresh } from '@/services/print-start/__tests__/fresh'
 import { EventBus } from '@/eventBus'
+import { filamentSend } from '@/mixins/filament-actions'
 import { panelStore, panelStubs, waits } from './panel-fixture'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn(), serverFilesListRoot: vi.fn() }))
@@ -36,8 +37,9 @@ const stubs = {
   'v-dialog': { props: ['value'], template: '<div v-if="value"><slot /></div>' }
 }
 
-function show (component: any, full = false, computed = {}) {
+function show (component: any, full = false, computed = {}, propsData = {}) {
   const w = (full ? mount : shallowMount)(component, {
+    propsData,
     computed: { isMobileViewport: () => false, sectionContext: () => ({ foreign: false }), ...computed },
     stubs,
     mocks: {
@@ -329,6 +331,95 @@ describe('M5 paused', () => {
     await w.find('[data-tid="printer-prompt-item-0"]').trigger('click')
     expect(sent()).toEqual([command])
     expect(partsGate.pending).toBeNull()
+  })
+})
+
+describe('idle filament macros', () => {
+  afterEach(() => { filamentSend.until = 0 })
+
+  it.each(['LOAD_FILAMENT', 'UNLOAD_FILAMENT', 'CUT_FILAMENT', 'FILAMENT_LOAD', 'M701', 'M702', 'PRINT_END', 'END_PRINT'])('checks a park inside %s before a print', async name => {
+    lacksPlate()
+    define(name, '_STOW_IF_IDLE')
+    define('_STOW_IF_IDLE', 'Z_PARK')
+    define('Z_PARK', 'G0 Z140')
+    const vm = show(Console).vm as any
+    vm.sendNow(name)
+    expect(sent()).toEqual([])
+    expect(partsGate.pending?.action).toBe('home')
+    clearPending()
+    state('printing')
+    await vm.sendNow(name)
+    expect(sent()).toEqual([])
+    expect(vm.commandRefusal).toMatch(/running/i)
+  })
+
+  it.each(['filament', 'toolhead', 'picker', 'section'])('times and checks the load button in %s', async entry => {
+    define('LOAD_FILAMENT', 'Z_PARK')
+    define('Z_PARK', 'G0 Z140')
+    const w = entry === 'picker' ? show((await import('@/components/overview/MaterialPicker.vue')).default)
+      : entry === 'section' ? show((await import('../FilamentSection.vue')).default)
+        : show((await import('@/components/m1/M1PartOptions.vue')).default, false, {}, { part: entry })
+    const id = entry === 'picker' ? 'material-load' : entry === 'section' ? 'load-filament' : 'm1-load'
+    const button = w.find('[data-tid="' + id + '"]')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('pointerdown')
+    vi.advanceTimersByTime(3001)
+    await button.trigger('click')
+    expect(sent()).toEqual([])
+    expect(filamentSend.until).toBe(0)
+    expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/too long/i), expect.anything())
+    lacksPlate()
+    await button.trigger('pointerdown')
+    await button.trigger('click')
+    expect(partsGate.pending?.action).toBe('home')
+    expect(sent()).toEqual([])
+    expect(filamentSend.until).toBe(0)
+  })
+
+  it.each(['fitted', 'new plan', 'changed macro', 'failed', 'closed'])('starts the send window only for a checked load on %s', async reason => {
+    define('LOAD_FILAMENT', 'G28')
+    lacksPlate()
+    const dialog = show(SetupPartsDialog, true)
+    const panel = show((await import('../FilamentSection.vue')).default)
+    const vm = panel.vm as any
+    const sentLoad = vm.runFilamentPlan('load')
+    expect(partsGate.pending?.action).toBe('home')
+    expect(sent()).toEqual([])
+    expect(filamentSend.until).toBe(0)
+    const reply = fresh()
+    Object.assign(reply.data.result.status, { m1_machine: { missing: { home_z: [], home_xy: [] } } })
+    const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue(reply as never)
+    status.m1_machine.missing.home_z = []
+    await tick()
+    const go = dialog.find('[data-tid="parts-go"]')
+    await go.trigger('pointerdown')
+    if (reason === 'new plan') store.getters['macros/getMacros'] = []
+    if (reason === 'changed macro') status.configfile.settings['gcode_macro load_filament'].gcode = 'G0 Z30'
+    if (reason === 'failed') get.mockRejectedValueOnce(new Error('offline'))
+    if (reason === 'closed') panel.destroy()
+    await go.trigger('click')
+    await tick()
+    expect(await sentLoad).toBe(reason === 'fitted')
+    if (reason === 'fitted') {
+      expect(get).toHaveBeenCalledOnce()
+      expect(filamentSend.until).toBeGreaterThan(Date.now())
+      expect(await vm.runFilamentPlan('load')).toBe(false)
+      expect(sent()).toEqual(['LOAD_FILAMENT'])
+    } else {
+      expect(sent()).toEqual([])
+      expect(filamentSend.until).toBe(0)
+    }
+  })
+
+  it('keeps Unload whole and immediate if it also turns off the heater', async () => {
+    define('UNLOAD_FILAMENT', 'M104 S{0}\nZ_PARK')
+    define('Z_PARK', 'G1 Z140')
+    lacksPlate()
+    const vm = show((await import('../FilamentSection.vue')).default).vm as any
+    vm.runFilamentPlan('unload')
+    expect(sent()).toEqual(['UNLOAD_FILAMENT'])
+    expect(partsGate.pending).toBeNull()
+    expect(filamentSend.until).toBeGreaterThan(Date.now())
   })
 })
 

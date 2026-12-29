@@ -16,12 +16,12 @@ const cases: Array<[string, string, boolean, string | null]> = [
   ['PURGE_LINE', 'G1 X10 Y5 F6000\nG1 E20 F300', true, 'home_xy'],
   ['TEST_SPEED', '{% if not homed %}\n  G28 STOW=0\n{% endif %}\nG0 X10 Y10', true, 'home'],
   // Not a move of the head or the plate.
-  ['PURGE', 'G1 E{params.LENGTH} F300', false, null],
+  ['PURGE', 'G1 E20 F300', false, null],
   ['BUZZ_EXTRUDER', 'G1 E1 F300\nG1 E-1 F300', false, null],
   ['LED_MODE', 'SET_LED LED=strip', false, null],
   ['QUERY_ALL', 'QUERY_PROBE', false, null],
-  // Needed while a print is paused or running.
-  ['LOAD_FILAMENT', 'G28 X Y STOW=0\nG1 E60 F300', false, null],
+  // A paused filament change is exempt at the button, not in the parser.
+  ['LOAD_FILAMENT', 'G28 X Y STOW=0\nG1 E60 F300', true, 'home_xy'],
   ['PAUSE', 'PAUSE_BASE\nG1 X10 Y10', false, null],
   ['CANCEL_PRINT', 'CANCEL_PRINT_BASE\nG1 Z140', false, null]
 ]
@@ -38,6 +38,12 @@ it.each(['SDCARD_PRINT_FILE FILENAME=test.gcode', 'PRINT_START BED=60', 'M23 tes
 })
 
 describe('literal commands', () => {
+  it('does not assume a templated extruder argument is just a number', () => {
+    const gcode = 'G1 E{params.LENGTH} F300'
+    expect(macroParts('PURGE', gcode)).toBe('home')
+    expect(commandReader({})(gcode)?.uncertain).toBe(true)
+  })
+
   it.each([
     'RESPOND TYPE=command MSG="action:prompt_footer_button Cancel|CANCEL_AND_CLOSE|error"',
     'RESPOND MSG="G28; PAUSE"', 'M117 G28', 'M118 M107', '# CANCEL_PRINT', '; G1 X3',
