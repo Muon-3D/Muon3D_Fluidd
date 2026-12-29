@@ -138,3 +138,16 @@ it('starts a new result at the beginning after reading a long one', async () => 
   await wrapper.vm.$nextTick()
   expect(text.scrollTop).toBe(0)
 })
+
+it('lets a pinned layer finish measuring before using the edge and releases it on dismissal', async () => {
+  await show()
+  const panel = document.createElement('div')
+  panel.setAttribute('data-pinned', '')
+  document.body.appendChild(panel)
+  expect(panel.hasAttribute('data-notice-layer')).toBe(false)
+  await wrapper.vm.$nextTick()
+  expect(panel.hasAttribute('data-notice-layer')).toBe(true)
+  stopState.phase = 'idle'
+  await wrapper.vm.$nextTick()
+  expect(panel.hasAttribute('data-notice-layer')).toBe(false)
+})

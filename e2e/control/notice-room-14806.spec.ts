@@ -51,7 +51,7 @@ async function hit (target: Locator) {
     const x = r.left + r.width / 2
     const y = r.top + r.height / 2
     const top = document.elementFromPoint(x, y)
-    const edge = document.querySelector('.stop-notice')!.getBoundingClientRect().bottom
+    const edge = document.querySelector('.stop-notice')?.getBoundingClientRect().bottom
     return {
       x,
       y,
@@ -109,7 +109,8 @@ for (const [width, height] of sizes) {
             await page.addStyleTag({
               content: `
               html { font-size: 150% !important; }
-              .stop-notice, .wf__dialog button, .menu-estop__title, .home-card-menu__label { font-size: 21px !important; }
+              .stop-notice { font-size: 22.5px !important; }
+              .stop-notice .cbtn, .wf__dialog button, .menu-estop__title, .home-card-menu__label { font-size: 21px !important; }
             `
             })
           }
@@ -247,5 +248,27 @@ test.describe('press probe', () => {
     await page.mouse.up()
     await expect.poll(async () => (await button.boundingBox())!.y).toBeLessThan(at!.y)
     await check(page, close, row, headerStop(page))
+  })
+})
+
+test.describe('menu position', () => {
+  test.use({ signedIn: true, viewport: { width: 320, height: 568 } })
+
+  test('the open menu returns to its own position when the notice leaves', async ({ page }) => {
+    await threeNearby(page, 'cards')
+    await notice(page)
+    await page.locator('.printer-more:visible').first().click()
+    const row = page.locator('.menuable__content__active:visible [data-action="estop"]')
+    await expect(row).toBeVisible()
+    await check(page, row)
+    const edge = await page.getByTestId('stop-notice').evaluate(el => el.getBoundingClientRect().bottom)
+    expect((await row.boundingBox())!.y).toBeGreaterThan(edge)
+    await page.evaluate(async () => {
+      const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+      stopState.phase = 'idle'
+    })
+    await expect(page.locator('html')).not.toHaveClass(/has-notice/)
+    await settle(page)
+    await hit(row)
   })
 })

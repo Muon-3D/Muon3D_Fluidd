@@ -371,14 +371,14 @@ export default class StopNotice extends Vue {
     }
 
     .v-dialog__content,
-    .home-card-menu[data-pinned],
+    [data-pinned][data-notice-layer],
     .v-menu__content:not(.home-card-menu__panel):has([data-action="estop"], [data-tid="estop"], .muon-switcher) {
       position: fixed !important;
       top: var(--layer-top) !important;
       max-height: var(--layer-room) !important;
     }
 
-    .home-card-menu[data-pinned] .home-card-menu__panel:not(.home-card-menu__flyout) {
+    [data-pinned][data-notice-layer] .home-card-menu__panel:not(.home-card-menu__flyout) {
       max-height: var(--layer-room) !important;
     }
 

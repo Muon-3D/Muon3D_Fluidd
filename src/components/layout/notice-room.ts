@@ -5,7 +5,7 @@ const HANDS_OFF_MS = 600
 const MIN_HEIGHT = 96
 const dots = '.printer-more, [data-stop-menu], [data-tid="printer-page-menu-button"]'
 const layer = '.v-dialog__content, .v-menu__content, .home-card-menu'
-const parts = `.app-header, ${dots}`
+const parts = `.app-header, [data-pinned], ${dots}`
 
 /** Count even the rows off screen, so scrolling never moves the actions. */
 function column (start: number, end: number) {
@@ -39,6 +39,7 @@ export function noticeRoom () {
   let pending = false
 
   function clear () {
+    document.querySelectorAll('[data-notice-layer]').forEach(el => el.removeAttribute('data-notice-layer'))
     root.classList.remove('has-notice')
     root.style.removeProperty('--notice-edge')
     root.style.removeProperty('--notice-bottom')
@@ -121,7 +122,12 @@ export function noticeRoom () {
     if (!notice) return
     size?.disconnect()
     size?.observe(notice, { box: 'border-box' })
-    document.querySelectorAll(parts).forEach(el => size?.observe(el))
+    // pinMenu reads back its position synchronously after attaching. Apply
+    // the inset after both reads, before paint, so its saved position survives.
+    document.querySelectorAll(parts).forEach(el => {
+      if (el.hasAttribute('data-pinned')) el.setAttribute('data-notice-layer', '')
+      else size?.observe(el)
+    })
     measure()
   }
   const changes = new MutationObserver(records => {
