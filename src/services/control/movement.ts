@@ -1,5 +1,5 @@
 import { watch } from 'vue'
-import type TypedCommandsMixin from '@/mixins/typed-commands'
+import type StateMixin from '@/mixins/state'
 import { EventBus } from '@/eventBus'
 import { readMovementStatus } from '@/services/print-start/guard'
 import { interruptMark } from '@/services/print-start/interrupt'
@@ -9,17 +9,24 @@ import { atWork, partsRefusal, paused, pressExpired, reportedParts } from '@/ser
 import type { Expired } from './press'
 import { scriptsInFlight } from './safe-move'
 
+export interface MovementClient extends Pick<StateMixin, '$route' | '$store' | 'klippyConnected' | 'klippyReady' | 'printerState'> {
+  commandRefusal: string
+  readonly commandTarget: string
+  readonly commandControlAvailable: boolean
+  readonly noControlReason: string
+}
+
 export const LATE_MOVE = 'That press took too long. Press again.'
 export const CHANGED = 'The printer, page or command changed. Try again.'
 export const IN_FLIGHT = 'Wait for the printer to finish the previous move or command.'
 
-export function explain (vm: TypedCommandsMixin, reason: string): false {
+export function explain (vm: MovementClient, reason: string): false {
   vm.commandRefusal = reason
   EventBus.$emit(reason, { type: 'warning', timeout: 5000 })
   return false
 }
 
-export function commandSession (vm: TypedCommandsMixin) {
+export function commandSession (vm: MovementClient) {
   return JSON.stringify([vm.commandTarget, vm.$route?.fullPath, vm.$store.state.config?.apiUrl,
     vm.$store.state.socket?.connectionId, vm.$store.state.socket?.open, vm.commandControlAvailable,
     vm.klippyReady, vm.klippyConnected, (vm as unknown as { _isDestroyed?: boolean })._isDestroyed])
@@ -52,7 +59,7 @@ type Sent = boolean | Promise<boolean>
  * A question can wait for a person. Only the new answer press can send, and
  * the read and send share that press's three seconds. Never queue a replay.
  */
-export function runMovement (vm: TypedCommandsMixin, action: PartsAction, send: (expired: Expired) => Sent | void, options: MoveOptions = {}): Sent {
+export function runMovement (vm: MovementClient, action: PartsAction, send: (expired: Expired) => Sent | void, options: MoveOptions = {}): Sent {
   const status = () => vm.$store.state.printer?.printer
   const session = commandSession(vm)
   const required = reportedParts(status(), action)

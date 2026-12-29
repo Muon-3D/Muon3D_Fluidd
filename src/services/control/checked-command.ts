@@ -1,4 +1,4 @@
-import type TypedCommandsMixin from '@/mixins/typed-commands'
+import type StateMixin from '@/mixins/state'
 import { inspectTypedGcode } from '@/services/console/typed-gcode'
 import { macroTitle } from '@/services/macros/arrange'
 import { commandReader } from '@/services/macros/moves'
@@ -9,8 +9,14 @@ import { typedStartsPrint } from '@/services/print-start/typed'
 import { needParts } from '@/services/setup-anim/gate'
 import { missingFor } from '@/services/setup-anim/parts'
 import { atWork, paused } from '@/services/setup-anim/readiness'
-import { CHANGED, commandSession, explain, LATE_MOVE, runMovement } from './movement'
+import { CHANGED, commandSession, explain, LATE_MOVE, type MovementClient, runMovement } from './movement'
 import { pressFor, type Expired } from './press'
+
+interface CommandClient extends MovementClient, Pick<StateMixin, 'addConsoleEntry' | 'sendGcode'> {
+  readonly klippyHalted: boolean
+  readonly haltedRefusal: string
+  confirmCommandRestart: () => Promise<boolean>
+}
 
 export interface CommandOptions {
   event?: Event
@@ -38,7 +44,7 @@ export function hasImmediate (status: unknown, script: string, prompt?: string) 
 }
 
 /** Called only after the existing whole-submission stop path. */
-export async function checkedCommand (vm: TypedCommandsMixin, script: string, options: CommandOptions = {}): Promise<boolean> {
+export async function checkedCommand (vm: CommandClient, script: string, options: CommandOptions = {}): Promise<boolean> {
   const prompt = options.prompt !== undefined
   const status = () => vm.$store.state.printer?.printer
   const expired = options.expired ?? pressFor(options.event)
