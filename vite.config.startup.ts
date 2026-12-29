@@ -160,7 +160,11 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   function stopListening () {
     inputs.forEach(function (type) { document.removeEventListener(type, onPress, true) })
   }
-  inputs.forEach(function (type) { document.addEventListener(type, onPress, { capture: true, passive: true }) })
+  /* A cached startup can still succeed offline. Only a reload needs a connection. */
+  var notice = document.querySelector('.muon-stuck__offline')
+  function networkChanged () {
+    if (notice && ownsPage()) notice.hidden = navigator.onLine !== false
+  }
   function finish () {
     if (!pending()) return false
     waiting = false
@@ -173,12 +177,18 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     mount: function () {
       if (!finish()) return false
       stopListening()
+      if (notice) {
+        window.removeEventListener('offline', networkChanged)
+        window.removeEventListener('online', networkChanged)
+        notice.hidden = true
+      }
       return true
     },
     giveUp: function () { if (finish()) manual() }
   }
   function manual () {
     stopListening()
+    networkChanged()
     if (ownsPage()) showError()
   }
   function fail () {
@@ -189,10 +199,16 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
       /* Look up the guard after the worker wait, even if main arrived late. */
       return startup.leave ? startup.leave(go, wanted) : go()
     })
-    env.wanted = function () { return !pressed && ownsPage() && href === window.location.href }
+    env.wanted = function () { return !pressed && navigator.onLine !== false && ownsPage() && href === window.location.href }
     var r = muonAssetRecovery(env)
     if (r) { r.then(function (ok) { if (!ok) manual() }); return }
     manual()
+  }
+  if (pending()) inputs.forEach(function (type) { document.addEventListener(type, onPress, { capture: true, passive: true }) })
+  if (notice && pending()) {
+    window.addEventListener('offline', networkChanged)
+    window.addEventListener('online', networkChanged)
+    networkChanged()
   }
   advance()
   /* The head now includes exactly the hints for this page. Ignore subsequent

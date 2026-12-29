@@ -132,6 +132,7 @@
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Helvetica Neue', Arial, sans-serif;
         font-size: medium; line-height: 1.5; text-align: center; color: #f5f5f7;
       }
+      .muon-stuck__offline { padding: 0.6em 1em; background: #141414; pointer-events: auto; }
       /* Both lines share one cell and the link keeps its room, so nothing moves. */
       .muon-stuck__box { display: grid; justify-items: center; visibility: hidden; pointer-events: auto; background: #141414; padding: 1em 20px 1.5em; animation: muon-stuck-show 0s linear 8s forwards; }
       .muon-stuck p { grid-area: 1 / 1; width: 100%; max-width: 30em; margin: 0; visibility: hidden; }
@@ -153,7 +154,7 @@
       @keyframes muon-stuck-covered { to { visibility: visible; } }
       .muon-stuck a { visibility: hidden; display: inline-block; padding: 0.6em 1em; color: #80d6d1; text-decoration: underline; }
       html[data-muon-theme=light] #muon-loader ~ .muon-stuck { color: #1d1d1f; }
-      html[data-muon-theme=light] .muon-stuck__box { background: #f2f2f7; }
+      html[data-muon-theme=light] .muon-stuck__box, html[data-muon-theme=light] .muon-stuck__offline { background: #f2f2f7; }
       html[data-muon-theme=light] .muon-stuck a { color: #1f6e6a; }
 
       /* The last-known state, drawn in plain DOM while the socket connects. */
@@ -228,6 +229,7 @@
         <p class="muon-stuck__late">Control isn't loading. To stop a printer, use its own screen or unplug it.</p>
         <a href="">Load again</a>
       </div>
+      <div class="muon-stuck__offline" hidden>You’re offline. Check your connection and try again.</div>
     </div>
     <!-- built files will be auto injected -->
   </body>
