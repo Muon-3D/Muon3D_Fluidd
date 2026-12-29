@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Annulla la stampa prima di montare le parti. La stampante si avvia appena tutto è montato."
+    question: "Tutto è montato. Mani lontane e piano vuoto?"
+    check: "Controlla la stampante prima di continuare."
+    later: "Non ora"
+    home: "Vai all’origine"
+    print: "Avvia stampa"
+    queue: "Avvia coda"
+    move: "Sposta"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

@@ -7,7 +7,24 @@
     data-tid="setup-parts"
     @close="dismiss"
   >
-    <div class="setup-parts">
+    <p
+      v-if="heldPrint"
+      class="m3-dlg__text"
+      data-tid="parts-held"
+    >
+      {{ $t('app.fitted.held') }}
+    </p>
+    <p
+      v-if="pending && !step"
+      class="m3-dlg__text"
+      data-tid="parts-question"
+    >
+      {{ $t(ready ? 'app.fitted.question' : 'app.fitted.check') }}
+    </p>
+    <div
+      v-show="!!step"
+      class="setup-parts"
+    >
       <canvas
         ref="canvas"
         class="setup-parts__canvas"
@@ -50,15 +67,44 @@
         </li>
       </ul>
     </div>
+    <template
+      v-if="pending"
+      #actions
+    >
+      <button
+        type="button"
+        class="cbtn"
+        data-tid="parts-later"
+        @click="dismiss"
+      >
+        {{ $t('app.fitted.later') }}
+      </button>
+      <button
+        v-if="ready"
+        type="button"
+        class="cbtn cbtn--primary"
+        data-tid="parts-go"
+        @pointerdown="begin"
+        @pointercancel="press = null"
+        @keydown.enter="begin"
+        @keydown.space="begin"
+        @click="confirm"
+      >
+        {{ actionName }}
+      </button>
+    </template>
   </m3-dialog>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
+import { watch } from 'vue'
+import TypedCommandsMixin from '@/mixins/typed-commands'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
 import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts'
-import { clearPending, partsGate } from '@/services/setup-anim/gate'
+import { atWork, partsReady, pressExpired, setupPage } from '@/services/setup-anim/readiness'
+import { answerParts, clearPending, needParts, partsGate, PRESS_KEY, type PendingParts } from '@/services/setup-anim/gate'
 
 /** The picture's side, in CSS pixels. */
 const SIZE = 320
@@ -69,12 +115,92 @@ const SIZE = 320
  * when the printer itself is holding a print for parts (`m1_machine.gate`). It
  * shows the setup animation for the first part still missing (one step at a
  * time), the step's words, and a checklist of every part missing. It follows the
- * printer live; when nothing is missing it closes, and the action goes ahead.
+ * printer live; a local action needs a new press once everything is fitted.
  * The drawing is the design lab's, drawn from here with Control's own colours.
  * With reduced motion it draws one still; the frame loop runs only while open.
  */
 @Component({ components: { M3Dialog } })
-export default class SetupPartsDialog extends Vue {
+export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
+  readyAt = 0
+  press: PendingParts | null = null
+  generation = 0
+  expired = () => false
+
+  get pending () { return partsGate.pending }
+
+  get actionName (): string {
+    const p = this.pending
+    if (!p) return ''
+    if (p.label === 'app.fitted.move') return String(this.$t(p.label))
+    if (p.label) return p.label
+    const axes = p.action === 'home_z' ? ' Z' : p.action === 'home_xy' ? ' XY' : ''
+    const key = axes ? 'home' : p.action
+    return String(this.$t('app.fitted.' + key)) + axes
+  }
+
+  get session () {
+    return JSON.stringify([this.commandTarget, this.$route?.fullPath, this.$store.state.config?.apiUrl,
+      this.$store.state.socket?.connectionId, this.$store.state.socket?.open, this.commandControlAvailable,
+      this.klippyReady, this.klippyConnected])
+  }
+
+  get available () {
+    return this.commandControlAvailable && this.$store.state.socket?.open !== false && this.klippyReady &&
+      this.klippyConnected && !atWork(this.status, this.printerState)
+  }
+
+  get ready () {
+    return !!this.pending && this.available && partsReady(this.status, this.pending.action, true)
+  }
+
+  beforeStart (queue: boolean) {
+    if (!this.$store.state.printer.printer?.m1_machine) return
+    let generation = this.generation
+    let late = pressExpired()
+    const current = () => generation === this.generation && !late() && this.available && partsReady(this.status, 'print', true)
+    if (!this.available || !missingFor(this.status, 'print').length) return { current }
+    const wait = new Promise<boolean>(resolve => {
+      needParts(this.status, 'print', () => {
+        generation = this.generation
+        late = this.expired
+        resolve(true)
+      }, String(this.$t(queue ? 'app.fitted.queue' : 'app.fitted.print')), () => resolve(false))
+    })
+    return { current, wait }
+  }
+
+  invalidate () {
+    this.generation++
+    this.press = null
+    clearPending()
+  }
+
+  onStorage (e: StorageEvent) {
+    if (e.key === PRESS_KEY) this.invalidate()
+  }
+
+  begin (e: KeyboardEvent | PointerEvent) {
+    if ('repeat' in e && e.repeat) {
+      e.preventDefault()
+      this.press = null
+      return
+    }
+    this.expired = pressExpired()
+    this.press = this.ready ? this.pending : null
+  }
+
+  confirm (event: MouseEvent) {
+    const pending = this.pending
+    const pressed = this.press
+    this.press = null
+    // Assistive activation can arrive without a pointer or keyboard event.
+    const accessible = event.detail === 0 && performance.now() - this.readyAt >= 500
+    if (!pending || !this.ready || (pressed !== pending && !accessible)) return
+    if (pressed === pending && this.expired()) return clearPending()
+    if (!pressed) this.expired = pressExpired()
+    answerParts(pending)
+  }
+
   /** A held print the person closed: shown again only for a new hold. */
   dismissedGate: { since: unknown } | null = null
   raf = 0
@@ -92,6 +218,12 @@ export default class SetupPartsDialog extends Vue {
 
   get status (): unknown {
     return this.$store.state.printer.printer
+  }
+
+  /** A print already held by older firmware belongs to the printer, not to this page. */
+  get heldPrint (): boolean {
+    const m = (this.status as { m1_machine?: { gate?: { action?: string }, asks_before_start?: boolean } }).m1_machine
+    return !this.pending && m?.gate?.action === 'print' && m.asks_before_start !== true
   }
 
   get gateSince (): unknown {
@@ -115,10 +247,11 @@ export default class SetupPartsDialog extends Vue {
   }
 
   get open (): boolean {
-    return this.steps.length > 0
+    return !!this.pending || this.steps.length > 0
   }
 
   get dialogTitle (): string {
+    if (this.pending && !this.step) return this.actionName
     return this.steps.length > 1 ? 'Fit these parts first' : 'Fit this part first'
   }
 
@@ -128,23 +261,9 @@ export default class SetupPartsDialog extends Vue {
 
   @Watch('step', { immediate: true })
   onStep (step: SetupStep | null) {
-    if (step) this.shownStep = step
-    this.redraw()
-  }
-
-  @Watch('open', { immediate: true })
-  onOpen (open: boolean) {
-    if (open) {
-      this.$nextTick(() => this.start())
-      return
-    }
-    this.stop()
-    // Nothing is missing any more: the action that was waiting goes ahead.
-    const pending = partsGate.pending
-    if (pending && missingFor(this.status, pending.action).length === 0) {
-      clearPending()
-      pending.proceed()
-    }
+    if (!step) return this.stop()
+    this.shownStep = step
+    this.$nextTick(() => this.start())
   }
 
   @Watch('dark')
@@ -153,6 +272,18 @@ export default class SetupPartsDialog extends Vue {
   }
 
   created () {
+    // Observe every edge, even disconnect/reconnect within one render.
+    watch(() => this.session, this.invalidate, { flush: 'sync' })
+    watch(() => this.ready ? this.pending : null, () => {
+      this.readyAt = performance.now()
+      this.press = null
+    }, { flush: 'sync' })
+    watch(() => atWork(this.status, this.printerState), busy => { if (busy) this.invalidate() }, { flush: 'sync' })
+    // Removal ends any yes already given, even if the next report puts the part straight back.
+    watch(() => partsReady(this.status, 'print', true), ready => { if (!ready) this.generation++ }, { flush: 'sync' })
+    setupPage.beforeStart = this.beforeStart
+    window.addEventListener('pagehide', this.invalidate)
+    window.addEventListener('storage', this.onStorage)
     if (typeof window !== 'undefined' && window.matchMedia) {
       this.media = window.matchMedia('(prefers-reduced-motion: reduce)')
       this.reduced = this.media.matches
@@ -161,10 +292,12 @@ export default class SetupPartsDialog extends Vue {
   }
 
   beforeDestroy () {
+    window.removeEventListener('pagehide', this.invalidate)
+    window.removeEventListener('storage', this.onStorage)
+    if (setupPage.beforeStart === this.beforeStart) delete setupPage.beforeStart
+    this.invalidate()
     this.stop()
     this.media?.removeEventListener?.('change', this.onMotionPreference)
-    // The pop-up is gone, so nothing could finish the request.
-    clearPending()
   }
 
   onMotionPreference (e: MediaQueryListEvent) {
@@ -222,12 +355,12 @@ export default class SetupPartsDialog extends Vue {
    */
   start () {
     this.stop()
-    if (!this.open) return
+    if (!this.step) return
     let ready = false
     this.running = !this.reduced
     const tick = (now: number) => {
       this.raf = 0
-      if (!this.open) return
+      if (!this.step) return
       if (this.$refs.canvas) {
         if (!ready) { ready = true; this.readColours(); this.t0 = now }
         this.frame(this.reduced ? 0 : now - this.t0)

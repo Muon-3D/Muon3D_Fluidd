@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Brich den Druck vor der Montage ab. Dieser Drucker startet, sobald alle Teile montiert sind."
+    question: "Alles ist montiert. Hände weg und Platte leer?"
+    check: "Prüfe den Drucker, bevor du fortfährst."
+    later: "Jetzt nicht"
+    home: "Referenzfahrt"
+    print: "Druck starten"
+    queue: "Warteschlange starten"
+    move: "Bewegen"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

@@ -1,30 +1,53 @@
 import Vue from 'vue'
 import { missingFor, type PartsAction } from './parts'
+import { interruptMark } from '@/services/print-start/interrupt'
 
-/**
- * An action Control asked for that the printer says needs parts (KAN-6012).
- * The pop-up (SetupPartsDialog) shows while one is waiting here, and runs
- * `proceed` once the printer says nothing is missing any more.
- */
+const MAX_WAIT = 10 * 60 * 1000
+export const PRESS_KEY = 'parts-press'
+
 export interface PendingParts {
   action: PartsAction
+  label: string
+  current: () => boolean
   proceed: () => void
+  cancel?: () => void
 }
 
 export const partsGate = Vue.observable({ pending: null as PendingParts | null })
+let timer: ReturnType<typeof setTimeout> | undefined
 
-/**
- * Whether `action` has to wait for parts. When the printer lists parts the
- * action needs, the pop-up opens, `proceed` is kept to run when the last part
- * is fitted, and true comes back (the caller does nothing now). A printer that
- * doesn't say (no `m1_machine`) never holds an action back.
- */
-export function needParts (status: unknown, action: PartsAction, proceed: () => void): boolean {
-  if (missingFor(status, action).length === 0) return false
-  partsGate.pending = { action, proceed }
+/** A press in another tab retires older questions. No command or printer data is shared. */
+function lastPress () {
+  try { return localStorage.getItem(PRESS_KEY) } catch { return null }
+}
+
+export function needParts (status: unknown, action: PartsAction, proceed: () => void, label = '', cancel?: () => void): boolean {
+  if (!missingFor(status, action).length) return false
+  clearPending()
+  const mark = interruptMark()
+  const other = lastPress()
+  const wall = Date.now()
+  const steady = performance.now()
+  const current = () => mark === interruptMark() && other === lastPress() &&
+    Date.now() - wall < MAX_WAIT && performance.now() - steady < MAX_WAIT
+  partsGate.pending = { action, label, current, proceed, cancel }
+  timer = setTimeout(clearPending, MAX_WAIT)
   return true
 }
 
 export function clearPending (): void {
+  const pending = partsGate.pending
+  clearTimeout(timer)
   partsGate.pending = null
+  pending?.cancel?.()
+}
+
+/** Consume the exact question before calling back, even if another click is already queued. */
+export function answerParts (pending: PendingParts): void {
+  if (partsGate.pending !== pending) return
+  if (!pending.current()) return clearPending()
+  clearTimeout(timer)
+  partsGate.pending = null
+  try { localStorage.setItem(PRESS_KEY, String(Math.random())) } catch { /* storage unavailable */ }
+  pending.proceed()
 }

@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Anuluj druk przed montażem części. Drukarka uruchomi się natychmiast po zamontowaniu wszystkich części."
+    question: "Wszystko zamontowane. Ręce poza drukarką i płyta pusta?"
+    check: "Sprawdź drukarkę przed kontynuowaniem."
+    later: "Nie teraz"
+    home: "Bazowanie"
+    print: "Rozpocznij druk"
+    queue: "Uruchom kolejkę"
+    move: "Przesuń"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

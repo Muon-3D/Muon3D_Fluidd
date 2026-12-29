@@ -251,7 +251,7 @@ export default class FilesMixin extends Vue {
    * @param file The file object. Contains the filename.
    * @param path The path we're uploading to.
    * @param root The root we're downloading from.
-   * @param andPrint If we should attempt to print this file or not.
+   * @param andPrint Legacy argument. Starts are checked separately after upload.
    * @param options Axios request options
    */
   uploadFile (file: File, path: string, root: string, andPrint: boolean, options?: AxiosRequestConfig): UploadResponse {
@@ -265,7 +265,7 @@ export default class FilesMixin extends Vue {
       uploadsInFlight.set(file, destinations)
     }
 
-    const upload = this.performUploadFile(file, path, root, andPrint, options)
+    const upload = this.performUploadFile(file, path, root, options)
     destinations.set(destination, upload)
     upload.finally(() => {
       destinations?.delete(destination)
@@ -274,7 +274,7 @@ export default class FilesMixin extends Vue {
     return upload
   }
 
-  private async performUploadFile (file: File, path: string, root: string, andPrint: boolean, options?: AxiosRequestConfig) {
+  private async performUploadFile (file: File, path: string, root: string, options?: AxiosRequestConfig) {
     const filepath = path
       ? `${path}/${file.name}`
       : file.name
@@ -292,7 +292,7 @@ export default class FilesMixin extends Vue {
         abortController
       })
 
-      const response = await httpClientActions.serverFilesUploadPost(file, path, root, andPrint, {
+      const response = await httpClientActions.serverFilesUploadPost(file, path, root, false, {
         ...options,
         signal: abortController.signal,
         onUploadProgress: (event: AxiosProgressEvent) => {
@@ -341,11 +341,10 @@ export default class FilesMixin extends Vue {
       // An unclean close (the cut) resets the socket and goes to connecting; only a clean one sets open to false.
       if ((mutation.type === 'socket/setSocketOpen' && mutation.payload === false) || mutation.type === 'socket/setReset' || (mutation.type === 'socket/setSocketConnecting' && mutation.payload === true)) link.down = true
     })
-    let print = andPrint
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await this.uploadFile(file, path, root, print)
+          return await this.uploadFile(file, path, root, false)
         } catch (error: unknown) {
           if (attempt >= UPLOAD_RETRIES || !isConnectionCut(error) || !sameTarget()) throw error
           consola.warn('[FileUpload] connection cut, sending again', file.name, error)
@@ -362,8 +361,6 @@ export default class FilesMixin extends Vue {
           }
           link.down = false
           link.from = socket().connectionId
-          // Never ask for a print twice: not when the cut upload had already started one.
-          if (this.$store.state.printer?.printer?.print_stats?.state === 'printing') print = false
         }
       }
     } finally {

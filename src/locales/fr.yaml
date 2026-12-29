@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Annulez l’impression avant de monter les pièces. L’imprimante démarre dès que tout est en place."
+    question: "Tout est en place. Mains écartées et plateau vide ?"
+    check: "Vérifiez l’imprimante avant de continuer."
+    later: "Pas maintenant"
+    home: "Prise d’origine"
+    print: "Lancer l’impression"
+    queue: "Démarrer la file"
+    move: "Déplacer"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

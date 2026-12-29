@@ -180,7 +180,7 @@ describe('sendMany & sendOne', () => {
       'GET /printer/objects/query?print_stats=state,filename',
       'POST /server/files/upload',
       'GET /server/job_queue/status',
-      'GET /printer/objects/query?print_stats=state,filename&pause_resume=is_paused',
+      'GET /printer/objects/query?print_stats=state,filename&pause_resume=is_paused&m1_machine=missing,ready,activity,gate&idle_timeout=state',
       'POST /printer/print/start'
     ])
     expect(p1.calls[4].body).toEqual({

@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Cancel the print before fitting parts. This printer starts as soon as everything is fitted."
+    question: "Everything is fitted. Hands clear and plate empty?"
+    check: "Check the printer before continuing."
+    later: "Not now"
+    home: "Home"
+    print: "Start print"
+    queue: "Start queue"
+    move: "Move"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

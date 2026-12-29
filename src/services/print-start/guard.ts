@@ -15,15 +15,16 @@
  * never do, and never wait for it.
  */
 import { httpClientActions } from '@/api/httpClientActions'
+import { atWork, partsReady, PRESS_MS, pressExpired, setupPage } from '@/services/setup-anim/readiness'
 import { interruptMark } from './interrupt'
 
-export const START_CHECK_QUERY = '/printer/objects/query?print_stats=state,filename&pause_resume=is_paused'
+export const START_CHECK_QUERY = '/printer/objects/query?print_stats=state,filename&pause_resume=is_paused&m1_machine=missing,ready,activity,gate&idle_timeout=state'
 
 /**
  * From the press to the start call, at most (KAN-13311): the printer and its queue are read side by side within
  * it, and nothing that starts is sent later, so nothing leaves on an old answer.
  */
-export const START_CHECK_MS = 3000
+export const START_CHECK_MS = PRESS_MS
 
 export const QUEUE_STATUS_PATH = '/server/job_queue/status'
 
@@ -126,16 +127,6 @@ function queueRefusal (answer: Promise<QueueAnswer>, name: string): Promise<Star
   }).catch(() => unread)
 }
 
-/**
- * Says whether the time for a start has run out since now. By both clocks: a device that slept may move only the
- * wall clock on, and a wall clock that is set back must not give the start more time.
- */
-function startDeadline (): () => boolean {
-  const wall = Date.now()
-  const steady = performance.now()
-  return () => Date.now() - wall > START_CHECK_MS || performance.now() - steady > START_CHECK_MS
-}
-
 function within<T> (promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`No answer after ${ms} ms`)), ms)
@@ -147,7 +138,7 @@ function within<T> (promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /** Why this answer does not allow a start; null when it does. */
-function refusal (body: unknown): StartHeld | null {
+function refusal (body: unknown, expectsParts: boolean): StartHeld | null {
   let value: unknown = typeof body === 'string' ? JSON.parse(body) : body
   if (isRecord(value) && isRecord(value.result)) value = value.result
   const status = isRecord(value) && isRecord(value.status) ? value.status : null
@@ -160,6 +151,9 @@ function refusal (body: unknown): StartHeld | null {
   if (state === 'printing') return { kind: 'held', why: 'printing', message: RUNNING_MESSAGE, filename }
   if (typeof state !== 'string' || !STARTABLE.includes(state) || (paused !== null && paused !== false)) {
     return { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename, cause: new Error('Unexpected printer status answer') }
+  }
+  if (atWork(status) || !partsReady(status, 'print', expectsParts)) {
+    return { kind: 'held', why: 'changed', message: 'Check the printer and its fitted parts. Nothing was started.', filename }
   }
   return null
 }
@@ -179,6 +173,11 @@ export function refusalSentence (error: unknown): string | null {
 export async function guardedStart<T> (options: StartOptions<T>): Promise<StartOutcome<T>> {
   const { key } = options
   if (inFlight.has(key)) return { kind: 'pending' }
+  const mark = options.since ?? interruptMark()
+  const page = options.read ? undefined : setupPage.beforeStart?.(!!options.startsQueue)
+  // No read, timeout or in-flight lock spans the wait for a person.
+  if (page?.wait && !await page.wait) return { kind: 'held', why: 'changed', message: 'Nothing was started.', filename: '' }
+  if (inFlight.has(key)) return { kind: 'pending' }
   const mine = Symbol(key)
   inFlight.set(key, mine)
   let hold: ReturnType<typeof setTimeout> | undefined
@@ -187,8 +186,7 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
     if (inFlight.get(key) === mine) inFlight.delete(key)
   }
   let sent = false
-  const mark = options.since ?? interruptMark()
-  const late = startDeadline()
+  const late = pressExpired()
   try {
     let held: StartHeld | null
     // Asked at the same time as the printer, and waited for only when the printer allows a start: a resume never waits for it.
@@ -197,7 +195,7 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
       : queueRefusal((async () => (options.readQueue ?? readSelectedQueue)())(), options.name || 'The printer')
     try {
       const body = await within(Promise.resolve((options.read ?? readSelected)()), START_CHECK_MS)
-      held = refusal(body)
+      held = refusal(body, !!page)
     } catch (cause) {
       held = { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename: '', cause }
     }
@@ -205,7 +203,7 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
     // Pressed since the start was asked for: whatever the answer says, it is older than the press.
     if (mark !== false && interruptMark() !== mark) return { kind: 'held', why: 'interrupted', message: INTERRUPTED_MESSAGE, filename: '' }
     if (held) return held.why === 'printing' && options.running ? { ...held, message: options.running } : held
-    if (options.still && !options.still()) {
+    if ((page && !page.current()) || (options.still && !options.still())) {
       return { kind: 'held', why: 'changed', message: 'Nothing was started: the printer changed.', filename: '' }
     }
     // Looked at last, right before the send: timers can be late, and an answer in time may be acted on too late.

@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Az alkatrészek felszerelése előtt szakítsa meg a nyomtatást. A nyomtató azonnal elindul, amint minden a helyére kerül."
+    question: "Minden a helyén. A keze távol van és a lap üres?"
+    check: "Folytatás előtt ellenőrizze a nyomtatót."
+    later: "Most nem"
+    home: "Alaphelyzet"
+    print: "Nyomtatás indítása"
+    queue: "Sor indítása"
+    move: "Mozgatás"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

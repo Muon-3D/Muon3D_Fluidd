@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Kanselleer die druk voordat jy onderdele aanbring. Die drukker begin sodra alles aangebring is."
+    question: "Alles is aangebring. Hande weg en plaat leeg?"
+    check: "Gaan die drukker na voor jy voortgaan."
+    later: "Nie nou nie"
+    home: "Gaan na tuisposisie"
+    print: "Begin druk"
+    queue: "Begin tou"
+    move: "Beweeg"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

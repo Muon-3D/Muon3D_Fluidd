@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Annuleer de print voordat je onderdelen plaatst. De printer start zodra alles op zijn plek zit."
+    question: "Alles zit op zijn plek. Handen weg en plaat leeg?"
+    check: "Controleer de printer voordat je verdergaat."
+    later: "Nu niet"
+    home: "Naar startpositie"
+    print: "Print starten"
+    queue: "Wachtrij starten"
+    move: "Verplaatsen"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

@@ -209,7 +209,7 @@ describe('a connection cut mid-upload is met by sending the file again', () => {
     const done = owner.uploadFiles([new File(['G28\n'], 'a.gcode')], '', 'gcodes', true)
     await vi.runAllTimersAsync()
     await done
-    expect(vi.mocked(httpClientActions.serverFilesUploadPost).mock.calls.map(c => c[3])).toEqual([true, false])
+    expect(vi.mocked(httpClientActions.serverFilesUploadPost).mock.calls.map(c => c[3])).toEqual([false, false])
   })
 
   it('does not try again for an answer from the printer, a stall or a cancel', async () => {

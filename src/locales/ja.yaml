@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "部品を取り付ける前に印刷をキャンセルしてください。すべて取り付けるとすぐに印刷が始まります。"
+    question: "すべて取り付けました。手を離し、プレートを空にしましたか？"
+    check: "続行する前にプリンターを確認してください。"
+    later: "今はしない"
+    home: "原点復帰"
+    print: "印刷開始"
+    queue: "キューを開始"
+    move: "移動"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

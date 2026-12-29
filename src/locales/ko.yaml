@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "부품을 장착하기 전에 인쇄를 취소하세요. 모두 장착하면 즉시 인쇄가 시작됩니다."
+    question: "모두 장착했습니다. 손을 떼고 플레이트를 비웠나요?"
+    check: "계속하기 전에 프린터를 확인하세요."
+    later: "나중에"
+    home: "원점 복귀"
+    print: "인쇄 시작"
+    queue: "대기열 시작"
+    move: "이동"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

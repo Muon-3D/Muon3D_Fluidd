@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Cancela la impresión antes de colocar las piezas. La impresora se inicia en cuanto todo está colocado."
+    question: "Todo está colocado. ¿Manos fuera y placa vacía?"
+    check: "Comprueba la impresora antes de continuar."
+    later: "Ahora no"
+    home: "Ir al origen"
+    print: "Iniciar impresión"
+    queue: "Iniciar cola"
+    move: "Mover"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

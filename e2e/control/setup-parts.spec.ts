@@ -5,11 +5,13 @@
  * Home is pressed and a part is missing (toolhead, spine, lever or plate), a
  * pop-up shows the setup animation for the first one, its words, and a checklist
  * of all of them. It follows the printer as parts are fitted, and when none is
- * missing it closes and Home goes ahead. The printer's answers are faked per test.
+ * missing it asks before Home. The printer's answers are faked per test.
  * Object shape: Muon3D_Klipper (klippy/extras/m1_machine.py).
  */
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, ready } from '../fixtures'
+import { serveConsole, useConsole } from '../fakes/console'
+import { headerStop } from './stop-press'
 import { usePrinter, PRESETS } from './printer'
 
 type Step = 'toolhead' | 'spine' | 'lever' | 'plate'
@@ -93,12 +95,15 @@ for (const step of ORDER) {
       expect(printer.gcode).toEqual([])
     })
 
-    test('fitting the part closes the pop-up and Home goes ahead', async ({ page, open }) => {
+    test('fitting the part asks before Home', async ({ page, open }) => {
       const { printer, status } = await start(page, [step])
       await open('/control')
       await homeAll(page)
       await expectStep(page, step, [step])
       printer.report({ ...status, ...machine([]) })
+      await expect(page.getByTestId('parts-go')).toHaveText('Home')
+      expect(printer.gcode).toEqual([])
+      await page.getByTestId('parts-go').click()
       await expect(popup(page)).toBeHidden()
       await expect.poll(() => printer.gcode).toEqual(['G28'])
     })
@@ -118,6 +123,9 @@ test('with every part missing the toolhead shows first, the checklist lists all 
     expect(printer.gcode).toEqual([])
   }
   printer.report({ ...status, ...machine([]) })
+  await expect(page.getByTestId('parts-go')).toHaveText('Home')
+  expect(printer.gcode).toEqual([])
+  await page.getByTestId('parts-go').click()
   await expect(popup(page)).toBeHidden()
   await expect.poll(() => printer.gcode).toEqual(['G28'])
 })
@@ -126,6 +134,13 @@ test('parts that are not a setup step (filament, bed power) never open the pop-u
   const status = { ...PRESETS.idleHomed(), m1_machine: { ...machine([]).m1_machine, missing: { home_z: ['filament_absent', 'bed_power_fault', 'column_reading'], home_xy: [] } } }
   const printer = await usePrinter(page, status, { ticks: false })
   await open('/control')
+  await homeAll(page)
+  await twoFrames(page)
+  expect(printer.gcode).toEqual([])
+  await expect(popup(page)).toHaveCount(0)
+  printer.report({ ...status, ...machine([]) })
+  await twoFrames(page)
+  expect(printer.gcode).toEqual([])
   await homeAll(page)
   await expect.poll(() => printer.gcode).toEqual(['G28'])
   await expect(popup(page)).toHaveCount(0)
@@ -198,6 +213,7 @@ test('the frame loop stops when the pop-up closes', async ({ page, open }) => {
   await homeAll(page)
   await expect(canvas(page)).toHaveAttribute('data-running', 'true')
   printer.report({ ...status, ...machine([]) })
+  await page.getByTestId('parts-later').click()
   await expect(popup(page)).toBeHidden()
   await expect(canvas(page)).toHaveAttribute('data-running', 'false')
 })
@@ -215,3 +231,51 @@ for (const scheme of ['dark', 'light'] as const) {
     expect(`rgb(${corner.join(', ')})`).toBe(surface)
   })
 }
+
+for (const width of [390, 1280]) {
+  for (const fitted of [false, true]) {
+    test(`header stop above setup at ${width}, fitted ${fitted}`, async ({ page, open }) => {
+      await page.setViewportSize({ width, height: 840 })
+      const { printer, status } = await start(page, ['plate'])
+      printer.state.answers['printer.emergency_stop'] = 'ok'
+      await open('/control')
+      await homeAll(page)
+      await expectStep(page, 'plate', ['plate'])
+      if (fitted) {
+        const before = await page.evaluate(() => performance.now())
+        printer.report({ ...status, ...machine([]) })
+        await expect(page.getByTestId('parts-go')).toBeVisible()
+        await twoFrames(page)
+        test.info().annotations.push({ type: 'report to painted question (ms)', description: String(await page.evaluate(() => performance.now()) - before) })
+      }
+      expect(printer.gcode).toEqual([])
+      await headerStop(page).click()
+      await expect.poll(() => printer.called('printer.emergency_stop').length).toBeGreaterThan(0)
+      expect(printer.gcode).not.toContain('G28')
+    })
+  }
+}
+
+test('one Home press dismisses the other tab’s waiting question', async ({ context, page, open, account }) => {
+  const first = await start(page, ['plate'])
+  await open('/control')
+  const other = await context.newPage()
+  const config = await page.evaluate(async () => (await fetch('/config.json')).json())
+  await other.route('**/config.json', route => route.fulfill({ json: config }))
+  await serveConsole(other, account)
+  await useConsole(other)
+  const second = await start(other, ['plate'])
+  await other.goto(page.url())
+  await ready(other)
+  for (const tab of [page, other]) {
+    await homeAll(tab)
+    await expectStep(tab, 'plate', ['plate'])
+  }
+  for (const { printer, status } of [first, second]) printer.report({ ...status, ...machine([]) })
+  for (const tab of [page, other]) await expect(tab.getByTestId('parts-go')).toBeVisible()
+  await other.getByTestId('parts-go').click()
+  await expect.poll(() => second.printer.gcode).toEqual(['G28'])
+  await expect(popup(page)).toBeHidden()
+  expect(first.printer.gcode).toEqual([])
+  await other.close()
+})

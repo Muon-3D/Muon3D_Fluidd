@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Parçaları takmadan önce baskıyı iptal edin. Tüm parçalar takılır takılmaz yazıcı çalışmaya başlar."
+    question: "Her şey takıldı. Elleriniz uzakta ve tabla boş mu?"
+    check: "Devam etmeden önce yazıcıyı kontrol edin."
+    later: "Şimdi değil"
+    home: "Başlangıca dön"
+    print: "Baskıyı başlat"
+    queue: "Kuyruğu başlat"
+    move: "Hareket ettir"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

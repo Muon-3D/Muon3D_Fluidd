@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Před nasazením dílů zrušte tisk. Tiskárna začne tisknout hned po nasazení všech dílů."
+    question: "Vše je nasazeno. Máte ruce mimo tiskárnu a je podložka prázdná?"
+    check: "Před pokračováním zkontrolujte tiskárnu."
+    later: "Teď ne"
+    home: "Do výchozí polohy"
+    print: "Spustit tisk"
+    queue: "Spustit frontu"
+    move: "Posunout"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

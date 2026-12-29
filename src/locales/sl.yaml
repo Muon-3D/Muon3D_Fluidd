@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Pred namestitvijo delov prekličite tiskanje. Tiskalnik začne tiskati takoj, ko so vsi deli nameščeni."
+    question: "Vse je nameščeno. So roke umaknjene in plošča prazna?"
+    check: "Pred nadaljevanjem preverite tiskalnik."
+    later: "Ne zdaj"
+    home: "V izhodišče"
+    print: "Začni tiskanje"
+    queue: "Zaženi čakalno vrsto"
+    move: "Premakni"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

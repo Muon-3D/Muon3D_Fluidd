@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "Cancele a impressão antes de montar as peças. A impressora começa assim que tudo estiver montado."
+    question: "Tudo montado. Mãos afastadas e placa vazia?"
+    check: "Verifique a impressora antes de continuar."
+    later: "Agora não"
+    home: "Ir para a origem"
+    print: "Iniciar impressão"
+    queue: "Iniciar fila"
+    move: "Mover"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

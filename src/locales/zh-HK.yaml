@@ -1,4 +1,13 @@
 app:
+  fitted:
+    held: "安裝零件前請取消打印。全部裝好後，打印機會立即開始打印。"
+    question: "所有零件已裝好。雙手已移開，打印板已清空嗎？"
+    check: "請先檢查打印機再繼續。"
+    later: "暫時不要"
+    home: "歸零"
+    print: "開始打印"
+    queue: "啟動佇列"
+    move: "移動"
   home_card_menu:
     open: "Open"
     start: "Start a print…"
