@@ -1,0 +1,455 @@
+import type { Locator, Page } from '@playwright/test'
+import { expect, ready, test } from '../fixtures'
+import { useAppearance } from '../theme'
+import { PRESETS, usePrinter } from './printer'
+import { headerStop } from './stop-press'
+import { threeNearby } from './three-nearby'
+
+test.use({ serviceWorkers: 'block' })
+
+const sizes = [[320, 568], [360, 640], [375, 667], [390, 844], [768, 1024], [1280, 800]]
+const printerMenu = (page: Page) => page.locator('.menuable__content__active:visible').filter({ has: page.locator('[data-action="estop"]') })
+const actions = (page: Page) => [page.getByTestId('stop-try-again'), page.getByTestId('stop-close')]
+
+async function settle (page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    await frame()
+    await frame()
+    await Promise.all(document.getAnimations()
+      .filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime))
+      .map(a => a.finished.catch(() => {})))
+    await frame()
+  })
+}
+
+async function notice (page: Page) {
+  await page.evaluate(async () => {
+    const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+    Object.assign(stopState, { phase: 'failed', printerName: 'M1', why: 'unconfirmed', trying: false })
+  })
+  await expect(page.getByTestId('stop-try-again')).toBeVisible()
+  await settle(page)
+}
+
+async function keyboard (page: Page) {
+  // Keep the layout viewport unchanged, as on a phone with the keyboard up.
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: Math.round(innerHeight * 0.58) })
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+  })
+  await settle(page)
+}
+
+async function hit (target: Locator) {
+  await expect(target).toBeVisible()
+  const sample = await target.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    const view = window.visualViewport!
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    const top = document.elementFromPoint(x, y)
+    const edge = document.querySelector('.stop-notice')?.getBoundingClientRect().bottom
+    return {
+      x,
+      y,
+      edge,
+      inside: r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
+        r.left >= view.offsetLeft && r.right <= view.offsetLeft + view.width,
+      received: el.contains(top),
+      by: top?.closest('[data-tid]')?.getAttribute('data-tid') ?? top?.tagName
+    }
+  })
+  expect.soft(sample, String(target)).toMatchObject({ inside: true, received: true })
+}
+
+async function short (page: Page, panel: Locator, ...targets: Locator[]) {
+  await settle(page)
+  const banner = page.getByTestId('stop-notice')
+  const title = banner.locator('strong')
+  await expect(title).toHaveCSS('white-space', 'nowrap')
+  await expect(title).toHaveCSS('text-overflow', 'ellipsis')
+  await expect(page.getByTestId('stop-close')).toBeHidden()
+  const strip = (await banner.boundingBox())!
+  const header = (await page.locator('.app-header').boundingBox())!
+  expect(strip.y).toBeGreaterThanOrEqual(header.y + header.height)
+  expect(strip.height).toBeLessThanOrEqual(48)
+  expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(strip.y + strip.height)
+  for (const target of [...targets, page.getByTestId('stop-try-again')]) await hit(target)
+}
+
+async function full (page: Page) {
+  await settle(page)
+  for (const action of actions(page)) await hit(action)
+  await expect(page.locator('.stop-notice strong')).not.toHaveCSS('white-space', 'nowrap')
+  return read(page)
+}
+
+async function read (page: Page) {
+  const text = page.locator('.stop-notice__text')
+  const positions = () => Promise.all(actions(page).map(el => el.boundingBox()))
+  const before = await positions()
+  const result = await text.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    const scroll = window.scrollY
+    el.scrollTop = 0
+    const start = el.firstElementChild!.getBoundingClientRect().top
+    el.scrollTop = el.scrollHeight
+    const end = el.lastElementChild!.getBoundingClientRect().bottom
+    const inside = start >= r.top - 1 && end <= r.bottom + 1 && el.scrollWidth <= el.clientWidth
+    const scrolled = el.scrollTop
+    return { inside, scrolled, pageStill: scroll === window.scrollY, overflow: getComputedStyle(el).overflowY }
+  })
+  expect(result).toMatchObject({ inside: true, pageStill: true, overflow: 'auto' })
+  await settle(page)
+  expect(await positions()).toEqual(before)
+  await text.evaluate(el => { el.scrollTop = 0 })
+  return result.scrolled
+}
+
+for (const [width, height] of sizes) {
+  for (const theme of ['light', 'dark'] as const) {
+    for (const scale of [100, 150]) {
+      test.describe(`${width}x${height} ${theme} ${scale}%`, () => {
+        test.use({ viewport: { width, height }, colorScheme: theme })
+
+        test.beforeEach(async ({ page }) => {
+          await useAppearance(page, theme)
+        })
+
+        async function prepare (page: Page) {
+          await expect(page.locator('.v-application').first()).toHaveClass(new RegExp(`theme--${theme}`))
+          if (scale === 150) {
+            await page.addStyleTag({
+              content: `
+              html { font-size: 150% !important; }
+              .stop-notice { font-size: 22.5px !important; }
+              .stop-notice .cbtn, .menu-estop__title, .home-card-menu__label { font-size: 21px !important; }
+            `
+            })
+          }
+          await settle(page)
+        }
+
+        test('search and notice actions', async ({ page, open }) => {
+          await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+          await open('/wifi')
+          await prepare(page)
+          await notice(page)
+          const words = page.locator('.stop-notice__text')
+          const before = await words.textContent()
+          const scroll = await full(page)
+          if (width === 320 && scale === 150) expect(scroll).toBeGreaterThan(0)
+          await page.keyboard.press('Control+k')
+          const bar = page.getByTestId('command-bar')
+          await bar.locator('input').fill('Emergency stop')
+          const row = page.getByTestId('command-estop')
+          await expect(row).toBeVisible()
+          for (const raised of [false, true]) {
+            if (raised) await keyboard(page)
+            await short(page, bar, headerStop(page), row, bar.getByRole('button', { name: 'Close' }))
+            expect(await words.textContent()).toBe(before)
+            const alert = page.getByRole('alert').filter({ has: words })
+            expect(await alert.ariaSnapshot()).toContain('It will not be sent later.')
+          }
+          await page.keyboard.press('Escape')
+          await expect(bar).toBeHidden()
+          await full(page)
+          expect(await words.textContent()).toBe(before)
+        })
+
+        test('printer switcher', async ({ page, open }) => {
+          await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+          await open('/wifi')
+          await prepare(page)
+          await notice(page)
+          const button = page.getByTestId('printer-switch').first()
+          await hit(button)
+          await button.click()
+          const panel = page.locator(width < 600 ? '.printer-switch__sheet.v-dialog--active' : '.printer-switch__menu:visible')
+          const find = panel.getByTestId('find-printer')
+          await expect(find).toBeVisible()
+          await short(page, panel, headerStop(page), find)
+          const dots = panel.locator('.muon-card__menu').first()
+          await dots.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+          await short(page, panel, headerStop(page), dots)
+          await find.focus()
+          await find.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
+          await keyboard(page)
+          await short(page, panel, headerStop(page), find)
+          // A keyboard which also resizes the layout viewport.
+          await page.setViewportSize({ width, height: Math.round(height * 0.58) })
+          await settle(page)
+          await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().bottom <= window.visualViewport!.height + 1)).toBe(true)
+          await dots.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+          await short(page, panel, headerStop(page), dots)
+        })
+
+        test.describe('printers', () => {
+          test.use({ signedIn: true })
+          for (const view of ['cards', 'list']) {
+            test(view, async ({ page }) => {
+              await threeNearby(page, view)
+              await prepare(page)
+              await notice(page)
+              const dots = page.locator('.printer-more:visible')
+              await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+              await hit(dots.first())
+              const banner = (await page.getByTestId('stop-notice').boundingBox())!
+              expect((await dots.first().boundingBox())!.y).toBeGreaterThan(banner.y + banner.height)
+              await full(page)
+              for (const raised of [false, true]) {
+                if (raised) await page.setViewportSize({ width, height: Math.round(height * 0.58) })
+                for (const button of [dots.first(), dots.last()]) {
+                  await button.evaluate(el => {
+                    const top = document.querySelector('.stop-notice')!.getBoundingClientRect().bottom
+                    const bottom = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect().top ?? innerHeight
+                    const r = el.getBoundingClientRect()
+                    window.scrollBy({ top: r.y + r.height / 2 - (top + bottom) / 2, behavior: 'instant' })
+                  })
+                  await settle(page)
+                  await hit(button)
+                  await button.click()
+                  const menu = printerMenu(page)
+                  const row = menu.locator('[data-action="estop"]')
+                  await expect(row).toBeVisible()
+                  await short(page, menu, row, button)
+                  await page.keyboard.press('Escape')
+                  await expect(row).toBeHidden()
+                  await full(page)
+                }
+              }
+            })
+          }
+        })
+      })
+    }
+  }
+}
+
+for (const signedIn of [false, true]) {
+  test.describe(signedIn ? 'header menu' : 'phone account menu', () => {
+    test.use({ signedIn, viewport: { width: 320, height: 568 } })
+    test('a long title is cut visually and restored when the menu closes', async ({ page }) => {
+      await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      await page.goto('/settings/appearance')
+      await ready(page)
+      await notice(page)
+      await page.evaluate(async () => {
+        const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+        stopState.printerName = 'M1 '.repeat(50)
+      })
+      const title = page.locator('.stop-notice strong')
+      const whole = await title.textContent()
+      await page.locator('.app-header [data-stop-menu]:visible').click()
+      const panel = page.locator('.menuable__content__active:visible')
+      const row = panel.getByTestId('estop')
+      await expect(row).toBeVisible()
+      await short(page, panel, row)
+      expect(await title.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+      expect(await title.textContent()).toBe(whole)
+      await page.keyboard.press('Escape')
+      await expect(row).toBeHidden()
+      await full(page)
+      expect(await title.textContent()).toBe(whole)
+    })
+  })
+}
+
+test.describe('a finger already down', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 }, reducedMotion: 'reduce' })
+
+  async function hold (page: Page, target: Locator) {
+    await settle(page)
+    await hit(target)
+    const cdp = await page.context().newCDPSession(page)
+    const box = (await target.boundingBox())!
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    expect(await target.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), point)).toBe(true)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    return () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+
+  for (const control of ['ordinary command', 'Close']) {
+    test(`lifting on ${control} after the notice arrives belongs to that control`, async ({ page, open }) => {
+      const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      await useAppearance(page, 'dark')
+      await open('/wifi')
+      await page.keyboard.press('Control+k')
+      const bar = page.getByTestId('command-bar')
+      const ordinary = control === 'ordinary command'
+      await bar.locator('input').fill(ordinary ? 'theme: light' : 'Emergency stop')
+      const button = ordinary ? page.getByTestId('command-theme-light') : bar.getByRole('button', { name: 'Close' })
+      await expect(button).toBeVisible()
+      await settle(page)
+      const before = await button.boundingBox()
+      const up = await hold(page, button)
+      await notice(page)
+      await short(page, bar, button, headerStop(page))
+      expect(await button.boundingBox()).toEqual(before)
+      await up()
+      await expect(bar).toBeHidden()
+      await full(page)
+      if (ordinary) await expect(page.locator('.v-application').first()).toHaveClass(/theme--light/)
+      expect(printer.called('printer.emergency_stop')).toHaveLength(0)
+    })
+  }
+
+  test('a mouse press stays on its row as the notice goes away', async ({ page, open }) => {
+    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await useAppearance(page, 'dark')
+    await open('/wifi')
+    await notice(page)
+    await page.keyboard.press('Control+k')
+    const bar = page.getByTestId('command-bar')
+    await bar.locator('input').fill('theme: light')
+    const row = page.getByTestId('command-theme-light')
+    await short(page, bar, row)
+    await row.hover()
+    const before = await row.boundingBox()
+    await page.mouse.down()
+    await page.evaluate(async () => {
+      const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+      stopState.phase = 'idle'
+    })
+    await expect(page.getByTestId('stop-notice')).toHaveCount(0)
+    expect(await row.boundingBox()).toEqual(before)
+    await page.mouse.up()
+    await expect(bar).toBeHidden()
+    await expect(page.locator('.v-application').first()).toHaveClass(/theme--light/)
+    expect(printer.called('printer.emergency_stop')).toHaveLength(0)
+  })
+
+  test('the stop row sends at landing, before the notice and lift can take the row away', async ({ page, open }) => {
+    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    printer.state.answers['printer.emergency_stop'] = 'ok'
+    await open('/wifi')
+    await page.keyboard.press('Control+k')
+    await page.getByTestId('command-bar').locator('input').fill('Emergency stop')
+    const row = page.getByTestId('command-estop')
+    await expect(row).toBeVisible()
+    expect(printer.called('printer.emergency_stop')).toHaveLength(0)
+    const up = await hold(page, row)
+    await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+    await expect(page.getByTestId('stop-notice')).toBeVisible()
+    await up()
+    await page.waitForTimeout(600)
+    expect(printer.called('printer.emergency_stop')).toHaveLength(1)
+    await hit(headerStop(page))
+  })
+})
+
+test.describe('menu position', () => {
+  test.use({ signedIn: true, viewport: { width: 320, height: 568 } })
+
+  for (const view of ['cards', 'list']) {
+    test(`frame probe on ${view} through arrival, change and dismissal`, async ({ page }) => {
+      await threeNearby(page, view)
+      await page.locator('.printer-more:visible').first().click()
+      const row = printerMenu(page).locator('[data-action="estop"]')
+      await hit(row)
+      await settle(page)
+      const samples = await row.evaluate(async el => {
+        const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+        const frames = []
+        for (const phase of ['idle', 'sending', 'failed', 'idle']) {
+          const start = performance.now()
+          Object.assign(stopState, { phase, printerName: 'M1', why: 'unconfirmed', trying: false })
+          for (let i = 0; i < 2; i++) {
+            await new Promise(resolve => requestAnimationFrame(resolve))
+            const r = el.getBoundingClientRect()
+            const edge = document.querySelector('.stop-notice')?.getBoundingClientRect().bottom
+            frames.push({
+              phase,
+              ms: performance.now() - start,
+              position: [r.x, r.y, r.width, r.height].join(),
+              clear: (phase === 'idle' ? edge === undefined : !!edge && edge <= r.top) &&
+                el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+            })
+          }
+        }
+        return frames
+      })
+      await test.info().attach('menu frames', { body: JSON.stringify(samples), contentType: 'application/json' })
+      expect(new Set(samples.map(f => f.position)).size).toBe(1)
+      expect(samples.every(f => f.clear)).toBe(true)
+    })
+  }
+})
+
+test.describe('neighbouring printers', () => {
+  test.use({ signedIn: true })
+
+  for (const [view, width, height] of [
+    ['cards', 320, 568], ['cards', 390, 844], ['cards', 1280, 420], ['cards', 1440, 900], ['list', 1440, 900]
+  ] as const) {
+    test(`${view} ${width}x${height} leaves every neighbour clear below the notice`, async ({ page, account, hasTouch }) => {
+      account.printers = Array.from({ length: 6 }, (_, i) => ({
+        id: String(i + 1).repeat(8), name: `M1 ${i + 1}`, online: i % 2 === 0, model: 'M1', state: 'idle', role: i % 3 === 2 ? 'viewer' : undefined
+      }))
+      await page.route('**/v1/printers/*/access', route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, json: {} }))
+      const { printer } = await threeNearby(page, view)
+      await page.setViewportSize({ width, height })
+      await printer.offline()
+      await page.evaluate(async () => {
+        const { EventBus } = await import(/* @vite-ignore */ ['', 'src', 'eventBus.ts'].join('/'))
+        EventBus.$emit('The file could not be read. Try again, or choose another one from this computer.', { type: 'warning', timeout: 0 })
+      })
+      await notice(page)
+      await expect(page.locator('.m3-toast').first()).toBeVisible()
+      const banner = page.getByTestId('stop-notice')
+      if (width < 600) {
+        const bounds = (await banner.boundingBox())!
+        expect(bounds.x).toBe(12)
+        expect(bounds.width).toBe(width - 24)
+      }
+      const dots = page.locator('.printer-more:visible')
+      const row = page.locator('.menuable__content__active:visible [data-action="estop"]')
+      const reached = new Set<string>()
+      const count = await dots.count()
+      expect(count).toBeGreaterThan(3)
+      for (let step = 0; step <= 60 && reached.size < count; step++) {
+        const last = await page.evaluate(y => {
+          window.scrollTo({ top: y, behavior: 'instant' })
+          return y >= document.documentElement.scrollHeight - innerHeight
+        }, step * height / 5)
+        await settle(page)
+        for (const button of await dots.all()) {
+          const label = await button.getAttribute('aria-label')
+          if (!label || reached.has(label)) continue
+          const point = await button.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            const x = r.x + r.width / 2
+            const y = r.y + r.height / 2
+            return r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+          })
+          if (!point) continue
+          if (hasTouch) await page.touchscreen.tap(point.x, point.y)
+          else await page.mouse.click(point.x, point.y)
+          await expect(row).toBeVisible()
+          await short(page, printerMenu(page), row, button)
+          const before = await row.boundingBox()
+          await page.waitForTimeout(600)
+          expect(await row.boundingBox()).toEqual(before)
+          expect(await row.evaluate(el => {
+            const menu = el.closest('.v-menu__content')!.getBoundingClientRect()
+            const edge = document.querySelector('.stop-notice')!.getBoundingClientRect().bottom
+            const collisions = [...document.querySelectorAll('.printer-more')].filter(other => {
+              const r = other.getBoundingClientRect()
+              return Math.min(r.right, menu.right) > Math.max(r.left, menu.left) &&
+                Math.min(r.bottom, menu.bottom) > Math.max(r.top, menu.top)
+            })
+            return { clear: menu.top >= edge + 8, collisions: collisions.length }
+          })).toEqual({ clear: true, collisions: 0 })
+          reached.add(label)
+          await page.keyboard.press('Escape')
+          await expect(row).toBeHidden()
+          await settle(page)
+        }
+        if (last) break
+      }
+      expect(reached.size).toBe(count)
+    })
+  }
+})
