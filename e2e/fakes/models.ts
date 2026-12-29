@@ -39,6 +39,10 @@ export interface FakePublication {
   remix_of?: string | null;
 }
 
+// Keep the ordering stable across requests in one run.
+const start = Date.now()
+const at = (offsetMs: number) => new Date(start + offsetMs).toISOString()
+
 const COLOURS = ['#4fb3ad', '#e0675b', '#8a979f', '#f4f6f7', '#d9a13e', '#58b97f', '#8f79d6', '#5b93d6']
 
 /** A plain picture for a print: a coloured block, so cards have something to show. */
@@ -56,7 +60,7 @@ export function publication (n: number, over: Partial<FakePublication> = {}): Fa
     make_count: 10 * n,
     remix_count: n % 3,
     save_count: 5 * n,
-    created_at: new Date(Date.UTC(2026, 10, 5, 12) - n * 3_600_000).toISOString(),
+    created_at: at(-n * 3_600_000),
     category: ['home', 'workshop', 'tools', 'art'][n % 4],
     colour: COLOURS[n % COLOURS.length],
     gcode: true,
@@ -87,7 +91,7 @@ export interface FakeShare { id: string, item: string, title: string, audience: 
 
 /** An own print: sliced for an M1 in PETG unless said otherwise. */
 export function ownItem (id: string, over: Partial<FakeItem> = {}): FakeItem {
-  return { id, name: `Mine ${id}`, origin: 'slice', updated_at: '2026-11-05T10:00:00Z', material: 'PETG', gcode: true, ...over }
+  return { id, name: `Mine ${id}`, origin: 'slice', updated_at: at(-2 * 3_600_000), material: 'PETG', gcode: true, ...over }
 }
 
 export function itemJson (i: FakeItem) {
@@ -309,11 +313,11 @@ export async function serveModels (page: Page, state: ModelServiceState) {
     }
     const ownFile = path.match(/^\/v1\/items\/([^/]+)\/files\/([^/]+)\/content-url$/)
     if (ownFile && method === 'GET' && state.items.some(i => i.id === ownFile[1])) {
-      return json(route, { method: 'GET', url: `${MODELS}/v1/public/gcode-blob`, needs_auth: false, expires_at: '2030-01-01T00:00:00Z' })
+      return json(route, { method: 'GET', url: `${MODELS}/v1/public/gcode-blob`, needs_auth: false, expires_at: new Date(Date.now() + 3_600_000).toISOString() })
     }
     const ownThumb = path.match(/^\/v1\/items\/([^/]+)\/thumbnail-url$/)
     if (ownThumb && method === 'GET') {
-      return json(route, { method: 'GET', url: `${MODELS}/v1/public/publications/${all[0]?.id}/images/thumb`, needs_auth: false, expires_at: '2030-01-01T00:00:00Z' })
+      return json(route, { method: 'GET', url: `${MODELS}/v1/public/publications/${all[0]?.id}/images/thumb`, needs_auth: false, expires_at: new Date(Date.now() + 3_600_000).toISOString() })
     }
     if (path === '/v1/public/discover') {
       const trending = [...all].sort((a, b) => b.make_count - a.make_count).slice(0, 12).map(p => summary(p, all))
@@ -377,7 +381,7 @@ export async function serveModels (page: Page, state: ModelServiceState) {
     if (path === '/v1/library') {
       // Off: the promise is the one this Control shows (src/services/library/promise.ts), so it may offer to turn it on.
       if (state.libraryOff === 'never') return json(route, { enabled: false, account: null, promise_version: '2026-10-13', storage: { used_bytes: 0, quota_bytes: 2e9 } })
-      if (state.libraryOff) return json(route, { enabled: false, account: { promise_version: '2026-09-26', consented_at: '2026-10-02T00:00:00Z', ...(state.libraryOff === 'deleting' ? { purge_after: '2026-11-27T00:00:00Z' } : {}) }, promise: { version: '2026-09-26' }, promise_version: '2026-09-26', storage: { used_bytes: 0, quota_bytes: 2e9 } })
+      if (state.libraryOff) return json(route, { enabled: false, account: { promise_version: '2026-09-26', consented_at: at(-30 * 86_400_000), ...(state.libraryOff === 'deleting' ? { purge_after: at(26 * 86_400_000) } : {}) }, promise: { version: '2026-09-26' }, promise_version: '2026-09-26', storage: { used_bytes: 0, quota_bytes: 2e9 } })
       return json(route, { enabled: true, account: { promise_version: '2026-10-01' }, promise: { version: '2026-10-01' }, storage: { used_bytes: 0, quota_bytes: 2e9 }, ...(state.storage ?? {}) })
     }
     const own = path.match(/^\/v1\/items\/([^/]+)(\/versions)?$/)
@@ -484,7 +488,7 @@ export async function serveModels (page: Page, state: ModelServiceState) {
       return json(route, { id, key: 'k', state: 'pending', audience: 'public', title: body.title, version: body.version }, 201)
     }
     if (path === '/v1/community/shares' && method === 'GET') {
-      return json(route, { shares: state.shares.map(sh => ({ id: sh.id, item: sh.item, title: sh.title, version: 1, audience: sh.audience, state: 'approved', expires_at: '2099-01-01T00:00:00Z' })) })
+      return json(route, { shares: state.shares.map(sh => ({ id: sh.id, item: sh.item, title: sh.title, version: 1, audience: sh.audience, state: 'approved', expires_at: at(30 * 86_400_000) })) })
     }
     if (path === '/v1/community/saves' && method === 'GET') {
       return json(route, { saves: state.saves.map(s => saveJson(s, all)), next_cursor: null })
@@ -577,10 +581,10 @@ function saveJson (s: FakeSave, all: FakePublication[]) {
     card: p
       ? { title: p.title, thumbnail_url: null, creator: p.creator.handle, source: 'community', availability: 'available', url: `/p/${p.slug}` }
       : { title: 'No longer available', thumbnail_url: null, creator: null, source: 'community', availability: 'unavailable', url: null },
-    created_at: '2026-11-05T12:00:00Z'
+    created_at: at(0)
   }
 }
 
 function collectionJson (c: FakeCollection) {
-  return { id: c.id, name: c.name, description: '', visibility: c.visibility ?? 'private', created_at: '2026-11-05T12:00:00Z', updated_at: '2026-11-05T12:00:00Z', item_count: c.items.length }
+  return { id: c.id, name: c.name, description: '', visibility: c.visibility ?? 'private', created_at: at(0), updated_at: at(0), item_count: c.items.length }
 }
