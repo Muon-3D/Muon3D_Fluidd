@@ -5,11 +5,21 @@ export type Expired = () => boolean
 const presses = new WeakMap<EventTarget, { expired: Expired, mark: number }>()
 
 function begin (event: KeyboardEvent | PointerEvent) {
-  if ('key' in event && (event.repeat || !['Enter', ' '].includes(event.key))) return
-  if (event.currentTarget) presses.set(event.currentTarget, { expired: pressExpired(), mark: interruptMark() })
+  const target = event.currentTarget
+  if (!target) return
+  if ('key' in event) {
+    if (!['Enter', ' '].includes(event.key)) return
+    if (event.repeat) {
+      // A control that sends on keyup still needs the original clock. A
+      // button that already used it cannot turn auto-repeat into a new press.
+      if (!presses.has(target)) cancel(event)
+      return
+    }
+  }
+  presses.set(target, { expired: pressExpired(), mark: interruptMark() })
 }
 
-function cancel (event: PointerEvent) {
+function cancel (event: Event) {
   if (event.currentTarget) presses.set(event.currentTarget, { expired: () => true, mark: interruptMark() })
 }
 
@@ -32,7 +42,9 @@ export const commandPress = {
 
 /** Assistive activation and programmatic calls need not have a preceding down event. */
 export function pressFor (event?: Event): Expired {
-  return pressOn(event?.currentTarget)
+  const target = event?.currentTarget
+  // The console form captures Enter before the textarea submits it.
+  return pressOn(event && 'key' in event && target instanceof HTMLTextAreaElement && target.form ? target.form : target)
 }
 
 export function pressOn (target?: EventTarget | null): Expired {

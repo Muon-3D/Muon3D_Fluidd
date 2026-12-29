@@ -475,7 +475,7 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
         break
       case 'Enter':
         if (listing && this.picked >= 0 && !event.shiftKey) this.take(this.list[this.picked])
-        else if (enterAction(event, this.prefs.enterSends) === 'send') this.send()
+        else if (enterAction(event, this.prefs.enterSends) === 'send') this.send(event)
         else return
         break
       case 'Escape':
