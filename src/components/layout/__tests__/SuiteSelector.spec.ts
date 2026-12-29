@@ -25,12 +25,13 @@ function signIn (staff_role: unknown) {
   cloudState.account = { id: 'a', staff_role } as typeof cloudState.account
 }
 
-function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: boolean }> = []) {
+function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: boolean }> = [], hosted = true) {
   const push = vi.fn().mockResolvedValue(undefined)
   const route = Vue.observable({ path, name: '', fullPath: path })
+  const getters = { 'config/getHostConfig': { hosted } }
   const wrapper = mount(SuiteSelector, {
     attachTo: document.body,
-    mocks: { $route: route, $router: { push }, $store: { state: { files: { uploads } } } },
+    mocks: { $route: route, $router: { push }, $store: { getters, state: { files: { uploads } } } },
     stubs: {
       FrameIcon: { props: ['name'], template: '<svg :data-icon="name" />' },
       SuiteQrCode: { props: ['value'], template: '<canvas :data-value="value" />' }
@@ -65,6 +66,24 @@ afterEach(async () => {
 })
 
 describe('SuiteSelector', () => {
+  it('keeps printer-served Control open for every product and staff link even when idle', async () => {
+    const { wrapper, trigger, row, push } = selector('/printer/slice', [], false)
+    await trigger.trigger('click')
+    expect(row('library').attributes('target')).toBe('_blank')
+    signIn('admin')
+    await Vue.nextTick()
+    for (const id of ['library', 'design', 'slicer', 'store', 'fleet', 'admin', 'observability']) {
+      const link = row(id)
+      expect(link.element.tagName, id).toBe('A')
+      expect(link.attributes(), id).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' })
+      expect(link.attributes('aria-label'), id).toMatch(/opens in a new tab$/)
+    }
+    expect(row('control').attributes('aria-current')).toBe('page')
+    await row('control').trigger('click')
+    expect(push).toHaveBeenCalledWith('/')
+    wrapper.destroy()
+  })
+
   it('offers Library and Slicer as native links reachable by keyboard even within Slice', async () => {
     const { wrapper, trigger, row, key, push } = selector('/slice')
     await trigger.trigger('click')

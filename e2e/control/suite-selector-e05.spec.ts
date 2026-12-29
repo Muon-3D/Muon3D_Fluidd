@@ -427,6 +427,29 @@ test.describe('signed in', () => {
 
 test.describe('printerHosted', () => {
   test.use({ printerHosted: true })
+  test('offline Library opens separately and leaves the printer and header stop in place', async ({ page, context }) => {
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await visit(page, `${PRINTER}/jobs`)
+    const stop = page.getByTestId('header-stop')
+    await stop.click({ trial: true })
+    const original = page.url()
+    await context.route('https://library.muon3d.com/**', route => route.abort('internetdisconnected'))
+    await context.setOffline(true)
+    try {
+      await selector(page).click()
+      const library = page.getByTestId('suite-item-library')
+      await expect(library).toHaveAttribute('target', '_blank')
+      const [tab] = await Promise.all([context.waitForEvent('page'), library.click()])
+      await expect(page).toHaveURL(original)
+      await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
+      await expect(menu(page)).toHaveCount(0)
+      await stop.click({ trial: true })
+      await tab.close()
+    } finally {
+      await context.setOffline(false)
+    }
+  })
+
   test('2.1 the product menu opens without internet on the printer origin', async ({ page }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await visit(page)

@@ -19,6 +19,7 @@
 <script lang="ts">
 import { defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isNavigationFailure } from 'vue-router'
+import { controlHomeV3 } from '@/services/flags'
 import { cloudState } from '@/services/muon-cloud/state'
 import { accountProducts } from '@/services/admin/membership'
 import { leavingLoses } from '@/services/control/leaving-loses'
@@ -41,12 +42,15 @@ export default defineComponent({
       }
     }
     const staff = () => accountProducts(cloudState.account)
+    // Keep the printer and its stop in this tab even when nothing is running.
+    const newTab = () => controlHomeV3(vm.$store?.getters?.['config/getHostConfig']) ? undefined : true as const
     const keep = () => leavingLoses(vm.$store)
     onMounted(() => {
       const app = productsFor().find(p => p.id === 'app')
       const options: HeaderOptions = {
         product: 'control',
         staff: staff(),
+        newTab: newTab(),
         keep,
         routes: { control: go(CONTROL_ROUTES.control) },
         links: app?.address ? { app: appLinkFor(navigator.userAgent, app.address) } : undefined,
@@ -65,7 +69,7 @@ export default defineComponent({
       emit('ready', header.openProducts, start.value!.querySelector('button'))
     })
     watch(() => vm.$route.fullPath, () => header.close())
-    watch([staff, () => open.value && keep()], () => header.update({ staff: staff() }))
+    watch([staff, newTab, () => open.value && keep()], () => header.update({ staff: staff(), newTab: newTab() }))
     onBeforeUnmount(() => header?.destroy())
     return { start, scan }
   }
