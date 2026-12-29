@@ -424,6 +424,19 @@ describe('"Stopped" by an address\'s word: asked once more', () => {
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
+  it('"Stopped" proven by the card\'s own key stays when another printer answers late, and that one is named beside it', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // Its own key stops it at 30 ms. The request's stop is answered at 1.5 s; who took it is answered at 1.55 s: Oak.
+    ways = [byKey(30), request([1500, 'stopped'])]
+    answers = [[1550, OAK], [5000, NOBODY]]
+    press({ name: 'Front desk', savedName: 'Hazel' })
+    await run(1500)
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Front desk', otherPrinter: null })
+    await run(100)
+    // The late notice names the card by its saved name.
+    expect(stopState).toMatchObject({ phase: 'stopped', printerName: 'Hazel', otherPrinter: 'Oak' })
+  })
+
   it('ended not confirmed, then a late "ok" from a printer saved here as another at its address: it is named, never "Stopped"', async () => {
     savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
     // Nothing answers within the press; the request's stop is answered at 6.5 s, and who took it is then asked: Oak.

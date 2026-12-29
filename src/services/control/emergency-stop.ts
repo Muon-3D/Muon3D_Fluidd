@@ -1280,6 +1280,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       if (!done) {
         judgeStranger(found.name, found.id)
         if (shown === press) {
+          nameAsSaved()
           show('failed', press.target, other, 'elsewhere', false, sentTo())
           sayStranger()
         }
@@ -1683,10 +1684,13 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     /** How the notice names another printer that answered, by what it calls itself. */
     const calledInstead = (name: string | null) => name && stopName(name) !== (target.savedName ?? target.name) ? stopName(name) : 'another printer'
+    /** A late notice names the card by its saved name, as where another printer answers during the press (`someoneElse`). */
+    const nameAsSaved = () => { press.target = { ...press.target, name: target.savedName ?? target.name } }
     /** Heard after the press is over, with "Stopped" standing: another printer took the stop too. Words only. */
     const sayTookToo = (name: string | null) => {
       other = calledInstead(name)
       if (shown !== press) return
+      nameAsSaved()
       show('stopped', press.target, other, null, false, sentTo())
       // The same words as for any other printer that took it (`someoneElse`).
       sayStranger()

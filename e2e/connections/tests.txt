@@ -631,6 +631,7 @@ src/services/control/__tests__/stop-own-connection.spec.ts :: with no id for it 
 src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" by another press's word, and this press's stop is answered by another printer 500 ms later: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" by another press's word, then this press's late "ok" whose answer names a printer saved here as another: that answer alone takes it back
 src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" by another press's word, which asks nothing once more: this press's question beside its stop names a printer saved here as another later, taken back, not confirmed
+src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" proven by the card's own key stays when another printer answers late, and that one is named beside it
 src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" was taken back, and the other one takes the stop as well: it is not said again
 src/services/control/__tests__/stop-own-word.spec.ts :: "not this printer": a retry whose question takes its time looks again before it sends, and another printer named there meanwhile gets nothing
 src/services/control/__tests__/stop-own-word.spec.ts :: "this" at 50 ms, then a printer saved here as another names itself there at 1.5 s: "Stopped" is taken back
