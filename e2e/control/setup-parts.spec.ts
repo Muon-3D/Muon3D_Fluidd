@@ -13,6 +13,7 @@ import { test, expect, ready } from '../fixtures'
 import { serveConsole, useConsole } from '../fakes/console'
 import { headerStop } from './stop-press'
 import { usePrinter, PRESETS } from './printer'
+import { usePartsReads } from './parts-read'
 
 type Step = 'toolhead' | 'spine' | 'lever' | 'plate'
 
@@ -56,6 +57,7 @@ const machine = (parts: Step[]) => {
 async function start (page: Page, parts: Step[]) {
   const status = { ...PRESETS.idleHomed(), ...machine(parts) }
   const printer = await usePrinter(page, status, { ticks: false })
+  await usePartsReads(page, printer)
   return { printer, status }
 }
 
@@ -133,6 +135,7 @@ test('with every part missing the toolhead shows first, the checklist lists all 
 test('parts that are not a setup step (filament, bed power) never open the pop-up', async ({ page, open }) => {
   const status = { ...PRESETS.idleHomed(), m1_machine: { ...machine([]).m1_machine, missing: { home_z: ['filament_absent', 'bed_power_fault', 'column_reading'], home_xy: [] } } }
   const printer = await usePrinter(page, status, { ticks: false })
+  await usePartsReads(page, printer)
   await open('/control')
   await homeAll(page)
   await twoFrames(page)
