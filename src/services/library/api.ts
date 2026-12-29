@@ -55,6 +55,8 @@ export interface LibraryItem {
   setups?: ItemSetup[];
   project_file_id?: string | null;
   thumbnail_file_id?: string | null;
+  /** The editable design kept beside the project (Muon3D Design's). */
+  cad_source_file_id?: string | null;
   printed_count?: number;
   last_printed_at?: string | null;
   last_printer_name?: string | null;
@@ -471,7 +473,7 @@ export function createLibraryClient (options: LibraryClientOptions) {
     /** Your order: every save in it, in the new order (the service checks it is the same set). */
     reorderCollection: (id: string, saveIds: string[]) =>
       request<null>('POST', `/v1/community/collections/${encodeURIComponent(id)}/reorder`, { save_ids: saveIds }),
-    createPrint: (body: VersionBody & { name: string }) => request<Created>('POST', '/v1/prints', body),
+    createPrint: (body: VersionBody & { name: string, /** The item it was made from. */ source_item?: string }) => request<Created>('POST', '/v1/prints', body),
     createVersion: (id: string, body: VersionBody) => request<Created>('POST', `${item(id)}/versions`, body),
     complete: (id: string, version: number) =>
       request<{ item?: LibraryItem, version?: Version }>('POST', `${item(id)}/versions/${version}/complete`),

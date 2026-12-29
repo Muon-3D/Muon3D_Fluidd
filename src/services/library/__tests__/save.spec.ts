@@ -32,6 +32,27 @@ function request (over: Partial<SaveRequest> = {}): SaveRequest {
 }
 
 describe('saveToLibrary', () => {
+  it.each([
+    ['a design with editable source', 'design-file', 'POST /v1/prints'],
+    ['a design identified only by its origin', 'design', 'POST /v1/prints'],
+    ['any other item, as its next version', null, 'POST /v1/items/item-1/versions']
+  ])('saves over %s', async (_what, cad_source_file_id, wanted) => {
+    const service = fakeService({ presign: true })
+    const client = service.client()
+    await saveToLibrary(client, request())
+    const read = client.item
+    client.item = async (id: string) => ({ ...await read(id), ...(cad_source_file_id === 'design' ? { origin: 'design' } : { cad_source_file_id }) })
+    service.calls.length = 0
+    const result = await saveToLibrary(client, request({ item: 'item-1' }))
+    if (cad_source_file_id) {
+      expect(result.item.id).not.toBe('item-1')
+      expect((await read('item-1')).version).toBe(1)
+    }
+    const post = service.calls.find(c => c.method === 'POST')!
+    expect(`${post.method} ${post.path}`).toBe(wanted)
+    expect((post.body as { source_item?: string }).source_item).toBe(cad_source_file_id ? 'item-1' : undefined)
+  })
+
   it('declares, uploads what is asked for, then completes: a new print', async () => {
     const service = fakeService({ presign: true })
     const progress: Array<{ sent: number, total: number }> = []
@@ -90,13 +111,15 @@ describe('saveToLibrary', () => {
     const progress: Array<{ sent: number, total: number }> = []
     const again = await saveToLibrary(service.client(), request({ item: first.item.id, origin: 'autosave' }), p => progress.push(p))
 
+    // The item is read first: a design is never saved over.
     expect(service.calls.map(c => `${c.method} ${c.path}`)).toEqual([
+      `GET /v1/items/${first.item.id}`,
       `POST /v1/items/${first.item.id}/versions`,
       `POST /v1/items/${first.item.id}/versions/2/complete`
     ])
     // A version has no name of its own: the print keeps its name.
-    expect(service.calls[0].body).not.toHaveProperty('name')
-    expect((service.calls[0].body as { origin: string }).origin).toBe('autosave')
+    expect(service.calls[1].body).not.toHaveProperty('name')
+    expect((service.calls[1].body as { origin: string }).origin).toBe('autosave')
     expect(progress).toEqual([{ sent: 0, total: 0 }])
     expect(again.version.number).toBe(2)
   })
