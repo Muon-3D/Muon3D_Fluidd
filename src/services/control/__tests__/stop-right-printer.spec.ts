@@ -3743,7 +3743,13 @@ describe('another printer answers at its address for a while, during one press',
     expect(w.stops).toContain('hazel')
   })
 
-  it('another press is confirmed by another printer\'s id at its address: this press sends nothing more there, also once Hazel answers', async () => {
+  // Another printer's stop at its address closes that address to this press, until this printer itself names itself there.
+  it.each([
+    ['names Hazel: the stop goes there, once', () => { w.at[HAZEL] = 'hazel' }, 1],
+    ['names Oak: nothing goes there', () => { w.at[HAZEL] = 'oak' }, 0],
+    ['names nobody: nothing goes there', () => { delete w.at[HAZEL] }, 0],
+    ['is silent: nothing goes there', () => { w.at[HAZEL] = 'hazel'; w.silent = true }, 0]
+  ])('another press is confirmed by another printer\'s id at its address, and then the address %s', async (_, then, sent) => {
     w.deaf = true
     pressed()
     await run(500)
@@ -3755,10 +3761,12 @@ describe('another printer answers at its address for a while, during one press',
     await askWhoTheSocketIs(HAZEL)
     press()
     await run(500)
+    const before = w.httpSends
     w.deaf = false
-    w.at[HAZEL] = 'hazel'
+    then()
     await run(3000)
-    expect(w.stops).not.toContain('hazel')
+    expect(w.httpSends - before).toBe(sent)
+    expect(w.stops.filter(p => p === 'hazel')).toHaveLength(sent)
   })
 
   it('this printer named at its address once the press is over: noted nowhere', async () => {

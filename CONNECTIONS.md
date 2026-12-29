@@ -108,6 +108,7 @@ printer before trusting it. This page says what holds that, and what to do when 
    - `done`, a printer that has stopped (`late`, `needless`): a proven stop.
    - `addressDone`: one record per address, not per printer. Any confirmed stop at the address, by another press and
      whatever its id, ends this press's way to that address. The other ways of the press go on.
+     This printer naming itself at that address, asked there before a next try, opens it again for this press.
    - A send beside an unanswered one (no answer for 2 s): the question of who is there that went with the earlier send
      has had its 1.5 s by then, so no next try waits for it or starts one to wait for. A "stopped" that comes after
      the next try has gone is judged by what was asked with its own send (`told`).
@@ -169,7 +170,8 @@ printer before trusting it. This page says what holds that, and what to do when 
    name or one that has not answered in this session, no cloud, Bluetooth, held or other way), the line beside its stop says so
    before a press, and a press says from the start that it did not reach it (KAN-14730, `noWay` in `stop-ways.ts`). In doubt
    nothing is said. "Did NOT reach" holds only while true: once a try is answered, or leaves over an open connection or a way
-   found since, the ordinary words apply. With a sign-in kept here and not refused it is in doubt. In a menu the line's room is decided as the menu opens and kept until it closes,
+   found since, the ordinary words apply. With a sign-in kept here and not refused, or a console that has not answered that there is none since the last
+   change of network, it is in doubt. In a menu the line's room is decided as the menu opens and kept until it closes,
    and on a printer's page it is kept once taken: no row moves under a finger. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
    when a list shows the printer anew, or when anything answers by its id.
    A stop is said to be sent to an address only where it was answered or went over an open connection, or, at a plain
@@ -308,6 +310,11 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- `stop-right-printer.spec.ts`, "another press is confirmed by another printer's id at its address: this press sends
+  nothing more there, also once Hazel answers" expected no send to Hazel. It is now "another press is confirmed by another
+  printer's id at its address, and then the address %s", four cases: where the address then names Hazel herself the stop
+  goes there once, as on develop; where it names Oak, nobody, or is silent, nothing goes.
 
 - KAN-14730: tests added only. `stop-no-way.spec.ts` (new, listed in `suite.json`) and `nearby-only-reload.spec.ts`: where
   nothing from the page can reach a printer, what stands beside its stop and what a press says, with a long name on a narrow

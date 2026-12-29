@@ -837,7 +837,7 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: and every repeat go
 src/services/control/__tests__/stop-right-printer.spec.ts :: and so on the printer's own page while it is not open
 src/services/control/__tests__/stop-right-printer.spec.ts :: and stopped once it says who it is within the press, by the very name the entry is saved under
 src/services/control/__tests__/stop-right-printer.spec.ts :: and the address the moment it says it is Hazel again
-src/services/control/__tests__/stop-right-printer.spec.ts :: another press is confirmed by another printer's id at its address: this press sends nothing more there, also once Hazel answers
+src/services/control/__tests__/stop-right-printer.spec.ts :: another press is confirmed by another printer's id at its address, and then the address %s
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer at another address: Oak gets nothing
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer saved here answers at its address: the notice says so at once, while the address is asked on
 src/services/control/__tests__/stop-right-printer.spec.ts :: another printer saved here has its address for a while: it gets nothing, the address is asked on, and Hazel gets the stop once she is back

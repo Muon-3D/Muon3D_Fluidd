@@ -2282,7 +2282,21 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         // What it is for has stopped: only what goes by a kept key still has an answer to get.
         if ((done && !tried()) || late?.stopped) return ended()
         // Its first send there is not taken away by another press.
-        if (addressDone && !first && !!way.address && way.address === target.apiUrl) return ended()
+        // Only this printer, naming itself there, opens its own address again for this press: not another, and not nobody.
+        if (addressDone && !first && !!way.address && way.address === target.apiUrl) {
+          if (!asksOn) return ended()
+          const found = await whoSince(way.address, Date.now()).catch((): Who => ({ who: 'unknown' }))
+          if (over) return
+          if (done && !tried()) return ended()
+          if (found.who !== 'this') {
+            await new Promise(resolve => setTimeout(resolve, wait))
+            wait = Math.min(MAX_RETRY_MS, wait * 2)
+            continue
+          }
+          addressDone = false
+          notHeld(way.address)
+          refusedThere = false
+        }
         if (!first && asksOn && (goneFromThere() || refusedThere)) {
           const back = await backThere(way.address!, tookHere)
           if (over) return
@@ -2324,7 +2338,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           if (key && !stillHolds(key)) return rest(key)
           // The question took its time: what may have come meanwhile is looked at again, right before the send.
           if (late?.stopped) return ended()
-          if (!first && addressDone && way.address === target.apiUrl) return ended()
+          // Closed while the question ran: the top of the loop asks for this printer there.
+          if (!first && addressDone && way.address === target.apiUrl) {
+            if (asksOn) continue
+            return ended()
+          }
           if (!first && (goneFromThere() || refusedThere)) {
             if (asksOn) continue
             return ended()

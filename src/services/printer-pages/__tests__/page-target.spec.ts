@@ -160,7 +160,7 @@ describe('where the stop of a waiting page is sent', () => {
     vi.useFakeTimers()
     try {
       const phases: string[] = []
-      sendStop(stopRoutes.pagePrinter())
+      sendStop(stopRoutes.pagePrinter() ?? null)
       for (let at = 0; at < ASKS_FOR_MS + CANCEL_AFTER_MS; at += 100) {
         await vi.advanceTimersByTimeAsync(100)
         phases.push(stopState.phase)

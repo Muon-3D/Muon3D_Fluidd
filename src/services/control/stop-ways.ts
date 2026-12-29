@@ -30,7 +30,7 @@ import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
 import { forgetFailed, triesOf } from '@/services/muon-cloud/secure-tries'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
-import { hasSession } from '@/services/muon-cloud/api'
+import { noSessionKnown } from '@/services/muon-cloud/api'
 import { postOnce } from '@/services/muon-cloud/iroh'
 import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { compareNames, printerWords } from '@/services/muon-cloud/printer-names'
@@ -949,8 +949,8 @@ function wtMayWork (id: string): boolean {
  */
 function noWay (target: StopTarget): boolean {
   if (location.protocol !== 'https:' || lnaSupported() || cloudState.account) return false
-  // A sign-in kept here and not refused may yet give a way: also while a later try to check it is under way.
-  if (!cloudState.ready || hasSession()) return false
+  // A sign-in kept here and not refused may yet give a way, and so may one the console has not yet answered about.
+  if (!cloudState.ready || !noSessionKnown()) return false
   // Until the list of this network has been read, the printer's secure name may not be known here.
   if (!discoveryState.cloudChecked) return false
   const key = String(target.id || target.alsoBy || '')
