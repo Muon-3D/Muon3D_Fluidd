@@ -1027,9 +1027,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const awaited = this.awaited(route)
     const available = this.availability(id)
-    // The only thing of the address check that Auto sees (KAN-14835): the printer was asked to say its address again, and its
-    // name keeps the old one for a minute. In everything else Auto changes over, waits and falls back as before it (KAN-14760).
-    if (this.checks.waiting(key)) available.lan = false
+    // The only thing of the address check that Auto sees (KAN-14835): the printer was asked to say its address again, its name
+    // keeps the old one for a minute, and a working relay carries it meanwhile. Without that way the local one is as open as
+    // ever: in everything else Auto changes over, waits and falls back as before the check (KAN-14760).
+    if (route === 'cloud' && this.checks.waiting(key)) available.lan = false
     // KAN-14567: a long upgrade wait protects a working page only. Recovery keeps its short cap.
     if (route) {
       for (const way of AUTO_ORDER) {

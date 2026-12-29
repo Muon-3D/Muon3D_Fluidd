@@ -641,7 +641,8 @@ KAN-14835 changed four things there, each now as it was:
 - A lost local connection was given up at the first relay reading, without its 15 s.
 - An account printer the console had lost, heard over Bluetooth, was not opened over Bluetooth first when its card said more.
 
-The one new hold in Auto is the minute after an address check, in which the name still has the old address.
+The one new hold in Auto is the minute after an address check, in which the name still has the old address, and only while the
+relay carries the page.
 
 - KAN-14760 “KAN-14835: Auto defers a live upgrade while %s” becomes “KAN-14760: Auto makes a live upgrade while %s at the usual time”, with an idle printer beside the printing and the paused one.
 - KAN-14760 “KAN-14835: a %s during the named trial keeps its cloud socket” is about an upload and a stop. A print has its own test, “KAN-14760: a print begun during the trial does not keep the page on the relay”.

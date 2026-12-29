@@ -449,6 +449,32 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     }
   })
 
+  // KAN-14760: the minute is for a page the relay carries. One that lost it falls back as it always did.
+  it('KAN-14760: the relay lost in the minute after an address check leaves the local network to fall back on', async () => {
+    const { cloudApi } = await import('@/services/muon-cloud/api')
+    const { noteNameTry, forgetTries } = await import('@/services/muon-cloud/secure-tries')
+    const name = 'abcdefghijklmnopqrst.muonlan.net'
+    const send = vi.spyOn(cloudApi, 'addressCheck').mockResolvedValue({ result: 'asked' })
+    const { vm } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    vm.localRouteFor = () => ({ kind: 'secure', name })
+    cloudState.printers.push({ ...ON_ACCOUNT, secure_name: name })
+    cloudState.account = { id: 'a' } as never
+    try {
+      Object.assign(store.state.socket, { ready: true })
+      noteNameTry(EID, Promise.resolve('late'), name)
+      await seconds(5)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(inPlace).not.toHaveBeenCalled()
+      store.state.socket.open = false
+      await seconds(5)
+      expect(inPlace).toHaveBeenCalledTimes(1)
+    } finally {
+      forgetTries()
+      send.mockRestore()
+      Reflect.deleteProperty(store.state.socket, 'ready')
+    }
+  })
+
   // KAN-14760: a name still being asked holds nothing. Beside it there may be a pinned address that answers at once. The minute
   // after an address check is what the name gets left alone for (above).
   it('KAN-14835: an outstanding name probe on the relay does not hold the trial up', async () => {
