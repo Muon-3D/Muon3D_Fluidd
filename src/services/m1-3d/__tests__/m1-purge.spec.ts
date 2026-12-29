@@ -1,5 +1,7 @@
 import { LiveSync, MAX_TRACE, PlateTrace } from '../live-sync'
 import { motionPathFrom, type Vec3 } from '../motion'
+import { stripSizes } from '../start-strip'
+import { toolpathFrom } from '../toolpath'
 import { SPOOL } from '../look/rig'
 import { FITTED } from '../look/clips/examples'
 import { plainLook } from '../look/clips/look'
@@ -153,5 +155,38 @@ describe('M1 start code', () => {
     expect(watch.at![2]).toBeCloseTo(-86, 0)
     sync.frame(at + 1000)
     expect(sync.clips.frame(at + 3500, plainLook()).look.watch).toBeNull()
+  })
+})
+
+describe('a file that includes the M1 start code', () => {
+  const job = [
+    { x: 199, y: 0.9, z: 0.9, filePosition: 1 },
+    ...moves.map(([x, y, e, f], i) => ({ x, y, e, f, filePosition: i + 2 })),
+    { z: 7, filePosition: 9 },
+    { x: 80, y: 90, z: 0.3, filePosition: 10 },
+    { x: 120, y: 90, e: 2, filePosition: 11 }
+  ]
+
+  it('limits the dimensions sent to the renderer to the six extruding segments of this prefix', () => {
+    const { positions } = toolpathFrom(job)
+    expect(stripSizes(positions)).toEqual(new Float32Array([1.6, 0.9, 1.6, 0.9, 1.6, 0.9, 1, 0.9, 1, 0.9, 1, 0.9]))
+    expect(stripSizes(positions.subarray(6))).toBeUndefined()
+  })
+
+  it('follows the file without double drawing the purge or treating the part as purge', () => {
+    const sync = start()
+    sync.setPath(motionPathFrom(job))
+    const report = (at: number, live: Vec3, filePosition: number) => {
+      sync.observe({ at, live, target: live, velocity: 5.55, extruderVelocity: 3, speedFactor: 1, filePosition })
+      return sync.frame(at)
+    }
+    expect(report(250, [168, 0.9, 1.05], 2).nibSize).toEqual([1.6, 0.9])
+    expect(sync.clips.last?.purging).toBe(true)
+    expect(report(23000, [160, 4.8, 0.9], 6).nibSize).toEqual([1, 0.9])
+    const part = report(46000, [100, 90, 0.3], 11)
+    expect(part.nibSize).toBeUndefined()
+    expect(part.printDone).toBe(6)
+    expect(sync.clips.last?.purging).toBe(false)
+    expect(sync.trace.count).toBe(0)
   })
 })

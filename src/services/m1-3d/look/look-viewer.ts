@@ -539,7 +539,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       fresh,
       nib: printed.nib,
       nibLoose: f.nibLoose,
-      nibSize: f.nibLoose ? sync.trace.tipSize : undefined,
+      nibSize: f.nibSize,
       head: headSeen,
       reeling: f.reeling,
       reeled: f.reel,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import * as G from './glsl'
+import { stripSizes } from '../start-strip'
 import { boundsOf, camera, type Camera, type Shot } from './camera'
 import { bodyOf, fallOf, poseAt, type Track } from './fall'
 import { piecesOf } from './pieces'
@@ -300,6 +301,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const fb = gl.createBuffer()
     const ib = gl.createBuffer()
     let dimensions: WebGLBuffer | null = null
+    let sized = 0
     let indexed = 0
     let count = 0
     let long = new Float32Array(0)
@@ -343,11 +345,12 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
           gl.bindBuffer(gl.ARRAY_BUFFER, fb)
           gl.bufferData(gl.ARRAY_BUFFER, long, gl.STATIC_DRAW)
         }
+        sized = sizes ? sizes.length / 2 : 0
         if (sizes) {
           dimensions ??= gl.createBuffer()
           gl.bindBuffer(gl.ARRAY_BUFFER, dimensions)
           // Same pair for each of a software quad’s corners, or one pair per instance.
-          const data = spread ? Float32Array.from({ length: count * 8 }, (_, k) => sizes[(k >> 3) * 2 + k % 2]) : sizes
+          const data = spread ? Float32Array.from({ length: sized * 8 }, (_, k) => sizes[(k >> 3) * 2 + k % 2]) : sizes
           gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
         }
         // Half a layer: the commonest step up in the file.
@@ -363,15 +366,20 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         self.bead = [Math.max(0.22, h * 1.1), h, 0]
       },
       draw (from: number, to: number) {
+        // A file can start with individually sized purge lines. Its part keeps the normal layer estimate.
+        if (from < sized && to > sized) {
+          self.draw(from, sized)
+          from = sized
+        }
         const n = Math.min(to, count) - from
         if (n <= 0) return
         gl.bindVertexArray(vao)
-        if (dimensions) {
+        if (dimensions && from < sized) {
           gl.bindBuffer(gl.ARRAY_BUFFER, dimensions)
           gl.enableVertexAttribArray(3)
           gl.vertexAttribPointer(3, 2, F, false, 8, spread ? 0 : from * 8)
           gl.vertexAttribDivisor(3, spread ? 0 : 1)
-        }
+        } else if (dimensions) gl.disableVertexAttribArray(3)
         gl.bindBuffer(gl.ARRAY_BUFFER, pb)
         if (spread) {
           for (const i of [0, 1, 2]) {
@@ -1330,7 +1338,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     setPrint (positions: Float32Array | null) {
       const p = positions ?? new Float32Array(0)
       printLines = p
-      print.set(p)
+      print.set(p, stripSizes(p))
       heights = new Float32Array(p.length / 6)
       for (let i = 0; i < heights.length; i++) heights[i] = p[i * 6 + 5]
       setScreen(said)

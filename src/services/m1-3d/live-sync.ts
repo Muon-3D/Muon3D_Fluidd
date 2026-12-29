@@ -8,6 +8,7 @@ import { CLIPS } from './look/clips'
 import { changeOf } from './look/clips/colour'
 import type { Axis, MachineState } from './look/clips/state'
 import { HomingGlide, type HomingEnds } from './homing-glide'
+import { onStrip, stripSize } from './start-strip'
 import { Reel } from './reel'
 
 /**
@@ -119,6 +120,7 @@ export interface SyncFrame {
   nib: [Vec3, Vec3] | null;
   /** That line is in no file. */
   nibLoose: boolean;
+  nibSize?: [number, number];
   /** It is known to the moment where the head is: nothing may lag behind that. */
   exact: boolean;
   /** Still moving: draw again soon. */
@@ -225,7 +227,7 @@ export class LiveSync {
   /** Whether it draws its purge line: at the start of a print whose file is known, on the glass, and not along that file's lines. */
   private purging (now: number): boolean {
     const doing = this.said?.activity
-    return (doing === 'printing' || doing === 'preparing') && !!this.path && this.placeDone === null && now - this.looseAt < PURGING_MS
+    return (doing === 'printing' || doing === 'preparing') && !!this.path && (this.placeDone === null || this.corner) && now - this.looseAt < PURGING_MS
   }
 
   /** That begins and ends with what is laid, not with a report of the machine's state. */
@@ -330,7 +332,11 @@ export class LiveSync {
     const [x, y, z] = report.live
     const starting = !!this.path && this.placeDone === null
     // Only the M1 start strip gets the extra mesh allowance. The glass, not the corrected Z, is its reference.
-    const corner = starting && x >= 135 && x <= 200 && y >= 0 && y <= 7 && Math.abs(z - 0.9) <= 0.2
+    const corner = starting && onStrip(x, y, z)
+    if (now?.place && now.place.i <= (this.path?.purgeEnd ?? -1) && report.extruderVelocity > 0.05 && onStrip(x, y, z)) {
+      this.corner = true
+      this.looseAt = report.at
+    }
     const onGlass = z < 1 || corner
     if (this.homed() && report.extruderVelocity > 0.05 && !now?.place && (!starting || onGlass)) {
       const area = report.velocity > 1 ? FILAMENT_MM2 * report.extruderVelocity / report.velocity : 0
@@ -397,6 +403,7 @@ export class LiveSync {
 
     let nib: [Vec3, Vec3] | null = null
     let nibLoose = false
+    let nibSize: SyncFrame['nibSize']
     let printDone = this.fileDone
     if (this.path) {
       const place = predicted?.place
@@ -406,6 +413,7 @@ export class LiveSync {
           this.placeDone = drawn.segments
           this.placedAt = now
           if (drawn.partial > 0) {
+            if (place.i <= (this.path.purgeEnd ?? -1)) nibSize = stripSize(this.path.y[place.i])
             const z = this.path.z[place.i]
             const from = pointAt(this.path, { i: place.i, f: 0 })
             const to = pointAt(this.path, place)
@@ -428,6 +436,7 @@ export class LiveSync {
     if (!nib && tip && predicted && !predicted.place && predicted.extruding && position) {
       nib = [tip, position]
       nibLoose = true
+      nibSize = this.trace.tipSize
     }
 
     return {
@@ -437,6 +446,7 @@ export class LiveSync {
       printDone,
       nib,
       nibLoose,
+      nibSize,
       exact: this.sliding,
       moving: !held && (!!ordered || this.tuning.moving || !!predicted?.moving || settling || homing.moving || reel.moving),
       partGone: this.partGone,
