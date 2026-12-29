@@ -7,46 +7,53 @@
       >
         All printers
       </h1>
-      <div
-        v-if="showView"
-        class="seg"
-        role="group"
-        aria-label="View"
-      >
-        <button
-          type="button"
-          :class="{ on: view === 'cards' }"
-          :aria-pressed="view === 'cards' ? 'true' : 'false'"
-          data-tid="view-grid"
-          @click="$emit('update:view', 'cards')"
+      <div class="phead__filters">
+        <slot />
+      </div>
+      <div class="phead__tools">
+        <div
+          :class="showView ? 'seg' : 'phead__reserve'"
+          :aria-hidden="showView ? undefined : 'true'"
+          role="group"
+          aria-label="View"
         >
-          Grid
-        </button>
+          <button
+            type="button"
+            :disabled="!showView"
+            :class="{ on: view === 'cards' }"
+            :aria-pressed="view === 'cards' ? 'true' : 'false'"
+            data-tid="view-grid"
+            @click="$emit('update:view', 'cards')"
+          >
+            Grid
+          </button>
+          <button
+            type="button"
+            :disabled="!showView"
+            :class="{ on: view === 'list' }"
+            :aria-pressed="view === 'list' ? 'true' : 'false'"
+            data-tid="view-list"
+            @click="$emit('update:view', 'list')"
+          >
+            List
+          </button>
+        </div>
         <button
+          v-if="bluetoothSearch"
           type="button"
-          :class="{ on: view === 'list' }"
-          :aria-pressed="view === 'list' ? 'true' : 'false'"
-          data-tid="view-list"
-          @click="$emit('update:view', 'list')"
+          class="phead__bt"
+          data-tid="connect-bluetooth"
+          aria-label="Connect over Bluetooth"
+          title="Connect over Bluetooth"
+          :disabled="bluetoothOff || connecting"
+          @click="$emit('connect-bluetooth')"
         >
-          List
+          <frame-icon
+            name="bluetooth"
+            small
+          />
         </button>
       </div>
-      <button
-        v-if="bluetoothSearch"
-        type="button"
-        class="phead__bt"
-        data-tid="connect-bluetooth"
-        aria-label="Connect over Bluetooth"
-        title="Connect over Bluetooth"
-        :disabled="bluetoothOff || connecting"
-        @click="$emit('connect-bluetooth')"
-      >
-        <frame-icon
-          name="bluetooth"
-          small
-        />
-      </button>
       <!-- Not drawn (KAN-13415): the page shows its printers. Someone who can't see it hears the count, and when it changes. -->
       <p
         class="phead__summary"
@@ -106,28 +113,64 @@ export default class PrintersHeader extends Vue {
   }
 
   .phead__bar {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    min-width: 0;
     align-items: center;
     gap: 10px 14px;
     min-height: 52px;
     padding-top: 8px;
   }
 
+  .phead__filters {
+    min-width: 0;
+    min-height: 30px;
+  }
+
+  .phead__tools {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 32px;
+  }
+
+  @media (max-width: 1023.98px) {
+    .phead__bar {
+      grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
+      justify-content: start;
+    }
+
+    .phead__filters {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+  }
+
   .phead__title {
     margin: 0;
     font-size: 20px;
     font-weight: 700;
-    line-height: 24px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
     letter-spacing: -0.01em;
   }
 
-  .phead .seg {
+  .phead__reserve {
+    visibility: hidden;
+    display: inline-flex;
+    gap: 2px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .phead .seg,
+  .phead__reserve {
     padding: 2px;
     border-radius: 999px;
 
     button {
-      height: 28px;
+      min-height: 28px;
+      height: auto;
       padding: 0 12px;
       border-radius: 999px;
     }
@@ -146,6 +189,14 @@ export default class PrintersHeader extends Vue {
 
     &:disabled { opacity: 0.5; cursor: default; }
     .v-icon { color: inherit !important; }
+  }
+
+  @media (max-width: 359px) {
+    .phead__bar,
+    .phead__tools { column-gap: 6px; }
+
+    .phead .seg button,
+    .phead__reserve button { padding-inline: 6px; }
   }
 
   .phead__summary {

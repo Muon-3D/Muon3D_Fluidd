@@ -112,12 +112,13 @@
         :bluetooth-why="bluetoothWhy"
         @update:view="setView"
         @connect-bluetooth="onConnectOverBluetooth"
-      />
-      <printers-status-strip
-        v-if="page.counts.printers || page.found.length"
-        v-model="statusFilter"
-        :items="statusStrip.items"
-      />
+      >
+        <printers-status-strip
+          v-if="page.counts.printers || page.found.length"
+          v-model="statusFilter"
+          :items="statusStrip.items"
+        />
+      </printers-header>
 
       <p
         v-if="blockedByPage"
