@@ -5,7 +5,7 @@ import { triesOf } from './secure-tries'
 
 export type LocalAccess = PermissionState | 'unknown' | null
 
-export function listingText (key: 'moved' | 'internet' | 'checking' | 'silent' | 'blocked' | 'permission' | 'unsupported' | 'unsaved' | 'hotspot' | 'help' | 'title', name = ''): string {
+export function listingText (key: 'moved' | 'restartIdle' | 'internet' | 'checking' | 'silent' | 'blocked' | 'permission' | 'unsupported' | 'unsaved' | 'hotspot' | 'help' | 'title', name = ''): string {
   return i18n.t(`app.listing.${key}`, { name }).toString()
 }
 

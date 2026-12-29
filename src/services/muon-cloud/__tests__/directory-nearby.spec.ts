@@ -180,9 +180,9 @@ it('KAN-14831: all 21 languages carry the listing and opening words', () => {
   expect(Object.keys(locales)).toHaveLength(21)
   for (const locale of Object.values(locales)) {
     const words = locale.default.app.listing
-    expect(Object.keys(words).sort()).toEqual(['blocked', 'checking', 'help', 'hotspot', 'internet', 'moved', 'permission', 'silent', 'title', 'unsaved', 'unsupported'])
+    expect(Object.keys(words).sort()).toEqual(['blocked', 'checking', 'help', 'hotspot', 'internet', 'moved', 'permission', 'restartIdle', 'silent', 'title', 'unsaved', 'unsupported'])
     expect(words.title.match(/\{name\}/g)).toHaveLength(1)
-    expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(11)
+    expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(12)
     expect(Object.values(words).join(' ')).not.toMatch(/\d+\.\d+\./)
   }
 })

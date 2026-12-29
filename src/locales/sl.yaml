@@ -10,7 +10,8 @@ app:
     error: "Napaka"
     reading: "{state}, {age}"
   listing:
-    moved: "Tiskalnik je zamenjal omrežje Wi-Fi. Izklopite ga in znova vklopite, da se prikaže tukaj."
+    moved: "Tiskalnik je morda zamenjal omrežje Wi-Fi."
+    restartIdle: "Izklopite in znova vklopite tiskalnik le, če še vedno miruje."
     internet: "Povezan prek interneta, zunaj tega omrežja"
     checking: "Preverjanje"
     silent: "Od tu ni dosegljiv"

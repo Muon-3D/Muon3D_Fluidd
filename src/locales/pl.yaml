@@ -10,7 +10,8 @@ app:
     error: "Błąd"
     reading: "{state}, {age}"
   listing:
-    moved: "Drukarka zmieniła sieć Wi-Fi. Wyłącz ją i włącz ponownie, aby pojawiła się tutaj."
+    moved: "Drukarka mogła zmienić sieć Wi-Fi."
+    restartIdle: "Wyłącz ją i włącz ponownie tylko wtedy, gdy nadal jest bezczynna."
     internet: "Online przez internet, poza tą siecią"
     checking: "Sprawdzanie"
     silent: "Stąd niedostępna"

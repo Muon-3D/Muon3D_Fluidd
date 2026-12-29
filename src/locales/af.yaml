@@ -10,7 +10,8 @@ app:
     error: "Fout"
     reading: "{state}, {age}"
   listing:
-    moved: "Die drukker het van Wi-Fi verander. Skakel dit af en weer aan om dit hier te vind."
+    moved: "Die drukker het dalk van Wi-Fi verander."
+    restartIdle: "Skakel dit net af en weer aan as dit steeds ledig is."
     internet: "Aanlyn via die internet, nie op hierdie netwerk nie"
     checking: "Kontroleer tans"
     silent: "Nie van hier af bereikbaar nie"

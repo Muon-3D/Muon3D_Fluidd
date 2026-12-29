@@ -10,7 +10,8 @@ app:
     error: "Fout"
     reading: "{state}, {age}"
   listing:
-    moved: "De printer is van wifi gewisseld. Zet hem uit en weer aan om hem hier te vinden."
+    moved: "De printer is mogelijk van wifinetwerk veranderd."
+    restartIdle: "Zet de printer alleen uit en weer aan als die nog steeds inactief is."
     internet: "Online via internet, buiten dit netwerk"
     checking: "Controleren"
     silent: "Vanaf hier niet bereikbaar"

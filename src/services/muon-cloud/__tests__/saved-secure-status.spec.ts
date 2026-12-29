@@ -170,3 +170,16 @@ describe('saved printers on the https page (KAN-9445)', () => {
     expect(discoveryState.found.map(p => p.host)).toEqual(['10.0.0.9'])
   })
 })
+
+// KAN-14835: unlinked printers have no account poll to consult after a LAN failure.
+it('KAN-14835: loss keeps only the last explicit idle evidence for its printer', async () => {
+  instances.list = [NEWT]
+  for (const state of ['standby', 'printing', 'idle', 'paused', 'error', '']) {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(state)))
+    await refreshKnownPrinters()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('no') }))
+    await refreshKnownPrinters()
+    expect(discoveryState.found).toHaveLength(0)
+    expect(discoveryState.lastJob[NEWT.endpointId].idle).toBe(['standby', 'idle'].includes(state))
+  }
+})

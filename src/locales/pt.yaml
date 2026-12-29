@@ -10,7 +10,8 @@ app:
     error: "Erro"
     reading: "{state}, {age}"
   listing:
-    moved: "A impressora mudou de rede Wi-Fi. Desligue-a e volte a ligá-la para aparecer aqui."
+    moved: "A impressora pode ter mudado de rede Wi-Fi."
+    restartIdle: "Desligue-a e volte a ligá-la apenas se ainda estiver inativa."
     internet: "Online pela Internet, fora desta rede"
     checking: "A verificar"
     silent: "Inacessível daqui"

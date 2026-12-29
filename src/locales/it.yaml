@@ -10,7 +10,8 @@ app:
     error: "Errore"
     reading: "{state}, {age}"
   listing:
-    moved: "La stampante ha cambiato rete Wi-Fi. Spegnila e riaccendila per ritrovarla qui."
+    moved: "La stampante potrebbe aver cambiato rete Wi-Fi."
+    restartIdle: "Spegnila e riaccendila solo se è ancora inattiva."
     internet: "Online via Internet, fuori da questa rete"
     checking: "Verifica in corso"
     silent: "Non raggiungibile da qui"

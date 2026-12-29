@@ -184,6 +184,7 @@ export const discoveryState = Vue.observable({
   startedAt: 0,
   /** Last LAN answers survive the loss of a route, only for this browser session. */
   lastContact: {} as Record<string, number>,
+  lastJob: {} as Record<string, { idle: boolean, at: number }>,
   /** The network being swept now, for the progress line. */
   network: '' as string,
   /** How far the sweep of the networks is: addresses asked, of how many so far known to be asked. */
@@ -258,6 +259,7 @@ onAccountCleared(() => {
   nearbyReads = 0
   discoveryState.cloudFailed = false
   discoveryState.lastContact = {}
+  discoveryState.lastJob = {}
   discoveryState.cloud = []
   discoveryState.lastListed = []
   discoveryState.cloudAt = 0
@@ -871,8 +873,18 @@ export function lanAddresses (printer: LanPrinter): string[] {
   return printer.aliases?.length ? printer.aliases : [printer.host]
 }
 
+// Only a printer's explicit job state can support advice about interrupting power.
+function noteHealth (printer: LanPrinter, health: LanHealth) {
+  Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, health.checkedAt)
+  const id = printer.endpointId?.toLowerCase()
+  if (!id || discoveryState.lastJob[id]?.at > health.checkedAt) return
+  const state = health.status?.state
+  const idle = health.state === 'ready' && (state === 'standby' || state === 'idle')
+  Vue.set(discoveryState.lastJob, id, { idle, at: health.checkedAt })
+}
+
 function remember (printer: LanPrinter, sweep?: AbortController) {
-  if (printer.health) Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, printer.health.checkedAt)
+  if (printer.health) noteHealth(printer, printer.health)
   // One row per printer: the same EndpointId at another address is the same
   // printer, and keeps both addresses.
   const i = discoveryState.found.findIndex(p =>
@@ -1435,7 +1447,7 @@ export async function refreshSavedSecure (): Promise<void> {
       if (i >= 0) {
         // Every successful read refreshes the remembered last seen, which outlives the record if a later read fails.
         const known = discoveryState.found[i]
-        Vue.set(discoveryState.lastContact, known.endpointId || known.apiUrl, health.checkedAt)
+        noteHealth(known, health)
         discoveryState.found.splice(i, 1, { ...known, health })
         return
       }
@@ -1486,7 +1498,7 @@ export function refreshLanStatus (): Promise<void> {
   readingStatus = Promise.all(discoveryState.found.map(async p => {
     const health = await printerHealth(p.apiUrl)
     if (!health) return
-    Vue.set(discoveryState.lastContact, p.endpointId || p.apiUrl, health.checkedAt)
+    noteHealth(p, health)
     const i = discoveryState.found.findIndex(f => f.apiUrl === p.apiUrl)
     if (i >= 0) discoveryState.found.splice(i, 1, { ...discoveryState.found[i], health })
   })).then(() => {}).finally(() => { readingStatus = null })

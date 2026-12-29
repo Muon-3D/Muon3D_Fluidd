@@ -10,7 +10,8 @@ app:
     error: "Hiba"
     reading: "{state}, {age}"
   listing:
-    moved: "A nyomtató másik Wi-Fi-hálózatra váltott. Kapcsold ki, majd be, hogy itt megjelenjen."
+    moved: "Lehet, hogy a nyomtató másik Wi-Fi-hálózatra váltott."
+    restartIdle: "Csak akkor kapcsold ki, majd be, ha még mindig tétlen."
     internet: "Az interneten elérhető, ezen a hálózaton nem"
     checking: "Ellenőrzés"
     silent: "Innen nem érhető el"

@@ -10,7 +10,8 @@ app:
     error: "Hata"
     reading: "{state}, {age}"
   listing:
-    moved: "Yazıcı Wi-Fi ağını değiştirdi. Burada görünmesi için kapatıp tekrar açın."
+    moved: "Yazıcı Wi-Fi ağını değiştirmiş olabilir."
+    restartIdle: "Yalnızca hâlâ boştaysa kapatıp tekrar açın."
     internet: "İnternet üzerinden çevrimiçi, bu ağda değil"
     checking: "Kontrol ediliyor"
     silent: "Buradan erişilemiyor"

@@ -10,7 +10,8 @@ app:
     error: "Fehler"
     reading: "{state}, {age}"
   listing:
-    moved: "Der Drucker hat das WLAN gewechselt. Schalte ihn aus und wieder ein, damit er hier erscheint."
+    moved: "Der Drucker hat möglicherweise das WLAN gewechselt."
+    restartIdle: "Schalte ihn nur aus und wieder ein, wenn er noch im Leerlauf ist."
     internet: "Über das Internet online, nicht in diesem Netzwerk"
     checking: "Wird geprüft"
     silent: "Von hier nicht erreichbar"

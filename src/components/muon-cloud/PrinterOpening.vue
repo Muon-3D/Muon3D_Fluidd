@@ -517,7 +517,14 @@ export default class PrinterOpening extends Vue {
         now - discoveryState.cloudAt < CLOUD_NEARBY_TTL_MS && !cloudState.printers.some(p => p.id.toLowerCase() === id) &&
         row.secureName && tried.probed === row.secureName && tried.completed && now - tried.completed < CLOUD_NEARBY_TTL_MS &&
         (tried.name === 'late' || tried.name === 'unreachable')) {
-      return { title: listingText('title', this.short), line: listingText('moved') }
+      const local = discoveryState.lastJob[id]
+      const status = cloudState.status[id]
+      // A failed poll advances updatedAt. Only lastContactAt dates the retained state.
+      const at = status?.lastContactAt
+      const idle = status?.state === 'standby' || status?.state === 'idle'
+      const lastIdle = !status ? local?.idle : !!at && (!local || at > local.at ? idle : local.idle && (local.at > at || idle))
+      const line = lastIdle ? [listingText('moved'), listingText('restartIdle')].join(' ') : listingText('moved')
+      return { title: listingText('title', this.short), line }
     }
     if (!listed) return null
     const title = listingLimit(id, access) ?? (access === null ? listingText('checking') : listingText('title', listed.name.split(/\s*·\s*/)[0]))

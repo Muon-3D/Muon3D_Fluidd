@@ -413,7 +413,8 @@ it('KAN-14835: power cycling is suggested only for a fresh unlinked listing with
   page.target = null as never
   page.state.notOpened = null
   const w = show()
-  const words = "It has changed its Wi-Fi. Switch it off and on again, then it's found here."
+  Vue.set(cloudState.status, ID, { state: 'standby', reachable: false, lastContactAt: Date.now(), updatedAt: Date.now() })
+  const words = 'It may have changed its Wi-Fi. Switch it off and on again only if it is still idle.'
   try {
     for (const reach of ['answered', 'blocked', 'unreachable', 'late'] as const) {
       await name(reach)
@@ -434,6 +435,7 @@ it('KAN-14835: power cycling is suggested only for a fresh unlinked listing with
     w.destroy()
     page.target = before
     cloudState.printers = []
+    Vue.delete(cloudState.status, ID)
     discoveryState.lanAccess = access
   }
 })
@@ -453,7 +455,8 @@ it('KAN-14835: a saved link needs permission and a failure for its current name'
     for (const probed of [undefined, 'other', NAME]) {
       noteNameTry(ID, Promise.resolve('late'), probed)
       await new Promise(resolve => setTimeout(resolve))
-      expect(w.text().includes('Switch it off and on again')).toBe(probed === NAME)
+      expect(w.text().includes('It may have changed its Wi-Fi.')).toBe(probed === NAME)
+      expect(w.text()).not.toContain('Switch it off and on again')
     }
     expect(query).toHaveBeenCalledOnce()
     expect(page.open).not.toHaveBeenCalled()
@@ -481,6 +484,35 @@ it.each(['printing', 'paused', 'error', 'unknown', 'standby', 'idle'])('KAN-1483
   } finally {
     w.destroy()
     Vue.delete(cloudState.status, ID)
+    page.target = before
+    discoveryState.lanAccess = access
+  }
+})
+
+it('KAN-14835: newer local work vetoes an older idle observation and vice versa', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  page.target = null as never
+  page.state.notOpened = null
+  discoveryState.lanAccess = 'granted'
+  await name('unreachable')
+  const w = show()
+  try {
+    const now = Date.now()
+    Vue.set(discoveryState.lastJob, ID, { idle: true, at: now - 500 })
+    await Vue.nextTick()
+    expect(w.text()).toContain('Switch it off and on again')
+    Vue.set(cloudState.status, ID, { state: 'paused', reachable: false, lastContactAt: now, updatedAt: now })
+    await Vue.nextTick()
+    expect(w.text()).not.toContain('Switch it off and on again')
+    Vue.set(discoveryState.lastJob, ID, { idle: false, at: now })
+    Vue.set(cloudState.status, ID, { state: 'idle', reachable: false, lastContactAt: now - 500, updatedAt: now })
+    await Vue.nextTick()
+    expect(w.text()).not.toContain('Switch it off and on again')
+  } finally {
+    w.destroy()
+    Vue.delete(cloudState.status, ID)
+    if (discoveryState.lastJob) Vue.delete(discoveryState.lastJob, ID)
     page.target = before
     discoveryState.lanAccess = access
   }
