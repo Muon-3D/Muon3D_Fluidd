@@ -10,8 +10,9 @@ vi.mock('@/App.vue', async () => {
   const Vue = (await import('vue')).default
   return {
     default: Vue.extend({
-      data () { return { dark: true } },
-      computed: { pageIcon: () => ['legacy'], pageMeta: () => [{ name: 'theme-color', content: 'accent' }], title: () => 'Control' },
+      data () { return { dark: true, printing: false, progress: 42, slicer: false } },
+      metaInfo () { return (this as any).slicer ? { link: [] } : { title: 'Boxwood · Overview', titleTemplate: 'Control · %s' } },
+      computed: { pageIcon: () => ['legacy'], pageMeta: () => [{ name: 'theme-color', content: 'accent' }], title: () => 'Control', printInProgressIconDataUrl () { return (this as any).printing ? 'data:' : undefined } },
       watch: { dark: { immediate: true, handler: 'onThemeDark' } },
       mounted,
       methods: { onThemeDark: oldWriter },
@@ -28,6 +29,18 @@ it('keeps the application root and all other metadata, leaving the icon to the h
   expect(root.vm).toHaveProperty('pageIcon', [])
   root.destroy()
   expect(readFileSync('src/main.ts', 'utf8')).toContain('h(controlRoot)')
+})
+
+it('says the progress of a print first in the tab, as the icon used to show it, and nothing without one', async () => {
+  const root = mount(controlRoot as any)
+  const meta = () => (controlRoot as any).metaInfo.call(root.vm)
+  expect(meta()).toEqual({ title: 'Boxwood · Overview', titleTemplate: 'Control · %s' })
+  await root.setData({ printing: true })
+  expect(meta()).toEqual({ title: 'Boxwood · Overview', titleTemplate: '42% · Control · %s' })
+  // The slicer's page names its own tab.
+  await root.setData({ slicer: true })
+  expect(meta()).toEqual({ link: [] })
+  root.destroy()
 })
 
 it('serves the same loading mark and offline icon without a legacy tab icon', () => {
