@@ -40,6 +40,14 @@ export interface ShownMacroGroup {
  */
 @Component
 export default class MacrosMixin extends Vue {
+  get busyMacroReason (): string {
+    const status = this.$store.state.printer.printer
+    const state = this.$store.getters['printer/getPrinterState']
+    if (paused(status, state)) return 'Some commands are unavailable while a print is paused.'
+    if (state === 'printing' || status.print_stats?.state === 'printing') return 'Some commands are unavailable while printing.'
+    return 'Some commands are unavailable while the printer is busy.'
+  }
+
   get arrangedMacros (): ShownMacro[] {
     const configfile = this.$store.state.printer.printer.configfile ?? {}
     const settings = (configfile.settings ?? {}) as Record<string, Record<string, unknown>>

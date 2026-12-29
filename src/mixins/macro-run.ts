@@ -34,7 +34,7 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
       this.formError = 'The printer or command changed. Open the values again.'; return
     }
     if (!this.controlReady || (current.disabledWhilePrinting && this.busy)) {
-      this.formError = 'Not sent. Wait until you can control this printer and the command is available.'; return
+      this.formError = this.controlLock || this.busyMacroReason; return
     }
     const command = this.preview
     if (!command) { this.formError = 'Enter each required value. Use one number or word without spaces, quotes or command separators.'; return }
@@ -46,12 +46,13 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
   }
 
   tooltipOf (macro: ShownMacro): string {
-    return [macro.name, macro.description, macro.internal].filter(Boolean).join(' · ')
+    const why = this.controlLock || (macro.disabledWhilePrinting && this.busy && this.busyMacroReason)
+    return [macro.name, macro.description, macro.internal, why].filter(Boolean).join(' · ')
   }
 
   run (macro: ShownMacro, event?: Event) {
     if (!this.controlReady) return explain(this, this.controlLock)
-    if (macro.disabledWhilePrinting && this.busy) return explain(this, this.moveLockReason)
+    if (macro.disabledWhilePrinting && this.busy) return explain(this, this.busyMacroReason)
     this.commandRefusal = ''; this.formError = ''
     if (!macro.params.length) {
       this.sendTypedGcode(macro.name, { event })

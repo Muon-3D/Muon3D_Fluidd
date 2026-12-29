@@ -23,7 +23,7 @@
           v-command-press
           type="button"
           :disabled="disabled(m)"
-          :title="m.description || m.name"
+          :title="busy && m.disabledWhilePrinting ? busyMacroReason : m.description || m.name"
           :data-tid="`console-macro-${m.name}`"
           @click="$emit('run', m, $event)"
         >
@@ -40,6 +40,12 @@
       class="cmac__none"
     >
       This printer has no macros to show.
+    </p>
+    <p
+      v-if="showBusyReason"
+      class="cmac__none"
+    >
+      {{ busyMacroReason }}
     </p>
   </section>
 </template>
@@ -59,6 +65,7 @@ export default class ConsoleMacros extends Mixins(MacrosMixin) {
 
   get macros (): ShownMacro[] { return this.arrangedMacros }
   get top (): ShownMacro[] { return this.topMacroList(3) }
+  get showBusyReason (): boolean { return this.busy && this.top.some(m => m.disabledWhilePrinting) }
   get allLink (): string { return scopedPath('/control', activeSlug()) }
 
   disabled (m: ShownMacro): boolean {

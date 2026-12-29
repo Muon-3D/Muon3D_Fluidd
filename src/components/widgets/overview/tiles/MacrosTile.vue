@@ -20,7 +20,7 @@
         type="button"
         class="mt__chip"
         :disabled="c.disabled"
-        :title="c.tip"
+        :title="c.disabled ? controlLock || busyMacroReason : c.tip"
         :aria-label="iconOnly ? c.title : undefined"
         :data-macro="c.key"
         data-tid="macro-chip"
@@ -58,6 +58,12 @@
       class="ot__lock"
     >
       {{ controlLock }}
+    </p>
+    <p
+      v-else-if="showBusyReason"
+      class="ot__lock"
+    >
+      {{ busyMacroReason }}
     </p>
 
     <form
@@ -201,6 +207,8 @@ export default class MacrosTile extends Mixins(MacroRunMixin, OverviewMixin) {
       return { key: d.id, title: d.title, icon: d.icon, tip: d.gcode ? `${d.title} (${d.gcode})` : d.found, disabled: !ready || (this.busy && !macro?.immediate && (QUICK_BUSY_BLOCKED.has(d.id) || !!macro?.disabledWhilePrinting)), go }
     })
   }
+
+  get showBusyReason () { return this.busy && this.tiles.some(tile => tile.disabled) }
 
   /** The icon for a macro: by what its name says it does, else the bolt. */
   iconOf (m: ShownMacro): string { return macroIcon(m.name) }

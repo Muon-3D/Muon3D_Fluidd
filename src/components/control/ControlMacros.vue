@@ -181,6 +181,7 @@ export default class ControlMacros extends Mixins(MacroRunMixin) {
   }
 
   get note (): string {
+    if (this.busy && this.arrangedMacros.some(m => m.disabledWhilePrinting)) return this.busyMacroReason
     const all = this.arrangedMacros.length
     const own = this.arrangedMacros.filter(m => m.group === 'printer').length
     return `${all} ${all === 1 ? 'quick command' : 'quick commands'}, ${own} run by the printer itself. Grouped automatically; a group set under Settings › Quick commands wins.`
