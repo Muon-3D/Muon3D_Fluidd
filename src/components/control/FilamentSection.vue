@@ -54,22 +54,24 @@
           Change filament
         </button>
         <button
+          v-command-press
           type="button"
           class="cbtn cbtn--grow"
           :disabled="!!controlLock || loadPlan.kind === 'none'"
           :title="loadPlan.kind === 'none' ? loadPlan.reason : ''"
           :data-tid="`${tidPrefix}load-filament`"
-          @click="runFilamentPlan('load')"
+          @click="runFilamentPlan('load', $event)"
         >
           Load
         </button>
         <button
+          v-command-press
           type="button"
           class="cbtn cbtn--grow"
           :disabled="!!controlLock || unloadPlan.kind === 'none'"
           :title="unloadPlan.kind === 'none' ? unloadPlan.reason : ''"
           :data-tid="`${tidPrefix}unload-filament`"
-          @click="runFilamentPlan('unload')"
+          @click="runFilamentPlan('unload', $event)"
         >
           Unload
         </button>

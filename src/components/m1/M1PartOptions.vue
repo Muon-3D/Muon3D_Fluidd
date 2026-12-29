@@ -102,12 +102,13 @@
         <span class="m1-opts__title">Filament</span>
         <div class="m1-opts__row">
           <button
+            v-command-press
             type="button"
             class="m1-opts__btn"
             :disabled="loadPlan.kind === 'none'"
             :title="loadPlan.kind === 'none' ? loadPlan.reason : ''"
             data-tid="m1-load"
-            @click="runFilamentPlan('load')"
+            @click="runFilamentPlan('load', $event)"
           >
             <frame-icon
               name="download"
@@ -116,12 +117,13 @@
             Load
           </button>
           <button
+            v-command-press
             type="button"
             class="m1-opts__btn"
             :disabled="unloadPlan.kind === 'none'"
             :title="unloadPlan.kind === 'none' ? unloadPlan.reason : ''"
             data-tid="m1-unload"
-            @click="runFilamentPlan('unload')"
+            @click="runFilamentPlan('unload', $event)"
           >
             <frame-icon
               name="upload"
@@ -251,12 +253,13 @@
         <span class="m1-opts__title">Load</span>
         <div class="m1-opts__row">
           <button
+            v-command-press
             type="button"
             class="m1-opts__btn"
             :disabled="loadPlan.kind === 'none'"
             :title="loadPlan.kind === 'none' ? loadPlan.reason : ''"
             data-tid="m1-load"
-            @click="runFilamentPlan('load')"
+            @click="runFilamentPlan('load', $event)"
           >
             <frame-icon
               name="download"
@@ -265,12 +268,13 @@
             Load
           </button>
           <button
+            v-command-press
             type="button"
             class="m1-opts__btn"
             :disabled="unloadPlan.kind === 'none'"
             :title="unloadPlan.kind === 'none' ? unloadPlan.reason : ''"
             data-tid="m1-unload"
-            @click="runFilamentPlan('unload')"
+            @click="runFilamentPlan('unload', $event)"
           >
             <frame-icon
               name="upload"

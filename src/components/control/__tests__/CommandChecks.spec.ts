@@ -20,6 +20,8 @@ import { panelStore, panelStubs, waits } from './panel-fixture'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn(), serverFilesListRoot: vi.fn() }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
+// Lazy panels import the app router. Keep each fixture's route local.
+vi.mock('@/router', () => ({ default: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { ready: true, printers: [], account: null, activePrinterId: null } }))
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'mock', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/' }))
 vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Printer' }))

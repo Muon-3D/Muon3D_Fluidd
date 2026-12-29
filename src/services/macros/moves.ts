@@ -21,7 +21,7 @@ export interface CommandCheck {
 const interrupts = /^(?:M0|M1|M25|M524|PAUSE(?:_BASE)?|BASE_PAUSE|CANCEL(?:_PRINT(?:_BASE)?|_AND_CLOSE)?|BASE_CANCEL_PRINT|SDCARD_RESET_FILE|ABORT(?:_PRINT)?|STOP_PRINT|_CANCEL_CALIBRATE_PROBE|_CANCEL_M600|FILAMENT_INSERT_CANCEL)$/
 const printing = /^(?:PRINT_START|START_PRINT|SDCARD_PRINT_FILE|M23|M24)$/
 const filament = /^(?:M600|M701|M702|_DO_UNLOAD_M600|_RUNOUT_UNLOAD)$|(?:^|_)(?:(?:LOAD|UNLOAD|CHANGE|CUT|PURGE|INSERT|SWAP)_FILAMENT|FILAMENT_(?:LOAD|UNLOAD|CHANGE|CUT|PURGE|INSERT|SWAP|GRAB|QUICK_LOAD|FULL_PURGE|RUNOUT))(?:_|$)/
-const job = /^(?:RESUME|END_PRINT|PRINT_END|M600|(?:LOAD|UNLOAD|CUT)_FILAMENT)$/
+const job = /^(?:RESUME|M600)$/
 const calibration = /CALIBRAT|^(?:G29|TEST_RESONANCES|PROBE(?:_ACCURACY)?|BED_SCREWS_ADJUST|Z_TILT_ADJUST|QUAD_GANTRY_LEVEL|SCREWS_TILT_CALCULATE|TESTZ)$/
 const stationary = new Set([
   'G4', 'G90', 'G91', 'G92', 'M18', 'M82', 'M83', 'M84', 'M105', 'M114', 'M115', 'M117', 'M118',
@@ -93,6 +93,7 @@ function literalMove ({ name, args }: Instruction): CommandCheck['action'] {
     const axes = args.replace(/\{[^}]*\}/g, '?')
     if (/(?:^|\s)\?|Z\s*=?\s*[-+\d.?]/.test(axes)) return 'home'
     if (/[XY]\s*=?\s*[-+\d.?]/.test(axes) || /[23]$/.test(name)) return 'home_xy'
+    if (args.includes('{')) return 'home'
     return null // Extruder or feed rate only.
   }
   if (name === 'RESTORE_GCODE_STATE' || name === 'SET_GCODE_OFFSET') return /\bMOVE=(?!0(?:\s|$))/.test(args) ? 'home' : null
@@ -158,7 +159,7 @@ export function commandReader (status: unknown, checkingRights = false) {
       if (!/^G(?:28(?:\.1)?|0?[0-3])$/.test(name) || args.includes('{')) check.uncertain = true
       if (/\{\s*(?:RAW)?PARAMS\b/.test(args)) check.action = 'home'
     }
-    if (check.immediate || job.test(root.name)) {
+    if (check.immediate || root.name === 'RESUME') {
       check.action = null
       check.uncertain = false
     } else if (check.uncertain && !check.action) check.action = 'home'

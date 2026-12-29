@@ -56,7 +56,7 @@ const destroyed = (vm: Vue) => !!(vm as unknown as { _isDestroyed?: boolean })._
 /**
  * Change filament, Load and Unload, as every filament button runs them
  * (filament-change.ts, KAN-1700): idle Change filament sends nothing, Load
- * and Unload send at once, mid-print M600 asks first, and nothing is sent
+ * and Unload check any head moves, mid-print M600 asks first, and nothing is sent
  * while paused, busy, prompting or inside the send window.
  */
 @Component
@@ -98,7 +98,7 @@ export default class FilamentActionsMixin extends Mixins(ControlMixin) {
    * plan is read again and the printer checked to be the same one: a
    * component destroyed meanwhile sends nothing. Resolves whether it sent.
    */
-  async runFilamentPlan (which: 'change' | 'load' | 'unload'): Promise<boolean> {
+  async runFilamentPlan (which: 'change' | 'load' | 'unload', event?: Event): Promise<boolean> {
     const read = () => which === 'change' ? this.changePlan : which === 'load' ? this.loadPlan : this.unloadPlan
     filamentSend.now = Date.now()
     const plan = read()
@@ -115,12 +115,26 @@ export default class FilamentActionsMixin extends Mixins(ControlMixin) {
       const now = read()
       if (!this.controlReady || !('command' in now) || now.command !== plan.command) return false
     }
-    filamentSend.until = Date.now() + SEND_WINDOW_MS
-    filamentSend.now = Date.now()
-    setTimeout(() => { filamentSend.now = Date.now() }, SEND_WINDOW_MS + 100)
-    this.sendGcode(plan.command)
-    if (plan.kind === 'unload') EventBus.$emit(UNLOADING_NOTE, { type: 'primary', timeout: 8000 })
-    if (plan.kind === 'load') EventBus.$emit(LOADING_NOTE, { type: 'primary', timeout: 8000 })
-    return true
+    const send = () => {
+      filamentSend.until = Date.now() + SEND_WINDOW_MS
+      filamentSend.now = Date.now()
+      setTimeout(() => { filamentSend.now = Date.now() }, SEND_WINDOW_MS + 100)
+      this.sendGcode(plan.command)
+      if (plan.kind === 'unload') EventBus.$emit(UNLOADING_NOTE, { type: 'primary', timeout: 8000 })
+      if (plan.kind === 'load') EventBus.$emit(LOADING_NOTE, { type: 'primary', timeout: 8000 })
+    }
+    if (plan.kind === 'pause') {
+      send()
+      return true
+    }
+    // The M1 can stow the head as part of an idle load. Start the double
+    // press guard only on the actual send, never while fitting parts.
+    const target = liveTarget(this)
+    const current = () => {
+      if (destroyed(this) || target !== liveTarget(this) || !this.controlReady) return false
+      const now = read()
+      return 'command' in now && now.command === plan.command
+    }
+    return this.sendTypedGcode(plan.command, { event, current, send })
   }
 }

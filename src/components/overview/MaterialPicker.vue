@@ -46,6 +46,7 @@
             What's loaded?
           </p>
           <button
+            v-command-press
             v-if="loadMacro"
             type="button"
             class="matp__icon-btn"
@@ -53,7 +54,7 @@
             :title="loadPlan.kind === 'none' ? loadPlan.reason : 'Load filament'"
             aria-label="Load filament"
             data-tid="material-load"
-            @click="runOnce('load')"
+            @click="runOnce('load', $event)"
           >
             <frame-icon
               name="down"
@@ -61,6 +62,7 @@
             />
           </button>
           <button
+            v-command-press
             v-if="unloadMacro"
             type="button"
             class="matp__icon-btn"
@@ -68,7 +70,7 @@
             :title="unloadPlan.kind === 'none' ? unloadPlan.reason : 'Unload filament'"
             aria-label="Unload filament"
             data-tid="material-unload"
-            @click="runOnce('unload')"
+            @click="runOnce('unload', $event)"
           >
             <frame-icon
               name="up"
@@ -312,8 +314,8 @@ export default class MaterialPicker extends Mixins(FilamentActionsMixin) {
   }
 
   /** Load or Unload (FilamentActionsMixin), once however often it's pressed; the panel closes once it's sent. */
-  async runOnce (which: 'load' | 'unload') {
-    if (await this.runFilamentPlan(which)) this.open = false
+  async runOnce (which: 'load' | 'unload', event: Event) {
+    if (await this.runFilamentPlan(which, event)) this.open = false
   }
 }
 </script>
