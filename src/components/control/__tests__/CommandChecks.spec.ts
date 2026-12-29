@@ -304,6 +304,25 @@ describe('M4 prompt cancellations', () => {
 })
 
 describe('M5 paused', () => {
+  it.each(['CHOME', 'G28', 'G28 X Y', 'G28.1'])('keeps %s a Home even if an override uses a filament helper', async command => {
+    state('paused')
+    lacksPlate()
+    define('CHOME', 'G28 O STOW=0')
+    if (command !== 'CHOME') {
+      define('G28', 'FILAMENT_GRAB\nG28.1 {rawparams}')
+      define('FILAMENT_GRAB', 'G1 E3')
+    }
+    const w = prompt(command, 'Home')
+    await w.find('[data-tid="printer-prompt-button-0"]').trigger('click')
+    expect(sent()).toEqual([])
+    expect(w.text()).toMatch(/paused/i)
+    const vm = show(Console).vm as any
+    await vm.sendNow(command)
+    expect(sent()).toEqual([])
+    expect(vm.commandRefusal).toMatch(/paused/i)
+    expect(partsGate.pending).toBeNull()
+  })
+
   it('does not mistake arming a sensor in a moving macro for changing filament', async () => {
     state('paused')
     define('PARK', 'SET_FILAMENT_SENSOR SENSOR=loader ENABLE=1\nG28')
