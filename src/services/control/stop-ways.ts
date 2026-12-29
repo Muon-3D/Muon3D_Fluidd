@@ -953,8 +953,9 @@ function noWay (target: StopTarget): boolean {
   if (location.protocol !== 'https:' || lnaSupported() || cloudState.account) return false
   // A sign-in kept here and not refused may yet give a way, and so may one the console has not yet answered about.
   if (!cloudState.ready || !noSessionKnown()) return false
-  // Until the list of this network has been read, the printer's secure name may not be known here.
-  if (!discoveryState.cloudChecked) return false
+  // Until the list of this network has been read, the printer's secure name may not be known here. A read that failed, or one
+  // from before the network changed, is none (KAN-14760).
+  if (!discoveryState.cloudChecked || discoveryState.cloudFailed || !discoveryState.cloudAt) return false
   const key = String(target.id || target.alsoBy || '')
   const id = key ? cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key : ''
   if (id && (cloudRouteOpen(id) || backgroundBluetoothFor(id) || wantsBluetoothFor(id) || heldConnection(id) || heldLanSession(id) || wtMayWork(id))) return false
