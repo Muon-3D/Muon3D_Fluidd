@@ -150,3 +150,19 @@ it('ignores an entry delivered after the deadline', async () => {
     delete window.muonStartup
   }
 })
+
+it('reports main evaluation, session readiness and completed init before mount', async () => {
+  const progress = vi.fn()
+  const startup = { pending: () => true, progress, mount: vi.fn(() => true), giveUp: vi.fn() }
+  window.muonStartup = startup
+  try {
+    await import('@/main')
+    await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledOnce())
+    expect(progress).toHaveBeenCalledTimes(3)
+    expect(progress.mock.invocationCallOrder[1]).toBeLessThan(boot.appInit.mock.invocationCallOrder[0])
+    expect(progress.mock.invocationCallOrder[2]).toBeGreaterThan(boot.appInit.mock.invocationCallOrder[0])
+    expect(progress.mock.invocationCallOrder[2]).toBeLessThan(startup.mount.mock.invocationCallOrder[0])
+  } finally {
+    delete window.muonStartup
+  }
+})
