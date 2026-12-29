@@ -610,7 +610,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // 0 until its search was through). On an https page the service's list is all there is to look in.
       looked: !this.deletionPending && (!!discoveryState.finishedAt || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
         (cloudState.printersAsOf > 0 || (!!cloudState.ready && !hasSession())),
-      lanAccess: discoveryState.lanAccess
+      lanAccess: discoveryState.lanAccess,
+      unread: discoveryState.unread
     })
   }
 

@@ -746,7 +746,7 @@ export default class HomeCard extends Vue {
   }
 
   get baseDetail () {
-    if (this.tile.state === 'unconfirmed') return ''
+    if (this.tile.state === 'unconfirmed') return this.tile.detail === this.tile.label ? '' : this.tile.detail
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) {
       const age = formatLastSeenAge(lastSeenSeconds(this.tile))

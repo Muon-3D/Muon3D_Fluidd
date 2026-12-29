@@ -47,7 +47,7 @@ export function answeredLabel (ms?: number): string {
 
 export function rowDetail (tile: PrinterTile, busy: boolean): string {
   if (tile.stale) return tile.label
-  if (tile.state === 'unconfirmed') return tile.label
+  if (tile.state === 'unconfirmed') return tile.detail && tile.detail !== tile.label ? `${tile.label} · ${tile.detail}` : tile.label
   if (busy) return 'Connecting…'
   if (tile.state === 'printing') return tile.label === 'Printing' ? 'Printing' : `Printing · ${tile.label}`
   return tile.state === 'ready' && tile.detail ? `Ready · ${tile.detail}` : tile.detail

@@ -418,7 +418,8 @@ export default class PrinterTileCard extends Vue {
 
   get detailText (): string {
     if (this.tile.stale) return this.variant === 'card' ? this.tile.detail : this.tile.label
-    if (this.tile.state === 'unconfirmed') return rowDetail(this.tile, !!this.busy)
+    // The card has the state in its pill already.
+    if (this.tile.state === 'unconfirmed') return this.variant === 'card' && this.tile.detail !== this.tile.label ? this.tile.detail : rowDetail(this.tile, !!this.busy)
     if (this.busy) return 'Connecting…'
     if (this.disabledReason) return this.disabledReason
     if (this.variant !== 'card') return rowDetail(this.tile, !!this.busy)

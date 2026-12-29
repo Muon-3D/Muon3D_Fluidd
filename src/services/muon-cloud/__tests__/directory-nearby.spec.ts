@@ -179,6 +179,36 @@ it('KAN-14831: permission and browser limits are different from a silent printer
   expect(listing({ lanAccess: 'unknown' }).found[0].label).toBe("This browser can't check")
 })
 
+// KAN-14760: the page's own read of a saved printer that got no answer is a real try that failed. From the list and the read to
+// the card: with only the last step tested, the card stayed at "Not checked yet" for good.
+it.each([
+  ['its secure name', { ...saved(BOXWOOD), apiUrl: 'https://aaaaaaaaaaaaaaaaaaaa.muonlan.net' }, 'aaaaaaaaaaaaaaaaaaaa.muonlan.net'],
+  ['its plain address, marked by its key', saved(BOXWOOD), BOXWOOD]
+])('KAN-14760: a saved printer that did not answer at %s is not reachable from here, and not before', (_, entry, mark) => {
+  const tile = (unread: Record<string, number>) => listing({ saved: [entry], lanAccess: 'granted', unread }).groups[0].tiles[0]
+  expect(cardStatePill(tile({})).label).toBe('Not checked yet')
+  expect(cardStatePill(tile({ other: NOW })).label).toBe('Not checked yet')
+  const failed = tile({ [mark]: NOW })
+  expect(cardStatePill(failed)).toEqual({ label: 'Not reachable from here', tone: 'off' })
+  expect(rowDetail(failed, false)).toBe('Not reachable from here')
+  expect(failed.entry.detail).toBe('Not reachable from here')
+})
+
+// KAN-14760: a lock is no evidence that it is off, and the Offline group would take its card and its way in away.
+it('KAN-14760: a saved printer listed as locked is not called offline before anything has been tried', () => {
+  const [tile] = listing({ saved: [saved(BOXWOOD)], cloudNearby: [{ ...listed, access: 'locked' }] }).groups[0].tiles
+  expect(tile).toMatchObject({ state: 'unconfirmed', label: 'Not checked yet' })
+})
+
+// KAN-12442: the state names the open question, the line beside it says what answers it. A refusal is no question any more.
+it('KAN-14760: a saved printer still says to open it while the browser has not been asked', () => {
+  const tile = (lanAccess: DirectorySources['lanAccess']) => listing({ saved: [saved(BOXWOOD)], lanAccess }).groups[0].tiles[0]
+  expect(tile('prompt')).toMatchObject({ label: 'Permission needed', detail: 'Open it to connect' })
+  expect(rowDetail(tile('prompt'), false)).toBe('Permission needed · Open it to connect')
+  expect(tile('unknown')).toMatchObject({ label: "This browser can't check", detail: 'Open it to connect' })
+  expect(rowDetail(tile('denied'), false)).toBe('Local access blocked')
+})
+
 it('KAN-14831: a Bluetooth session or status read beats a listing, without inventing Wi-Fi', () => {
   expect(listing({ viaBluetooth: () => true }).found[0]).toMatchObject({ state: 'ready', detail: 'Via Bluetooth' })
   const status = { [BOXWOOD]: { reachable: true, state: 'printing', updatedAt: NOW } } as DirectorySources['status']

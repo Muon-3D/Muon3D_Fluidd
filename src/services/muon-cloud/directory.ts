@@ -37,7 +37,7 @@ import {
 import { inAccountList, searchRows } from './searchRows'
 import { consolePresence } from './presence'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
-import { listingAnswered, listingLabel, listingText } from './listing'
+import { listingAnswered, listingLabel, listingText, readFailed } from './listing'
 import { freshNearby } from './local-presence'
 import { faultSummary } from '@/services/machine-faults/faults'
 
@@ -96,6 +96,8 @@ export interface DirectorySources {
   foreign?: Array<{ record: ForeignPrinterRecord, status: ForeignStatus | null }>;
   /** The https page's local network access (`discoveryState.lanAccess`). Null or omitted: not looked at, or not needed. */
   lanAccess?: PermissionState | 'unknown' | null;
+  /** Saved printers whose last status read from this page failed (`discoveryState.unread`). */
+  unread?: Record<string, number>;
   /** What the person said of printers with a new key (new-key.ts). */
   newKeys?: NewKeyAnswer[];
   /** Old keys that answered when they were asked, though no list says so (`newKeys.heard`). */
@@ -365,9 +367,9 @@ export function printerDirectory (input: DirectorySources): Directory {
       name: ownNameOf(saved) ?? c.name,
       endpointId: c.id,
       health,
+      ...(radioFirst ? { radioFirst } : {}),
       detail,
       host: lan?.host ?? null,
-      ...(radioFirst ? { radioFirst } : {}),
       active,
       linkedTo: 'mine',
       cloud: c,
@@ -528,8 +530,9 @@ export function printerDirectory (input: DirectorySources): Directory {
     const id = e.cloud?.id ?? e.endpointId
     const carrying = !!id && !!src.viaBluetooth?.(id)
     if (carrying) e.route = 'bluetooth'
-    // KAN-14831: a listing supplies candidates, independently of what has actually answered.
-    const listed = e.beside && !e.lan && !e.active && e.beside.access !== 'locked' && !e.cloud?.online
+    // KAN-14831: a listing supplies candidates, independently of what has actually answered. A locked one found here keeps its
+    // own words. One saved in this browser is as little proven offline by the lock as any other (KAN-14760).
+    const listed = e.beside && !e.lan && !e.active && (e.section !== 'found' || e.beside.access !== 'locked') && !e.cloud?.online
     if (!listed && e.health !== 'offline' && !(carrying && e.health === 'searching')) continue
     // Without a key and with no printer at its address that it can be: what answers there is another one (KAN-13412).
     if (!id && !e.lan) continue
@@ -549,7 +552,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       continue
     } else if (e.beside) {
       e.health = 'unconfirmed'
-      e.detail = listingLabel(e.beside, src.lanAccess)
+      e.detail = listingLabel(e.beside, src.lanAccess, readFailed(e, src.unread))
       if (e.row) e.row.meta = e.detail
     } else {
       e.health = 'available'

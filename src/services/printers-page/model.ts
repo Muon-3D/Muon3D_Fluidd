@@ -11,7 +11,7 @@ import { entryRouteLabel } from '@/services/hotspot/model'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import type { ForeignStatus } from '@/services/foreign-printers/types'
-import { listingText } from '@/services/muon-cloud/listing'
+import { listingText, readFailed } from '@/services/muon-cloud/listing'
 import { triesOf } from '@/services/muon-cloud/secure-tries'
 import { hasLiveLocalEvidence, offlineForBrowser } from '@/services/muon-cloud/local-presence'
 
@@ -230,16 +230,6 @@ export class RouteLabelHold {
     this.seen.delete(key)
     return label
   }
-}
-
-/** Whether the last status read of a saved printer of this entry failed (https page). */
-function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolean {
-  if (!unread) return false
-  // A printer with only a plain address is marked by its id: two can be saved at one address (KAN-12442).
-  if (e.endpointId && e.endpointId.toLowerCase() in unread) return true
-  return (e.saved ?? []).some(s => {
-    try { return new URL(s.apiUrl).host in unread } catch { return false }
-  })
 }
 
 function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>, online = true): { state: TileState, stalled: boolean } {
@@ -469,7 +459,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     label = lost ? `${state === 'unreachable' ? 'Not reachable' : label} · ${reading}` : reading
     detail = jobName(job?.file ?? null) ?? ''
   } else if (state === 'unconfirmed') {
-    detail = e.detail
+    // The state says that the browser's question is still open. What to do about it stays said beside it (KAN-12442).
+    detail = e.unasked && e.unasked !== 'denied' ? 'Open it to connect' : e.detail
   } else if ((state === 'printing' || state === 'paused') && job?.file) {
     detail = jobName(job.file) ?? e.detail
   } else if (state === 'ready') {
