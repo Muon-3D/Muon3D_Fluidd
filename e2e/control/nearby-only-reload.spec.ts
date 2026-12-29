@@ -372,6 +372,92 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     await keepsItsPlace(headerStop(page), line)
   })
 
+  test('KAN-14760: a fresh saved page reads once after paint and explains an empty list', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    await savedHere(page, NAME)
+    await hosted(page, { rows: [], status: 200, delay: 0 })
+    await page.addInitScript(() => {
+      const original = window.fetch
+      window.fetch = function (input, init) {
+        const url = input instanceof Request ? input.url : String(input)
+        if (url.includes('/v1/links/nearby')) performance.mark('nearby-read', { detail: !!document.getElementById('muon-loader') })
+        return original.call(window, input, init)
+      }
+    })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByTestId('printer-opening')).toContainText(/doesn't see Boxwood.*on the same network/, { timeout: 30_000 })
+    await expect(page.getByTestId('stop-no-way')).toHaveText(NONE)
+    await expect(headerStop(page)).toBeVisible()
+    await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
+    const timings = await page.evaluate(() => ({
+      paint: performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
+      reads: performance.getEntriesByName('nearby-read').map(m => ({ ms: m.startTime, loader: (m as PerformanceMark).detail }))
+    }))
+    console.log('Saved page paint and nearby read (ms)', timings)
+    expect(timings.reads).toHaveLength(1)
+    expect(timings.reads[0].loader).toBe(false)
+    if (timings.paint !== undefined) expect(timings.reads[0].ms).toBeGreaterThanOrEqual(timings.paint)
+    await expectOnlyWho(page)
+  })
+
+  test('KAN-14760: a service error on a saved page leaves reachability unknown', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    await savedHere(page, NAME)
+    await hosted(page, { rows: [], status: 503, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByTestId('printer-opening')).toContainText("can't reach Muon3D", { timeout: 30_000 })
+    await expect(headerStop(page)).toBeVisible()
+    await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
+    await expectOnlyWho(page)
+  })
+
+  test('KAN-14760: a saved page takes the secure name when the list answers after the wait', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    const asked = await certificate(page)
+    await savedHere(page, NAME)
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await hosted(page, { rows: [row()], status: 200, delay: 0, held })
+    try {
+      await page.goto(`${HOSTED}/${SLUG}`)
+      await expect(page.getByTestId('printer-opening')).toContainText("hasn't answered yet", { timeout: 30_000 })
+      expect(asked).toEqual([])
+      await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
+    } finally {
+      release()
+    }
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+    expect(asked.length).toBeGreaterThan(0)
+    await expectOnlyWho(page)
+  })
+
+  for (const mode of ['unsupported', 'granted'] as const) {
+    test(`KAN-14760: pressing a saved card opens its page with local access ${mode}`, async ({ page, account }) => {
+      account.printers = []
+      if (mode === 'granted') await atItsAddress(page)
+      else await lna(page, mode, IP)
+      await savedHere(page, NAME)
+      await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+      await page.goto(`${HOSTED}/?view=cards`)
+      await page.getByRole('link', { name: /^Open Boxwood/ }).first().click({ timeout: 30_000 })
+      await expect(page).toHaveURL(new RegExp(`/${SLUG}$`))
+      await expect(headerStop(page)).toBeVisible()
+      if (mode === 'unsupported') {
+        await expect(page.getByTestId('printer-opening')).toContainText('no certificate for a secure connection')
+        await expect(page.getByTestId('printer-opening-link')).toBeVisible()
+        await expect(page.getByTestId('stop-no-way')).toHaveText(NONE)
+        await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
+      } else {
+        await expect(page.getByTestId('printer-opening-anyway')).toBeVisible()
+        await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
+      }
+      await expectOnlyWho(page)
+    })
+  }
+
   test('its page opened directly, the list of this network not read: no line says the printer cannot be reached, and a press sends the stop', async ({ page, account }) => {
     account.printers = []
     await lna(page, 'unsupported', IP)
@@ -380,18 +466,28 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       headers: { 'access-control-allow-origin': '*' }
     }))
     const arrived = await answersStop(page)
-    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0, held })
     await savedHere(page, NAME)
     const listAsked: string[] = []
+    const replies: number[] = []
+    page.on('response', response => { if (response.url().startsWith(`${CONSOLE}/v1/links/nearby`)) replies.push(response.status()) })
     page.on('request', request => { if (request.url().startsWith(`${CONSOLE}/v1/links/nearby`)) listAsked.push(request.url()) })
-    await page.goto(`${HOSTED}/${SLUG}`)
-    // The page has said why it did not open the printer, and the line would have been looked at again.
-    await expect(page.getByTestId('printer-opening')).toContainText("its secure connection hasn't answered yet", { timeout: 30_000 })
-    await page.waitForTimeout(2000)
-    expect(listAsked).toEqual([])
-    await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
-    await expect(headerStop(page)).toBeVisible()
-    await pressStop(page)
-    await expectStopSent(page, arrived, IP)
+    try {
+      await page.goto(`${HOSTED}/${SLUG}`)
+      // The page has said why it did not open the printer, and the line would have been looked at again.
+      await expect(page.getByTestId('printer-opening')).toContainText("its secure connection hasn't answered yet", { timeout: 30_000 })
+      await page.waitForTimeout(2000)
+      expect(listAsked).toEqual([`${CONSOLE}/v1/links/nearby`])
+      expect(replies).toEqual([])
+      await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
+      await expect(headerStop(page)).toBeVisible()
+      await pressStop(page)
+      await expectStopSent(page, arrived, IP)
+      expect(replies).toEqual([])
+    } finally {
+      release()
+    }
   })
 })

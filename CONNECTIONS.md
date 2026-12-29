@@ -323,6 +323,15 @@ None at the moment.
 
 Newest first.
 
+- KAN-14760, `nearby-only-reload.spec.ts`, "its page opened directly, the list of this network not read: no line says
+  the printer cannot be reached, and a press sends the stop". A saved page now asks once, so the test holds the answer
+  through the press. It checks one request instead of zero, zero replies before and after delivery, and the same words,
+  visible button and delivery with the original time limits.
+- KAN-14760 adds `saved-nearby-14760.spec.ts` to `suite.json` and covers a saved card with and without local access in
+  `printer-entries-plain-only.spec.ts` and `nearby-only-reload.spec.ts`. In `open-by-address.spec.ts`, "signed out, with
+  a service that never answers: after a moment, not ten seconds" now holds both requests open to simulate that silence.
+  The test also checks that the page asked once. The wait and its assertions are unchanged.
+
 - KAN-14567 adds `beforeEach` to the Vitest import in `src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts`.
   Its existing LAN upgrade cases now supply the Chromium hint. All assertions remain unchanged.
 

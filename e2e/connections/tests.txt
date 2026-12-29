@@ -145,6 +145,10 @@ e2e/control/live-online-status.spec.ts :: a printer offline at page load flips t
 e2e/control/live-online-status.spec.ts :: the open printer page that said Offline comes alive when the printer comes online, without a refresh
 e2e/control/local-bt-any-account-7390.spec.ts :: LAN and Bluetooth stay available through owner sign-out and a non-owner account switch
 e2e/control/nearby-only-reload.spec.ts :: ${view}: while a menu is open no row moves, whether a way appears or is lost
+e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a fresh saved page reads once after paint and explains an empty list
+e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a saved page takes the secure name when the list answers after the wait
+e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a service error on a saved page leaves reachability unknown
+e2e/control/nearby-only-reload.spec.ts :: KAN-14760: pressing a saved card opens its page with local access ${mode}
 e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
 e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
 e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
@@ -484,6 +488,8 @@ src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: is offered for a print
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: keeps hearing BLE heartbeat ticks after connecting over the cloud (KAN-10442)
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: opens it over Bluetooth on the radio route, needing no account
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: "Connect locally", picked by the person: its plain address right after the name
+src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a saved card goes to its page when the address is ${why}
+src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: without local access the saved card tries Bluetooth before going to its page
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: No is only remembered, and asks nobody
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: Yes for an entry that only the account holds saves the printer here and leaves the account alone
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: Yes gives the older entry the new key at the address the printer has, and nothing before the old key was asked
@@ -2325,6 +2331,15 @@ src/services/printer-pages/__tests__/printer-pages.spec.ts :: step to the next p
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: still identifies the clicked printer after the account list is renamed and reordered
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: still opens an account printer over the cloud
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: waits for the old behaviour when no printer slug is known
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a failed nearby read explains the service failure and proves no absence
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a slow list leaves the page usable and corrects its words when finally empty
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: after the wait a late route stays off a different page
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: an in-flight Home read suffices and a namesake alone opens nothing
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: late ${way} opens only the saved id among two printers with one name
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: leaving the page during the read prevents a late open or explanation
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: saved page ${session} reads once after paint and explains an empty list
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: the first answer can open the saved printer before the second one arrives
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: the first empty answer does not rule out a WebTransport way still being read
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" does not wait for it, and its later failure changes nothing
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" ends the open over Muon3D at the press; one that is open by then stays
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" opens it at once; "Try again" never does

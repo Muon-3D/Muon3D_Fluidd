@@ -810,5 +810,77 @@
         "title": "KAN-14567: after Connect locally the stop reaches the printer on its own socket"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A saved page opened directly kept waiting for a list it never requested, missing both the explanation and a secure way in.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a fresh saved page reads once after paint and explains an empty list"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a saved page takes the secure name when the list answers after the wait"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a service error on a saved page leaves reachability unknown"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a failed nearby read explains the service failure and proves no absence"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a slow list leaves the page usable and corrects its words when finally empty"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: after the wait a late route stays off a different page"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: an in-flight Home read suffices and a namesake alone opens nothing"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: late ${way} opens only the saved id among two printers with one name"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: leaving the page during the read prevents a late open or explanation"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: saved page ${session} reads once after paint and explains an empty list"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: the first answer can open the saved printer before the second one arrives"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: the first empty answer does not rule out a WebTransport way still being read"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "Pressing a saved card in a browser without local network access left the person on Home instead of showing the printer page and its next steps.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: pressing a saved card opens its page with local access ${mode}"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+        "title": "KAN-14760: a saved card goes to its page when the address is ${why}"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+        "title": "KAN-14760: without local access the saved card tries Bluetooth before going to its page"
+      }
+    ]
   }
 ]
