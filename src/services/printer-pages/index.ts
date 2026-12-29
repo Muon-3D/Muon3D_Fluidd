@@ -761,7 +761,6 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
   if (viaName === true || viaName === 'stale') return viaName
   // Still unanswered after its head start: the next routes start beside it (KAN-9748).
   const slow = typeof viaName === 'object' ? viaName : null
-  const secureAgain = () => openOverSecureName(id, instance.name, isCurrent, { probe: slow?.slow, temporary: instance.temporary })
   // Said from the end of the head start, unless Muon3D is about to carry it.
   const stillTrying = () => { if (slow && isCurrent()) sayStillTrying(instance.name, slug, id) }
   if (!cloudState.printers.some(p => p.id === id && p.online)) stillTrying()
@@ -803,7 +802,20 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
   }
   // Nothing else opened it: the name gets the rest of its time.
   stillTrying()
-  const late = await secureAgain()
+  // KAN-14760: a saved name can stay silent through both network answers. Wait only for
+  // that probe OR a replacement route. Never use the old name's answer to open a new name.
+  const replacement = () => besideSecureName(id) !== slow.name || (!slow.hadPins && !!wtTargetById(id))
+  if (!replacement()) {
+    let off: () => void
+    const changed = new Promise<void>(resolve => {
+      off = watcher.$watch(replacement, ready => { if (ready) resolve() })
+    })
+    await Promise.race([slow.slow, changed]).finally(() => off())
+  }
+  if (!isCurrent()) return 'stale'
+  const late = await openOverSecureName(id, instance.name, isCurrent, replacement()
+    ? { pinnedOnly: besideSecureName(id) === slow.name, temporary: instance.temporary, mayTakeOver: () => isCurrent() && !switchBusy() }
+    : { probe: slow.slow, temporary: instance.temporary })
   if (late === 'stale') return late
   if (late !== true && printerPagesState.reason !== weakLine(instance.name)) {
     // The wait is over: its line goes.
@@ -1125,7 +1137,16 @@ function isOffered (offer: NotOpened | null, id: string, entry?: InstanceConfig)
 }
 
 /** The secure name's probe, still running after its head start (connect-in-place's 'slow'). */
-interface SlowName { slow: Promise<SecureReach> }
+interface SlowName { slow: Promise<SecureReach>, name: string | null, hadPins: boolean }
+
+interface SecureOpenOptions {
+  headStart?: boolean
+  probe?: Promise<SecureReach>
+  pinnedOnly?: boolean
+  temporary?: boolean
+  quiet?: boolean
+  mayTakeOver?: () => boolean
+}
 
 /**
  * On the https page, a printer the service puts beside this browser opens in place over its secure name (KAN-9478).
@@ -1133,8 +1154,8 @@ interface SlowName { slow: Promise<SecureReach> }
  * 'stale' when another open or a removal came while it waited: it then touches nothing, and takes back only a line it set.
  */
 async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean | 'stale' | 'refused'>
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent: (() => boolean) | undefined, o: { headStart?: boolean, probe?: Promise<SecureReach>, temporary?: boolean, quiet?: boolean, mayTakeOver?: () => boolean }): Promise<boolean | 'stale' | 'refused' | SlowName>
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean, o: { headStart?: boolean, probe?: Promise<SecureReach>, temporary?: boolean, quiet?: boolean, mayTakeOver?: () => boolean } = {}): Promise<boolean | 'stale' | 'refused' | SlowName> {
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent: (() => boolean) | undefined, o: SecureOpenOptions): Promise<boolean | 'stale' | 'refused' | SlowName>
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean, o: SecureOpenOptions = {}): Promise<boolean | 'stale' | 'refused' | SlowName> {
   const owner = ++reasonOwner
   const current = () => !isCurrent || isCurrent()
   const say = (line: string | null) => {
@@ -1143,7 +1164,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
     printerPagesState.reason = line
     reasonOwner = owner
   }
-  const name = besideSecureName(id)
+  const name = o.pinnedOnly ? null : besideSecureName(id)
   // KAN-9628: with no name, this network's WebTransport way, through the same shared open.
   const nameless = !name && !o.probe && !!wtTargetById(id)
   if (!current()) return 'stale'
@@ -1185,7 +1206,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   }
   if (result.why === 'slow' && result.probe) {
     say(null)
-    return { slow: result.probe }
+    return { slow: result.probe, name, hadPins: !!wtTargetById(id) }
   }
   const line = name ? c.openFailureLine({ why: result.why, printerId: id, label, secureName: name }) : null
   say(line)
