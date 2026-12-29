@@ -7,7 +7,7 @@ import ControlMove from '@/components/control/ControlMove.vue'
 import { EventBus } from '@/eventBus'
 import StateMixin from '@/mixins/state'
 import TypedCommandsMixin from '@/mixins/typed-commands'
-import { CHECK_FAILED_MESSAGE, START_CHECK_MS, START_PENDING_MESSAGE } from '../guard'
+import { CHECK_FAILED_MESSAGE, PAUSED_MESSAGE, START_CHECK_MS, START_PENDING_MESSAGE } from '../guard'
 import { sendScript } from '../send-script'
 import * as estop from '@/services/control/emergency-stop'
 import { checks, fresh } from './fresh'
@@ -126,15 +126,25 @@ describe.each([['a prompt button', press], ['a macro button or quick command', t
     vi.useRealTimers()
   })
 
-  it('takes M24 with no file named for a resume when only the printer says paused yet: whole, and nothing said', async () => {
+  it('sends a resume with a message whole when only the printer says paused yet', async () => {
+    const read = paused()
+    const say = vi.spyOn(EventBus, '$emit')
+    send('M117 Continuing\nM24')
+    await settle()
+    expect(checks(read)).toHaveLength(1)
+    expect(script).toHaveBeenCalledTimes(1)
+    expect(script.mock.calls[0][0]).toBe('M117 Continuing\nM24')
+    expect(say).not.toHaveBeenCalled()
+  })
+
+  it('never lets Home ride with M24 when only the printer says paused yet', async () => {
     const read = paused()
     const say = vi.spyOn(EventBus, '$emit')
     send('G28\nM24')
     await settle()
     expect(checks(read)).toHaveLength(1)
-    expect(script).toHaveBeenCalledTimes(1)
-    expect(script.mock.calls[0][0]).toBe('G28\nM24')
-    expect(say).not.toHaveBeenCalled()
+    expect(script).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledWith(PAUSED_MESSAGE, expect.anything())
   })
 
   it('refuses that M24 on a printer that says it is printing', async () => {
