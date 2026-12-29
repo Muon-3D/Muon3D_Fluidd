@@ -72,7 +72,7 @@
           <button
             :id="optionId(i)"
             :key="command.id"
-            v-command-press="command.id === 'send-gcode' || command.id.startsWith('macro-')"
+            v-command-press="command.id === 'home' || command.id === 'send-gcode' || command.id.startsWith('macro-')"
             type="button"
             role="option"
             class="command-bar__row"
@@ -169,6 +169,7 @@ import stopPress from '@/directives/stop-press'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
 import { partsGate } from '@/services/setup-anim/gate'
+import { pressFor } from '@/services/control/press'
 import type { MoonrakerRootFile } from '@/store/files/types'
 import { GROUPS, V3_GROUPS, ago, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
 import { controlHomeV3, helpEnabled, searchLabel } from '@/services/flags'
@@ -467,7 +468,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       if (this.printerPrinting || this.printerPaused) {
         list.push({ id: 'cancel', group: 'Do', label: 'Stop the print', words: 'cancel abort', keys: ['Shift', 'C'], icon: 'x', run: () => this.cancelPalettePrint(target) })
       } else if (!this.printerBusy) {
-        list.push({ id: 'home', group: 'Do', label: `Home all${on}`, words: 'axes g28', keys: ['Shift', 'H'], icon: 'control', suggested: true, run: () => this.runPaletteCommand(target, () => this.homeAll(), () => !this.printerBusy) })
+        list.push({ id: 'home', group: 'Do', label: `Home all${on}`, words: 'axes g28', keys: ['Shift', 'H'], icon: 'control', suggested: true, run: event => this.runPaletteCommand(target, () => EventBus.bus.$emit('home-all', pressFor(event)), () => !this.printerBusy) })
       }
       const presets = (this.$store.getters['config/getTempPresets'] as TemperaturePreset[]) ?? []
       presets.forEach((preset, i) => list.push({

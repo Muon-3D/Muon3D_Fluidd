@@ -3,6 +3,7 @@ import type { CreateElement, VNode } from 'vue'
 import ControlMixin from '@/mixins/control'
 import { EventBus } from '@/eventBus'
 import { isHeld } from '@/services/control/hand-queue'
+import { pressExpired } from '@/services/setup-anim/readiness'
 
 /**
  * Home all asked for away from the controls: Shift+H and the command bar (KAN-13113). It draws nothing. It presses
@@ -21,7 +22,7 @@ export default class HomeCommand extends Mixins(ControlMixin) {
     EventBus.bus.$off('home-all', this.press)
   }
 
-  press () {
+  press (expired = pressExpired()) {
     const why = this.controlLock ||
       (this.printerState === 'loading' ? 'Wait for the printer status.' : '') ||
       (this.printerPaused ? 'Not while a print is paused.' : this.moveLockReason)
@@ -29,7 +30,7 @@ export default class HomeCommand extends Mixins(ControlMixin) {
       this.refuseMove(why)
       return
     }
-    this.home()
+    this.home('', expired)
     this.waiting = isHeld()
   }
 

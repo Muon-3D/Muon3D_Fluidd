@@ -1,15 +1,16 @@
 import { pressExpired } from '@/services/setup-anim/readiness'
+import { interruptMark } from '@/services/print-start/interrupt'
 
 export type Expired = () => boolean
-const presses = new WeakMap<EventTarget, Expired>()
+const presses = new WeakMap<EventTarget, { expired: Expired, mark: number }>()
 
 function begin (event: KeyboardEvent | PointerEvent) {
   if ('key' in event && (event.repeat || !['Enter', ' '].includes(event.key))) return
-  if (event.currentTarget) presses.set(event.currentTarget, pressExpired())
+  if (event.currentTarget) presses.set(event.currentTarget, { expired: pressExpired(), mark: interruptMark() })
 }
 
 function cancel (event: PointerEvent) {
-  if (event.currentTarget) presses.set(event.currentTarget, () => true)
+  if (event.currentTarget) presses.set(event.currentTarget, { expired: () => true, mark: interruptMark() })
 }
 
 /** Only command controls listen. A click or submit consumes its own down event. */
@@ -34,7 +35,8 @@ export function pressFor (event?: Event): Expired {
 }
 
 export function pressOn (target?: EventTarget | null): Expired {
-  const expired = target && presses.get(target)
+  const press = target && presses.get(target)
   if (target) presses.delete(target)
-  return expired || pressExpired()
+  if (!press) return pressExpired()
+  return press.mark === interruptMark() ? press.expired : () => true
 }
