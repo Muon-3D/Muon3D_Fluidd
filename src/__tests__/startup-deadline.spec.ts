@@ -24,7 +24,7 @@ afterEach(() => {
 })
 
 // Run the generated script, controlling the entry promise and stylesheet events separately.
-function load (options: { href?: string, blocked?: boolean, slowWorker?: boolean, offline?: boolean, config?: Promise<unknown> } = {}) {
+function load (options: { href?: string, blocked?: boolean, slowWorker?: boolean, offline?: boolean, config?: Promise<unknown>, activated?: boolean } = {}) {
   const doc = document.implementation.createHTMLDocument()
   doc.head.innerHTML = '<link rel="modulepreload" href="/main.js">'
   doc.body.innerHTML = body
@@ -41,6 +41,7 @@ function load (options: { href?: string, blocked?: boolean, slowWorker?: boolean
   const download = new Promise<void>(resolve => { entry = resolve })
   const navigator = {
     onLine: !options.offline,
+    userActivation: options.activated ? { hasBeenActive: true } : undefined,
     get serviceWorker () {
       if (options.blocked) throw new Error('Storage disabled')
       return worker
@@ -313,4 +314,13 @@ it('clears the offline notice on reconnection without starting a reload', async 
   expect(p.doc.querySelector<HTMLElement>('.muon-stuck__offline')!.hidden).toBe(true)
   expect(p.failed()).toBe(true)
   expect(p.location.reload).not.toHaveBeenCalled()
+})
+
+it('honours an interaction reported before the bootstrap ran on a partially received page', async () => {
+  const p = load({ activated: true })
+  p.page.muonStartFailed!()
+  await tick(3000)
+  expect(p.location.reload).not.toHaveBeenCalled()
+  expect(p.failed()).toBe(true)
+  expect(sessionStorage.getItem('muon.assetReload')).toBeNull()
 })

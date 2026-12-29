@@ -154,7 +154,8 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   function pending () { return !!(waiting && ownsPage()) }
   /* The advice and retry link are siblings of the loader. Observe the whole
      document through the worker/leave wait. Never handle the press itself. */
-  var pressed = false
+  /* The loader can paint while the last part of the HTML is still in flight. */
+  var pressed = !!(navigator.userActivation && navigator.userActivation.hasBeenActive)
   var inputs = ['pointerdown', 'touchstart', 'mousedown', 'keydown', 'click']
   function onPress () { pressed = true; stopListening() }
   function stopListening () {
