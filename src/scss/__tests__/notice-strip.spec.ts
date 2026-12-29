@@ -1,16 +1,28 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { parse } from 'postcss'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 // Exercise the selectors against detached layers. Only the browser spec checks geometry.
 const sass = createRequire(import.meta.url)('sass')
 const css = sass.renderSync({ outputStyle: 'compressed', data: readFileSync('src/scss/muon3d-frame.scss', 'utf8') }).css.toString()
+// jsdom does not evaluate @supports. Exercise both outcomes on the compiled sheet.
+function withHas (supported: boolean) {
+  const root = parse(css)
+  root.walkAtRules('supports', rule => {
+    if (rule.params !== 'selector(:has(*))') return
+    if (supported) rule.replaceWith(...rule.nodes)
+    else rule.remove()
+  })
+  return root.toString()
+}
+
 const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
 
 describe('KAN-14806 notice strip', () => {
   const app = document.createElement('div')
   const sheet = document.createElement('style')
-  sheet.textContent = css
+  sheet.textContent = withHas(true)
   beforeEach(() => {
     document.head.append(sheet)
     app.className = 'v-application muon-shell'
@@ -25,6 +37,11 @@ describe('KAN-14806 notice strip', () => {
   afterEach(() => {
     app.remove()
     sheet.remove()
+  })
+
+  it('falls back as a whole without :has(), including the clearance and pinned menu', () => {
+    const fallback = withHas(false)
+    expect(fallback).not.toMatch(/--notice-edge|--notice-room|--pin-inset|stop-notice|stop-not-mine/)
   })
 
   it('limits scrolling to the words with an ordinary dialog, inactive menus and a header stop', () => {
