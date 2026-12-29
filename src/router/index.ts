@@ -42,7 +42,6 @@ const LinkLanding = () => import('@/views/LinkLanding.vue')
 const JoinLanding = () => import('@/views/JoinLanding.vue')
 const PrintHandoff = () => import('@/views/PrintHandoff.vue')
 
-
 /** One component for both routes, so vue-router keeps it, and both frames, between Design and Slice (KAN-14840). */
 const Workshop = () => import('@/views/Workshop.vue')
 
