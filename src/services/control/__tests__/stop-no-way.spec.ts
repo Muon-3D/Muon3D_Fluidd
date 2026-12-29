@@ -1,0 +1,215 @@
+/**
+ * @vitest-environment-options { "url": "https://control.e2e.test/" }
+ *
+ * KAN-14730: where nothing from this page can reach a printer, that is said beside its stop before a press, and from the start
+ * of one. In doubt nothing changes. Only words: what is sent, and when, is the same either way.
+ */
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import NoWayLine from '@/components/layout/NoWayLine.vue'
+import { agreedWords } from '@/components/layout/stop-words'
+import { cloudState } from '@/services/muon-cloud/state'
+import { discoveryState } from '@/services/muon-cloud/discovery'
+import { forgetTries, noteLanTry, noteNameTry, triesOf } from '@/services/muon-cloud/secure-tries'
+import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopAnswer, type StopTarget, type StopWay } from '../emergency-stop'
+import { forgetAddresses, noteSeen } from '../connection-proof'
+import { stopRoutes } from '../stop-ways'
+import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
+
+noSocketOpens(true)
+
+const m = vi.hoisted(() => ({
+  open: vi.fn(),
+  held: vi.fn(),
+  background: vi.fn(),
+  wants: vi.fn()
+}))
+vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
+vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => false, isForeignSlug: () => false, resolveSlug: () => null, pageTarget: () => ({ target: null, lost: false }), plainHostsOnPage: (): string[] => [], unsavedFor: () => null }))
+vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '', instances: [] } }, getters: { 'config/getInstances': [] } } }))
+vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: vi.fn(), defaults: { baseURL: '', headers: { common: {} } } } }))
+vi.mock('@/services/muon-cloud/state', async () => {
+  const { default: Vue } = await import('vue')
+  return { cloudState: Vue.observable({ account: null, activePrinterId: null, printers: [], config: {} }), heldConnection: m.held, accessForStop: vi.fn() }
+})
+vi.mock('@/services/muon-cloud/discovery', async () => {
+  const { default: Vue } = await import('vue')
+  return { discoveryState: Vue.observable({ cloud: [], found: [], cloudChecked: true }), lanAddresses: (): string[] => [], refreshCloudNearby: async () => {}, lanFetch: vi.fn(), localNetworkPermission: async () => 'unknown', isOwnHotspot: () => false }
+})
+vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: m.open }))
+vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: async () => ({ verdict: 'unknown' }), compareIdentity: () => ({ verdict: 'unknown' }) }))
+vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: vi.fn() }))
+vi.mock('@/services/muon-cloud/known-addresses', () => ({ knownAddresses: (): string[] => [] }))
+vi.mock('@/services/muon-ble/link', () => ({ backgroundBluetoothFor: m.background, wantsBluetoothFor: m.wants }))
+
+const ID = 'ab'.repeat(32)
+const SECURE = 'https://abcdefghijklmnopqrst.muonlan.net'
+const HASH = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='
+const target = (over: Partial<StopTarget> = {}): StopTarget => ({ id: ID, apiUrl: 'http://192.168.1.20', name: 'Hazel', store: null, ...over })
+const row = (over: Record<string, unknown> = {}) => ({ printerId: ID, name: 'Hazel', localAddrs: ['192.168.1.20'], secureName: null, ...over })
+const noWay = (t = target()) => stopRoutes.noWay!(t)
+const tried = async (reach: 'unreachable' | 'late') => {
+  noteNameTry(ID, Promise.resolve(reach))
+  await new Promise(resolve => setTimeout(resolve))
+}
+const listed = async (...rows: unknown[]) => {
+  discoveryState.cloud = rows as never
+  await new Promise(resolve => setTimeout(resolve))
+}
+
+beforeEach(() => {
+  forgetTries()
+  forgetAddresses()
+  discoveryState.cloud = []
+  discoveryState.cloudChecked = true
+  cloudState.account = null
+  m.open.mockReturnValue(false)
+  m.held.mockReturnValue(null)
+  m.background.mockReturnValue(false)
+  m.wants.mockReturnValue(false)
+})
+
+describe('whether it is a fact that nothing from this page can reach a printer', () => {
+  it('an https page with no local network access, a plain address and nothing else: nothing can', () => {
+    expect(noWay()).toBe(true)
+    expect(noWay(target({ id: null }))).toBe(true)
+  })
+
+  it.each([
+    ['signed in', () => { cloudState.account = { id: 'a' } as never }],
+    ['Muon3D has a way for it', () => { m.open.mockReturnValue(true) }],
+    ['a held connection', () => { m.held.mockReturnValue(new Promise(() => {})) }],
+    ['Bluetooth chosen', () => { m.wants.mockReturnValue(true) }],
+    ['Bluetooth held', () => { m.background.mockReturnValue(true) }],
+    ['the list of this network not read yet', () => { discoveryState.cloudChecked = false }]
+  ])('%s: in doubt', (_, set) => {
+    set()
+    expect(noWay()).toBe(false)
+  })
+
+  it('a secure name is a way until it has not answered in this session', async () => {
+    expect(noWay(target({ apiUrl: SECURE }))).toBe(false)
+    await tried('late')
+    expect(noWay(target({ apiUrl: SECURE }))).toBe(false)
+    await tried('unreachable')
+    expect(noWay(target({ apiUrl: SECURE }))).toBe(true)
+  })
+
+  it('the way without the name counts, unless this page does not have it or it has failed in this session', async () => {
+    vi.stubGlobal('WebTransport', class {})
+    await listed(row({ wt: { port: 7128, cert_hashes: [HASH] } }))
+    expect(noWay()).toBe(false)
+    noteLanTry(ID, 'missing')
+    expect(noWay()).toBe(true)
+    noteLanTry(ID, 'failed')
+    expect(noWay()).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('a failure is in doubt again when the list shows the printer anew, or anything answers by its id', async () => {
+    const failed = async () => {
+      await tried('unreachable')
+      expect(noWay(target({ apiUrl: SECURE }))).toBe(true)
+    }
+    await listed(row())
+    await failed()
+    await listed(row({ localAddrs: ['192.168.1.21'] }))
+    expect(noWay(target({ apiUrl: SECURE }))).toBe(false)
+    await failed()
+    await listed()
+    await listed(row({ localAddrs: ['192.168.1.21'] }))
+    expect(noWay(target({ apiUrl: SECURE }))).toBe(false)
+    await failed()
+    noteSeen(ID, 'http://192.168.1.21')
+    expect(noWay(target({ apiUrl: SECURE }))).toBe(false)
+  })
+
+  it('a change of network forgets what was tried, and a question still open from before it writes nothing', async () => {
+    let answer!: (reach: 'unreachable') => void
+    noteLanTry(ID, 'asking')
+    noteNameTry(ID, new Promise(resolve => { answer = resolve }))
+    window.dispatchEvent(new Event('online'))
+    answer('unreachable')
+    noteLanTry(ID, 'failed')
+    await new Promise(resolve => setTimeout(resolve))
+    expect(triesOf(ID)).toEqual({})
+  })
+})
+
+describe('what a press says where nothing can reach it, and what it sends', () => {
+  let log: Array<[string, number]> = []
+  let began = 0
+  const way = (name: string, after?: number): StopWay => ({
+    address: `http://${name}`,
+    send: () => {
+      log.push([name, Date.now() - began])
+      return new Promise<StopAnswer>(resolve => { if (after !== undefined) setTimeout(resolve, after, 'lost') })
+    }
+  })
+  const routes = (none: boolean) => ({
+    connected: () => ({}),
+    pagePrinter: () => undefined,
+    noWay: () => none,
+    whoIsAt: async () => ({ who: 'unknown' as const }),
+    ways: () => [way('one'), way('two', 100)]
+  })
+  async function press (none: boolean) {
+    useStopRoutes(routes(none))
+    log = []
+    began = Date.now()
+    const seen: string[] = []
+    const outcome = sendStop(target({ name: 'Hazel' }))
+    const title = () => agreedWords({ ...stopState })?.title ?? stopState.phase
+    seen.push(title())
+    for (let at = 0; at < CANCEL_AFTER_MS + 500; at += 500) {
+      await vi.advanceTimersByTimeAsync(500)
+      seen.push(title())
+    }
+    await outcome
+    dismissStop()
+    return { seen, log }
+  }
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => {
+    useStopRoutes(null)
+    vi.useRealTimers()
+  })
+
+  it('says it did not reach from the start to the end, and sends the same at the same moments', async () => {
+    const before = await press(false)
+    const after = await press(true)
+    expect(after.log).toEqual(before.log)
+    expect([...new Set(after.seen)]).toEqual(['The stop did NOT reach Hazel.'])
+    expect(before.seen[0]).toBe('sending')
+  })
+
+  it('its own late "Stopped" is said all the same', () => {
+    expect(agreedWords({ phase: 'stopped', printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, noWay: true })?.title).toBe('Hazel stopped.')
+  })
+})
+
+describe('the line beside a stop', () => {
+  afterEach(() => {
+    useStopRoutes(null)
+    vi.useRealTimers()
+  })
+
+  it('stands where nothing can reach the printer, goes while the notice speaks of it, and goes when a way exists', async () => {
+    vi.useFakeTimers()
+    let none = true
+    useStopRoutes({ connected: () => ({}), pagePrinter: () => undefined, noWay: () => none, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
+    const wrapper = mount(NoWayLine, { propsData: { target: () => target(), name: 'Hazel' } })
+    expect(wrapper.text()).toBe("This browser can't reach Hazel. To stop it, use its own screen or unplug it.")
+    sendStop(target())
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toBe('')
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    dismissStop()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).not.toBe('')
+    none = false
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(wrapper.text()).toBe('')
+    wrapper.destroy()
+  })
+})

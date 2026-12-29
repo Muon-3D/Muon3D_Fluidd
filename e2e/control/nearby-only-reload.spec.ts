@@ -234,3 +234,42 @@ test.describe('the list of this network', () => {
     expect(new URL(page.url()).pathname).toBe('/')
   })
 })
+
+test.describe('a browser with no way to the printer (KAN-14730)', () => {
+  test.use({ signedIn: false })
+
+  const NONE = /This browser can't reach Boxwood( 367a)?\. To stop it, use its own screen or unplug it\./
+
+  test('its page says so beside the stop, and a press says at once that it did not reach', async ({ page, account }) => {
+    account.printers = []
+    // As Safari and Firefox are to this page: no local network access.
+    await lna(page, 'unsupported', IP)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    const line = page.getByTestId('stop-no-way')
+    await expect(line).toHaveText(NONE, { timeout: 30_000 })
+    await expect(headerStop(page)).toBeVisible()
+    await pressStop(page)
+    const notice = page.getByTestId('stop-notice')
+    await expect(notice).toContainText(/The stop did NOT reach Boxwood( 367a)?\./, { timeout: 1500 })
+    await expect(notice).toContainText("Stop it on the printer's screen, or unplug it.")
+    await expect(notice).toContainText('Still trying.')
+    await expect(line).toHaveCount(0)
+    await expect(notice).not.toContainText(/stopped/i)
+  })
+
+  test("in its card's menu the stop keeps its place and size, with the line under it, also on a narrow screen", async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await page.setViewportSize({ width: 320, height: 700 })
+    await page.goto(`${HOSTED}/?view=list`)
+    await page.getByRole('button', { name: /^Options for Boxwood/ }).first().click({ timeout: 30_000 })
+    const menu = page.locator('.menuable__content__active')
+    const line = menu.getByTestId('stop-no-way')
+    await expect(line).toHaveText(NONE)
+    const stop = (await menu.locator('[data-action="estop"]').boundingBox())!
+    expect(stop.height).toBeGreaterThanOrEqual(44)
+    expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual(stop.y + stop.height)
+  })
+})

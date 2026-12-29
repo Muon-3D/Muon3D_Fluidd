@@ -293,6 +293,8 @@ export interface StopRoutes {
   nameOf?: (id: string) => string | null;
   /** The names the printer with this id last gave itself, as the lists here have them; never one the person gave it. */
   namesGiven?: (id: string) => string[];
+  /** Whether it is a fact that nothing from this page can reach the printer (KAN-14730). For words only. */
+  noWay?: (target: StopTarget) => boolean;
   /** Another printer is at the target's address: its `alsoBy` is no longer kept with the entry. */
   forgetAlso?: (target: StopTarget) => void;
 }
@@ -339,6 +341,8 @@ export const stopState = Vue.observable({
   /** Failed, and what was already under way may still get there, until CANCEL_AFTER_MS. */
   trying: false,
   why: null as StopFailure | null,
+  /** As it was pressed, nothing from this page could reach the printer: said at once (KAN-14730). Words only. */
+  noWay: false,
   /** Control had no open connection to the printer when it was pressed. */
   offline: false,
   /** The address the press was for, '' for a printer only reached by its key. */
@@ -675,6 +679,8 @@ function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, othe
     stopState.newKnown = false
     stopState.nothingSent = false
     stopState.why = why
+    // "Stopped" says a way there was.
+    if (phase === 'stopped') stopState.noWay = false
     stopState.trying = trying
     if (target.otherHere) stopState.socketOther = phase === 'failed'
     stopState.proven = !!target.id && seenThere(target.id, target.apiUrl)
@@ -2477,6 +2483,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       console.error('Emergency stop: the notice could not be updated', error)
     }
     show('sending', again, null, null, true)
+    stopState.noWay = stopHasNoWay(pressed)
     sayAlso()
 
     // The socket came back while the press was waiting: it goes there too, once a connection.
@@ -2521,6 +2528,25 @@ export function tryStopAgain (target = stopShown()): Promise<StopOutcome> | null
   return outcome
 }
 
+/** Whether nothing from this page can reach `target`, by what is known this moment (KAN-14730). In doubt it can. */
+export function stopHasNoWay (target: StopTarget): boolean {
+  // Words must never cost a stop: whatever goes wrong here is doubt.
+  try {
+    const open = target.store && Vue.$socket?.connection?.readyState === PRINTER_SOCKET_OPEN ? connectedPrinter(target.store) : null
+    return !(open && samePrinter(open, target)) && !!routes?.noWay?.(target)
+  } catch (error) {
+    console.error('Emergency stop: the ways could not be judged', error)
+    return false
+  }
+}
+
+/** Whether the notice on show is of `target`'s printer. */
+export function noticeShowsFor (target: StopTarget): boolean {
+  // Both are read so that a screen that asks is told when the notice changes.
+  const { phase, printerName } = stopState
+  return phase !== 'idle' && !!printerName && !!shown && samePrinter(shown.target, target)
+}
+
 /** The printer of the press the notice shows. */
 export function stopShown (): StopTarget | undefined {
   return shown?.target
@@ -2549,6 +2575,7 @@ export function stopNotSent (printer = '') {
   stopState.stranger = false
   stopState.savedThere = false
   stopState.learnedStopped = null
+  stopState.noWay = false
   stopState.why = 'unsent'
   stopState.phase = 'failed'
 }

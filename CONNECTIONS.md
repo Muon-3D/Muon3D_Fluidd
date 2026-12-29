@@ -165,6 +165,11 @@ printer before trusting it. This page says what holds that, and what to do when 
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
    not wait for a download at the moment of the press.
 7. **A way that cannot work says so.** The page gives the reason it knows, never a guess, and offers what does work.
+   Where it is a fact that nothing from this page can reach a printer (an https page with no local network access, no secure
+   name or one that has not answered in this session, no cloud, Bluetooth, held or other way), the line beside its stop says so
+   before a press, and a press says from the start that it did not reach it (KAN-14730, `noWay` in `stop-ways.ts`). In doubt
+   nothing is said. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
+   when a list shows the printer anew, or when anything answers by its id.
 8. **A chosen way is kept.** A Bluetooth connection that drops while it opens is made again from the radio within the
    same press. It does not move to the cloud by itself (KAN-13413).
 9. **Nothing is taken down under a stop.** A connection is made afresh only once no stop is on its way. The stop waits
@@ -299,6 +304,10 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-14730: tests added only. `stop-no-way.spec.ts` (new, listed in `suite.json`) and two cases in
+  `nearby-only-reload.spec.ts`: where nothing from the page can reach a printer, what stands beside its stop and what a press
+  says, with the same sends either way.
 
 - KAN-14639, `stop-table.spec.ts`, "${name}" in "so does one during which something happens, where every stop is silent",
   the row "another printer, known here, has the address from 250 ms on": the address gets its stop at 0 and 2300 ms,

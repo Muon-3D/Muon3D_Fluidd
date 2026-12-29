@@ -24,7 +24,21 @@ function note (id: string, change: Tries) {
 }
 
 export const noteHere = (id: string, here: NonNullable<Tries['here']>) => note(id, { here })
-export const noteLanTry = (id: string, lan: NonNullable<Tries['lan']>) => note(id, { lan })
+/** A way without the name that was still being tried when the network changed: what it comes to says nothing now. */
+const lanBefore = new Set<string>()
+export function noteLanTry (id: string, lan: NonNullable<Tries['lan']>) {
+  const key = id.toLowerCase()
+  if (lan === 'asking') lanBefore.delete(key)
+  else if (lanBefore.delete(key)) return
+  note(id, { lan })
+}
+
+/** Something says this printer may be reached again (KAN-14730): what failed before is in doubt until it is tried again. */
+export function forgetFailed (id: string) {
+  const { name, lan } = triesOf(id)
+  if (name === 'unreachable') note(id, { name: undefined })
+  if (lan === 'failed') note(id, { lan: undefined })
+}
 
 export function noteNameTry (id: string, probe: Promise<SecureReach>) {
   const key = id.toLowerCase()
@@ -54,15 +68,23 @@ export async function nameAnswersFirst (id: string): Promise<boolean> {
 
 export const triesOf = (id: string): Tries => tries.by[id.toLowerCase()] ?? {}
 
-// On another network its silence says nothing any more.
+// On another network nothing heard before says anything any more (KAN-14730).
 if (typeof window !== 'undefined') {
-  const forgetHere = () => { for (const id of Object.keys(tries.by)) if (tries.by[id].here) note(id, { here: undefined }) }
-  window.addEventListener('offline', forgetHere)
-  window.addEventListener('online', forgetHere)
+  const forgetNetwork = () => {
+    for (const id of Object.keys(tries.by)) {
+      if (tries.by[id].lan === 'asking') lanBefore.add(id)
+      note(id, { here: undefined, name: undefined, lan: undefined })
+    }
+    // A question still open was asked on the other network: its answer is not written (`done`).
+    probes.clear()
+  }
+  window.addEventListener('offline', forgetNetwork)
+  window.addEventListener('online', forgetNetwork)
 }
 
 /** For tests. */
 export function forgetTries () {
   tries.by = {}
   probes.clear()
+  lanBefore.clear()
 }

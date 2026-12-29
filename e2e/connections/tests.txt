@@ -142,7 +142,9 @@ e2e/control/local-bt-any-account-7390.spec.ts :: LAN and Bluetooth stay availabl
 e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
 e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
 e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
+e2e/control/nearby-only-reload.spec.ts :: in its card's menu the stop keeps its place and size, with the line under it, also on a narrow screen
 e2e/control/nearby-only-reload.spec.ts :: its page opens it from the list of this network, and again after a reload, without saving it
+e2e/control/nearby-only-reload.spec.ts :: its page says so beside the stop, and a press says at once that it did not reach
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: a printer that answers the stop with an error got it, and is never said to have stopped (KAN-13413)
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: the emergency stop in its card's menu reaches it, with nothing opened (KAN-13413)
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: the page that asks has the emergency stop, and a press reaches the printer and leaves the question as it is (KAN-13413)
@@ -556,6 +558,15 @@ src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the 
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes to an address the list has only now
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes to its listed plain address, once it says it is this printer
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: is never sent to another printer that has the listed address now
+src/services/control/__tests__/stop-no-way.spec.ts :: %s: in doubt
+src/services/control/__tests__/stop-no-way.spec.ts :: a change of network forgets what was tried, and a question still open from before it writes nothing
+src/services/control/__tests__/stop-no-way.spec.ts :: a failure is in doubt again when the list shows the printer anew, or anything answers by its id
+src/services/control/__tests__/stop-no-way.spec.ts :: a secure name is a way until it has not answered in this session
+src/services/control/__tests__/stop-no-way.spec.ts :: an https page with no local network access, a plain address and nothing else: nothing can
+src/services/control/__tests__/stop-no-way.spec.ts :: its own late "Stopped" is said all the same
+src/services/control/__tests__/stop-no-way.spec.ts :: says it did not reach from the start to the end, and sends the same at the same moments
+src/services/control/__tests__/stop-no-way.spec.ts :: stands where nothing can reach the printer, goes while the notice speaks of it, and goes when a way exists
+src/services/control/__tests__/stop-no-way.spec.ts :: the way without the name counts, unless this page does not have it or it has failed in this session
 src/services/control/__tests__/stop-not-sent.spec.ts :: a new press of Start after it works as usual
 src/services/control/__tests__/stop-not-sent.spec.ts :: an aim that %s: the start being checked is not sent, and the notice says so
 src/services/control/__tests__/stop-not-sent.spec.ts :: ending the start throws: the notice is shown all the same

@@ -2,13 +2,13 @@
   <div
     v-if="state.phase !== 'idle'"
     class="stop-notice"
-    :class="[`stop-notice--${state.phase}`, { 'stop-notice--beside': beside }]"
-    :role="failed ? 'alert' : 'status'"
-    :aria-live="failed ? 'assertive' : 'polite'"
+    :class="[`stop-notice--${loud ? 'failed' : state.phase}`, { 'stop-notice--beside': beside }]"
+    :role="loud ? 'alert' : 'status'"
+    :aria-live="loud ? 'assertive' : 'polite'"
     data-tid="stop-notice"
   >
     <span
-      v-if="state.phase === 'sending'"
+      v-if="state.phase === 'sending' && !loud"
       class="stop-notice__dot"
     />
     <frame-icon
@@ -88,6 +88,11 @@ export default class StopNotice extends Vue {
 
   get failed (): boolean {
     return this.state.phase === 'failed'
+  }
+
+  /** Said as a failure: it is one, or nothing from this page could reach the printer as it was pressed (KAN-14730). */
+  get loud (): boolean {
+    return this.failed || (this.state.phase === 'sending' && this.state.noWay)
   }
 
   /** This one has stopped, and another one its entry was once taken for has not answered (KAN-13412). */
@@ -182,6 +187,7 @@ export default class StopNotice extends Vue {
 
   /** Whether the failed press can still get there: never left to wonder about. */
   get after (): string {
+    if (this.state.noWay && this.loud && (this.state.phase === 'sending' || this.state.trying) && this.state.why !== 'elsewhere') return 'Still trying.'
     if (!this.failed || this.state.why === 'unsent' || (this.savedThere && this.state.trying && this.state.why !== 'taken')) return ''
     if (!this.state.trying) return 'Control has given up on this stop. It will not be sent later.'
     if (this.state.why === 'taken') return `Control is still asking there for ${this.state.printerName}.`

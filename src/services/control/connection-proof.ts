@@ -1,6 +1,7 @@
 /** Which printer was last shown or named at each address (KAN-13215), for where a stop may still go. */
 
 import { idText } from '@/services/muon-cloud/ids'
+import { forgetFailed } from '@/services/muon-cloud/secure-tries'
 
 /** An address by the machine it names, however it is written: a full address, or a bare host. */
 const plain = (address: string) => {
@@ -30,6 +31,8 @@ let turns = 0
 
 export function noteSeen (id: string | null | undefined, address: string) {
   if (!id || !address) return
+  // Anything that answers by its id puts an earlier failure to reach it in doubt.
+  forgetFailed(id)
   const turn = ++turns
   for (const spelt of spellings(address)) {
     last.set(spelt, { id: idText(id), named: idText(id), turn })

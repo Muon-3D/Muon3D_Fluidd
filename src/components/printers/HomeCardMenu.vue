@@ -100,6 +100,11 @@
                   aria-hidden="true"
                 >{{ row.hint }}</kbd>
               </button>
+              <no-way-line
+                v-if="row.id === 'estop' && stopTarget"
+                :target="stopTarget"
+                :name="name"
+              />
               <div
                 v-if="description(row)"
                 :id="`${panel.id}-${row.id}-note`"
@@ -123,6 +128,8 @@ import { changedRow, holdPointer, openingPress, rowMeaning, secondClick, swallow
 import { holdPage, pinMenu } from '@/services/control/pin-menu'
 import { dropPressAt, dropSecondPress } from '@/services/control/second-press'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
+import NoWayLine from '@/components/layout/NoWayLine.vue'
+import type { StopTarget } from '@/services/control/emergency-stop'
 import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
 import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
 import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
@@ -130,7 +137,7 @@ import { homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } f
 
 let nextMenuId = 0
 
-@Component({ components: { FrameIcon, ConnectionSubmenu }, directives: { stopOnLanding, stopPress } })
+@Component({ components: { FrameIcon, ConnectionSubmenu, NoWayLine }, directives: { stopOnLanding, stopPress } })
 export default class HomeCardMenu extends Vue {
   @Prop({ type: Boolean }) readonly value!: boolean
   @Prop({ type: String, required: true }) readonly name!: string
@@ -140,6 +147,9 @@ export default class HomeCardMenu extends Vue {
 
   /** The send for the card's printer of this moment, taken as Emergency stop is pressed (stop-press.ts). */
   @Prop({ type: Function, required: true }) readonly aimStop!: () => Shot
+
+  /** Who that stop is for now: for the line beside it. */
+  @Prop({ type: Function }) readonly stopTarget?: () => StopTarget
 
   /** The card supplies a native button. This menu manages its click and keyboard events. */
   @Prop() readonly opener?: HTMLButtonElement

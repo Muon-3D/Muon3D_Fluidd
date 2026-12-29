@@ -58,6 +58,10 @@
             </v-list-item-title>
           </v-list-item-content>
         </v-list-item>
+        <no-way-line
+          :target="stopTarget"
+          :name="name"
+        />
         <v-divider
           v-if="actions.length"
           class="my-2"
@@ -96,15 +100,16 @@ import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { enterPress } from '@/directives/stop-press'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
+import NoWayLine from '@/components/layout/NoWayLine.vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
-import { changedRow, holdPointer, openingPress, pressCardStop, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
+import { cardStopTarget, changedRow, holdPointer, openingPress, pressCardStop, rowMeaning, secondClick, swallowedClick, type OpeningPress } from '@/services/control/card-stop'
 import { holdPage } from '@/services/control/pin-menu'
 import { dropPressAt, dropSecondPress } from '@/services/control/second-press'
 
 const MENU_PX = 260
 const LEAST_PX = 140
 
-@Component({ components: { FrameIcon }, directives: { stopOnLanding, stopPress } })
+@Component({ components: { FrameIcon, NoWayLine }, directives: { stopOnLanding, stopPress } })
 export default class TileActions extends Vue {
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: Array, required: true }) readonly actions!: CardAction[]
@@ -116,6 +121,11 @@ export default class TileActions extends Vue {
 
   /** The button's name, where "Options for" is taken by another menu of the same printer. */
   @Prop({ type: String, default: '' }) readonly label!: string
+
+  /** Who the menu's stop is for, as a press would take it now: for the line beside it. */
+  stopTarget () {
+    return cardStopTarget(this.entry!, this.name, this.$store)
+  }
 
   opened: OpeningPress = null
 

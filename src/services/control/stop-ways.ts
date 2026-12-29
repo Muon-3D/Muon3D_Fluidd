@@ -10,6 +10,7 @@
  * Every press dials the printer's own way anew, whatever was refused before it (KAN-14048): the ways over a held connection
  * send on it, and the ways beside them make their own.
  */
+import Vue from 'vue'
 import { heardThere, namedLast, noteAnotherThere, noteSeen, seenThere, spellings, useAliases } from './connection-proof'
 import { signInFor } from './sign-in'
 import { openLine, socketOf, type StopLine } from './stop-socket'
@@ -26,6 +27,8 @@ import { CLOUD_NEARBY_TTL_MS, freshNearby } from '@/services/muon-cloud/local-pr
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
+import { forgetFailed, triesOf } from '@/services/muon-cloud/secure-tries'
+import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
 import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetFor } from '@/services/muon-cloud/wt-route'
@@ -891,7 +894,69 @@ function savedEntry (entry: object | string): InstanceConfig | undefined {
   return typeof entry === 'string' ? list.find(i => i.stopMark === entry) : list[entryIn(list, entry as InstanceConfig)]
 }
 
+/** What the lists say of each printer by its id, as they were last seen here: '' for one that has gone from them. */
+const listedAs = new Map<string, string>()
+
+/** Each listed printer's name, addresses and certificates, as one text: changed, it is read again (`listChanged`).
+ */
+function listings (): string {
+  try {
+    const cloud = (discoveryState.cloud ?? []).map(p => [idText(p.printerId), JSON.stringify([p.secureName, p.localAddrs, p.wt?.cert_hashes, p.stopAt])])
+    const found = (discoveryState.found ?? []).filter(p => p.endpointId).map(p => [idText(p.endpointId), JSON.stringify([p.host, p.aliases])])
+    return JSON.stringify([...cloud, ...found].sort())
+  } catch {
+    return '[]'
+  }
+}
+
+/** Shown anew by a list (gone and back, or with another address, name or certificate): earlier failures are in doubt. */
+function listChanged (text: string) {
+  const now = new Map<string, string>()
+  for (const [id, as] of JSON.parse(text) as Array<[string, string]>) now.set(id, `${now.get(id) ?? ''}${as}`)
+  for (const [id, as] of now) {
+    if (listedAs.has(id) && listedAs.get(id) !== as) forgetFailed(id)
+    listedAs.set(id, as)
+  }
+  for (const id of listedAs.keys()) if (!now.has(id)) listedAs.set(id, '')
+}
+
+new Vue().$watch(listings, listChanged, { immediate: true })
+
+/** A request from this https page to `url` never leaves it, or the printer's secure name has not answered in this session. */
+function shutFromHere (url: string, id: string): boolean {
+  // This computer itself is not shut in.
+  if (/^http:\/\//i.test(url)) return !/^http:\/\/(localhost|127\.[\d.]+|\[::1\])(?=[:/]|$)/i.test(url)
+  try {
+    return !!id && triesOf(id).name === 'unreachable' && isPrinterSecureOrigin(new URL(url))
+  } catch {
+    return false
+  }
+}
+
+/** The way without the name may still work: it is offered to this browser, and has not failed in this session. */
+function wtMayWork (id: string): boolean {
+  const { lan } = triesOf(id)
+  return offersLan(id) && lan !== 'missing' && lan !== 'failed'
+}
+
+/**
+ * Whether it is a fact that nothing from this page can reach `target` (KAN-14730). In doubt it is not: whatever might still get
+ * there, or has not been tried, or is not known yet, says no. For words only: what is sent, and when, does not depend on it.
+ */
+function noWay (target: StopTarget): boolean {
+  if (location.protocol !== 'https:' || lnaSupported() || cloudState.account) return false
+  // Until the list of this network has been read, the printer's secure name may not be known here.
+  if (!discoveryState.cloudChecked) return false
+  const key = String(target.id || target.alsoBy || '')
+  const id = key ? cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key : ''
+  if (id && (cloudRouteOpen(id) || backgroundBluetoothFor(id) || wantsBluetoothFor(id) || heldConnection(id) || heldLanSession(id) || wtMayWork(id))) return false
+  const urls = [target.apiUrl, ...(id ? [...otherAddresses(target, id), ...listedAddresses(id)] : [])].filter(url => !!url)
+  // With no address at all nothing says which ways it has.
+  return !!urls.length && urls.every(url => shutFromHere(url, id))
+}
+
 export const stopRoutes: StopRoutes = {
+  noWay,
   connected: () => ({ ...connected(), slug: router.currentRoute?.params?.printer }),
   knows: knownPrinter,
   anotherLastAt,
