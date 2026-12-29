@@ -75,9 +75,9 @@
       <span class="welcome__search-text">
         {{ searching ? 'Looking on this network…' : unfinished || 'Nothing found on this network yet.' }}
         <span
-          v-if="network"
+          v-if="networkLabel"
           class="dim"
-        > {{ network }}</span>
+        > {{ networkLabel }}</span>
       </span>
       <button
         type="button"
@@ -187,6 +187,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import BluetoothWhyText from './BluetoothWhyText.vue'
 import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
+import { specificScanNetwork } from '@/services/muon-cloud/scan-network'
 
 /**
  * Deterministic triangular lattice of hanging threads anchored to the top plate
@@ -257,6 +258,10 @@ export default class PrintersWelcome extends Vue {
 
   @Prop({ type: Boolean })
   readonly connecting!: boolean
+
+  get networkLabel (): string {
+    return specificScanNetwork(this.network)
+  }
 }
 </script>
 
@@ -349,10 +354,25 @@ export default class PrintersWelcome extends Vue {
   .welcome__ways {
     width: 100%;
     text-align: left;
+
+    .row {
+      flex-wrap: wrap;
+
+      .row__text { flex: 1 1 140px; }
+      .row__title { white-space: normal; }
+    }
+
+    .btn--sm {
+      height: auto;
+      min-height: 32px;
+      padding-top: 4px;
+      padding-bottom: 4px;
+    }
   }
 
   .welcome__wrap {
     white-space: normal;
+    overflow-wrap: anywhere;
   }
   .welcome__find {
     margin: 0;
@@ -371,7 +391,7 @@ export default class PrintersWelcome extends Vue {
   }
   .welcome__bt-note {
     margin: 0;
-    padding: 0 14px;
+    padding: 10px 16px;
     color: var(--m3d-text-muted);
     font-size: 13px;
   }

@@ -10,7 +10,21 @@
       parts
       @old="old = $event"
       @screen="screenOpen = $event"
-    />
+      @parts-shown="partsShown = $event"
+    >
+      <template #status>
+        <div
+          v-if="chips.length && partsShown"
+          class="ov-stage__chips"
+        >
+          <span
+            v-for="chip in chips"
+            :key="chip"
+            class="ov-stage__chip"
+          >{{ chip }}</span>
+        </div>
+      </template>
+    </m1-live>
     <span
       v-if="badge"
       class="ov-stage__badge"
@@ -23,7 +37,7 @@
       {{ badge }}
     </span>
     <div
-      v-if="chips.length"
+      v-if="chips.length && !partsShown"
       class="ov-stage__chips"
     >
       <span
@@ -70,6 +84,9 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
 
   /** The printer's own screen lies over the stage, with a line of its own at the top: what stands on the stage would show through. */
   screenOpen = false
+
+  /** Whether M1Parts is mounted and owns the bottom chip stack. */
+  partsShown = false
 
   /** Offline while the printer isn't there, so the live M1 lets go and the picture shows. */
   get stageState (): 'offline' | 'printing' | 'idle' {
