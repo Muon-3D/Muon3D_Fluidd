@@ -814,10 +814,40 @@
       top: calc(var(--muon-bar-height) + 4px);
       padding: 4px 10px;
       gap: 4px 8px;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 1fr) auto auto;
+      // Keep a touch target clear above the bottom tabs on short viewports.
+      // Without printer cards, leave half the remaining room for the page.
+      max-height: min(var(--notice-space, calc(var(--notice-room) / 2)), calc(var(--notice-room) - 72px - env(safe-area-inset-bottom, 0px)));
+
+      .stop-notice__text {
+        grid-area: 1 / 2 / 2 / -1;
+        align-self: stretch;
+        max-height: 100%;
+      }
+
+      .stop-notice__more {
+        grid-area: 2 / 1 / 3 / -1;
+        align-items: center;
+        justify-content: space-between;
+        font-size: max(12px, 0.75em);
+        line-height: 1.1;
+
+        small { font-size: inherit; }
+      }
+
+      &:where([data-overflow]) .stop-notice__more { display: flex; }
+
+      [data-tid="stop-try-again"], [data-tid="stop-not-mine"] {
+        grid-area: 3 / 1 / 4 / 3;
+        justify-self: start;
+      }
+
+      .stop-notice__close { grid-area: 3 / 3; }
     }
 
     .stop-notice__text {
-      max-height: 56px;
       overflow-y: auto;
       overscroll-behavior: contain;
       line-height: 1.25;
@@ -843,11 +873,13 @@
     .home-card-menu[data-pinned]
   ) .stop-notice {
     top: calc(var(--muon-bar-height) + 4px);
+    display: flex;
     height: 44px;
+    max-height: none;
     padding-block: 2px;
     flex-wrap: nowrap;
 
-    .stop-notice__icon, .stop-notice__dot, .stop-notice__close, [data-tid="stop-not-mine"] { display: none; }
+    .stop-notice__more, .stop-notice__icon, .stop-notice__dot, .stop-notice__close, [data-tid="stop-not-mine"] { display: none; }
 
     @media (width < 400px) {
       padding-inline: 6px;
@@ -890,7 +922,36 @@
       }
     }
 
-    // Keep the entire title available to scroll if the short wording failed.
+    // If the short wording failed, keep the original text scrollable above
+    // the same advice, with retry still occupying the whole right edge.
+    &.stop-notice--fallback {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 1fr) auto;
+      row-gap: 0;
+
+      .stop-notice__text {
+        grid-area: 1 / 1;
+        align-self: stretch;
+        line-height: 1.05;
+      }
+
+      &[data-overflow] .stop-notice__more {
+        display: flex;
+        grid-area: 2 / 1;
+        justify-content: space-between;
+        font-size: 13px;
+        line-height: 1.1;
+
+        small { font-size: inherit; }
+      }
+
+      [data-tid="stop-try-again"] {
+        grid-column: 2;
+        grid-row: 1 / 3;
+      }
+    }
+
     .stop-notice__text { max-height: 40px; }
     .stop-notice__text--paired strong {
       overflow: hidden;

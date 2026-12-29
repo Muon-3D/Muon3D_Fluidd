@@ -324,11 +324,73 @@ describe('KAN-14806 visual strip', () => {
     w.destroy()
   })
 
+  it('fits above the first visible dots at page top and rechecks overflow after a resize', async () => {
+    let resize!: () => void
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor (callback: () => void) { resize = callback }
+      observe () {}
+      disconnect = disconnect
+    })
+    vi.stubGlobal('scrollY', 40)
+    const page = document.createElement('main')
+    page.className = 'muon-main printers'
+    page.innerHTML = '<button class="printer-more" hidden></button><button class="printer-more"></button>'
+    document.body.append(page)
+    const w = show({ phase: 'failed', why: 'unconfirmed', noWay: false })
+    try {
+      const notice = w.get(NOTICE).element as HTMLElement
+      notice.style.display = 'grid'
+      notice.style.rowGap = '4px'
+      const text = w.get('.stop-notice__text').element
+      vi.spyOn(notice, 'getBoundingClientRect').mockReturnValue({ top: 60 } as DOMRect)
+      vi.spyOn(page.lastElementChild!, 'getBoundingClientRect').mockReturnValue({ top: 210, width: 44 } as DOMRect)
+      Object.defineProperties(text, { scrollHeight: { value: 180 }, clientHeight: { value: 90, configurable: true } })
+      resize()
+      expect(notice.style.getPropertyValue('--notice-space')).toBe('186px')
+      expect(notice.hasAttribute('data-overflow')).toBe(true)
+      page.remove()
+      Object.defineProperty(w.get('.stop-notice__more').element, 'offsetHeight', { value: 16 })
+      Object.defineProperty(text, 'clientHeight', { value: 160 })
+      resize()
+      expect(notice.style.getPropertyValue('--notice-space')).toBe('')
+      expect(notice.hasAttribute('data-overflow')).toBe(false)
+      // On a tall page the viewport can shrink without resizing a single line or the page.
+      Object.defineProperty(text, 'clientHeight', { value: 100 })
+      window.dispatchEvent(new Event('resize'))
+      expect(notice.hasAttribute('data-overflow')).toBe(true)
+      disconnect.mockClear()
+      stopState.phase = 'idle'
+      await w.vm.$nextTick()
+      expect(disconnect).toHaveBeenCalled()
+      notice.removeAttribute('data-overflow')
+      window.dispatchEvent(new Event('resize'))
+      expect(notice.hasAttribute('data-overflow')).toBe(false)
+    } finally {
+      w.destroy()
+      page.remove()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps the scrolling hint and advice outside the words and out of the announcement', () => {
+    const w = show({ phase: 'failed', why: 'elsewhere', noWay: false })
+    const more = w.get('.stop-notice__more')
+    expect(more.attributes('aria-hidden')).toBe('true')
+    expect(more.attributes('hidden')).toBeDefined()
+    expect(more.get('small').text()).toBe('Use its screen or unplug')
+    expect(more.text()).toContain('More')
+    expect(w.get('.stop-notice__text').text()).not.toContain('Use its screen or unplug')
+    w.destroy()
+  })
+
   it('keeps the full title, detail and retry if the short wording fails', () => {
     const fault = vi.spyOn(words, 'stripVerdict').mockImplementationOnce(() => { throw new Error() })
     try {
       const w = show({ phase: 'failed', why: 'unconfirmed', noWay: false, printerName: name })
       expect(w.find('.stop-notice__strip').exists()).toBe(false)
+      expect(w.get(NOTICE).classes()).toContain('stop-notice--fallback')
+      expect(w.get('.stop-notice__more small').text()).toBe('Use its screen or unplug')
       expect(w.get('.stop-notice__text').classes()).not.toContain('stop-notice__text--paired')
       expect(w.get('strong').text()).toBe(`${name}'s stop is not confirmed. ${words.OR_ELSE}`)
       expect(w.get('.stop-notice__text').text()).toContain('It will not be sent later.')

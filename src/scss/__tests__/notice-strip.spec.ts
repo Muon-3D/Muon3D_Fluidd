@@ -34,6 +34,7 @@ describe('KAN-14806 notice strip', () => {
     app.innerHTML = `<div class="stop-notice">
       <i class="stop-notice__icon"></i>
       <div class="stop-notice__text stop-notice__text--paired"><strong>Title</strong><span>Detail</span></div>
+      <div class="stop-notice__more" hidden><small>Use its screen or unplug</small>More</div>
       <div class="stop-notice__strip" hidden><b>Not confirmed</b><bdi>M1</bdi><small>Use its screen or unplug</small></div>
       <button data-tid="stop-try-again" class="cbtn cbtn--danger">Try again</button>
       <button data-tid="stop-not-mine"></button><button class="stop-notice__close"></button>
@@ -48,6 +49,23 @@ describe('KAN-14806 notice strip', () => {
   it('falls back as a whole without :has(), including the clearance and pinned menu', () => {
     const fallback = withHas(false)
     expect(fallback).not.toMatch(/--notice-edge|--notice-room|--pin-inset|stop-notice|stop-not-mine/)
+  })
+
+  it('has no height limit above the phone breakpoint with no layer', () => {
+    sheet.textContent = withHas(true)
+    for (const selector of ['.stop-notice', '.stop-notice__text']) {
+      expect(['', 'none']).toContain(style(selector).maxHeight)
+    }
+    expect(style('.stop-notice__more').display).toBe('none')
+  })
+
+  it('fits the phone notice above the menu and shows the cue only for scrolling words', () => {
+    expect(style('.stop-notice').maxHeight).toContain('var(--notice-space')
+    expect(style('.stop-notice__more').display).toBe('none')
+    app.querySelector('.stop-notice')!.setAttribute('data-overflow', '')
+    expect(style('.stop-notice__more').display).toBe('flex')
+    app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')
+    expect(style('.stop-notice__more').display).toBe('none')
   })
 
   it('gives retry a fixed width in the narrow strip', () => {
@@ -84,11 +102,26 @@ describe('KAN-14806 notice strip', () => {
 
   it('leaves the full title readable when there is no short wording', () => {
     app.querySelector('.stop-notice__strip')!.remove()
+    app.querySelector('.stop-notice')!.classList.add('stop-notice--fallback')
     app.querySelector('.stop-notice__text')!.classList.remove('stop-notice__text--paired')
     app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')
     expect(style('strong').whiteSpace).not.toBe('nowrap')
     expect(style('.stop-notice__text').overflowY).toBe('auto')
     expect(style('.stop-notice__text').position).not.toBe('absolute')
+  })
+
+  it('keeps advice and a cue beside a scrolling fallback when the strip wording fails', () => {
+    app.querySelector('.stop-notice__strip')!.remove()
+    app.querySelector('.stop-notice')!.classList.add('stop-notice--fallback')
+    app.querySelector('.stop-notice__text')!.classList.remove('stop-notice__text--paired')
+    app.querySelector('.stop-notice')!.setAttribute('data-overflow', '')
+    app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')
+    for (const narrow of [false, true]) {
+      sheet.textContent = withHas(true, narrow)
+      expect(style('.stop-notice__more').display).toBe('flex')
+      expect(style('.stop-notice').height).toBe('44px')
+      expect(style('[data-tid="stop-try-again"]').gridRow).toBe('1/3')
+    }
   })
 
   it('limits scrolling to the words with an ordinary dialog, inactive menus and a header stop', () => {

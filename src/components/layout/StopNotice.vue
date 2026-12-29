@@ -2,7 +2,7 @@
   <div
     v-if="state.phase !== 'idle'"
     class="stop-notice"
-    :class="[`stop-notice--${loud ? 'failed' : state.phase}`, { 'stop-notice--beside': beside }]"
+    :class="[`stop-notice--${loud ? 'failed' : state.phase}`, { 'stop-notice--beside': beside, 'stop-notice--fallback': !verdict }]"
     :role="loud ? 'alert' : 'status'"
     :aria-live="loud ? 'assertive' : 'polite'"
     data-tid="stop-notice"
@@ -17,6 +17,7 @@
       class="stop-notice__icon"
     />
     <div
+      ref="words"
       class="stop-notice__text"
       :class="{ 'stop-notice__text--paired': verdict }"
     >
@@ -34,6 +35,15 @@
       <span v-if="after">{{ after }}</span>
     </div>
     <div
+      ref="more"
+      hidden
+      aria-hidden="true"
+      class="stop-notice__more"
+    >
+      <small v-if="secondLine">{{ secondLine }}</small>
+      <span>↕ More</span>
+    </div>
+    <div
       v-if="verdict"
       hidden
       aria-hidden="true"
@@ -41,8 +51,7 @@
     >
       <b>{{ verdict }}</b>
       <bdi v-if="state.phase !== 'none'">{{ state.printerName }}</bdi>
-      <small v-if="loud">Use its screen or unplug</small>
-      <small v-else-if="beside">Another printer: no answer</small>
+      <small v-if="secondLine">{{ secondLine }}</small>
     </div>
     <button
       v-if="failed && state.why !== 'unsent'"
@@ -97,6 +106,7 @@ const SHOWS_MS = 6000
  */
 @Component({ directives: { stopOnLanding, stopPress } })
 export default class StopNotice extends Vue {
+  private stopWatchingRoom: (() => void) | null = null
   state = stopState
   timer: number | null = null
 
@@ -112,6 +122,11 @@ export default class StopNotice extends Vue {
   /** This one has stopped, and another one its entry was once taken for has not answered (KAN-13412). */
   get beside (): boolean {
     return this.state.phase === 'stopped' && this.state.silentOther
+  }
+
+  get secondLine (): string {
+    if (this.loud) return 'Use its screen or unplug'
+    return this.beside ? 'Another printer: no answer' : ''
   }
 
   // A missing strip leaves the original notice text in place.
@@ -223,7 +238,56 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped' || this.state.phase === 'none') this.timer = window.setTimeout(dismissStop, SHOWS_MS)
   }
 
+  mounted () {
+    this.watchRoom()
+  }
+
+  updated () {
+    this.watchRoom()
+  }
+
+  // Measure only while the notice exists. Observe the page and individual lines, not
+  // the capped box whose height changes when the hint appears.
+  watchRoom () {
+    this.stopWatchingRoom?.()
+    this.stopWatchingRoom = null
+    const words = this.$refs.words as HTMLElement | undefined
+    if (!words || typeof ResizeObserver === 'undefined') return
+    const notice = this.$el as HTMLElement
+    const more = this.$refs.more as HTMLElement
+    const fit = () => {
+      // Only the phone layout and the fallback for a missing strip can scroll.
+      const style = getComputedStyle(notice)
+      if (style.display !== 'grid') return
+      // Use the page position so scrolling doesn't move the buttons under a press.
+      let space = ''
+      for (const button of Array.from(document.querySelectorAll('.printers .printer-more'))) {
+        const dots = button.getBoundingClientRect()
+        if (!dots.width) continue
+        const room = dots.top + window.scrollY - notice.getBoundingClientRect().top - 4
+        space = `${Math.floor(room)}px`
+        break
+      }
+      notice.style.setProperty('--notice-space', space)
+
+      // Would the words fit if we gave back the hint and its row gap?
+      const hint = more.offsetHeight
+      const available = words.clientHeight + (hint ? hint + parseFloat(style.rowGap) : 0)
+      notice.toggleAttribute('data-overflow', words.scrollHeight > available)
+    }
+    const observer = new ResizeObserver(fit)
+    const main = document.querySelector('.muon-main')
+    if (main) observer.observe(main)
+    for (const line of Array.from(words.children)) observer.observe(line)
+    window.addEventListener('resize', fit)
+    this.stopWatchingRoom = () => {
+      window.removeEventListener('resize', fit)
+      observer.disconnect()
+    }
+  }
+
   beforeDestroy () {
+    this.stopWatchingRoom?.()
     this.clear()
   }
 
