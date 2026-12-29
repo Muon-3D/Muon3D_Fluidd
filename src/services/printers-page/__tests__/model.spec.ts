@@ -672,7 +672,13 @@ it('gives cards and rows only the last values and time after a foreign error or 
   const tempsAt = new Date(2026, 0, 2, 15, 4, 5).getTime()
   const read = (state: ForeignStatus['state'], age: number) => {
     const status: ForeignStatus = {
-      state, tempsAt, message: null, file: null, progress: null, timeLeft: null, cameraUrl: null,
+      state,
+      tempsAt,
+      message: null,
+      file: null,
+      progress: null,
+      timeLeft: null,
+      cameraUrl: null,
       temps: [{ id: 'nozzle', actual: 61, target: 0 }, { id: 'bed', actual: -25, target: null }, { id: 'chamber', actual: 34, target: null }]
     }
     return printersPage(sources({ foreign: [entry('item', { section: 'foreign', foreign: { record, status } })], now: tempsAt + age })).other[0].heaterLines
