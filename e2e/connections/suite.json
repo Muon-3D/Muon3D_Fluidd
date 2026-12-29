@@ -41,6 +41,14 @@
       ]
     },
     {
+      "file": "connections/found-14760.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/free-connection.spec.ts",
       "browsers": [
         "chromium"
@@ -480,14 +488,17 @@
     "src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts",
     "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
     "src/components/printers/__tests__/NewKeyNote.spec.ts",
+    "src/components/printers/__tests__/PrintersParts.spec.ts",
     "src/components/printers/__tests__/SamePrinterQuestion.spec.ts",
     "src/components/printers/__tests__/open-stays-put-13863.spec.ts",
+    "src/components/settings/__tests__/OneLayoutSettings.spec.ts",
     "src/mixins/__tests__/printer-entries-bluetooth.spec.ts",
     "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
     "src/mixins/__tests__/printer-entries-search-14142.spec.ts",
     "src/mixins/__tests__/reconnect-secure-name.spec.ts",
     "src/plugins/__tests__/socket-make-way.spec.ts",
     "src/plugins/__tests__/socket-page-waits.spec.ts",
+    "src/router/__tests__/managed-path.spec.ts",
     "src/services/connection/__tests__/route-label.spec.ts",
     "src/services/connection/__tests__/view.spec.ts",
     "src/services/control/__tests__/after-stops.spec.ts",
@@ -580,6 +591,7 @@
     "src/services/muon-cloud/__tests__/saved-address.spec.ts",
     "src/services/muon-cloud/__tests__/saved-plain-status.spec.ts",
     "src/services/muon-cloud/__tests__/saved-secure-status.spec.ts",
+    "src/services/muon-cloud/__tests__/searchRows.spec.ts",
     "src/services/muon-cloud/__tests__/signout-under-a-stop.spec.ts",
     "src/services/muon-cloud/__tests__/silent-session.spec.ts",
     "src/services/muon-cloud/__tests__/stop-access-offline.spec.ts",
@@ -593,6 +605,7 @@
     "src/services/muon-cloud/__tests__/wt-review2.spec.ts",
     "src/services/muon-cloud/__tests__/wt-route.spec.ts",
     "src/services/muon-cloud/__tests__/wt-wasm.spec.ts",
+    "src/services/muon-setup/__tests__/find-14760.spec.ts",
     "src/services/printer-pages/__tests__/cloud-slug.spec.ts",
     "src/services/printer-pages/__tests__/open-by-address.spec.ts",
     "src/services/printer-pages/__tests__/open-fast-fallback.spec.ts",
@@ -607,12 +620,14 @@
     "src/services/printers-page/__tests__/places.spec.ts",
     "src/services/secure-origin/__tests__/hosted.spec.ts",
     "src/services/secure-origin/__tests__/secure-origin.spec.ts",
+    "src/services/updates/__tests__/after-print.spec.ts",
     "src/store/__tests__/init-discovery-13765.spec.ts",
     "src/store/config/__tests__/one-entry-13412.spec.ts",
     "src/store/printer/__tests__/bluetooth-lean-subscribe.spec.ts",
     "src/store/server/__tests__/bluetooth-state-first.spec.ts",
     "src/store/version/__tests__/updated-reload.spec.ts",
-    "src/util/__tests__/reload-waits-for-stop.spec.ts"
+    "src/util/__tests__/reload-waits-for-stop.spec.ts",
+    "src/views/__tests__/SetupFind-14760.spec.ts"
   ],
   "unsteady": [
     {

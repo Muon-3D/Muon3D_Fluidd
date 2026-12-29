@@ -20,7 +20,7 @@ const SLUG = 'boxwood-367a'
 const ID = '3fa9c0de'.repeat(8)
 const NAME = 'Boxwood 367a'
 
-async function behind (page: Page, origin: string, socket: RegExp) {
+async function behind (page: Page, origin: string, socket: RegExp, order?: string[]) {
   await page.route(`${origin}/**`, async route => {
     const url = new URL(route.request().url())
     try {
@@ -31,6 +31,7 @@ async function behind (page: Page, origin: string, socket: RegExp) {
     }
   })
   await page.routeWebSocket(socket, ws => {
+    order?.push('socket')
     const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
     const waiting: Array<string | Buffer> = []
     server.on('open', () => { for (const m of waiting.splice(0)) server.send(m) })
@@ -61,7 +62,9 @@ interface List { rows: unknown[], status: number, delay: number, held?: Promise<
 async function hosted (page: Page, list: List) {
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    // Only the local Vite stand-in should see this forwarded Host, including in Firefox.
+    const host = 'localhost:' + VITE_PORT
+    const response = await route.fetch({ url: 'http://' + host + url.pathname + url.search, headers: { ...route.request().headers(), host } })
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
@@ -81,10 +84,10 @@ async function hosted (page: Page, list: List) {
 }
 
 /** The printer behind its certificate: every request and its socket go to the mock. Returns what was asked of the name. */
-async function certificate (page: Page) {
+async function certificate (page: Page, order?: string[]) {
   const asked: string[] = []
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-  await behind(page, `https://${SECURE}`, new RegExp(`^wss://${SECURE}/websocket`))
+  await behind(page, `https://${SECURE}`, new RegExp(`^wss://${SECURE}/websocket`), order)
   await page.route(`https://${SECURE}/server/muon/identity`, route => route.fulfill({
     json: { name: NAME, display: NAME, endpoint_id: ID, derived_name: 'boxwood', suffix: '367a' },
     headers: { 'access-control-allow-origin': '*' }
@@ -372,6 +375,69 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     await keepsItsPlace(headerStop(page), line)
   })
 
+  // A saved link on a cold tab has nobody else to start the nearby read.
+  test('KAN-14760: signed out, the unlinked printer proves its identity before the first secure socket', async ({ page, account }) => {
+    account.printers = []
+    await savedHere(page, NAME)
+    const order: string[] = []
+    await certificate(page, order)
+    await page.route(`https://${SECURE}/server/muon/identity`, async route => {
+      order.push('identity')
+      await route.fallback()
+    })
+    const plain: string[] = []
+    await page.routeWebSocket(/^ws:\/\//, socket => { plain.push(socket.url()); return socket.close() })
+    await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(temperature(page)).toBeVisible()
+    expect(order[0]).toBe('identity')
+    expect(order).toContain('socket')
+    expect(plain).toEqual([])
+  })
+
+  // A router may leave the name hanging. The next step must appear while that request is still open.
+  test('KAN-14760: a hidden secure name leaves instructions without waiting for a timeout', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    await savedHere(page, NAME)
+    await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await page.route(`https://${SECURE}/**`, async route => { await held; await route.abort().catch(() => {}) })
+    try {
+      const attempted = page.waitForRequest(r => r.url().startsWith('https://' + SECURE + '/'))
+      await page.goto(`${HOSTED}/${SLUG}`)
+      await attempted
+      await expect(page.getByTestId('printer-opening')).toContainText(/secure name.*same network/, { timeout: 4500 })
+      await expect(headerStop(page)).toBeVisible()
+      await expectOnlyWho(page)
+    } finally {
+      release()
+    }
+  })
+
+  // A namesake behind the certificate cannot inherit the saved identity.
+  test('KAN-14760: a mismatched secure identity on a saved link gets no socket', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    await savedHere(page, NAME)
+    await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
+    await certificate(page)
+    const sockets: string[] = []
+    await page.routeWebSocket(`wss://${SECURE}/**`, socket => { sockets.push(socket.url()); return socket.close() })
+    await page.route(`https://${SECURE}/server/muon/identity`, route => route.fulfill({
+      json: { endpoint_id: 'cd'.repeat(32), display: NAME }, headers: { 'access-control-allow-origin': '*' }
+    }))
+    const reply = page.waitForResponse(r => r.url() === `https://${SECURE}/server/muon/identity`)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await reply
+    await expect(page.getByTestId('printer-opening')).toContainText(/different printer/i)
+    expect(sockets).toEqual([])
+    expect(await savedPrinters(page)).toContain(ID)
+    await expectOnlyWho(page)
+  })
+
+  // The list must start once the loader is gone, even when no other page ran first.
   test('KAN-14760: a fresh saved page reads once after paint and explains an empty list', async ({ page, account }) => {
     account.printers = []
     await lna(page, 'unsupported', IP)
@@ -401,6 +467,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     await expectOnlyWho(page)
   })
 
+  // An unavailable service is not evidence that the printer is absent.
   test('KAN-14760: a service error on a saved page leaves reachability unknown', async ({ page, account }) => {
     account.printers = []
     await lna(page, 'unsupported', IP)
@@ -413,6 +480,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     await expectOnlyWho(page)
   })
 
+  // A late reply must still bring the waiting page to live readings.
   test('KAN-14760: a saved page takes the secure name when the list answers after the wait', async ({ page, account }) => {
     account.printers = []
     await lna(page, 'unsupported', IP)
@@ -434,6 +502,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     await expectOnlyWho(page)
   })
 
+  // A card opens its own page with or without browser support for a local address.
   for (const mode of ['unsupported', 'granted'] as const) {
     test(`KAN-14760: pressing a saved card opens its page with local access ${mode}`, async ({ page, account }) => {
       account.printers = []

@@ -256,6 +256,18 @@ printer before trusting it. This page says what holds that, and what to do when 
 | The printer's hotspot | By address, on the hotspot | by address only |
 | Unencrypted | Only after a yes, where the browser can | yes, Chromium only |
 
+## Saved links and first setup (KAN-14760)
+
+A saved printer's page asks for the nearby list after first paint if nobody has started that read.
+A usable name or pinned WebTransport route can arrive before the second network answer. Check the
+saved endpoint, the current page and any work in progress before taking a late route. A failed
+lookup leaves reachability unknown. Explicit reads stay independent.
+
+On Home, a missing account link alone says nothing about setup. Use the identity's setup state.
+Automatic checks require local permission already granted. The hosted setup link opens the finder
+on request. Its QR hint only filters candidates. Check the whole endpoint ID before starting setup
+and ask before using an unencrypted connection. The printer's own setup page stays local.
+
 ## The suite
 
 ```
@@ -322,6 +334,12 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-14760 adds route, setup and installed-version tests to the suite and fault ledger.
+  `found-14760.spec.ts` covers a mixed network, a directed link and update recovery. The saved-page
+  cases in `nearby-only-reload.spec.ts` also check identity before a socket and instructions while
+  the name is silent. Both files run in Chromium, WebKit and Firefox. The local forwarder sends
+  Vite its own Host so Firefox can load the fixture. WebTransport with real pins still needs a printer.
 
 - KAN-14760, `nearby-only-reload.spec.ts`, "its page opened directly, the list of this network not read: no line says
   the printer cannot be reached, and a press sends the stop". A saved page now asks once, so the test holds the answer

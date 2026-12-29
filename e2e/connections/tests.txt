@@ -10,6 +10,10 @@ e2e/connections/auto-settles-14567.spec.ts :: KAN-14567: the stop closes a half-
 e2e/connections/auto-settles-14567.spec.ts :: KAN-14567: the stop reaches the same host while Connect locally awaits HTTP identity
 e2e/connections/back-elsewhere.spec.ts :: KAN-14142: a printer that comes back at another address is found by its name and opened there
 e2e/connections/closed.spec.ts :: no address outside this computer is reached, by a request or a WebSocket: refused at once
+e2e/connections/found-14760.spec.ts :: KAN-14760: Set up here finds the only new printer on a mixed network
+e2e/connections/found-14760.spec.ts :: KAN-14760: just the new printer offers setup and its card starts that printer
+e2e/connections/found-14760.spec.ts :: KAN-14760: the QR link never starts setup on a mismatched printer
+e2e/connections/found-14760.spec.ts :: KAN-14760: update recovery follows the reported version, affected ${affected}
 e2e/connections/free-connection.spec.ts :: KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one
 e2e/connections/free-connection.spec.ts :: KAN-14142: a press reaches the printer in time while pages of three origins search
 e2e/connections/free-connection.spec.ts :: KAN-14142: a press reaches the printer in time while two tabs search and its own ways to other addresses are silent
@@ -146,9 +150,12 @@ e2e/control/live-online-status.spec.ts :: the open printer page that said Offlin
 e2e/control/local-bt-any-account-7390.spec.ts :: LAN and Bluetooth stay available through owner sign-out and a non-owner account switch
 e2e/control/nearby-only-reload.spec.ts :: ${view}: while a menu is open no row moves, whether a way appears or is lost
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a fresh saved page reads once after paint and explains an empty list
+e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a hidden secure name leaves instructions without waiting for a timeout
+e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a mismatched secure identity on a saved link gets no socket
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a saved page takes the secure name when the list answers after the wait
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a service error on a saved page leaves reachability unknown
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: pressing a saved card opens its page with local access ${mode}
+e2e/control/nearby-only-reload.spec.ts :: KAN-14760: signed out, the unlinked printer proves its identity before the first secure socket
 e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
 e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
 e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
@@ -467,11 +474,59 @@ src/components/printers/__tests__/NewKeyNote.spec.ts :: says what may have happe
 src/components/printers/__tests__/NewKeyNote.spec.ts :: stands below the buttons of every card, so that none of them moves under a finger (KAN-13412)
 src/components/printers/__tests__/NewKeyNote.spec.ts :: takes no second answer while the saved printer is being asked
 src/components/printers/__tests__/NewKeyNote.spec.ts :: the older entry can be opened, and has its own menu with its own stop
+src/components/printers/__tests__/PrintersParts.spec.ts :: KAN-14760: the network card names its setup action and keeps the selected row
+src/components/printers/__tests__/PrintersParts.spec.ts :: falls back to what the page knows when no time is known
+src/components/printers/__tests__/PrintersParts.spec.ts :: has its title, a muted count and a note
+src/components/printers/__tests__/PrintersParts.spec.ts :: hides the view switch when there are no saved printers
+src/components/printers/__tests__/PrintersParts.spec.ts :: keeps Bluetooth available without a scan button (KAN-12444)
+src/components/printers/__tests__/PrintersParts.spec.ts :: keeps the Bluetooth row when Bluetooth is off, as Turn on Bluetooth search
+src/components/printers/__tests__/PrintersParts.spec.ts :: keeps the printer own detail line
+src/components/printers/__tests__/PrintersParts.spec.ts :: leaves the Sign in way out for someone signed in
+src/components/printers/__tests__/PrintersParts.spec.ts :: names what is missing, and asks to search again, add by address and sign in
+src/components/printers/__tests__/PrintersParts.spec.ts :: offers Connect over Bluetooth, not Set it up, for a chooser pick with no advertisement (KAN-4828)
+src/components/printers/__tests__/PrintersParts.spec.ts :: offers Pair over Bluetooth, not just what it is, when its id is known (signed in or not)
+src/components/printers/__tests__/PrintersParts.spec.ts :: offers Set it up for a printer that is new, and nothing for one with no action
+src/components/printers/__tests__/PrintersParts.spec.ts :: offers the network and an address, and Bluetooth when the browser has it
+src/components/printers/__tests__/PrintersParts.spec.ts :: puts Open on the row for a printer it can open (it opens it, it does not just save it), and sends its id
+src/components/printers/__tests__/PrintersParts.spec.ts :: reads its pill from the label: Paused for a paused print, Printing when the label is the percent
+src/components/printers/__tests__/PrintersParts.spec.ts :: says when it was last seen, and in which group
+src/components/printers/__tests__/PrintersParts.spec.ts :: searches again from the sheet, but not while it is looking
+src/components/printers/__tests__/PrintersParts.spec.ts :: shows Connect over Bluetooth only where Web Bluetooth exists, else one quiet line (KAN-2470)
+src/components/printers/__tests__/PrintersParts.spec.ts :: shows the view switch without search or Add printer (KAN-12445), and says the count only to a screen reader (KAN-13415)
+src/components/printers/__tests__/PrintersParts.spec.ts :: still only says what it is when the sighting has no id to pair with
+src/components/printers/__tests__/PrintersParts.spec.ts :: waits while a control is busy, so a second click is not sent
 src/components/printers/__tests__/SamePrinterQuestion.spec.ts :: names both, and changes nothing before the press
 src/components/printers/__tests__/SamePrinterQuestion.spec.ts :: yes keeps the key with the entry, no keeps that it is another printer
 src/components/printers/__tests__/SamePrinterQuestion.spec.ts :: yes to a nickname keeps it
 src/components/printers/__tests__/open-stays-put-13863.spec.ts :: goes to the printer when the person stayed
 src/components/printers/__tests__/open-stays-put-13863.spec.ts :: stays where the person went, and the open still finishes
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-14760: a late version closes the install question and removes contradictory update advice
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-14760: only the affected running version replaces install and restart with recovery instructions
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-9228: "I pressed it" sends once while a request is in flight
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-9228: "I pressed it" stays only for "not been accepted" (409) and a dropped connection
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-9228: a %i (%s) ends the knob prompt
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-9228: a knob request is not an install: shows the knob text and stays on the page
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-9228: a refused start says so and does not walk to the Updating page
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-9228: after the press, "I pressed it" sends the challenge_id back and then goes to Updating
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-9228: starts through the printer own route and does not use the socket when it answers
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: KAN-9228: the knob prompt drops at expires_at, and a clock far off falls back to 2 minutes
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: confirms Other software updates and sends nothing when cancelled
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: does not fall back on another printer if the selection changes during the request
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: does not let a stale remembered install block Install
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: ignores an older audit response when a different rollback arrives
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: offers the install once the staged record carries a slot fingerprint
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: on a Muon printer, Other software is a locked row unless developer mode is on (dev mode %s)
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: puts Other software in a closed task fold when legacy Pro is %s
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: rechecks a %s before sending a primary MuonOS install
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: rechecks access and printer state after confirming an Other software update
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: refuses a one-tap install from a staged record that cannot prove the spare slot (empty slot fingerprint, KAN-1364)
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: refuses a primary MuonOS install for a viewer
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: refuses an Other software update for a %s
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: sends no install or commit call until Install is pressed and confirmed
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: sends one primary MuonOS install when confirmation state remains valid
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: shows General task controls when legacy Pro is %s
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: shows the same Settings sections when legacy Pro is %s
+src/components/settings/__tests__/OneLayoutSettings.spec.ts :: shows the staged update as "Update ready to install", not "Checking the update"
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: Auto falls back from LAN to cloud, then Bluetooth if cloud also fails
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: Auto tries cloud first and may fall back to a known Bluetooth printer
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: a click ignored while another open is busy changes nothing
@@ -488,6 +543,7 @@ src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: is offered for a print
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: keeps hearing BLE heartbeat ticks after connecting over the cloud (KAN-10442)
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: opens it over Bluetooth on the radio route, needing no account
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: "Connect locally", picked by the person: its plain address right after the name
+src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a network setup action takes only the selected identity to the finder
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a saved card goes to its page when the address is ${why}
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: without local access the saved card tries Bluetooth before going to its page
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: No is only remembered, and asks nobody
@@ -553,6 +609,12 @@ src/plugins/__tests__/socket-page-waits.spec.ts :: %s is sent to a printer open 
 src/plugins/__tests__/socket-page-waits.spec.ts :: a file dropped on the page is not uploaded
 src/plugins/__tests__/socket-page-waits.spec.ts :: a start still being checked when the page changes is not sent
 src/plugins/__tests__/socket-page-waits.spec.ts :: the emergency stop is sent all the same
+src/router/__tests__/managed-path.spec.ts :: KAN-14760: both the setup shortcut and the finding page are independent
+src/router/__tests__/managed-path.spec.ts :: hides the Fluidd shell on %s
+src/router/__tests__/managed-path.spec.ts :: keeps the Fluidd shell on %s
+src/router/__tests__/managed-path.spec.ts :: keeps the shell on %s
+src/router/__tests__/managed-path.spec.ts :: shows first-run setup without the Fluidd shell
+src/router/__tests__/managed-path.spec.ts :: shows the type-on-your-phone page without the Fluidd shell
 src/services/connection/__tests__/route-label.spec.ts :: %s: "Not connected", never "Connected locally"
 src/services/connection/__tests__/route-label.spec.ts :: %s: connected
 src/services/connection/__tests__/route-label.spec.ts :: a page of a printer that is not the connected one
@@ -1986,6 +2048,26 @@ src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: never forgets a
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads a saved https entry, never an http one, and the printer open now keeps its socket
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads nothing unless local network access is already granted, so the list never raises the prompt
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads nothing while the tab is hidden
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: KAN-14760: only the new printer has setup on a mixed network
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: claims a printer that reports no id only where the account’s is listed at its address now, alone
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: does not merge different printers
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: explains a set-up printer that is only nearby, rather than opening it
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: joins a printer on this network to the one the service sees by its EndpointId, whatever the names say
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: keeps two printers apart when their EndpointIds differ, though one name contains the other
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: knows the account’s own printer by its id, with no owner email to be seen (KAN-12833)
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: leaves another account’s printer to its owner
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a new printer heard nearby, with Set up
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer heard without an advertisement as nearby, and tries it as new
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer on this network and nearby once, by name
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer the service sees and this page hears once, by EndpointId, even under another name
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists the network as before
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: matches by the advertised prefix when the whole EndpointId is not known yet
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: offers Set it up only when the advertisement says unclaimed
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: opens over Bluetooth when it has no Wi-Fi
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: opens over Bluetooth when the service sees it but this page has no address for it
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: opens through the relay while it is online, keeping its one Bluetooth slot free
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: says Connected only while the route reports the link up, and Nearby once it is not
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: says when another device holds the printer
 src/services/muon-cloud/__tests__/signout-under-a-stop.spec.ts :: clears the session at once; the connection stays and the page is left only after the stop
 src/services/muon-cloud/__tests__/signout-under-a-stop.spec.ts :: shows a Muon3D printer's page signed out at once; the console logout load follows the stop
 src/services/muon-cloud/__tests__/silent-session.spec.ts :: aborts a stalled check after five seconds
@@ -2110,6 +2192,12 @@ src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: is not refused for an old B
 src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: is true with both
 src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: passes the url, hashes and printer id, and wraps the session as the relay adapter
 src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: rejects "wt: unsupported" without the build
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: Home checks only unsaved candidates, once per list and only with permission
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a locally discovered setup card rechecks its private address without a service row
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a public setup link checks each secure identity and takes just the new printer
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a second new printer leaves the choice open and a changed identity loses its setup action
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: setup rejects another endpoint even with the same prefix and never probes a locked or foreign name
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: the setup suffix and the endpoint must agree in the same reply
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: a name with no 4-character tail still gets a slug the router accepts
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: differs for two printers with the same name
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: is the printer name: "Boxwood · 367A" is boxwood-367a
@@ -2331,15 +2419,22 @@ src/services/printer-pages/__tests__/printer-pages.spec.ts :: step to the next p
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: still identifies the clicked printer after the account list is renamed and reordered
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: still opens an account printer over the cloud
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: waits for the old behaviour when no printer slug is known
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a failed late secure name replaces the waiting explanation
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a failed nearby read explains the service failure and proves no absence
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a hidden name on a signed-out saved page falls through to the listed pins for this id
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a replacement arriving during a saved name probe is not lost
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a replacement secure name for the same open printer wins after the saved one fails
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a slow list leaves the page usable and corrects its words when finally empty
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: after the wait a late route stays off a different page
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: an in-flight Home read suffices and a namesake alone opens nothing
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: an older background list cannot erase a newer route
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: late ${way} opens only the saved id among two printers with one name
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: leaving the page during the read prevents a late open or explanation
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: saved page ${session} reads once after paint and explains an empty list
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: the first answer can open the saved printer before the second one arrives
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: the first empty answer does not rule out a WebTransport way still being read
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: unusable WebTransport is explained at once without promising another answer
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: while the secure name hangs the page names the attempt and a next step immediately
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" does not wait for it, and its later failure changes nothing
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" ends the open over Muon3D at the press; one that is open by then stays
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" opens it at once; "Try again" never does
@@ -2444,6 +2539,28 @@ src/services/secure-origin/__tests__/secure-origin.spec.ts :: switches automatic
 src/services/secure-origin/__tests__/secure-origin.spec.ts :: switches only on time, with auto on and nothing in flight; otherwise offers
 src/services/secure-origin/__tests__/secure-origin.spec.ts :: takes a DNS zone and falls back to the default for anything else
 src/services/secure-origin/__tests__/secure-origin.spec.ts :: tries the stable name first, then this page's own address written into the name
+src/services/updates/__tests__/after-print.spec.ts :: KAN-14760: an affected installed version cannot start a queued update
+src/services/updates/__tests__/after-print.spec.ts :: a print that failed a minute after queueing installs nothing until idle and cold, and then asks
+src/services/updates/__tests__/after-print.spec.ts :: a queue from before queues named their owner is dropped
+src/services/updates/__tests__/after-print.spec.ts :: after a cancelled print, a macro with cold heaters is work: nothing is asked until it ends
+src/services/updates/__tests__/after-print.spec.ts :: are marked by the dropped connection and by Klipper going
+src/services/updates/__tests__/after-print.spec.ts :: are not known until the first full state is there again
+src/services/updates/__tests__/after-print.spec.ts :: asks after another print, homing or a macro, or heating in between
+src/services/updates/__tests__/after-print.spec.ts :: asks after more than two hours since the print ended
+src/services/updates/__tests__/after-print.spec.ts :: asks first when it was found again on opening a page, not when it was made in this one
+src/services/updates/__tests__/after-print.spec.ts :: asks when another file was the one that finished, or something failed first
+src/services/updates/__tests__/after-print.spec.ts :: asks when the print failed or was cancelled
+src/services/updates/__tests__/after-print.spec.ts :: asks when the version on offer is another one
+src/services/updates/__tests__/after-print.spec.ts :: finished, then idle and cold within two hours: it installs
+src/services/updates/__tests__/after-print.spec.ts :: how long the finished print took decides nothing
+src/services/updates/__tests__/after-print.spec.ts :: is dropped, never sent, when it no longer applies
+src/services/updates/__tests__/after-print.spec.ts :: is kept per printer across a reload, and cancel forgets it
+src/services/updates/__tests__/after-print.spec.ts :: names the updater component of type ota
+src/services/updates/__tests__/after-print.spec.ts :: records who asked, and is dropped for anyone else
+src/services/updates/__tests__/after-print.spec.ts :: the print's own last moves are not something in between
+src/services/updates/__tests__/after-print.spec.ts :: waits when nothing is known yet, and does nothing with nothing queued
+src/services/updates/__tests__/after-print.spec.ts :: waits while the nozzle is hot, even when it would ask
+src/services/updates/__tests__/after-print.spec.ts :: waits while the print runs or is paused, installs when it finished, and asks after anything else
 src/store/__tests__/init-discovery-13765.spec.ts :: %s
 src/store/config/__tests__/one-entry-13412.spec.ts :: "No", a kept key and "Yes" are written to that one
 src/store/config/__tests__/one-entry-13412.spec.ts :: a nickname stays when its printer is opened or moves, and gives way to a new name
@@ -2485,3 +2602,6 @@ src/util/__tests__/reload-waits-for-stop.spec.ts :: after a wait there is still 
 src/util/__tests__/reload-waits-for-stop.spec.ts :: no stop: the page is loaded afresh as before, once its worker has had its time
 src/util/__tests__/reload-waits-for-stop.spec.ts :: pressed while the worker is still being asked: the reload already on its way waits too
 src/util/__tests__/reload-waits-for-stop.spec.ts :: the stop never waits: it is sent in the press itself, whatever the reload is doing
+src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: Set up here preserves the link and only the finding page starts the one verified printer
+src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: a malformed suffix cannot start the only other printer
+src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: setup waits for consent on a plain route and rechecks before starting

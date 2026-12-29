@@ -882,5 +882,143 @@
         "title": "KAN-14760: without local access the saved card tries Bluetooth before going to its page"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A signed-out page missed a replacement secure name or pinned route, or kept saying it was waiting after the route failed.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a hidden secure name leaves instructions without waiting for a timeout"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a mismatched secure identity on a saved link gets no socket"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: signed out, the unlinked printer proves its identity before the first secure socket"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a failed late secure name replaces the waiting explanation"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a hidden name on a signed-out saved page falls through to the listed pins for this id"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a replacement arriving during a saved name probe is not lost"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a replacement secure name for the same open printer wins after the saved one fails"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: an older background list cannot erase a newer route"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: unusable WebTransport is explained at once without promising another answer"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: while the secure name hangs the page names the attempt and a next step immediately"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "Control offered an install the running 24 December image would refuse.",
+    "tests": [
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: update recovery follows the reported version, affected ${affected}"
+      },
+      {
+        "file": "src/components/settings/__tests__/OneLayoutSettings.spec.ts",
+        "title": "KAN-14760: a late version closes the install question and removes contradictory update advice"
+      },
+      {
+        "file": "src/components/settings/__tests__/OneLayoutSettings.spec.ts",
+        "title": "KAN-14760: only the affected running version replaces install and restart with recovery instructions"
+      },
+      {
+        "file": "src/services/updates/__tests__/after-print.spec.ts",
+        "title": "KAN-14760: an affected installed version cannot start a queued update"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A new printer on the network had no setup button and the public setup link looked for a printer on the site itself.",
+    "tests": [
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: Set up here finds the only new printer on a mixed network"
+      },
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: just the new printer offers setup and its card starts that printer"
+      },
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: the QR link never starts setup on a mismatched printer"
+      },
+      {
+        "file": "src/components/printers/__tests__/PrintersParts.spec.ts",
+        "title": "KAN-14760: the network card names its setup action and keeps the selected row"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+        "title": "KAN-14760: a network setup action takes only the selected identity to the finder"
+      },
+      {
+        "file": "src/router/__tests__/managed-path.spec.ts",
+        "title": "KAN-14760: both the setup shortcut and the finding page are independent"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/searchRows.spec.ts",
+        "title": "KAN-14760: only the new printer has setup on a mixed network"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: a locally discovered setup card rechecks its private address without a service row"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: a public setup link checks each secure identity and takes just the new printer"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: a second new printer leaves the choice open and a changed identity loses its setup action"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: setup rejects another endpoint even with the same prefix and never probes a locked or foreign name"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: the setup suffix and the endpoint must agree in the same reply"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: Set up here preserves the link and only the finding page starts the one verified printer"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: a malformed suffix cannot start the only other printer"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: setup waits for consent on a plain route and rechecks before starting"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: Home checks only unsaved candidates, once per list and only with permission"
+      }
+    ]
   }
 ]
