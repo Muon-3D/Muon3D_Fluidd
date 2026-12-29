@@ -237,11 +237,12 @@ describe('a secure name that never resolves, beside a plain address that answers
 })
 
 describe('a printer on the account', () => {
-  it('the relay starts after the head start, and no plain request is made', async () => {
+  it('KAN-14835: the relay starts immediately, and no plain request is made', async () => {
     onAccount()
     openedBefore()
     await expect(open()).resolves.toBe(true)
-    expect(at('opened relay')).toBeGreaterThanOrEqual(HEAD_START_MS)
+    // KAN-14835: a hanging name no longer gets an exclusive window over a linked route.
+    expect(at('opened relay')).toBe(0)
     expect(at('opened relay')).toBeLessThan(HEAD_START_MS + 100)
     expect(at('plain asked')).toBeUndefined()
   })
