@@ -368,6 +368,21 @@ describe('KAN-14567: LAN beside a live route', () => {
     }
   }
 
+  it('KAN-14567: a late name cannot reopen a held local session without Chromium', async () => {
+    browserBrands()
+    const { sessions, wires } = await play({ drops: [] })
+    chooseRouteMode(EID, 'lan')
+    vi.stubGlobal('fetch', vi.fn(globalThis.fetch).mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      return new Response('{}')
+    }))
+    const answer = connectInPlace({ printerId: EID, label: 'M1', name: secureName, headStart: true })
+    await advance(15_000)
+    expect(await answer).toMatchObject({ ok: false, why: 'slow' })
+    expect(wires).toHaveLength(1)
+    expect(sessions).toEqual([{ at: 0, way: 'lan' }])
+  })
+
   it('KAN-14567: missing hints block even a direct invocation of the separate probe', async () => {
     browserBrands()
     const { wires } = await play({ start: 'cloud', drops: [] })
