@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 const sass = createRequire(import.meta.url)('sass')
 const css = sass.renderSync({ outputStyle: 'compressed', data: readFileSync('src/scss/muon3d-frame.scss', 'utf8') }).css.toString()
 // jsdom does not evaluate @supports. Exercise both outcomes on the compiled sheet.
-function withHas (supported: boolean, narrow = false) {
+function withHas (supported: boolean, narrow = false, short = false) {
   const root = parse(css)
   root.walkAtRules('supports', rule => {
     if (rule.params !== 'selector(:has(*))') return
@@ -17,6 +17,11 @@ function withHas (supported: boolean, narrow = false) {
   if (narrow) {
     root.walkAtRules('media', rule => {
       if (rule.params === '(width < 400px)' || rule.params === '(width < 600px)') rule.replaceWith(...rule.nodes!)
+    })
+  }
+  if (short) {
+    root.walkAtRules('media', rule => {
+      if (rule.params.includes('height <')) rule.replaceWith(...rule.nodes!)
     })
   }
   return root.toString()
@@ -231,5 +236,44 @@ describe('KAN-14806 notice strip', () => {
     expect(style('strong').whiteSpace).not.toBe('nowrap')
     expect(style('.stop-notice__text').overflowY).toBe('auto')
     expect(style('.stop-notice__close').display).not.toBe('none')
+  })
+
+  // Glass has the larger list inset. A narrow card can wrap to three lines
+  // at 150%, each taller than the dense menu's 1rem line.
+  const card = Math.ceil(3 * 21 * 1.5) + 6 + 4 + 6
+  const dense = 2 * 24 + 2 * 8 + 6
+  const row = Math.max(card, dense, 44 + 12)
+
+  it.each([[56, 'width < 600px'], [64, 'width >= 600px']])('releases the strip below a %ipx bar only if the padded row cannot fit', (bar, width) => {
+    const overrides: string[] = []
+    parse(css).walkDecls('--notice-edge', decl => {
+      if (decl.value !== 'var(--muon-bar-height)') return
+      const media = decl.parent!.parent!
+      if (media.type === 'atrule' && media.name === 'media') overrides.push(...media.params.split(','))
+    })
+    expect(overrides).toContain(`(${width})and (height < ${bar + 56 + row}px)`)
+  })
+
+  it('keeps the enlarged card row and a search result inside their scrolling panels', () => {
+    sheet.textContent = withHas(true, false, true)
+    app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned>
+      <div class="home-card-menu__panel"></div>
+    </div><div class="command-bar__dialog"><div class="command-bar"><div class="command-bar__list"></div></div></div>`)
+    expect(style('.home-card-menu').top).toBe('var(--muon-bar-height)')
+    expect(style('.home-card-menu__panel').maxHeight).toBe('var(--notice-room)')
+    expect(style('.command-bar').overflowY).toBe('auto')
+    expect(style('.command-bar__list').minHeight).toBe('48px')
+  })
+
+  it('puts the notice below the switcher and search only while open', () => {
+    sheet.textContent = withHas(true, false, true)
+    const layer = document.createElement('div')
+    app.append(layer)
+    for (const panel of ['command-bar__dialog', 'printer-switch__sheet', 'printer-switch__menu']) {
+      layer.className = panel
+      expect(style('.stop-notice').zIndex).toBe('')
+      layer.classList.add(panel.endsWith('menu') ? 'menuable__content__active' : 'v-dialog--active')
+      expect(style('.stop-notice').zIndex).toBe('2')
+    }
   })
 })
