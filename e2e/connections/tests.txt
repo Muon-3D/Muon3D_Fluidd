@@ -156,6 +156,7 @@ e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a saved page takes the secu
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a service error on a saved page leaves reachability unknown
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: pressing a saved card opens its page with local access ${mode}
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: signed out, the unlinked printer proves its identity before the first secure socket
+e2e/control/nearby-only-reload.spec.ts :: KAN-14831: first paint and late secure reply at width ${width}
 e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
 e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
 e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
@@ -454,6 +455,7 @@ src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413: a browser without Bluetooth says in one sentence what to use, with no button for it
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413: a printer behind another router: what is known, and no "can be opened", no weak Wi-Fi
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413: what "Connect anyway" risks stands beside it with "Why?" closed; the reason opens in place
+src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14831: an unsaved page helps from the first render through silence, until a way answers
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: a printer saved by its address alone
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: changes by itself when more is known
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: is %s
@@ -546,6 +548,7 @@ src/mixins/__tests__/printer-entries-plain-only.spec.ts :: "Connect locally", pi
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a network setup action takes only the selected identity to the finder
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a saved card goes to its page when the address is ${why}
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: without local access the saved card tries Bluetooth before going to its page
+src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14831: an unconfirmed card goes straight to its keyed page without waiting or choosing plain access
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: No is only remembered, and asks nobody
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: Yes for an entry that only the account holds saves the printer here and leaves the account alone
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: Yes gives the older entry the new key at the address the printer has, and nothing before the old key was asked
@@ -1641,6 +1644,14 @@ src/services/muon-cloud/__tests__/direct-address.spec.ts :: what to do next when
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: where it was looked for, and what to do next
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: with no id nothing is proven, and the first answer is taken as before
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: without that press asks the network nothing and opens nothing, for a printer with no secure way too (KAN-13413)
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a Bluetooth session or status read beats a listing, without inventing Wi-Fi
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a blocked prompt wins over an unfinished local check
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a locked listing has no online or attention count
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a matching route replaces uncertainty immediately, even after silence
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: all 21 languages carry the listing and opening words
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: an unconfirmed listing is only in All and keeps its opening route
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: identity alone stays distinct from idle, and a later list needs fresh evidence
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: permission and browser limits are different from a silent printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not attach an ambiguous Bluetooth name to a legacy saved printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not bring a previous account's printers back (KAN-2249)
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: is Offline again once the advert is older than the window
@@ -2119,6 +2130,8 @@ src/services/muon-cloud/__tests__/switching.spec.ts :: takes a refusal as an ans
 src/services/muon-cloud/__tests__/switching.spec.ts :: tells the caller when a later switch replaced it, rather than resolving as if it worked
 src/services/muon-cloud/__tests__/switching.spec.ts :: waits for a load that stalls only so long
 src/services/muon-cloud/__tests__/ways-in.spec.ts :: %s is %s
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: KAN-14831: a late reply never proves this network
+src/services/muon-cloud/__tests__/ways-in.spec.ts :: KAN-14831: the four sharing ranges are distinct from a normal LAN or malformed input
 src/services/muon-cloud/__tests__/ways-in.spec.ts :: a printer that only answers late is said to be slow, or kept apart by the network
 src/services/muon-cloud/__tests__/ways-in.spec.ts :: a renamed printer keeps the .local name saved with it, and the addresses it was seen at
 src/services/muon-cloud/__tests__/ways-in.spec.ts :: another printer answering first, at the old address, is not taken for it
@@ -2199,6 +2212,7 @@ src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a public setu
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a second new printer leaves the choice open and a changed identity loses its setup action
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: setup rejects another endpoint even with the same prefix and never probes a locked or foreign name
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: the setup suffix and the endpoint must agree in the same reply
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14831: a live identity check belongs only to the listed endpoint and the current list
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: a name with no 4-character tail still gets a slug the router accepts
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: differs for two printers with the same name
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: is the printer name: "Boxwood · 367A" is boxwood-367a

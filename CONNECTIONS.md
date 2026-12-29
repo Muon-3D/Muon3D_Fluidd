@@ -593,3 +593,18 @@ Newest first.
   says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.
+
+## Reachability of listed printers (KAN-14831)
+
+The service can see two different networks behind one internet connection. Its list supplies candidates for opening
+and for the emergency stop. The list alone never proves that a printer is ready or even reachable. A local identity
+reply establishes presence. Only a status reading establishes the job state. A timeout, refusal or another printer's
+reply cannot distinguish a separate hotspot from devices kept apart on one network. The page gives Wi-Fi and linking
+steps while the normal secure attempts continue. Plain access still requires the existing consent.
+
+The following expectations now distinguish the list from a reply, with no change to deadlines or delivery tests.
+
+- KAN-14831 “says On this network for an account printer the service finds beside this browser” checks Connecting before the local answer and local presence after it.
+- KAN-14831 “a saved Open printer with no id and the service listing it beside this browser are one row, on this network” checks the same single joined identity and its unconfirmed state.
+- KAN-14831 “shows it while the list is recent” checks both an unanswered listing and an identity reply.
+- KAN-14831 “comes back when the list is read again” requires fresh evidence before restoring local presence.
