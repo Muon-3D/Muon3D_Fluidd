@@ -78,14 +78,41 @@ it.each(['entry', 'main', 'stylesheet'])('recovers once from a held %s and ignor
   expect(p.location.reload).toHaveBeenCalledOnce()
 })
 
-it('never boots without required CSS on error', async () => {
+it('waits for the stylesheet but still boots once on a definite error', async () => {
   const p = load()
   p.entry()
   await tick(300)
-  p.css('error')
-  await tick(0)
   expect(p.main).not.toHaveBeenCalled()
-  expect(p.location.reload).toHaveBeenCalledOnce()
+  p.css('error')
+  p.css()
+  await tick(0)
+  expect(p.main).toHaveBeenCalledOnce()
+  expect(p.page.muonStartup!.mount()).toBe(true)
+  await tick(limit)
+  expect(p.location.reload).not.toHaveBeenCalled()
+})
+
+it('keeps a sign-in return in this document after the entry clears the query', async () => {
+  const p = load({ href: new URL('?state&code', window.location.href).href })
+  p.location.href = window.location.href
+  await tick(limit)
+  expect(p.location.reload).not.toHaveBeenCalled()
+  expect(p.failed()).toBe(true)
+  expect(sessionStorage.getItem('muon.startupReload')).toBeNull()
+  expect(p.page.muonStartup!.mount()).toBe(true)
+  expect(p.failed()).toBe(false)
+})
+
+it('allows late init after the departure guard declines navigation', async () => {
+  const p = load()
+  const leave = vi.fn(async () => false)
+  p.page.muonStartup!.leave = leave
+  await tick(limit)
+  expect(leave).toHaveBeenCalledOnce()
+  expect(p.location.reload).not.toHaveBeenCalled()
+  expect(p.failed()).toBe(true)
+  expect(p.page.muonStartup!.mount()).toBe(true)
+  expect(p.failed()).toBe(false)
 })
 
 it('offers retry with no storage', async () => {

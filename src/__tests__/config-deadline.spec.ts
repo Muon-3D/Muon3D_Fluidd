@@ -100,3 +100,39 @@ it('retains string entries from edited lists without converting other values int
   expect(result.hostConfig.blacklist).toEqual(['excluded'])
   expect(result.hostConfig.endpoints).toEqual([])
 })
+
+it.each([
+  { blacklist: ['excluded'], hosted: false },
+  { blacklist: ['excluded'], hosted: true, themePresets: [] }
+])('keeps older host settings without an endpoints field: %j', async data => {
+  window.__muonHostConfig = Promise.resolve(data as unknown as typeof config)
+  const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data })
+  const result = await appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })
+  expect(get).not.toHaveBeenCalled()
+  expect(result.hostConfig).toEqual({ ...data, endpoints: [] })
+})
+
+it('reports completed init steps while a later step is still waiting', async () => {
+  const progress = vi.fn()
+  window.muonStartup = { pending: () => true, progress, mount: vi.fn(), giveUp: vi.fn() }
+  window.__muonHostConfig = Promise.resolve(config)
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  vi.mocked(store.dispatch).mockImplementation(async action => {
+    if (action === 'auth/initAuth') await held
+  })
+  const result = appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.dispatch).toHaveBeenCalledWith('auth/initAuth')
+    expect(progress).toHaveBeenCalled()
+    progress.mockClear()
+    release()
+    await result
+    expect(progress).toHaveBeenCalled()
+  } finally {
+    release()
+    await result
+    delete window.muonStartup
+  }
+})
