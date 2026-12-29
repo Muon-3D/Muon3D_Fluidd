@@ -103,7 +103,10 @@ export async function checkedCommand (vm: CommandClient, script: string, options
     if (!check?.action || check.action === 'print') return []
     // An active filament change and the printer's own pause workflow belong
     // to Klipper. A separate Home or jog still has to pass the move checks.
-    if (paused(status(), vm.printerState) && (check.filament || (prompt && !/^G28(?:\.1)?$/.test(check.name)))) return []
+    // CHOME is G28 O on the M1. Calling a filament helper from a Home
+    // override does not make that Home a filament change.
+    const home = /^(?:G28(?:\.1)?|CHOME)$/.test(check.name)
+    if (!home && (check.filament || prompt) && paused(status(), vm.printerState)) return []
     return [check]
   })
   if (!starts && rest.some(l => l.check?.action === 'print')) return refuse('Start a print from Jobs.')
