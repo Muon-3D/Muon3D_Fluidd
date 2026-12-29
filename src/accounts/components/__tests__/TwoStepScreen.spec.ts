@@ -127,3 +127,15 @@ it('offers a fresh passkey sign-in when available and help on the recovery step'
   expect(wrapper.emitted('done')).toBeUndefined()
   wrapper.destroy()
 })
+
+it('keeps server details out of a retry message', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 'fixture_detail', request_id: 'internal' }, {
+    status: 503, headers: { 'Content-Type': 'application/problem+json' }
+  })))
+  const wrapper = screen()
+  await wrapper.get('.code-boxes input').setValue('012345')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('Try again')
+  expect(wrapper.text()).not.toMatch(/fixture_detail|internal/)
+  wrapper.destroy()
+})

@@ -137,3 +137,16 @@ it('the same wait ring and alternative actions work for a request at sign-in', a
     expect(page.get('.account-chip__email').text()).toBe(remembered(1).email)
   } finally { page.destroy() }
 })
+
+it('returns from a spent email handoff to a fresh sign-in for the same client', async () => {
+  const { page, push } = await landing('good')
+  try {
+    await button(page, 'Continue').trigger('click')
+    await settle()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 401 })))
+    await button(page, 'Open Muon3D Control').trigger('click')
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith({
+      name: 'SignIn', params: { continueTo: target }, query: { error: 'handoff_expired' }
+    }))
+  } finally { page.destroy() }
+})

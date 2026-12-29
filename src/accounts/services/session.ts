@@ -88,6 +88,10 @@ export function isStaffSuspended (error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 403 && error.ext.staff_suspended === true
 }
 
+export function handoffEnded (error: unknown): boolean {
+  return error instanceof ApiProblem && (error.status === 401 || (error.status === 403 && !error.ext.staff_suspended))
+}
+
 export async function retryHandoff (options: HandoffOptions) {
   const session = pending
   if (!session || !isActive(session, options)) return false
@@ -182,9 +186,8 @@ export type AuthIssue = (
 export function signInIssue (error: unknown, allowLimit = true): AuthIssue {
   if (error instanceof ApiOffline) return { kind: 'offline' }
   if (isStaffSuspended(error)) return { kind: 'suspended' }
-  if (error instanceof ApiProblem) {
-    if (allowLimit && error.status === 429) return { kind: 'limited', seconds: error.retryAfterS ?? 60 }
-    return { kind: 'server', code: error.code, requestId: error.request_id }
+  if (allowLimit && error instanceof ApiProblem && error.status === 429) {
+    return { kind: 'limited', seconds: error.retryAfterS ?? 60 }
   }
   return { kind: 'server' }
 }

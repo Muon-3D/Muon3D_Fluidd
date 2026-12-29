@@ -109,8 +109,7 @@ import InlineAlert from '../components/InlineAlert.vue'
 import { getClient } from '../services/clients'
 import { FIND_PRINTER_URL, HELP_URL } from '../services/links'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
-import { ApiProblem } from '../services/api'
-import { clearPendingSession, getPendingSession, retryHandoff, signInIssue, type AuthIssue } from '../services/session'
+import { clearPendingSession, getPendingSession, handoffEnded, retryHandoff, signInIssue, type AuthIssue } from '../services/session'
 import { firstName, takeWelcomeNotice } from '../services/signup'
 import { APP_LANDING_URL, APP_STORE_URL, PLAY_STORE_URL } from '@/services/suite/app-links'
 
@@ -168,7 +167,7 @@ export default defineComponent({
       try {
         await retryHandoff({ go, next: safeReturn(returnTo, registeredClient.value) })
       } catch (error) {
-        if (error instanceof ApiProblem && (error.status === 401 || (error.status === 403 && !error.ext.staff_suspended))) {
+        if (handoffEnded(error)) {
           clearPendingSession()
           const continueTo = safeReturn(returnTo, registeredClient.value)
           vm.$router.push({ name: 'SignIn', params: { continueTo }, query: { error: 'handoff_expired' } })

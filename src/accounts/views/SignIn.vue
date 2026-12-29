@@ -639,7 +639,7 @@ import { words } from '../services/words'
 import { setResetAddress } from '../services/reset'
 import { clientIdOf, isStepUp, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
 import {
-  clearPendingSession, finishSignIn, retryHandoff, signInIssue,
+  clearPendingSession, finishSignIn, handoffEnded, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
 } from '../services/session'
 
@@ -1114,8 +1114,7 @@ export default defineComponent({
     }
 
     function fail (error: unknown) {
-      if (needsHandoff.value && error instanceof ApiProblem &&
-        (error.status === 401 || (error.status === 403 && !error.ext.staff_suspended))) {
+      if (needsHandoff.value && handoffEnded(error)) {
         clearPendingSession()
         screens.value?.replace('choose')
         notice.value = { variant: 'warning', text: words.signIn }

@@ -220,3 +220,39 @@ it('Sign in another way keeps the safe return', async () => {
     wrapper.destroy()
   }
 })
+
+it('uses only the current provider result after a previous page left a pending sign-in', async () => {
+  const { keepPendingSession } = await import('../services/session')
+  keepPendingSession(session, 'password')
+  const { wrapper, fetchMock, replace } = mountFinish(() => problem(401, 'ticket_invalid'))
+  try {
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledOnce())
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/v1/auth/oauth/finish'])
+  } finally { wrapper.destroy() }
+})
+
+it('retries handoff after a provider code without requesting a second ticket or code', async () => {
+  let tries = 0
+  const { wrapper, fetchMock, go } = mountFinish(path => {
+    if (path === '/v1/auth/oauth/finish') return problem(403, 'mfa_required', { mfa_required: true, mfa_token: '•' })
+    if (path === '/v1/auth/mfa') return json(session, 200, 'application/json')
+    if (path === '/v1/handoff' && !tries++) return problem(503, 'fixture_detail', { request_id: 'internal' })
+    return signedIn(path)
+  })
+  try {
+    await vi.waitFor(() => expect(wrapper.find('.code-boxes').exists()).toBe(true))
+    await wrapper.get('.code-boxes input').setValue('012345')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Try again'))
+    expect(wrapper.text()).not.toMatch(/fixture_detail|internal/)
+    await wrapper.findAll('button').wrappers.find(b => b.text() === 'Try again')!.trigger('click')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/v1/auth/oauth/finish', '/v1/auth/mfa', '/v1/me', '/v1/handoff', '/v1/handoff'])
+  } finally { wrapper.destroy() }
+})
+
+it('returns to sign-in after an expired provider handoff', async () => {
+  const { wrapper, replace } = mountFinish(path => path === '/v1/handoff' ? problem(401, 'invalid_token') : signedIn(path), { return: target })
+  try {
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith({ path: '/signin', query: { error: 'handoff_expired', return: target } }))
+  } finally { wrapper.destroy() }
+})
