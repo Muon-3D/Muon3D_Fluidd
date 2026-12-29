@@ -742,7 +742,12 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
       () => discoveryState.cloudFailed || !!besideSecureName(id) || !!wtTargetById(id))
   }
   if (!isCurrent()) return 'stale'
-  const viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true, temporary: instance.temporary })
+  const firstName = besideSecureName(id)
+  let viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true, temporary: instance.temporary })
+  // KAN-14760: the list can replace the saved name while its probe is out. No watcher is installed yet.
+  if (viaName === false && firstName && besideSecureName(id) !== firstName && isCurrent() && !switchBusy()) {
+    viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true, temporary: instance.temporary, mayTakeOver: () => isCurrent() && !switchBusy() })
+  }
   if (viaName === true || viaName === 'stale') return viaName
   // Still unanswered after its head start: the next routes start beside it (KAN-9748).
   const slow = typeof viaName === 'object' ? viaName : null
@@ -1362,7 +1367,9 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     if (named) {
       if (accepted) allowPlain(choiceKey(named))
       const opened = await openSavedPlain(named, isCurrent, { plain: plainChosen(choiceKey(named)), pressed: accepted, slug: target.slug })
-      if (!opened && isCurrent() && !discoveryState.cloudChecked) retryWhenNearbyLands(target.slug, named.endpointId, named.name, generation)
+      if (!opened && isCurrent() && !discoveryState.cloudChecked && pageRouter?.currentRoute?.params?.printer === target.slug) {
+        retryWhenNearbyLands(target.slug, named.endpointId, named.name, generation)
+      }
       return opened === true
     }
     if (target.kind === 'local') {

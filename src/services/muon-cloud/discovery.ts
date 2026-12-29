@@ -247,6 +247,8 @@ let nearbyAccount = 0
 let nearbyEpoch = 0
 // A saved page can use a read already under way. Explicit refreshes always start their own.
 let nearbyReads = 0
+// A saved page must never overwrite a later explicit refresh, even if the latter finishes first.
+let explicitRead = 0
 
 onAccountCleared(() => {
   const account = ++nearbyAccount
@@ -340,15 +342,20 @@ function keepListed (rows: CloudNearbyPrinter[]) {
 export async function refreshCloudNearby ({ ifUnknown = false } = {}) {
   if (ifUnknown && (discoveryState.cloudChecked || nearbyReads)) return
   nearbyReads++
+  const read = ifUnknown ? explicitRead : ++explicitRead
   const account = nearbyAccount
   // An answer that was on its way when the network changed describes the old network: it is dropped.
   const epoch = nearbyEpoch
-  const current = () => account === nearbyAccount && epoch === nearbyEpoch
+  const sameNetwork = () => account === nearbyAccount && epoch === nearbyEpoch
+  const current = () => sameNetwork() && (!ifUnknown || read === explicitRead)
   const over6 = nearbyOverIpv6()
   let rows4: NearbyRow[] = []
   try {
     const { printers } = await cloudApi.nearby()
-    if (!current()) return
+    if (!current()) {
+      if (sameNetwork()) nearbyReads--
+      return
+    }
     rows4 = printers
     discoveryState.cloud = printers.map(toCloudNearby)
     keepListed(discoveryState.cloud)
@@ -365,8 +372,8 @@ export async function refreshCloudNearby ({ ifUnknown = false } = {}) {
     if (current() && !ifUnknown) discoveryState.cloudChecked = true
   }
   const rows6 = await over6
+  if (sameNetwork()) nearbyReads--
   if (!current()) return
-  nearbyReads--
   if (rows6.length) {
     const known = new Set(discoveryState.cloud.map(p => p.printerId))
     discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
@@ -647,7 +654,7 @@ export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal): Prom
 }
 
 /** A setup look uses the same slots and deadlines as every other identity read. */
-export async function setupIdentity (origin: string, signal?: AbortSignal): Promise<{ endpoint_id?: unknown, setup?: unknown } | null> {
+export async function setupIdentity (origin: string, signal?: AbortSignal): Promise<{ endpoint_id?: unknown, suffix?: unknown, setup?: unknown } | null> {
   const ask = await untilAsk(new URL(origin).hostname, { signal, patience: PROBE_TIMEOUT_MS })
   if (!ask) return null
   return getJson(`${origin}/server/muon/identity`, ask, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }, PROBE_TIMEOUT_MS, signal).catch(() => null)

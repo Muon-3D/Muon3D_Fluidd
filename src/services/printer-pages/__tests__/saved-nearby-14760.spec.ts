@@ -230,3 +230,76 @@ it('KAN-14760: unusable WebTransport is explained at once without promising anot
   expect(connect).not.toHaveBeenCalled()
   expect(direct).not.toHaveBeenCalled()
 })
+
+// A valid pinned route used to depend on Home starting the list. Only the device and activation are stood in here.
+it('KAN-14760: a hidden name on a signed-out saved page falls through to the listed pins for this id', async () => {
+  const iroh = await import('@/services/muon-cloud/iroh')
+  const activation = await import('@/services/muon-cloud/activate')
+  const { connectInPlace } = await import('@/services/muon-cloud/connect-in-place')
+  const dial = vi.spyOn(iroh, 'dialWebTransport').mockResolvedValue({
+    closed: false, close: vi.fn(), openWebSocket: vi.fn(), fetch: vi.fn(async () => new Response('{}'))
+  } as never)
+  vi.spyOn(iroh, 'webTransportAvailable').mockResolvedValue(true)
+  const activated = vi.spyOn(activation, 'activateWebTransportPrinter').mockImplementation(async (_, open) => { await open(); return true })
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Name unavailable') }))
+  connect.mockImplementation(connectInPlace)
+  vi.mocked(cloudApi.nearby).mockResolvedValue({ printers: [{ ...wt, access: 'open', secure_name: secure }] })
+  const opening = openPrinterAt(slug)
+  await paint()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(dial).toHaveBeenCalledWith(expect.stringContaining('/muon/wt/'), wt.wt.cert_hashes, id)
+  expect(activated).toHaveBeenCalledOnce()
+  expect(await opening).toBe(true)
+  expect(direct).not.toHaveBeenCalled()
+  expect(cloud).not.toHaveBeenCalled()
+})
+
+// A nearby answer can arrive inside the failed name probe, before any late-list watcher is installed.
+it('KAN-14760: a replacement arriving during a saved name probe is not lost', async () => {
+  const old = 'cccccccccccccccccccc.muonlan.net'
+  const named = { ...saved, apiUrl: 'https://' + old, socketUrl: 'wss://' + old + '/websocket' }
+  store.replaceState({ ...store.state, config: { ...store.state.config, instances: [named] } })
+  route.params.printer = slugForInstance(named)
+  let fail!: () => void
+  connect.mockImplementationOnce(() => new Promise(resolve => { fail = () => resolve({ ok: false, why: 'unreachable' }) }))
+  vi.mocked(cloudApi.nearby).mockResolvedValue({ printers: [row] })
+  const opening = openPrinterAt(route.params.printer)
+  await paint()
+  fail()
+  await tick()
+  expect(connect).toHaveBeenLastCalledWith(expect.objectContaining({ name: secure, printerId: id }))
+  expect(await opening).toBe(true)
+})
+
+// A silent name can still answer later. The old line just told people how long they might wait.
+it('KAN-14760: while the secure name hangs the page names the attempt and a next step immediately', async () => {
+  let answer!: (value: string) => void
+  const probe = new Promise(resolve => { answer = resolve })
+  vi.mocked(cloudApi.nearby).mockResolvedValue({ printers: [row] })
+  connect.mockResolvedValueOnce({ ok: false, why: 'slow', probe }).mockImplementationOnce(async () => {
+    await probe
+    return { ok: false, why: 'unreachable' }
+  })
+  const opening = openPrinterAt(slug)
+  await paint()
+  expect(printerPagesState.notOpened?.line).toContain('secure name')
+  expect(printerPagesState.notOpened?.line).toContain('same network')
+  expect(direct).not.toHaveBeenCalled()
+  answer('unreachable')
+  expect(await opening).toBe(false)
+})
+
+// The saved-page read must not replace a newer explicit refresh on this network.
+it('KAN-14760: an older background list cannot erase a newer route', async () => {
+  const answer = slow()
+  const opening = openPrinterAt(slug)
+  await paint()
+  vi.mocked(cloudApi.nearby).mockResolvedValue({ printers: [row] })
+  await refreshCloudNearby()
+  await tick()
+  expect(await opening).toBe(true)
+  answer({ printers: [] })
+  await tick()
+  expect(discoveryState.cloud[0]?.secureName).toBe(secure)
+  expect(connect).toHaveBeenCalledOnce()
+})
