@@ -60,7 +60,7 @@ interface Run {
   via?: 'secure' | 'wt'
   both?: boolean
   identity?: string
-  changing?: (way: Way) => Promise<void>
+  changing?: (way: Way | 'ble') => Promise<void>
   badSocket?: 'silent' | 'stale' | 'error' | 'pending'
   cloudDrops?: number
   fixedAt?: number
@@ -213,7 +213,10 @@ async function play (run: Run) {
   vi.mocked(appInit).mockImplementation(async instance => {
     end()
     if (!instance) throw new Error('Missing test instance')
-    if (run.changing) await run.changing(instance.apiUrl === MANAGED_API_URL ? 'cloud' : 'lan')
+    if (run.changing) {
+      const managed = bluetooth.wantsBluetoothFor(EID) ? 'ble' : 'cloud'
+      await run.changing(instance.apiUrl === MANAGED_API_URL ? managed : 'lan')
+    }
     store.commit('config/setInitApiConfig', instance)
     return { apiConfig: instance, apiConnected: true, apiAuthenticated: true } as never
   })
@@ -610,12 +613,16 @@ describe('KAN-14566 and KAN-14567: a stop during Auto', () => {
     })
   }
 
-  for (const [to, surface] of [['cloud', 'page'], ['lan', 'page'], ['cloud', 'card'], ['lan', 'card']] as const) {
+  for (const [to, surface] of [['cloud', 'page'], ['lan', 'page'], ['cloud', 'card'], ['lan', 'card'], ['ble', 'page'], ['ble', 'card']] as const) {
     it(`KAN-14567: stop at once on every bound way from the ${surface} inside the change to ${to}`, async () => {
       const hold = barrier()
-      const changing = vi.fn(async (way: Way) => { if (way === to) await hold.wait })
+      const changing = vi.fn(async (way: Way | 'ble') => { if (way === to) await hold.wait })
       const run: Run = to === 'lan' ? { start: 'cloud', advertised: true, drops: [] } : { drops: [1100] }
       const { vm } = await play({ ...run, changing })
+      if (to === 'ble') {
+        vi.spyOn(bluetooth, 'bluetoothDeviceFor').mockReturnValue(fakePrinter().device)
+        vm.availability = () => ({ lan: false, cloud: false, ble: true })
+      }
       try {
         await advance(to === 'lan' ? 16_100 : 8100)
         expect(changing).toHaveBeenCalledWith(to)
@@ -1265,6 +1272,7 @@ describe('KAN-14566 and KAN-14567: choosing a working way', () => {
     expect(opened).toHaveBeenCalledOnce()
     expect(vm.currentRoute(EID)).toBe('ble')
     expect(vm.routeWaits.waiting(EID, 'cloud', Date.now())).toBe(true)
+    await pressStop()
   })
 
   it('KAN-14567: a backward step preserves only the remaining wait and discovery interval', async () => {
@@ -1439,7 +1447,7 @@ describe('KAN-14567: the last check belongs to activation', () => {
 
   it('KAN-14567: an online event during page load still judges the installed LAN socket', async () => {
     const gate = barrier()
-    const changing = async (way: Way) => { if (way === 'lan') await gate.wait }
+    const changing = async (way: Way | 'ble') => { if (way === 'lan') await gate.wait }
     const { vm } = await play({ start: 'cloud', advertised: true, drops: [], changing })
     await advance(16_100)
     window.dispatchEvent(new Event('online'))
@@ -1474,7 +1482,7 @@ describe('KAN-14567: the last check belongs to activation', () => {
 })
 
 describe('KAN-14567: interrupted Bluetooth retries', () => {
-  it('KAN-14567: leaving during a silent radio answer clears the silence watch', async () => {
+  it.each(['leaving', 'stop'])('KAN-14567: %s during a silent radio answer clears the silence watch', async change => {
     const { vm, component } = await play({ start: 'cloud', drops: [] })
     const gate = barrier()
     const borrow = vi.mocked(borrowCloudPrinter).getMockImplementation()!
@@ -1492,7 +1500,8 @@ describe('KAN-14567: interrupted Bluetooth retries', () => {
       await advance(100)
       const watch = start.mock.calls.findIndex(call => call[1] === 250)
       expect(watch).toBeGreaterThanOrEqual(0)
-      component.destroy()
+      if (change === 'leaving') component.destroy()
+      else await pressStop()
       await advance(0)
       expect(clear).toHaveBeenCalledWith(start.mock.results[watch].value)
       expect(activationState.switching).toBeNull()
@@ -1512,6 +1521,8 @@ describe('KAN-14567: interrupted Bluetooth retries', () => {
     bluetooth.noteBluetoothDropped(EID, 'lost')
     await advance(100)
     expect(call).toHaveBeenCalledOnce()
+    expect(vm.remaking).not.toBeNull()
+    await pressStop()
     expect(vm.remaking).not.toBeNull()
     noteAllPrinters()
     await advance(0)

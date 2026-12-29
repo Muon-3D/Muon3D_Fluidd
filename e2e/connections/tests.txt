@@ -366,6 +366,7 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${via ?? 
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${via ?? 'direct'} waits for two answers on one live socket, then releases its probe
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${why} at the final identity check leaves cloud up
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${work} during the ${to} grant keeps the recovered page
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: %s during a silent radio answer clears the silence watch
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: Connect on local network on the hosted dropped sheet supersedes Auto
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: LAN answers but keeps dropping, cloud stays up
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: Try again on the ${from} clears only this printer's waits before opening
@@ -398,7 +399,6 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: choosing 
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: destruction during the last pinned identity read releases the trial and its activation
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: during ${via} proof the stop uses every bound way and never the trial
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: healthy LAN can replace a repeatedly dropping cloud
-src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: leaving during a silent radio answer clears the silence watch
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: losing ${from} makes the other way eligible despite a ten minute wait
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no immediate return to the advertising LAN that Auto just left
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no page switch to a socket that closes at ${lasts} ms
