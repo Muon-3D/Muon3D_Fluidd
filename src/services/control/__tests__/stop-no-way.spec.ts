@@ -183,6 +183,43 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     expect(before.seen[0]).toBe('sending')
   })
 
+  // "Sent to" an address is said only of a send that was answered or went over an open connection.
+  async function besideAnother (apiUrl: string, heard: boolean) {
+    const sent: Array<[string, number]> = []
+    const start = Date.now()
+    const byKey: StopWay = { send: () => new Promise<StopAnswer>(resolve => setTimeout(resolve, 50, 'stopped')) }
+    const plain: StopWay = {
+      address: apiUrl,
+      send: (_signal, report) => {
+        report?.sent()
+        sent.push(['address', Date.now() - start])
+        return new Promise<StopAnswer>(() => {})
+      }
+    }
+    useStopRoutes({ ...routes(false), whoIsAt: async () => ({ who: heard ? 'this' as const : 'unknown' as const }), ways: t => [t.id ? byKey : plain] })
+    const first = sendStop(target({ apiUrl }))
+    const second = sendStop(target({ id: null, apiUrl, name: 'Garage' }))
+    await vi.advanceTimersByTimeAsync(2500)
+    const said = { why: stopState.why, title: agreedWords({ ...stopState })?.title ?? null }
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    await Promise.all([first, second])
+    dismissStop()
+    return { sent, said }
+  }
+
+  it.each([
+    ['a secure name that was never looked up', SECURE, false],
+    ['a secure name with no answer to the send', SECURE, true],
+    ['a plain address where nobody was heard', 'http://192.168.1.20', false]
+  ])('%s: "not confirmed yet", never "sent to", and it sends the same', async (_, apiUrl, heard) => {
+    const before = await besideAnother('http://192.168.1.20', true)
+    const after = await besideAnother(apiUrl, heard)
+    expect(before.said.why).toBe('unproven')
+    expect(after.said).toEqual({ why: 'unconfirmed', title: 'Garage: not confirmed yet. Still trying.' })
+    expect(after.sent).toEqual(before.sent)
+    expect(after.sent).toHaveLength(1)
+  })
+
   it('its own late "Stopped" is said all the same', () => {
     expect(agreedWords({ phase: 'stopped', printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, noWay: true })?.title).toBe('Hazel stopped.')
   })

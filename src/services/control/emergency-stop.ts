@@ -158,6 +158,10 @@ interface StopAttempt {
   late?: boolean;
   /** Its way has been refused, with this try or a later one: it is no longer open. */
   closed?: boolean;
+  /** For words only, as `met`: this try went over a connection that was open. */
+  open?: boolean;
+  /** Somebody at its address named itself to this try, or answered it without confirming anything. */
+  met?: boolean;
 }
 
 /** The key of a printer once met at a target's address (`alsoBy`), and what became of the stops that went by it. */
@@ -1759,11 +1763,21 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
      * Not confirmed: said, unless the open socket may still confirm it in a moment (it has yet to answer, or to say who it
      * is). The notice at FAIL_AFTER_MS does not wait for that.
      */
+    /**
+     * Whether "sent to" the page's own address would claim more than is known: what left for it has had no answer and went
+     * over no open connection, and, at a plain address, nobody was heard there (a secure name asks for the answer itself).
+     * For words only: it is then "not confirmed", and what is sent, and when, is the same.
+     */
+    const sentUnheard = () => {
+      if (unproven !== target.apiUrl) return false
+      const there = tries.filter(t => t.address === unproven)
+      return there.some(t => t.left) && !there.some(t => t.came || t.open || (!/^https:/i.test(unproven) && (t.met || !!t.told)))
+    }
     const sayUnproven = () => {
       const socketMay = questions.size || (carrier && !carrierDone && carrier === Vue.$socket?.connection)
       if (!doubted.has(unproven) || notHis(unproven) || done || other || shown !== press || stopState.phase === 'idle') return
       if (socketMay && stopState.phase === 'sending') return
-      show('failed', press.target, null, 'unproven', !over, sentTo())
+      show('failed', press.target, null, sentUnheard() ? verdict() : 'unproven', !over, sentTo())
     }
 
     /** Asked as the stop goes there, for this very stop: it is known by the time the stop is answered, and "Stopped" waits for nothing. */
@@ -1900,7 +1914,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       // Not while a way by its own key is still being made: it may get there yet.
       if (target.lost && !tries.some(t => t.left)) return taken() ? 'taken' : !allEnded() && tries.some(t => !t.address && !t.absent) ? 'unconfirmed' : 'withheld'
       // With no id a name only refuses "Stopped": what went to such an address is not confirmed, never "did not reach".
-      if (learned?.stopped || (unproven && (!notHis(unproven) || guessed.has(unproven)))) return 'unproven'
+      if (learned?.stopped || (unproven && !sentUnheard() && (!notHis(unproven) || guessed.has(unproven)))) return 'unproven'
       // The printer met at its address before stopped. Whether that is this one, nobody has said.
       if (kept.some(k => hasStopped(k) && !k.otherThere)) return 'unsettled'
       const out = sends()
@@ -2036,7 +2050,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       }
       const address = isTransportApiUrl(apiUrl) ? undefined : apiUrl
       const since = Date.now()
-      const attempt: typeof tries[number] = { address }
+      const attempt: typeof tries[number] = { address, open: isOpen }
       if (isOpen) {
         tries.push(attempt)
         noteSent(attempt)
@@ -2324,7 +2338,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           remember(mark, key)
         }
         const report: StopReport = {
-          sent: () => noteSent(attempt),
+          sent: () => {
+            // The stop's own connection says so only once it is open.
+            if (way.line) attempt.open = true
+            noteSent(attempt)
+          },
           needless: () => over || (done && !tried()) || !!late?.stopped || (!!key && (finished(key) || !stillHolds(key))),
           shut: () => { shut = true },
           absent: () => { attempt.absent = true },
@@ -2340,6 +2358,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           named: (address, id, name) => {
             // A way that asked at an address is never taken for one by the printer's own key, whatever it says after.
             attempt.at ??= address
+            if (id || name) attempt.met = true
             noteSaid(address, id, name)
           },
           another: (address, said) => {
@@ -2354,6 +2373,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           unsure: at => {
             // At another address of a kept key's printer: no word of this one, and it is tried again.
             if (key) return
+            attempt.met = true
             unproven = at
             judge(at, { who: 'unknown' })
           }

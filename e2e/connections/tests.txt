@@ -142,12 +142,12 @@ e2e/control/local-bt-any-account-7390.spec.ts :: LAN and Bluetooth stay availabl
 e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
 e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
 e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
-e2e/control/nearby-only-reload.spec.ts :: in its card's menu the stop keeps its place and size, with the line under it, also on a narrow screen
 e2e/control/nearby-only-reload.spec.ts :: its page opens it from the list of this network, and again after a reload, without saving it
 e2e/control/nearby-only-reload.spec.ts :: its page says so beside the stop, and a press says at once that it did not reach
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: a printer that answers the stop with an error got it, and is never said to have stopped (KAN-13413)
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: the emergency stop in its card's menu reaches it, with nothing opened (KAN-13413)
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: the page that asks has the emergency stop, and a press reaches the printer and leaves the question as it is (KAN-13413)
+e2e/control/nearby-only-reload.spec.ts :: on a narrow screen with a long name, on ${where}: the stop keeps its place and size, and the line wraps below it
 e2e/control/nearby-only-reload.spec.ts :: slow by 3 s: the page says it is looking, never that there is no such printer
 e2e/control/nearby-only-reload.spec.ts :: two printers under one name: nothing opens by itself, the person chooses
 e2e/control/nearby-without-address-5988.spec.ts :: a same-network printer with no address and no secure name is listed with an honest state
@@ -558,6 +558,7 @@ src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the 
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes to an address the list has only now
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes to its listed plain address, once it says it is this printer
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: is never sent to another printer that has the listed address now
+src/services/control/__tests__/stop-no-way.spec.ts :: %s: "not confirmed yet", never "sent to", and it sends the same
 src/services/control/__tests__/stop-no-way.spec.ts :: %s: in doubt
 src/services/control/__tests__/stop-no-way.spec.ts :: a change of network forgets what was tried, and a question still open from before it writes nothing
 src/services/control/__tests__/stop-no-way.spec.ts :: a failure is in doubt again when the list shows the printer anew, or anything answers by its id

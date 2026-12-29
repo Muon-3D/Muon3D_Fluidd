@@ -170,6 +170,8 @@ printer before trusting it. This page says what holds that, and what to do when 
    before a press, and a press says from the start that it did not reach it (KAN-14730, `noWay` in `stop-ways.ts`). In doubt
    nothing is said. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
    when a list shows the printer anew, or when anything answers by its id.
+   A stop is said to be sent to an address only where it was answered or went over an open connection, or, at a plain
+   address, somebody there named itself; otherwise it is not confirmed yet (`sentUnheard` in `emergency-stop.ts`).
 8. **A chosen way is kept.** A Bluetooth connection that drops while it opens is made again from the radio within the
    same press. It does not move to the cloud by itself (KAN-13413).
 9. **Nothing is taken down under a stop.** A connection is made afresh only once no stop is on its way. The stop waits
@@ -305,9 +307,10 @@ None at the moment.
 
 Newest first.
 
-- KAN-14730: tests added only. `stop-no-way.spec.ts` (new, listed in `suite.json`) and two cases in
-  `nearby-only-reload.spec.ts`: where nothing from the page can reach a printer, what stands beside its stop and what a press
-  says, with the same sends either way.
+- KAN-14730: tests added only. `stop-no-way.spec.ts` (new, listed in `suite.json`) and `nearby-only-reload.spec.ts`: where
+  nothing from the page can reach a printer, what stands beside its stop and what a press says, with a long name on a narrow
+  screen; and where "sent to" an address would claim more than is known, "not confirmed yet" instead; the same sends either
+  way.
 
 - KAN-14639, `stop-table.spec.ts`, "${name}" in "so does one during which something happens, where every stop is silent",
   the row "another printer, known here, has the address from 250 ms on": the address gets its stop at 0 and 2300 ms,

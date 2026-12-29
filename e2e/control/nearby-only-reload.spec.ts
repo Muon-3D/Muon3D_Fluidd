@@ -258,18 +258,38 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     await expect(notice).not.toContainText(/stopped/i)
   })
 
-  test("in its card's menu the stop keeps its place and size, with the line under it, also on a narrow screen", async ({ page, account }) => {
-    account.printers = []
-    await lna(page, 'unsupported', IP)
-    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
-    await page.setViewportSize({ width: 320, height: 700 })
-    await page.goto(`${HOSTED}/?view=list`)
-    await page.getByRole('button', { name: /^Options for Boxwood/ }).first().click({ timeout: 30_000 })
-    const menu = page.locator('.menuable__content__active')
-    const line = menu.getByTestId('stop-no-way')
-    await expect(line).toHaveText(NONE)
-    const stop = (await menu.locator('[data-action="estop"]').boundingBox())!
-    expect(stop.height).toBeGreaterThanOrEqual(44)
-    expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual(stop.y + stop.height)
-  })
+  /** A saved name longer than a narrow screen; the screen shows it without its serial (KAN-14605). */
+  const LONG = 'Boxwood by the far window of the long workshop'
+
+  for (const where of ['its page', "its card's menu", 'its row\'s menu in the list']) {
+    test(`on a narrow screen with a long name, on ${where}: the stop keeps its place and size, and the line wraps below it`, async ({ page, account }) => {
+      account.printers = []
+      await lna(page, 'unsupported', IP)
+      await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+      await page.addInitScript(([name, id, ip]) => {
+        localStorage.setItem('appInstances', JSON.stringify([{ name, apiUrl: `http://${ip}`, socketUrl: `ws://${ip}/websocket`, active: true, endpointId: id, mdnsHost: 'muon-boxwood-367a.local' }]))
+      }, [`${LONG} · 367a`, ID, IP])
+      await page.setViewportSize({ width: 320, height: 700 })
+      const menu = page.locator('.menuable__content__active')
+      const onPage = where === 'its page'
+      if (onPage) await page.goto(`${HOSTED}/${SLUG}`)
+      else {
+        await page.goto(`${HOSTED}/?view=${where === "its card's menu" ? 'cards' : 'list'}`)
+        await page.getByRole('button', { name: /^(More actions for|Options for) Boxwood/ }).first().click({ timeout: 30_000 })
+      }
+      const line = onPage ? page.getByTestId('stop-no-way') : menu.getByTestId('stop-no-way')
+      await expect(line).toHaveText(`This browser can't reach ${LONG}. To stop it, use its own screen or unplug it.`, { timeout: 30_000 })
+      const button = onPage ? headerStop(page) : menu.locator('[data-action="estop"]')
+      const stop = (await button.boundingBox())!
+      const under = (await line.boundingBox())!
+      expect(stop.height).toBeGreaterThanOrEqual(44)
+      expect(stop.x).toBeGreaterThanOrEqual(0)
+      expect(stop.x + stop.width).toBeLessThanOrEqual(320)
+      expect(under.y).toBeGreaterThanOrEqual(stop.y + stop.height)
+      expect(under.x).toBeGreaterThanOrEqual(0)
+      expect(under.x + under.width).toBeLessThanOrEqual(320)
+      // More than one line of text.
+      expect(under.height).toBeGreaterThan(40)
+    })
+  }
 })
