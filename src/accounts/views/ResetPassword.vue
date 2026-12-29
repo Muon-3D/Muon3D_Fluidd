@@ -50,7 +50,7 @@
         label="Code from your e-mail"
         :error="codeError"
         :rejection-count="rejections"
-        :loading="busy"
+        :loading="busy || issue?.kind === 'limited'"
         @complete="verify"
       />
       <InlineAlert
@@ -174,6 +174,7 @@ import CodeBoxes from '../components/CodeBoxes.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import StrengthMeter from '../components/StrengthMeter.vue'
+import { words } from '../services/words'
 import { leaveDoneNotice } from '../services/notices'
 import { ApiProblem } from '../services/api'
 import {
@@ -246,7 +247,7 @@ export default defineComponent({
     }
 
     async function verify (code: string) {
-      if (busy.value) return
+      if (busy.value || issue.value?.kind === 'limited') return
       busy.value = true
       codeError.value = ''
       issue.value = null
@@ -265,6 +266,7 @@ export default defineComponent({
             rejections.value++
           }
         } else {
+          rejections.value++
           fail(error)
         }
       } finally {
@@ -273,7 +275,7 @@ export default defineComponent({
     }
 
     async function save () {
-      if (busy.value) return
+      if (busy.value || issue.value?.kind === 'limited') return
       const problem = passwordError(password.value, again.value)
       passwordFieldError.value = password.value.length < MIN_PASSWORD ? problem : ''
       againError.value = problem && !passwordFieldError.value ? problem : ''
@@ -291,7 +293,8 @@ export default defineComponent({
         if (error instanceof ApiProblem && error.status === 400) {
           // The console says 400 for a spent link and for a password it will not take: only the second names the password.
           if (/password/i.test(error.message)) {
-            passwordFieldError.value = error.message.charAt(0).toUpperCase() + error.message.slice(1).replace(/\.?$/, '.')
+            const minimum = /^use a password of at least (\d{1,3}) characters\.?$/i.exec(error.detail)
+            passwordFieldError.value = minimum ? `Use a password of at least ${minimum[1]} characters.` : words.retry
           } else {
             token = ''
             screen.value = 'invalid'

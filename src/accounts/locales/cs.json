@@ -6,5 +6,8 @@
   "address": "Zkontrolujte adresu nebo se přihlaste.",
   "signIn": "Pokračujte opětovným přihlášením.",
   "retry": "Zkontrolujte nastavení a zkuste to znovu.",
-  "wait": "Počkejte několik minut a zkuste to znovu."
+  "wait": "Počkejte několik minut a zkuste to znovu.",
+  "release": "Rozumím, že při smazání účtu se mé tiskárny odpojí.",
+  "delegate": "Nejprve požádejte správce, aby roli přidělil někomu jinému.",
+  "verified": "Tato e-mailová adresa je již ověřena."
 }

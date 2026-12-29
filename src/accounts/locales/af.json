@@ -6,5 +6,8 @@
   "address": "Gaan die adres na of meld aan om voort te gaan.",
   "signIn": "Meld weer aan om voort te gaan.",
   "retry": "Gaan jou instellings na en probeer weer.",
-  "wait": "Wag ’n paar minute en probeer weer."
+  "wait": "Wag ’n paar minute en probeer weer.",
+  "release": "Ek verstaan dat my drukkers ontkoppel word wanneer my rekening uitgevee word.",
+  "delegate": "Vra eers ’n administrateur om die rol aan iemand anders toe te ken.",
+  "verified": "Hierdie e-posadres is reeds bevestig."
 }

@@ -6,5 +6,8 @@
   "address": "Sprawdź adres lub zaloguj się, aby kontynuować.",
   "signIn": "Zaloguj się ponownie, aby kontynuować.",
   "retry": "Sprawdź ustawienia i spróbuj ponownie.",
-  "wait": "Odczekaj kilka minut i spróbuj ponownie."
+  "wait": "Odczekaj kilka minut i spróbuj ponownie.",
+  "release": "Rozumiem, że moje drukarki zostaną odłączone po usunięciu konta.",
+  "delegate": "Najpierw poproś administratora o przypisanie roli innej osobie.",
+  "verified": "Ten adres jest już zweryfikowany."
 }

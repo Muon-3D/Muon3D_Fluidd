@@ -6,5 +6,8 @@
   "address": "Controlla l’indirizzo o accedi per continuare.",
   "signIn": "Accedi di nuovo per continuare.",
   "retry": "Controlla le impostazioni e riprova.",
-  "wait": "Attendi qualche minuto e riprova."
+  "wait": "Attendi qualche minuto e riprova.",
+  "release": "Ho capito che le stampanti verranno scollegate quando il mio account sarà eliminato.",
+  "delegate": "Chiedi prima a un amministratore di assegnare il ruolo a un’altra persona.",
+  "verified": "Questo indirizzo è già verificato."
 }

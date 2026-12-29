@@ -6,5 +6,8 @@
   "address": "Preverite naslov ali se prijavite za nadaljevanje.",
   "signIn": "Za nadaljevanje se znova prijavite.",
   "retry": "Preverite nastavitve in poskusite znova.",
-  "wait": "Počakajte nekaj minut in poskusite znova."
+  "wait": "Počakajte nekaj minut in poskusite znova.",
+  "release": "Razumem, da bodo tiskalniki ob izbrisu računa odvezani od računa.",
+  "delegate": "Prosite skrbnika, naj najprej dodeli vlogo drugi osebi.",
+  "verified": "Ta e-poštni naslov je že potrjen."
 }

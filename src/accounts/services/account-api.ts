@@ -10,6 +10,7 @@
 import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
 import { accountView, requireAccountView } from './shown-account'
 import type { ProfileImages, AccountProfile, AccountSignInInfo, AccountMe } from './account-me'
+import { words } from './words'
 import { leaveDoneNotice } from './notices'
 import { phoneApprovalEnabled } from './phone-feature'
 
@@ -231,6 +232,16 @@ export interface ReauthBody {
 export function isReauthRequired (error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 403 && (error.ext.reauth_required === true ||
     ['console.auth.reauth_required', 'reauth_required'].includes(error.code))
+}
+
+export function changeMessage (err: unknown): string {
+  if (err instanceof ApiOffline) return confirmationMessage(err)
+  if (!(err instanceof ApiProblem)) return words.retry
+  if (err.status === 401) return words.signIn
+  if (err.status === 429) return words.wait
+  if (err.status === 403) return confirmationMessage(err)
+  if (err.status === 409 && (err.ext.code === 'two_custodians_required' || err.code === 'two_custodians_required')) return words.delegate
+  return words.retry
 }
 
 export function confirmationMessage (err: unknown): string {
@@ -474,7 +485,7 @@ export const accountsApi = {
   /** Mails a link to the new address; the address changes when that link is opened. */
   changeEmail: (email: string, reauth: ReauthBody = {}) => req<{ ok: boolean }>('PUT', '/v1/me/email', { email, ...reauth }),
   cancelEmailChange: () => req<{ ok: boolean }>('DELETE', '/v1/me/email/pending'),
-  totpBegin: (reauth: ReauthBody = {}) => req<{ secret: string, otpauth_url: string }>('POST', '/v1/me/totp', reauth),
+  totpBegin: (reauth: ReauthBody = {}) => req<{ secret: string, otpauth_url: string, signed_out?: false } | { signed_out: true }>('POST', '/v1/me/totp', reauth),
   totpConfirm: (code: string) => req<{ ok: boolean, recovery_codes: string[], signed_out?: boolean }>('POST', '/v1/me/totp/confirm', { code }),
   totpOff: (code: string) => req<{ ok: boolean, signed_out?: boolean }>('DELETE', '/v1/me/totp', { code }),
   newRecoveryCodes: (reauth: ReauthBody = {}) =>

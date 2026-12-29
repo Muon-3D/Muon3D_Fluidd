@@ -6,5 +6,8 @@
   "address": "Vérifiez l’adresse ou connectez-vous pour continuer.",
   "signIn": "Reconnectez-vous pour continuer.",
   "retry": "Vérifiez vos paramètres et réessayez.",
-  "wait": "Patientez quelques minutes et réessayez."
+  "wait": "Patientez quelques minutes et réessayez.",
+  "release": "Je comprends que mes imprimantes seront dissociées à la suppression de mon compte.",
+  "delegate": "Demandez d’abord à un administrateur d’attribuer le rôle à une autre personne.",
+  "verified": "Cette adresse est déjà vérifiée."
 }

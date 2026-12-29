@@ -6,5 +6,8 @@
   "address": "Verifique o endereço ou inicie sessão para continuar.",
   "signIn": "Inicie sessão novamente para continuar.",
   "retry": "Verifique as definições e tente novamente.",
-  "wait": "Aguarde alguns minutos e tente novamente."
+  "wait": "Aguarde alguns minutos e tente novamente.",
+  "release": "Compreendo que as impressoras serão desvinculadas quando a conta for eliminada.",
+  "delegate": "Peça primeiro a um administrador que atribua a função a outra pessoa.",
+  "verified": "Este endereço já foi verificado."
 }

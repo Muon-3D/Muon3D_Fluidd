@@ -6,5 +6,8 @@
   "address": "Comprueba la dirección o inicia sesión para continuar.",
   "signIn": "Vuelve a iniciar sesión para continuar.",
   "retry": "Comprueba los ajustes e inténtalo de nuevo.",
-  "wait": "Espera unos minutos e inténtalo de nuevo."
+  "wait": "Espera unos minutos e inténtalo de nuevo.",
+  "release": "Entiendo que mis impresoras se desvincularán cuando se elimine mi cuenta.",
+  "delegate": "Pide primero a un administrador que asigne el rol a otra persona.",
+  "verified": "Esta dirección ya está verificada."
 }

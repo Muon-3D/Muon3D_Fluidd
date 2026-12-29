@@ -6,5 +6,8 @@
   "address": "Prüfe die Adresse oder melde dich an, um fortzufahren.",
   "signIn": "Melde dich erneut an, um fortzufahren.",
   "retry": "Prüfe deine Einstellungen und versuche es erneut.",
-  "wait": "Warte einige Minuten und versuche es erneut."
+  "wait": "Warte einige Minuten und versuche es erneut.",
+  "release": "Ich verstehe, dass meine Drucker beim Löschen meines Kontos freigegeben werden.",
+  "delegate": "Bitte die Administration, die Rolle zuerst einer anderen Person zuzuweisen.",
+  "verified": "Diese E-Mail-Adresse ist bereits bestätigt."
 }

@@ -6,5 +6,8 @@
   "address": "Check the address or sign in to continue.",
   "signIn": "Sign in again to continue.",
   "retry": "Check your settings and try again.",
-  "wait": "Wait a few minutes and try again."
+  "wait": "Wait a few minutes and try again.",
+  "release": "I understand my printers will be released when my account is deleted.",
+  "delegate": "Ask an administrator to assign the role to someone else first.",
+  "verified": "This email is already verified."
 }

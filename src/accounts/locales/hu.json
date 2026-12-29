@@ -6,5 +6,8 @@
   "address": "Ellenőrizd a címet, vagy jelentkezz be a folytatáshoz.",
   "signIn": "A folytatáshoz jelentkezz be újra.",
   "retry": "Ellenőrizd a beállításokat, és próbáld újra.",
-  "wait": "Várj néhány percet, és próbáld újra."
+  "wait": "Várj néhány percet, és próbáld újra.",
+  "release": "Tudomásul veszem, hogy a fiókom törlésekor a nyomtatóim leválnak a fiókról.",
+  "delegate": "Előbb kérj meg egy rendszergazdát, hogy adja át a szerepkört másnak.",
+  "verified": "Ez az e-mail-cím már meg van erősítve."
 }

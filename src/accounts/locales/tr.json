@@ -6,5 +6,8 @@
   "address": "Devam etmek için adresi kontrol edin veya oturum açın.",
   "signIn": "Devam etmek için yeniden oturum açın.",
   "retry": "Ayarlarınızı kontrol edip tekrar deneyin.",
-  "wait": "Birkaç dakika bekleyip tekrar deneyin."
+  "wait": "Birkaç dakika bekleyip tekrar deneyin.",
+  "release": "Hesabım silindiğinde yazıcılarımın bağlantısının kaldırılacağını anlıyorum.",
+  "delegate": "Önce bir yöneticiden rolü başka birine atamasını isteyin.",
+  "verified": "Bu e-posta adresi zaten doğrulanmış."
 }
