@@ -11,12 +11,14 @@ function withHas (supported: boolean, narrow = false) {
   const root = parse(css)
   root.walkAtRules('supports', rule => {
     if (rule.params !== 'selector(:has(*))') return
-    if (supported) rule.replaceWith(...rule.nodes)
+    if (supported) rule.replaceWith(...rule.nodes!)
     else rule.remove()
   })
-  if (narrow) root.walkAtRules('media', rule => {
-    if (rule.params === '(width < 400px)' || rule.params === '(width < 600px)') rule.replaceWith(...rule.nodes)
-  })
+  if (narrow) {
+    root.walkAtRules('media', rule => {
+      if (rule.params === '(width < 400px)' || rule.params === '(width < 600px)') rule.replaceWith(...rule.nodes!)
+    })
+  }
   return root.toString()
 }
 
