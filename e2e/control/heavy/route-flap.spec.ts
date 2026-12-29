@@ -1,5 +1,5 @@
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { test, expect, ready, goToAllPrinters } from '../../fixtures'
+import { test, expect, ready, goToAllPrinters, PRINTER } from '../../fixtures'
 import { MOCK_PORT } from '../../ports'
 import { routeCounts, ROUTE_PRINTER, useAllRoutes } from '../../fakes/routes'
 import { PRESETS, usePrinter } from '../printer'
@@ -169,6 +169,29 @@ test.beforeEach(async ({ page, account }) => {
 
 test.afterEach(async ({ page }, info) => {
   await info.attach('route-observations', { body: JSON.stringify({ labels: await labels(page), counts: await routeCounts(page) }, null, 2), contentType: 'application/json' })
+})
+
+test('one click returns from a slow first Overview to All printers (KAN-14791)', async ({ page, isMobile }) => {
+  // Inject latency into the first route import while the list is still current.
+  let fromList = false
+  await page.route(/\/src\/components\/foreign\/OverviewRoute\.vue(?:\?|$)/, async route => {
+    const url = new URL(page.url())
+    fromList = url.pathname === '/' && url.searchParams.get('view') === 'list'
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await route.fallback()
+  }, { times: 1 })
+  await page.addInitScript(() => {
+    const clicks: string[][] = []
+    ;(window as any).__returnClicks = clicks
+    document.addEventListener('click', event => {
+      if (!event.isTrusted || !(event.target instanceof Element)) return
+      const link = event.target.closest<HTMLElement>('[data-tid="suite-item-control"], [data-tid="rail-all-printers"]')
+      if (link) clicks.push([location.pathname, link.dataset.tid!])
+    }, true)
+  })
+  await openAuto(page)
+  expect(fromList).toBe(true)
+  expect(await page.evaluate(() => (window as any).__returnClicks)).toEqual([[PRINTER, isMobile ? 'suite-item-control' : 'rail-all-printers']])
 })
 
 test('Auto on Muon3D offers every explicit route, including its current transport (KAN-3414)', async ({ page }) => {
