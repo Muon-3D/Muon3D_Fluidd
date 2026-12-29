@@ -7,6 +7,7 @@
  * their pictures from an address the test serves (or refuses), never a real
  * camera.
  */
+import { useAppearance } from '../theme'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
@@ -283,9 +284,9 @@ test.describe('KAN-12882 camera full screen', () => {
     return stop
   }
 
-  for (const mode of ['light', 'dark']) {
+  for (const mode of ['light', 'dark'] as const) {
     test(`one press and Escape in ${mode}`, async ({ page, open, isMobile }) => {
-      await page.addInitScript(mode => localStorage.setItem('muon3d.appearance', JSON.stringify({ mode })), mode)
+      await useAppearance(page, mode)
       const printer = await withCameras(page, [CHAMBER])
       printer.state.answers['printer.emergency_stop'] = 'ok'
       await open('/camera')
