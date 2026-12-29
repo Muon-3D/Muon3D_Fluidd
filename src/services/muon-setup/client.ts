@@ -182,7 +182,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let rpcId = 0
   let printerId = options.printerId ?? ''
   /** Stops sent on this page's socket, waiting for their answer. */
-  const stops = new Map<number, (answer: StopAnswer) => void>()
+  type Answered = (answer: StopAnswer) => void
+  const stops = new Map<number, Answered>()
 
   const visible = () => doc.visibilityState !== 'hidden'
   const sendsPlain = () => !options.transport && unencrypted(origin)

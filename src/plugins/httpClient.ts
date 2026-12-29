@@ -92,8 +92,8 @@ const createHttpClient = (store: Store<RootState>) => {
     switch (response.status) {
       case 200:
         noteNormalAnswer(response.config.baseURL ?? store.state.config.apiUrl, response.config.url ?? '')
-      // We can reasonably assume that successfull moonraker responses
-      // determine a user is trusted or authenticated in some way.
+        // We can reasonably assume that successfull moonraker responses
+        // determine a user is trusted or authenticated in some way.
         if (
           store.state.config.apiUrl &&
           response.config.baseURL === store.state.config.apiUrl &&
