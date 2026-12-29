@@ -257,8 +257,6 @@ function probeTwice (name: string, signal?: AbortSignal): Promise<SecureReach> {
   return probe
 }
 
-// The pinned route still gets its turn if the relay fails to open.
-const deferredLan = new WeakSet<Promise<SecureReach>>()
 /** Probes whose first try failed at once: not a name to move past, its second try is a second away. */
 const firstTries = new WeakMap<Promise<SecureReach>, { atOnce: boolean }>()
 
@@ -403,9 +401,6 @@ async function headStart (name: string, probe: Promise<SecureReach>, printerId: 
   const want = printerId?.toLowerCase()
   // Muon3D needs no permission of the browser's, so it does not wait for the answer to one.
   const relay = cloudState.printers.some(p => p.id.toLowerCase() === want && p.online)
-  // KAN-14835: let an already answered name win, but give the relay
-  // the very next turn. A held LAN choice keeps its normal window.
-  if (relay && routeMode(printerId) === 'auto') return within(probe, 0)
   if (!zoned || (!relay && (await localNetworkPermission()) === 'prompt')) return probe
   const network = networkOf(discoveryState.cloud.find(c => c.printerId.toLowerCase() === want)?.localAddrs)
   let early = await within(probe, headStartFor(zoned, network))
@@ -488,8 +483,8 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   if (o.upgrade && !canTrialLanBesideLive()) return { ok: false, why: 'failed' }
   const instance = o.name ? secureInstance(o.name, o.label, o.endpointId ?? o.printerId) : null
   const id = o.printerId ?? o.endpointId ?? null
-  // A handed-back probe only needs the pinned attempt if the relay went first.
-  let lan = id && (!o.probe || deferredLan.delete(o.probe)) ? wtTargetById(id) : null
+  // Not again for a probe handed back: it was tried beside that one.
+  let lan = id && !o.probe ? wtTargetById(id) : null
   if (!instance) {
     if (!lan || !id) return { ok: false, why: 'bad-name' }
     if (onWebTransport(id)) return { ok: true }
@@ -502,14 +497,6 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   let reach = o.headStart ? await headStart(o.name!, probe, id) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
-  // No second head start for a pinned address from the same stale listing.
-  // The caller can reuse this exact probe if cloud activation fails.
-  if (reach === null && id && routeMode(id) === 'auto' &&
-    cloudState.printers.some(p => p.id.toLowerCase() === id.toLowerCase() && p.online)) {
-    deferredLan.add(probe)
-    switchOverWhenAnswered(o, probe).catch(() => {})
-    return { ok: false, why: 'slow', probe }
-  }
   // The service's list may have landed during the head start. It is never waited for.
   if (reach !== 'reached' && !lan && id && !o.probe) lan = wtTargetById(id)
   if (reach !== 'reached' && lan && id) {

@@ -237,14 +237,23 @@ describe('a secure name that never resolves, beside a plain address that answers
 })
 
 describe('a printer on the account', () => {
-  it('KAN-14835: the relay starts immediately, and no plain request is made', async () => {
+  it('the relay starts after the head start, and no plain request is made', async () => {
     onAccount()
     openedBefore()
     await expect(open()).resolves.toBe(true)
-    // KAN-14835: a hanging name no longer gets an exclusive window over a linked route.
-    expect(at('opened relay')).toBe(0)
+    expect(at('opened relay')).toBeGreaterThanOrEqual(HEAD_START_MS)
     expect(at('opened relay')).toBeLessThan(HEAD_START_MS + 100)
     expect(at('plain asked')).toBeUndefined()
+  })
+
+  // KAN-14760: "for somebody whose printers all answer, as on live". With the relay first, every linked printer in the same room
+  // was opened over the internet, and in Safari and Firefox stayed there: Auto makes no trial beside a working way in them.
+  it.each([0, 50, 600])('KAN-14760: a name that answers after %i ms opens the printer here, however ready the relay is', async ms => {
+    secure = ms
+    onAccount()
+    await expect(open()).resolves.toBe(true)
+    expect(at('opened secure')).toBeLessThan(HEAD_START_MS)
+    expect(at('opened relay')).toBeUndefined()
   })
 
   it('in Safari too, in both shapes', async () => {
