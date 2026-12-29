@@ -311,6 +311,7 @@
 
 <script lang="ts">
 import { visibleInterval } from '@/util/visible-interval'
+import { watchReadingAge } from '@/services/muon-cloud/dated-status'
 import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
@@ -399,7 +400,12 @@ export default class PrinterSwitcher extends Mixins(PrinterEntriesMixin) {
     startNearby().catch(() => {})
     if (discoveryState.finishedAt) refreshKnownPrinters().catch(() => {})
     this.timer = visibleInterval(() => { refreshKnownPrinters().catch(() => {}) }, HEALTH_EVERY_MS)
-    this.stopPresence = watchPresence()
+    const stopPresence = watchPresence()
+    const stopAge = watchReadingAge(() => cloudState.status)
+    this.stopPresence = () => {
+      stopPresence()
+      stopAge()
+    }
   }
 
   stopTimer () {

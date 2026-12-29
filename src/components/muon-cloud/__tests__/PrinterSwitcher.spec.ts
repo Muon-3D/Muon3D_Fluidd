@@ -149,3 +149,22 @@ describe('PrinterSwitcher', () => {
     })
   })
 })
+
+it('KAN-14835: an open switcher dates a pause at 30 seconds even between presence ticks', async () => {
+  vi.useFakeTimers()
+  const { cloudState } = await import('@/services/muon-cloud/state')
+  const before = { printers: cloudState.printers, status: cloudState.status }
+  cloudState.printers = [{ name: 'M1', id: 'p', online: true } as never]
+  cloudState.status = { p: { reachable: true, via: 'relay', state: 'paused', updatedAt: Date.now() - 29999 } }
+  const view = shallowMount(PrinterSwitcher, { mocks, propsData: { visible: true }, computed: { account: () => ({}) } })
+  try {
+    const row = () => (view.vm as unknown as { directory: { cloud: { detail: string, dated?: boolean }[] } }).directory.cloud[0]
+    expect(row().dated).toBeFalsy()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(row()).toMatchObject({ dated: true, detail: 'Paused, 30 sec. ago' })
+  } finally {
+    view.destroy()
+    Object.assign(cloudState, before)
+    vi.useRealTimers()
+  }
+})

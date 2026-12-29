@@ -64,7 +64,7 @@ describe('renderCachedState', () => {
     expect(renderCachedState(el, snap(), '/')).toBe(true)
     expect(el.querySelectorAll('.muon-loader__printer')).toHaveLength(1)
     expect(el.querySelector('.muon-loader__printer-name')?.textContent).toBe('Boxwood')
-    expect(el.querySelector('.muon-loader__pill')?.textContent).toBe('Idle, time unknown')
+    expect(el.querySelector('.muon-loader__pill')?.textContent).toBe('State unknown, time unknown')
     expect(el.querySelector('.muon-loader__connecting')).not.toBeNull()
     expect(el.getAttribute('aria-busy')).toBe('true')
   })

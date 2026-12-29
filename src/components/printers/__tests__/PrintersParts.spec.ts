@@ -232,3 +232,17 @@ it('shows textual heater states on print cards, discovered rows and offline rows
     w.destroy()
   }
 })
+
+it('KAN-14835: an offline list row and Printing now show the same dated pause', () => {
+  const label = 'Offline · Paused 43%, 2 min. ago'
+  const tile = found({ stale: true, state: 'offline', lastPrint: 'paused', lastContactAt: Date.now() - 120000, label })
+  const propsData = { tile, tiles: [tile], variant: 'wide', controllable: true, actionsFor: () => [] }
+  const list = shallowMount(OfflineList, { propsData })
+  const card = shallowMount(PrintingNowCard, { propsData, stubs: { 'v-icon': true } })
+  expect(list.get('[data-tid="offline-reason"]').text()).toContain(label)
+  expect(card.text()).toContain(label)
+  expect(card.get('[data-tid="printing-now-pause"]').attributes('aria-label')).toBe('Resume once the printer answers')
+  expect(card.get('[data-tid="printing-now-pause"]').text()).toBe('$resume  Resume once the printer answers')
+  expect(card.get('[data-tid="printing-now-pause"]').attributes('disabled')).toBeDefined()
+  expect(card.get('[data-tid="printing-now-stop"]').attributes('disabled')).toBeUndefined()
+})
