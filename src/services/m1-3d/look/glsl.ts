@@ -41,17 +41,17 @@ vec3 led(vec3 p){
   vec3 c=texture(uLeds,vec2((p.z+104.)/231.,p.x<0.?.25:.75)).rgb;c*=c;float m=max(c.r,max(c.g,c.b));if(m<.002)return vec3(0.);
   vec3 q=pow(c,vec3(2.2))*vec3(1.,1.,3.6);return q*(3.*m/max(q.r,max(q.g,q.b)));
 }
-// Their light on a surface as it is without it; w: how much of it that sends on, dim: how far all lights are up. By day light
-// alone is lost on a white shell, so there the surface takes its colour too.
-vec3 withStrips(vec3 c,vec3 p,float w,float dim){
+// Their light on a surface as it is without it; w: how much of it that sends on. By day light alone is lost on a white shell,
+// so there the surface takes its colour too.
+vec3 withStrips(vec3 c,vec3 p,float w){
   vec3 l=led(p);float m=max(l.r,max(l.g,l.b));if(w<=0.||m<=0.)return c;
-  return c*mix(vec3(1.),l/m,uDay*min(w*m*.6,.85))+(l*w+m*w*w*.015)*dim;
+  return c*mix(vec3(1.),l/m,uDay*min(w*m*.6,.85))+l*w+m*w*w*.015;
 }
 `
 /** The lights and what they do to a surface. Every shader that is lit has this in it. TAPS 0: no soft shadow (moving fast on a slow computer). */
 const LIGHT = `
 uniform vec3 uEye,uKey,uFill,uRimA,uRimB,uTop,uRim,uEnvHi,uEnvLo,uAmb,uHeat,uNoz;
-uniform mat4 uSun;uniform sampler2DShadow uShadow;uniform sampler2D uDepth;
+uniform float uFront;uniform mat4 uSun;uniform sampler2DShadow uShadow;uniform sampler2D uDepth;
 // Lobe of a light with a given size on a surface with a given roughness, both as round soft lobes.
 float lobe(float c,float size,float a,float nv){float m=2./(a*a)/(4.*max(nv,.3)),l=2./(size*size),s=m*l/(m+l);return m/(m+l)*exp(s*(c-1.));}
 // A tall strip: the nearest point of it to the reflected ray.
@@ -87,14 +87,14 @@ vec3 lit(vec3 p,vec3 n,vec3 v,Mat m,vec4 vis,float sh){
   float vr=open(vis,r);vr=mix(vr,vr*vr,.5);
   // What shines back.
   c+=f*uTop*3.0*lobe(dot(r,k),.36,m.a,nv)*vr*mix(sh,1.,.35);
-  c+=f*uTop*.55*lobe(dot(r,l),.46,m.a,nv)*vr;
+  c+=f*uTop*uFront*3.4375*lobe(dot(r,l),.46,m.a,nv)*vr;
   c+=f*uRim*(4.6*lobe(dot(r,ra),.13,m.a,nv)*open(vis,ra)+4.0*lobe(dot(r,rb),.13,m.a,nv)*open(vis,rb));
   // The room itself: a little light from above, less from the table.
   float av=clamp(vis.x+.5*dot(vis.yzw,n),0.,1.);av=mix(av,sqrt(av),uDay*.6);
   c+=f*mix(uEnvLo,uEnvHi,smoothstep(-.5,.9,r.y))*mix(av,vr,.5);
   // What scatters.
   vec3 ka=normalize(uRimA-p),kb=normalize(uRimB-p);
-  vec3 d=uTop*(max(dot(n,k)*.85+.15,0.)*.95*open(vis,k)*sh+max(dot(n,l)*.7+.3,0.)*.16*open(vis,l))+uAmb*av*(.75+.25*n.y)
+  vec3 d=uTop*(max(dot(n,k)*.85+.15,0.)*.95*open(vis,k)*sh+max(dot(n,l)*.7+.3,0.)*uFront*open(vis,l))+uAmb*av*(.75+.25*n.y)
         +uRim*(max(dot(n,ka)*.8+.2,0.)*.42*open(vis,ka)+max(dot(n,kb)*.8+.2,0.)*.36*open(vis,kb));
   c+=m.base*d;
   // The nozzle's heat falls on what is near it.
@@ -122,7 +122,7 @@ void main(){
 }`
 export const bodyF = (light: string) => `${HEAD}${light}
 in vec3 vP,vN,vO;in vec4 vS;flat in int vK,vPart;out vec4 o;
-uniform float uFlip,uDim,uHeadSeen,uPlateSeen,uAcross,uApart;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uMark;
+uniform float uFlip,uHeadSeen,uPlateSeen,uAcross,uApart;uniform vec4 uHeadBox;uniform vec3 uGlow[11],uGlowScreen;uniform sampler2D uScreen,uMark;
 // The materials by their number in the model: how much they shine back and how rough they are; their own colour and whether they are metal.
 // A table, not branches: without a graphics chip each branch makes the shader slower to build. 8 is the black behind openings.
 const vec4 F0_A[12]=vec4[12](vec4(.56,.585,.60,.40),vec4(.50,.53,.555,.30),vec4(.76,.775,.77,.15),vec4(.04,.04,.04,.30),vec4(.04,.04,.04,.46),vec4(.04,.04,.04,.30),
@@ -211,7 +211,7 @@ void main(){
   if(vK==7){float a=max(uGlowScreen.r,max(uGlowScreen.g,uGlowScreen.b));if(a>0.)c*=mix(vec3(1.),uGlowScreen/a,min(a,1.)*.16);}
   else c=glowing(c,uGlow[vPart],dot(n,v));
   // In a picture that is kept their light is not laid on but told, as what is missing in alpha: it breathes all the time (keptF).
-  float sent=min(dot(strips,vec3(.3333)),1.);c=(c+glow)*uDim;if(uApart<=0.)c=withStrips(c,vP,sent,uDim);
+  float sent=min(dot(strips,vec3(.3333)),1.);c=c+glow;if(uApart<=0.)c=withStrips(c,vP,sent);
   c=grade(c);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.-uApart*sent);
 }`
 export const bodyDepthV = `${HEAD}
@@ -232,7 +232,7 @@ layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in 
 void main(){vP=p;vN=n;vG=g;vD=d;vec4 w=vec4(p,1.);if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const hoseF = (light: string) => `${HEAD}${light}
 const float LONG=${HOSE.long.toFixed(1)},RIBS=${HOSE.ribs.toFixed(1)},WALL=${HOSE.wall.toFixed(2)},TURN=6.2831853;
-in vec3 vP,vN,vD;in vec2 vG;out vec4 o;uniform float uFlip,uDim,uInkAt,uFilled;uniform vec3 uGlowOne,uInk,uInkWas;
+in vec3 vP,vN,vD;in vec2 vG;out vec4 o;uniform float uFlip,uInkAt,uFilled;uniform vec3 uGlowOne,uInk,uInkWas;
 // Mm from the middle of the rib, along the hose: g is the angle round it and how far along.
 float rib(vec2 g){return (fract(g.y*RIBS-g.x/TURN)-.5)*LONG/RIBS;}
 void main(){
@@ -268,7 +268,7 @@ void main(){
   vec3 c=lit(vP,n,v,m,vec4(.92*shade*mix(.55,1.,low),0.,.12,0.),sun(vP,N));
   c+=uTop*gloss*(1.-on)*.10;
   c=glowing(c,uGlowOne,dot(n,v));
-  c=grade(c*uDim);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
+  c=grade(c);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.);
 }`
 
 /**
@@ -280,7 +280,7 @@ export const thingV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vO;out vec4 vC;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vC=c;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const thingF = (light: string) => `${HEAD}${light}
-in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uDim,uInkAt,uDoubt,uSeen,uLamp,uApart;
+in vec3 vP,vN,vO;in vec4 vC;out vec4 o;uniform float uFlip,uInkAt,uDoubt,uSeen,uLamp,uApart;
 uniform vec3 uInk,uInkWas,uGlowOne,uMarks;uniform vec2 uSpool,uRun;
 // The openings in the toolhead's housing (fittings.ts OPENINGS): how far outside of one of them a point is, seen along the way
 // it is cut in: x and y for the first three, z and y for the screw's hole; below 0 it is in it.
@@ -378,7 +378,7 @@ void main(){
   // The belts and the toolhead's front stand over the strips.
   vec3 strips=uFlip<=0.&&(vC.w>9.5||(vC.w>6.5&&vC.w<8.5))?spill(vP,n,m):vec3(0.);
   c=glowing(c,uGlowOne,dot(n,v));
-  float sent=min(dot(strips,vec3(.3333)),1.);c*=uDim;if(uApart<=0.)c=withStrips(c,vP,sent,uDim);
+  float sent=min(dot(strips,vec3(.3333)),1.);if(uApart<=0.)c=withStrips(c,vP,sent);
   c=grade(c);o=vec4(uFlip>0.?mirrored(c,vP.y):c,1.-uApart*sent);
 }`
 
@@ -386,7 +386,7 @@ void main(){
 export const roomV = `${HEAD}
 layout(location=0) in vec2 q;uniform mat4 uBack;out vec3 vR;out vec2 vQ;void main(){vec2 n=q*2.-1.;vQ=n;vec4 a=uBack*vec4(n,1.,1.);vR=a.xyz/a.w;gl_Position=vec4(n,1.,1.);}`
 export const roomF = (light: string) => `${HEAD}${light}
-in vec3 vR;in vec2 vQ;out vec4 o;uniform vec4 uHeadBox;uniform vec3 uWall,uHalo;uniform float uDim,uWide;
+in vec3 vR;in vec2 vQ;out vec4 o;uniform vec4 uHeadBox;uniform vec3 uWall,uHalo;uniform float uWide;
 void main(){
   vec3 d=normalize(vR-uEye);float mirror=0.,near=exp(-dot(vQ*vec2(uWide,1.),vQ*vec2(uWide,1.))*.85);
   float t=0.,far=0.,e=0.,ao=1.;vec3 p=vec3(0);bool table=d.y<-.0005&&uEye.y>-157.;
@@ -413,7 +413,7 @@ void main(){
     c=mix(c,l+uWall*.6+uHalo*near*.5*ao,far);
     mirror=far*(.05+.62*pow(1.-max(-d.y,0.),4.));
   }
-  o=vec4(grade(c*uDim)+(hash(gl_FragCoord.xy)-.5)*.012,mirror);
+  o=vec4(grade(c)+(hash(gl_FragCoord.xy)-.5)*.012,mirror);
 }`
 
 /**
@@ -439,7 +439,7 @@ void main(){
   vec4 q=vec4(vP,1.);if(uFlip>0.)q.y=-314.-q.y;gl_Position=uView*q;
 }`
 export const pathF = (light: string) => `${HEAD}${light}
-in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uDim,uNow,uHigh,uFresh,uLit,uFat,uSeen,uNear;uniform vec3 uInk,uBead;
+in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uNow,uHigh,uFresh,uLit,uFat,uSeen,uNear;uniform vec3 uInk,uBead;
 void main(){
   // Over the satin glass once more: what touches it from below stays clear, what hangs further from it is lost in it.
   float near=uNear>0.?exp(-vZ/uNear):1.;if(near<.04)discard;
@@ -461,7 +461,7 @@ void main(){
   // Just laid, it is still hot.
   float age=max(uNow-vFar,0.);
   c+=vec3(2.,.84,.18)*HOT*(exp(-age*.045)*.55+exp(-age*.0045)*.07)*uFresh;
-  o=vec4(grade(c*uDim)*near,near);
+  o=vec4(grade(c)*near,near);
 }`
 /** Light spills from the line while it is hot: a wide soft band along the last of it. */
 export const haloF = `${HEAD}
@@ -477,7 +477,7 @@ export const glassV = `${HEAD}
 layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec3 g;uniform mat4 uView,uAt;uniform float uFlip;out vec3 vP,vN,vG,vO;
 void main(){vec4 w=uAt*vec4(p,1.);vP=w.xyz;vN=mat3(uAt)*n;vG=g;vO=p;if(uFlip>0.)w.y=-314.-w.y;gl_Position=uView*w;}`
 export const glassF = (light: string, satin: boolean) => `${HEAD}${satin ? '#define SATIN\n' : ''}${light}
-in vec3 vP,vN,vG,vO;out vec4 o;uniform float uK,uPlain,uDim,uPx;uniform vec4 uHeadBox;uniform vec3 uWarm,uGlowOne;uniform sampler2D uMark,uBehind;
+in vec3 vP,vN,vG,vO;out vec4 o;uniform float uK,uPlain,uPx;uniform vec4 uHeadBox;uniform vec3 uWarm,uGlowOne;uniform sampler2D uMark,uBehind;
 void main(){
   vec3 v=normalize(uEye-vP),n=normalize(vN);if(dot(n,v)<0.)n=-n;float nv=max(dot(n,v),.02),fr=.04+.96*pow(1.-nv,5.);
   vec3 r=reflect(-v,n),T=uNoz-vP;float heat=1./(1.+dot(T,T)*.0016);
@@ -511,7 +511,7 @@ void main(){
       else{
         vec3 ra=normalize(strip(vP,r,uRimA,230.)),rb=normalize(strip(vP,r,uRimB,210.));
         vec3 veil=vec3(.60,.74,.74)*(uTop*(.050+.030*grain)+uRim*(.020+.016*grain))+fr*(uTop*.8*lobe(dot(r,k),.40,.34,nv)+uRim*1.1*(lobe(dot(r,ra),.12,.30,nv)+lobe(dot(r,rb),.12,.30,nv)));
-        c=c*.80+grade((veil+uHeat*heat*vec3(.030,.013,.004)+uWarm*.005)*uDim);
+        c=c*.80+grade((veil+uHeat*heat*vec3(.030,.013,.004)+uWarm*.005));
       }
       c+=uGlowOne*.05;c=c*(1.-mark.a)+mark.rgb*(uDay>.5?1.:.42);
       o=vec4(c,1.)*uK;return;
@@ -520,7 +520,7 @@ void main(){
     // Simply drawn: a veil over what is behind it, and the same print.
     float shine=lobe(dot(r,k),.40,.30,nv);vec3 c;float a;
     if(uDay>.5){c=mix(vec3(.80,.86,.855),vec3(1.),clamp(shine*fr*6.,0.,1.))+uWarm*.05;c=mix(c,vec3(1.,.62,.30),clamp(heat*uHeat.r*.10,0.,.4));a=.40+.4*fr;}
-    else{c=grade((vec3(.60,.74,.74)*(uTop*.20+uRim*.09)+fr*uTop*.8*shine+uHeat*heat*vec3(.030,.013,.004)+uWarm*.005)*uDim);a=.30+.3*fr;}
+    else{c=grade((vec3(.60,.74,.74)*(uTop*.20+uRim*.09)+fr*uTop*.8*shine+uHeat*heat*vec3(.030,.013,.004)+uWarm*.005));a=.30+.3*fr;}
     if(uPlain>.5)a*=.5;
     c+=uGlowOne*.08;
     o=vec4(c*a*(1.-mark.a)+mark.rgb*(uDay>.5?1.:.42),a*(1.-mark.a)+mark.a)*uK;
@@ -596,7 +596,7 @@ void main(){float r=length(v);if(r>1.)discard;
 export const keptV = `${HEAD}
 layout(location=0) in vec2 q;out vec2 v;void main(){v=q;gl_Position=vec4(q*2.-1.,0.,1.);}`
 export const keptF = `${HEAD}
-${LED}in vec2 v;out vec4 o;uniform sampler2D uPic,uDeep;uniform mat4 uBack;uniform vec3 uNoz,uInk;uniform float uLit,uStrips,uDim;
+${LED}in vec2 v;out vec4 o;uniform sampler2D uPic,uDeep;uniform mat4 uBack;uniform vec3 uNoz,uInk;uniform float uLit,uStrips;
 // What grade makes of light, back to the light.
 vec3 ungraded(vec3 y){
   if(uPale>0.){float g=(dot(y,vec3(.3,.59,.11))-uPale*(uDay>.5?.50:.075))/(1.-.55*uPale);y=(y-uPale*(g*.45+(uDay>.5?.50:.075)))/max(1.-uPale,.05);}
@@ -608,7 +608,7 @@ void main(){
   if(d>=1.)return;
   vec4 a=uBack*vec4(vec3(v,d)*2.-1.,1.);vec3 at=a.xyz/a.w;
   // Only where the light can fall (engine.ts STRIPS_LIGHT).
-  if(uStrips>0.&&o.a<.998&&at.y>-137.&&at.y<-57.&&abs(at.x)<75.&&at.z>-160.&&at.z<184.)o.rgb=grade(withStrips(ungraded(o.rgb),at,1.-o.a,uDim));
+  if(uStrips>0.&&o.a<.998&&at.y>-137.&&at.y<-57.&&abs(at.x)<75.&&at.z>-160.&&at.z<184.)o.rgb=grade(withStrips(ungraded(o.rgb),at,1.-o.a));
   if(uLit<=0.)return;
   vec3 T=uNoz-at;float q=dot(T,T);if(q>14000.)return;
   float e=1./(1.+q*.00075),over=-T.y,up=max(44.-over,0.)/44.;

@@ -188,18 +188,11 @@
                 aria-hidden="true"
               >
                 <img
-                  :src="m1Light"
+                  :src="m1Small"
                   alt=""
                   width="44"
                   height="44"
-                  class="pl-thumb__img pl-thumb__img--light"
-                >
-                <img
-                  :src="m1Dark"
-                  alt=""
-                  width="44"
-                  height="44"
-                  class="pl-thumb__img pl-thumb__img--dark"
+                  class="pl-thumb__img"
                 >
               </span>
               <span class="pl-name-col">
@@ -510,6 +503,7 @@ import { computed, defineComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router/composables'
 import m1Light from '@/assets/m1/m1-card-empty-light.webp'
 import m1Dark from '@/assets/m1/m1-card-empty-dark.webp'
+import m1Small from '@/assets/m1/m1-thumb.webp'
 import AuthField from '../../components/AuthField.vue'
 import { CONTROL_URL, FIND_PRINTER_URL, MISSING_PRINTER_URL } from '../../services/links'
 import { accountsApi, ApiProblem, type AccountPrinterInvite, type AccountPrinterShare } from '../../services/account-api'
@@ -748,6 +742,7 @@ export default defineComponent({
     return {
       m1Light,
       m1Dark,
+      m1Small,
       controlUrl: CONTROL_URL,
       findPrinterUrl: FIND_PRINTER_URL,
       missingPrinterUrl: MISSING_PRINTER_URL,
@@ -1010,7 +1005,6 @@ export default defineComponent({
   opacity: 0.38;
 }
 
-.pl-thumb__img--light,
 .pc-img--light {
   display: none;
 }
@@ -1356,12 +1350,10 @@ export default defineComponent({
 </style>
 
 <style>
-html[data-theme='light'] .pl-thumb__img--light,
 html[data-theme='light'] .pc-img--light {
   display: block;
 }
 
-html[data-theme='light'] .pl-thumb__img--dark,
 html[data-theme='light'] .pc-img--dark {
   display: none;
 }

@@ -2,7 +2,8 @@
   <stage-still
     class="m1-live"
     :class="{ 'm1-live--on': shown, 'm1-live--still': !viewerSettings.animate }"
-    :state="state"
+    :state="stillState"
+    :shift="shift"
     data-tid="m1-live"
     :data-live="shown ? 'on' : 'off'"
     :data-state-source="stateSource"
@@ -33,6 +34,11 @@
       class="m1-live__old"
       data-tid="m1-old"
     >{{ oldWords }}</span>
+    <span
+      v-if="!shown && stillState === 'offline'"
+      class="m1-live__old"
+      data-tid="m1-still-status"
+    >{{ machine.activity === 'stopped' ? 'Stopped · not live' : 'Not live' }}</span>
     <p
       class="m1-live__said"
       aria-live="polite"
@@ -207,6 +213,12 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     return modelSettings.printGrowing ? this.printPath : null
   }
 
+  /** The still picture looks from lower down when the live view will: while a print runs, and when one still hangs there. */
+  get stillState (): ThumbState {
+    if (this.oldWords) return 'offline'
+    return this.state === 'idle' && this.shownPrintPath?.count ? 'printing' : this.state
+  }
+
   @Watch('shownPrintPath')
   onShownPrintPath () {
     this.viewer?.setPrint(this.shownPrintPath, this.partColour)
@@ -334,7 +346,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   get oldWords (): string {
     const { heard, activity } = this.machine
     if (activity === 'stopped') return 'Stopped · as last seen'
-    return !heard || activity === 'unknown' || activity === 'offline' ? 'Not live · as last seen' : ''
+    return this.state === 'offline' || !heard || activity === 'unknown' || activity === 'offline' ? 'Not live · as last seen' : ''
   }
 
   /** The stage around it must not call it live either. */
@@ -906,18 +918,21 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     white-space: nowrap;
   }
 
-  .m1-live--still :deep(.m1-live__canvas) {
-    transition: none;
-  }
-
   .m1-live--on {
     :deep(.m1-live__canvas) {
       opacity: 1;
     }
 
+    /* It stays under the live one until that is all there: both half there would let the ground through. */
     :deep(.stage-still__m1) {
       opacity: 0;
-      transition: opacity 0.4s ease;
+      transition: opacity 0s linear 0.4s;
+    }
+  }
+  .m1-live--still {
+    :deep(.m1-live__canvas),
+    :deep(.stage-still__m1) {
+      transition: none;
     }
   }
 </style>
