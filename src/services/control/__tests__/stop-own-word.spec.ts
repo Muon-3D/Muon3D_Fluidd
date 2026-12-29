@@ -1092,7 +1092,7 @@ describe('a send still on its way out, and holds looked at again', () => {
       send: () => { sentAt.push(Date.now() - began); return sentAt.length === 1 ? later(1500, 'lost' as const) : never() }
     }
     // Every question after the first is answered by hand, once the other way has spoken.
-    let answer = (_: Who) => {}
+    let answer: (found: Who) => void = () => {}
     const held = new Promise<Who>(resolve => { answer = resolve })
     let asked = 0
     useStopRoutes({

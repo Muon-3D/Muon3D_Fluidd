@@ -12,7 +12,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { storeToken } from '@/services/muon-cloud/api'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { forgetTries, noteLanTry, noteNameTry, triesOf } from '@/services/muon-cloud/secure-tries'
-import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopAnswer, type StopTarget, type StopWay } from '../emergency-stop'
+import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from '../emergency-stop'
 import { forgetAddresses, noteSeen } from '../connection-proof'
 import { stopRoutes } from '../stop-ways'
 import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
@@ -155,11 +155,13 @@ describe('what a press says where nothing can reach it, and what it sends', () =
       return new Promise<StopAnswer>(resolve => { if (after !== undefined) setTimeout(resolve, after, 'lost') })
     }
   })
+  // Typed as the routes' own question, so a case may answer "this" or "other" in its place.
+  const unknownWho: StopRoutes['whoIsAt'] = async () => ({ who: 'unknown' })
   const routes = (none: boolean) => ({
     connected: () => ({ id: null }),
     pagePrinter: () => undefined,
     noWay: () => none,
-    whoIsAt: async () => ({ who: 'unknown' as const }),
+    whoIsAt: unknownWho,
     ways: () => [way('one'), way('two', 100)]
   })
   async function press (none: boolean, over: Partial<ReturnType<typeof routes>> = {}) {
