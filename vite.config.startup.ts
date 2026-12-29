@@ -152,6 +152,15 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
       loader && loader === document.getElementById('muon-loader')
   }
   function pending () { return !!(waiting && ownsPage()) }
+  /* The advice and retry link are siblings of the loader. Observe the whole
+     document through the worker/leave wait. Never handle the press itself. */
+  var pressed = false
+  var inputs = ['pointerdown', 'touchstart', 'mousedown', 'keydown', 'click']
+  function onPress () { pressed = true; stopListening() }
+  function stopListening () {
+    inputs.forEach(function (type) { document.removeEventListener(type, onPress, true) })
+  }
+  inputs.forEach(function (type) { document.addEventListener(type, onPress, { capture: true, passive: true }) })
   function finish () {
     if (!pending()) return false
     waiting = false
@@ -161,21 +170,29 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   var startup = window.muonStartup = {
     pending: pending,
     progress: advance,
-    mount: finish,
-    giveUp: function () { if (finish()) showError() }
+    mount: function () {
+      if (!finish()) return false
+      stopListening()
+      return true
+    },
+    giveUp: function () { if (finish()) manual() }
+  }
+  function manual () {
+    stopListening()
+    if (ownsPage()) showError()
   }
   function fail () {
     if (!finish()) return
-    if (recovered) { showError(); return }
+    if (recovered || pressed) { manual(); return }
     var href = window.location.href
     var env = realEnv(function (go, wanted) {
       /* Look up the guard after the worker wait, even if main arrived late. */
       return startup.leave ? startup.leave(go, wanted) : go()
     })
-    env.wanted = function () { return ownsPage() && href === window.location.href }
+    env.wanted = function () { return !pressed && ownsPage() && href === window.location.href }
     var r = muonAssetRecovery(env)
-    if (r) { r.then(function (ok) { if (!ok && ownsPage()) showError() }); return }
-    showError()
+    if (r) { r.then(function (ok) { if (!ok) manual() }); return }
+    manual()
   }
   advance()
   /* The head now includes exactly the hints for this page. Ignore subsequent
