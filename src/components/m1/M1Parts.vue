@@ -172,6 +172,9 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
+import { interruptMark } from '@/services/print-start/interrupt'
+import { pressExpired } from '@/services/setup-anim/readiness'
+import { LATE_MOVE } from '@/services/control/movement'
 import M1PartOptions from './M1PartOptions.vue'
 import M1Screen from './M1Screen.vue'
 import { PART_IDS, PART_NAMES, type PartId } from '@/services/m1-3d/parts'
@@ -276,6 +279,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
   drag: PartDrag | null = null
   /** The pointer a drag may come from: one that went down on the selected part with the main button. Null for anything else. */
   dragPointer: number | null = null
+  dragPress: { mark: number, expired: () => boolean } | null = null
   dragPx: { from: { x: number, y: number }, to: { x: number, y: number } } | null = null
   axisMarks: { x: Array<{ v: number, px: number, at: number }>, y: Array<{ v: number, px: number, at: number }> } | null = null
   /** Looking down: the corners of where the head can go, and the bed's notch, as drawn now. */
@@ -440,6 +444,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
   }
 
   onDown (e: PointerEvent) {
+    this.dragPress = null
     // A second finger, or any new press, ends a drag in progress without sending it.
     if (this.drag || this.dragPointer !== null) {
       this.onCancel()
@@ -451,6 +456,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
     const onPart = !!this.movable && e.button === 0 && e.isPrimary && this.viewer?.pick(e.clientX, e.clientY) === this.movable
     this.viewer?.setOrbit(!onPart && !this.cameraLocked)
     if (onPart) {
+      this.dragPress = { mark: interruptMark(), expired: pressExpired() }
       this.dragPointer = e.pointerId
       // The camera stays where it is while the part is dragged, so the target stays under the pointer.
       this.viewer?.holdPan(true)
@@ -640,10 +646,20 @@ export default class M1Parts extends Mixins(ControlMixin) {
     // Only to the printer the drag began on, and only while that part can still be moved.
     if (!drag || this.movable !== drag.part || drag.printer !== this.panelTarget) return
     const place = releasePlace(drag.target, this.gcodeOffset ?? [0, 0, 0], this.axisMin, this.axisMax)
-    // Why it can't go, said in the label: moveTo toasts only the planner's refusals.
+    const press = this.dragPress
+    if (press && press.mark !== interruptMark()) return
+    if (press?.expired()) {
+      this.refused = LATE_MOVE
+      return
+    }
+    // The read may finish after the next press or after the selection changed.
     const wait = this.handMoveWait()
-    const sent = this.moveTo(place)
-    if (!sent) this.refused = `Not moved: ${wait || this.refusalFor(place)}`
+    const sent = press ? this.moveTo(place, {
+      expired: press.expired,
+      current: () => press === this.dragPress && drag.printer === this.panelTarget && drag.part === this.movable,
+      refused: reason => { if (press === this.dragPress) this.refused = reason }
+    }) : this.moveTo(place)
+    if (!sent && !this.refused) this.refused = `Not moved: ${wait || this.refusalFor(place)}`
   }
 
   /** Why moveTo would turn this place down, in words. */

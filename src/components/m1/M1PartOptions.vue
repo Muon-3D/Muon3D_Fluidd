@@ -18,6 +18,7 @@
             <button
               v-for="b in pad"
               :key="b.id"
+              v-command-press
               type="button"
               :class="`m1-opts__pad-${b.id}`"
               :aria-label="b.label"
@@ -25,7 +26,7 @@
               :disabled="!!moveLock && b.id !== 'home'"
               :aria-busy="moveInFlight ? 'true' : undefined"
               :data-tid="`m1-pad-${b.id}`"
-              @click="b.run()"
+              @click="b.run($event)"
             >
               <frame-icon
                 :name="b.icon"
@@ -144,11 +145,12 @@
           :title="zLock"
         >
           <button
+            v-command-press
             type="button"
             class="m1-opts__btn"
             :disabled="!!zLock"
             data-tid="m1-plate-up"
-            @click="moveBy('Z', zStep)"
+            @click="moveBy('Z', zStep, pressFor($event))"
           >
             <frame-icon
               name="chevronUp"
@@ -157,11 +159,12 @@
             Plate up
           </button>
           <button
+            v-command-press
             type="button"
             class="m1-opts__btn"
             :disabled="!!zLock"
             data-tid="m1-plate-down"
-            @click="moveBy('Z', -zStep)"
+            @click="moveBy('Z', -zStep, pressFor($event))"
           >
             <frame-icon
               name="chevronDown"
@@ -195,10 +198,11 @@
         <span class="m1-opts__title">Set up</span>
         <div class="m1-opts__row">
           <button
+            v-command-press
             type="button"
             class="m1-opts__btn"
             data-tid="m1-home"
-            @click="home()"
+            @click="home('', pressFor($event))"
           >
             <frame-icon
               name="home"
@@ -358,11 +362,11 @@ export default class M1PartOptions extends Mixins(MaintenanceMixin, FilamentActi
     const back = Y_BACK
     const step = () => this.step
     return [
-      { id: 'n', icon: 'chevronUp', label: 'Head back', run: () => this.moveBy('Y', back * step()) },
-      { id: 'w', icon: 'chevronLeft', label: 'Head left (X−)', run: () => this.moveBy('X', -step()) },
-      { id: 'home', icon: 'home', label: 'Home all', run: () => this.home() },
-      { id: 'e', icon: 'chevronRight', label: 'Head right (X+)', run: () => this.moveBy('X', step()) },
-      { id: 's', icon: 'chevronDown', label: 'Head forward', run: () => this.moveBy('Y', -back * step()) }
+      { id: 'n', icon: 'chevronUp', label: 'Head back', run: (event?: Event) => this.moveBy('Y', back * step(), this.pressFor(event)) },
+      { id: 'w', icon: 'chevronLeft', label: 'Head left (X−)', run: (event?: Event) => this.moveBy('X', -step(), this.pressFor(event)) },
+      { id: 'home', icon: 'home', label: 'Home all', run: (event?: Event) => this.home('', this.pressFor(event)) },
+      { id: 'e', icon: 'chevronRight', label: 'Head right (X+)', run: (event?: Event) => this.moveBy('X', step(), this.pressFor(event)) },
+      { id: 's', icon: 'chevronDown', label: 'Head forward', run: (event?: Event) => this.moveBy('Y', -back * step(), this.pressFor(event)) }
     ]
   }
 

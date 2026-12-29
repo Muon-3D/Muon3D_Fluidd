@@ -43,6 +43,7 @@
         />
         <button
           :key="a.id"
+          v-command-press="a.id === 'home'"
           type="button"
           class="acct-menu__item quick-actions__item"
           :class="{ 'quick-actions__item--off': !!a.reason }"
@@ -50,7 +51,7 @@
           :aria-disabled="a.reason ? 'true' : undefined"
           :title="a.reason || undefined"
           :data-tid="`quick-${a.id}`"
-          @click="run(a)"
+          @click="run(a, $event)"
         >
           <frame-icon
             :name="a.icon"
@@ -130,12 +131,12 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
     })
   }
 
-  run (action: QuickAction) {
+  run (action: QuickAction, event?: Event) {
     // Disabled in words, not by the browser, so the reason stays readable and focusable.
     if (action.reason) return
     this.open = false
     switch (action.id) {
-      case 'home': return this.home()
+      case 'home': return this.home('', this.pressFor(event))
       case 'preheat': return this.preheat()
       case 'cool': return this.coolDown()
       case 'filament': return this.changeFilament()

@@ -15,7 +15,7 @@ const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }
 describe('XY-only home is allowed (KAN-6008)', () => {
   it('PositionTile sends G28 X Y through home(\'XY\') from the Home XY button', () => {
     const src = readFileSync(join(SRC, 'components/control/HeadToolbar.vue'), 'utf8')
-    expect(src).toMatch(/home\(\s*'XY'\s*\)/)
+    expect(src).toContain(`@click="home('XY', pressFor($event))"`)
   })
   it('no source file hard-bans XY homing', () => {
     const bad = walk(SRC).flatMap(f => readFileSync(f, 'utf8').split(/\r?\n/)
