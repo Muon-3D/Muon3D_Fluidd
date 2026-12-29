@@ -99,6 +99,10 @@ describe('route hold on the hosted page', () => {
     const c = component()
     await methods.openCloudEntry.call(c, entry({ health: 'nearby', nearby }))
     expect(c.connectOverBluetooth).toHaveBeenCalledWith(expect.anything(), nearby, true)
+    // KAN-14760: the same press while its card says something else of it (a reply here, a dated print).
+    c.connectOverBluetooth.mockClear()
+    await methods.openCloudEntry.call(c, entry({ health: 'available', radioFirst: true, nearby }))
+    expect(c.connectOverBluetooth).toHaveBeenCalledTimes(1)
     // And an automatic Bluetooth open records nothing; a chosen one does.
     c.run = vi.fn()
     await methods.connectCloud.call(c, entry(), device, true)

@@ -40,6 +40,11 @@ export interface DirectoryEntry {
   endpointId: string | null;
   health: PrinterHealth;
   dated?: boolean;
+  /**
+   * The console has lost it and its advert is heard: Bluetooth is the first way in (KAN-2528). `health` is what the card says
+   * and follows the evidence. What a press does first does not change with the card's words (KAN-14760).
+   */
+  radioFirst?: boolean;
   /** The line under the name. */
   detail: string;
   /** Its address on this network now, when it answered on one. */

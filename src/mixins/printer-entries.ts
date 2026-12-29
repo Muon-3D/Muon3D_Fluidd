@@ -1093,7 +1093,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (e.cloud) chooseRouteMode(e.cloud.id, 'auto')
       // Heard over Bluetooth and out of every other reach: the cloud says it is offline, so Bluetooth is the way in.
       // An automatic move, not a choice: it records no held route.
-      if (e.health === 'nearby' && e.nearby && e.cloud) return this.connectOverBluetooth(e, e.nearby, true)
+      if ((e.radioFirst || e.health === 'nearby') && e.nearby && e.cloud) return this.connectOverBluetooth(e, e.nearby, true)
       // On the hosted page, the printer's own secure address is the way in on this network.
       const name = secureNameOf(e.cloud) ?? secureNameOf({ secure_name: (e.beside ?? (e.cloud ? nearbyOf(e.cloud.id) : undefined))?.secureName })
       // The secure name's probe, where it had not answered by the end of its head start (KAN-9748).

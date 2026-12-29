@@ -354,7 +354,8 @@ export function printerDirectory (input: DirectorySources): Directory {
     if (active !== 'cloud') ({ health, detail } = settled(health, detail, lan, besideBrowser(c.id)))
     const nearby = nearbyFor(c.id)
     // KAN-2528: heard over Bluetooth now, so it is not offline: Bluetooth opens it.
-    if (health === 'offline' && heard(nearby)) {
+    const radioFirst = health === 'offline' && heard(nearby)
+    if (radioFirst) {
       health = 'nearby'
       detail = NEARBY_DETAIL
     }
@@ -366,6 +367,7 @@ export function printerDirectory (input: DirectorySources): Directory {
       health,
       detail,
       host: lan?.host ?? null,
+      ...(radioFirst ? { radioFirst } : {}),
       active,
       linkedTo: 'mine',
       cloud: c,

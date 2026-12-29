@@ -73,6 +73,25 @@ describe('a printer heard over Bluetooth is not offline (KAN-2528)', () => {
     expect(e.nearby).toBeDefined()
   })
 
+  // KAN-14760: what the card says follows the evidence. The way a press takes first was to stay as it was: Bluetooth.
+  it('KAN-14760: opens over Bluetooth first whatever its card has to say of it', () => {
+    const lost = { account: [owned(BOXWOOD, false)], nearby: [heard(BOXWOOD, 5_000)], cloudNearby: [listed] }
+    const old = { [BOXWOOD]: { reachable: true, via: 'relay', state: 'printing', filename: 'part.gcode', updatedAt: NOW - 60_000 } } as DirectorySources['status']
+    vi.useFakeTimers({ now: NOW })
+    try {
+      noteHere(BOXWOOD, 'yes')
+      expect(directory(lost).cloud[0]).toMatchObject({ health: 'available', radioFirst: true })
+      forgetTries()
+      expect(directory({ ...lost, status: old }).cloud[0]).toMatchObject({ health: 'printing', radioFirst: true })
+      expect(directory(lost).cloud[0]).toMatchObject({ health: 'nearby', radioFirst: true })
+      expect(directory({ ...lost, account: [owned(BOXWOOD, true)] }).cloud[0].radioFirst).toBeUndefined()
+      expect(directory({ ...lost, nearby: [heard(BOXWOOD, NEARBY_FRESH_MS + 1)] }).cloud[0].radioFirst).toBeUndefined()
+    } finally {
+      forgetTries()
+      vi.useRealTimers()
+    }
+  })
+
   it('is Offline again once the advert is older than the window', () => {
     const [e] = directory({ account: [owned(BOXWOOD, false)], nearby: [heard(BOXWOOD, NEARBY_FRESH_MS + 1)] }).cloud
     expect(e.health).toBe('offline')
