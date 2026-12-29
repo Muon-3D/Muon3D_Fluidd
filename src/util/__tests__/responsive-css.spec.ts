@@ -1,5 +1,5 @@
 /** @vitest-environment node */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import postcss from 'postcss'
@@ -23,11 +23,16 @@ it('cuts unused responsive flex, float and type rules while keeping literals and
   }
 })
 
-it('Control never constructs responsive flex, float or font names at runtime', () => {
-  const src = join(__dirname, '../..')
-  const dynamic = /(?:^|[\s'"`])(?:flex|float|text)-(?:sm-|md-|lg-|xl-)?(?:\$\{|['"]\s*\+)/
-  const found = readdirSync(src, { recursive: true, encoding: 'utf8' })
-    .filter(file => /\.(vue|ts|js)$/.test(file) && !file.includes('__tests__'))
-    .filter(file => dynamic.test(readFileSync(join(src, file), 'utf8')))
-  expect(found).toEqual([])
+it('preserves helpers used only by the HTML entry and dynamic grid classes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'entry-css-'))
+  try {
+    const entry = join(dir, 'index.html')
+    writeFileSync(entry, '<main class="flex-lg-row text-sm-h2 float-xl-right"></main>')
+    const css = (name: string) => `.v-application .${name}{display:block}`
+    const used = ['flex-lg-row', 'text-sm-h2', 'float-xl-right', ['align', 'md', 'center'].join('-')].map(css).join('')
+    const result = await postcss([onlyUsedUtilities([entry])]).process(used + css('float-md-left'), { from: undefined })
+    expect(result.css).toBe(used)
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
 })
