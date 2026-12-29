@@ -802,7 +802,11 @@
 @supports selector(:has(*)) {
   .muon-shell {
     --notice-edge: calc(var(--muon-bar-height) + 56px);
-    --notice-room: calc(100dvh - var(--notice-edge));
+    --notice-room: calc(100vh - var(--notice-edge));
+
+    @supports (height: 100dvh) {
+      --notice-room: calc(100dvh - var(--notice-edge));
+    }
   }
 
   body .muon-shell .stop-notice {
@@ -851,7 +855,7 @@
 
       // Let enlarged text break between the two words before it crowds the verdict.
       [data-tid="stop-try-again"] {
-        max-width: 78px;
+        width: 78px;
         height: auto;
         min-height: 40px;
         padding-inline: 5px;

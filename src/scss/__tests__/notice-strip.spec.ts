@@ -50,6 +50,30 @@ describe('KAN-14806 notice strip', () => {
     expect(fallback).not.toMatch(/--notice-edge|--notice-room|--pin-inset|stop-notice|stop-not-mine/)
   })
 
+  it('gives retry a fixed width in the narrow strip', () => {
+    app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')
+    expect(style('[data-tid="stop-try-again"]').width).toBe('78px')
+  })
+
+  it('has a working vh declaration before every dvh override, including inside custom properties', () => {
+    const root = parse(css)
+    root.walkDecls(decl => {
+      if (!decl.value.includes('100dvh')) return
+      const fallback = decl.value.replace('100dvh', '100vh')
+      if (decl.prop.startsWith('--')) {
+        // Custom properties accept even invalid lengths, so the override needs a feature test.
+        expect(decl.parent!.parent).toMatchObject({ type: 'atrule', name: 'supports', params: '(height: 100dvh)' })
+        const previous = decl.parent!.parent!.prev()
+        expect(previous).toMatchObject({ type: 'rule', selector: '.muon-shell' })
+        if (previous?.type === 'rule') {
+          expect(previous.nodes).toContainEqual(expect.objectContaining({ prop: decl.prop, value: fallback }))
+        }
+      } else {
+        expect(decl.prev()).toMatchObject({ prop: decl.prop, value: fallback })
+      }
+    })
+  })
+
   it('leaves retry at its usual width where the strip has room', () => {
     sheet.textContent = withHas(true)
     app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')

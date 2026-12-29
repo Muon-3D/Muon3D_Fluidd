@@ -42,6 +42,7 @@
       <b>{{ verdict }}</b>
       <bdi v-if="state.phase !== 'none'">{{ state.printerName }}</bdi>
       <small v-if="loud">Use its screen or unplug</small>
+      <small v-else-if="beside">Another printer: no answer</small>
     </div>
     <button
       v-if="failed && state.why !== 'unsent'"

@@ -316,6 +316,8 @@ describe('KAN-14806 visual strip', () => {
     if (state.phase !== 'none') expect(strip.get('bdi').text()).toBe(name)
     if (state.phase === 'failed' || (state.phase === 'sending' && state.noWay)) {
       expect(strip.get('small').text()).toBe('Use its screen or unplug')
+    } else if (state.phase === 'stopped' && state.silentOther) {
+      expect(strip.get('small').text()).toBe('Another printer: no answer')
     } else expect(strip.find('small').exists()).toBe(false)
     expect(w.get('strong').text().startsWith(`${name} stopped.`)).toBe(verdict === 'Stopped')
     expect(w.find('[data-tid="stop-try-again"]').exists()).toBe(state.phase === 'failed' && state.why !== 'unsent')
