@@ -8,6 +8,7 @@ const COMPACT_HEIGHT = 80
 const dots = '.printer-more, [data-stop-menu], [data-tid="printer-page-menu-button"]'
 
 const menus = '[data-pinned], .menu-with-stop'
+const closes = '.command-bar__close, :is(.v-dialog__content, .v-menu__content) [aria-label="Close"]'
 const parts = `.app-header, ${menus}, ${dots}`
 
 /** Only a row still behind the notice at the very top of the page needs a column.
@@ -130,9 +131,13 @@ export function noticeRoom () {
     }
   }
 
-  function measure () {
+  function measure (event?: Event) {
     const held = down.size || Date.now() < until
-    if (held && (notice ? notice.style.height : root.classList.contains('has-notice'))) {
+    const inset = root.classList.contains('has-notice')
+    // The keyboard can take away a temporary gap while a layer is held.
+    // Never move a notice that is itself being pressed.
+    const refit = event && !inset && notice && ![...pressed].some(el => notice?.contains(el))
+    if (held && !refit && (notice ? notice.style.height : inset)) {
       pending = true
       return
     }
@@ -154,7 +159,7 @@ export function noticeRoom () {
     // the first frame too, without waiting to show or announce the notice.
     const targets = [...pressed].filter(el => el.isConnected && el.closest(layer))
     if (held && targets.length) {
-      const protectedRows = Array.from(document.querySelectorAll(`${stops}, .command-bar__close, ${menus}`))
+      const protectedRows = Array.from(document.querySelectorAll(`${stops}, ${closes}, ${menus}`))
       const keep = protectedRows.map(el => el.getBoundingClientRect()).filter(r => r.height)
       const all = [...keep, ...targets.map(el => el.getBoundingClientRect())]
       const place = (height: number, rows: DOMRect[]) =>
@@ -221,10 +226,10 @@ export function noticeRoom () {
   const size = typeof ResizeObserver === 'undefined'
     ? null
     : new ResizeObserver(entries => {
-        // A detached list menu can still be display:none when it joins the page.
-        if (entries?.some(entry => entry.target.matches(menus))) fitMenus()
-        measure()
-      })
+      // A detached list menu can still be display:none when it joins the page.
+      if (entries?.some(entry => entry.target.matches(menus))) fitMenus()
+      measure()
+    })
   function observe () {
     if (!notice) return
     size?.disconnect()

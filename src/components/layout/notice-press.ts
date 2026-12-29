@@ -53,7 +53,8 @@ export function noticePress () {
   function arrive (notice: DOMRect) {
     const until = Date.now() + HANDS_OFF_MS
     const affected = (el: Element) => {
-      if (!el.isConnected || el.closest(layer)) return true
+      if (!el.isConnected || el.closest('.v-dialog__content, .home-card-menu')) return true
+      if (el.closest('.v-menu__content')?.querySelector(`${stops}, .muon-switcher`)) return true
       const r = el.getBoundingClientRect()
       return r.left < notice.right && r.right > notice.left && r.top < notice.bottom && r.bottom > notice.top
     }

@@ -333,3 +333,41 @@ it('does not dismiss search on a release outside a notice button that moves on r
   press(document.body, 'pointerup')
   expect(click(document.body, 1)).toBe(true)
 })
+
+it('refits a temporary notice around the same held search when the keyboard rises', async () => {
+  const { close } = search()
+  press(close, 'pointerdown')
+  const notice = await show()
+  expect(parseFloat(notice.style.top)).toBeGreaterThan(300)
+  view.height = 292
+  view.dispatchEvent(new Event('resize'))
+  expect(parseFloat(notice.style.top)).toBeGreaterThanOrEqual(198)
+  expect(parseFloat(notice.style.top) + parseFloat(notice.style.height)).toBeLessThanOrEqual(284)
+  expect(root.classList.contains('has-notice')).toBe(false)
+})
+
+it('keeps a dialog Close clear before allowing another row underneath', async () => {
+  view.height = 310
+  const { close, stop, ordinary } = search()
+  close.className = ''
+  close.setAttribute('aria-label', 'Close')
+  close.getBoundingClientRect = () => new DOMRect(10, 240, 300, 44)
+  stop.getBoundingClientRect = () => new DOMRect(10, 76, 300, 44)
+  ordinary.getBoundingClientRect = () => new DOMRect(10, 150, 300, 44)
+  press(ordinary, 'pointerdown')
+  const notice = await show()
+  const top = parseFloat(notice.style.top)
+  expect(top).toBeGreaterThanOrEqual(128)
+  expect(top + parseFloat(notice.style.height)).toBeLessThanOrEqual(232)
+  expect(root.classList.contains('has-notice')).toBe(false)
+})
+
+it('leaves a stationary, uncovered menu button alone', async () => {
+  const menu = document.body.appendChild(document.createElement('div'))
+  menu.className = 'v-menu__content'
+  const button = menu.appendChild(document.createElement('button'))
+  button.getBoundingClientRect = () => new DOMRect(12, 340, 100, 40)
+  touch(button, 'touchstart')
+  await show()
+  expect(touch(button, 'touchend')).toBe(false)
+})
