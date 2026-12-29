@@ -41,3 +41,65 @@ for (const [width, height] of [[1180, 620], [390, 844]]) {
     await expect.poll(() => page.evaluate(() => window.m1Stage.look()?.watch ?? null)).toBeNull()
   })
 }
+
+/**
+ * That the line is really drawn, not only known: at its places the picture differs from the same picture without it.
+ * The places are on its first two passes (printer X 150..185, Y 0.9 and 2.5), 0.9 mm under the glass.
+ */
+for (const [width, height] of [[1180, 620], [390, 844]]) {
+  test(`M1 purge line is on the picture at ${width} × ${height}`, async ({ page }, info) => {
+    test.slow(true, 'drawn without a graphics chip where the runner has none')
+    await page.setViewportSize({ width, height })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto('/src/dev/m1-stage/index.html?play=nothing&bare=1&loop=0')
+    await page.evaluate(() => window.m1Stage.ready)
+
+    /** Pixels in the colour of the filament, teal, on a short stretch across the two passes at each place. */
+    const teal = async () => {
+      const spots = await page.evaluate(() => [150, 160, 170, 180].flatMap(x => [0.9, 1.7, 2.5].map(y =>
+        window.m1Stage.viewer.project({ x: x - 100, y: -69.5 - 0.45, z: y - 90 }))))
+      const shot = (await page.screenshot()).toString('base64')
+      return page.evaluate(async ({ shot, spots }) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${shot}`
+        await image.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = image.width
+        canvas.height = image.height
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(image, 0, 0)
+        const scale = image.width / window.innerWidth
+        let n = 0
+        for (const spot of spots) {
+          if (!spot) continue
+          const d = ctx.getImageData(Math.round(spot.x * scale) - 3, Math.round(spot.y * scale) - 3, 7, 7).data
+          for (let i = 0; i < d.length; i += 4) if (d[i + 1] - d[i] > 45 && d[i + 2] - d[i] > 30) n++
+        }
+        return n
+      }, { shot, spots })
+    }
+
+    await expect.poll(() => page.evaluate(() => window.m1Stage.frames())).toBeGreaterThan(0)
+    await page.waitForTimeout(1500)
+    const segments = () => page.evaluate(() => window.m1Stage.sync.trace.count)
+    const before = await teal()
+    expect(await segments()).toBe(0)
+    await info.attach('before', { body: await page.screenshot(), contentType: 'image/png' })
+    await page.evaluate(() => window.m1Stage.play('purge'))
+    await expect.poll(() => page.evaluate(() => window.m1Stage.look()?.watch?.amount ?? 0), { timeout: 30_000 }).toBeGreaterThan(0.95)
+    // During it: both wide passes are down, and the head is still under them.
+    await expect.poll(segments, { timeout: 30_000 }).toBeGreaterThan(80)
+    expect(await page.evaluate(() => window.m1Stage.sync.clips.last?.purging)).toBe(true)
+    await info.attach('during', { body: await page.screenshot(), contentType: 'image/png' })
+    // Looked at once, not waited for: when the head has left, the line shows however it is drawn.
+    const during = await teal()
+    expect(await segments(), 'the purge was still going on').toBeLessThan(218)
+    expect(during).toBeGreaterThan(before + 30)
+    // After it: back where it looked from before, and the line stays.
+    await expect.poll(() => page.evaluate(() => window.m1Stage.look()?.watch ?? null), { timeout: 60_000 }).toBeNull()
+    await page.waitForTimeout(1500)
+    await info.attach('after', { body: await page.screenshot(), contentType: 'image/png' })
+    await expect.poll(teal, { timeout: 15_000 }).toBeGreaterThan(before + 30)
+    expect(await segments()).toBeGreaterThan(100)
+  })
+}
