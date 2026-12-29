@@ -7,7 +7,7 @@ const onQuickAction = (Printers as unknown as { options: { methods: { onQuickAct
 // The flag-off tile card's Pause/Resume event is refused for a role that is not operator or owner (KAN-10019), whatever the button shows.
 function run (role: string | null | undefined, action: 'pause' | 'resume' | 'start', cloud = true) {
   const control = vi.fn()
-  const ctx = { control, pausePrint: vi.fn(), resumePrint: vi.fn(), openEntry: vi.fn(), $router: { push: vi.fn(() => Promise.resolve()) } }
+  const ctx = { socketConnected: true, printerPaused: true, control, pausePrint: vi.fn(), resumePrint: vi.fn(), openEntry: vi.fn(), $router: { push: vi.fn(() => Promise.resolve()) } }
   const tile = { state: action === 'resume' ? 'paused' : 'ready', entry: { active: 'cloud', ...(cloud ? { cloud: { id: 'hazel', role } } : {}) } }
   onQuickAction.call(ctx, tile, action)
   return { control, ctx }

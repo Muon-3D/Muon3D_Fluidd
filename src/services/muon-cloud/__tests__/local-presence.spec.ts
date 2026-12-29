@@ -136,7 +136,7 @@ describe('Offline and On this network never both (KAN-12454)', () => {
     expect(strip(online).some(i => i.id === 'offline')).toBe(false)
 
     const gone = page({ status: ready, cloudNearby: [beside] }, false)
-    expect(only(gone)).toMatchObject({ state: 'offline', label: 'Offline' })
+    expect(only(gone)).toMatchObject({ state: 'offline', label: 'Offline · Idle, 0 sec. ago' })
     expect(gone.counts.offline).toBe(1)
     expect(strip(gone).find(i => i.id === 'offline')?.count).toBe(1)
 

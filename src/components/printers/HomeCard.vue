@@ -225,7 +225,6 @@ import { sessionGone } from '@/services/connection/view'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { currentReading } from '@/util/last-reading'
 import { canResume, canStart, jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
-import { listingText } from '@/services/muon-cloud/listing'
 import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
@@ -242,6 +241,15 @@ function homeCardPath (entry: DirectoryEntry) {
     : entry.host ? instanceForHost(entry.host, entry.name, entry.endpointId) : null)
   if (instance) return printerPath(slugForInstance(instance))
   return entry.cloud ? printerPath(slugForCloudPrinter(entry.cloud)) : '/'
+}
+
+// Older firmware can answer without print stats. Start only opens the file list.
+function canOpenJobs (tile: PrinterTile) {
+  if (canStart(tile)) return true
+  if (tile.state !== 'ready' || tile.stale || tile.lastPrint || tile.job) return false
+  const { lan, cloud } = tile.entry
+  const status = lan?.health?.status ?? (cloud && cloudState.status[cloud.id])
+  return !!status?.reachable && !status.state
 }
 
 function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
@@ -263,7 +271,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     Object.assign(connectionFacts, none)
   }
   const print = tile.state === 'printing' || tile.state === 'paused' ? tile.state : undefined
-  const current = offline ? 'offline' : print ?? (canStart(tile) ? 'idle' : 'offline')
+  const current = offline ? 'offline' : print ?? (canOpenJobs(tile) ? 'idle' : 'offline')
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
     state: noAccess ? 'offline' : tile.lastPrint ?? current,
@@ -342,20 +350,22 @@ async function homePrint (view: CardActionHandlers, tile: PrinterTile, action: '
   const resume = action === 'resume'
   const account = cloudState.account?.id
   const started = Date.now()
+  const steady = performance.now()
   const controller = new AbortController()
   const { signal } = controller
   let sent = false
   let warned = false
   const dropped = `Resume was not sent to ${tile.name}. Check the printer and try again.`
+  const tooLate = () => Date.now() - started >= 3000 || performance.now() - steady >= 3000
   const valid = () => {
     if (!resume) return true
-    if (signal.aborted || Date.now() < started || Date.now() - started >= 3000 ||
+    if (signal.aborted || Date.now() < started || tooLate() ||
         view.openingKey === tile.key || cloudState.account?.id !== account) return false
+    const status = local ? lan.health?.status : cloud && cloudState.status[cloud.id]
     if (cloud) {
       const current = cloudState.printers.find(p => p.id === cloud.id)
-      if (!current || cloudControlBlocked(current)) return false
+      if (!current || cloudControlBlocked(current) || (status?.via === 'relay' && !current.online)) return false
     }
-    const status = local ? lan.health?.status : cloud && cloudState.status[cloud.id]
     return status?.state === 'paused' && status.reachable && currentReading(status.updatedAt)
   }
   const check = () => {
@@ -370,6 +380,7 @@ async function homePrint (view: CardActionHandlers, tile: PrinterTile, action: '
     check()
     sent = true
     clearTimeout(timer)
+    if (!resume && tooLate()) warned = true
     if (warned) view.notice = `${action === 'pause' ? 'Pause' : 'Cancel'} sent to ${tile.name}.`
   }
   let timer: ReturnType<typeof setTimeout>
@@ -445,7 +456,7 @@ export interface HomeCardAction {
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'unlinking' | 'noticeLink' | 'account' | 'accountDialog' | 'notice' | 'detailsTile' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'preferCardRoute' | 'openingKey' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
+  'socketConnected' | 'printerPaused' | 'preferCardRoute' | 'openingKey' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntry, name = entry.name, printing = false) {
   const account = view.account
@@ -496,7 +507,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
   }
   switch (action.id) {
     case 'open': return view.openCardEntry(entry)
-    case 'start': return canStart(tile) && view.openCardEntry(entry, 'jobs')
+    case 'start': return canOpenJobs(tile) && view.openCardEntry(entry, 'jobs')
     case 'link':
       if (!tile.sharedBy && printerLinkState(entry) === 'link') return view.onFoundAction(entry, 'link')
       return
@@ -506,7 +517,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'resume': {
       if (cloudControlBlocked(entry.cloud)) return
       const command = action.id
-      if (command === 'resume' && !canResume(tile, view.openingKey === tile.key)) {
+      if (command === 'resume' && !canResume(tile, view.openingKey === tile.key, view)) {
         view.notice = `Resume was not sent to ${tile.name}. Try again once the printer answers.`
         return
       }
@@ -706,7 +717,7 @@ export default class HomeCard extends Vue {
   get pill (): { label: string, tone: TileTone } {
     if (this.noAccess) return { label: 'No access', tone: 'warn' }
     if (this.tile.stale) return cardStatePill(this.tile)
-    if (this.busy && this.tile.state === 'unconfirmed') return { label: listingText('checking'), tone: 'off' }
+    if (this.tile.state === 'unconfirmed') return cardStatePill(this.tile)
     if (this.busy) return { label: 'Connecting', tone: 'run' }
     if (this.offline) return { label: 'Offline', tone: 'off' }
     if (this.tile.state === 'unreachable') return unreachablePill(this.tile, this.reportedAt)

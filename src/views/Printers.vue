@@ -1158,7 +1158,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   controlPrintingNow (tile: PrinterTile, action: () => unknown) {
     if (!this.canControlPrintingNow(tile)) return
-    if (action === this.resumePrint && !canResume(tile, this.openingKey === tile.key)) return
+    if (action === this.resumePrint && !canResume(tile, this.openingKey === tile.key, this)) return
     this.control(action)
   }
 
@@ -1198,7 +1198,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       return this.openEntry(tile.entry)
     }
     if (action === 'resume') {
-      if (!canResume(tile, !!this.openingKey && this.openingKey === tile.key)) return
+      if (!canResume(tile, !!this.openingKey && this.openingKey === tile.key, this)) return
       if (tile.entry.active) return this.control(this.resumePrint)
       return this.openEntry(tile.entry)
     }

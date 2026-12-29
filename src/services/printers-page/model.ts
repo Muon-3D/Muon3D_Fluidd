@@ -51,6 +51,7 @@ export interface PrinterTile {
   /** A dated observation, excluded from current status and finish estimates. */
   stale?: boolean;
   startBlocked?: boolean;
+  resumeBlocked?: boolean;
   lastState?: ReadingState;
   observedAt?: number;
   /** Keep print actions in place when a failed read changes the connection label. */
@@ -118,6 +119,7 @@ export interface PageSources {
   status: Record<string, PrinterStatus>;
   /** The print on the printer Fluidd is on now, from its own socket. */
   activeJob: TileJob | null;
+  activePaused?: boolean;
   /** Heater temperatures of the printer Fluidd is on now, even while idle. */
   activeTemps?: TileTemps | null;
   signedIn: boolean;
@@ -399,8 +401,9 @@ export function quickStart (tile: PrinterTile): boolean {
   return !tile.stale && !tile.lastPrint && ['ready', 'error', 'locked', 'new', 'nearby'].includes(tile.state)
 }
 
-export function canResume (tile: PrinterTile, opening = false): boolean {
-  return !opening && !tile.lastPrint && !tile.stale && tile.state === 'paused' &&
+export function canResume (tile: PrinterTile, opening = false, live?: { socketConnected: boolean, printerPaused: boolean }): boolean {
+  if (tile.entry.active && live && (!live.socketConnected || !live.printerPaused)) return false
+  return !opening && !tile.resumeBlocked && !tile.lastPrint && !tile.stale && tile.state === 'paused' &&
     (tile.observedAt === undefined || currentReading(tile.observedAt))
 }
 
@@ -417,7 +420,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   const observedAt = relay ? last.updatedAt : dated?.at
   const stale = !!dated || (relay && !currentReading(observedAt, now))
   if (relay && !stale) src.connecting?.watchRelay(last.updatedAt + CURRENT_MS)
-  const lastPrint = lost && (dated?.state === 'printing' || dated?.state === 'paused') ? dated.state : undefined
+  const lastPrint = (dated?.state === 'printing' || dated?.state === 'paused') ? dated.state : undefined
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
   const startBlocked = state === 'ready' && e.active !== 'local' && !foreign &&
@@ -504,6 +507,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     state,
     stale,
     startBlocked,
+    resumeBlocked: !!e.active && src.activePaused === false,
     observedAt,
     lastState: dated?.state,
     lastPrint,
@@ -629,7 +633,7 @@ export function printersPage (src: PageSources): PrintersPage {
       printing: count(t => t.state === 'printing'),
       ready: count(t => t.state === 'ready'),
       needsYou: count(t => needsYou(t.state)),
-      offline: count(t => t.state === 'offline'),
+      offline: allKnown.filter(t => t.state === 'offline').length,
       found: found.filter(t => !t.entry.elsewhere && t.state !== 'unconfirmed' && (!t.entry.beside || !!t.entry.lan || t.state === 'here' || t.state === 'new')).length
     },
     welcome: !allKnown.length && !found.length && !src.signedIn

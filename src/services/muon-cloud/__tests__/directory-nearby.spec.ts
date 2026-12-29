@@ -134,7 +134,7 @@ it('KAN-14831: an unconfirmed listing is only in All and keeps its opening route
   expect(page.welcome).toBe(false)
   expect(cardStatePill(tile)).toEqual({ label: 'Not checked yet', tone: 'off' })
   expect(rowDetail(tile, false)).toBe('Not checked yet')
-  expect(rowDetail(tile, true)).toBe('Checking')
+  expect(rowDetail(tile, true)).toBe('Not checked yet')
   expect(buildStatusStrip([tile]).items.map(i => i.label)).toEqual(['All · 1', '0 online'])
   expect(matchesStatusFilter(tile, 'finishing', new Set([tile.key]))).toBe(false)
   expect(buildConnectionFacts(tile.entry, { signedIn: false }).onThisNetwork).toBe(false)
@@ -390,7 +390,8 @@ it('KAN-14835: missing state and invalid dates never imply idle', async () => {
     }).groups[0].tiles
     expect(canStart(tile)).toBe(false)
     expect(cardStatePill(tile).tone).toBe('off')
-    expect(cardStatePill(tile).label).toBe(state ? 'Idle, time unknown' : 'Not checked yet')
+    expect(cardStatePill(tile).label).not.toMatch(/Idle/)
+    expect(cardStatePill(tile).label).toBe(state ? 'State unknown, time unknown' : 'Not checked yet')
   }
 })
 
@@ -447,5 +448,17 @@ it('KAN-14835: silence on an online account printer cannot replace its job with 
   const printer = page.groups[0].tiles[0] ?? page.offline[0]
   expect(printer.label).toContain('Printing, 6 sec. ago')
   expect(printer.lastPrint).toBe('printing')
+  expect(page.printingNow).toContain(printer)
+})
+
+it('KAN-14835: a local presence reply cannot clear a lost print or permit Resume', () => {
+  const page = listing({
+    account: [owned(BOXWOOD, true)],
+    cloudNearby: [{ ...listed, identityCheck: 'answered', identityAt: NOW }],
+    status: { [BOXWOOD]: { reachable: false, updatedAt: NOW, lastContactAt: NOW - 6000, error: 'offline', state: 'paused' } }
+  })
+  const printer = page.groups[0].tiles[0] ?? page.offline[0]
+  expect(printer.lastPrint).toBe('paused')
+  expect(matchesStatusFilter(printer, 'attention')).toBe(true)
   expect(page.printingNow).toContain(printer)
 })
