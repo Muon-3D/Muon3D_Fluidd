@@ -612,7 +612,8 @@ describe('macro buttons and command lifetime', () => {
       const move = w.find('[data-tid="' + prefix + 'PARK_PRINTER"]')
       const off = w.find('[data-tid="' + prefix + 'COOL_DOWN"]')
       expect(move.attributes('disabled')).toBeDefined()
-      expect(move.attributes('title')).toMatch(/printing|busy|paused/i)
+      expect(move.attributes('title')).toContain(activity)
+      expect(w.text()).toContain(activity)
       expect(off.attributes('disabled')).toBeUndefined()
       expect(off.attributes('title')).not.toMatch(/printing|busy|paused/i)
     }
