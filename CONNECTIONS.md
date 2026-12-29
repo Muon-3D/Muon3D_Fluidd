@@ -310,6 +310,12 @@ None at the moment.
 
 Newest first.
 
+- KAN-14730, `nearby-only-reload.spec.ts`, "on a narrow screen with a long name, on ${where}: …" no longer has "its page" among
+  its places: that case loaded the printer's page directly, where the list of this network is not read, so no line stands.
+  In its stead: "on a narrow screen with a long name, on its page reached from Home: the line is beside the stop, which keeps
+  its place and size" (the same checks), and "its page opened directly, the list of this network not read: no line says the
+  printer cannot be reached, and a press sends the stop". In "${view}: while a menu is open no row moves, …" the list view now
+  has the printer saved, so that its menu has rows below the stop.
 - KAN-14730, `stop-own-word.spec.ts`, "an \"ok\" at 5.9 s whose question names a printer saved here as another at 6.5 s,
   after the press: it is named, never \"Stopped\"" expected no name at 6.4 s. It is now "an \"ok\" at 5.9 s, the address
   naming a printer saved here as another to a try beside it: that one is named as soon as heard, never \"Stopped\"": the

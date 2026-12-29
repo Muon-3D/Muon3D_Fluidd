@@ -143,12 +143,14 @@ e2e/control/nearby-only-reload.spec.ts :: ${view}: while a menu is open no row m
 e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
 e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
 e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
+e2e/control/nearby-only-reload.spec.ts :: its page opened directly, the list of this network not read: no line says the printer cannot be reached, and a press sends the stop
 e2e/control/nearby-only-reload.spec.ts :: its page opens it from the list of this network, and again after a reload, without saving it
 e2e/control/nearby-only-reload.spec.ts :: its page says so beside the stop, and a press says at once that it did not reach
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: a printer that answers the stop with an error got it, and is never said to have stopped (KAN-13413)
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: the emergency stop in its card's menu reaches it, with nothing opened (KAN-13413)
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: the page that asks has the emergency stop, and a press reaches the printer and leaves the question as it is (KAN-13413)
 e2e/control/nearby-only-reload.spec.ts :: on a narrow screen with a long name, on ${where}: the stop keeps its place and size, and the line wraps below it
+e2e/control/nearby-only-reload.spec.ts :: on a narrow screen with a long name, on its page reached from Home: the line is beside the stop, which keeps its place and size
 e2e/control/nearby-only-reload.spec.ts :: slow by 3 s: the page says it is looking, never that there is no such printer
 e2e/control/nearby-only-reload.spec.ts :: two printers under one name: nothing opens by itself, the person chooses
 e2e/control/nearby-without-address-5988.spec.ts :: a same-network printer with no address and no secure name is listed with an honest state
