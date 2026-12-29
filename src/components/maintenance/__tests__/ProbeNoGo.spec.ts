@@ -67,3 +67,54 @@ it('does nothing while the printer config has not loaded', async () => {
   expect(bus.$emit).toHaveBeenCalledWith(expect.stringContaining('could not be read'), { type: 'warning' })
   s.wrapper.destroy()
 })
+
+it.each([
+  ['missing head', []],
+  ['unknown X', [NaN, 10, 1]],
+  ['unknown height', [10, 10, null]]
+])('refuses with a warning for %s', async (_reason, head) => {
+  const s = show()
+  s.vm.$store.state.printer.printer.toolhead.position = head
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringContaining('not known'), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it.each([
+  ['crossing above Z travel', { ...M1_BED_MESH, no_go_traverse_z: 170 }],
+  ['middle outside X travel', { ...M1_BED_MESH, mesh_min: [200, 50], mesh_max: [220, 90] }],
+  ['unknown clearance', { ...M1_BED_MESH, no_go_traverse_z: undefined }],
+  ['probe point in the notch', { ...M1_BED_MESH, mesh_min: [90, 10], mesh_max: [100, 20] }]
+])('refuses %s before moving or probing', async (_reason, mesh) => {
+  const s = show({ settings: { printer: {}, bed_mesh: mesh } })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.any(String), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it('sends the planned lift and middle in G-code coordinates, with offsets and active mesh', async () => {
+  const s = show({ settings: { printer: {}, bed_mesh: { ...M1_BED_MESH, mesh_min: [90, 80], mesh_max: [110, 100] } } })
+  const printer = s.vm.$store.state.printer.printer
+  printer.gcode_move.gcode_position = [17, 152, 1.3, 0]
+  printer.bed_mesh = { profile_name: 'test', mesh_matrix: [[0, 0.25]] }
+  await s.vm.checkAccuracy()
+  expect(script().split('\n')).toEqual(['G90', 'G1 Z6.55 F600', 'G1 X100 Y90 F6000', 'PROBE_ACCURACY'])
+  s.wrapper.destroy()
+})
+
+it('does not run the probe command with a missing plate', async () => {
+  const s = show()
+  Vue.set(s.vm.$store.state.printer.printer, 'm1_machine', { missing: { home_z: ['plate_absent'], home_xy: [] } })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  s.wrapper.destroy()
+})
+
+it('checks travel limits even when no notch is configured', async () => {
+  const s = show({ settings: { printer: {}, bed_mesh: { mesh_min: [200, 50], mesh_max: [220, 90] } } })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  s.wrapper.destroy()
+})

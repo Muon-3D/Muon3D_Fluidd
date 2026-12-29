@@ -2,7 +2,8 @@ import { Component, Mixins } from 'vue-property-decorator'
 import MaintenanceMixin from './maintenance'
 import type { ConsoleEntry } from '@/store/console/types'
 import { bedMiddle, parseProbeAccuracy, probeAccuracyScript, probeVerdict, type ProbeAccuracy } from '@/services/maintenance/model'
-import { meshSpan, noGoFromSettings } from '@/services/control/safe-move'
+import { meshSpan } from '@/services/control/safe-move'
+import { holdMovement } from '@/services/control/movement'
 import { EventBus } from '@/eventBus'
 import { plateCheckNeeded } from '@/services/jobs/plate'
 
@@ -66,13 +67,16 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
       { title: 'Probe accuracy', buttonTrueText: 'Start', plateCheck: plateCheckNeeded(this.$store.state.history?.jobs) }
     )
     if (!ok || target !== this.maintenanceTarget || !this.canCheck) return
+    if (holdMovement(this, 'home', () => this.checkAccuracy(), 'Probe accuracy')) return
+    if (this.middle[0] !== x || this.middle[1] !== y) return
     // Config not loaded yet counts as unreadable, as for every hand move.
-    const noGo = noGoFromSettings(this.$store.state.printer.printer.configfile?.settings)
+    const noGo = this.noGo
     if (noGo === 'invalid') {
       EventBus.$emit('The printer’s notch could not be read, so the probe check will not move the head. Check [bed_mesh] in printer.cfg.', { type: 'warning' })
       return
     }
     let lift: number | undefined
+    let middle = this.middle
     if (noGo && !Number.isFinite(noGo.traverseZ)) {
       // A notch with no height (no_go_traverse_z missing or not above 0): there is no safe height to cross it at.
       EventBus.$emit('The printer’s notch height (no_go_traverse_z) could not be read, so the probe check will not move the head. Check [bed_mesh] in printer.cfg.', { type: 'warning' })
@@ -85,15 +89,34 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
         EventBus.$emit('Home the printer first: the way to the middle of the bed passes the notch.', { type: 'warning' })
         return
       }
-      // Lift only if the head is below the crossing height (never lower it onto
-      // whatever is on the plate), sent in G-code coordinates.
       const printer = this.$store.state.printer.printer
-      const toolZ = Number(printer.toolhead?.position?.[2])
-      const gcodeZ = Number(printer.gcode_move?.gcode_position?.[2])
-      if (!Number.isFinite(toolZ) || !Number.isFinite(gcodeZ)) return
+      const head = printer.toolhead?.position
+      const gcode = printer.gcode_move?.gcode_position
+      const offset = this.gcodeOffset
+      if (!offset || ![0, 1, 2].every(i => Number.isFinite(head?.[i]) && Number.isFinite(gcode?.[i]))) {
+        return this.refuseMove('The head position is not known.')
+      }
+      const [realX, realY] = [x + offset[0], y + offset[1]]
+      // The probe descends at the destination. Check that point at plate height as well as the crossing.
+      const down = this.planHandMove([realX, realY, this.axisMin[2]])
+      if (!down.ok) return this.refuseMove(down.reason)
       const clear = noGo.traverseZ + meshSpan(printer.bed_mesh)
-      if (toolZ < clear) lift = Math.round((clear - (toolZ - gcodeZ)) * 1000) / 1000
+      const trip = this.planHandMove([realX, realY, Math.max(head[2], clear)])
+      if (!trip.ok) return this.refuseMove(trip.reason)
+      // The manual planner returns G-code coordinates. A crossing may have a separate vertical first step.
+      const first = trip.steps[0]
+      const across = trip.steps[trip.steps.length - 1]
+      if (first.Z === undefined || trip.steps.length > 2) return this.refuseMove('Check the way to the middle of the bed.')
+      if (first.Z > gcode[2]) lift = first.Z
+      middle = [across.X ?? gcode[0], across.Y ?? gcode[1]]
+    } else {
+      // Without regions, the planner still checks travel. Homing can precede the move as before.
+      const trip = this.planHandMove([x, y, this.axisMin[2]])
+      if (!trip.ok) return this.refuseMove(trip.reason)
+      const step = trip.steps[0]
+      if (step.X === undefined || step.Y === undefined) return
+      middle = [step.X, step.Y]
     }
-    this.sendGcode(probeAccuracyScript(this.allHomed, this.middle, lift), this.$waits.onProbeAccuracy)
+    this.sendGcode(probeAccuracyScript(this.allHomed, middle, lift), this.$waits.onProbeAccuracy)
   }
 }
