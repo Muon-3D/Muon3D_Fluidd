@@ -634,9 +634,9 @@ The following expectations now distinguish the list from a reply, with no change
 - KAN-14831 “KAN-14831: an unsaved page helps from the first render through silence, until a way answers” requires “Not checked yet” before the first attempt.
 - KAN-14831 “KAN-14831: signed out HTTPS shows Checking without trying the listing” now checks the untried label and keeps the assertion that no request went out.
 - KAN-14831 “KAN-14831: an unconfirmed listing is only in All and keeps its opening route” checks the untried wording on both rows, including while opening.
-- KAN-14831 “KAN-14831: a matching route replaces uncertainty immediately, even after silence” now starts an actual check before expecting “Checking”.
+- KAN-14831 “KAN-14831: a matching route replaces uncertainty immediately, even after silence” checks a running attempt. In “KAN-14831: Only a failed check turns Checking into Not reachable from here”, both an untried route and a missing route now say “Not checked yet”.
 - KAN-14831 “a saved Open printer with no id and the service listing it beside this browser are one row, on this network” retains one row and checks the untried label.
 - KAN-14831 “KAN-14831: all 21 languages carry the listing and opening words” requires a thirteenth distinct word for an untried listing.
-- KAN-14835 “KAN-14835: no online claim from stale or failed relay, only dated jobs” keeps the printer in the Online filter with its age and muted tone. Filter membership preserves access to the menu.
+- KAN-14835 “KAN-14835: no online claim from stale or failed relay, only dated jobs” keeps the printer in the Online filter with its age and muted tone. “KAN-14835: keeps the dated %s reading at the relay boundary” also retains Online membership and the menu after 30 seconds.
 - KAN-14835 “KAN-14835: a failed poll retains the last successful %s observation” checks state, percentage and age together with Offline.
 - KAN-14835 “goes online, offline, online again: the card and the offline count agree each time” now checks the dated idle reading alongside Offline. Both count assertions remain.

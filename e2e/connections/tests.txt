@@ -511,6 +511,7 @@ src/components/printers/__tests__/HomeCard.spec.ts :: opens the share intent for
 src/components/printers/__tests__/HomeCard.spec.ts :: rechecks a %s paused reading at the relay
 src/components/printers/__tests__/HomeCard.spec.ts :: refuses ${id} before dispatch for a non-active card with role %s
 src/components/printers/__tests__/HomeCard.spec.ts :: renders a route-free %s card for detail %s
+src/components/printers/__tests__/HomeCard.spec.ts :: reports Pause sent after sleep even if the warning timer has not run
 src/components/printers/__tests__/HomeCard.spec.ts :: reports a waiting and later sent %s without cancelling
 src/components/printers/__tests__/HomeCard.spec.ts :: shows Offline when the page says so, whatever else the card holds
 src/components/printers/__tests__/HomeCard.spec.ts :: shows known Details for a %s printer without connecting
