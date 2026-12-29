@@ -72,12 +72,12 @@ import { followStartup } from '@/services/startup/heard'
 import { isHostedControl } from '@/services/panel-keyboard'
 import { followMotionSetting } from '@/services/m1-3d/device-settings'
 
-// An import cannot be cancelled. A late module may supply the departure
-// guard but must never start another app behind the retry choice.
+// A late import can still start this page while a retry is offered.
+// Install the departure guard even if navigation already won.
 const startup = window.muonStartup
 if (startup) {
   startup.leave = leavePageAfterStops
-  if (!startup.pending()) throw new Error('Startup expired')
+  if (!startup.pending()) throw new Error('Startup no longer active')
   startup.progress?.()
 }
 

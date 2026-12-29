@@ -83,6 +83,7 @@ function muonAssetRecovery (env) {
         env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
         env.location.reload()
         gone = true
+        if (env.reloaded) env.reloaded()
       } catch (e) {}
     }
     return Promise.resolve(env.leave ? env.leave(go, wanted) : go()).then(function () {
@@ -151,20 +152,25 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   }
   var root = document.getElementById('app')
   var loader = document.getElementById('muon-loader')
+  /* Offering a retry does not cancel an import. Only handoff, exhausted
+     init or an issued reload closes this document to the arriving app. */
   var waiting = true
+  var attempted = false
+  var resumed = false
   var watchdog
   /* Native imports and preloads expose completion, not byte events. The largest
      raw module takes ~55 s at 256 kbit/s. Count silence between real milestones. */
   function advance () {
     if (!pending()) return
+    if (attempted) { resumed = true; return }
     clearTimeout(watchdog)
-    watchdog = setTimeout(fail, 60000)
+    watchdog = setTimeout(function () { fail(true) }, 60000)
   }
   function ownsPage () {
     return window.muonStartup === startup && root && root === document.getElementById('app') &&
       loader && loader === document.getElementById('muon-loader')
   }
-  function pending () { return !!(waiting && ownsPage()) }
+  function pending () { return !!(waiting && Date.now() >= muonLeavingUntil && ownsPage()) }
   /* The advice and retry link are siblings of the loader. Observe the whole
      document through the worker/leave wait. Never handle the press itself. */
   /* The loader can paint while the last part of the HTML is still in flight. */
@@ -191,6 +197,11 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     mount: function () {
       if (!finish()) return false
       mounted = true
+      if (attempted) {
+        loader.classList.remove('muon-loader--failed')
+        var guidance = document.querySelector('.muon-stuck')
+        if (guidance) guidance.remove()
+      }
       try { window.sessionStorage.removeItem(MUON_STARTUP_KEY) } catch (e) {}
       stopListening()
       if (notice) {
@@ -207,17 +218,24 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     networkChanged()
     if (ownsPage()) showError()
   }
-  function fail () {
-    if (!finish()) return
+  function fail (idle) {
+    if (!pending() || attempted) return
+    attempted = true
+    clearTimeout(watchdog)
     if (recovered || pressed) { manual(); return }
     var href = window.location.href
     var env = realEnv(function (go, wanted) {
       /* Look up the guard after the worker wait, even if main arrived late. */
       return startup.leave ? startup.leave(go, wanted) : go()
     })
-    env.wanted = function () { return !pressed && navigator.onLine !== false && ownsPage() && href === window.location.href }
+    /* A real milestone during the worker or departure wait ends the silence.
+       A rejected import or failed stylesheet still needs recovery. */
+    env.wanted = function () {
+      return pending() && !(idle === true && resumed) && !pressed && navigator.onLine !== false && href === window.location.href
+    }
+    env.reloaded = function () { waiting = false }
     var r = muonAssetRecovery(env)
-    if (r) { r.then(function (ok) { if (!ok) manual() }); return }
+    if (r) { r.then(function (ok) { if (!ok && pending()) manual() }); return }
     manual()
   }
   if (pending()) inputs.forEach(function (type) { document.addEventListener(type, onPress, { capture: true, passive: true }) })
