@@ -659,6 +659,7 @@ src/services/control/__tests__/stop-late-permission.spec.ts :: does not reopen a
 src/services/control/__tests__/stop-late-permission.spec.ts :: keeps the refusal when permission is denied late
 src/services/control/__tests__/stop-late-permission.spec.ts :: leaves a newer press for %s alone
 src/services/control/__tests__/stop-late-permission.spec.ts :: reports the same refusal when permission comes first
+src/services/control/__tests__/stop-late-permission.spec.ts :: sends on a connection that opens after a 403, a late grant and the other refusal
 src/services/control/__tests__/stop-late-permission.spec.ts :: still counts a new send by a way that refused while it was working
 src/services/control/__tests__/stop-late-permission.spec.ts :: the other way keeps running and its answer counts (%s)
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the browser is allowed, when its question is answered during the press
