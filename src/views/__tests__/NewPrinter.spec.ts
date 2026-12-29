@@ -175,6 +175,20 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(client.start).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['another printer answers at the page', { kind: 'origin', suffix: '1111' }],
+    ['no way is proven yet', { kind: 'bluetooth', printer: null }]
+  ])('sends the stop to no other printer: %s', async (_name, route) => {
+    hosted.route = route
+    const wrapper = mountPage()
+    await settled(wrapper)
+    await wrapper.find('[data-tid="setup-estop"]').trigger('click')
+    await settled(wrapper)
+    expect(client.stopTarget).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-tid="setup-estop-said"]').text()).toContain('Not sent')
+    wrapper.destroy()
+  })
+
   it('has the stop at every step, also before Start and before a Bluetooth link', async () => {
     hosted.route = { kind: 'bluetooth', printer: null }
     const wrapper = mountPage()

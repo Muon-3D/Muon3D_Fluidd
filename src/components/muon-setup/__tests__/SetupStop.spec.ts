@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupStop from '../SetupStop.vue'
 import { dismissStop, stopState } from '@/services/control/emergency-stop'
 import { createSetupClient } from '@/services/muon-setup/client'
+import { setupStopForKey } from '@/services/muon-setup/stop-key'
 
 /** The set-up's stop is the app's own stop, with the set-up's connection as one more way. */
 const press = async (transportFetch: (path: string) => Promise<Response>) => {
@@ -11,7 +12,9 @@ const press = async (transportFetch: (path: string) => Promise<Response>) => {
   const wrapper = mount(SetupStop, { propsData: { client, name: 'Mallow' }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
   await wrapper.find('[data-tid="setup-estop"]').trigger('click')
   await vi.advanceTimersByTimeAsync(7000)
-  return { fetch, wrapper, said: () => wrapper.find('[data-tid="setup-estop-said"]').text() }
+  const said = wrapper.find('[data-tid="setup-estop-said"]').text()
+  wrapper.destroy()
+  return { fetch, said: () => said }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -29,6 +32,23 @@ describe('the stop during set-up', () => {
     const { said } = await press(async () => new Response('<!doctype html>'))
     expect(said()).toBe('app.muon.setup.stop.not_confirmed')
     expect(stopState.phase).toBe('failed')
+  })
+
+  it('never says sent for a connection that is closed', async () => {
+    const { said } = await press(async () => { throw new TypeError('closed') })
+    expect(stopState.nothingSent).toBe(true)
+    expect(said()).toBe('app.muon.setup.stop.not_sent')
+  })
+
+  it('is what Ctrl+Shift+E presses, while it is on screen', async () => {
+    const fetch = vi.fn(async () => new Response('{"result":"ok"}'))
+    const client = createSetupClient({ transport: { fetch }, overBluetooth: true })
+    const wrapper = mount(SetupStop, { propsData: { client }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
+    setupStopForKey()!.stop()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }))
+    wrapper.destroy()
+    expect(setupStopForKey()).toBeUndefined()
   })
 
   it('has nothing of the website\'s own address to send to, and the press says so', async () => {

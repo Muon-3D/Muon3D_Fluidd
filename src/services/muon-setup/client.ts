@@ -34,6 +34,8 @@ export const DRIVER_RENEW_INTERVAL_MS = 10000
 /** Networks are scanned synchronously on the printer, capped at 15 s (02 §5.5). */
 export const SCAN_TIMEOUT_MS = 20000
 const STOP_PATH = '/printer/emergency_stop'
+/** How long after its press is over a stop may still be taken before its connection is closed. */
+const STOP_HELD_MS = 2000
 /** While somebody at the printer is asked about this page: how often it says that it still waits. */
 export const ASK_AGAIN_MS = 3000
 /** A hung token fetch would otherwise stretch the 1 s reconnect to the write timeout. */
@@ -87,8 +89,8 @@ export interface SetupClient {
    * as additional ways. Null where this client has no printer: the website's own address is none.
    */
   stopTarget (name: string): StopTarget | null;
-  /** Asks who is at this address, so that a stop's answer from there can be proven. */
-  learnPrinter (): Promise<void>;
+  /** Asks who is at this address now, so that a stop's answer from there can be proven. `suffix`: who is meant. */
+  learnPrinter (suffix?: string): Promise<void>;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
    * callers may post it; a refusal is not an error here.
@@ -110,6 +112,10 @@ export interface SetupClientOptions {
   transport?: SetupTransport;
   /** The printer's full id, where the caller knows it (the Bluetooth link's). */
   printerId?: string;
+  /** Over Bluetooth: whether the characters were compared on this connection. Until then its answer proves nothing. */
+  compared?: () => boolean;
+  /** Closes the transport: for a stop that was never taken, so that it does not go later. */
+  hangUp?: () => void;
   /** Over Bluetooth: no websocket, and the driver claims as `web` (stored as `bluetooth`). */
   overBluetooth?: boolean;
   href?: string;
@@ -184,6 +190,11 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   /** Stops sent on this page's socket, waiting for their answer. */
   type Answered = (answer: StopAnswer) => void
   const stops = new Map<number, Answered>()
+  /** The transport is closed, or given up: nothing more goes over it. */
+  let gone = false
+  const compared = () => options.compared?.() ?? true
+  const knownId = () => compared() && printerId ? printerId : null
+  const dropStops = () => [...stops.values()].forEach(answer => answer('lost'))
 
   const visible = () => doc.visibilityState !== 'hidden'
   const sendsPlain = () => !options.transport && unencrypted(origin)
@@ -302,6 +313,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     if (!socketOpen) failedBeforeOpen = true
     socket = null
     socketOpen = false
+    dropStops()
     if (!running) return
     setConnection('reconnecting')
     startPolling()
@@ -364,10 +376,36 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     ws.onerror = () => onSocketLost(ws)
   }
 
-  /** The stop over the Iroh session, which reaches this printer by its own key. */
+  /**
+   * The stop over the Iroh session. "Sent" only once the connection has taken it, which its answer shows. A closed one is
+   * lost at once. One that has not taken it when the press is over is closed, so the stop never goes later.
+   */
   const stopOverTransport: StopWay['send'] = async (signal, report) => {
+    if (gone || !options.transport) {
+      report?.over?.()
+      return 'lost'
+    }
+    const proves = compared()
+    let taken = false
+    const sending = options.transport.fetch(STOP_PATH, { method: 'POST', cache: 'no-store' })
+    sending.then(() => { taken = true }, () => { taken = true })
+    const over = () => setTimeout(() => {
+      if (taken) return
+      gone = true
+      options.hangUp?.()
+    }, STOP_HELD_MS)
+    const response = await new Promise<Response>((resolve, reject) => {
+      const abort = () => { over(); reject(new DOMException('The press is over.', 'AbortError')) }
+      if (signal.aborted) return abort()
+      signal.addEventListener('abort', abort, { once: true })
+      sending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+    })
     report?.sent()
-    const response = await doFetch(`${origin}${STOP_PATH}`, { method: 'POST', signal, cache: 'no-store' })
+    // Before the characters were compared, nothing says whose answer this is.
+    if (!proves) {
+      report?.over?.()
+      return 'error'
+    }
     if (response.status === 401 || response.status === 403) return 'refused'
     const body: unknown = await response.json().catch((): null => null)
     return response.ok && !!body && typeof body === 'object' && 'result' in body ? 'stopped' : 'error'
@@ -382,7 +420,11 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       signal.removeEventListener('abort', lost)
       resolve(answer)
     }
-    const lost = () => done('lost')
+    // Given up with no answer: the socket is closed, so that a stop held in it is not sent later.
+    const lost = () => {
+      done('lost')
+      if (signal.aborted) ws.close()
+    }
     stops.set(id, done)
     signal.addEventListener('abort', lost)
     try {
@@ -399,12 +441,16 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     return socketOpen ? [{ send: stopOverSocket, address: origin, open: true, maybe: true }] : []
   }
 
-  const learnPrinter = async () => {
-    if (printerId || options.transport || CONSOLE_ORIGINS.includes(origin)) return
+  const learnPrinter = async (suffix?: string) => {
+    if (options.transport || CONSOLE_ORIGINS.includes(origin)) return
+    let found = ''
     try {
-      const identity = unwrap<{ endpoint_id?: unknown } | null>(await request('/server/muon/identity', {}, ONESHOT_TIMEOUT_MS))
-      if (typeof identity?.endpoint_id === 'string') printerId = identity.endpoint_id
+      const identity = unwrap<{ endpoint_id?: unknown, suffix?: unknown } | null>(await request('/server/muon/identity', {}, ONESHOT_TIMEOUT_MS))
+      const another = !!suffix && typeof identity?.suffix === 'string' && identity.suffix.toLowerCase() !== suffix.toLowerCase()
+      if (!another && typeof identity?.endpoint_id === 'string') found = identity.endpoint_id
     } catch { /* not known: a stop's answer from there stays unproven */ }
+    // Asked on every look: the address can be another printer's by now.
+    printerId = found
   }
 
   const post = async (
@@ -543,6 +589,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       const ws = socket
       socket = null
       socketOpen = false
+      dropStops()
+      if (options.transport) gone = true
       ws?.close()
     },
 
@@ -565,12 +613,12 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       const own = !options.transport
       if (own && CONSOLE_ORIGINS.includes(origin)) return null
       return {
-        id: printerId || null,
+        id: knownId(),
         apiUrl: own ? origin : '',
         name: name || 'The printer',
         // Never the app's open connection: that may be another printer's.
         store: null,
-        lateId: () => printerId || null,
+        lateId: knownId,
         extra: stopWays
       }
     },

@@ -88,7 +88,7 @@ export interface ConnectForSetupOptions {
    */
   settle?: { from: number | null, pending: boolean };
   /** Told as soon as the session carries requests, before the printer has been read. */
-  onTransport?: (transport: SetupTransport, printerId: string) => void;
+  onTransport?: (transport: SetupTransport, printerId: string, hangUp: () => void) => void;
 }
 
 const ENDPOINT_START_MS = 15_000
@@ -204,7 +204,7 @@ async function openForSetup (printer: NearbyPrinter, options: ConnectForSetupOpt
     }
     const code = plainCode(session.comparison())
     const transport = new IrohPrinter(session)
-    options.onTransport?.(transport, link.printerId)
+    options.onTransport?.(transport, link.printerId, () => { hangUp().catch(() => {}) })
     // A read only: it carries the code to the printer's screen, and gives a
     // lookalike nothing it could use.
     let answer = await transport.fetch(SETUP_PATH)

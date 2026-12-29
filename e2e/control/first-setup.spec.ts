@@ -25,7 +25,7 @@ async function noComplaint (page: Page) {
 }
 
 /** The stop is on the page, nothing lies over it, and the printer gets it. */
-async function stopWorks (page: Page, printer: NewPrinter) {
+async function stopWorks (page: Page, printer: NewPrinter, said: string | RegExp = 'Stopped') {
   const before = printer.asked.filter(a => a.path === '/printer/emergency_stop').length
   const stop = page.getByTestId('setup-estop').last()
   await expect(stop).toBeVisible()
@@ -35,7 +35,7 @@ async function stopWorks (page: Page, printer: NewPrinter) {
     return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
   })).toBe(true)
   await stop.click()
-  await expect(page.getByTestId('setup-estop-said').last()).toHaveText('Stopped')
+  await expect(page.getByTestId('setup-estop-said').last()).toHaveText(said)
   // By every way there is, so not only once.
   expect(printer.asked.filter(a => a.path === '/printer/emergency_stop').length).toBeGreaterThan(before)
 }
@@ -221,7 +221,8 @@ test.describe('from Control on the web', () => {
     expect(printer.onScreen).toMatch(/^.{8}$/)
     expect((await question.getAttribute('aria-label'))!.replace(/\s/g, '')).toBe(printer.onScreen)
     await shot(page, '2-characters')
-    await stopWorks(page, printer)
+    // Before the characters were compared its answer proves nothing.
+    await stopWorks(page, printer, /^Not confirmed/)
     expect(printer.doc.state).toBe('new')
     await sheet.getByTestId('ble-sas-match').click()
     await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 2 of 3')

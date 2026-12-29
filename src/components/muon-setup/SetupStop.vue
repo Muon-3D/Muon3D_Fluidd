@@ -24,45 +24,97 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import StopOctagon from '@/components/layout/StopOctagon.vue'
 import { sendStop, stopNotSent, stopShown, stopState, type StopTarget } from '@/services/control/emergency-stop'
+import { holdStopKey } from '@/services/muon-setup/stop-key'
 import type { SetupClient } from '@/services/muon-setup/client'
 
 @Component({ components: { StopOctagon } })
 export default class SetupStop extends Vue {
-  /** Null while there is no way to the printer yet: the press then says so. */
+  /**
+   * The set-up's way to the printer this page is about, and to no other: null while none is known to be that printer's.
+   * `lan` is its way on this network beside it, and `printerId` its full id where that is known already.
+   */
   @Prop({ type: Object, default: null })
   readonly client!: SetupClient | null
+
+  @Prop({ type: Object, default: null })
+  readonly lan!: SetupClient | null
+
+  @Prop({ type: String, default: '' })
+  readonly printerId!: string
 
   @Prop({ type: String, default: '' })
   readonly name!: string
 
+  /** False while the sheet it stands in is closed: the key then is not its. */
+  @Prop({ type: Boolean, default: true })
+  readonly active!: boolean
+
   said = ''
   private press = 0
   private target: StopTarget | null = null
+  private letGo: (() => void) | null = null
 
-  get phase (): string {
-    return stopState.phase
+  get progress (): string {
+    return `${stopState.phase}:${stopState.trying}`
   }
 
-  /** Every press sends afresh, over every way there is. With no printer to send to, the press says so. */
+  mounted () {
+    this.letGo = holdStopKey(this)
+  }
+
+  beforeDestroy () {
+    this.letGo?.()
+  }
+
+  /** Every way there is to this printer, as one target of the app's stop. */
+  private aim (): StopTarget | null {
+    const ways = [this.client, this.lan === this.client ? null : this.lan]
+      .map(client => client?.stopTarget(this.name) ?? null)
+      .filter((way): way is StopTarget => !!way)
+    const known = this.printerId
+    if (!ways.length && !known) return null
+    const lateId = () => known || ways.map(way => way.lateId?.()).find(id => !!id) || null
+    return {
+      id: known || ways.map(way => way.id).find(id => !!id) || null,
+      apiUrl: ways.map(way => way.apiUrl).find(url => !!url) ?? '',
+      name: this.name || 'The printer',
+      store: null,
+      lateId,
+      extra: () => ways.flatMap(way => way.extra?.() ?? [])
+    }
+  }
+
+  /** Every press sends afresh. With no way to this printer, the press says so at once. */
   async stop () {
     const press = ++this.press
+    const target = this.target = this.aim()
+    if (!target) {
+      stopNotSent(this.name)
+      this.said = this.$t('app.muon.setup.stop.not_sent').toString()
+      return
+    }
     this.said = this.$t('app.muon.setup.stop.sending').toString()
-    const target = this.target = this.client?.stopTarget(this.name) ?? null
-    if (!target) stopNotSent(this.name)
-    const outcome = target ? await sendStop(target) : 'failed'
+    const outcome = await sendStop(target)
     if (press === this.press) this.say(outcome === 'stopped')
   }
 
   /** The stop goes on after its first word: a later proof, or one taken back, is said here too. */
-  @Watch('phase')
-  onPhase (phase: string) {
-    if (!this.said || !this.target || stopShown()?.extra !== this.target.extra) return
-    if (phase === 'stopped') this.say(true)
-    else if (phase === 'failed' && !stopState.trying) this.say(false)
+  @Watch('progress')
+  onProgress () {
+    if (!this.said || !this.mine()) return
+    if (stopState.phase === 'stopped') this.say(true)
+    else if (stopState.phase === 'failed') this.say(false)
+  }
+
+  private mine (): boolean {
+    return !!this.target && stopShown()?.extra === this.target.extra
   }
 
   private say (stopped: boolean) {
-    this.said = this.$t(stopped ? 'app.muon.setup.stop.stopped' : 'app.muon.setup.stop.not_confirmed', { name: this.name }).toString()
+    // Nothing left and nothing more being tried: not sent, which is more than not confirmed.
+    const unsent = !stopped && this.mine() && !stopState.trying && stopState.nothingSent
+    const key = stopped ? 'stopped' : unsent ? 'not_sent' : 'not_confirmed'
+    this.said = this.$t(`app.muon.setup.stop.${key}`, { name: this.name }).toString()
   }
 }
 </script>

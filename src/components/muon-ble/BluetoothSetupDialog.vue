@@ -10,6 +10,9 @@
     <template #stop>
       <setup-stop
         :client="stopClient"
+        :lan="lan"
+        :printer-id="differed ? '' : printer.endpointId || ''"
+        :active="open"
         :name="shortName"
       />
     </template>
@@ -412,6 +415,10 @@ export default class BluetoothSetupDialog extends Vue {
   @Prop({ type: Function, default: connectForSetup })
   readonly connector!: typeof connectForSetup
 
+  /** This printer's way on this network, where the page has proven one: the stop goes there too. */
+  @Prop({ type: Object, default: null })
+  readonly lan!: SetupClient | null
+
   phase: Phase = 'connecting'
   /** An update was started over this link: the printer restarts and the link ends. */
   installing = false
@@ -429,6 +436,10 @@ export default class BluetoothSetupDialog extends Vue {
   client: SetupClient | null = null
   /** What the stop is told: the last connection that was open. */
   stopClient: SetupClient | null = null
+  /** The characters were not the same: that device and its id are gone for good. */
+  differed = false
+  /** This connection's: whether the person has compared its characters. */
+  private link = { compared: false }
   private session: BleSetupSession | null = null
   /** Bumped by every attempt, so a late answer from an earlier one is dropped. */
   private attempt = 0
@@ -521,6 +532,7 @@ export default class BluetoothSetupDialog extends Vue {
     const expected = this.printer.endpointId
     const abort = new AbortController()
     this.abort = abort
+    const link = this.link = { compared: false }
     // A printer that says it is still preparing is waited for longer (`settle`); one that says nothing at all is not.
     const limit = () => {
       if (attempt !== this.attempt) return
@@ -534,8 +546,8 @@ export default class BluetoothSetupDialog extends Vue {
       signal: abort.signal,
       settle: this.settle,
       // The stop has this connection from the moment it is open, also while the printer is still preparing.
-      onTransport: (transport, printerId) => {
-        if (attempt === this.attempt) this.stopClient = createSetupClient({ transport, printerId, overBluetooth: true })
+      onTransport: (transport, printerId, hangUp) => {
+        if (attempt === this.attempt) this.stopClient = createSetupClient({ transport, printerId, overBluetooth: true, compared: () => link.compared, hangUp })
       }
     })
     if (attempt !== this.attempt) {
@@ -566,7 +578,7 @@ export default class BluetoothSetupDialog extends Vue {
       this.settle.from ??= Date.now()
       if (setupState.pendingSince !== null) this.settle.pending = true
     }
-    const client = createSetupClient({ transport: session.transport, printerId: session.printerId, overBluetooth: true })
+    const client = createSetupClient({ transport: session.transport, printerId: session.printerId, overBluetooth: true, compared: () => link.compared, hangUp: () => { session.close().catch(() => {}) } })
     this.client = client
     this.stopClient = client
     // Reads only, every 2 s: they carry the code to the printer's screen.
@@ -624,11 +636,19 @@ export default class BluetoothSetupDialog extends Vue {
   }
 
   theyMatch () {
+    this.link.compared = true
     this.waits(false)
     this.phase = 'setup'
   }
 
   async theyDiffer () {
+    // Forgotten at once: nothing goes to that device any more, not even a stop.
+    this.differed = true
+    this.stopClient?.stop()
+    this.stopClient = null
+    this.client?.stop()
+    this.client = null
+    this.$emit('differed', this.printer)
     await this.hangUp()
     this.phase = 'mismatch'
   }
@@ -673,6 +693,7 @@ export default class BluetoothSetupDialog extends Vue {
     if (this.redialTimer !== null) clearTimeout(this.redialTimer)
     this.redialTimer = null
     this.client?.stop()
+    this.stopClient?.stop()
     const session = this.session
     this.session = null
     await session?.close().catch(() => {})
