@@ -1,5 +1,5 @@
 import { accountView } from './shown-account'
-import { rememberPasskey } from './passkey-hint'
+import { forgetPasskeys, rememberPasskey } from './passkey-hint'
 import type { Route } from 'vue-router'
 import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, clearTokensNow } from './api'
 import type { ProviderId } from './providers'
@@ -231,7 +231,10 @@ export async function signOut (doc: Document = document): Promise<void> {
     form.style.display = 'none'
     doc.body.appendChild(form)
     // 3. gone locally, whatever the first two did: synchronously, with no dependence on the lazy OAuth chunk.
-    accountView()?.forgetPasskey()
+    // A page without an account view cannot say whose hint it is. One account signs in at a time, so all go.
+    const view = accountView()
+    if (view) view.forgetPasskey()
+    else forgetPasskeys()
     clearTokensNow()
     form.submit()
   } catch (error) {

@@ -570,6 +570,11 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     Date.now() - state.confirmationAt >= 600000) {
     return errorResponse(false, 401, 'unauthorized', 'Confirmation expired')
   }
+  // Before any proof is looked at: nothing is spent for a page that shows another account.
+  const writer = state.bearerAccount ?? state.signedIn
+  if (call === 'POST /v1/me/passkeys' && data.account_id !== undefined && writer && data.account_id !== accountProfile(writer).id) {
+    return errorResponse(false, 409, 'account_changed', 'Another account is signed in')
+  }
   if (['POST /v1/me/passkeys', 'PUT /v1/me/password', 'PUT /v1/me/email', 'DELETE /v1/me'].includes(call) ||
     /^(PATCH|DELETE) \/v1\/me\/passkeys\//.test(call)) {
     const refusal = confirmChange(state, call, data, authorization)

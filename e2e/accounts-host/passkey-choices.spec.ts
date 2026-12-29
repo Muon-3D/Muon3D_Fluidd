@@ -120,6 +120,23 @@ test('staff without a server list are asked for a passkey only', async ({ page }
   } finally { await device.remove() }
 })
 
+test('staff whose only way is a passkey are told what to do, then to set up an app', async ({ page }) => {
+  const device = await addVirtualAuthenticator(page)
+  try {
+    const state = await openSecurity(page, { staff: true, key: true, twoStep: false, proofs: ['passkey'] })
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('Use the passkey you already have. If it\'s on your phone, choose another device and scan the code.')).toBeVisible()
+    await expect(dialog.getByText('Don\'t have it any more? Ask another admin.')).toBeVisible()
+    await expect(dialog.getByText(/authenticator app/i)).toHaveCount(0)
+    expect(await rows(page)).toEqual(['reauth-phone', 'reauth-passkey', 'reauth-security'])
+    await page.locator(local).click()
+    const after = page.locator('[data-tid="passkey-next-sign-in"]')
+    await expect(after).toContainText('The new passkey counts from your next sign-in.')
+    await expect(after.getByRole('link', { name: /Set up an authenticator app too/ })).toHaveAttribute('href', '/account/security')
+    expect(state.signedIn!.passkeys).toHaveLength(2)
+  } finally { await device.remove() }
+})
+
 test('staff use a password and authenticator code where the server names them', async ({ page }) => {
   const device = await addVirtualAuthenticator(page)
   try {

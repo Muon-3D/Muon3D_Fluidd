@@ -16,3 +16,9 @@ export function forgetPasskey (id?: string) {
   if (!id) return
   try { localStorage.removeItem(prefix + id) } catch { /* Optional. */ }
 }
+
+export function forgetPasskeys () {
+  try {
+    Object.keys(localStorage).filter(key => key.startsWith(prefix)).forEach(key => localStorage.removeItem(key))
+  } catch { /* Optional. */ }
+}

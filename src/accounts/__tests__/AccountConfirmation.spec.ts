@@ -58,7 +58,7 @@ it.each(['security', 'overview'])('%s confirms before options and never submits 
   expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeGreaterThan(state.seen.indexOf('POST /v1/auth/sign-in'))
   // That one ceremony serves: no second request.
   expect(calls(options)).toHaveLength(1)
-  expect(JSON.parse(String(post[0].body))).toEqual({ ceremony_id: 'create', credential: expect.any(Object), name: 'Device' })
+  expect(JSON.parse(String(post[0].body))).toEqual({ ceremony_id: 'create', account_id: context.me.value!.account.id, credential: expect.any(Object), name: 'Device' })
   for (const init of [post[0], calls('/v1/auth/sign-out')[0]]) {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer fixture-confirmation')
   }
@@ -376,7 +376,7 @@ it('uses the newest options and the same staff code at registration only when re
   }
   expect(createPasskey).toHaveBeenCalledOnce()
   expect(vi.mocked(createPasskey).mock.calls[0][0]).toEqual({ challenge: 'second' })
-  expect(saves()).toEqual([{ ceremony_id: 'second', credential: expect.any(Object), name: 'Device', code: 'ABCD-1234' }])
+  expect(saves()).toEqual([{ ceremony_id: 'second', account_id: context.me.value!.account.id, credential: expect.any(Object), name: 'Device', code: 'ABCD-1234' }])
 })
 
 it.each([
@@ -412,7 +412,7 @@ it.each(['password', 'password and code'])('supplies just the requested %s on bo
   context.submitReauth(proof)
   await settle()
   expect(JSON.parse(String(calls(options)[1].body))).toEqual(proof)
-  expect(saves()[0]).toEqual({ ceremony_id: 'second', name: 'Device', credential: expect.any(Object), ...proof })
+  expect(saves()[0]).toEqual({ ceremony_id: 'second', account_id: context.me.value!.account.id, name: 'Device', credential: expect.any(Object), ...proof })
 })
 
 it.each(['custodian', 'unknown', 'repeated'])('stops at %s options before the device', async kind => {

@@ -47,5 +47,10 @@
   "thenAppCode": "Ezután adj meg egy kódot a hitelesítő alkalmazásból.",
   "noWayUser": "Itt semmivel sem tudod igazolni magad. Jelentkezz be újra más módon, majd add hozzá a hozzáférési kulcsot.",
   "noWayStaff": "Itt semmivel sem tudod igazolni magad. Kérj segítséget egy másik rendszergazdától.",
-  "newAppCode": "Használj új kódot a hitelesítő alkalmazásból, és próbáld újra."
+  "newAppCode": "Használj új kódot a hitelesítő alkalmazásból, és próbáld újra.",
+  "accountChanged": "Most egy másik fiókkal vagy bejelentkezve. Azonosítókulcs hozzáadásához nyisd meg újra ezt az oldalt.",
+  "nextSignIn": "Az új azonosítókulcs a következő bejelentkezéstől számít.",
+  "usePasskey": "Használd a már meglévő azonosítókulcsot. Ha a telefonodon van, válassz másik eszközt, és olvasd be a kódot.",
+  "lostPasskey": "Már nincs meg? Kérj segítséget egy másik rendszergazdától.",
+  "setUpApp": "Állíts be hitelesítő alkalmazást is, hogy soha ne zárd ki magad."
 }

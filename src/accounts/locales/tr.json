@@ -47,5 +47,10 @@
   "thenAppCode": "Ardından doğrulama uygulamanızdaki kodu girin.",
   "noWayUser": "Burada kimliğinizi doğrulayacak bir yol yok. Başka bir yolla yeniden oturum açın, sonra geçiş anahtarını ekleyin.",
   "noWayStaff": "Burada kimliğinizi doğrulayacak bir yol yok. Başka bir yöneticiden yardım isteyin.",
-  "newAppCode": "Doğrulama uygulamanızdan yeni bir kod kullanıp yeniden deneyin."
+  "newAppCode": "Doğrulama uygulamanızdan yeni bir kod kullanıp yeniden deneyin.",
+  "accountChanged": "Şu anda başka bir hesapla oturum açmış durumdasınız. Geçiş anahtarı eklemek için bu sayfayı yeniden açın.",
+  "nextSignIn": "Yeni geçiş anahtarı bir sonraki oturum açışınızdan itibaren geçerli olur.",
+  "usePasskey": "Zaten sahip olduğunuz geçiş anahtarını kullanın. Telefonunuzdaysa başka bir cihaz seçip kodu tarayın.",
+  "lostPasskey": "Artık sizde değil mi? Başka bir yöneticiye sorun.",
+  "setUpApp": "Hesabınızdan hiç kilitli kalmamak için bir kimlik doğrulama uygulaması da kurun."
 }

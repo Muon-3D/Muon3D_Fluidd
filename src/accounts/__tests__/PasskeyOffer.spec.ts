@@ -316,7 +316,7 @@ it('points to the administrator when the server refuses staff enrollment without
     reply: async (path, init, state) => {
       if (path === '/v1/me/passkeys') {
         state.signedIn!.staff = true
-        return Response.json({ error: 'HTTP 403' }, { status: 403 })
+        return Response.json({ error: 'ask a custodian' }, { status: 403 })
       }
       return answer(state, path, init)
     }
@@ -328,8 +328,104 @@ it('points to the administrator when the server refuses staff enrollment without
     await button('Add a passkey').trigger('click')
     await vi.waitFor(() => expect(page.text()).toContain('No passkey was added.'))
     expect(page.text()).toContain('administrator')
-    expect(page.text()).not.toContain('403')
+    expect(page.text()).toContain('ask a custodian')
     expect(page.find('form').exists()).toBe(false)
     expect(go).not.toHaveBeenCalled()
+  } finally { page.destroy() }
+})
+
+function browserKey () {
+  const data = new Uint8Array([1, 2]).buffer
+  const create = vi.fn().mockResolvedValue({ id: 'added', type: 'public-key', rawId: data, response: { attestationObject: data, clientDataJSON: data } })
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } })
+}
+
+it('names the shown account on the write, and says so where another is signed in', async () => {
+  const saves: Record<string, unknown>[] = []
+  const { page, button, go } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys') {
+        saves.push(JSON.parse(String(init?.body)))
+        return Response.json({ code: 'account_changed', error: 'another account' }, { status: 409 })
+      }
+      return answer(state, path, init)
+    }
+  })
+  browserKey()
+  try {
+    const { id } = getPendingSession()!.account
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(page.text()).toContain('signed in with another account now'))
+    expect(saves).toEqual([expect.objectContaining({ account_id: id })])
+    expect(page.text()).not.toContain('No passkey was added.')
+    expect(localStorage.getItem('muon.accounts.passkey.' + id)).toBeNull()
+    expect(go).not.toHaveBeenCalled()
+  } finally { page.destroy() }
+})
+
+it.each([true, false])('keeps the page for staff until they have read when the passkey counts, app %s', async app => {
+  const { page, button, go } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys') {
+        Object.assign(state.signedIn!, { staff: true, twoStep: app })
+        return Response.json({ id: 'added' })
+      }
+      if (path === '/v1/me') Object.assign(state.signedIn!, { staff: true, twoStep: app })
+      return answer(state, path, init)
+    }
+  })
+  browserKey()
+  try {
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(page.text()).toContain('The new passkey counts from your next sign-in.'))
+    expect(go).not.toHaveBeenCalled()
+    const link = page.find('a[href="/account/security"]')
+    expect(link.exists()).toBe(!app)
+    if (!app) expect(link.text()).toContain('Set up an authenticator app too')
+    await button('Continue').trigger('click')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
+  } finally { page.destroy() }
+})
+
+it('shows the server’s words for the first refusal and for every later one', async () => {
+  let saves = 0
+  const { page, button } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys') {
+        return Response.json({ error: saves++ ? 'that password was not right' : 'confirm it is you', reauth_required: true }, { status: 403 })
+      }
+      return answer(state, path, init)
+    }
+  })
+  browserKey()
+  try {
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(page.find('#acct-reauth-password').exists()).toBe(true))
+    expect(page.text()).toContain('confirm it is you')
+    await page.get('#acct-reauth-password').setValue('•'.repeat(12))
+    await page.get('#acct-reauth-form').trigger('submit')
+    await vi.waitFor(() => expect(page.text()).toContain('that password was not right'))
+    expect(saves).toBe(2)
+  } finally { page.destroy() }
+})
+
+it('opens the dialog from the server’s list alone, without the account’s sign-in methods', async () => {
+  const { page, button } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys/options') {
+        return Response.json({ ceremony_id: 'one', options: { publicKey: { challenge: 'AQ' } }, possible_proofs: ['password'] })
+      }
+      if (path === '/v1/me') {
+        const body = await (await answer(state, path, init)).json()
+        delete body.sign_in
+        return Response.json(body)
+      }
+      return answer(state, path, init)
+    }
+  })
+  browserKey()
+  try {
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(page.find('#acct-reauth-password').exists()).toBe(true))
   } finally { page.destroy() }
 })

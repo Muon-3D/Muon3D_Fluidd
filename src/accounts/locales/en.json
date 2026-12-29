@@ -47,5 +47,10 @@
   "thenAppCode": "Then enter a code from your authenticator app.",
   "noWayUser": "Nothing here can confirm it’s you. Sign in again another way, then add the passkey.",
   "noWayStaff": "Nothing here can confirm it’s you. Ask another administrator for help.",
-  "newAppCode": "Use a new code from your authenticator app and try again."
+  "newAppCode": "Use a new code from your authenticator app and try again.",
+  "accountChanged": "You’re signed in with another account now. Open this page again to add a passkey.",
+  "nextSignIn": "The new passkey counts from your next sign-in.",
+  "usePasskey": "Use the passkey you already have. If it's on your phone, choose another device and scan the code.",
+  "lostPasskey": "Don't have it any more? Ask another admin.",
+  "setUpApp": "Set up an authenticator app too, so you're never locked out."
 }

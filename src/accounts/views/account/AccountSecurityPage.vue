@@ -124,6 +124,18 @@
             Passkey added
           </p>
           <p
+            v-if="isStaff"
+            class="pk-added__note"
+            data-tid="passkey-next-sign-in"
+          >
+            {{ words.nextSignIn }}
+            <a
+              v-if="!twoStepOn"
+              href="/account/security"
+              @click.prevent="openTwoStep"
+            >{{ words.setUpApp }}</a>
+          </p>
+          <p
             v-if="othersSignedOut"
             class="pk-added__note"
             data-tid="others-signed-out"
@@ -598,6 +610,8 @@ import AuthField from '../../components/AuthField.vue'
 import ProviderMark from '../../components/ProviderMark.vue'
 import { clearTokensNow } from '../../services/api'
 import { forgetPasskey } from '../../services/passkey-hint'
+import { hasStaffRole } from '../../services/confirmation'
+import { words } from '../../services/words'
 import { accountView } from '../../services/shown-account'
 import { phoneApprovalEnabled } from '../../services/phone-feature'
 import { getProviders, providerIds, providerNames, startProvider, type Provider, type ProviderId } from '../../services/providers'
@@ -658,6 +672,7 @@ export default defineComponent({
     const showPhones = ref(false)
     const phones = computed(() => page.me.value?.sign_in?.approvers ? approverPanel : null)
     const passkeys = ref<AccountPasskey[]>([])
+    const isStaff = computed(() => hasStaffRole(page.me.value))
     const identities = ref<AccountIdentity[]>([])
     const providers = ref<Provider[]>([])
     const loadError = ref(false)
@@ -1142,6 +1157,8 @@ export default defineComponent({
       phones,
       showPhones,
       passkeys,
+      isStaff,
+      words,
       loadError,
       canPasskeys,
       addingPasskey,

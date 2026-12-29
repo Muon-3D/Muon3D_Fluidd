@@ -8,6 +8,14 @@
     <p class="reauth__reason">
       {{ reason }}
     </p>
+    <template v-if="passkeyOnly">
+      <p class="reauth__reason">
+        {{ words.usePasskey }}
+      </p>
+      <p class="reauth__note">
+        {{ words.lostPasskey }}
+      </p>
+    </template>
     <ul
       v-if="rows.length && !enteringCode"
       class="reauth__ways"
@@ -104,11 +112,11 @@
       v-if="!enteringCode || codeOnly"
       class="reauth__note"
     >
-      <template v-if="staff && !nothing">
+      <template v-if="staff && !nothing && !passkeyOnly">
         {{ words.adminHelp }}
       </template>
       <a
-        v-else-if="!staff"
+        v-if="!staff"
         :href="help"
         target="_blank"
         rel="noreferrer"
@@ -241,6 +249,9 @@ export default defineComponent({
     const passwordOpen = computed(() => !enteringCode.value && props.hasPassword && !props.codeOnly &&
       (opened.value || rows.value.filter(row => !row.from).length === 1))
     const nothing = computed(() => props.listed && !enteringCode.value && !rows.value.some(row => !row.from))
+    // The server takes a passkey and nothing else: say which, and who helps without one.
+    const passkeyOnly = computed(() => props.listed && props.staff && props.hasPasskey &&
+      !props.hasPassword && !props.needsCode && !props.recentOnly)
     let controller: AbortController | undefined
 
     function reset () {
@@ -342,7 +353,7 @@ export default defineComponent({
       }
     }
 
-    return { words, help: HELP_URL, busy, note, rows, passwordOpen, nothing, choose, back, heading, recovery, password, code, enteringCode, error, passkeyBusy, submit }
+    return { words, help: HELP_URL, passkeyOnly, busy, note, rows, passwordOpen, nothing, choose, back, heading, recovery, password, code, enteringCode, error, passkeyBusy, submit }
   }
 })
 </script>

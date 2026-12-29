@@ -272,6 +272,7 @@ export function isUnauthorized (error: unknown): boolean {
 /** Goes to sign-in, unless this tab was just sent there (KAN-9877: never a loop). True when it went. */
 export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): boolean {
   if (!mayTripToSignIn()) return false
+  accountView()?.forgetPasskey() // The session ended: the same as signing out.
   const ret = `${window.location.pathname}${window.location.search}${window.location.hash}`
   // Sign-in hands off to `/authorize`, which comes back to `/auth/callback` with a code for this tab's PKCE state.
   import('./oauth').then(m => m.beginAuthorize(ret, false)).then(
@@ -462,8 +463,9 @@ export const accountsApi = {
   passkeys: async () => (await req<{ passkeys: AccountPasskey[] }>('GET', '/v1/me/passkeys')).passkeys ?? [],
   passkeyCreateOptions: (bearer?: string, proof?: ReauthBody) =>
     registration<{ ceremony_id: string, options: { publicKey: Record<string, unknown> }, needs?: unknown, possible_proofs?: unknown, proofs_later?: unknown }>('/v1/me/passkeys/options', bearer, proof),
-  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}, bearer?: string) =>
-    registration<{ id: string, name: string }>('/v1/me/passkeys', bearer, { ceremony_id: ceremonyId, credential, name, ...reauth }),
+  // accountId: the account the page showed, so the server can refuse if another has signed in since.
+  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, accountId: string, reauth: ReauthBody = {}, bearer?: string) =>
+    registration<{ id: string, name: string }>('/v1/me/passkeys', bearer, { ceremony_id: ceremonyId, credential, name, account_id: accountId, ...reauth }),
   renamePasskey: (id: string, name: string, reauth: ReauthBody = {}) =>
     req<{ id: string, name: string }>('PATCH', `/v1/me/passkeys/${encodeURIComponent(id)}`, { name, ...reauth }),
   removePasskey: (id: string, reauth: ReauthBody = {}) =>

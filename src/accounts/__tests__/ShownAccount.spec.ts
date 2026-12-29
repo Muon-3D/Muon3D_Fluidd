@@ -36,7 +36,7 @@ const changes: [string, () => Promise<unknown>][] = [
   ['password', () => accountsApi.changePassword('•'.repeat(12))],
   ['email', () => accountsApi.changeEmail('•••')],
   ['passkey options', () => accountsApi.passkeyCreateOptions()],
-  ['add passkey', () => accountsApi.passkeyCreate('create', {}, 'Device')],
+  ['add passkey', () => accountsApi.passkeyCreate('create', {}, 'Device', 'a')],
   ['rename passkey', () => accountsApi.renamePasskey('key', 'Device')],
   ['remove passkey', () => accountsApi.removePasskey('key')],
   ['create token', () => accountsApi.createToken({ name: 'Tool', expires_in_days: 90, apps: ['cli'], permissions: ['files:read'] })],

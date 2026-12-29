@@ -47,5 +47,10 @@
   "thenAppCode": "Nato vnesite kodo iz aplikacije za preverjanje pristnosti.",
   "noWayUser": "Tukaj vaše identitete ni mogoče potrditi. Znova se prijavite na drug način in nato dodajte ključ za dostop.",
   "noWayStaff": "Tukaj vaše identitete ni mogoče potrditi. Za pomoč prosite drugega skrbnika.",
-  "newAppCode": "Uporabite novo kodo iz aplikacije za preverjanje pristnosti in poskusite znova."
+  "newAppCode": "Uporabite novo kodo iz aplikacije za preverjanje pristnosti in poskusite znova.",
+  "accountChanged": "Zdaj ste prijavljeni z drugim računom. Če želite dodati ključ za dostop, znova odprite to stran.",
+  "nextSignIn": "Novi ključ za dostop velja od vaše naslednje prijave.",
+  "usePasskey": "Uporabite ključ za dostop, ki ga že imate. Če je v telefonu, izberite drugo napravo in optično preberite kodo.",
+  "lostPasskey": "Nimate ga več? Vprašajte drugega skrbnika.",
+  "setUpApp": "Nastavite še aplikacijo za preverjanje, da nikoli ne ostanete brez dostopa."
 }

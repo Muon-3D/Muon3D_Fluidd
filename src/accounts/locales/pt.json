@@ -47,5 +47,10 @@
   "thenAppCode": "Depois, introduza um código da aplicação de autenticação.",
   "noWayUser": "Aqui não há forma de confirmar a sua identidade. Inicie sessão de outra forma e depois adicione a chave de acesso.",
   "noWayStaff": "Aqui não há forma de confirmar a sua identidade. Peça ajuda a outra pessoa administradora.",
-  "newAppCode": "Use um código novo da aplicação de autenticação e tente novamente."
+  "newAppCode": "Use um código novo da aplicação de autenticação e tente novamente.",
+  "accountChanged": "Agora tem sessão iniciada com outra conta. Volte a abrir esta página para adicionar uma chave de acesso.",
+  "nextSignIn": "A nova chave de acesso conta a partir do próximo início de sessão.",
+  "usePasskey": "Use a chave de acesso que já tem. Se estiver no telemóvel, escolha outro dispositivo e leia o código.",
+  "lostPasskey": "Já não a tem? Peça ajuda a outro administrador.",
+  "setUpApp": "Configure também uma aplicação de autenticação, para nunca ficar sem acesso."
 }

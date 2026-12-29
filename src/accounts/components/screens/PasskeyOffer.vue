@@ -12,9 +12,19 @@
       The passkey stays on your device and works across MUON3D.
     </p>
     <InlineAlert
-      v-if="failed"
+      v-if="changed"
       variant="warning"
     >
+      {{ words.accountChanged }}
+    </InlineAlert>
+    <InlineAlert
+      v-else-if="failed"
+      variant="warning"
+    >
+      <span
+        v-if="refusal"
+        class="passkey-offer__said"
+      >{{ refusal }}</span>
       No passkey was added. You can add one later in your account.
       <span v-if="staffHelp">{{ words.adminHelp }}</span>
     </InlineAlert>
@@ -25,7 +35,23 @@
     >
       Passkey added.
     </p>
+    <template v-if="staffAfter">
+      <p class="auth-text">
+        {{ words.nextSignIn }}
+        <!-- A new tab: the sign-in waiting here goes on. -->
+        <a
+          v-if="!staffAfter.app"
+          href="/account/security"
+          target="_blank"
+          rel="noopener"
+        >{{ words.setUpApp }}</a>
+      </p>
+      <AuthButton @click="finish">
+        {{ words.continue }}
+      </AuthButton>
+    </template>
     <AuthButton
+      v-if="!staffAfter"
       :disabled="busy"
       @click="choose(true)"
     >
@@ -35,6 +61,7 @@
       Add a passkey
     </AuthButton>
     <AuthButton
+      v-if="!staffAfter"
       variant="secondary"
       :disabled="busy"
       @click="choose(false)"
@@ -57,7 +84,7 @@ import { defineComponent, onBeforeUnmount, ref } from 'vue'
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
 import type { AccountMe, accountsApi, ReauthBody } from '../../services/account-api'
 import { ApiProblem, apiFetch } from '../../services/api'
-import { ceremonyOpen, confirmationChoices, enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
+import { accountChanged, ceremonyOpen, confirmationChoices, enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
 import { words } from '../../services/words'
 import { rememberPasskey } from '../../services/passkey-hint'
 import { getPendingSession, signInSessionRequest } from '../../services/session'
@@ -81,6 +108,11 @@ export default defineComponent({
     const busy = ref(false)
     const failed = ref(false)
     const added = ref(false)
+    const changed = ref(false)
+    // Staff read one more line, so the page waits for them.
+    const staffAfter = ref<{ app: boolean }>()
+    // The server's own words for its latest refusal.
+    const refusal = ref('')
     const controller = new AbortController()
     const signal = controller.signal
     const session = getPendingSession()
@@ -102,7 +134,7 @@ export default defineComponent({
     })
 
     // Asks for the proof a refusal or the ceremony named. Undefined: cannot ask.
-    async function askProof (ext: Record<string, unknown>) {
+    async function askProof (ext: Record<string, unknown>, said = '') {
       if (!session) return
       const request = { method: 'POST', ...signInSessionRequest(session), signal }
       const me = await apiFetch<AccountMe>('/v1/me', { ...request, method: 'GET', cache: 'no-store' })
@@ -111,7 +143,7 @@ export default defineComponent({
       const staff = hasStaffRole(me)
       staffHelp.value = staff
       const ways = possibleProofs(ext) ? ext : undefined
-      if (!methods || (!ways && (ext.reauth_required !== true || (!methods.passkeys && (staff ? !methods.two_step : !methods.password))))) return
+      if (!ways && (!methods || ext.reauth_required !== true || (!methods.passkeys && (staff ? !methods.two_step : !methods.password)))) return
       // This sign-in has no account-page bearer. Bind both requests
       // to the same pending session as the registration.
       const passkeyApi: ProofApi = {
@@ -125,16 +157,25 @@ export default defineComponent({
       if (!current()) return
       return new Promise<ReauthBody | null>(resolve => {
         resolveProof = resolve
-        const mode = ways ? 'enroll' : staff ? (methods.passkeys ? 'enroll' : 'code') : 'normal'
-        prompt.value = { ...confirmationChoices(me, mode, ways), reason: enrollmentReason(me, ways), passkeyApi }
+        const mode = ways ? 'enroll' : staff ? (methods?.passkeys ? 'enroll' : 'code') : 'normal'
+        prompt.value = { ...confirmationChoices(me, mode, ways), reason: said || enrollmentReason(me, ways), passkeyApi }
       })
+    }
+
+    const serverWords = (error: ApiProblem) => error.detail || error.title
+
+    function finish () {
+      if (current()) emit('done')
     }
 
     async function choose (add: boolean) {
       if (busy.value || !session || !current()) return
       busy.value = true
       failed.value = false
+      changed.value = false
+      refusal.value = ''
       staffHelp.value = false
+      const accountId = session.account.id
       const request = { method: 'POST', ...signInSessionRequest(session), signal }
       if (!add) {
         await apiFetch('/v1/me/passkey-prompt', {
@@ -157,15 +198,19 @@ export default defineComponent({
               if (!current()) return
             }
           }
+          // Asked before the write, which can replace this sign-in's token.
+          const staff = apiFetch<AccountMe>('/v1/me', { ...request, method: 'GET', cache: 'no-store' })
+            .then(me => hasStaffRole(me) ? { app: me.sign_in?.two_step !== false } : undefined, () => undefined)
           const credential = await createPasskey(options.options.publicKey)
           if (!current()) return
           const registration = { ceremony_id: options.ceremony_id, credential, name: deviceLabel() }
           const save = (proof: ReauthBody) => apiFetch<{ handoff_continuation?: string }>('/v1/me/passkeys', {
-            ...request, body: { ...registration, ...proof }
+            ...request, body: { ...registration, account_id: accountId, ...proof }
           })
           const result = await save(first).catch(async error => {
             if (!current() || !(error instanceof ApiProblem) || error.status !== 403) throw error
-            const proof = await askProof(error.ext)
+            refusal.value = serverWords(error)
+            const proof = await askProof(error.ext, refusal.value)
             if (!current() || !proof) throw error
             return save(proof)
           })
@@ -174,15 +219,23 @@ export default defineComponent({
           if (result?.handoff_continuation) session.token = result.handoff_continuation
           rememberPasskey(session.account.id)
           added.value = true
-        } catch {
+          refusal.value = ''
+          const after = await staff
+          if (after) {
+            if (current()) staffAfter.value = after
+            return
+          }
+        } catch (error) {
+          changed.value = accountChanged(error)
+          if (error instanceof ApiProblem && error.status === 403) refusal.value = serverWords(error)
           failed.value = true
           busy.value = false
           return
         }
       }
-      if (current()) emit('done')
+      finish()
     }
-    return { busy, failed, added, choose, prompt, respond, words, staffHelp }
+    return { busy, failed, added, changed, staffAfter, refusal, finish, choose, prompt, respond, words, staffHelp }
   }
 })
 </script>
@@ -192,5 +245,9 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.passkey-offer__said {
+  display: block;
 }
 </style>

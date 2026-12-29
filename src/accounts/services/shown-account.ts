@@ -69,6 +69,7 @@ class AccountView {
       if (typeof id !== 'string' || !id.trim()) throw unavailable()
       if (this.id && this.id !== id) {
         this.leaving = true
+        this.forgetPasskey() // The account shown is signed out here.
         this.rememberChange()
         window.location.reload()
         throw unavailable()

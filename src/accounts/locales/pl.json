@@ -47,5 +47,10 @@
   "thenAppCode": "Następnie wpisz kod z aplikacji uwierzytelniającej.",
   "noWayUser": "Nie da się tu potwierdzić tożsamości. Zaloguj się ponownie w inny sposób, a potem dodaj klucz dostępu.",
   "noWayStaff": "Nie da się tu potwierdzić tożsamości. Poproś o pomoc innego administratora.",
-  "newAppCode": "Użyj nowego kodu z aplikacji uwierzytelniającej i spróbuj ponownie."
+  "newAppCode": "Użyj nowego kodu z aplikacji uwierzytelniającej i spróbuj ponownie.",
+  "accountChanged": "Jesteś teraz zalogowany na inne konto. Otwórz tę stronę ponownie, aby dodać klucz dostępu.",
+  "nextSignIn": "Nowy klucz dostępu liczy się od następnego logowania.",
+  "usePasskey": "Użyj klucza dostępu, który już masz. Jeśli jest w telefonie, wybierz inne urządzenie i zeskanuj kod.",
+  "lostPasskey": "Nie masz go już? Poproś innego administratora.",
+  "setUpApp": "Skonfiguruj też aplikację uwierzytelniającą, aby nigdy nie stracić dostępu."
 }

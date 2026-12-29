@@ -47,5 +47,10 @@
   "thenAppCode": "Gib danach einen Code aus deiner Authenticator-App ein.",
   "noWayUser": "Hier lässt sich deine Identität nicht bestätigen. Melde dich auf anderem Weg erneut an und füge dann den Passkey hinzu.",
   "noWayStaff": "Hier lässt sich deine Identität nicht bestätigen. Bitte eine andere Administratorin oder einen anderen Administrator um Hilfe.",
-  "newAppCode": "Verwende einen neuen Code aus deiner Authenticator-App und versuche es erneut."
+  "newAppCode": "Verwende einen neuen Code aus deiner Authenticator-App und versuche es erneut.",
+  "accountChanged": "Du bist jetzt mit einem anderen Konto angemeldet. Öffne diese Seite erneut, um einen Passkey hinzuzufügen.",
+  "nextSignIn": "Der neue Passkey zählt ab deiner nächsten Anmeldung.",
+  "usePasskey": "Verwende den Passkey, den du schon hast. Liegt er auf deinem Handy, wähle ein anderes Gerät und scanne den Code.",
+  "lostPasskey": "Du hast ihn nicht mehr? Frag eine andere Administration.",
+  "setUpApp": "Richte auch eine Authenticator-App ein, damit du nie ausgesperrt bist."
 }

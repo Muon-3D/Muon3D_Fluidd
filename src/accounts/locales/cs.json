@@ -47,5 +47,10 @@
   "thenAppCode": "Poté zadejte kód z ověřovací aplikace.",
   "noWayUser": "Tady nelze nijak ověřit vaši totožnost. Přihlaste se znovu jiným způsobem a pak přístupový klíč přidejte.",
   "noWayStaff": "Tady nelze nijak ověřit vaši totožnost. Požádejte o pomoc jiného správce.",
-  "newAppCode": "Použijte nový kód z ověřovací aplikace a zkuste to znovu."
+  "newAppCode": "Použijte nový kód z ověřovací aplikace a zkuste to znovu.",
+  "accountChanged": "Nyní jste přihlášeni jiným účtem. Chcete-li přidat přístupový klíč, otevřete tuto stránku znovu.",
+  "nextSignIn": "Nový přístupový klíč platí od vašeho příštího přihlášení.",
+  "usePasskey": "Použijte přístupový klíč, který už máte. Pokud je v telefonu, zvolte jiné zařízení a naskenujte kód.",
+  "lostPasskey": "Už ho nemáte? Požádejte jiného správce.",
+  "setUpApp": "Nastavte si také ověřovací aplikaci, abyste nikdy nezůstali bez přístupu."
 }

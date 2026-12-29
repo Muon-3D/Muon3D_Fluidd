@@ -47,5 +47,10 @@
   "thenAppCode": "Voer daarna een code uit je verificatie-app in.",
   "noWayUser": "Hier kun je je identiteit niet bevestigen. Log opnieuw in op een andere manier en voeg dan de passkey toe.",
   "noWayStaff": "Hier kun je je identiteit niet bevestigen. Vraag een andere beheerder om hulp.",
-  "newAppCode": "Gebruik een nieuwe code uit je verificatie-app en probeer het opnieuw."
+  "newAppCode": "Gebruik een nieuwe code uit je verificatie-app en probeer het opnieuw.",
+  "accountChanged": "Je bent nu met een ander account ingelogd. Open deze pagina opnieuw om een passkey toe te voegen.",
+  "nextSignIn": "De nieuwe passkey telt vanaf je volgende aanmelding.",
+  "usePasskey": "Gebruik de passkey die je al hebt. Staat die op je telefoon, kies dan een ander apparaat en scan de code.",
+  "lostPasskey": "Heb je hem niet meer? Vraag een andere beheerder.",
+  "setUpApp": "Stel ook een authenticator-app in, zodat je nooit buitengesloten raakt."
 }

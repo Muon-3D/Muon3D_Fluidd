@@ -5,7 +5,7 @@ import { rememberPasskey } from '../../services/passkey-hint'
 import { endPasskeySession } from '../../services/passkey'
 import type { SignInSession } from '../../services/session'
 import { showToast } from '../../ui/toast'
-import { ceremonyOpen, enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
+import { accountChanged, ceremonyOpen, enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
 import { words } from '../../services/words'
 import type { AccountPageState } from './page-state'
 
@@ -129,7 +129,9 @@ export async function enrollPasskey (page: AccountPageState) {
           created = true
           if (!current()) return
           const name = deviceLabel()
-          const save = (answer: ReauthBody) => accountsApi.passkeyCreate(options.ceremony_id, credential, name, answer, session?.token)
+          const write = (answer?: ReauthBody, bearer?: string) =>
+            accountsApi.passkeyCreate(options.ceremony_id, credential, name, me.account.id, answer, bearer)
+          const save = (answer: ReauthBody) => write(answer, session?.token)
           try {
             return await save(proof)
           } catch (err) {
@@ -142,7 +144,7 @@ export async function enrollPasskey (page: AccountPageState) {
             if (ways) {
               const answer = await page.withReauth(ask, words.addReason, 'enroll', err.ext)
               if (!answer || !current()) return
-              if (!answer.password) return accountsApi.passkeyCreate(options.ceremony_id, credential, name, answer)
+              if (!answer.password) return await write(answer)
               try {
                 return await save(answer)
               } catch (again) {
@@ -160,13 +162,14 @@ export async function enrollPasskey (page: AccountPageState) {
               : await page.withReauth(ask, enrollmentReason(me), 'enroll', err.ext)
             if (!retry || !current()) return
             // Passkey confirmation updates the page session itself.
-            if (!firstStaffKey && !retry.password) return accountsApi.passkeyCreate(options.ceremony_id, credential, name)
+            if (!firstStaffKey && !retry.password) return await write()
             return await save(retry)
           }
         } catch (err) {
           // The code dialog treats a 401 as account sign-out. This bearer
           // belongs only to the ten-minute confirmation.
           if (session && isUnauthorized(err)) return expired
+          if (accountChanged(err)) return stopSetup(words.accountChanged)
           throw err
         }
       }

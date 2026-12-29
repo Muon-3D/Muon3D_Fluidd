@@ -47,5 +47,10 @@
   "thenAppCode": "Voer dan ’n kode van jou verifikasieprogram in.",
   "noWayUser": "Niks hier kan bevestig dat dit jy is nie. Meld weer op ’n ander manier aan en voeg dan die toegangsleutel by.",
   "noWayStaff": "Niks hier kan bevestig dat dit jy is nie. Vra ’n ander administrateur om hulp.",
-  "newAppCode": "Gebruik ’n nuwe kode van jou verifikasieprogram en probeer weer."
+  "newAppCode": "Gebruik ’n nuwe kode van jou verifikasieprogram en probeer weer.",
+  "accountChanged": "Jy is nou met ’n ander rekening aangemeld. Maak hierdie bladsy weer oop om ’n wagwoordsleutel by te voeg.",
+  "nextSignIn": "Die nuwe wagwoordsleutel tel van jou volgende aanmelding af.",
+  "usePasskey": "Gebruik die wagwoordsleutel wat jy reeds het. As dit op jou foon is, kies ’n ander toestel en skandeer die kode.",
+  "lostPasskey": "Het jy dit nie meer nie? Vra ’n ander administrateur.",
+  "setUpApp": "Stel ook ’n verifikasieprogram op, sodat jy nooit uitgesluit word nie."
 }

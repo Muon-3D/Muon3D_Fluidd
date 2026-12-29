@@ -1,3 +1,4 @@
+import { ApiProblem } from './api'
 import type { AccountMe } from './account-me'
 import { words } from './words'
 
@@ -90,9 +91,16 @@ export function confirmationChoices (me: AccountMe | null, mode: ConfirmationMod
   }
 }
 
-// A creation ceremony lasts a few minutes. Leave one of them for the device and the write.
+// A ceremony lasts as long as the browser's own question may take, so only a fresh one covers it.
+// The half minute of slack keeps the quick case at one request.
 export function ceremonyOpen (publicKey: Record<string, unknown>, asked: number) {
-  return Date.now() < asked + (Number(publicKey.timeout) || 300000) - 60000
+  const question = Number(publicKey.timeout) || 300000
+  return asked + question - Date.now() >= question - 30000
+}
+
+// The write named an account that is no longer the signed-in one. Both error shapes carry the code.
+export function accountChanged (err: unknown) {
+  return err instanceof ApiProblem && err.status === 409 && (err.code === 'account_changed' || err.ext.code === 'account_changed')
 }
 
 export function enrollmentReason (me: AccountMe, answer?: Record<string, unknown>) {

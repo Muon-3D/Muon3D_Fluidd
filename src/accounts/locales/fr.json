@@ -47,5 +47,10 @@
   "thenAppCode": "Saisissez ensuite un code de votre application d’authentification.",
   "noWayUser": "Rien ici ne permet de confirmer votre identité. Reconnectez-vous d’une autre façon, puis ajoutez la clé d’accès.",
   "noWayStaff": "Rien ici ne permet de confirmer votre identité. Demandez de l’aide à une autre personne administratrice.",
-  "newAppCode": "Utilisez un nouveau code de votre application d’authentification et réessayez."
+  "newAppCode": "Utilisez un nouveau code de votre application d’authentification et réessayez.",
+  "accountChanged": "Vous êtes maintenant connecté avec un autre compte. Rouvrez cette page pour ajouter une clé d’accès.",
+  "nextSignIn": "La nouvelle clé d’accès compte à partir de votre prochaine connexion.",
+  "usePasskey": "Utilisez la clé d’accès que vous avez déjà. Si elle est sur votre téléphone, choisissez un autre appareil et scannez le code.",
+  "lostPasskey": "Vous ne l’avez plus ? Demandez à un autre administrateur.",
+  "setUpApp": "Configurez aussi une application d’authentification pour ne jamais rester bloqué."
 }
