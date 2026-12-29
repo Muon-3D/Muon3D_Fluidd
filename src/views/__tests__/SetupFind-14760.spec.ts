@@ -82,3 +82,14 @@ it.each([1, 2])('KAN-14760: names and suffixes precede setup for %i secure candi
   expect(client.start).toHaveBeenCalledOnce()
   page.destroy()
 })
+
+it('KAN-14760: a changed identity cannot inherit a press for the same name and origin', async () => {
+  find.mockResolvedValueOnce([fresh]).mockResolvedValueOnce([{ ...fresh, id: 'ef'.repeat(32) }])
+  const page = mount()
+  await flush()
+  await page.get('button').trigger('click')
+  await flush()
+  expect(client.start).not.toHaveBeenCalled()
+  expect(page.text()).toContain("Couldn't verify")
+  page.destroy()
+})

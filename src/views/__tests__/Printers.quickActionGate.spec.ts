@@ -39,3 +39,15 @@ describe('Printers onQuickAction role gate (KAN-10019)', () => {
     expect(ctx.$router.push).toHaveBeenCalled()
   })
 })
+
+it('KAN-14835: a late Start event cannot open Jobs after the reading expires', () => {
+  const openEntry = vi.fn()
+  const $router = { push: vi.fn(() => Promise.resolve()) }
+  for (const active of ['cloud', null]) {
+    for (const state of ['ready', 'printing', 'paused']) {
+      onQuickAction.call({ $router, openEntry }, { state, stale: true, entry: { active } }, 'start')
+    }
+  }
+  expect(openEntry).not.toHaveBeenCalled()
+  expect($router.push).not.toHaveBeenCalled()
+})
