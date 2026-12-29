@@ -4,6 +4,7 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import PrintersHeader from '../PrintersHeader.vue'
 import PrintersSection from '../PrintersSection.vue'
 import FoundList from '../FoundList.vue'
+import TileActions from '../TileActions.vue'
 import PrintersWelcome from '../PrintersWelcome.vue'
 import AddPrinterSheet from '../AddPrinterSheet.vue'
 import OfflineList from '../OfflineList.vue'
@@ -88,9 +89,13 @@ describe('the found list', () => {
     expect(w.emitted('action')![0]).toEqual([tile, 'connect'])
   })
 
-  it('offers Set it up for a printer that is new, and nothing for one with no action', () => {
-    const fresh = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'new', label: 'New', tone: 'info' })], actionsFor: () => [] } })
-    expect(fresh.find('[data-tid="found-set-up"]').exists()).toBe(true)
+  it('offers Set up for a printer that is new, and nothing else beside it; nothing for one with no action', () => {
+    const more = () => [{ id: 'link', label: 'Link to my account', icon: '' }, { id: 'save', label: 'Save', icon: '' }]
+    for (const cards of [true, false]) {
+      const fresh = shallowMount(FoundList, { propsData: { cards, tiles: [found({ state: 'new', label: 'New', tone: 'info' })], actionsFor: more } })
+      expect(fresh.find('[data-tid="found-set-up"]').text()).toBe('Set up')
+      expect(fresh.findAll('button')).toHaveLength(1)
+    }
     const none = shallowMount(FoundList, { propsData: { tiles: [found()], actionsFor: () => [] } })
     expect(none.find('.btn--primary').exists()).toBe(false)
   })
@@ -98,7 +103,14 @@ describe('the found list', () => {
   it('offers Connect over Bluetooth, not Set it up, for a chooser pick with no advertisement (KAN-4828)', () => {
     const pick = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'nearby', entry: { row: { action: 'set-up', checkFirst: true, nearby: {} } } })], actionsFor: () => [] } })
     expect(pick.find('[data-tid="found-set-up"]').text()).toContain('Connect over Bluetooth')
-    expect(pick.text()).not.toContain('Set it up')
+    expect(pick.text()).not.toContain('Set up')
+  })
+
+  it('has one button for a chooser pick, too: what else there is stands in its menu', () => {
+    const link = { id: 'link', label: 'Link to my account', icon: '' }
+    const pick = shallowMount(FoundList, { propsData: { cards: true, tiles: [found({ state: 'nearby', entry: { row: { action: 'set-up', checkFirst: true, nearby: {} } } })], actionsFor: () => [link] } })
+    expect(pick.findAll('button')).toHaveLength(1)
+    expect(pick.findComponent(TileActions).props('actions')).toEqual([link])
   })
 })
 

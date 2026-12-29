@@ -87,6 +87,13 @@ function heardAs (p: NearbyPrinter): string {
   return p.display || p.localName
 }
 
+/** The radio has room for the model, three letters and the four characters: `muon-m1-mal8a7f` is "Mallow · 8A7F". */
+function sameCutName (advertised: string, name: string): boolean {
+  const cut = /^muon-m\d+-([a-z-]{0,3})([0-9a-f]{4})$/.exec(advertised.trim().toLowerCase())
+  const whole = /^(?:muon[- ])?([a-z]+)[^a-z0-9]+([0-9a-f]{4})$/.exec(name.trim().toLowerCase())
+  return !!cut && !!whole && cut[2] === whole[2] && whole[1].startsWith(cut[1].replace(/-+$/, ''))
+}
+
 /** "Set up · nearby", with the busy flag when another device holds the printer's one slot. */
 function nearbyNote (p: NearbyPrinter, what: string | null): string {
   const busy = p.advert?.busy ? ' · busy with another device' : ''
@@ -144,16 +151,31 @@ export function searchRows (sources: SearchSources): SearchRow[] {
     rows.push(cloudRow(c.printerId, c.name, nearbyHost(c.localAddrs), stillLinked(c.printerId, c.linked), isMine(c.printerId), c.printerId))
   }
 
+  // KAN-14760: "unlinked" alone says nothing about setup. A name-only join is not an identity.
+  for (const row of rows) {
+    if (row.linked || row.lan?.link.phase === 'linked' || (row.cloudId && isMine(row.cloudId))) continue
+    const setup = row.lan?.setup
+    if (setup === 'new' || setup === 'in_progress') {
+      row.action = 'set-up'
+      row.canLink = false
+      row.meta = row.status = 'not set up yet'
+    }
+  }
+
   for (const p of nearby) {
     // Already listed from this network: say it is nearby too.
     const same = rows.find(r =>
       (r.cloudId && isPrinter(p, r.cloudId)) ||
       (!!r.lan?.endpointId && isPrinter(p, r.lan.endpointId)) ||
-      (!r.cloudId && !!r.lan && !r.lan.endpointId && !!p.localName && sameNamedPrinter(p.localName, r.lan.name)))
+      (!r.cloudId && !!r.lan && !r.lan.endpointId && !!p.localName && (sameNamedPrinter(p.localName, r.lan.name) || sameCutName(p.localName, r.lan.name))))
     if (same) {
       if (!same.nearby) {
         same.nearby = p
         same.meta = `${same.meta} · nearby`
+        if (same.action === 'set-up') {
+          same.meta = 'not set up yet · nearby'
+          continue
+        }
         // A reset printer may already be back on Wi-Fi. Offer setup only
         // with an unclaimed advert matched by identity, never by name alone.
         const id = same.cloudId ?? same.lan?.endpointId

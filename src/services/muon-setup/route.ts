@@ -1,23 +1,24 @@
 /**
  * Which way set-up reaches a new printer (KAN-9493).
  *
- * `createSetupClient` and the identity read talk to the page's own origin, which is right only when the printer
- * served this page (the hotspot, KAN-9302). On hosted Control (app.muon3d.com, control.muon3d.com) the page's origin
- * is the console, not the printer, so set-up must go to the NEW printer some other way:
+ * A printer takes its set-up from two places only: a page at its own address, and Bluetooth. `createSetupClient` talks to
+ * the page's own origin, which is right when the printer served this page (its hotspot, KAN-9302, or its address). On
+ * hosted Control (app.muon3d.com, control.muon3d.com), and on another printer's page, set-up has to get to the NEW
+ * printer some other way:
  *
- *  1. its LAN address: its own secure name or its address on this network, from the nearby list the console gives and
- *     the LAN search, each one proven to be this printer by its /server/muon/identity suffix;
- *  2. else Bluetooth, through the existing Bluetooth set-up (BluetoothSetupDialog, which compares the code on the
- *     printer's screen first).
+ *  1. Bluetooth, when this printer is heard (BluetoothSetupDialog, which has the person look at the printer's screen first);
+ *  2. its own page, at its address on this network. That address comes from the nearby list the console gives, the LAN
+ *     search, or the printer Control was just opened on, each one proven to be this printer by its /server/muon/identity
+ *     suffix. A write from any other page is refused by the printer, so this page never tries one.
  *
  * Never the cloud relay: a printer that is not set up has no account to relay for.
  */
-import { plainAddress } from '@/services/printer-credentials'
 import { CONSOLE_ORIGINS } from '@/services/muon-cloud/api'
 import { discoveryState, isOwnHotspot, lanFetch, nearbyHost, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { createSetupClient, setupClient, type SetupClient } from './client'
+import { notYet } from './waiting'
 
 /** The identity look is short: a printer that does not answer is not in the way. */
 export const IDENTITY_TIMEOUT_MS = 3000
@@ -25,8 +26,8 @@ export const IDENTITY_TIMEOUT_MS = 3000
 export type SetupRoute =
   /** The printer served this page: its own origin. `suffix` is what it said it is, '' when it did not say. */
   | { kind: 'origin', suffix: string }
-  /** A printer on this network, proven to be the one asked for. */
-  | { kind: 'lan', origin: string, suffix: string }
+  /** A printer on this network, proven to be the one asked for. `page`: the address its own page is at. */
+  | { kind: 'lan', origin: string, suffix: string, page: string }
   /** Bluetooth: a printer already heard or held, or null to ask the browser's chooser when the person starts. */
   | { kind: 'bluetooth', printer: NearbyPrinter | null }
   /** Hosted, and nothing reached the printer. */
@@ -88,6 +89,8 @@ export interface RouteSources {
 export function lanCandidates (id: string, sources: RouteSources = {}): string[] {
   const want = id.trim().toLowerCase()
   const out: string[] = []
+  // Control was just opened on it: that is where it answers.
+  if (notYet.suffix.toLowerCase() === want && /^https?:/.test(notYet.apiUrl)) out.push(notYet.apiUrl.replace(/\/+$/, ''))
   for (const p of (sources.cloud ?? (() => discoveryState.cloud))()) {
     if (suffixOf(p.name) !== want) continue
     if (p.secureName) out.push(`https://${p.secureName}`)
@@ -104,37 +107,37 @@ export function lanCandidates (id: string, sources: RouteSources = {}): string[]
 /** A Bluetooth sighting that is printer `id` (its advertised name ends in the suffix). */
 export function bluetoothPrinterFor (id: string, sources: RouteSources = {}): NearbyPrinter | null {
   const want = id.trim().toLowerCase()
-  return (sources.bluetooth ?? (() => nearbyState.printers))().find(p => suffixOf(p.localName) === want || suffixOf(p.display) === want) ?? null
+  return (sources.bluetooth ?? (() => nearbyState?.printers ?? []))().find(p => suffixOf(p.localName) === want || suffixOf(p.display) === want) ?? null
 }
 
 /**
- * Where to set up printer `id` from this page. Printer-served: the page's own origin, as it always was. Hosted: the
- * LAN by secure name, then Bluetooth, then the LAN at a plain address. `signal` ends the look (the page went away).
+ * Where to set up printer `id` from this page. The page's own printer: here. Any other: Bluetooth when it is heard, then its
+ * own page on this network, then Bluetooth through the browser's chooser. `signal` ends the look (the page went away).
  */
 export async function resolveSetupRoute (id: string, signal?: AbortSignal, sources: RouteSources = {}): Promise<SetupRoute> {
   const hosted = (sources.hosted ?? hostedPage)()
-  if (!hosted) return { kind: 'origin', suffix: await readIdentity('', { fetchImpl: sources.fetchImpl, signal, timeoutMs: sources.timeoutMs }) }
+  const own = hosted ? '' : await readIdentity('', { fetchImpl: sources.fetchImpl, signal, timeoutMs: sources.timeoutMs })
+  const here: SetupRoute | null = hosted ? null : { kind: 'origin', suffix: own }
+  // The page's own printer, or one that does not say who it is: this page is the only way there is to know of.
+  if (here && (!own || sameSuffix(own, id))) return here
 
   // The console's nearby list: printers behind this browser's public address, linked or not. A failure is an empty list.
-  await (sources.refresh ?? (() => refreshCloudNearby()))().catch(() => undefined)
+  if (hosted) await (sources.refresh ?? (() => refreshCloudNearby()))().catch(() => undefined)
   if (signal?.aborted) return { kind: 'none' }
   const fetchImpl: Fetch = sources.fetchImpl ?? ((url, init) => lanFetch(url, init))
   const candidates = lanCandidates(id, sources)
   const proven = await Promise.all(candidates.map(async origin => ({ origin, suffix: await readIdentity(origin, { fetchImpl, signal, timeoutMs: sources.timeoutMs }) })))
-  const lan = proven.find(p => sameSuffix(p.suffix, id))
-  const viaLan = (): SetupRoute | null => lan ? { kind: 'lan', origin: lan.origin, suffix: lan.suffix } : null
-  // A secure name carries set-up whole. A plain address carries the Wi-Fi password readably (the person is asked first,
-  // KAN-12698), so Bluetooth, which is encrypted, goes before it; it is still there for a browser with no Bluetooth.
-  if (lan && !plainAddress(lan.origin)) return viaLan()!
+  const answers = proven.filter(p => sameSuffix(p.suffix, id))
+  // Its page is at its plain address: under the name with a certificate it takes no set-up. An https page may not be let to
+  // ask that address itself; then the name speaks for it. Never one where another printer answered.
+  const page = (answers.find(p => p.origin.startsWith('http:')) ??
+    (answers.length ? proven.find(p => p.origin.startsWith('http:') && !p.suffix) : undefined))?.origin
 
-  // Bluetooth goes first only when this printer is heard, or when no LAN printer was found: support alone is not a reason
-  // to leave a printer that is already there.
   const heard = bluetoothPrinterFor(id, sources)
   if (heard) return { kind: 'bluetooth', printer: heard }
-  const found = viaLan()
-  if (found) return found
+  if (page) return { kind: 'lan', origin: answers[0].origin, suffix: answers[0].suffix, page }
   if ((sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null }
-  return { kind: 'none' }
+  return here ?? { kind: 'none' }
 }
 
 const lanClients = new Map<string, SetupClient>()

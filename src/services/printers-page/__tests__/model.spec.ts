@@ -1,3 +1,4 @@
+import { notePrinterNotYet, printerIsReady } from '@/services/muon-setup/waiting'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { fakePrinter } from '@/services/muon-ble/__tests__/fakes'
@@ -346,6 +347,17 @@ describe('the Printers page', () => {
     })
     const page = printersPage(sources({ directory: { cloud: [], local: [], found: [found] } }))
     expect(page.found[0]).toMatchObject({ state: 'new', label: 'New', tone: 'info' })
+  })
+
+  it('calls the printer Control is on new, too, while it takes only its set-up; not one that needs you', () => {
+    const own = entry('local:m', { section: 'local', name: 'Mallow', host: '10.42.0.1', health: 'locked', detail: 'Needs access · 10.42.0.1', saved: [{ name: 'Mallow', apiUrl: 'http://10.42.0.1', socketUrl: '', active: true }] as never })
+    const tile = () => printersPage(sources({ directory: { cloud: [], local: [own], found: [] } }))
+    expect(tile().groups.flatMap(g => g.tiles)[0].state).toBe('locked')
+    notePrinterNotYet('http://10.42.0.1', 'nobody_pressed_yet')
+    expect(tile().groups.flatMap(g => g.tiles)[0]).toMatchObject({ state: 'new', label: 'New', detail: 'Not set up yet' })
+    expect(tile().counts.needsYou).toBe(0)
+    printerIsReady('http://10.42.0.1')
+    expect(tile().groups.flatMap(g => g.tiles)[0].state).toBe('locked')
   })
 })
 

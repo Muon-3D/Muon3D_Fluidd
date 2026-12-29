@@ -54,6 +54,21 @@ describe('one list: this network and nearby', () => {
     expect(done.action).toBe('nearby-info')
   })
 
+  it('lists a new printer once, found on this network and heard nearby, with its set-up as the one thing to do', () => {
+    const fresh = { ...lan('Mallow · 8A7F'), setup: 'new' }
+    // Known by its id; and by its name as the radio cuts it, before it has an id.
+    for (const [found, sighting] of [
+      [{ ...fresh, endpointId: WALNUT }, heard({ localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: WALNUT })],
+      [{ ...fresh, endpointId: null }, heard({ localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: null })]
+    ] as const) {
+      const list = rows({ found: [found], nearby: [sighting] })
+      expect(list).toHaveLength(1)
+      expect(list[0]).toMatchObject({ name: 'Mallow · 8A7F', action: 'set-up', canLink: false, meta: 'not set up yet · nearby' })
+    }
+    // Another one with the same four characters is another one.
+    expect(rows({ found: [{ ...fresh, endpointId: null }], nearby: [heard({ localName: 'muon-m1-wal8a7f', display: 'M1 · 8a7f', endpointId: null })] })).toHaveLength(2)
+  })
+
   it('says when another device holds the printer', () => {
     const [row] = rows({ nearby: [heard({ advert: { unclaimed: true, busy: true, endpointPrefix: WALNUT.slice(0, 16) } })] })
     expect(row.meta).toBe('New · nearby · busy with another device')

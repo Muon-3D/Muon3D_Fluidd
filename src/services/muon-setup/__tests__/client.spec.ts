@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { createSetupClient, SetupHttpError, type SetupClient } from '../client'
-import { setupState } from '../state'
+import { setupState, resetSetupState } from '../state'
 import type { SetupState } from '../types'
 import networkPhone from './fixtures/state.02-network-phone-driver.json'
 import joiningState from './fixtures/state.04-joining.json'
@@ -235,7 +235,7 @@ describe('setup client', () => {
 
     const [, init] = calls('/server/muon/setup/remote', 'POST')[0]
     expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/json')
-    expect(bodyOf(init)).toEqual({ mode: 'local', rev: 4 })
+    expect(bodyOf(init)).toEqual({ mode: 'local', rev: 4, client_id: PHONE })
     expect(result?.error?.code).toBe('stale_rev')
     expect(setupState.state?.rev).toBe(12)
   })
@@ -247,6 +247,21 @@ describe('setup client', () => {
 
     await expect(client.post('name', { name: 'Walnut' })).rejects.toBeInstanceOf(SetupHttpError)
     expect(setupState.lostWrite).toBeNull()
+  })
+
+  it('asks for the state again when the rest of Control has dropped it, socket or not', async () => {
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    FakeSocket.last.open()
+    await vi.advanceTimersByTimeAsync(0)
+    const reads = () => calls('/server/muon/setup', 'GET').length
+    const before = reads()
+    await vi.advanceTimersByTimeAsync(6000)
+    // Announced over the socket: nothing to ask.
+    expect(reads()).toBe(before)
+    resetSetupState()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(setupState.state).not.toBeNull()
   })
 
   it('ignores a notification older than the state it holds', async () => {
@@ -273,7 +288,8 @@ describe('setup client', () => {
     await vi.advanceTimersByTimeAsync(10000)
     const renewals = calls('/server/muon/setup/driver', 'POST')
     expect(renewals).toHaveLength(1)
-    expect(bodyOf(renewals[0][1])).toEqual({ kind: 'web', client_id: PHONE, rev: 4 })
+    // A claim needs no rev; it says what this device is, and that it knows this version of set-up.
+    expect(bodyOf(renewals[0][1])).toEqual({ kind: 'web', client_id: PHONE, app_setup: 1, device: expect.any(String) })
 
     doc.setVisible(false)
     await vi.advanceTimersByTimeAsync(30000)

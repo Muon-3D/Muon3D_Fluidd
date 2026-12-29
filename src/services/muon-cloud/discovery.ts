@@ -92,6 +92,9 @@ export interface CloudNearbyPrinter {
 }
 
 export interface LanPrinter {
+  setup?: string;
+  /** The four characters its set-up page is named by. */
+  suffix?: string;
   /** Identity for matching a LAN reply when older firmware omits the endpoint ID. */
   serial?: string;
   /** Duration of this search up to the first answer, never a later health refresh. */
@@ -661,7 +664,7 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
   if (signal?.aborted) return null
   if (health) noteReading(endpointId, health.status?.state, health.checkedAt)
   const entry = identity.entry === 'open' ? 'open' as const : undefined
-  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), health: health ?? undefined }
+  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), ...(typeof identity.setup === 'string' ? { setup: identity.setup } : {}), ...(typeof identity.suffix === 'string' ? { suffix: identity.suffix } : {}), health: health ?? undefined }
 }
 
 /**

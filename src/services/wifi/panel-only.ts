@@ -9,16 +9,18 @@
  * other only after a 403 or a 404.
  */
 import Vue from 'vue'
+import i18n from '@/plugins/i18n'
 import { refusal } from '@/services/permissions/api'
+import { notYetReason, type NotYet } from '@/services/muon-setup/waiting'
 
 export const PANEL_ONLY_NOTE = "Do this at the printer's screen"
 
 export type WifiAction = 'join-saved' | 'disconnect' | 'hotspot-on' | 'hotspot-off' | 'hotspot-edit'
 
 /** Which actions this printer has refused as panel-only. Shared by every card. */
-export const refusedHere = Vue.observable({ disconnect: false, hotspotOff: false, hotspotEdit: false })
+export const refusedHere = Vue.observable({ join: false, disconnect: false, hotspotOff: false, hotspotEdit: false })
 
-export type Refused = Readonly<typeof refusedHere>
+export type Refused = Readonly<Omit<typeof refusedHere, 'join'>>
 
 export type RouteChoice =
   | { kind: 'call', method: 'POST', path: string }
@@ -56,6 +58,8 @@ const statusOf = (error: unknown): number | undefined => (error as { response?: 
 export type RefusalKind =
   | { kind: 'permission', knob: string, required: string, allowed: string[], message: string }
   | { kind: 'panel-only' }
+  /** The printer is new: it takes this in its set-up, or after the first press of its knob. */
+  | { kind: 'not-yet', reason: NotYet }
   | { kind: 'protected' }
   | { kind: 'other' }
 
@@ -67,6 +71,8 @@ const bodyOf = (error: unknown): Record<string, unknown> | null => {
 export function classifyRefusal (error: unknown): RefusalKind {
   if (statusOf(error) !== 403) return { kind: 'other' }
   const body = bodyOf(error)
+  const reason = notYetReason(body)
+  if (reason) return { kind: 'not-yet', reason }
   const text = (body?.error as { message?: unknown } | undefined)?.message
   if (typeof text === 'string' && /protected/i.test(text)) return { kind: 'protected' }
   const { code, message } = refusal(body)
@@ -88,7 +94,7 @@ export function classifyRefusal (error: unknown): RefusalKind {
 /** Fall back to another route only for a printer that refuses or lacks the first. A permission refusal is not that. */
 export const fallsBack = (error: unknown): boolean => {
   const status = statusOf(error)
-  if (status === 403 && classifyRefusal(error).kind === 'permission') return false
+  if (status === 403 && ['permission', 'not-yet'].includes(classifyRefusal(error).kind)) return false
   return status === 403 || status === 404
 }
 
@@ -118,6 +124,10 @@ export function permissionMessage (r: Extract<RefusalKind, { kind: 'permission' 
   if (required === 'owner_at_printer') return 'This printer only lets its owner do this, in person at the printer.'
   return "This printer isn't letting this browser do this."
 }
+
+/** What a printer that is not set up says to an action of its ordinary pages: where the same thing is done now. */
+export const notYetMessage = (reason: NotYet, name: string): string =>
+  i18n.t(reason === 'nobody_pressed_yet' ? 'app.muon.setup.not_set_up.press_body' : 'app.muon.setup.not_set_up.body', { name }).toString()
 
 /** What a refused action says. */
 export const panelOnlyMessage = (what: string): string => `${PANEL_ONLY_NOTE}: this printer only lets its own screen ${what}.`

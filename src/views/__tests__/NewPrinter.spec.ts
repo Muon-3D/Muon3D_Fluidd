@@ -9,6 +9,8 @@ import en from '@/locales/en.yaml'
 const client = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
+  release: vi.fn(async () => {}),
+  stopPrinter: vi.fn(async () => true),
   get: vi.fn(async () => null),
   post: vi.fn(async () => null),
   options: vi.fn(async () => ({ languages: [] }))
@@ -25,7 +27,7 @@ vi.mock('@/services/muon-setup/route', async importOriginal => {
     setupClientFor: (route: { kind: string } | null) => (route?.kind === 'lan' ? hosted.lan : client)
   }
 })
-vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: vi.fn(async () => hosted.chosen) }))
+vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: vi.fn(async () => hosted.chosen), nearbyState: { printers: [] } }))
 
 type Messages = Record<string, unknown>
 const t = (key: string, params: Record<string, string> = {}): string => {
@@ -289,16 +291,18 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
   })
 
   describe('hosted Control (KAN-9493)', () => {
-    it('over the LAN: set-up goes to the printer\'s address through the LAN client, not the page\'s', async () => {
-      hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987' }
-      const wrapper = mountPage({ id: '8987' })
+    it('over the LAN: Start goes to the printer\'s own page, the only one it takes its set-up from', async () => {
+      hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987', page: 'http://192.168.1.20' }
+      const leaveTo = vi.fn()
+      const wrapper = mountPage({ id: '8987', leaveTo })
       await settled(wrapper)
       expect(wrapper.text()).toContain('Connected on this network')
+      expect(wrapper.find('[data-tid="new-printer-own-page"]').exists()).toBe(true)
       await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
-      expect(hosted.lan.start).toHaveBeenCalledTimes(1)
+      expect(leaveTo).toHaveBeenCalledWith('http://192.168.1.20/setup')
+      expect(hosted.lan.start).not.toHaveBeenCalled()
       expect(client.start).not.toHaveBeenCalled()
       wrapper.destroy()
-      expect(hosted.lan.stop).toHaveBeenCalledTimes(1)
     })
 
     it('over Bluetooth with a printer already heard: says Found nearby until a link is held, then Connected over Bluetooth', async () => {

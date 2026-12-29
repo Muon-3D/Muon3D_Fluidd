@@ -122,6 +122,23 @@ async function serveControl (route: import('@playwright/test').Route, url: URL) 
   }
 }
 
+/** Control on the web, at its real address: only there it takes itself for a page that no printer served. */
+export const WEB = 'https://control.muon3d.com'
+export async function controlOnTheWeb (page: Page) {
+  await page.route(`${WEB}/**`, async route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.startsWith('/v1/')) return route.fallback()
+    try {
+      const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+      if (url.pathname !== '/config.json') return await route.fulfill({ response })
+      const config = await response.json()
+      await route.fulfill({ response, json: { ...config, hosted: true, blacklist: [url.hostname, 'localhost', '127.0.0.1'], endpoints: [] } })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+}
+
 /** Control as the new printer serves it on its hotspot (or at `origin`). */
 export async function servedByNewPrinter (page: Page, printer = new NewPrinter(), origin = HOTSPOT): Promise<Served> {
   return printerAnswersAt(page, origin, printer)

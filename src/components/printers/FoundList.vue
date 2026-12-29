@@ -25,7 +25,10 @@
           :key="line"
           class="heater-line"
         >{{ line }}</span>
-        <span class="row__sub mono">{{ host(tile) }}</span>
+        <span
+          v-if="host(tile)"
+          class="row__sub mono"
+        >{{ host(tile) }}</span>
         <span
           v-if="about(tile)"
           class="row__sub"
@@ -110,7 +113,8 @@
         button-class="icon-btn"
         :entry="tile.entry"
         :name="tile.name"
-        :actions="[]"
+        :actions="inMenu(tile)"
+        @action="$emit('action', tile, $event)"
       />
       <new-key-note
         v-if="tile.entry.older"
@@ -271,7 +275,7 @@ import StopMark from './StopMark.vue'
 
 /**
  * Printers found on this network that are not yours yet: one row each, with
- * the one thing to do with it on the row (Open, Set it up, What is this?),
+ * the one thing to do with it on the row (Open, Set up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
 @Component({ components: { NewKeyNote, TonePill, PrinterStill, RouteIcons, TileActions, StopMark } })
@@ -340,13 +344,14 @@ export default class FoundList extends Vue {
   }
 
   host (tile: PrinterTile): string {
+    if (tile.state === 'new') return ''
     return tile.entry.lan?.host ?? tile.entry.host ?? ''
   }
 
   /** An action with no id when the printer offers nothing to do. */
   primary (tile: PrinterTile): CardAction {
     if (tile.entry.row?.action === 'set-up' && tile.entry.row.checkFirst) return { id: 'set-up', label: 'Connect over Bluetooth', icon: '$bluetooth' }
-    if (tile.state === 'new') return { id: 'set-up', label: this.cards ? 'Set up Wi-Fi' : 'Set it up', icon: '' }
+    if (tile.state === 'new') return { id: 'set-up', label: 'Set up', icon: '' }
     if (tile.entry.row?.action === 'nearby-info') {
       // Set up already: this browser can pair with it over Bluetooth, signed in or not.
       return tile.entry.row.nearby?.endpointId
@@ -369,7 +374,21 @@ export default class FoundList extends Vue {
     return this.busyKey === tile.key ? this.stepsFor(tile) : null
   }
 
+  /** New, or not known to be anything else: one thing to do with it. The rest is in its menu, or not there at all. */
+  private oneThing (tile: PrinterTile): boolean {
+    return !this.isPick && (tile.state === 'new' || !!tile.entry.row?.checkFirst)
+  }
+
   secondary (tile: PrinterTile): CardAction[] {
+    return this.oneThing(tile) ? [] : this.others(tile)
+  }
+
+  /** What a new printer offers besides its set-up waits until it is set up. */
+  inMenu (tile: PrinterTile): CardAction[] {
+    return this.oneThing(tile) && tile.state !== 'new' ? this.others(tile) : []
+  }
+
+  private others (tile: PrinterTile): CardAction[] {
     // Never a second button that says what the main one says.
     const main = this.primary(tile).label
     const list = this.actionsFor(tile).filter(a => a.id !== 'connect' && a.label !== main)

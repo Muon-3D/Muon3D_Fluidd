@@ -64,16 +64,18 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('S1 Start', () => {
-  it("posts the owner's clock, then the language, then claims the driver", async () => {
+  it("claims the driver first, then posts the owner's clock, and leaves the language for the first thing the person sets", async () => {
     setupState.state = copy(newState)
     const { client, order, posts } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
     expect(wrapper.text()).toContain('over Bluetooth')
     await (wrapper.vm as any).start()
-    expect(order).toEqual(['clock', 'language', 'driver'])
+    expect(order).toEqual(['driver', 'clock'])
+    setupState.state = { ...copy(newState), cursor: 'network' }
+    await (wrapper.vm as any).skipNetwork()
+    expect(order).toEqual(['driver', 'clock', 'language', 'skip'])
     expect(posts[0][1]).toEqual({ code: expect.any(String) })
-    expect(setupState.local.droveSetup).toBe(true)
   })
 })
 
@@ -428,9 +430,9 @@ describe('autoStart (KAN-9496)', () => {
     const wrapper = mountAuto(client, true)
     await flush(wrapper)
     await flush(wrapper)
-    expect(order).toEqual(['clock', 'language', 'driver'])
+    expect(order).toEqual(['driver', 'clock'])
     await flush(wrapper)
-    expect(order).toEqual(['clock', 'language', 'driver'])
+    expect(order).toEqual(['driver', 'clock'])
   })
 
   it('does nothing without autoStart', async () => {
@@ -450,7 +452,7 @@ describe('autoStart (KAN-9496)', () => {
     await wrapper.setProps({ autoStart: true })
     await flush(wrapper)
     await flush(wrapper)
-    expect(order).toEqual(['clock', 'language', 'driver'])
+    expect(order).toEqual(['driver', 'clock'])
   })
 
   it('claims nothing when autoStart is taken back before the wait ends (a mismatch)', async () => {

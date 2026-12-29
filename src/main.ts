@@ -48,6 +48,8 @@ import {
   preferSavedPrinterFor,
   printerPagesState
 } from './services/printer-pages'
+import { installSetupFirst } from './services/muon-setup/waiting'
+import { readIdentity } from './services/muon-setup/route'
 import type { InitConfig } from './store/config/types'
 
 // Import plugins
@@ -252,6 +254,9 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
         const home = ownPageHome(window.location.pathname, store.state.config.apiUrl, activeSlug())
         if (home) window.history.replaceState(window.history.state, '', home + window.location.search + window.location.hash)
       }
+
+      // A printer that is not set up opens its set-up, and none of its pages.
+      installSetupFirst({ router, apiUrl: () => store.state.config.apiUrl, isItsPage: isActiveSlug, suffixAt: url => readIdentity(url) })
 
       // Gone to All printers while the account was restored: nothing below moves the page away from there.
       const stayed = sinceAllPrinters()

@@ -35,6 +35,25 @@ export interface SetupLocal {
    * acknowledges the result (05 §5 rule 5). Null when no join is this tab's.
    */
   joinRev: number | null;
+  /** The printer said yes to this page's claim, and has not said since that another device has it. */
+  claimed: boolean;
+  /**
+   * What the printer gave this page with its claim, by the printer's host name: with it the page is the same device after a
+   * reload or another way to the printer. Good for this set-up only, and gone with it.
+   */
+  tokens: Record<string, string>;
+}
+
+/** Why the printer does not let this page set it up right now. A state with its own words, not an error. */
+export interface SetupGate {
+  /**
+   * - `held`: another device is at it, or somebody at the printer's screen.
+   * - `ask`: somebody at the printer has to say yes; `no_answer`: nobody did; `turned_away`: they said no.
+   * - `wait`: the printer is asking about another device first.
+   */
+  kind: 'held' | 'ask' | 'no_answer' | 'turned_away' | 'wait';
+  /** When it ends by itself, or may be tried again (ms); null when it does not say. */
+  until: number | null;
 }
 
 /** A write that got no answer: a timeout or a network error (05 §4). */
@@ -106,11 +125,14 @@ export const setupState = Vue.observable({
   /** When `pending` was first seen in the current undecided stretch: the printer is preparing, not failing. */
   pendingSince: null as number | null,
   lostWrite: null as LostWrite | null,
+  gate: null as SetupGate | null,
   local: {
     clientId: typeof restoredLocal.clientId === 'string' ? restoredLocal.clientId : newClientId(),
     droveSetup: restoredLocal.droveSetup === true,
     changingWifi: restoredLocal.changingWifi === true,
-    joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null
+    joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null,
+    claimed: restoredLocal.claimed === true,
+    tokens: restoredLocal.tokens && typeof restoredLocal.tokens === 'object' ? { ...restoredLocal.tokens } : {}
   } as SetupLocal
 })
 
@@ -121,6 +143,18 @@ saveLocal()
 export const setLocal = (patch: Partial<Omit<SetupLocal, 'clientId'>>) => {
   Object.assign(setupState.local, patch)
   saveLocal()
+}
+
+const tokenKey = (state: SetupState | null) => state?.printer?.hostname || ''
+
+/** This page's token for the printer it is setting up. */
+export const driverToken = (): string | undefined => setupState.local.tokens[tokenKey(setupState.state)]
+
+/** The printer answered a claim: keeps what it gave. */
+export const keepDriverToken = (token: string) => {
+  // Of a handful of printers set up one after the other.
+  const others = Object.entries(setupState.local.tokens).filter(([key]) => key !== tokenKey(setupState.state)).slice(-4)
+  setLocal({ tokens: { ...Object.fromEntries(others), [tokenKey(setupState.state)]: token } })
 }
 
 /** Whether a lost write evidently arrived: the step moved on, or an op started. */
@@ -154,7 +188,13 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   if (!next || typeof next !== 'object' || typeof next.rev !== 'number') return false
   const current = setupState.state
   if (!opts.fromGet && current && next.rev < current.rev) return false
+  keepLinkCode(next, current)
   setupState.state = next
+  if (next.state === 'complete' && (setupState.local.claimed || driverToken())) {
+    const tokens = { ...setupState.local.tokens }
+    delete tokens[tokenKey(next)]
+    setLocal({ claimed: false, tokens })
+  }
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null
@@ -168,9 +208,20 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   return true
 }
 
+/** The account link's code comes only with an answer to this page; a read or an announcement in between leaves it out. */
+const keepLinkCode = (next: SetupState, current: SetupState | null) => {
+  const link = next.steps?.remote?.link
+  const known = current?.steps?.remote?.link
+  if (link?.phase !== 'code' || link.code || known?.phase !== 'code' || known.expires_at !== link.expires_at) return
+  link.code = known.code
+  link.url = known.url
+}
+
 /** Forgets the held state, as when Fluidd switches to another printer. */
 export const resetSetupState = () => {
   setupState.state = null
+  setupState.gate = null
+  if (setupState.local.claimed) setLocal({ claimed: false })
   setupState.lostWrite = null
   setupState.unavailable = false
   setupState.undecidedSince = null

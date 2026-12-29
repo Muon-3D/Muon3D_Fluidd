@@ -12,7 +12,11 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
-import { applyState, setConnection, setupState, undecidedExpired } from './state'
+import { consola } from 'consola'
+import { applyState, driverToken, keepDriverToken, setConnection, setLocal, setupState, undecidedExpired, type SetupGate } from './state'
+import { compareWithPrinter, type Compared, type CompareOptions } from './compare'
+import { thisDevice } from './device'
+import { holdsSetup } from './screen'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
 import { isUndecidedState, settleIntervalFor } from './types'
@@ -28,6 +32,11 @@ export const WRITE_TIMEOUT_MS = 10000
 export const DRIVER_RENEW_INTERVAL_MS = 10000
 /** Networks are scanned synchronously on the printer, capped at 15 s (02 §5.5). */
 export const SCAN_TIMEOUT_MS = 20000
+/** How long the emergency stop waits for its answer before it is sent again, and how often it is sent. */
+const STOP_TIMEOUT_MS = 3000
+const STOP_TRIES = 3
+/** While somebody at the printer is asked about this page: how often it says that it still waits. */
+export const ASK_AGAIN_MS = 3000
 /** A hung token fetch would otherwise stretch the 1 s reconnect to the write timeout. */
 export const ONESHOT_TIMEOUT_MS = 2000
 
@@ -62,7 +71,17 @@ export interface SetupClient {
   post (path: string, body?: Record<string, unknown>, opts?: PostOptions): Promise<SetupResult | null>;
   /** Whether what this client sends is readable on the network: ask before a Wi-Fi password goes (KAN-12698). */
   sendsPlain (): boolean;
+  /**
+   * Asks the printer to let this page set it up, or says that it still does. It comes before every other write: the printer
+   * then knows the page by its token, whichever way it comes from next. What keeps it from saying yes is `setupState.gate`.
+   */
   claimDriver (): Promise<SetupResult | null>;
+  /** Lets go of the set-up. A page that has set nothing yet leaves the printer as it was, for any other device. */
+  release (): Promise<void>;
+  /** The characters to compare with the printer's screen. */
+  compare (ends?: CompareOptions['ends']): Promise<Compared>;
+  /** The emergency stop, on the way this page has. Resolves to whether the printer said it stopped. */
+  stopPrinter (): Promise<boolean>;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
    * callers may post it; a refusal is not an error here.
@@ -147,6 +166,9 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let settleTimer: ReturnType<typeof setTimeout> | null = null
   let renewTimer: ReturnType<typeof setInterval> | null = null
+  let askTimer: ReturnType<typeof setTimeout> | null = null
+  let polling = false
+  let codeAskedAt = 0
   let reconnectWaitsForVisible = false
   let rpcId = 0
 
@@ -201,6 +223,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       }
       // A GET answer replaces the held state whatever its rev (02 §6).
       applyState(state, { fromGet: true })
+      wantLinkCode()
       return state
     } catch (error) {
       // The printer answered but has no muon_setup: firmware from before the
@@ -210,11 +233,22 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     }
   }
 
-  const startPolling = () => {
-    if (pollTimer !== null) return
-    pollTimer = setInterval(() => { if (!socketOpen) get() }, POLL_INTERVAL_MS)
+  // One read at a time: over Bluetooth an answer can take longer than the pause between two. With a socket the printer
+  // announces its changes, so it is asked only while there is no state to change: the rest of Control drops the state it
+  // holds when it opens a printer, this one included.
+  const poll = async () => {
+    if (polling || (socketOpen && setupState.state)) return
+    polling = true
+    await get()
+    polling = false
   }
 
+  const startPolling = () => {
+    if (pollTimer !== null) return
+    pollTimer = setInterval(poll, POLL_INTERVAL_MS)
+  }
+
+  /** Only when the page is done with the printer. */
   const stopPolling = () => {
     if (pollTimer !== null) clearInterval(pollTimer)
     pollTimer = null
@@ -262,6 +296,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     if (message.method === 'notify_muon_setup_changed' && Array.isArray(message.params)) {
       applyState(message.params[0] as SetupState)
       settle()
+      wantLinkCode()
     } else if (message.error?.code === 401) {
       // Not a trusted client after all: retry with a one-shot token.
       failedBeforeOpen = true
@@ -288,7 +323,6 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       socketOpen = true
       failedBeforeOpen = false
       setConnection('connected')
-      stopPolling()
       ws.send(JSON.stringify({
         jsonrpc: '2.0',
         method: 'server.connection.identify',
@@ -312,9 +346,13 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     // The printer stopped giving a usable state while this one is held: the
     // held state may be stale, so don't write over it (KAN-1504).
     if (undecidedExpired()) throw new SetupHttpError(503, 'The printer is not answering its setup yet.')
-    const payload = opts.rev === false || 'rev' in body
-      ? body
-      : { ...body, rev: setupState.state?.rev ?? 0 }
+    const token = driverToken()
+    const payload = {
+      ...body,
+      ...(opts.rev === false || 'rev' in body ? {} : { rev: setupState.state?.rev ?? 0 }),
+      // Who is asking, with every write: a write without it makes the printer take up a page it cannot name.
+      ...(fullPath.startsWith(`${SETUP_PATH}/`) ? { client_id: setupState.local.clientId, ...(token ? { driver_token: token } : {}) } : {})
+    }
     // A secret goes to a plain address from an https page (KAN-12442) only as the Wi-Fi password the person was just
     // asked about (KAN-12698): that one request, with no sign-in and no redirect.
     let plain: RequestInit = {}
@@ -340,16 +378,56 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     }
     const result = unwrap<SetupResult>(json)
     if (result?.state) applyState(result.state)
+    noteGate(result?.error ?? null)
     return result
   }
 
-  const claimDriver = () => post('driver', { kind: driverKind, client_id: setupState.local.clientId })
+  /** The printer says that this page may not set it up, and why. */
+  const noteGate = (error: SetupError | null) => {
+    if (!error) return
+    const seconds = Number(error.detail?.expires_in ?? error.detail?.retry_in)
+    const until = Number.isFinite(seconds) ? Date.now() + seconds * 1000 : null
+    const kind: SetupGate['kind'] | null = error.code === 'held'
+      ? 'held'
+      : error.code === 'ask_at_printer'
+        ? 'ask'
+        : error.code === 'no_answer' || error.code === 'turned_away'
+          ? error.code
+          : error.code === 'busy' && error.detail?.op === 'ask' ? 'wait' : null
+    if (!kind) return
+    setupState.gate = { kind, until }
+    if (setupState.local.claimed) setLocal({ claimed: false })
+    // Somebody at the printer is asked, or will be: the page says that it is still there until there is an answer.
+    if ((kind === 'ask' || kind === 'wait') && running && askTimer === null) {
+      askTimer = setTimeout(() => {
+        askTimer = null
+        if (running && setupState.gate) claimDriver().catch(() => {})
+      }, ASK_AGAIN_MS)
+    }
+  }
+
+  const claimDriver = async () => {
+    const result = await post('driver', { kind: driverKind, app_setup: 1, device: thisDevice() }, { rev: false })
+    if (result?.driver_token) keepDriverToken(result.driver_token)
+    if (result?.ok) {
+      setupState.gate = null
+      setLocal({ claimed: true, droveSetup: true })
+    }
+    return result
+  }
 
   // While this page holds the driver and is on screen, it says so every 10 s.
   const renew = () => {
-    if (!running || !visible()) return
-    if (setupState.state?.driver?.client_id !== setupState.local.clientId) return
+    if (!running || !visible() || !holdsSetup(setupState.state, setupState.local)) return
     claimDriver().catch(() => {})
+  }
+
+  /** The account link's code is in no read, only in an answer to the page that sets the printer up: ask for one. */
+  const wantLinkCode = () => {
+    const link = setupState.state?.steps?.remote?.link
+    if (link?.phase !== 'code' || link.code || Date.now() - codeAskedAt < POLL_INTERVAL_MS) return
+    codeAskedAt = Date.now()
+    renew()
   }
 
   const onVisibilityChange = () => {
@@ -380,6 +458,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       if (settleTimer !== null) clearTimeout(settleTimer)
       settleTimer = null
       if (renewTimer !== null) clearInterval(renewTimer)
+      if (askTimer !== null) clearTimeout(askTimer)
+      askTimer = null
       reconnectTimer = null
       renewTimer = null
       doc.removeEventListener('visibilitychange', onVisibilityChange)
@@ -393,6 +473,29 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     post,
     sendsPlain,
     claimDriver,
+
+    async release () {
+      if (!holdsSetup(setupState.state, setupState.local)) return
+      setLocal({ claimed: false })
+      await post('driver/release', {}, { rev: false }).catch(() => null)
+    },
+
+    compare (ends) {
+      return compareWithPrinter({ ends, post: body => post('driver/compare', body, { rev: false }).catch(() => null) })
+    },
+
+    async stopPrinter () {
+      // Sent again rather than waited for: a second stop does no harm, a lost one does.
+      for (let sent = 0; sent < STOP_TRIES; sent++) {
+        try {
+          await request('/printer/emergency_stop', { method: 'POST' }, STOP_TIMEOUT_MS)
+          return true
+        } catch (error) {
+          consola.debug('Emergency stop not confirmed', error)
+        }
+      }
+      return false
+    },
 
     postClock () {
       let tz: string | undefined

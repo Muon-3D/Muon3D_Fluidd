@@ -1,3 +1,5 @@
+import i18n from '@/plugins/i18n'
+import { waitsForSetup } from '@/services/muon-setup/waiting'
 import { plateState } from '@/services/plate/reading'
 import { foreignTemperature } from '@/services/foreign-printers/temperatures'
 import { HeaterHistory, heaterText, heaterWord, noPlate, type HeaterTile, type Translator } from '@/services/heater'
@@ -239,6 +241,8 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
   }
   if (e.elsewhere) return 'unreachable'
   if (e.section === 'found' && e.row?.action === 'set-up') return e.row.checkFirst ? 'nearby' : 'new'
+  // Control is on it, or was, and it said that it takes only its set-up.
+  if ((e.saved ?? []).some(s => waitsForSetup(s.apiUrl))) return 'new'
   // Online at the service, but this browser could not reach it: the way in
   // failed, not the printer, so it is not one that needs you.
   // Only when its health came from that way in: a printer Fluidd is on
@@ -403,6 +407,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     default: label = 'Connecting'
   }
   let detail: string
+  const waits = state === 'new' && e.section !== 'found'
   if ((state === 'printing' || state === 'paused') && job?.file) {
     detail = jobName(job.file) ?? e.detail
   } else if (state === 'ready') {
@@ -420,7 +425,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   } else if (state === 'unreachable') {
     detail = "Online, but this browser can't reach it"
   } else {
-    detail = e.detail
+    detail = waits ? i18n.t('app.muon.setup.not_set_up.card').toString() : e.detail
   }
   const sharedBy = e.cloud?.shared ? e.cloud.sharer?.display_name ?? e.cloud.shared_by ?? 'someone' : null
   return {

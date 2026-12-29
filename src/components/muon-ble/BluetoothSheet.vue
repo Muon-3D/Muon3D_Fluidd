@@ -29,6 +29,11 @@
             :class="{ 'is-on': n <= step }"
           />
         </span>
+        <!-- The emergency stop, where the sheet is about a printer in set-up. -->
+        <span
+          v-if="$slots.stop"
+          class="ble-sheet__stop"
+        ><slot name="stop" /></span>
         <button
           type="button"
           class="m3-dlg__close ble-sheet__x"

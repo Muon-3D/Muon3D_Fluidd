@@ -83,27 +83,34 @@ describe('where set-up reaches the printer', () => {
     expect(lanCandidates('367A', s)).toEqual(['https://abcdefghijklmnopqrst.muonlan.net', 'http://192.168.1.20'])
   })
 
-  it('hosted: goes to the LAN origin whose identity proves it is this printer, and never to the page\'s own origin', async () => {
-    const fetchImpl = vi.fn(async (url: string) => answer(url.startsWith('https://') ? '367a' : '8987'))
-    const route = await resolveSetupRoute('367a', undefined, sources({
-      cloud: () => [cloud('Boxwood · 367A', { secureName: 'abcdefghijklmnopqrst.muonlan.net' })] as never,
-      fetchImpl
-    }))
-    expect(route).toEqual({ kind: 'lan', origin: 'https://abcdefghijklmnopqrst.muonlan.net', suffix: '367a' })
+  it('hosted: goes to the printer\'s own page, at the address whose identity proves it is this printer', async () => {
+    const both = { cloud: () => [cloud('Boxwood · 367A', { secureName: 'abcdefghijklmnopqrst.muonlan.net' })] as never }
+    const fetchImpl = vi.fn(async (url: string) => answer(url ? '367a' : '8987'))
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...both, fetchImpl })))
+      .toEqual({ kind: 'lan', origin: 'https://abcdefghijklmnopqrst.muonlan.net', suffix: '367a', page: 'http://192.168.1.20' })
     for (const [url] of fetchImpl.mock.calls) expect(url).toMatch(/^https?:\/\/[^/]+\/server\/muon\/identity$/)
+    // The browser lets this page ask the name only: the name speaks for the address.
+    const nameOnly = async (url: string) => { if (url.startsWith('http:')) throw new TypeError('blocked'); return answer('367a') }
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...both, fetchImpl: nameOnly }))).toMatchObject({ kind: 'lan', page: 'http://192.168.1.20' })
+    // Another printer answers at the address: that is not its page.
+    const moved = async (url: string) => answer(url.startsWith('https://') ? '367a' : '8987')
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...both, fetchImpl: moved }))).toEqual({ kind: 'none' })
   })
 
-  it('hosted (https): Bluetooth goes before a plain address, which cannot take the Wi-Fi key; a secure name goes first (KAN-12442)', async () => {
+  it('hosted: Bluetooth goes first when the printer is heard, its own page before the browser\'s chooser', async () => {
     vi.stubGlobal('location', new URL('https://control.muon3d.com/'))
     const plain = { cloud: () => [cloud('Boxwood · 367A')], fetchImpl: async () => answer('367a') }
     expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetooth: () => [bt('Muon-Boxwood-367a')] }))).toMatchObject({ kind: 'bluetooth' })
-    // Bluetooth support alone does not beat a printer already found on the LAN: it goes first only when one is heard.
-    expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetoothSupported: () => true }))).toMatchObject({ kind: 'lan', origin: 'http://192.168.1.20' })
-    // No Bluetooth in this browser: the plain address still does everything but the key.
-    expect(await resolveSetupRoute('367a', undefined, sources(plain))).toMatchObject({ kind: 'lan', origin: 'http://192.168.1.20' })
-    const secure = { ...plain, cloud: () => [cloud('Boxwood · 367A', { secureName: 'x.muonlan.net' })], bluetooth: () => [bt('Muon-Boxwood-367a')] }
-    expect(await resolveSetupRoute('367a', undefined, sources(secure))).toMatchObject({ kind: 'lan', origin: 'https://x.muonlan.net' })
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetoothSupported: () => true }))).toMatchObject({ kind: 'lan', page: 'http://192.168.1.20' })
+    expect(await resolveSetupRoute('367a', undefined, sources(plain))).toMatchObject({ kind: 'lan', page: 'http://192.168.1.20' })
     vi.unstubAllGlobals()
+  })
+
+  it('on another printer\'s page: finds the new one, and says it is another one only when it does not', async () => {
+    const here = { hosted: () => false }
+    const fetchImpl = async (url: string) => answer(url.startsWith('http://192.168.1.20') ? '367a' : '8987')
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...here, cloud: () => [cloud('Boxwood · 367A')], fetchImpl }))).toMatchObject({ kind: 'lan', page: 'http://192.168.1.20' })
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...here, fetchImpl }))).toEqual({ kind: 'origin', suffix: '8987' })
   })
 
   it('hosted: a LAN printer that answers as another printer is not used', async () => {
@@ -142,17 +149,17 @@ describe('the set-up client for a route', () => {
   it('the page\'s own client for the page\'s own origin; one per LAN origin otherwise', () => {
     const own = setupClientFor({ kind: 'origin', suffix: '' })
     expect(setupClientFor(null)).toBe(own)
-    const a = setupClientFor({ kind: 'lan', origin: 'https://a.muonlan.net', suffix: '8987' })
+    const a = setupClientFor({ kind: 'lan', origin: 'https://a.muonlan.net', suffix: '8987', page: '' })
     expect(a).not.toBe(own)
-    expect(setupClientFor({ kind: 'lan', origin: 'https://a.muonlan.net', suffix: '8987' })).toBe(a)
-    expect(setupClientFor({ kind: 'lan', origin: 'https://b.muonlan.net', suffix: '8987' })).not.toBe(a)
+    expect(setupClientFor({ kind: 'lan', origin: 'https://a.muonlan.net', suffix: '8987', page: '' })).toBe(a)
+    expect(setupClientFor({ kind: 'lan', origin: 'https://b.muonlan.net', suffix: '8987', page: '' })).not.toBe(a)
   })
 
   it('a LAN client sends every request to the LAN origin, not the page', async () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string) => { seen.push(String(url)); return { ok: true, status: 200, json: async () => ({ result: {} }) } as unknown as Response }))
     try {
-      const client = setupClientFor({ kind: 'lan', origin: 'https://c.muonlan.net', suffix: '8987' })
+      const client = setupClientFor({ kind: 'lan', origin: 'https://c.muonlan.net', suffix: '8987', page: '' })
       await client.get()
       expect(seen.length).toBeGreaterThan(0)
       for (const url of seen) expect(url.startsWith('https://c.muonlan.net/')).toBe(true)

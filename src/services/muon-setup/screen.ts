@@ -3,7 +3,7 @@
  * this tab's flags (05-phone-setup-page.md §5). It is the only place that
  * decides; the page keeps no step order of its own.
  */
-import type { SetupLocal } from './state'
+import type { SetupGate, SetupLocal } from './state'
 import { isUndecidedState } from './types'
 import type { SetupState, StepId } from './types'
 
@@ -20,8 +20,11 @@ export type ScreenId =
   | 'S5u' // Updating
   | 'S6' // Link code
   | 'S7' // At the printer
+  | 'S7f' // Every step is through: this page ends the set-up
   | 'S8' // Done
-  | 'S9' // Following the panel
+  | 'S8p' // Set up, and the printer waits for the first press of its knob
+  | 'S9' // Another device, or the printer's screen, is at it
+  | 'S9w' // The printer has not let this page set it up (state.ts SetupGate)
   | 'S10' // Set up already
 
 /**
@@ -41,7 +44,15 @@ const ownJoinResult = (state: SetupState, local: SetupLocal): boolean =>
 const joining = (state: SetupState) =>
   state.op?.kind === 'region_apply' || state.op?.kind === 'join'
 
-export const screenFor = (state: SetupState | null, local: SetupLocal): ScreenId => {
+/** Whether this page is the one that sets the printer up. */
+export const holdsSetup = (state: SetupState | null, local: SetupLocal): boolean => {
+  const driver = state?.driver
+  if (!driver || driver.kind === 'panel') return false
+  // A printer that took this page in before it knew its id gives none back: then the claim it said yes to counts.
+  return driver.client_id === local.clientId || (!driver.client_id && local.claimed)
+}
+
+export const screenFor = (state: SetupState | null, local: SetupLocal, gate: SetupGate | null = null): ScreenId => {
   // 1. Nothing heard from the printer yet.
   if (!state) return 'S0'
 
@@ -51,6 +62,8 @@ export const screenFor = (state: SetupState | null, local: SetupLocal): ScreenId
 
   // 2. Setup is complete.
   if (state.state === 'complete') {
+    // Until its knob was pressed once, a printer that is set up opens for nobody.
+    if (state.needs_press && !local.changingWifi) return 'S8p'
     if (local.droveSetup) return 'S8'
     if (local.changingWifi) {
       if (joining(state)) return 'S4'
@@ -66,19 +79,22 @@ export const screenFor = (state: SetupState | null, local: SetupLocal): ScreenId
   // 4. The panel is in charge, and it is not this page.
   const driver = state.driver
   if (driver?.kind === 'panel' && !driver.lapsed && driver.client_id !== local.clientId) return 'S9'
+  // Or another device. A printer from before `app_setup` lets the latest page take over instead.
+  if (driver && !driver.lapsed && state.capabilities?.app_setup && !holdsSetup(state, local)) return 'S9'
 
   // 5. This tab's join result. In locked and none markets, or when the
   // declared country already matches, the cursor moves on straight after
   // the join, so the result would otherwise never show.
   if (ownJoinResult(state, local)) return 'S4r'
 
-  // 6. This page has not claimed the driver yet.
-  if (driver?.client_id !== local.clientId) return 'S1'
+  // 6. This page has not claimed the driver yet, or was not let.
+  if (!holdsSetup(state, local)) return gate ? 'S9w' : 'S1'
 
   // 7. By cursor.
   switch (state.cursor) {
+    // The language goes with the first thing the person sets, so the way on is the Wi-Fi.
     case 'language':
-      return 'S1'
+      return local.droveSetup ? 'S3' : 'S1'
     case 'network': {
       // Joined, and the region line still waits for Confirm or Change. Every
       // phone tab shows it, not only the one that joined.
@@ -93,8 +109,9 @@ export const screenFor = (state: SetupState | null, local: SetupLocal): ScreenId
     }
     case 'ready':
       return 'S7'
+    // The steps are through, but the printer stays in set-up until somebody ends it.
     case 'finish':
-      return 'S8'
+      return state.capabilities?.app_setup ? 'S7f' : 'S8'
   }
 }
 

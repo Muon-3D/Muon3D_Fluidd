@@ -26,7 +26,7 @@ export const STEP_LABELS: Record<FrameStepId, string> = {
 }
 
 /** Screens drawn before this page holds the driver: the Welcome step. */
-const WELCOME_SCREENS: ScreenId[] = ['S0', 'S1']
+const WELCOME_SCREENS: ScreenId[] = ['S0', 'S1', 'S9w']
 
 /** Language is set by the Welcome step's Start, so it has no row of its own. */
 const LISTED: StepId[] = STEP_ORDER.filter(step => step !== 'language')
@@ -35,7 +35,7 @@ const LISTED: StepId[] = STEP_ORDER.filter(step => step !== 'language')
 export const currentStep = (state: SetupState | null, screen: ScreenId): FrameStepId => {
   if (!state || WELCOME_SCREENS.includes(screen)) return 'welcome'
   if (screen === 'S8' || screen === 'S10' || state.state === 'complete') return 'finish'
-  if (state.cursor === 'language') return 'welcome'
+  if (state.cursor === 'language') return screen === 'S3' ? 'network' : 'welcome'
   return state.cursor
 }
 

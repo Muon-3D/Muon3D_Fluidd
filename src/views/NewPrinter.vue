@@ -5,6 +5,13 @@
   >
     <header class="new-printer__top">
       <span class="muon-wordmark">MUON3D</span>
+      <!-- The printer this page reaches. Over Bluetooth it stands in the sheet, which has the connection. -->
+      <setup-stop
+        v-if="route && (route.kind === 'origin' || route.kind === 'lan')"
+        class="new-printer__stop"
+        :client="client"
+        :name="printerName"
+      />
     </header>
 
     <main class="new-printer__body">
@@ -112,6 +119,13 @@
           >
             {{ btNote || $t('app.muon.new_printer.unreachable') }}
           </p>
+          <p
+            v-if="route?.kind === 'lan' && !mismatch"
+            class="new-printer__sub"
+            data-tid="new-printer-own-page"
+          >
+            {{ $t('app.muon.setup.other_page.body') }}
+          </p>
           <button
             v-if="route?.kind === 'none'"
             type="button"
@@ -137,6 +151,7 @@
             :auto-start="identityMatches"
             :encrypted-ways="encryptedWays"
             :check-printer="checkPrinter"
+            says-reconnecting
             @encrypted-way="startBluetooth(heardNow())"
           >
             <template #done>
@@ -166,6 +181,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
+import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import type { SetupClient } from '@/services/muon-setup/client'
 import { bluetoothPrinterFor, readIdentity, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
 import { lanFetch } from '@/services/muon-cloud/discovery'
@@ -201,7 +217,7 @@ interface NewPrinterStep {
  * (KAN-9302): the first row then reads "Join the printer's hotspot".
  */
 @Component({
-  components: { FrameIcon, SetupWifiSteps, BluetoothSetupDialog },
+  components: { FrameIcon, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
   metaInfo () {
     return { title: this.$t('app.muon.new_printer.title').toString() }
   }
@@ -212,6 +228,10 @@ export default class NewPrinter extends Vue {
 
   @Prop({ type: [String, Array], default: '' })
   readonly from!: string | string[]
+
+  /** For tests: how this page goes to another address. */
+  @Prop({ type: Function, default: (url: string) => window.location.assign(url) })
+  readonly leaveTo!: (url: string) => void
 
   started = false
 
@@ -384,7 +404,7 @@ export default class NewPrinter extends Vue {
         this.route = route
         // A look at the set-up state, so a printer that is already set up shows that and not "Start set-up".
         // After the route settles, so it asks the printer the route found, not the page's own origin on hosted Control.
-        if (route.kind === 'origin' || route.kind === 'lan') Promise.resolve(this.client.get()).catch(() => null)
+        if (route.kind === 'origin' || route.kind === 'lan') Promise.resolve(this.client.get()).then(this.waitForPress).catch(() => null)
       }
     } catch {
       if (!lookup.signal.aborted) this.route = { kind: 'origin', suffix: '' }
@@ -396,6 +416,16 @@ export default class NewPrinter extends Vue {
   async start () {
     if (this.checking || this.mismatch || !this.route || this.route.kind === 'none') return
     if (this.route.kind === 'bluetooth') return this.startBluetooth(this.route.printer)
+    // Only its own page may set it up; this one goes there.
+    if (this.route.kind === 'lan') return this.leaveTo(`${this.route.page}/setup`)
+    this.started = true
+    this.client.start()
+  }
+
+  /** Set up, and only the first press of its knob is missing: the page has to hear of it. */
+  waitForPress () {
+    if (this.lookup?.signal.aborted || this.started || this.route?.kind !== 'origin' || !this.identityMatches) return
+    if (!this.complete || !setupState.state?.needs_press) return
     this.started = true
     this.client.start()
   }
@@ -421,6 +451,8 @@ export default class NewPrinter extends Vue {
 
   beforeDestroy () {
     this.lookup?.abort()
+    // Left before anything was set: the printer is as new as it was, and free for the next device.
+    if (this.started && setupState.state?.state === 'new') this.client.release()
   }
 
   destroyed () {
@@ -439,6 +471,10 @@ export default class NewPrinter extends Vue {
   display: flex;
   align-items: center;
   padding: 16px 24px;
+}
+
+.new-printer__stop {
+  margin-left: auto;
 }
 
 .new-printer__body {

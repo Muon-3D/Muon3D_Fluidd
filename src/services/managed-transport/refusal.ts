@@ -1,3 +1,5 @@
+import { notYetReason } from '@/services/muon-setup/waiting'
+
 /** A request refusal says nothing about the connection carrying it. */
 export function requestRefused (error: unknown): boolean {
   const e = error as { status?: number, code?: number, kind?: string, message?: string, response?: { status?: number } } | null
@@ -56,6 +58,8 @@ export function gateRefusal (error: unknown): boolean {
 export function permissionRefused (error: unknown): boolean {
   const e = error as { status?: number, code?: number, message?: string, response?: { status?: number } } | null
   if (!e) return false
+  // A printer that is new takes only its set-up, from everybody: that says nothing about who may use it.
+  if (notYetReason((e.response as { data?: unknown } | undefined)?.data ?? e)) return false
   const status = e.response?.status ?? e.status ?? e.code
   if (status === 401 || gateRefusal(error)) return false
   return status === 403 || policyRefusal(error) || routePolicyText(e.message ?? String(error))

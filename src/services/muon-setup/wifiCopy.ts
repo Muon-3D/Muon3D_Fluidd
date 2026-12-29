@@ -29,6 +29,9 @@ export function writeErrorCopy (error: SetupError | null, name: string): string 
     case 'stale_rev': return `This step changed on ${name}'s screen.`
     case 'busy': return `${name} is busy with another step. One moment…`
     case 'invalid_network': return 'Check the network details and try again.'
+    case 'aux_unavailable': return `${name} is still starting. Wait a moment, then try again.`
+    case 'region_not_offered': return `${name} can't use that region. Choose another one.`
+    case 'sealed_required': return `${name} takes this password only over Bluetooth or in the Muon3D app.`
     case 'protected': return `${name} is protected. Change Wi-Fi on its screen.`
     default: return error?.message ?? `${name} couldn't do that. Try again.`
   }

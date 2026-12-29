@@ -1,3 +1,4 @@
+import { noteFoundNew } from '@/services/muon-setup/waiting'
 import Vue from 'vue'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
@@ -1693,6 +1694,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return this.connectLocal(e, false, false)
       }
       case 'set-up':
+        // Found on this network: its set-up page knows the way there, Bluetooth included.
+        if (row.lan?.suffix && row.lan.setup) {
+          noteFoundNew(row.lan.apiUrl, row.lan.suffix)
+          this.$router.push(`/printers/new/${row.lan.suffix.toLowerCase()}`).catch(() => undefined)
+          return
+        }
         if (!row.nearby) return
         this.setupForConnect = connect
         this.setupPrinter = row.nearby

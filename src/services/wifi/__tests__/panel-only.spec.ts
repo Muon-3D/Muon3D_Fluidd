@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PANEL_ONLY_NOTE,
-  classifyRefusal,
-  fallsBack,
-  hotspotChangeBody,
-  isPanelOnlyRefusal,
-  panelOnlyMessage,
-  permissionMessage,
-  routeFor
+  PANEL_ONLY_NOTE, classifyRefusal, fallsBack, hotspotChangeBody, isPanelOnlyRefusal, panelOnlyMessage, permissionMessage, routeFor, notYetMessage
 } from '../panel-only'
 
 const failed = (status: number, data: unknown = {}) => Object.assign(new Error(`status ${status}`), { response: { status, data } })
@@ -144,5 +137,23 @@ describe('KAN-2457: what a 403 means', () => {
     expect(classifyRefusal(failed(403, { detail: { message: 'no' } }))).toEqual({ kind: 'panel-only' })
     expect(classifyRefusal(failed(500))).toEqual({ kind: 'other' })
     expect(classifyRefusal(undefined)).toEqual({ kind: 'other' })
+  })
+})
+
+describe('a printer that is not set up', () => {
+  const refusedWith = (reason: string) => ({ response: { status: 403, data: { reason, error: { code: 403, message: "'/server/aux/wifi/connect' is not available yet" } } } })
+
+  it('is no printer whose own screen has to do it: the reason stands in its answer', () => {
+    for (const reason of ['nobody_pressed_yet', 'setup_not_finished']) {
+      expect(classifyRefusal(refusedWith(reason))).toEqual({ kind: 'not-yet', reason })
+      expect(isPanelOnlyRefusal(refusedWith(reason))).toBe(false)
+      // No other route does the job either.
+      expect(fallsBack(refusedWith(reason))).toBe(false)
+    }
+  })
+
+  it('says what to do now, in plain words', () => {
+    expect(notYetMessage('nobody_pressed_yet', 'Mallow')).toBe('Press the knob on Mallow once. Then it opens.')
+    expect(notYetMessage('setup_not_finished', 'Mallow')).toContain('once its set-up is done')
   })
 })

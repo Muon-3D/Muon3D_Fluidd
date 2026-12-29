@@ -3,6 +3,7 @@ import { trackActions } from '@/services/http-actions'
 import { noteHttpRequest } from '@/services/print-start/interrupt'
 import { EventBus } from '@/eventBus'
 import { consola } from 'consola'
+import { notYetReason, notePrinterNotYet } from '@/services/muon-setup/waiting'
 import axios, { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios'
 import { Globals } from '@/globals'
 import type { Store } from 'vuex'
@@ -132,6 +133,14 @@ const createHttpClient = (store: Store<RootState>) => {
       message = typeof answer === 'string' ? answer : answer?.message
     } else {
       message = error.response.data
+    }
+
+    // A printer that is new takes only its set-up: Control goes there, and shows no refusal.
+    const reason = notYetReason(error.response.data)
+    if (reason) {
+      consola.debug('Not before its set-up', error.config?.url, reason)
+      notePrinterNotYet(error.config?.baseURL ?? store.state.config.apiUrl, reason)
+      return Promise.reject(error)
     }
 
     const url = error.config?.url || ''

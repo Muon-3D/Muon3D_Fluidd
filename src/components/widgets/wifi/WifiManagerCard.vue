@@ -39,6 +39,23 @@
       :refusal="refusal"
       @dismiss="refusal = null"
     />
+    <!-- Said before a network is picked and a password typed, not after. -->
+    <p
+      v-if="joinElsewhere"
+      class="wf__note wf__span"
+      role="status"
+      data-tid="wifi-join-elsewhere"
+    >
+      {{ joinElsewhere }}
+      <router-link
+        v-if="notSetUp"
+        class="cbtn cbtn--sm"
+        to="/setup"
+        data-tid="wifi-go-to-setup"
+      >
+        {{ $t('app.muon.setup.not_set_up.go') }}
+      </router-link>
+    </p>
     <p
       v-if="routeProblem"
       class="wf__note wf__span"
@@ -536,7 +553,10 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import '@/icons/more'
 import { useAuxApi } from '@/aux_api/useAuxApi'
-import { PANEL_ONLY_NOTE, classifyRefusal, isPanelOnlyRefusal, panelOnlyMessage, refusedHere, routeFor } from '@/services/wifi/panel-only'
+import { PANEL_ONLY_NOTE, classifyRefusal, isPanelOnlyRefusal, notYetMessage, refusedHere, routeFor, panelOnlyMessage } from '@/services/wifi/panel-only'
+import { notYet, notePrinterNotYet, waitsForSetup } from '@/services/muon-setup/waiting'
+import { refreshGatePermissions, valueFor } from '@/services/gates'
+import { selectedSettingsKey } from '@/services/settings/printer'
 import type { RefusalKind } from '@/services/wifi/panel-only'
 import PermissionRefusalNotice from './PermissionRefusalNotice.vue'
 import type { DeviceWifi } from '@/aux_api/models/device-wifi'
@@ -634,6 +654,24 @@ export default class WifiManagerCard extends Vue {
     if (r.kind !== 'permission') return false
     this.refusal = r
     return true
+  }
+
+  /** The printer is new: a network is joined in its set-up. */
+  get notSetUp (): boolean {
+    return waitsForSetup(this.$store.state?.config?.apiUrl ?? '')
+  }
+
+  /** Why no network can be joined from this page, and where it is done instead; null when it can. */
+  get joinElsewhere (): string | null {
+    const name = this.printerLabel
+    if (this.notSetUp) return notYetMessage(notYet.reason ?? 'setup_not_finished', name)
+    if (refusedHere.join || this.joinRule === 'owner_at_printer') return this.$t('app.wifi.join.at_screen', { name }).toString()
+    return null
+  }
+
+  /** The printer's own setting for who may change its Wi-Fi; undefined until it has said. */
+  private get joinRule (): string | undefined {
+    return valueFor('perms', selectedSettingsKey(this.$store))?.wifi_change
   }
 
   // Dialog & connection state
@@ -950,6 +988,7 @@ export default class WifiManagerCard extends Vue {
     this.visibilityHandler = () => this.onVisibilityChange()
     document.addEventListener('visibilitychange', this.visibilityHandler)
     this.openDevice()
+    if (!this.notSetUp && this.joinRule === undefined) refreshGatePermissions(this.remote)
   }
 
   beforeDestroy () {
@@ -1260,7 +1299,7 @@ export default class WifiManagerCard extends Vue {
   onNetworkClick (network: DeviceWifi) {
     if (network.in_use) {
       this.openMenu(network.ssid) // CHANGED (was network.bssid)
-    } else {
+    } else if (!this.joinElsewhere) {
       this.rememberOpener()
       this.selectedNetwork = network
       // Always ask first. From the LAN, the printer leaves the network this
@@ -1284,6 +1323,7 @@ export default class WifiManagerCard extends Vue {
   }
 
   openManualDialog () {
+    if (this.joinElsewhere) return
     this.rememberOpener()
     this.manualName = ''
     this.manualError = null
@@ -1393,6 +1433,14 @@ export default class WifiManagerCard extends Vue {
     return verdict
   }
 
+  /** The printer takes only its set-up now. */
+  private takeNotYet (err: unknown): boolean {
+    const r = classifyRefusal(err)
+    if (r.kind !== 'not-yet') return false
+    notePrinterNotYet(this.$store.state?.config?.apiUrl ?? '', r.reason)
+    return true
+  }
+
   /** The person said "Send anyway": this one join goes out, once, to the printer the question was about. */
   async sendPlainly () {
     const ask = this.plainAsk
@@ -1459,8 +1507,11 @@ export default class WifiManagerCard extends Vue {
         this.routeProblem = problem
       } else if (this.takePermissionRefusal(err)) {
         // The store refused this caller; the notice says who may.
+      } else if (this.takeNotYet(err)) {
+        // The printer is new: the notice says where a network is joined now.
       } else if (isPanelOnlyRefusal(err)) {
-        // An owner can turn AUX_NETWORK_STRICT on, and then /wifi/connect is refused too.
+        // An owner can turn AUX_NETWORK_STRICT on, and then /wifi/connect is refused too. From now on it is said beforehand.
+        refusedHere.join = true
         EventBus.$emit(panelOnlyMessage('join a network'), { type: 'error', timeout: 8000 })
       } else {
         EventBus.$emit(`${this.$t('app.wifi.msg.connect.error')} ${this.errorText(err)}`, { type: 'error', timeout: 5000 })
@@ -1541,6 +1592,8 @@ export default class WifiManagerCard extends Vue {
         this.routeProblem = problem
       } else if (this.takePermissionRefusal(err)) {
         // The store refused this caller: not a panel-only printer, so refusedHere stays as it was.
+      } else if (this.takeNotYet(err)) {
+        // As above.
       } else if (isPanelOnlyRefusal(err)) {
         // No open route does this job: it is the printer's screen now.
         refusedHere.disconnect = true

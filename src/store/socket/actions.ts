@@ -9,6 +9,7 @@ import { upperFirst, camelCase } from 'lodash-es'
 import isKeyOf from '@/util/is-key-of'
 import { isProtectedSurface } from '@/store/protection/helpers'
 import { applyState as applySetupState } from '@/services/muon-setup/state'
+import { noteSetupState, notYetReason, notePrinterNotYet } from '@/services/muon-setup/waiting'
 import { onUsbJobNotification } from '@/services/usb/state'
 import { toolheadGrace } from '@/services/recovery/planned-restart'
 import { headStatus } from '@/services/control/safe-move'
@@ -117,6 +118,13 @@ export const actions: ActionTree<SocketState, RootState> = {
     // Only where Moonraker has `muon_protection`: an older image floored
     // `/machine/update` outright, and its refusal is still worth a toast.
     const method: string | undefined = payload.__request__?.method
+    // A printer that is new takes only its set-up: Control goes there, and shows no refusal.
+    const reason = notYetReason(payload)
+    if (reason) {
+      consola.debug('Not before its set-up', method, reason)
+      notePrinterNotYet(rootState.config.apiUrl, reason)
+      return
+    }
     // A printer that cannot say who it is: an emergency stop then says it is not confirmed. No news before one.
     if (method === 'server.muon.identity') return
     // A refresh made in the background (KAN-13309): nobody asked, so nobody is told.
@@ -349,8 +357,9 @@ export const actions: ActionTree<SocketState, RootState> = {
    * this feeds the same state to the rest of Fluidd, such as the dashboard's
    * "Finish setup" card.
    */
-  async notifyMuonSetupChanged (_, payload) {
+  async notifyMuonSetupChanged ({ rootState }, payload) {
     applySetupState(payload)
+    noteSetupState(rootState.config.apiUrl, payload)
   },
 
   /**

@@ -54,7 +54,9 @@ describe('this tab', () => {
       clientId: setupState.local.clientId,
       droveSetup: true,
       changingWifi: true,
-      joinRev: 7
+      joinRev: 7,
+      claimed: false,
+      tokens: {}
     })
   })
 })

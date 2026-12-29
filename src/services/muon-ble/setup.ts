@@ -30,6 +30,8 @@ import type { NearbyPrinter } from './nearby'
 /** A live setup session over Bluetooth. */
 export interface BleSetupSession {
   printerId: string;
+  /** This page's own id on the connection: the characters to compare are bound to both ends (muon-setup/compare.ts). */
+  pageId: string;
   /** The comparison value, six symbols with no space: `F6QTDH`. */
   code: string;
   transport: SetupTransport;
@@ -65,6 +67,7 @@ interface SessionPrinter {
 }
 
 interface SetupEndpoint {
+  endpointId? (): string;
   connect (printerId: string, route?: 'bluetooth'): Promise<SessionPrinter>;
 }
 
@@ -252,6 +255,7 @@ async function openForSetup (printer: NearbyPrinter, options: ConnectForSetupOpt
       ok: true,
       session: {
         printerId: link.printerId,
+        pageId: (endpoint as unknown as SetupEndpoint).endpointId?.() ?? '',
         code,
         transport,
         state,
