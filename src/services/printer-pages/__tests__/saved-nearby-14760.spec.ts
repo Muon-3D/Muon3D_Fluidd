@@ -320,3 +320,36 @@ it('KAN-14760: a failed late secure name replaces the waiting explanation', asyn
   expect(printerPagesState.notOpened?.muonLocal).toBe(true)
   expect(direct).not.toHaveBeenCalled()
 })
+
+// Once the old name has had its head start, a new local route should not wait behind its silent probe.
+for (const way of ['replacement name', 'pinned address']) {
+  it(`KAN-14760: a late ${way} gets its own check while the saved name is still silent`, async () => {
+    const old = 'c'.repeat(20) + '.muonlan.net'
+    const named = { ...saved, apiUrl: 'https://' + old, socketUrl: 'wss://' + old + '/websocket' }
+    store.replaceState({ ...store.state, config: { ...store.state.config, instances: [named] } })
+    route.params.printer = slugForInstance(named)
+    const answer = slow()
+    let release!: () => void
+    const probe = new Promise(resolve => { release = () => resolve('unreachable') })
+    connect.mockResolvedValueOnce({ ok: false, why: 'slow', probe })
+    connect.mockImplementation(async options => {
+      if (!options.probe) return { ok: true }
+      await options.probe
+      return { ok: false, why: 'unreachable' }
+    })
+    const opening = openPrinterAt(route.params.printer)
+    await paint()
+    answer({ printers: [way === 'replacement name' ? row : wt] })
+    await tick()
+    try {
+      expect(connect).toHaveBeenLastCalledWith(expect.objectContaining({
+        name: way === 'replacement name' ? secure : null, printerId: id, probe: undefined
+      }))
+      expect(printerPagesState.notOpened).toBeNull()
+    } finally {
+      release()
+    }
+    expect(await opening).toBe(true)
+    expect(direct).not.toHaveBeenCalled()
+  })
+}
