@@ -16,15 +16,9 @@ export function canvasAvailable (): boolean {
 
 export async function createGraph (el: HTMLElement): Promise<GraphHandle> {
   if (!canvasAvailable()) throw new Error('No 2D canvas available')
-  const [core, charts, components, renderers] = await Promise.all([
-    import('echarts/core'),
-    import('echarts/charts'),
-    import('echarts/components'),
-    import('echarts/renderers')
-  ])
-  core.use([charts.LineChart, components.GridComponent, components.TooltipComponent, components.MarkLineComponent, renderers.CanvasRenderer])
+  const { init } = await import('./line-chart')
   if (!el.isConnected) throw new Error('Graph element is gone')
-  const chart = core.init(el, undefined, { renderer: 'canvas' })
+  const chart = init(el, undefined, { renderer: 'canvas' })
   return {
     // Everything is redrawn from scratch each second from the decimated buffer, so nothing needs merging.
     setOption: option => chart.setOption(option as never, { notMerge: true, lazyUpdate: true }),

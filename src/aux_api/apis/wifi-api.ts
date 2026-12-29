@@ -365,43 +365,6 @@ export const WifiApiAxiosParamCreator = function (configuration?: Configuration)
                 options: localVarRequestOptions,
             };
         },
-        /**
-         * Start or switch to a known connection by its SSID.
-         * @summary Wifi Switch
-         * @param {string} ssid 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiSwitchWifiUpPost: async (ssid: string, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
-            // verify required parameter 'ssid' is not null or undefined
-            assertParamExists('wifiSwitchWifiUpPost', 'ssid', ssid)
-            const localVarPath = `/wifi/up`;
-            // use dummy base URL string because the URL constructor only accepts absolute URLs.
-            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
-            let baseOptions;
-            if (configuration) {
-                baseOptions = configuration.baseOptions;
-            }
-
-            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
-            const localVarHeaderParameter = {} as any;
-            const localVarQueryParameter = {} as any;
-
-            if (ssid !== undefined) {
-                localVarQueryParameter['ssid'] = ssid;
-            }
-
-
-    
-            setSearchParams(localVarUrlObj, localVarQueryParameter);
-            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
-            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
-
-            return {
-                url: toPathString(localVarUrlObj),
-                options: localVarRequestOptions,
-            };
-        },
     }
 };
 
@@ -537,135 +500,7 @@ export const WifiApiFp = function(configuration?: Configuration) {
             const localVarOperationServerBasePath = operationServerMap['WifiApi.wifiStatusWifiDeviceStatusGet']?.[localVarOperationServerIndex]?.url;
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
-        /**
-         * Start or switch to a known connection by its SSID.
-         * @summary Wifi Switch
-         * @param {string} ssid 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        async wifiSwitchWifiUpPost(ssid: string, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<any>> {
-            const localVarAxiosArgs = await localVarAxiosParamCreator.wifiSwitchWifiUpPost(ssid, options);
-            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
-            const localVarOperationServerBasePath = operationServerMap['WifiApi.wifiSwitchWifiUpPost']?.[localVarOperationServerIndex]?.url;
-            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
-        },
     }
-};
-
-/**
- * WifiApi - factory interface
- * @export
- */
-export const WifiApiFactory = function (configuration?: Configuration, basePath?: string, axios?: AxiosInstance) {
-    const localVarFp = WifiApiFp(configuration)
-    return {
-        /**
-         * Show all connection profiles
-         * @summary Get Details
-         * @param {string} ssid 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        getDetailsWifiShowGet(ssid: string, options?: RawAxiosRequestConfig): AxiosPromise<{ [key: string]: ResponseGetDetailsWifiShowGetValue; }> {
-            return localVarFp.getDetailsWifiShowGet(ssid, options).then((request) => request(axios, basePath));
-        },
-        /**
-         * List the saved Wi-Fi profiles, in one call.
-         * @summary Wifi Saved
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiSavedWifiSavedGet(options?: RawAxiosRequestConfig): AxiosPromise<Array<SavedNetwork>> {
-            return localVarFp.wifiSavedWifiSavedGet(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Connect to an SSID (with optional password).
-         * @summary Wifi Connect
-         * @param {Credentials} credentials 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiConnectWifiConnectPost(credentials: Credentials, options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.wifiConnectWifiConnectPost(credentials, options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Return the currently active Wi-Fi connection, or null if none.
-         * @summary Wifi Current
-         * @param {boolean} [update] 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiCurrentWifiCurrentGet(update?: boolean, options?: RawAxiosRequestConfig): AxiosPromise<DeviceWifi> {
-            return localVarFp.wifiCurrentWifiCurrentGet(update, options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Bring the wifi device down.
-         * @summary Wifi Device Down
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiDeviceDownWifiDeviceDownPost(options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.wifiDeviceDownWifiDeviceDownPost(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Bring the  wifi device up.
-         * @summary Wifi Device Up
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiDeviceUpWifiDeviceUpPost(options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.wifiDeviceUpWifiDeviceUpPost(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Disconnect from the current Wi-Fi network.
-         * @summary Wifi Disconnect
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiDisconnectWifiDisconnectPost(options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.wifiDisconnectWifiDisconnectPost(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Permanently delete the current Wi-Fi connection profile.
-         * @summary Wifi Forget
-         * @param {string} [ssid] 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiForgetWifiForgetDelete(ssid?: string, options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.wifiForgetWifiForgetDelete(ssid, options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Scan for available Wi-Fi networks. Only performs a fresh scan if `rescan` is True and it hasn\'t rescanned in the last SCAN_TTL seconds.
-         * @summary Wifi Scan
-         * @param {boolean} [rescan] 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiScanWifiScanGet(rescan?: boolean, options?: RawAxiosRequestConfig): AxiosPromise<Array<DeviceWifi>> {
-            return localVarFp.wifiScanWifiScanGet(rescan, options).then((request) => request(axios, basePath));
-        },
-        /**
-         * 
-         * @summary Wifi Status
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiStatusWifiDeviceStatusGet(options?: RawAxiosRequestConfig): AxiosPromise<DeviceStatus> {
-            return localVarFp.wifiStatusWifiDeviceStatusGet(options).then((request) => request(axios, basePath));
-        },
-        /**
-         * Start or switch to a known connection by its SSID.
-         * @summary Wifi Switch
-         * @param {string} ssid 
-         * @param {*} [options] Override http request option.
-         * @throws {RequiredError}
-         */
-        wifiSwitchWifiUpPost(ssid: string, options?: RawAxiosRequestConfig): AxiosPromise<any> {
-            return localVarFp.wifiSwitchWifiUpPost(ssid, options).then((request) => request(axios, basePath));
-        },
-    };
 };
 
 /**
@@ -787,18 +622,6 @@ export class WifiApi extends BaseAPI {
      */
     public wifiStatusWifiDeviceStatusGet(options?: RawAxiosRequestConfig) {
         return WifiApiFp(this.configuration).wifiStatusWifiDeviceStatusGet(options).then((request) => request(this.axios, this.basePath));
-    }
-
-    /**
-     * Start or switch to a known connection by its SSID.
-     * @summary Wifi Switch
-     * @param {string} ssid 
-     * @param {*} [options] Override http request option.
-     * @throws {RequiredError}
-     * @memberof WifiApi
-     */
-    public wifiSwitchWifiUpPost(ssid: string, options?: RawAxiosRequestConfig) {
-        return WifiApiFp(this.configuration).wifiSwitchWifiUpPost(ssid, options).then((request) => request(this.axios, this.basePath));
     }
 }
 

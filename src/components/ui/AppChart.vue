@@ -12,6 +12,7 @@
         :update-options="{ notMerge: true }"
         :init-options="{ renderer: 'svg' }"
         autoresize
+        @hook:mounted="onChartReady"
       />
     </div>
   </div>
@@ -22,7 +23,9 @@ import { Vue, Component, Prop, Watch, Ref } from 'vue-property-decorator'
 import type { ECharts } from 'echarts'
 import { merge } from 'lodash-es'
 
-@Component({})
+@Component({
+  components: { EChart: () => import('@/services/charts/diagnostics-chart') }
+})
 export default class AppChart extends Vue {
   @Prop({ type: Array, required: true })
   readonly data!: unknown[]
@@ -37,6 +40,12 @@ export default class AppChart extends Vue {
   readonly chart!: ECharts
 
   ready = false
+
+  // Samples can arrive before the async component mounts. Autoresize installs
+  // the options on the next tick, so send the current dataset after that.
+  onChartReady () {
+    this.$nextTick(() => this.onData(this.data))
+  }
 
   @Watch('data')
   onData (data?: unknown[]) {

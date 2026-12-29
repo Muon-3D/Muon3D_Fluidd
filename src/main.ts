@@ -24,6 +24,7 @@ import VueMeta from 'vue-meta'
 // Init.
 import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
+import { observeDeletionState } from './services/muon-cloud/deletion'
 import { initCloud, onPrinterUnlinked, reconcileStoredSession } from './services/muon-cloud/state'
 import { setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { askAgainWhenSeen, startSession } from './services/startup/session-start'
@@ -68,6 +69,7 @@ import { startFirstPaint } from './services/startup/first-paint/state'
 import Blur from '@/directives/blur'
 import { restoreUiStyle } from '@/util/ui-style'
 import { followStartup } from '@/services/startup/heard'
+import { loadForeignRecords, startFirstRead } from './services/foreign-printers/load'
 import { isHostedControl } from '@/services/panel-keyboard'
 import { followMotionSetting } from '@/services/m1-3d/device-settings'
 
@@ -94,6 +96,7 @@ Vue.directive('blur', Blur)
 Vue.component('EChart', () => import('./vue-echarts-chunk'))
 
 // Use any Plugins
+Vue.use(observeDeletionState)
 Vue.use(FiltersPlugin)
 Vue.use(VueMeta)
 Vue.use(ColorSetPlugin, {})
@@ -168,18 +171,17 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
  */
 function bootControl () {
   const session = startSession()
-  session.known.then(() => startApp(session.checked))
+  // Only read local records here. Keep publication and connections behind the same session and appInit gates.
+  const savedPrinters = startFirstRead()
+  session.known.then(() => startApp(session.checked, savedPrinters))
 }
 
-function startApp (sessionCheck: Promise<void>) {
+function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof startFirstRead>) {
   // The check at accounts and appInit run independently: even a stalled service
   // must not hold up mounting the app, its emergency stop included. initCloud
   // adopts its result later; until then a printer page opens nothing by its name
   // alone (sessionUnknown, KAN-13799).
   onPrinterUnlinked(forgetUnlinkedPrinter)
-  // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
-  // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
-  const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
   // The first page's own chunk comes beside appInit; a warm load would otherwise wait for the router to ask for it.
   fetchFirstPage()
   appInit()
@@ -197,13 +199,12 @@ function startApp (sessionCheck: Promise<void>) {
           // KAN-9701: an IndexedDB that never answers must not hold up the mount. The first read waits 0.3 s;
           // then the app mounts with the saved browser-only printers marked as loading (not as none), and they
           // are merged in when the database answers.
-          const { loadForeignRecords } = await import('./services/foreign-printers/load')
           await loadForeignRecords(() => {
             import('./services/foreign-printers/live').then(live => live.connectLate()).catch(() => {})
             // An address that named one of them was waiting for it.
             const wanted = router.currentRoute?.params?.printer
             if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
-          }, undefined, savedPrinters)
+          }, undefined, savedPrinters())
         }
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)

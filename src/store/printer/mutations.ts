@@ -29,10 +29,10 @@ export const mutations: MutationTree<PrinterState> = {
     state.printer.endstops = payload
   },
 
-  setPrinterObjectList (state, payload) {
-    if (!state.printer.objects.includes(payload)) {
-      state.printer.objects.push(payload)
-    }
+  setPrinterObjectList (state, keys: string[]) {
+    const listed = new Set<string>(state.printer.objects)
+    for (const key of keys) listed.add(key)
+    if (listed.size !== state.printer.objects.length) state.printer.objects = [...listed]
   },
 
   setClearEndStops (state) {
@@ -60,10 +60,13 @@ export const mutations: MutationTree<PrinterState> = {
           // Leaving the if here, although it should
           // always evaluate true since we never
           // get an update unless something has changed.
-          if (
-            o[p] !== payload.payload[p]
-          ) {
-            Vue.set(state.printer[payload.key], p, payload.payload[p])
+          const value = payload.payload[p]
+          if (o[p] !== value) {
+            // Moonraker replaces these tables in full. Keep the field reactive without observing every section.
+            const table = (payload.key === 'configfile' && (p === 'settings' || p === 'config')) ||
+              (payload.key === 'gcode' && p === 'commands')
+            const snapshot = table && value && typeof value === 'object' && !Array.isArray(value)
+            Vue.set(state.printer[payload.key], p, snapshot ? Object.freeze({ ...value }) : value)
           }
         })
       }

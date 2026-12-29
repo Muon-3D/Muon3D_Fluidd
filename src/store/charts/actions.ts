@@ -1,10 +1,9 @@
 import type { ActionTree } from 'vuex'
 import { SocketActions } from '@/api/socketActions'
 import { Globals } from '@/globals'
-import type { ChartState } from './types'
+import type { ChartSelectedLegends, ChartState } from './types'
 import { retainedSamples } from '@/services/overview/timeline'
 import type { RootState } from '../types'
-import { isEqual } from 'lodash-es'
 import { cloudState } from '@/services/muon-cloud/state'
 
 export const actions: ActionTree<ChartState, RootState> = {
@@ -38,9 +37,10 @@ export const actions: ActionTree<ChartState, RootState> = {
   /**
    * Saves current state of selected legends to store and db
    */
-  saveSelectedLegends ({ commit, state }, payload) {
-    // Only change the data if they require it
-    if (!isEqual(state.selectedLegends, payload)) {
+  saveSelectedLegends ({ commit, state }, payload: ChartSelectedLegends) {
+    const before = state.selectedLegends
+    const keys = Object.keys(payload)
+    if (!before || keys.length !== Object.keys(before).length || keys.some(key => before[key] !== payload[key])) {
       commit('setSelectedLegends', payload)
       SocketActions.serverWrite(Globals.MOONRAKER_DB.fluidd.ROOTS.charts.name + '.selectedLegends', payload)
     }

@@ -1,20 +1,28 @@
 import type { ChartPoint } from './model'
 export interface Observation { context: string; layer?: number; paused?: boolean; duration?: number; filament: Record<string, boolean> }
 export function retainedSamples (payload: Record<string, Record<string, unknown[]>>, now: number, retention: number): ChartPoint[] {
-  const entries = Object.entries(payload ?? {}).filter(([, fields]) => Array.isArray(fields?.temperatures))
-  const count = Math.min(Math.max(0, Math.floor(retention)), Math.max(0, ...entries.map(([, fields]) => fields.temperatures.length)))
-  return Array.from({ length: count }, (_, i) => {
-    const point: ChartPoint = { date: new Date(now - (count - 1 - i) * 1000) }
-    for (const [key, fields] of entries) {
-      for (const [field, suffix] of [['temperatures', ''], ['targets', 'Target'], ['powers', 'Power'], ['speeds', 'Speed']]) {
-        if (field === 'targets' && /^(temperature_probe|temperature_sensor)/.test(key)) continue
-        const values = fields[field]
-        const value = Array.isArray(values) ? values[values.length - count + i] : undefined
-        if (typeof value === 'number' && Number.isFinite(value)) point[key + suffix] = value
-      }
+  const columns: [string, unknown[]][] = []
+  let longest = 0
+  for (const [key, fields] of Object.entries(payload ?? {})) {
+    const readings = fields?.temperatures
+    if (!Array.isArray(readings)) continue
+    longest = Math.max(longest, readings.length)
+    columns.push([key, readings])
+    if (!/^(temperature_probe|temperature_sensor)/.test(key)) columns.push([key + 'Target', fields.targets])
+    columns.push([key + 'Power', fields.powers], [key + 'Speed', fields.speeds])
+  }
+  const count = Math.min(Math.max(0, Math.floor(retention)), longest)
+  const points: ChartPoint[] = Array.from({ length: count }, (_, i) => ({ date: new Date(now - (count - 1 - i) * 1000) }))
+  // The newest values line up. Visit just the part of each column that fits.
+  for (const [name, values] of columns) {
+    if (!Array.isArray(values)) continue
+    const offset = values.length - count
+    for (let i = Math.max(0, -offset); i < count; i++) {
+      const value = values[i + offset]
+      if (typeof value === 'number' && Number.isFinite(value)) points[i][name] = value
     }
-    return point
-  })
+  }
+  return points
 }
 
 export interface MissingInterval { from: number; to: number }
