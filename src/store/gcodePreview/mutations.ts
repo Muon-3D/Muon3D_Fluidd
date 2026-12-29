@@ -2,7 +2,6 @@ import type { MutationTree } from 'vuex'
 import { defaultState } from './state'
 import type { GcodePreviewState, ViewerOptions } from './types'
 import Vue from 'vue'
-import type { AppFile } from '@/store/files/types'
 import IsKeyOf from '@/util/is-key-of'
 
 export const mutations: MutationTree<GcodePreviewState> = {
@@ -13,28 +12,14 @@ export const mutations: MutationTree<GcodePreviewState> = {
     Object.assign(state, defaultState())
   },
 
-  setMoves (state, payload) {
-    Vue.set(state, 'moves', Object.freeze(payload.map(Object.freeze)))
+  clearPreview (state, error = '') {
+    // The live view releases ownership synchronously when the worker goes.
+    // Make the reason available at that point, even on a same-turn replacement.
+    Object.assign(state, { ...defaultState(), viewer: state.viewer, parserError: error })
   },
 
-  setLayers (state, payload) {
-    Vue.set(state, 'layers', Object.freeze(payload.map(Object.freeze)))
-  },
-
-  setMaxFlow (state, payload: number | null) {
-    state.maxFlow = payload
-  },
-
-  setParts (state, payload) {
-    Vue.set(state, 'parts', Object.freeze(payload.map(Object.freeze)))
-  },
-
-  setFile (state, file: AppFile) {
-    state.file = file
-  },
-
-  clearFile (state) {
-    state.file = undefined
+  setPreview (state, payload: Partial<GcodePreviewState>) {
+    Object.assign(state, payload)
   },
 
   setViewerState (state, payload: Partial<ViewerOptions>) {
@@ -47,9 +32,5 @@ export const mutations: MutationTree<GcodePreviewState> = {
 
   setParserProgress (state, payload: number) {
     state.parserProgress = payload
-  },
-
-  setParserWorker (state, payload: Worker) {
-    state.parserWorker = payload
   }
 }
