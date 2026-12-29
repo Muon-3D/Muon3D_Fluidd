@@ -1,6 +1,8 @@
 import { clearPlace } from '@/util/clear-place'
 
 const HANDS_OFF_MS = 600
+// A 40px action row and at least 40px of text, plus padding and gap.
+const MIN_HEIGHT = 96
 const dots = '.printer-more, [data-stop-menu], [data-tid="printer-page-menu-button"]'
 const layer = '.v-dialog__content, .v-menu__content, .home-card-menu'
 const parts = `.app-header, ${dots}`
@@ -56,7 +58,8 @@ export function noticeRoom () {
     const start = view?.offsetLeft ?? 0
     const end = Math.min(root.clientWidth || window.innerWidth, view ? start + view.width : Infinity)
     const { left, width } = column(start + 12, end - 12)
-    const height = Math.min(176, Math.max(96, Math.floor((bottom - top) * 0.38)))
+    // Keep most of the window available for the next layer even with the keyboard up.
+    let height = Math.min(176, Math.max(MIN_HEIGHT, Math.floor((bottom - top) * 0.35)))
     let y = top + 8
 
     // A layer already being pressed keeps its position. Use free space for
@@ -65,10 +68,13 @@ export function noticeRoom () {
     if (held && targets.length) {
       const keep = [...targets, ...document.querySelectorAll('[data-action="estop"], [data-tid="estop"], [data-tid="command-estop"], .command-bar__close')]
         .map(el => el.getBoundingClientRect()).filter(r => r.height)
-      const free = clearPlace({ left, right: left + width, height }, { top, bottom }, keep)
-      if (free !== null) {
+      for (const h of [height, MIN_HEIGHT]) {
+        const free = clearPlace({ left, right: left + width, height: h }, { top, bottom }, keep)
+        if (free === null) continue
         pending = true
         y = free
+        height = h
+        break
       }
     }
 

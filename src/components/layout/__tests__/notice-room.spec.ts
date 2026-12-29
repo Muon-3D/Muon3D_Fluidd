@@ -111,3 +111,30 @@ it('holds changes through overlapping pointers, including a long press and cance
   press(el, 'pointercancel')
   expect(edge()).toBe('240px')
 })
+
+it('uses a shorter gap when a menu row is held in the middle of the view', async () => {
+  view.height = 390
+  const menu = document.createElement('div')
+  menu.className = 'v-menu__content'
+  const row = menu.appendChild(document.createElement('button'))
+  row.getBoundingClientRect = () => new DOMRect(0, 190, 200, 80)
+  document.body.appendChild(menu)
+  press(row, 'pointerdown')
+  const el = await show()
+  expect(root.classList.contains('has-notice')).toBe(false)
+  const y = parseFloat(el.style.top)
+  const end = y + parseFloat(el.style.height)
+  expect(end <= 182 || (y >= 278 && end <= 382)).toBe(true)
+  press(row, 'pointerup')
+  vi.advanceTimersByTime(600)
+  expect(root.classList.contains('has-notice')).toBe(true)
+})
+
+it('starts a new result at the beginning after reading a long one', async () => {
+  const el = await show()
+  const text = el.querySelector<HTMLElement>('.stop-notice__text')!
+  text.scrollTop = 90
+  stopState.phase = 'sending'
+  await wrapper.vm.$nextTick()
+  expect(text.scrollTop).toBe(0)
+})

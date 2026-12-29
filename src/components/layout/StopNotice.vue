@@ -16,7 +16,10 @@
       :name="state.phase === 'stopped' && !beside ? 'check' : 'alert'"
       class="stop-notice__icon"
     />
-    <div class="stop-notice__text">
+    <div
+      ref="words"
+      class="stop-notice__text"
+    >
       <strong>{{ said.title }}</strong>
       <span
         v-if="beside"
@@ -206,6 +209,12 @@ export default class StopNotice extends Vue {
   }
 
   room: ReturnType<typeof noticeRoom> | null = null
+
+  @Watch('state.phase')
+  readFromStart () {
+    const words = this.$refs.words as HTMLElement | undefined
+    if (words) words.scrollTop = 0
+  }
 
   mounted () {
     this.room = noticeRoom()
