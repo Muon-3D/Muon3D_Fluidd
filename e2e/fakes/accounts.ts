@@ -881,7 +881,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       state.validAccess.delete(authorization === 'Bearer fixture-confirmation' ? 'fixture-confirmation' : 'fixture-session')
       return json(200, { ok: true })
     case 'POST /v1/handoff':
-      return json(200, { code: 'fixture-handoff', url: '/handoff?code=fixture-handoff', expires_at: 1893456060 })
+      return json(200, { code: 'fixture-handoff', url: '/handoff?code=fixture-handoff', expires_at: Math.floor(Date.now() / 1000) + 60 })
     case 'POST /v1/client-events':
       state.clientEvents.push(body)
       return { status: 204 }
@@ -1026,6 +1026,7 @@ function linkProblem (code: string, masked: string | null) {
   }, {}, 'application/problem+json')
 }
 
+const defaultCreatedAt = Math.floor(Date.now() / 1000) - 365 * 86_400
 const accountIds = new WeakMap<FakeAccount, string>()
 let nextAccountId = 0
 
@@ -1037,7 +1038,7 @@ function accountProfile (account: FakeAccount) {
     email: account.email,
     has_password: Boolean(account.password),
     two_step: account.twoStep,
-    created_at: account.created_at ?? 1_735_689_600,
+    created_at: account.created_at ?? defaultCreatedAt,
     ...(account.deletion ? { deletion: account.deletion } : {})
   }
 }

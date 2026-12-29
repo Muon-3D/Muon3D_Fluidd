@@ -15,7 +15,7 @@ async function install (page: Page, options: { signedIn?: boolean, fresh?: boole
     verified: true,
     twoStep: false,
     staff: options.staff ?? true,
-    passkeys: options.hasPasskey === false ? [] : [{ id: 'fixture-passkey', name: 'Test passkey', created_at: 0 }]
+    passkeys: options.hasPasskey === false ? [] : [{ id: 'fixture-passkey', name: 'Test passkey', created_at: Math.floor(Date.now() / 1000) - 86_400 }]
   }
   state.accounts.push(account)
   state.consoleAuth = true

@@ -5,6 +5,7 @@
  */
 import { test, expect } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
+import { assetRecoverySource } from '../../vite.config.startup'
 
 const PORT = Number(process.env.E2E_ACCOUNTS_PORT || 8092)
 const ORIGIN = `http://localhost:${PORT}`
@@ -45,4 +46,26 @@ test('in-app navigation uses the target suffix and maps the old delete link', as
   await page.evaluate(() => { void (document.querySelector('#app') as any).__vue__.$router.push('/account/delete?return=%2Fjobs') })
   await expect(page.locator('main')).toHaveText('accounts host')
   expect(page.url()).toBe(`${ISS}/account/privacy?return=%2Fjobs#delete`)
+})
+
+test('a lost file while the accounts host is answering cannot reload Control home', async ({ page }) => {
+  // The page server may have no recovery script. Run the built recovery on the departing document.
+  await page.addInitScript({ content: `(function () {
+    ${assetRecoverySource}
+    window.addEventListener('beforeunload', function () {
+      setTimeout(function () {
+        sessionStorage.setItem('failedDuringRedirect', 'yes')
+        muonAssetRecovery({ now: Date.now, getStorage: function () { return sessionStorage }, location: location, history: history })
+      }, 0)
+    }, { once: true })
+  })()` })
+  await page.route(`${ISS}/account/privacy**`, async route => {
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await route.fallback()
+  })
+  await page.goto('/account/privacy?export=fixture', { waitUntil: 'commit' })
+  await expect(page.locator('main')).toHaveText('accounts host')
+  expect(page.url()).toBe(`${ISS}/account/privacy?export=fixture`)
+  expect(await page.evaluate(() => sessionStorage.getItem('failedDuringRedirect'))).toBe('yes')
+  expect(await page.evaluate(() => sessionStorage.getItem('muon.assetReload'))).toBeNull()
 })
