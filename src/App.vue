@@ -15,16 +15,22 @@
 
     <app-bar v-if="!managedConsoleRoute" />
 
-    <flash-message
-      v-if="!managedConsoleRoute && flashMessageState"
-      v-model="flashMessageState.open"
-      :text="flashMessageState.text"
-      :type="flashMessageState.type"
-      :timeout="flashMessageState.timeout"
-      :action="flashMessageState.action"
-    />
-
-    <stop-notice />
+    <message-stack>
+      <template #first>
+        <stop-notice />
+      </template>
+      <register-service-worker />
+      <flash-message
+        v-if="!managedConsoleRoute && flashMessageState"
+        v-model="flashMessageState.open"
+        :text="flashMessageState.text"
+        :type="flashMessageState.type"
+        :timeout="flashMessageState.timeout"
+        :action="flashMessageState.action"
+      />
+      <upload-progress />
+      <file-system-download-dialog v-if="!managedConsoleRoute && !foreignPrinterRoute" />
+    </message-stack>
 
     <app-tab-bar v-if="showTabBar" />
 
@@ -62,8 +68,6 @@
 
         <bluetooth-fallback-banner />
 
-        <upload-progress />
-
         <secure-address-banner />
 
         <cert-expired-banner />
@@ -96,8 +100,6 @@
           :aria-busy="connection.stale ? 'true' : undefined"
           :inert="connection.stale ? '' : undefined"
         />
-
-        <register-service-worker />
       </v-container>
 
       <updating-screen
@@ -115,7 +117,6 @@
         <late-command-bar />
       </template>
       <template v-if="!managedConsoleRoute && !foreignPrinterRoute">
-        <file-system-download-dialog />
         <updating-dialog />
         <spool-selection-dialog
           v-if="spoolDialogAsked"
@@ -219,6 +220,7 @@ import { ENTRY_MARK, type StartupFacts } from '@/services/startup/first-paint/pr
 import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
+import MessageStack from '@/components/layout/MessageStack.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
 import { klipperShutdowns, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
@@ -255,6 +257,7 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,
     ControlBanner,
+    MessageStack,
     StopNotice,
     RecoveryBanner,
     UploadProgress,

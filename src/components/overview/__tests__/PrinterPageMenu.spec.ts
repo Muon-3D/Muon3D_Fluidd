@@ -157,3 +157,18 @@ describe('one Bluetooth item on the printer page (KAN-3588)', () => {
     }
   })
 })
+
+it('keeps the printer note, its polite live region and Close together in the bottom stack', async () => {
+  const more = document.createElement('div')
+  more.className = 'message-stack__more'
+  document.body.appendChild(more)
+  const w = mountMenu(entry())
+  await w.setData({ notice: 'Ready' })
+  const note = more.querySelector('[data-tid="printer-page-menu-note"]')
+  expect(note?.querySelector('[role="status"][aria-live="polite"]')?.textContent).toContain('Ready')
+  note!.querySelector('button')!.click()
+  await Vue.nextTick()
+  expect(note!.classList.contains('v-snack--active')).toBe(false)
+  w.destroy()
+  expect(more.children).toHaveLength(0)
+})
