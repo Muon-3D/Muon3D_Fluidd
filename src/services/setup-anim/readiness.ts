@@ -61,7 +61,7 @@ export function partsRefusal (status: unknown, action: PartsAction, required: re
     if (!Array.isArray(codes) || !codes.every(code => typeof code === 'string' && code.length)) return UNREAD
     // ready.print is false for *any* reason, including no filament. Only a
     // fitting step above needs an answer here. All other codes belong to Klipper.
-    if (action === 'print') continue
+    if (key === 'print') continue
     for (const code of codes) {
       if (Object.prototype.hasOwnProperty.call(PRINTER_CHECKS, code)) return PRINTER_CHECKS[code]
     }

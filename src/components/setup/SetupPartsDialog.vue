@@ -140,6 +140,7 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
     if (!p) return ''
     if (p.label === 'app.fitted.move') return String(this.$t(p.label))
     if (p.label) return p.label
+    if (p.action === 'print_home' || p.action === 'print_xy') return String(this.$t('app.fitted.print'))
     const axes = p.action === 'home_z' ? ' Z' : p.action === 'home_xy' ? ' XY' : ''
     const key = axes ? 'home' : p.action
     return String(this.$t('app.fitted.' + key)) + axes

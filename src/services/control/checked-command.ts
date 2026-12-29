@@ -108,7 +108,7 @@ export async function checkedCommand (vm: CommandClient, script: string, options
   })
   if (!starts && rest.some(l => l.check?.action === 'print')) return refuse('Start a print from Jobs.')
   const ready = () => (!prompt && preflight()) || (!current() ? CHANGED : '')
-  const send = (late: Expired) => {
+  const send = (late: Expired, startRefusal?: () => string) => {
     if (mark !== interruptMark()) return false
     const reason = ready()
     if (reason) return refuse(reason)
@@ -118,21 +118,26 @@ export async function checkedCommand (vm: CommandClient, script: string, options
       return true
     }
     // File starts and M24 still go through the printer and queue checks.
+    let held = ''
     const { sent } = sendScript({
       store: vm.$store,
       echo: line => vm.addConsoleEntry(line),
-      still: () => !late() && current()
+      still: () => {
+        held = startRefusal?.() || ready() || (late() ? LATE_MOVE : '')
+        return !held && mark === interruptMark()
+      }
     }, code)
     return Promise.resolve(sent).then(ok => {
-      if (!ok && urgent.length && mark === interruptMark()) return refuse('The printer did not confirm the start.')
+      if (!ok && (held || urgent.length) && mark === interruptMark()) return refuse(held || 'The printer did not confirm the start.')
       return ok
     })
   }
 
   const move = moves.find(m => m.action === 'home') ?? moves[0]
   if (move?.action) {
-    return runMovement(vm, move.action, send, {
-      label: options.label || macroTitle(move.name) || 'app.fitted.move',
+    const action = starts ? (move.action === 'home_xy' ? 'print_xy' : 'print_home') : move.action
+    return runMovement(vm, action, send, {
+      label: starts ? '' : options.label || macroTitle(move.name) || 'app.fitted.move',
       uncertain: moves.some(m => m.uncertain),
       expired,
       refusal: ready,

@@ -93,7 +93,10 @@ interface StartRequest<T> {
   still?: () => boolean;
 }
 
-const inFlight = new Map<string, symbol>()
+interface StartInFlight {
+  checking?: Record<string, unknown> | null
+}
+const inFlight = new Map<string, StartInFlight>()
 
 /** Starts being checked or on their way, to any printer: an automatic move to another connection waits for them. */
 export const startsInFlight = (): number => inFlight.size
@@ -145,7 +148,16 @@ function statusOf (body: unknown) {
 
 /** Moves use the same selected printer and timeout, without asking about its job queue. */
 export async function readMovementStatus () {
-  const status = statusOf(await within(readSelected(), START_CHECK_MS))
+  return movementStatus(statusOf(await within(readSelected(), START_CHECK_MS)))
+}
+
+/** Only during this printer's final start checks. A resume is not a checked start. */
+export function movementAtStart (key: string) {
+  const status = inFlight.get(key)?.checking
+  return status === undefined ? undefined : movementStatus(status)
+}
+
+function movementStatus (status: Record<string, unknown> | null) {
   const state = status && isRecord(status.print_stats) ? status.print_stats.state : null
   const pause = status?.pause_resume
   const idle = status?.idle_timeout
@@ -154,14 +166,13 @@ export async function readMovementStatus () {
       (pause != null && (!isRecord(pause) || (pause.is_paused != null && typeof pause.is_paused !== 'boolean'))) ||
       (idle != null && (!isRecord(idle) || (idle.state != null && typeof idle.state !== 'string'))) ||
       (machine != null && (!isRecord(machine) || (machine.activity != null && typeof machine.activity !== 'string')))) {
-    throw new Error('Unexpected printer status answer')
+    return null
   }
   return status
 }
 
 /** Why this answer does not allow a start; null when it does. */
-function refusal (body: unknown, required?: string[]): StartHeld | null {
-  const status = statusOf(body)
+function refusal (status: Record<string, unknown> | null, required?: string[]): StartHeld | null {
   const stats = status && isRecord(status.print_stats) ? status.print_stats : null
   const filename = stats && typeof stats.filename === 'string' ? stats.filename : ''
   // A printer set up without [pause_resume] answers nothing (or null) for it: it has no such pause to lose.
@@ -197,7 +208,7 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
   // No read, timeout or in-flight lock spans the wait for a person.
   if (page?.wait && !await page.wait) return { kind: 'held', why: 'changed', message: 'Nothing was started.', filename: '' }
   if (inFlight.has(key)) return { kind: 'pending' }
-  const mine = Symbol(key)
+  const mine: StartInFlight = {}
   inFlight.set(key, mine)
   let hold: ReturnType<typeof setTimeout> | undefined
   const release = () => {
@@ -208,13 +219,15 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
   const late = pressExpired()
   try {
     let held: StartHeld | null
+    let status: Record<string, unknown> | null = null
     // Asked at the same time as the printer, and waited for only when the printer allows a start: a resume never waits for it.
     const queue = options.startsQueue
       ? null
       : queueRefusal((async () => (options.readQueue ?? readSelectedQueue)())(), options.name || 'The printer')
     try {
       const body = await within(Promise.resolve((options.read ?? readSelected)()), START_CHECK_MS)
-      held = refusal(body, page?.required)
+      status = statusOf(body)
+      held = refusal(status, page?.required)
     } catch (cause) {
       held = { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename: '', cause }
     }
@@ -222,7 +235,12 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
     // Pressed since the start was asked for: whatever the answer says, it is older than the press.
     if (mark !== false && interruptMark() !== mark) return { kind: 'held', why: 'interrupted', message: INTERRUPTED_MESSAGE, filename: '' }
     if (held) return held.why === 'printing' && options.running ? { ...held, message: options.running } : held
-    if ((page && !page.current()) || (options.still && !options.still())) {
+    // A typed script can also contain a move. Its synchronous final check
+    // must use this answer, never a previous read or a different printer.
+    mine.checking = status
+    const current = (!page || page.current()) && (!options.still || options.still())
+    delete mine.checking
+    if (!current) {
       return { kind: 'held', why: 'changed', message: 'Nothing was started: the printer changed.', filename: '' }
     }
     // Looked at last, right before the send: timers can be late, and an answer in time may be acted on too late.

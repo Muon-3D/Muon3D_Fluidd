@@ -41,10 +41,13 @@ type Json = Record<string, unknown>
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** The actions Control can ask the printer for that need parts. `home` is Home all. */
-export type PartsAction = 'print' | 'resume' | 'home_z' | 'home_xy' | 'home'
+export type PartsAction = 'print' | 'resume' | 'home_z' | 'home_xy' | 'home' | 'print_home' | 'print_xy'
 
 export const ACTIONS: Record<PartsAction, string[]> = {
   print: ['print'],
+  // One submission, one list and one answer even when it also moves.
+  print_home: ['print', 'home_z', 'home_xy'],
+  print_xy: ['print', 'home_xy'],
   resume: ['resume'],
   home_z: ['home_z'],
   home_xy: ['home_xy'],

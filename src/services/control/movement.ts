@@ -1,7 +1,7 @@
 import { watch } from 'vue'
 import type StateMixin from '@/mixins/state'
 import { EventBus } from '@/eventBus'
-import { readMovementStatus } from '@/services/print-start/guard'
+import { movementAtStart, PAUSED_MESSAGE, readMovementStatus } from '@/services/print-start/guard'
 import { interruptMark } from '@/services/print-start/interrupt'
 import { lastPress, needParts, PRESS_KEY } from '@/services/setup-anim/gate'
 import { missingFor, type PartsAction } from '@/services/setup-anim/parts'
@@ -55,15 +55,17 @@ interface MoveOptions {
 
 const checking = new WeakSet<object>()
 type Sent = boolean | Promise<boolean>
+type Send = (expired: Expired, startRefusal?: () => string) => Sent | void
 
 /**
  * A question can wait for a person. Only the new answer press can send, and
  * the read and send share that press's three seconds. Never queue a replay.
  */
-export function runMovement (vm: MovementClient, action: PartsAction, send: (expired: Expired) => Sent | void, options: MoveOptions = {}): Sent {
+export function runMovement (vm: MovementClient, action: PartsAction, send: Send, options: MoveOptions = {}): Sent {
   const status = () => vm.$store.state.printer?.printer
   const session = commandSession(vm)
   const required = reportedParts(status(), action)
+  const withStart = action === 'print_home' || action === 'print_xy'
   const mark = interruptMark()
   const refuse = options.refuse ?? (why => explain(vm, why))
   const allowed = () => {
@@ -78,7 +80,7 @@ export function runMovement (vm: MovementClient, action: PartsAction, send: (exp
     const reason = current()
     if (reason || expired()) return refuse(reason || LATE_MOVE)
     // No list for this action on this printer. Keep the live, synchronous send.
-    if (!required.length) return send(expired) ?? true
+    if (!required.length && !withStart) return send(expired) ?? true
     if (checking.has(vm.$store)) return refuse(IN_FLIGHT)
     return read(expired)
   }
@@ -93,13 +95,26 @@ export function runMovement (vm: MovementClient, action: PartsAction, send: (exp
     window.addEventListener('storage', storage)
     checking.add(vm.$store)
     try {
+      const validate = (fresh: unknown) => {
+        if (!fresh) return "Control couldn't check the fitted parts. Try again."
+        return changed || (other !== lastPress() ? CHANGED : '') || current() ||
+          busyReason(fresh, undefined, options.own?.()) || partsRefusal(fresh, action, required) ||
+          (scriptsInFlight.count > (options.ownScripts?.() ?? 0) ? IN_FLIGHT : '') ||
+          (expired() ? LATE_MOVE : '')
+      }
+      if (withStart) {
+        const key = vm.$store.state.config?.apiUrl ?? ''
+        // Stay subscribed to changes until the printer and queue both answer.
+        // M24 alone can resume on a pause. A move in the same script cannot.
+        return await send(expired, () => {
+          const fresh = movementAtStart(key)
+          return fresh === undefined ? PAUSED_MESSAGE : validate(fresh)
+        }) ?? true
+      }
       const fresh = await readMovementStatus().catch(() => null)
       if (mark !== interruptMark()) return false
-      if (!fresh) return refuse("Control couldn't check the fitted parts. Try again.")
-      const reason = changed || (other !== lastPress() ? CHANGED : '') || current() ||
-        busyReason(fresh, undefined, options.own?.()) || partsRefusal(fresh, action, required) ||
-        (scriptsInFlight.count > (options.ownScripts?.() ?? 0) ? IN_FLIGHT : '')
-      if (reason || expired()) return refuse(reason || LATE_MOVE)
+      const reason = validate(fresh)
+      if (reason) return refuse(reason)
       return send(expired) ?? true
     } finally {
       checking.delete(vm.$store)
