@@ -30,7 +30,7 @@ for (const [width, height] of [[1180, 620], [390, 844]]) {
     expect(samples.length).toBeGreaterThan(2)
     expect(samples.every(s => s.strand === 1 && s.hoseFilled === 1)).toBe(true)
     expect(samples[samples.length - 1].reel).toBeGreaterThan(samples[0].reel)
-    const points = await page.evaluate(() => [[36, -70, -89], [99, -70, -83], [-99, -137, -40]].map(([x, y, z]) => window.m1Stage.viewer.project({ x, y, z })!))
+    const points = await page.evaluate(() => [[36, -70, -89], [99, -70, -83]].map(([x, y, z]) => window.m1Stage.viewer.project({ x, y, z })!))
     for (const { x, y } of points) {
       expect(x).toBeGreaterThan(0)
       expect(x).toBeLessThan(width)
