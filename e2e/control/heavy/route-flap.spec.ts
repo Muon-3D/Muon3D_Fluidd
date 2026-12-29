@@ -32,13 +32,19 @@ async function menu (page: Page) {
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
 }
 
+// The socket can be open while Overview is still loading. At /?view=list
+// goToAllPrinters correctly sees the list and would skip the return click.
+async function expectPrinterPage (page: Page) {
+  await expect(page).toHaveURL(url => url.pathname === PRINTER)
+}
+
 async function openAuto (page: Page) {
   await page.goto('/')
   await ready(page)
   await printers(page)
   await tile(page).click()
   await expect.poll(() => where(page), { timeout: 45_000 }).toMatchObject({ activeCloud: ROUTE_PRINTER.id, socketOpen: true, mode: 'auto', switching: null })
-  await expect(page).not.toHaveURL(/\/$/)
+  await expectPrinterPage(page)
   await printers(page)
 }
 
@@ -48,7 +54,7 @@ async function choose (page: Page, name: string, returnToPrinters = true) {
   await item(page, name).click()
   if (name !== 'Connect locally') await expect.poll(async () => (await routeCounts(page)).dials).toBeGreaterThan(before.dials)
   await expect.poll(() => where(page), { timeout: 45_000 }).toMatchObject({ socketOpen: true, switching: null })
-  await expect(page).not.toHaveURL(/\/$/)
+  await expectPrinterPage(page)
   if (returnToPrinters) await printers(page)
 }
 
@@ -204,6 +210,7 @@ test('Auto on Muon3D offers every explicit route, including its current transpor
   await expect(item(page, 'Connect over Bluetooth')).toBeVisible()
   await item(page, 'Connect over the cloud').click()
   await expect.poll(() => where(page)).toMatchObject({ mode: 'cloud', socketOpen: true })
+  await expectPrinterPage(page)
   await printers(page)
   await menu(page)
   await expect(item(page, 'Connect over the cloud')).toHaveCount(0)
