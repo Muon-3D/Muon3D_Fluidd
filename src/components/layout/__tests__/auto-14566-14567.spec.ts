@@ -182,7 +182,7 @@ async function play (run: Run) {
     return { data: { result: null } } as never
   })
   vi.mocked(borrowCloudPrinter).mockImplementation(async () => ({
-    fetch: async () => new Response('{}'),
+    fetch: async () => Response.json({ result: { klippy_state: 'ready' } }),
     openWebSocket: async () => new Wire('cloud'),
     close: () => {}
   }))
@@ -547,7 +547,7 @@ async function pressStop (card?: Parameters<typeof cardStopTarget>[0], bound?: {
   } else vi.spyOn(relay, 'heldConnection').mockImplementation(id => id === EID ? Promise.resolve(held(id, 'held')) : null)
   vi.spyOn(endpoint, 'cloudRouteOpen').mockImplementation(key => key === EID)
   vi.spyOn(relay, 'accessForStop').mockImplementation(async id => ({ printer_id: id, relay_url: '' } as never))
-  vi.spyOn(bluetooth, 'backgroundBluetoothFor').mockImplementation(key => key === EID)
+  if (!bluetooth.wantsBluetoothFor(EID)) vi.spyOn(bluetooth, 'backgroundBluetoothFor').mockImplementation(key => key === EID)
   vi.spyOn(iroh, 'postOnce').mockImplementation(async (_, id, route, path, _signal, sending) => {
     sending?.()
     return sent(route, id, path)
@@ -1342,7 +1342,7 @@ function relayTrial (fault = '') {
   const dial = barrier()
   if (fault !== 'late dial') dial.release()
   const close = vi.fn()
-  const fetch = vi.fn(async (_method: string, _path: string) => {
+  const fetch = vi.fn(async () => {
     await answer.wait
     if (fault === 'denied') throw Object.assign(new Error('denied'), { kind: 'refused' })
     const result = fault === 'invalid' ? {} : { klippy_state: 'ready', endpoint_id: fault === 'wrong answer' ? OTHER_EID : EID }
@@ -1352,7 +1352,7 @@ function relayTrial (fault = '') {
     await dial.wait
     return {
       printerId: () => fault === 'wrong key' ? OTHER_EID : EID,
-      currentPath: fault === 'legacy' ? undefined : () => fault === 'pinned' ? 'bluetooth' : 'cloud',
+      currentPath: fault === 'legacy' ? undefined : () => fault === 'pinned' || (fault === 'path lost' && fetch.mock.calls.length) ? 'bluetooth' : 'cloud',
       fetch,
       close
     }
@@ -1365,7 +1365,7 @@ function relayTrial (fault = '') {
 }
 
 describe('KAN-14567: prove the relay beside Bluetooth', () => {
-  for (const fault of ['silent', 'late', 'late dial', 'denied', 'refused', 'wrong key', 'wrong grant', 'wrong answer', 'invalid', 'pinned', 'legacy']) {
+  for (const fault of ['silent', 'late', 'late dial', 'denied', 'refused', 'wrong key', 'wrong grant', 'wrong answer', 'invalid', 'pinned', 'legacy', 'path lost']) {
     it(`KAN-14567: ${fault} relay leaves the radio open and earns the cloud wait`, async () => {
       const { vm, client, sessions } = await play({ start: 'cloud', drops: [] })
       bluetooth.useBluetoothFor(EID, fakePrinter().device)
@@ -1400,7 +1400,7 @@ describe('KAN-14567: prove the relay beside Bluetooth', () => {
 
   for (const change of ['pause', 'start', 'upload', 'page', 'printer', 'account', 'stop', 'success', 'lost radio']) {
     it(`KAN-14567: ${change} during the unbound relay read`, async () => {
-      const { vm, client, sessions } = await play({ start: 'cloud', drops: [] })
+      const { vm, client, sessions, messages } = await play({ start: 'cloud', drops: [] })
       bluetooth.useBluetoothFor(EID, fakePrinter().device)
       const account = cloudState.account
       const old = client.connection
@@ -1424,7 +1424,11 @@ describe('KAN-14567: prove the relay beside Bluetooth', () => {
         if (change === 'printer') cloudState.activePrinterId = OTHER_EID
         if (change === 'account') cloudState.account = { id: OTHER_EID } as never
         if (change === 'lost radio') bluetooth.noteBluetoothDropped(EID, 'lost')
-        if (change === 'stop') await pressStop(undefined, { lan, cloud })
+        if (change === 'stop') {
+          const at = elapsed()
+          await pressStop(undefined, { lan, cloud })
+          expect(messages.some(m => m.method === 'printer.emergency_stop' && m.at === at && m.socket === old)).toBe(true)
+        }
         if (['page', 'account', 'printer', 'stop'].includes(change)) {
           await advance(0)
           expect(openInFlight()).toBe(false)
@@ -1556,7 +1560,7 @@ describe('KAN-14567: the last check belongs to activation', () => {
       const gate = barrier()
       const fetch = vi.fn(async () => {
         await gate.wait
-        return new Response('{}')
+        return Response.json({ result: { klippy_state: 'ready' } })
       })
       const borrow = vi.mocked(borrowCloudPrinter).getMockImplementation()!
       vi.mocked(borrowCloudPrinter).mockImplementationOnce(async id => ({ ...await borrow(id), fetch }))
@@ -1698,7 +1702,7 @@ describe('KAN-14567: interrupted Bluetooth retries', () => {
 
 describe('KAN-14567: recovered sessions during automatic fallback', () => {
   for (const to of ['cloud', 'ble'] as const) {
-    it(`KAN-14567: a refused ${to} answer cannot replace recovered LAN`, async () => {
+    it.each(['refused', 'denied', 'invalid', 'wrong key'])(`KAN-14567: %s ${to} answer cannot replace recovered LAN`, async fault => {
       const { vm, client } = await play({ drops: [1100], fixedAt: 8100 })
       if (to === 'ble') {
         vi.spyOn(bluetooth, 'bluetoothDeviceFor').mockReturnValue(fakePrinter().device)
@@ -1707,7 +1711,9 @@ describe('KAN-14567: recovered sessions during automatic fallback', () => {
       const gate = barrier()
       const fetch = vi.fn(async () => {
         await gate.wait
-        return new Response('{}', { status: 403 })
+        if (fault === 'denied') throw Object.assign(new Error('denied'), { kind: 'refused' })
+        if (fault === 'wrong key') return Response.json({ result: { klippy_state: 'ready', endpoint_id: OTHER_EID } })
+        return new Response('{}', { status: fault === 'refused' ? 403 : 200 })
       })
       const borrow = vi.mocked(borrowCloudPrinter).getMockImplementation()!
       vi.mocked(borrowCloudPrinter).mockImplementationOnce(async id => ({ ...await borrow(id), fetch }))
