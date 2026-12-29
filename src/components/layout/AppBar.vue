@@ -1010,8 +1010,14 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     max-width: 100vw;
   }
 
+  // Never overflow-x: clip here: Safari 27 cuts at the bottom as well, and the product menu, which hangs out of the bar, isn't
+  // drawn (KAN-14822). What is cut at the sides doesn't widen the page either: the bar has contain: layout.
+  .app-header {
+    contain: layout;
+  }
+
   .app-header :deep(.v-toolbar__content) {
-    overflow-x: clip;
+    clip-path: inset(-100vh 0);
   }
 
   .app-header:has(.app-header__stop) :deep(.v-toolbar__content) {
