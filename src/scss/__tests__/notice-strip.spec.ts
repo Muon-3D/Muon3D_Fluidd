@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 // Exercise the selectors against detached layers. Only the browser spec checks geometry.
 const sass = createRequire(import.meta.url)('sass')
-const css = sass.renderSync({ data: readFileSync('src/scss/muon3d-frame.scss', 'utf8') }).css.toString()
+const css = sass.renderSync({ outputStyle: 'compressed', data: readFileSync('src/scss/muon3d-frame.scss', 'utf8') }).css.toString()
 const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
 
 describe('KAN-14806 notice strip', () => {

@@ -796,3 +796,101 @@
     max-height: calc(100% - var(--muon-bar-height)) !important;
   }
 }
+
+// KAN-14806. Reserve the same space from the moment a layer opens, even
+// before a notice arrives. A change of message must never move a row.
+.muon-shell {
+  --notice-edge: calc(var(--muon-bar-height) + 56px);
+  --notice-room: calc(100dvh - var(--notice-edge));
+}
+
+body .muon-shell .stop-notice {
+  @media (width < 600px) {
+    top: calc(var(--muon-bar-height) + 4px);
+    padding: 4px 10px;
+    gap: 4px 8px;
+  }
+
+  .stop-notice__text {
+    max-height: 56px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    line-height: 1.25;
+  }
+
+  [data-tid="stop-not-mine"] {
+    max-width: calc(100% - 44px);
+    height: auto;
+    min-height: 40px;
+    padding: 4px;
+    white-space: normal;
+    line-height: 1.1;
+  }
+}
+
+body:has(
+  .v-dialog--active.command-bar__dialog,
+  .v-dialog--active.printer-switch__sheet,
+  .menuable__content__active.printer-switch__menu,
+  .menuable__content__active.menu-with-stop,
+  .menuable__content__active .stop-menu__stop,
+  .menuable__content__active .acct-menu__stop,
+  .home-card-menu[data-pinned]
+) .stop-notice {
+  top: calc(var(--muon-bar-height) + 4px);
+  height: 44px;
+  padding-block: 2px;
+  flex-wrap: nowrap;
+
+  .stop-notice__icon, .stop-notice__dot, .stop-notice__close, [data-tid="stop-not-mine"] { display: none; }
+  .stop-notice__text { overflow: visible; }
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // Keep all the words in the live region.
+  .stop-notice__text span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.muon-shell .v-menu__content.menu-with-stop,
+.muon-shell .v-menu__content:has(.stop-menu__stop, .acct-menu__stop),
+.muon-shell .printer-switch__menu,
+.muon-shell .v-dialog.printer-switch__sheet,
+.muon-shell .v-dialog__content .v-dialog.command-bar__dialog {
+  position: fixed !important;
+  top: var(--notice-edge) !important;
+  max-height: var(--notice-room) !important;
+  margin-block: 0 !important;
+}
+
+.muon-shell .v-dialog.command-bar__dialog.v-dialog--fullscreen {
+  height: var(--notice-room) !important;
+}
+
+.muon-shell .v-dialog.command-bar__dialog .command-bar {
+  max-height: min(640px, var(--notice-room));
+}
+
+.muon-shell .printer-switch__sheet .printer-switch__sheet-body,
+.muon-shell .home-card-menu[data-pinned] .home-card-menu__flyout {
+  max-height: var(--notice-room);
+}
+
+// Keep the card's horizontal pin and shorten its scroll area by any
+// space taken from the top, so the bottom stays clear of other dots.
+.muon-shell .home-card-menu[data-pinned] {
+  --pin-inset: max(0px, var(--notice-edge) - var(--pin-top));
+  top: max(var(--pin-top), var(--notice-edge)) !important;
+
+  .home-card-menu__panel:not(.home-card-menu__flyout) {
+    max-height: max(96px, var(--pin-room) - var(--pin-inset)) !important;
+  }
+}
