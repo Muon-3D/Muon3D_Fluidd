@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import type { AuxUpdateStatus } from './model'
+import { updateRecovery, type AuxUpdateStatus } from './model'
 import { currentAccount } from '@/services/muon-cloud/account-events'
 import { needsCooling } from '@/services/system/restart'
 
@@ -164,7 +164,7 @@ export function afterPrintDue (queued: QueuedInstall | null, printerState: strin
   if (!queued) return 'wait'
   if (queued.account !== accountKey()) return 'drop'
   if (!status) return 'wait'
-  if (!status.update_available || !status.target_version || status.current_version === queued.to) return 'drop'
+  if (updateRecovery(status) || !status.update_available || !status.target_version || status.current_version === queued.to) return 'drop'
   const state = printerState.toLowerCase()
   const job = (ctx.job || state).toLowerCase()
   if (printerAtWork(state, job, ctx.idle) || !PRINT_OVER.includes(state)) return 'wait'

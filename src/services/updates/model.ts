@@ -408,3 +408,11 @@ export function installEstimate (status: AuxUpdateStatus | null, printerName: st
   }
   return `Writing the update takes 10 to 40 minutes over Wi-Fi while ${printerName} keeps working; then it restarts for a few minutes. Not while printing.`
 }
+
+// KAN-14760: the unchanged 24 December image refuses an in-place update.
+// Only a complete installed MuonOS build identifies it. Never infer it from the target or a check date.
+export function updateRecovery (status: AuxUpdateStatus | null): string {
+  const version = status?.current_version
+  if (typeof version !== 'string' || !/^20261224(?:[01]\d|2[0-3])[0-5]\d[0-5]\d-[a-f0-9]{6,40}$/i.test(version.trim())) return ''
+  return `MuonOS ${version.trim()} (24 December 2026) can't install this update from Control. Use a USB stick to update the printer or contact Muon3D for help.`
+}
