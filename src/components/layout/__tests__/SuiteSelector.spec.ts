@@ -27,9 +27,10 @@ function signIn (staff_role: unknown) {
 
 function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: boolean }> = []) {
   const push = vi.fn().mockResolvedValue(undefined)
+  const route = Vue.observable({ path, name: '', fullPath: path })
   const wrapper = mount(SuiteSelector, {
     attachTo: document.body,
-    mocks: { $route: { path }, $router: { push }, $store: { state: { files: { uploads } } } },
+    mocks: { $route: route, $router: { push }, $store: { state: { files: { uploads } } } },
     stubs: {
       FrameIcon: { props: ['name'], template: '<svg :data-icon="name" />' },
       SuiteQrCode: { props: ['value'], template: '<canvas :data-value="value" />' }
@@ -39,7 +40,7 @@ function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: bo
   const row = (id: string) => wrapper.find(`[data-tid="suite-item-${id}"]`)
   const key = (key: string) => wrapper.find('[role="menu"]').trigger('keydown', { key })
   const qr = () => wrapper.find('[data-tid="suite-app-qr"] canvas')
-  return { wrapper, push, trigger, row, key, qr }
+  return { wrapper, push, trigger, row, key, qr, route }
 }
 
 // The phone app has no address yet, so the list hides it: the code's behaviour is tried against a list that has one.
@@ -100,6 +101,22 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
+  it('closes the menu on navigation to either Slice route and keeps Control current', async () => {
+    const { wrapper, route, row } = selector()
+    const button = () => wrapper.get('[data-tid=suite-selector]')
+    for (const [name, path] of [['Slice', '/printer/slice'], ['Slice (no printer)', '/slice']]) {
+      await button().trigger('click')
+      Object.assign(route, { name, path, fullPath: path })
+      await Vue.nextTick()
+      expect(wrapper.find('[role=menu]').exists()).toBe(false)
+      expect(button().attributes('aria-label')).toBe('Muon3D Control: switch product')
+      await button().trigger('click')
+      expect(row('control').attributes('aria-current')).toBe('page')
+      await button().trigger('click')
+    }
+    wrapper.destroy()
+  })
+
   it('follows Slicer without pushing a route, and Control returns to All printers locally', async () => {
     const { wrapper, trigger, row, push } = selector('/printer/slice')
     await trigger.trigger('click')
@@ -142,7 +159,9 @@ describe('SuiteSelector', () => {
     await busy.trigger.trigger('click')
     expect(busy.row('library').attributes()).toMatchObject(newTab)
     expect(busy.row('slicer').attributes()).toMatchObject({
-      href: 'https://slicer.muon3d.com/', target: '_blank', rel: 'noopener',
+      href: 'https://slicer.muon3d.com/',
+      target: '_blank',
+      rel: 'noopener',
       'aria-label': 'Slicer Prepare a model for the M1, opens in a new tab'
     })
     expect(busy.wrapper.find('[data-tid="suite-menu-note"]').text()).toBe('Opens in a new tab, so the upload carries on.')
