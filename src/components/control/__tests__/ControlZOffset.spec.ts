@@ -62,3 +62,47 @@ it('a nudge closer waits while a hand move is still on its way, with the toolhea
   expect(sent()).toEqual(['SET_GCODE_OFFSET Z_ADJUST=-0.05 MOVE=1'])
   s.wrapper.destroy()
 })
+
+it('counts a closer nudge from pointer down', async () => {
+  vi.useFakeTimers()
+  const { wrapper } = show([160, 100, 5])
+  try {
+    const button = wrapper.find('[data-tid="zoffset--0.05"]')
+    await button.trigger('pointerdown')
+    vi.advanceTimersByTime(3001)
+    await button.trigger('click')
+    expect(sent()).toEqual([])
+  } finally {
+    wrapper.destroy()
+    vi.useRealTimers()
+  }
+})
+
+it('rechecks the notch before sending the nudge after the read', async () => {
+  const { default: Vue } = await import('vue')
+  const { httpClientActions } = await import('@/api/httpClientActions')
+  const { fresh } = await import('@/services/print-start/__tests__/fresh')
+  const { store, wrapper } = show([160, 100, 2])
+  const p = store.state.printer.printer
+  const machine = { missing: { home_z: [] } }
+  Vue.set(p, 'm1_machine', machine)
+  const answer = fresh()
+  Object.assign(answer.data.result.status, { m1_machine: machine })
+  let finish!: () => void
+  const response = new Promise(resolve => { finish = () => resolve(answer) })
+  const read = vi.spyOn(httpClientActions, 'get').mockReturnValue(response as never)
+  try {
+    await wrapper.find('[data-tid="zoffset--0.05"]').trigger('click')
+    expect(read).toHaveBeenCalledOnce()
+    expect(sent()).toEqual([])
+    p.toolhead.position = [100, 10, 2, 0]
+    p.gcode_move.gcode_position = [100, 10, 2, 0]
+    finish()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(sent()).toEqual([])
+    expect(wrapper.find('[data-tid="zoffset-refusal"]').text()).toMatch(/notch/)
+  } finally {
+    read.mockRestore()
+    wrapper.destroy()
+  }
+})

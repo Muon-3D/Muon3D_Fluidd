@@ -309,3 +309,23 @@ describe('JogTile while the printer is busy', () => {
     expect(ownMotion.until).toBe(0)
   })
 })
+
+it.each(['home-xy', 'home-all', 'zoffset-down', 'zoffset-up'])('counts the %s press before release and sends nothing stale', async id => {
+  vi.useFakeTimers()
+  headStatus.fresh = true
+  const w = m(id.startsWith('home') ? PositionTile : ZOffsetTile, tileStore())
+  try {
+    const button = w.find('[data-tid="' + id + '"]')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('pointerdown')
+    vi.advanceTimersByTime(3001)
+    await button.trigger('click')
+    expect(sent()).toEqual([])
+    await button.trigger('pointerdown')
+    await button.trigger('click')
+    expect(sent()).toHaveLength(1)
+  } finally {
+    w.destroy()
+    vi.useRealTimers()
+  }
+})

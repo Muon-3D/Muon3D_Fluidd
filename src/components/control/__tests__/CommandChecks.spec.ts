@@ -9,6 +9,8 @@ import ControlMacros from '../ControlMacros.vue'
 import SetupPartsDialog from '@/components/setup/SetupPartsDialog.vue'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { clearPending, partsGate } from '@/services/setup-anim/gate'
+import { headStatus, releaseHandMove } from '@/services/control/safe-move'
+import { clearHeld } from '@/services/control/hand-queue'
 import { httpClientActions } from '@/api/httpClientActions'
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { fresh } from '@/services/print-start/__tests__/fresh'
@@ -88,6 +90,8 @@ beforeEach(() => {
 
 afterEach(() => {
   mounted.splice(0).forEach(w => w.destroy())
+  clearHeld()
+  releaseHandMove()
   clearPending()
   vi.restoreAllMocks()
   vi.clearAllMocks()
@@ -532,6 +536,27 @@ it('passes the original press through the command bar Home action', async () => 
   await button.trigger('pointerdown')
   vi.advanceTimersByTime(3001)
   await button.trigger('click')
+  expect(sent()).toEqual([])
+  expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/too long/i), expect.anything())
+})
+
+it.each([['toolhead', 'm1-pad-home'], ['toolhead', 'm1-pad-e'], ['plate', 'm1-home'], ['plate', 'm1-plate-up']])('counts the press on the %s control %s', async (part, id) => {
+  const { default: Options } = await import('@/components/m1/M1PartOptions.vue')
+  headStatus.fresh = true
+  Vue.set(status.gcode_move, 'gcode_position', [100, 87, 12.4, 0])
+  store.getters['printer/getHomedAxes'] = () => true
+  const w = shallowMount(Options, {
+    propsData: { part },
+    stubs,
+    mocks: { $store: store, $waits: waits, $route: { params: {} }, $t: (key: string) => key }
+  } as any)
+  mounted.push(w)
+  const button = w.find('[data-tid="' + id + '"]')
+  expect(button.attributes('disabled')).toBeUndefined()
+  await button.trigger('pointerdown')
+  vi.advanceTimersByTime(3001)
+  await button.trigger('click')
+  await tick()
   expect(sent()).toEqual([])
   expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/too long/i), expect.anything())
 })

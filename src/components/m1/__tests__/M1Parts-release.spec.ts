@@ -117,3 +117,38 @@ describe('a part drag sends one move on release, and none otherwise', () => {
     expect(c.moveTo).not.toHaveBeenCalled()
   })
 })
+
+it('does not send a drag held beyond the original three seconds', () => {
+  vi.useFakeTimers()
+  try {
+    const c = ctx({ down: null, dragPointer: null, drag: null, viewer: { ...viewer(), pick: () => 'toolhead' } })
+    c.onDown(up({ isPrimary: true }))
+    c.drag = { part: 'toolhead', printer: c.panelTarget, target: { X: 120, Y: 80 } }
+    vi.advanceTimersByTime(3001)
+    c.onUp(up())
+    expect(c.moveTo).not.toHaveBeenCalled()
+    expect(c.refused).toMatch(/too long/)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('keeps the first press clock and invalidates the released target on another drag', () => {
+  vi.useFakeTimers()
+  try {
+    const c = ctx({ down: null, dragPointer: null, drag: null, viewer: { ...viewer(), pick: () => 'toolhead' } })
+    c.onDown(up({ isPrimary: true }))
+    c.drag = { part: 'toolhead', printer: c.panelTarget, target: { X: 120, Y: 80 } }
+    vi.advanceTimersByTime(2100)
+    c.onUp(up())
+    const press = c.moveTo.mock.calls[0][1]
+    expect(press.current()).toBe(true)
+    expect(press.expired()).toBe(false)
+    c.onDown(up({ isPrimary: true }))
+    expect(press.current()).toBe(false)
+    vi.advanceTimersByTime(901)
+    expect(press.expired()).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+})

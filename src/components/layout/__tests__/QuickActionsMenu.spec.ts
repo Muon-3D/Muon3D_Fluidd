@@ -196,3 +196,18 @@ describe('restart', () => {
     expect(flash).not.toHaveBeenCalled()
   })
 })
+
+it('passes the original Home press through Quick actions', async () => {
+  vi.useFakeTimers()
+  const w = show()
+  try {
+    await item(w, 'home').trigger('pointerdown')
+    vi.advanceTimersByTime(3001)
+    await item(w, 'home').trigger('click')
+    expect(calls.home).toHaveBeenCalledWith('', expect.any(Function))
+    expect(calls.home.mock.calls[0][1]()).toBe(true)
+  } finally {
+    w.destroy()
+    vi.useRealTimers()
+  }
+})
