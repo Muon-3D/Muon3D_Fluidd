@@ -560,3 +560,40 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     }
   })
 })
+
+// KAN-14831: hold the real route across the first paint. Measure help separately from the eventual open.
+test.describe('KAN-14831 public connection only', () => {
+  test.use({ signedIn: false })
+  for (const width of [1280, 375]) {
+    test(`KAN-14831: first paint and late secure reply at width ${width}`, async ({ page, account }, info) => {
+      account.printers = []
+      await page.setViewportSize({ width, height: 800 })
+      await certificate(page)
+      await lna(page, 'granted', IP)
+      await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      await page.route(`https://${SECURE}/**`, async route => { await gate; await route.fallback().catch(() => {}) })
+      try {
+        await page.goto(`${HOSTED}/?view=${width === 375 ? 'list' : 'grid'}`)
+        const tile = page.getByTestId('printer-tile-found:' + ID)
+        await expect(tile).toContainText(/Checking|Not reachable from here/)
+        await expect(tile).not.toContainText(/Idle|Ready|Nearby|Offline|On this network/i)
+        await expect(page.getByTestId('strip-online')).toContainText('0 online')
+        await page.getByTestId('home-card-more-found:' + ID).click()
+        await expect(page.getByRole('menuitem', { name: /Emergency stop/i }).first()).toBeVisible()
+        await page.keyboard.press('Escape')
+        const start = await page.evaluate(() => performance.now())
+        await page.getByTestId('home-card-open-found:' + ID).click()
+        const help = page.getByTestId('listing-help')
+        await expect(help).toBeVisible({ timeout: 2000 })
+        await expect(help).toContainText(/same Wi-Fi.*screen.*account.*anywhere/i)
+        await expect(help).not.toContainText(IP)
+        await expect(headerStop(page)).toBeVisible()
+        const ms = await page.evaluate(() => new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        info.annotations.push({ type: 'help-ms', description: String(ms - start) })
+      } finally { release() }
+      await expect(temperature(page)).toBeVisible()
+    })
+  }
+})

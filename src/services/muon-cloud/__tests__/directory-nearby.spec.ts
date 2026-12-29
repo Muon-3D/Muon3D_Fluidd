@@ -113,3 +113,56 @@ describe('a printer heard over Bluetooth is not offline (KAN-2528)', () => {
     expect(d.cloud).toHaveLength(0)
   })
 })
+
+// KAN-14831: sharing a public connection gives routes to try, not a reply.
+import { buildStatusStrip, cardStatePill, matchesStatusFilter, rowDetail } from '@/services/printers-page/grid'
+import { printersPage } from '@/services/printers-page/model'
+import { buildConnectionFacts } from '../connection-facts'
+import { hasReachableRoute } from '../directory'
+import { forgetTries, noteHere, noteLanTry } from '../secure-tries'
+
+const listed = { printerId: BOXWOOD, name: 'M1', model: 'M1', linked: false, localAddrs: [new URL(saved(BOXWOOD).apiUrl).host] }
+const listing = (over: Partial<DirectorySources> = {}) => printersPage({
+  directory: directory({ cloudNearby: [listed], ...over }), status: over.status ?? {}, signedIn: false, groups: [], activeJob: null, now: NOW
+})
+
+it('KAN-14831: an unconfirmed listing is only in All and keeps its opening route', () => {
+  const page = listing()
+  const [tile] = page.found
+  expect(tile.entry).toMatchObject({ health: 'unconfirmed', detail: 'Not reachable from here', host: listed.localAddrs[0], row: { action: 'open' } })
+  expect(tile).toMatchObject({ state: 'unconfirmed', tone: 'off', label: 'Not reachable from here' })
+  expect(page.counts.found).toBe(0)
+  expect(page.welcome).toBe(false)
+  expect(cardStatePill(tile)).toEqual({ label: 'Not reachable from here', tone: 'off' })
+  expect(rowDetail(tile, false)).toBe('Not reachable from here')
+  expect(rowDetail(tile, true)).toBe('Checking')
+  expect(buildStatusStrip([tile]).items.map(i => i.label)).toEqual(['All · 1', '0 online'])
+  expect(matchesStatusFilter(tile, 'finishing', new Set([tile.key]))).toBe(false)
+  expect(buildConnectionFacts(tile.entry, { signedIn: false }).onThisNetwork).toBe(false)
+  expect(hasReachableRoute({ endpointId: BOXWOOD }, { account: [], found: [], nearby: [], status: {}, cloudNearby: [listed] })).toBe(false)
+})
+
+it('KAN-14831: a matching route replaces uncertainty immediately, even after silence', () => {
+  try {
+    noteHere(BOXWOOD, 'asking')
+    expect(listing().found[0].label).toBe('Checking')
+    noteHere(BOXWOOD, 'no')
+    expect(listing({ elsewhere: () => true }).found[0].label).toBe('Not reachable from here')
+    noteLanTry(BOXWOOD, 'up')
+    expect(listing().found[0].state).toBe('here')
+    const lan = { endpointId: BOXWOOD, name: listed.name, host: listed.localAddrs[0], link: { phase: 'unlinked' }, health: { state: 'paused' } }
+    expect(listing({ found: [lan] as never }).found[0].state).toBe('paused')
+  } finally { forgetTries() }
+})
+
+it('KAN-14831: permission and browser limits are different from a silent printer', () => {
+  expect(listing({ lanAccess: 'denied' }).found[0].label).toBe('Local access blocked')
+  expect(listing({ lanAccess: 'prompt' }).found[0].label).toBe('Permission needed')
+  expect(listing({ lanAccess: 'unknown' }).found[0].label).toBe("This browser can't check")
+})
+
+it('KAN-14831: a Bluetooth session or status read beats a listing, without inventing Wi-Fi', () => {
+  expect(listing({ viaBluetooth: () => true }).found[0]).toMatchObject({ state: 'ready', detail: 'Via Bluetooth' })
+  const status = { [BOXWOOD]: { reachable: true, state: 'printing', updatedAt: NOW } } as DirectorySources['status']
+  expect(listing({ status }).found[0].state).toBe('printing')
+})

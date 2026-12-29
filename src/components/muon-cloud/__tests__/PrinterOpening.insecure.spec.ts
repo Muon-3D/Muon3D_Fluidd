@@ -29,6 +29,7 @@ vi.mock('@/services/printer-pages', async () => {
   const { default: Vue } = await import('vue')
   page.state = Vue.observable({ missing: null, notOpened: null as unknown, reason: null, refused: null, choices: null, looking: null })
   return {
+    unsavedFor: () => ({ id: 'a1'.repeat(32), name: 'M1' }),
     openPrinterAt: page.open,
     openChosen: vi.fn(),
     printerPagesState: page.state,
@@ -339,4 +340,36 @@ describe('KAN-13799: printers that go by the name of the address', () => {
     expect(w.text()).toContain('More than one printer here is called maple-e5ca')
     expect(w.findAll('[data-tid="printer-opening-choice"]').wrappers.map(b => b.text())).toEqual(['Maple · E5CA at 192.168.2.7', 'Maple · E5CA at 192.168.2.8 (locked)'])
   })
+})
+
+// KAN-14831: a hotspot range is only a clue. No timer, address or consent is needed to explain the next steps.
+it('KAN-14831: an unsaved page helps from the first render through silence, until a way answers', async () => {
+  const before = page.target
+  page.target = null as never
+  page.state.notOpened = null
+  const w = show()
+  try {
+    const help = () => said(w, 'listing-help')
+    expect(help()).toContain("M1 can't be reached from here.")
+    expect(help()).toContain('hotspot')
+    expect(help()).toMatch(/same Wi-Fi.*screen.*link.*account.*anywhere/i)
+    expect(help()).not.toContain(row().localAddrs[0])
+    expect(help()).not.toContain('is on another network')
+    discoveryState.cloud = [row({ localAddrs: [] })]
+    page.state.notOpened = { slug: 'maple-e5ca', line: 'Old network guess', ask: false }
+    await Vue.nextTick()
+    expect(help()).not.toContain('hotspot')
+    expect(w.text()).not.toContain('Old network guess')
+    offer({ reach: 'no' })
+    await Vue.nextTick()
+    expect(help()).toContain("can't be reached from here")
+    expect(tid(w, 'printer-opening-anyway').exists()).toBe(false)
+    noteHere(ID, 'yes')
+    await Vue.nextTick()
+    expect(tid(w, 'listing-help').exists()).toBe(false)
+  } finally {
+    w.destroy()
+    page.target = before
+    page.state.notOpened = null
+  }
 })

@@ -100,3 +100,20 @@ it('KAN-14760: a network change while another identity is pending discards the w
   finish(reply(other, 'complete'))
   expect(await looking).toEqual([])
 })
+
+// KAN-14831: Home already asks for identity. A completed setup still proves reach, a namesake does not.
+it('KAN-14831: a live identity check belongs only to the listed endpoint and the current list', async () => {
+  const p = row(id, 'a')
+  discoveryState.cloud = [p]
+  let finish!: (r: Response) => void
+  vi.stubGlobal('fetch', () => new Promise<Response>(resolve => { finish = resolve }))
+  const pending = findNewPrinters(id)
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+  expect(p).toMatchObject({ identityCheck: 'checking' })
+  finish(reply(id, 'complete'))
+  expect(await pending).toEqual([])
+  expect(p).toMatchObject({ identityCheck: 'answered' })
+  vi.stubGlobal('fetch', async () => reply(other, 'complete'))
+  await findNewPrinters(id)
+  expect(p).toMatchObject({ identityCheck: 'silent' })
+})
