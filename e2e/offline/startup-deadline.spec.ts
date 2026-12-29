@@ -210,6 +210,18 @@ for (const held of ['entry', 'style']) {
   })
 }
 
+test('a failed entry stylesheet still lets the header stop mount', async ({ page, site }) => {
+  let failures = 0
+  await page.route(url => url.pathname === site.targets.style, async route => {
+    failures++
+    await route.abort()
+  })
+  await page.clock.install()
+  await page.goto(site.url, { waitUntil: 'commit' })
+  await expectLateHandoff(page, site, 1)
+  expect(failures).toBeGreaterThan(0)
+})
+
 test('late main wins during worker refresh before navigation', async ({ page, site }) => {
   site.hold = 'main'
   await observeHints(page)
