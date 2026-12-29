@@ -36,3 +36,15 @@ describe('gateMissing', () => {
     expect(gateMissing({})).toEqual([])
   })
 })
+
+it('checks physical parts in the drawing’s order without loading the drawing for a status read', async () => {
+  const { SETUP_STEPS } = await import('../setup-anim')
+  const { STEP_OF } = await import('../parts')
+  const { partsRefusal } = await import('../readiness')
+  const codes = Object.keys(STEP_OF).reverse()
+  const status = machine({ missing: { print: codes } })
+  expect(missingFor(status, 'print')).toEqual(SETUP_STEPS)
+  for (const code of codes) {
+    expect(partsRefusal(machine({ missing: { print: [code] } }), 'print')).toBe('Check the ' + STEP_OF[code] + '.')
+  }
+})
