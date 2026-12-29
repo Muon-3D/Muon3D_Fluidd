@@ -52,5 +52,6 @@
   "nextSignIn": "The new passkey counts from your next sign-in.",
   "usePasskey": "Use the passkey you already have. If it's on your phone, choose another device and scan the code.",
   "lostPasskey": "Don't have it any more? Ask another admin.",
-  "setUpApp": "Set up an authenticator app too, so you're never locked out."
+  "setUpApp": "Set up an authenticator app too, so you're never locked out.",
+  "noReason": "That didn't work, and the server gave no reason. Try again in a few minutes."
 }

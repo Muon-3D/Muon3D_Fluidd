@@ -316,7 +316,7 @@ it('points to the administrator when the server refuses staff enrollment without
     reply: async (path, init, state) => {
       if (path === '/v1/me/passkeys') {
         state.signedIn!.staff = true
-        return Response.json({ error: 'ask a custodian' }, { status: 403 })
+        return Response.json({ error: 'HTTP 403' }, { status: 403 })
       }
       return answer(state, path, init)
     }
@@ -328,7 +328,8 @@ it('points to the administrator when the server refuses staff enrollment without
     await button('Add a passkey').trigger('click')
     await vi.waitFor(() => expect(page.text()).toContain('No passkey was added.'))
     expect(page.text()).toContain('administrator')
-    expect(page.text()).toContain('ask a custodian')
+    expect(page.text()).toContain('That didn\'t work, and the server gave no reason. Try again in a few minutes.')
+    expect(page.text()).not.toContain('403')
     expect(page.find('form').exists()).toBe(false)
     expect(go).not.toHaveBeenCalled()
   } finally { page.destroy() }
@@ -429,3 +430,41 @@ it('opens the dialog from the server’s list alone, without the account’s sig
     await vi.waitFor(() => expect(page.find('#acct-reauth-password').exists()).toBe(true))
   } finally { page.destroy() }
 })
+
+it('shows no title or status as a reason where the refusal has no detail', async () => {
+  const { page, button } = await passwordPage({
+    reply: async (path, init, state) => path === '/v1/me/passkeys'
+      ? new Response(JSON.stringify({ status: 403, code: 'refused', title: 'Forbidden' }), { status: 403, headers: { 'Content-Type': 'application/problem+json' } })
+      : answer(state, path, init)
+  })
+  browserKey()
+  try {
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(page.text()).toContain('the server gave no reason'))
+    expect(page.text()).not.toContain('Forbidden')
+  } finally { page.destroy() }
+})
+
+it('goes on signing in where the look at the account never answers after the save', async () => {
+  let saved = false
+  let pressed = false
+  const { page, button, go } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys') {
+        saved = true
+        return Response.json({ id: 'added' })
+      }
+      // The sign-in itself looks too; only the offer's look hangs.
+      if (path === '/v1/me' && pressed) return new Promise<Response>(() => {})
+      return answer(state, path, init)
+    }
+  })
+  browserKey()
+  try {
+    pressed = true
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledOnce(), { timeout: 8000 })
+    expect(saved).toBe(true)
+    expect(page.text()).not.toContain('next sign-in')
+  } finally { page.destroy() }
+}, 20000)

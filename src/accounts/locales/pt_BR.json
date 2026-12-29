@@ -52,5 +52,6 @@
   "nextSignIn": "A nova chave de acesso vale a partir do seu próximo login.",
   "usePasskey": "Use a chave de acesso que você já tem. Se ela estiver no celular, escolha outro dispositivo e escaneie o código.",
   "lostPasskey": "Não tem mais? Peça ajuda a outro administrador.",
-  "setUpApp": "Configure também um app autenticador, para nunca ficar sem acesso."
+  "setUpApp": "Configure também um app autenticador, para nunca ficar sem acesso.",
+  "noReason": "Não deu certo e o servidor não informou o motivo. Tente novamente em alguns minutos."
 }

@@ -52,5 +52,6 @@
   "nextSignIn": "Nový přístupový klíč platí od vašeho příštího přihlášení.",
   "usePasskey": "Použijte přístupový klíč, který už máte. Pokud je v telefonu, zvolte jiné zařízení a naskenujte kód.",
   "lostPasskey": "Už ho nemáte? Požádejte jiného správce.",
-  "setUpApp": "Nastavte si také ověřovací aplikaci, abyste nikdy nezůstali bez přístupu."
+  "setUpApp": "Nastavte si také ověřovací aplikaci, abyste nikdy nezůstali bez přístupu.",
+  "noReason": "Nepodařilo se to a server neuvedl důvod. Zkuste to znovu za několik minut."
 }

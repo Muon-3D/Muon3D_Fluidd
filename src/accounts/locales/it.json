@@ -52,5 +52,6 @@
   "nextSignIn": "La nuova passkey vale dal tuo prossimo accesso.",
   "usePasskey": "Usa la passkey che hai già. Se è sul telefono, scegli un altro dispositivo e scansiona il codice.",
   "lostPasskey": "Non ce l’hai più? Chiedi a un altro amministratore.",
-  "setUpApp": "Configura anche un’app di autenticazione, così non resti mai escluso."
+  "setUpApp": "Configura anche un’app di autenticazione, così non resti mai escluso.",
+  "noReason": "Non ha funzionato e il server non ha indicato il motivo. Riprova tra qualche minuto."
 }

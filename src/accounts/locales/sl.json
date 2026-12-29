@@ -52,5 +52,6 @@
   "nextSignIn": "Novi ključ za dostop velja od vaše naslednje prijave.",
   "usePasskey": "Uporabite ključ za dostop, ki ga že imate. Če je v telefonu, izberite drugo napravo in optično preberite kodo.",
   "lostPasskey": "Nimate ga več? Vprašajte drugega skrbnika.",
-  "setUpApp": "Nastavite še aplikacijo za preverjanje, da nikoli ne ostanete brez dostopa."
+  "setUpApp": "Nastavite še aplikacijo za preverjanje, da nikoli ne ostanete brez dostopa.",
+  "noReason": "Ni uspelo in strežnik ni navedel razloga. Poskusite znova čez nekaj minut."
 }

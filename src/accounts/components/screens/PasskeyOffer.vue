@@ -162,7 +162,9 @@ export default defineComponent({
       })
     }
 
-    const serverWords = (error: ApiProblem) => error.detail || error.title
+    // A bare status is no reason.
+    const reasonOf = (error: ApiProblem) => /^(HTTP \d+)?$/i.test(error.detail) ? '' : error.detail
+    const serverWords = (error: ApiProblem) => reasonOf(error) || words.noReason
 
     function finish () {
       if (current()) emit('done')
@@ -210,7 +212,8 @@ export default defineComponent({
           const result = await save(first).catch(async error => {
             if (!current() || !(error instanceof ApiProblem) || error.status !== 403) throw error
             refusal.value = serverWords(error)
-            const proof = await askProof(error.ext, refusal.value)
+            // Without the server's words the dialog keeps its own reason: it is asking, not giving up.
+            const proof = await askProof(error.ext, reasonOf(error))
             if (!current() || !proof) throw error
             return save(proof)
           })
@@ -220,7 +223,8 @@ export default defineComponent({
           rememberPasskey(session.account.id)
           added.value = true
           refusal.value = ''
-          const after = await staff
+          // Everything is saved: a look that hangs must not hold the sign-in up.
+          const after = await Promise.race([staff, new Promise<undefined>(resolve => setTimeout(resolve, 3000))])
           if (after) {
             if (current()) staffAfter.value = after
             return

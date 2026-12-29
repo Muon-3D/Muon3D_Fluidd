@@ -52,5 +52,6 @@
   "nextSignIn": "Der neue Passkey zählt ab deiner nächsten Anmeldung.",
   "usePasskey": "Verwende den Passkey, den du schon hast. Liegt er auf deinem Handy, wähle ein anderes Gerät und scanne den Code.",
   "lostPasskey": "Du hast ihn nicht mehr? Frag eine andere Administration.",
-  "setUpApp": "Richte auch eine Authenticator-App ein, damit du nie ausgesperrt bist."
+  "setUpApp": "Richte auch eine Authenticator-App ein, damit du nie ausgesperrt bist.",
+  "noReason": "Das hat nicht geklappt, und der Server hat keinen Grund genannt. Versuche es in ein paar Minuten erneut."
 }

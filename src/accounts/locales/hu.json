@@ -52,5 +52,6 @@
   "nextSignIn": "Az új azonosítókulcs a következő bejelentkezéstől számít.",
   "usePasskey": "Használd a már meglévő azonosítókulcsot. Ha a telefonodon van, válassz másik eszközt, és olvasd be a kódot.",
   "lostPasskey": "Már nincs meg? Kérj segítséget egy másik rendszergazdától.",
-  "setUpApp": "Állíts be hitelesítő alkalmazást is, hogy soha ne zárd ki magad."
+  "setUpApp": "Állíts be hitelesítő alkalmazást is, hogy soha ne zárd ki magad.",
+  "noReason": "Ez nem sikerült, és a kiszolgáló nem adott okot. Próbáld újra néhány perc múlva."
 }

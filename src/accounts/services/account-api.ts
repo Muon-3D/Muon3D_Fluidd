@@ -272,7 +272,6 @@ export function isUnauthorized (error: unknown): boolean {
 /** Goes to sign-in, unless this tab was just sent there (KAN-9877: never a loop). True when it went. */
 export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): boolean {
   if (!mayTripToSignIn()) return false
-  accountView()?.forgetPasskey() // The session ended: the same as signing out.
   const ret = `${window.location.pathname}${window.location.search}${window.location.hash}`
   // Sign-in hands off to `/authorize`, which comes back to `/auth/callback` with a code for this tab's PKCE state.
   import('./oauth').then(m => m.beginAuthorize(ret, false)).then(

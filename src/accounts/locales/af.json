@@ -52,5 +52,6 @@
   "nextSignIn": "Die nuwe wagwoordsleutel tel van jou volgende aanmelding af.",
   "usePasskey": "Gebruik die wagwoordsleutel wat jy reeds het. As dit op jou foon is, kies ’n ander toestel en skandeer die kode.",
   "lostPasskey": "Het jy dit nie meer nie? Vra ’n ander administrateur.",
-  "setUpApp": "Stel ook ’n verifikasieprogram op, sodat jy nooit uitgesluit word nie."
+  "setUpApp": "Stel ook ’n verifikasieprogram op, sodat jy nooit uitgesluit word nie.",
+  "noReason": "Dit het nie gewerk nie, en die bediener het geen rede gegee nie. Probeer weer oor ’n paar minute."
 }

@@ -52,5 +52,6 @@
   "nextSignIn": "Nowy klucz dostępu liczy się od następnego logowania.",
   "usePasskey": "Użyj klucza dostępu, który już masz. Jeśli jest w telefonie, wybierz inne urządzenie i zeskanuj kod.",
   "lostPasskey": "Nie masz go już? Poproś innego administratora.",
-  "setUpApp": "Skonfiguruj też aplikację uwierzytelniającą, aby nigdy nie stracić dostępu."
+  "setUpApp": "Skonfiguruj też aplikację uwierzytelniającą, aby nigdy nie stracić dostępu.",
+  "noReason": "Nie udało się, a serwer nie podał powodu. Spróbuj ponownie za kilka minut."
 }

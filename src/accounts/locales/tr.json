@@ -52,5 +52,6 @@
   "nextSignIn": "Yeni geçiş anahtarı bir sonraki oturum açışınızdan itibaren geçerli olur.",
   "usePasskey": "Zaten sahip olduğunuz geçiş anahtarını kullanın. Telefonunuzdaysa başka bir cihaz seçip kodu tarayın.",
   "lostPasskey": "Artık sizde değil mi? Başka bir yöneticiye sorun.",
-  "setUpApp": "Hesabınızdan hiç kilitli kalmamak için bir kimlik doğrulama uygulaması da kurun."
+  "setUpApp": "Hesabınızdan hiç kilitli kalmamak için bir kimlik doğrulama uygulaması da kurun.",
+  "noReason": "İşlem başarısız oldu ve sunucu bir neden bildirmedi. Birkaç dakika sonra yeniden deneyin."
 }

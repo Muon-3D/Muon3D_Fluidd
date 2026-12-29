@@ -52,5 +52,6 @@
   "nextSignIn": "La nueva llave de acceso cuenta a partir de tu próximo inicio de sesión.",
   "usePasskey": "Usa la llave de acceso que ya tienes. Si está en tu teléfono, elige otro dispositivo y escanea el código.",
   "lostPasskey": "¿Ya no la tienes? Pide ayuda a otro administrador.",
-  "setUpApp": "Configura también una app de autenticación para no quedarte nunca fuera."
+  "setUpApp": "Configura también una app de autenticación para no quedarte nunca fuera.",
+  "noReason": "No ha funcionado y el servidor no ha indicado el motivo. Inténtalo de nuevo en unos minutos."
 }

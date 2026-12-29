@@ -119,7 +119,7 @@ it.each([
 
 const hint = (id: string) => 'muon.accounts.passkey.' + id
 
-it('forgets the hint where the server ended the session', async () => {
+it('keeps the hint where the session has only run out', async () => {
   const state = memberState()
   const screen = await memberPage(AccountSecurityPage, state)
   const id = screen.context.me.value!.account.id
@@ -128,11 +128,9 @@ it('forgets the hint where the server ended the session', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ account: { id } })))
   await view.check('bearer', 'profile')
   localStorage.setItem(hint(id), 'yes')
-  localStorage.setItem(hint('other'), 'yes')
   sessionStorage.clear()
   expect(redirectToSignIn(() => {})).toBe(true)
-  expect(localStorage.getItem(hint(id))).toBeNull()
-  expect(localStorage.getItem(hint('other'))).toBe('yes')
+  expect(localStorage.getItem(hint(id))).toBe('yes')
   view.close()
 })
 

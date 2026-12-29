@@ -52,5 +52,6 @@
   "nextSignIn": "De nieuwe passkey telt vanaf je volgende aanmelding.",
   "usePasskey": "Gebruik de passkey die je al hebt. Staat die op je telefoon, kies dan een ander apparaat en scan de code.",
   "lostPasskey": "Heb je hem niet meer? Vraag een andere beheerder.",
-  "setUpApp": "Stel ook een authenticator-app in, zodat je nooit buitengesloten raakt."
+  "setUpApp": "Stel ook een authenticator-app in, zodat je nooit buitengesloten raakt.",
+  "noReason": "Dat is niet gelukt en de server gaf geen reden. Probeer het over een paar minuten opnieuw."
 }

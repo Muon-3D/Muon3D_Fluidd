@@ -52,5 +52,6 @@
   "nextSignIn": "A nova chave de acesso conta a partir do próximo início de sessão.",
   "usePasskey": "Use a chave de acesso que já tem. Se estiver no telemóvel, escolha outro dispositivo e leia o código.",
   "lostPasskey": "Já não a tem? Peça ajuda a outro administrador.",
-  "setUpApp": "Configure também uma aplicação de autenticação, para nunca ficar sem acesso."
+  "setUpApp": "Configure também uma aplicação de autenticação, para nunca ficar sem acesso.",
+  "noReason": "Não funcionou e o servidor não indicou o motivo. Tente novamente dentro de alguns minutos."
 }

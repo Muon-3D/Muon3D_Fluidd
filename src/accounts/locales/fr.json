@@ -52,5 +52,6 @@
   "nextSignIn": "La nouvelle clé d’accès compte à partir de votre prochaine connexion.",
   "usePasskey": "Utilisez la clé d’accès que vous avez déjà. Si elle est sur votre téléphone, choisissez un autre appareil et scannez le code.",
   "lostPasskey": "Vous ne l’avez plus ? Demandez à un autre administrateur.",
-  "setUpApp": "Configurez aussi une application d’authentification pour ne jamais rester bloqué."
+  "setUpApp": "Configurez aussi une application d’authentification pour ne jamais rester bloqué.",
+  "noReason": "Cela n’a pas fonctionné et le serveur n’a donné aucune raison. Réessayez dans quelques minutes."
 }
