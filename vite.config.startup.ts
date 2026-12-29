@@ -123,8 +123,9 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
      With a loader, only fail() may recover until the handoff to Vue. Keep the
      hook present so the router cannot fall back to its old reload path. */
   var mounted = false
+  var startupReloadIssued = false
   window.muonAssetRecovery = function (leave) {
-    if (loader && !mounted) return false
+    if (startupReloadIssued || (loader && !mounted)) return false
     return muonAssetRecovery(realEnv(leave))
   }
   /* A second stalled load can outlast the 60 s stamp. Remember how this document arrived. */
@@ -246,6 +247,7 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
       return pending() && !(idle === true && resumed) && !pressed && navigator.onLine !== false && href === window.location.href
     }
     env.reloaded = function () {
+      startupReloadIssued = true
       waiting = false
       /* reload() can return without leaving. Allow late work after the same
          grace period, with manual retry for a missed import. Keep attempted set. */

@@ -563,6 +563,8 @@ it('keeps late main out after an issued reload and pagehide', async () => {
   p.page.dispatchEvent(new Event('pagehide'))
   await tick(limit)
   expect(p.page.muonStartup!.mount()).toBe(false)
+  p.page.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(p.page.muonStartup!.pending()).toBe(false)
   expect(sessionStorage.getItem('muon.startupReload')).toBe('1')
 })
 
@@ -588,6 +590,10 @@ it('reopens a reload that never left after five seconds without another automati
   expect(p.page.muonStartup!.mount()).toBe(true)
   expect(p.failed()).toBe(false)
   expect(sessionStorage.getItem('muon.startupReload')).toBeNull()
+  // Even after the stamp expires, the router must not issue a second reload here.
+  expect(p.page.muonAssetRecovery()).toBe(false)
+  await tick(limit)
+  expect(p.location.reload).toHaveBeenCalledOnce()
 })
 
 it('closes handoff as soon as reload returns, before its promise settles', async () => {
