@@ -84,6 +84,7 @@
         <div
           ref="stage"
           class="camera-stage"
+          :class="{ 'camera-stage--full': full }"
           data-tid="camera-stage"
           @error.capture="onStreamError"
         >
@@ -149,11 +150,19 @@
             </button>
           </div>
 
+          <no-way-line
+            v-if="full"
+            class="camera-stage__reach"
+            :target="stopTarget"
+            :name="stopName"
+          />
+
           <div
-            v-if="!streamError"
+            v-if="!streamError || full"
             class="camera-stage__glass"
           >
             <button
+              v-if="!streamError"
               type="button"
               class="camera-stage__pill"
               data-tid="camera-stage-snapshot"
@@ -175,7 +184,7 @@
                 name="expand"
                 small
               />
-              Full screen
+              {{ full ? 'Exit full screen' : 'Full screen' }}
             </button>
           </div>
         </div>
@@ -319,6 +328,8 @@ import OverviewMixin from '@/mixins/overview'
 import CameraItem from '@/components/widgets/camera/CameraItem.vue'
 import CameraSettings from '@/components/camera/manage/CameraSettings.vue'
 import ProtectedNotice from '@/components/common/ProtectedNotice.vue'
+import NoWayLine from '@/components/layout/NoWayLine.vue'
+import { openPrinter, NO_NAME } from '@/services/control/emergency-stop'
 import { jobTitle } from '@/services/jobs/model'
 import { EventBus } from '@/eventBus'
 import { settingsPrinter } from '@/services/settings/printer'
@@ -338,9 +349,10 @@ import type { WebcamConfig } from '@/store/webcams/types'
  * tile (on a phone, in the tile's ··· menu), without the credentials its
  * addresses may carry. What's printing is the header's second line.
  */
-@Component({ components: { CameraItem, CameraSettings, ProtectedNotice } })
+@Component({ components: { CameraItem, CameraSettings, ProtectedNotice, NoWayLine } })
 export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   detailsOpen = false
+  full = false
   /** The stream's picture failed to load; Retry draws it again. */
   streamError = false
   attempt = 0
@@ -354,6 +366,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
 
   @Watch('printerGeneration')
   onPrinterSwitch () {
+    this.leaveFullScreen()
     this.detailsOpen = false
     this.streamError = false
     if (!this.protectionKnown) this.watchAccess()
@@ -404,6 +417,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
 
   @Watch('camera')
   onCameraChange () {
+    if (!this.camera) this.leaveFullScreen()
     this.streamError = false
   }
 
@@ -584,6 +598,8 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     EventBus.bus.$on('camera-snapshot', this.snapshot)
     EventBus.bus.$on('camera-fullscreen', this.fillScreen)
     document.addEventListener('click', this.onDocumentClick)
+    document.addEventListener('fullscreenchange', this.onFullscreenChange)
+    document.addEventListener('keydown', this.onKeydown)
   }
 
   beforeDestroy () {
@@ -592,6 +608,9 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     EventBus.bus.$off('camera-snapshot', this.snapshot)
     EventBus.bus.$off('camera-fullscreen', this.fillScreen)
     document.removeEventListener('click', this.onDocumentClick)
+    document.removeEventListener('fullscreenchange', this.onFullscreenChange)
+    document.removeEventListener('keydown', this.onKeydown)
+    this.leaveFullScreen()
   }
 
   onDocumentClick (event: MouseEvent) {
@@ -600,11 +619,39 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     this.closeDetails()
   }
 
+  stopTarget () {
+    return openPrinter(this.$store)
+  }
+
+  get stopName () {
+    const target = this.stopTarget()
+    return target?.savedName ?? target?.name ?? NO_NAME
+  }
+
+  onKeydown (event: KeyboardEvent) {
+    if (event.key === 'Escape' && !event.defaultPrevented) this.leaveFullScreen()
+  }
+
+  onFullscreenChange () {
+    if (document.fullscreenElement !== document.documentElement) this.full = false
+  }
+
+  leaveFullScreen () {
+    if (!this.full) return
+    this.full = false
+    if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {})
+  }
+
   fillScreen () {
-    const stage = this.$refs.stage as HTMLElement | undefined
-    if (!stage) return
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-    else stage.requestFullscreen?.().catch(() => {})
+    if (this.full) return this.leaveFullScreen()
+    if (!this.$refs.stage || document.fullscreenElement) return
+    // Keep the page's one header stop and its notice in the fullscreen element. On phones
+    // without the API (or if declined), the picture still fills the page under the bar.
+    this.full = true
+    document.documentElement.requestFullscreen?.().then(() => {
+      // Navigation may have finished before the browser answered.
+      if (!this.full && document.fullscreenElement === document.documentElement) return document.exitFullscreen()
+    }).catch(() => {})
   }
 
   /**
@@ -868,8 +915,32 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
     background: #0b0d0e;
   }
 
-  .camera-stage:fullscreen {
+  .camera-page .camera-stage.camera-stage--full {
+    position: fixed;
+    z-index: 100;
+    inset: var(--muon-bar-height) 0 0;
+    min-height: 0;
     background: #000;
+  }
+
+  // A filter on the page would anchor the fixed stage to the old tile area on disconnect.
+  // Keep the stale picture grey and leave the page's inert state alone.
+  .camera-page.muon-stale:has(.camera-stage--full) {
+    filter: none;
+
+    .camera-stage__item { filter: grayscale(0.5); }
+  }
+
+  .camera-stage__reach {
+    position: absolute;
+    top: 66px;
+    max-width: min(620px, calc(100% - 24px));
+    border-radius: 14px;
+    pointer-events: none;
+
+    &:not(:has(.stop-no-way__held)) {
+      background: var(--m3d-surface);
+    }
   }
 
   .camera-stage__item {
@@ -890,10 +961,6 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
       margin: 0 auto;
       object-fit: contain;
     }
-  }
-
-  .camera-stage:fullscreen .camera-stage__item :deep(.camera-image) {
-    max-height: 100vh;
   }
 
   .camera-stage__live,
@@ -1012,6 +1079,24 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
 
     .camera-stage__item :deep(.camera-image) {
       max-height: calc(100vh - 300px);
+    }
+  }
+
+  .camera-stage--full .camera-stage__item :deep(.camera-image) {
+    max-height: calc(100vh - var(--muon-bar-height));
+    max-height: calc(100dvh - var(--muon-bar-height));
+  }
+</style>
+
+<style lang="scss">
+  // Lift the picture over the rail and tabs, keeping the bar and the page's dialogs above it.
+  :where(.muon-shell:has(.camera-stage--full)) {
+    .muon-content { z-index: 100 !important; }
+    .v-app-bar.app-header { z-index: 101 !important; }
+
+    .stop-notice {
+      max-height: calc(100dvh - var(--muon-bar-height) - 24px);
+      overflow-y: auto;
     }
   }
 </style>
