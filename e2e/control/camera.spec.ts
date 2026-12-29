@@ -354,7 +354,7 @@ test.describe('KAN-12882 camera full screen', () => {
       await onTop(page, 'connection-reconnecting')
       await isolated(page, points, isMobile)
       await page.getByTestId('camera-stage-fullscreen').click()
-      await expect(page.locator('.camera-page')).toHaveAttribute('inert', '')
+      await expect(page.locator('.camera-page')).toHaveAttribute('inert')
       await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true)
       await expect(page.locator('.camera-stage--full')).toHaveCount(0)
     })
@@ -476,34 +476,33 @@ test.describe('KAN-12882 camera full screen', () => {
     await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true)
   })
 
-  test('the notice and Try again stay in the picture', async ({ page, open }) => {
-    const printer = await withCameras(page, [CHAMBER])
-    printer.state.dropOn['printer.emergency_stop'] = true
-    await page.route('**/printer/emergency_stop', route => route.abort('connectionrefused'))
-    await open('/camera')
-    const stop = await expand(page)
-    // Decline new sockets while the page's socket stays open.
-    printer.state.offline = true
-    await stop.click()
-    const notice = page.getByTestId('stop-notice')
-    await expect(notice).toContainText('Still trying.')
-    await onTop(page, 'stop-notice')
-    await expect(notice).toContainText('will not be sent later')
-    await onTop(page, 'stop-try-again')
-    await onTop(page, 'camera-stage-fullscreen')
-    await onTop(page, 'header-stop')
-    const { width, height } = page.viewportSize()!
-    await page.setViewportSize({ width: height, height: width })
-    await onTop(page, 'stop-notice')
-    await onTop(page, 'stop-try-again')
-    await onTop(page, 'camera-stage-fullscreen')
-    await onTop(page, 'header-stop')
-    expect(printer.called('printer.emergency_stop')).toHaveLength(1)
-    printer.state.dropOn['printer.emergency_stop'] = false
-    printer.state.answers['printer.emergency_stop'] = 'ok'
-    await notice.getByRole('button', { name: 'Try again' }).click()
-    await expect(notice).toContainText('stopped.')
-    await onTop(page, 'stop-notice')
-    expect(printer.called('printer.emergency_stop')).toHaveLength(2)
-  })
+  for (const orientation of ['portrait', 'landscape'] as const) {
+    test(`the notice and Try again stay in the picture in ${orientation}`, async ({ page, open }) => {
+    // Before full screen: a native full-screen window can't be resized.
+      const { width, height } = page.viewportSize()!
+      if ((width > height) !== (orientation === 'landscape')) await page.setViewportSize({ width: height, height: width })
+      const printer = await withCameras(page, [CHAMBER])
+      printer.state.dropOn['printer.emergency_stop'] = true
+      await page.route('**/printer/emergency_stop', route => route.abort('connectionrefused'))
+      await open('/camera')
+      const stop = await expand(page)
+      // Decline new sockets while the page's socket stays open.
+      printer.state.offline = true
+      await stop.click()
+      const notice = page.getByTestId('stop-notice')
+      await expect(notice).toContainText('Still trying.')
+      await onTop(page, 'stop-notice')
+      await expect(notice).toContainText('will not be sent later')
+      await onTop(page, 'stop-try-again')
+      await onTop(page, 'camera-stage-fullscreen')
+      await onTop(page, 'header-stop')
+      expect(printer.called('printer.emergency_stop')).toHaveLength(1)
+      printer.state.dropOn['printer.emergency_stop'] = false
+      printer.state.answers['printer.emergency_stop'] = 'ok'
+      await notice.getByRole('button', { name: 'Try again' }).click()
+      await expect(notice).toContainText('stopped.')
+      await onTop(page, 'stop-notice')
+      expect(printer.called('printer.emergency_stop')).toHaveLength(2)
+    })
+  }
 })
