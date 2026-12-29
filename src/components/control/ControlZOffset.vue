@@ -14,8 +14,8 @@
     <div class="zoff__nudges">
       <button
         v-for="n in nudges"
-        v-command-press
         :key="n"
+        v-command-press
         type="button"
         class="cbtn"
         :aria-label="n < 0 ? `Nozzle ${Math.abs(n)} mm closer` : `Nozzle ${n} mm further`"

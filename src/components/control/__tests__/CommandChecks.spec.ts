@@ -358,8 +358,10 @@ describe('idle filament macros', () => {
   it.each(['filament', 'toolhead', 'picker', 'section'])('times and checks the load button in %s', async entry => {
     define('LOAD_FILAMENT', 'Z_PARK')
     define('Z_PARK', 'G0 Z140')
-    const w = entry === 'picker' ? show((await import('@/components/overview/MaterialPicker.vue')).default)
-      : entry === 'section' ? show((await import('../FilamentSection.vue')).default)
+    const w = entry === 'picker'
+      ? show((await import('@/components/overview/MaterialPicker.vue')).default)
+      : entry === 'section'
+        ? show((await import('../FilamentSection.vue')).default)
         : show((await import('@/components/m1/M1PartOptions.vue')).default, false, {}, { part: entry })
     const id = entry === 'picker' ? 'material-load' : entry === 'section' ? 'load-filament' : 'm1-load'
     const button = w.find('[data-tid="' + id + '"]')

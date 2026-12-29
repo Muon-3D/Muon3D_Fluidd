@@ -654,11 +654,13 @@ export default class M1Parts extends Mixins(ControlMixin) {
     }
     // The read may finish after the next press or after the selection changed.
     const wait = this.handMoveWait()
-    const sent = press ? this.moveTo(place, {
-      expired: press.expired,
-      current: () => press === this.dragPress && drag.printer === this.panelTarget && drag.part === this.movable,
-      refused: reason => { if (press === this.dragPress) this.refused = reason }
-    }) : this.moveTo(place)
+    const sent = press
+      ? this.moveTo(place, {
+        expired: press.expired,
+        current: () => press === this.dragPress && drag.printer === this.panelTarget && drag.part === this.movable,
+        refused: reason => { if (press === this.dragPress) this.refused = reason }
+      })
+      : this.moveTo(place)
     if (!sent && !this.refused) this.refused = `Not moved: ${wait || this.refusalFor(place)}`
   }
 

@@ -46,8 +46,8 @@
             What's loaded?
           </p>
           <button
-            v-command-press
             v-if="loadMacro"
+            v-command-press
             type="button"
             class="matp__icon-btn"
             :disabled="!klippyReady || loadPlan.kind === 'none'"
@@ -62,8 +62,8 @@
             />
           </button>
           <button
-            v-command-press
             v-if="unloadMacro"
+            v-command-press
             type="button"
             class="matp__icon-btn"
             :disabled="!klippyReady || unloadPlan.kind === 'none'"
