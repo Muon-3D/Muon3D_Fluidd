@@ -14,7 +14,7 @@ it('serves the frame icons from the same optimized dependency as the page icons'
     resolve: loaded!.config.resolve,
     cacheDir,
     server: { middlewareMode: true, ws: false, watch: null, preTransformRequests: false },
-    optimizeDeps: { entries: ['src/globals.ts', 'src/icons/more.ts'] }
+    optimizeDeps: { ...loaded!.config.optimizeDeps, entries: ['src/globals.ts', 'src/icons/more.ts'] }
   })
   try {
     const frame = await server.transformRequest('/src/globals.ts')
@@ -22,6 +22,7 @@ it('serves the frame icons from the same optimized dependency as the page icons'
     const icons = page!.code.match(/from "([^"]*\/deps\/@mdi_js\.js[^"]*)"/)
     expect(icons).toBeTruthy()
     expect(frame!.code).toContain(icons![0])
+    expect((await server.transformRequest(icons![1]))?.code).toContain('mdiCheck')
   } finally {
     await server.close()
     rmSync(cacheDir, { recursive: true })

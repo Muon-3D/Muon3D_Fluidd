@@ -74,6 +74,9 @@ function copyScenes (): Plugin {
 
 const MDNS_NAME = 'muon-m1-serialnumberhere.local'
 
+// Rollup needs a separate frame for tree-shaking. Vite dev would serve 17 MB of icons and inline source map.
+const frameIcons = '@mdi/js/mdi.js?frame'
+
 export default defineConfig(async ({ command, mode }) => {
   const testing = mode === 'test' || !!process.env.VITEST
   // The e2e harness (E2E=1): one vite per worktree and port, see e2e/ports.ts.
@@ -228,6 +231,7 @@ export default defineConfig(async ({ command, mode }) => {
   resolve: {
     alias: [
       { find: '@', replacement: path.resolve(__dirname, './src') },
+      ...(command === 'serve' ? [{ find: frameIcons, replacement: '@mdi/js' }] : []),
       // One Vue for everyone. A package that asks for it with require() is given another file than one that imports it,
       // so the main file carried the whole of Vue twice (KAN-13770).
       ...(testing ? [] : [{ find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm.js' }])
@@ -259,19 +263,21 @@ export default defineConfig(async ({ command, mode }) => {
   // - every page's imports are scanned up front, so opening a lazily loaded
   //   route (Console, History…) can't find a new dependency and reload;
   // - no HMR, so an edit while tests run doesn't reload them either.
-  ...(e2e ? {
-    cacheDir: `.vite-e2e/${process.env.E2E_PORT || '8090'}`,
+  ...(e2e ? { cacheDir: `.vite-e2e/${process.env.E2E_PORT || '8090'}` } : {}),
+  optimizeDeps: {
+    // Scan the bare package only. An entry under the alias itself would put '?' in the optimized filename.
+    ...(command === 'serve' ? { exclude: [frameIcons] } : {}),
     // Workers are entries too: no page imports parseGcode.worker.ts, so its shlex was only found when the
     // first test opened a file, which re-optimised and reloaded every open page (KAN-4976).
-    optimizeDeps: {
+    ...(e2e ? {
       entries: ['index.html', 'src/**/*.vue', 'src/workers/*.ts'],
       // The dev service worker (src/sw.ts) and virtual:pwa-register load workbox at runtime, and the scan can't
       // see through either. Without these, the first page that registers the worker re-optimised and reloaded
       // every open page mid-run; a spec that had imported src/ itself then held a second Vue with no $socket
       // (KAN-9149, route-bt-label-icon, upload-feedback, usb on shard 3).
       include: ['workbox-precaching', 'workbox-core', 'workbox-routing', 'workbox-strategies', 'workbox-expiration', 'workbox-recipes', 'workbox-window']
-    }
-  } : {}),
+    } : {})
+  },
 
   build: {
     // Only the printer release job needs this inventory. Hosted builds must not
