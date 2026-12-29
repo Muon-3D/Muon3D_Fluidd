@@ -50,6 +50,8 @@ export interface PrinterTile {
   /** A dated observation, excluded from current status and finish estimates. */
   stale?: boolean;
   startBlocked?: boolean;
+  /** Keep print actions in place when a failed read changes the connection label. */
+  lastPrint?: 'printing' | 'paused';
   lastContactAt?: number;
   key: string;
   entry: DirectoryEntry;
@@ -143,6 +145,16 @@ export const CONNECTING_LIMIT_MS = 20000
  */
 export class ConnectingWatch {
   private since = new Map<string, number>()
+  private relayDue: number | null = null
+
+  /** Reuse the page's one timer when a reading will expire between presence ticks. */
+  watchRelay (due: number) {
+    this.relayDue = Math.min(this.relayDue ?? due, due)
+  }
+
+  beginPage () {
+    this.relayDue = null
+  }
   /** The keys read since the last sweep. */
   private touched = new Set<string>()
 
@@ -172,13 +184,14 @@ export class ConnectingWatch {
 
   /** Forgets everything, as when the signed-in account changes. */
   reset (): void {
+    this.relayDue = null
     this.since.clear()
     this.touched.clear()
   }
 
   /** Ms until the next waiting tile runs out, or null when none is waiting. */
   nextDue (now: number): number | null {
-    let next: number | null = null
+    let next = this.relayDue === null ? null : Math.max(0, this.relayDue - now)
     for (const at of this.since.values()) {
       const left = at + CONNECTING_LIMIT_MS - now
       if (left > 0 && (next === null || left < next)) next = left
@@ -292,14 +305,15 @@ export function needsYou (state: TileState): boolean {
 
 /** A print from a printer's status read: through Muon3D, or on this network (status.ts). */
 function statusJob (s: PrinterStatus | undefined): TileJob | null {
-  if (!s || (!s.reachable && s.error !== 'reconnecting') || !s.filename) return null
+  if (!s || (!s.reachable && s.error !== 'reconnecting' && !s.lastContactAt)) return null
+  if (!s.filename && s.state !== 'printing' && s.state !== 'paused') return null
   const progress = typeof s.progress === 'number' ? Math.floor(s.progress * 100) : null
   const elapsed = s.printDuration ?? 0
   const secondsLeft = s.progress && s.progress > 0 && elapsed > 0
     ? Math.max(0, elapsed / s.progress - elapsed)
     : null
   return {
-    file: s.filename,
+    file: s.filename ?? null,
     progress,
     secondsLeft,
     layer: s.layer ?? null,
@@ -392,10 +406,18 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   // Keep a real local session or live Bluetooth job independent of that read.
   const last = e.cloud && src.status[e.cloud.id]
   const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
-  const stale = last?.via === 'relay' && last.reachable && now - last.updatedAt >= 30000 &&
-    e.active !== 'local' && !e.route && ['printing', 'paused', 'ready', 'error'].includes(state)
+  const relay = last?.via === 'relay' && last.reachable && e.active !== 'local' && !e.route
+  const age = relay ? now - last.updatedAt : 0
+  const invalid = !Number.isFinite(age) || age < 0
+  const stale = (invalid || age >= 30000) && ['printing', 'paused', 'ready', 'error'].includes(state)
+  if (relay && !invalid && age < 30000) src.connecting?.watchRelay(last.updatedAt + 30000)
+  const lastPrint = last?.lastContactAt && !last.reachable && !e.lan && !e.route && e.active !== 'local' &&
+    (state === 'offline' || state === 'reconnecting' || state === 'unreachable') &&
+    (last.state === 'printing' || last.state === 'paused') ? last.state : undefined
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
+  const startBlocked = state === 'ready' && e.active !== 'local' && !foreign &&
+    (!status?.reachable || !['idle', 'standby', 'complete', 'cancelled', 'ready'].includes(status.state ?? '') || !!(e.active && src.activeJob))
   const nozzle = foreign?.temps.find(t => t.id === 'nozzle')
   const bed = foreign?.temps.find(t => t.id === 'bed')
   const foreignTemps = { nozzle: nozzle?.actual ?? null, nozzleTarget: nozzle?.target ?? null, bed: bed?.actual ?? null, bedTarget: bed?.target ?? null }
@@ -408,8 +430,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
         layers: null,
         ...foreignTemps
       }
-    : e.active ? src.activeJob ?? (stale ? statusJob(status) : null) : statusJob(status)
-  if (stale && job) job = { ...job, secondsLeft: null }
+    : e.active ? src.activeJob ?? (stale || lastPrint ? statusJob(status) : null) : statusJob(status)
+  if ((stale || lastPrint) && job) job = { ...job, secondsLeft: null }
   const temps = foreign ? (foreign.temps.length ? foreignTemps : null) : e.active ? src.activeTemps ?? (stale ? statusTemps(status) : null) ?? job : statusTemps(status)
   const parts = printerNameParts(e.name)
   const viaBluetooth = e.route === 'bluetooth'
@@ -435,7 +457,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   }
   let detail: string
   if (stale) {
-    label = lastReading(state, job, now - last.updatedAt)
+    label = invalid || startBlocked ? listingText('checking') : lastReading(state, job, age)
     detail = jobName(job?.file ?? null) ?? ''
   } else if (state === 'unconfirmed') {
     detail = e.detail
@@ -476,8 +498,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     suffix: parts.suffix,
     state,
     stale,
-    startBlocked: state === 'ready' && e.active !== 'local' && !foreign &&
-      !(e.lan?.health?.state === 'ready' || (status?.reachable && ['idle', 'standby', 'complete', 'cancelled', 'ready'].includes(status.state ?? ''))),
+    startBlocked,
+    lastPrint,
     tone: stale ? 'off' : TONES[state],
     label,
     detail,
@@ -523,6 +545,7 @@ function group (id: string, name: string, tiles: PrinterTile[], editable: boolea
 export function printersPage (src: PageSources): PrintersPage {
   const groups: TileGroup[] = []
   const offline: PrinterTile[] = []
+  src.connecting?.beginPage()
   const all: PrinterTile[] = []
 
   // I-133: a printer in one of your groups keeps its place there when it goes

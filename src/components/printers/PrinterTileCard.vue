@@ -397,14 +397,15 @@ export default class PrinterTileCard extends Vue {
    * Start and a non-cloud (LAN or Bluetooth) entry are untouched (KAN-9761, KAN-9771).
    */
   get primaryHidden (): boolean {
-    return this.isPrintingVisual ? cloudControlBlocked(this.tile.entry?.cloud) : !canStart(this.tile)
+    return this.tile.lastPrint || this.isPrintingVisual ? cloudControlBlocked(this.tile.entry?.cloud) : !canStart(this.tile)
   }
 
   get primaryAction (): { id: 'pause' | 'resume' | 'start', label: string, disabled: boolean } {
-    if (this.tile.state === 'printing') {
+    const state = this.tile.lastPrint ?? this.tile.state
+    if (state === 'printing') {
       return { id: 'pause', label: 'Pause', disabled: this.controlBusy }
     }
-    if (this.tile.state === 'paused') {
+    if (state === 'paused') {
       return { id: 'resume', label: 'Resume', disabled: this.controlBusy }
     }
     return {

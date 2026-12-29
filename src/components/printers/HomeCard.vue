@@ -32,12 +32,27 @@
       />
     </div>
     <div class="hcard__meta">
-      <div class="hcard__title"
-        :class="{ 'hcard__title--dated': tile.stale }">
+      <div
+        v-if="tile.stale && !noAccess"
+        class="hcard__reading"
+      >
+        <tone-pill
+          :tone="pill.tone"
+          data-tid="card-state-pill"
+        >
+          {{ pill.label }}
+        </tone-pill>
+        <span
+          v-for="line in tile.heaterLines"
+          :key="line"
+        >{{ line }}</span>
+      </div>
+      <div class="hcard__title">
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
         <tone-pill
+          v-if="!tile.stale || noAccess"
           :tone="pill.tone"
           data-tid="card-state-pill"
         >
@@ -248,9 +263,8 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   }
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
-    state: offline || noAccess
-      ? 'offline'
-      : tile.state === 'printing' || tile.state === 'paused' ? tile.state : canStart(tile) ? 'idle' : 'offline',
+    state: noAccess ? 'offline' : tile.lastPrint ?? (offline ? 'offline'
+      : tile.state === 'printing' || tile.state === 'paused' ? tile.state : canStart(tile) ? 'idle' : 'offline'),
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
     hasConnection: true,
@@ -312,7 +326,7 @@ function cardMenuContext (
       card.facts.bluetoothPaired || !!rememberedName(id) ||
       actions.some(action => action.id === 'retry-bluetooth' && !action.disabled)
     ),
-    state: busy && !tile.stale ? 'offline' : menuContext.state
+    state: busy && menuContext.state === 'idle' ? 'offline' : menuContext.state
   }
 }
 
@@ -637,7 +651,7 @@ export default class HomeCard extends Vue {
   }
 
   get detail () {
-    if (this.tile.stale && !this.noAccess) return this.tile.heaterLines?.join(' · ') || this.tile.detail
+    if (this.tile.stale && !this.noAccess) return this.tile.detail
     return this.baseDetail + this.percentSuffix
   }
 
@@ -815,8 +829,29 @@ export default class HomeCard extends Vue {
     }
   }
 
-  .hcard__title--dated { flex-wrap: wrap; }
-  .hcard__title--dated + .hcard__line .hcard__detail span { white-space: normal; }
+  // In the bottom of the picture well so a dated reading never moves the next card.
+  .hcard__reading {
+    position: absolute;
+    top: 218px;
+    left: 14px;
+    right: 14px;
+    transform: translateY(-100%);
+    display: grid;
+    justify-items: start;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--m3d-surface);
+    color: var(--m3d-text-muted);
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+
+    .tone-pill {
+      height: auto;
+      min-height: 24px;
+      white-space: normal;
+    }
+  }
 
   .hcard__detail {
     display: flex;
