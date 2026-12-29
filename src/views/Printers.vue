@@ -503,6 +503,7 @@ import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { sinceAllPrinters } from '@/services/printer-pages/generation'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
+  canStart,
   type PrinterTile,
   type TileGroup
 } from '@/services/printers-page/model'
@@ -1197,6 +1198,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       return this.openEntry(tile.entry)
     }
     if (action === 'start') {
+      if (!canStart(tile)) return
       if (tile.entry.active) {
         const home = printerHomePath()
         this.$router.push(home === '/' ? '/' : `${home}/jobs`).catch(() => {})

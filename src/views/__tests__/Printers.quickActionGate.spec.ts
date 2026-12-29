@@ -8,7 +8,7 @@ const onQuickAction = (Printers as unknown as { options: { methods: { onQuickAct
 function run (role: string | null | undefined, action: 'pause' | 'resume' | 'start', cloud = true) {
   const control = vi.fn()
   const ctx = { control, pausePrint: vi.fn(), resumePrint: vi.fn(), openEntry: vi.fn(), $router: { push: vi.fn(() => Promise.resolve()) } }
-  const tile = { entry: { active: 'cloud', ...(cloud ? { cloud: { id: 'hazel', role } } : {}) } }
+  const tile = { state: 'ready', entry: { active: 'cloud', ...(cloud ? { cloud: { id: 'hazel', role } } : {}) } }
   onQuickAction.call(ctx, tile, action)
   return { control, ctx }
 }
