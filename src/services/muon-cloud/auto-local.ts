@@ -5,8 +5,7 @@
  */
 import type { InstanceConfig } from '@/store/config/types'
 import type { PrinterSocket, PrinterTransport } from '@/services/managed-transport/types'
-import { networkState, onNetworkBack } from '@/services/connection/network'
-import { onStopPressed } from '@/services/print-start/interrupt'
+import { networkState } from '@/services/connection/network'
 import { noteDifferentPrinter } from './activate'
 import { compareIdentity, verifyLocalIdentity } from './identity-check'
 import { switchBusy } from './switch-busy'
@@ -18,7 +17,7 @@ type Candidate = InstanceConfig | (PrinterTransport & { addr?: string })
 type Check = () => boolean
 
 /** Only the expected key, at the very origin the page would open. Activation checks it again. */
-async function openProbe (id: string, candidate: Candidate, wanted: Check): Promise<PrinterSocket | null> {
+async function openProbe (id: string, candidate: Candidate, wanted: Check, signal: AbortSignal): Promise<PrinterSocket | null> {
   if ('openWebSocket' in candidate) {
     // WebTransport is already pinned. Check who answered on that session, as on the eventual open.
     const reply = await candidate.fetch('/server/muon/identity')
@@ -36,7 +35,7 @@ async function openProbe (id: string, candidate: Candidate, wanted: Check): Prom
   if (api.protocol !== 'https:' && !(api.protocol === 'http:' && location.protocol === 'http:')) return null
   const url = api.origin.replace(/^http/, 'ws') + '/websocket'
   if (candidate.apiUrl.replace(/\/$/, '') !== api.origin || candidate.socketUrl !== url) return null
-  const identity = await verifyLocalIdentity(api.origin, [id])
+  const identity = await verifyLocalIdentity(api.origin, [id], undefined, undefined, signal)
   if (!wanted()) return null
   // KAN-9809 still applies to a background check. Retire the stale address quietly.
   if (identity.verdict === 'mismatch') noteDifferentPrinter(candidate.name, id, api.hostname, identity.foundId, identity.foundName, true)
@@ -75,12 +74,10 @@ export async function tryLocalUpgrade (
   if (!wanted()) return false
   // A browser can serialize handshakes to one host. Release this one's slot on a press, even mid-dial.
   signal.addEventListener('abort', cancel)
-  const offStop = onStopPressed(interrupt)
-  const offNetwork = onNetworkBack(interrupt)
   const watch = setInterval(() => { if (!wanted()) cancel() }, 1000)
   try {
     timer = setTimeout(cancel, ANSWER_MS)
-    openProbe(id, candidate, wanted).then(opened => {
+    openProbe(id, candidate, wanted, signal).then(opened => {
       if (!opened) return cancel()
       if (ended) return opened.close()
       socket = opened
@@ -116,7 +113,5 @@ export async function tryLocalUpgrade (
     cancel()
     signal.removeEventListener('abort', cancel)
     clearInterval(watch)
-    offStop()
-    offNetwork()
   }
 }

@@ -169,12 +169,22 @@ export class AutoRouteWaits {
   }
 }
 
+export interface AutoMove extends AbortController {
+  /** KAN-14567: once release starts, a stop or a network return cannot undo the handover. */
+  taken?: boolean
+}
+
 /** A person's Try again starts the chosen printer afresh. Never inferred from an automatic open. */
 const retryListeners = new Set<(key: string) => void>()
 
 export function onTryAgain (listener: (key: string) => void): () => void {
   retryListeners.add(listener)
   return () => { retryListeners.delete(listener) }
+}
+
+// KAN-14567: the mounted Auto controller owns upgrades even between socket retries.
+export function autoRunning () {
+  return retryListeners.size > 0
 }
 
 export function retryAuto (printerId?: string | null) {
