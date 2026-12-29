@@ -169,7 +169,7 @@ printer before trusting it. This page says what holds that, and what to do when 
    name or one that has not answered in this session, no cloud, Bluetooth, held or other way), the line beside its stop says so
    before a press, and a press says from the start that it did not reach it (KAN-14730, `noWay` in `stop-ways.ts`). In doubt
    nothing is said. "Did NOT reach" holds only while true: once a try is answered, or leaves over an open connection or a way
-   found since, the ordinary words apply. In a menu the line's room is decided as the menu opens and kept until it closes,
+   found since, the ordinary words apply. With a sign-in kept here and not refused it is in doubt. In a menu the line's room is decided as the menu opens and kept until it closes,
    and on a printer's page it is kept once taken: no row moves under a finger. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
    when a list shows the printer anew, or when anything answers by its id.
    A stop is said to be sent to an address only where it was answered or went over an open connection, or, at a plain

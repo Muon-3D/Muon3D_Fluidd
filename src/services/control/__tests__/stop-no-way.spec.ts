@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
 import { agreedWords } from '@/components/layout/stop-words'
 import { cloudState } from '@/services/muon-cloud/state'
+import { storeToken } from '@/services/muon-cloud/api'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { forgetTries, noteLanTry, noteNameTry, triesOf } from '@/services/muon-cloud/secure-tries'
 import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopAnswer, type StopReport, type StopTarget, type StopWay } from '../emergency-stop'
@@ -64,6 +65,7 @@ beforeEach(() => {
   discoveryState.cloudChecked = true
   cloudState.account = null
   cloudState.ready = true
+  storeToken(null)
   m.open.mockReturnValue(false)
   m.held.mockReturnValue(null)
   m.background.mockReturnValue(false)
@@ -79,6 +81,7 @@ describe('whether it is a fact that nothing from this page can reach a printer',
   it.each([
     ['signed in', () => { cloudState.account = { id: 'a' } as never }],
     ['the sign-in still being looked at', () => { cloudState.ready = false }],
+    ['a stored sign-in not refused, its account not yet had', () => { storeToken('kept') }],
     ['Muon3D has a way for it', () => { m.open.mockReturnValue(true) }],
     ['a held connection', () => { m.held.mockReturnValue(new Promise(() => {})) }],
     ['Bluetooth chosen', () => { m.wants.mockReturnValue(true) }],
@@ -159,8 +162,8 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     whoIsAt: async () => ({ who: 'unknown' as const }),
     ways: () => [way('one'), way('two', 100)]
   })
-  async function press (none: boolean) {
-    useStopRoutes(routes(none))
+  async function press (none: boolean, over: Partial<ReturnType<typeof routes>> = {}) {
+    useStopRoutes({ ...routes(none), ...over })
     log = []
     began = Date.now()
     const seen: string[] = []
@@ -189,8 +192,28 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     expect(before.seen[0]).toBe('sending')
   })
 
+  it('judges the ways only once the first sends have gone', () => {
+    const order: string[] = []
+    const noted = (name: string): StopWay => ({ address: `http://${name}`, send: () => { order.push(name); return new Promise<StopAnswer>(() => {}) } })
+    useStopRoutes({ ...routes(true), noWay: () => { order.push('judged'); return true }, ways: () => [noted('one'), noted('two')] })
+    sendStop(target())
+    expect(order).toEqual(['one', 'two', 'judged'])
+    expect(stopState.noWay).toBe(true)
+    dismissStop()
+  })
+
+  it('a judgement that throws costs no send: the same, at the same moments', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const before = await press(false)
+    const after = await press(false, { noWay: () => { throw new Error('no list') } })
+    expect(before.log.length).toBeGreaterThan(2)
+    expect(after.log).toEqual(before.log)
+    expect(error).toHaveBeenCalled()
+    error.mockRestore()
+  })
+
   // "Sent to" an address is said only of a send that was answered or went over an open connection.
-  async function besideAnother (apiUrl: string, heard: boolean) {
+  async function besideAnother (apiUrl: string, heard: boolean, calls?: string) {
     const sent: Array<[string, number]> = []
     const start = Date.now()
     const byKey: StopWay = { send: () => new Promise<StopAnswer>(resolve => setTimeout(resolve, 50, 'stopped')) }
@@ -202,15 +225,16 @@ describe('what a press says where nothing can reach it, and what it sends', () =
         return new Promise<StopAnswer>(() => {})
       }
     }
-    useStopRoutes({ ...routes(false), whoIsAt: async () => ({ who: heard ? 'this' as const : 'unknown' as const }), ways: t => [t.id ? byKey : plain] })
+    useStopRoutes({ ...routes(false), whoIsAt: async () => ({ who: heard ? 'this' as const : 'unknown' as const, name: calls }), ways: t => [t.id ? byKey : plain] })
     const first = sendStop(target({ apiUrl }))
-    const second = sendStop(target({ id: null, apiUrl, name: 'Garage' }))
+    const second = sendStop(target({ id: null, apiUrl, name: 'Garage', entry: { name: 'Garage', apiUrl } }))
     await vi.advanceTimersByTimeAsync(2500)
     const said = { why: stopState.why, title: agreedWords({ ...stopState })?.title ?? null }
+    const answersAs = stopState.answersAs
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     await Promise.all([first, second])
     dismissStop()
-    return { sent, said }
+    return { sent, said, answersAs }
   }
 
   it.each([
@@ -248,6 +272,12 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     await outcome
     dismissStop()
+  })
+
+  it('somebody who named itself at the address stays said: "<X> answers there"', async () => {
+    const named = await besideAnother('http://192.168.1.20', false, 'Birch')
+    expect(named.said.why).toBe('unproven')
+    expect(named.answersAs).toBe('Birch')
   })
 
   it('its own late "Stopped" is said all the same', () => {
