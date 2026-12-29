@@ -11,7 +11,7 @@ export interface SetupTarget {
 }
 
 /** KAN-14760: the QR prefix narrows the search. Only the full id and setup state from the same reply qualify. */
-export async function findNewPrinters (prefix: string, signal?: AbortSignal): Promise<SetupTarget[]> {
+export async function findNewPrinters (prefix: string, signal?: AbortSignal, suffix = ''): Promise<SetupTarget[]> {
   if (prefix && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/i.test(prefix)) return []
   const list = discoveryState.cloud
   const candidates = list.filter(p => !p.linked && p.access !== 'locked' && p.access !== 'yours' &&
@@ -29,6 +29,7 @@ export async function findNewPrinters (prefix: string, signal?: AbortSignal): Pr
       if (p.setup) Vue.delete(p, 'setup')
       return null
     }
+    if (suffix && (typeof identity.suffix !== 'string' || identity.suffix.toLowerCase() !== suffix.toLowerCase())) return null
     Vue.set(p, 'setup', setup)
     return { id, name: p.name, origin }
   }))

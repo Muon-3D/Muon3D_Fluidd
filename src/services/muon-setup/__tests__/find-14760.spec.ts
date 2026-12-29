@@ -46,3 +46,11 @@ it('KAN-14760: a second new printer leaves the choice open and a changed identit
   expect(await findNewPrinters(id)).toEqual([])
   expect(discoveryState.cloud[0].setup).toBeUndefined()
 })
+
+// The legacy link asks for a specific suffix. A different device on the same network cannot take its place.
+it('KAN-14760: the setup suffix and the endpoint must agree in the same reply', async () => {
+  discoveryState.cloud = [fresh]
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ endpoint_id: id, setup: 'new', suffix: 'abcd' })))
+  expect(await findNewPrinters('', undefined, 'abcd')).toHaveLength(1)
+  expect(await findNewPrinters('', undefined, 'bcde')).toEqual([])
+})

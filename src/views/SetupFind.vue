@@ -88,9 +88,10 @@ export default class SetupFind extends Vue {
     try {
       await refreshCloudNearby()
       if (lookup.signal.aborted) return
-      const p = this.$route.query.p
+      const { p, id } = this.$route.query
+      if (id !== undefined && (typeof id !== 'string' || !/^[0-9a-f]{4}$/i.test(id))) return
       if (p !== undefined && (!p || typeof p !== 'string')) return
-      const found = await findNewPrinters(p ?? '', lookup.signal)
+      const found = await findNewPrinters(p ?? '', lookup.signal, id)
       if (lookup.signal.aborted) return
       if (found.length === 1 && found[0].origin.startsWith('https:')) this.begin(found[0])
       else this.choices = found
