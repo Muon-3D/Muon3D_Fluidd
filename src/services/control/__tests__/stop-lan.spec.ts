@@ -362,6 +362,14 @@ describe('what one press asks of the printer (KAN-12853)', () => {
   it('never has more than two dials pending on an address', async () => {
     expect((await press(['192.168.1.20'], 'hang')).most).toBe(2)
   })
+
+  it('a fresh dial that hangs past 2 s, with the nearby list still naming the printer: no second one starts beside it, within one budget for the press', async () => {
+    // The press reads the list again; it still names the printer, so a second send of that way would dial again.
+    listAnswers([row('192.168.1.20')])
+    const { total, most } = await press(['192.168.1.20'], 'hang')
+    expect(most).toBe(2)
+    expect(total).toBe(2)
+  })
 })
 
 describe('a stop that was given up (KAN-12607)', () => {
@@ -599,9 +607,10 @@ describe('the stop\'s own renewal of the sign-in refused (KAN-14048)', () => {
       expect(grants).toBe(1)
       expect(socketStop).toHaveBeenCalledTimes(1)
       expect(socket.close).not.toHaveBeenCalled()
-      expect(sentTo).toHaveLength(1)
-      expect(sentTo[0].aborted).toBe(false)
-      expect(held.fetch).toHaveBeenCalledTimes(1)
+      // The address and the session held go on: a send with no answer for 2 s holds back none after it (KAN-14639).
+      expect(sentTo.length).toBeGreaterThan(1)
+      expect(sentTo.every(signal => !signal.aborted)).toBe(true)
+      expect(held.fetch.mock.calls.length).toBeGreaterThan(1)
       expect(held.close).not.toHaveBeenCalled()
       expect(dial.mock.calls.length).toBeGreaterThan(early.dials)
       expect(bluetooth.mock.calls.length).toBeGreaterThan(early.bluetooth)

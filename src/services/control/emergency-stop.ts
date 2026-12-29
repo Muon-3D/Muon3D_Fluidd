@@ -42,6 +42,15 @@ export const ASKS_FOR_MS = 10_000
 /** Between two tries of one way: doubling from the first to the last, so a press never hammers the Muon3D service. */
 const RETRY_MS = 300
 const MAX_RETRY_MS = 1200
+/** A send with no answer for this long holds back none after it: the next try goes beside it, at its usual time. */
+export const ANSWER_WITHIN_MS = 2000
+/** At most so many sends of one way wait for their answer at once: the next try takes the place of the oldest, which is ended. */
+const AT_ONCE_PER_WAY = 3
+/** The answer of a send, or null where none came within ANSWER_WITHIN_MS. */
+const within = (sending: Promise<StopAnswer>) => new Promise<StopAnswer | null>(resolve => {
+  const timer = setTimeout(() => resolve(null), ANSWER_WITHIN_MS)
+  sending.then(answer => { clearTimeout(timer); resolve(answer) }, () => { clearTimeout(timer); resolve('lost') })
+})
 /** How often a press looks for a socket that came back. */
 const SOCKET_LOOK_MS = 100
 /** How long an answer to "who is at this address" stands. The network can drop and return with another printer there. */
@@ -114,6 +123,10 @@ export interface StopWay {
   maybe?: boolean;
   /** A connection of the stop's own (stop-socket.ts): it asks who is there itself, and nothing else is asked before it goes. */
   line?: boolean;
+  /** Over a connection that is open already: a send with no answer holds back none after it, as at an address. */
+  open?: boolean;
+  /** To a saved address that it asks itself before it sends: a send with no answer holds back none after it either. */
+  asksItself?: boolean;
 }
 
 interface StoreLike {
@@ -139,6 +152,10 @@ interface StopAttempt {
   at?: string;
   /** When it was sent. */
   sentAt?: number;
+  /** Who is there, by what was asked with this send, where that was said. */
+  told?: Awaited<ReturnType<StopRoutes['whoIsAt']>>;
+  /** Its answer came after the next try had gone. */
+  late?: boolean;
   /** Its way has been refused, with this try or a later one: it is no longer open. */
   closed?: boolean;
 }
@@ -864,8 +881,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const stands = () => keyProven || !(tookBack || mixed(provenAt))
     /** Whatever goes wrong in noting a name, it must cost neither a stop nor the answer it came with (KAN-14344). */
     const noteSaid = (address: string, id: string | null | undefined, name?: string | null) => {
-      // The press ends when the once-more second is over: until then, who names itself there still counts (`onceMore`).
-      if (over && onceMore !== 'open') return
+      // Only this press's own record, and what takes its "Stopped" back: that runs on for as long as it may (`withdraw`),
+      // also once the press is over. Nothing here is kept for another press.
       try {
         noteName(address, id, name)
         // This one has named itself at its own address again: what was said of another printer there no longer stands.
@@ -1247,6 +1264,22 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const forgetNames = hearNames(noteSaid)
     // They may take "Stopped" back for as long as anything may (`mayTakeBackUntil`), not only while the press lasts.
     const settleNames = () => { if (over && onceMore !== 'open') setTimeout(forgetNames, Math.max(0, mayTakeBackUntil - Date.now())) }
+    /**
+     * The press is over, the second asked once more included: from now on nothing is sent, held or kept for another press.
+     * What shows another printer at the address still takes "Stopped" back for as long as it may (`withdraw`).
+     */
+    const pressOver = () => over && onceMore !== 'open'
+    /**
+     * An answer that came once the press was over. Another printer there takes "Stopped" back while it may (`withdraw`);
+     * where "Stopped" stands, it is named beside it. Words only: nothing is sent, held or noted for another press.
+     */
+    const lateWord = (address: string, found: Who) => {
+      if (found.who !== 'other') return
+      noteSaid(address, found.id, found.name)
+      if (!done) return
+      if (stands()) sayTookToo(found.name)
+      withdraw(address)
+    }
 
     /** Not called stopped yet: a printer tried by a kept key has not answered (`heldWord`). */
     const holdBack = (by: string | null | undefined, counts = true, theirs = false, at?: string) => {
@@ -1498,10 +1531,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
 
     /** The address has answered as another printer, whatever it was asked for: nothing more goes there by itself. */
     const anotherAnswers = (address: string, found: { id?: string, name: string | null }) => {
-      // Who named itself there always counts: it may take "Stopped" back, until `mayTakeBackUntil`, whenever it comes.
       noteSaid(address, found.id, found.name)
-      // What it would hold back, here and for other presses, is over once the press is, and the address is no longer asked.
-      if (over && onceMore !== 'open') return
+      // Once the press is over, the second asked once more included, that is all: it may still take "Stopped" back, but
+      // nothing is held or kept from it, for this press or for another one (`pressOver`).
+      if (pressOver()) return
       // With no id of Control's own it is the only way there is: marked only once a stop has gone there. One with an id
       // nobody knows may be the printer meant, installed afresh: it gets the stop until it has taken it (`someoneElse`).
       if (target.id ? !isAfresh(found.id) : denied.length || tries.some(t => t.left && t.address === address)) {
@@ -1550,13 +1583,12 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
                 })
       if (!said) asked.set(address, { at: Date.now(), answer })
       answer.then(found => {
-        // Once the press is over, the once-more second included, what is answered is noted nowhere.
-        if (over && onceMore !== 'open') return
         if (found.who === 'other') return anotherAnswers(address, found)
         if (found.who === 'this') {
           namedThere(address, expected || metAt)
           noteSaid(address, expected || metAt)
-          noteSeen(expected || metAt, address)
+          // Kept for later presses: only while this one is not over (`pressOver`).
+          if (!pressOver()) noteSeen(expected || metAt, address)
         }
         if (found.who === 'unknown') noteSaid(address, null, found.name)
         const forget = () => { if (asked.get(address)?.answer === answer) asked.delete(address) }
@@ -1709,9 +1741,12 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
 
     /** Asked as the stop goes there, for this very stop: it is known by the time the stop is answered, and "Stopped" waits for nothing. */
-    const askBeside = (address: string, since: number) => {
+    const askBeside = (address: string, attempt: StopAttempt) => {
       whoIsAt(address)
-      whoSince(address, since)
+      // What is asked with this send says who it reached, also when its answer comes long after (`took`).
+      whoSince(address, attempt.sentAt!)
+        .then(found => { if (found.who !== 'unknown') attempt.told = found })
+        .catch(error => { console.error('Emergency stop: who is at the address could not be kept for a send', error) })
     }
 
     /** What an answer from an address comes to, once it is known, or not, who gave it. `itself`: the address gave it, no connection. */
@@ -1737,24 +1772,23 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
 
     /** A printer answered that it stopped. Over a way that goes by address, first: which printer? It may have `said` so there. */
-    const took = async (address: string | undefined, { said, at, sentAt = 0 }: StopAttempt, taken?: (id: string) => void): Promise<void> => {
+    const took = async (address: string | undefined, { said, at, sentAt = 0, late, told }: StopAttempt, taken?: (id: string) => void): Promise<void> => {
       if (!address) return at && !ownId ? notConfirmedAt(at) : confirmed(ownId, false, at)
       unproven = address
       if (address === target.apiUrl) tookThere()
-      const anew = !said && askedBefore(address, sentAt)
-      const question = said ? whoIsAt(address, said) : whoSince(address, sentAt)
+      // A late "stopped" is judged by what was asked with its own send, not by the address as it is by then: "this one"
+      // is "Stopped" also where the address has gone silent since. Another printer named there still takes it back.
+      const askedWith = late && !said ? told : undefined
+      const anew = !said && !askedWith && askedBefore(address, sentAt)
+      const question = said ? whoIsAt(address, said) : askedWith ? Promise.resolve(askedWith) : whoSince(address, sentAt)
       // An address that could not be told once holds the other ways up no more: it gets no entry in `questions`, so
       // nothing waits for it to answer a second time. Its answer is still judged below when it comes.
       if (!doubted.has(address) && !anew) questions.add(question)
       reword()
       const judged = question.then(found => {
         questions.delete(question)
-        // Once the press is over, the once-more second included, what is answered is noted nowhere. A "Stopped" that stands
-        // still names another printer that took the stop there: no hold, no note for another press, and nothing is sent.
-        if (over && onceMore !== 'open') {
-          if (found.who === 'other' && done && stands()) sayTookToo(found.name)
-          return
-        }
+        // Once the press is over, the second asked once more included, its answer may only take "Stopped" back.
+        if (pressOver()) return lateWord(address, found)
         if (found.who === 'other' && found.id) taken?.(found.id)
         judge(address, found, true)
       })
@@ -2075,11 +2109,24 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       let wait = RETRY_MS
       // A way's first send is never held, nor taken away by what was heard since the press.
       let first = true
-      /** This way will not try again. */
-      const ended = () => {
+      /** Its sends still waiting for an answer, beside the ones after them. */
+      const flying = new Map<Promise<unknown>, { attempt: StopAttempt, stop: AbortController | null, dropped: boolean }>()
+      /** This way tries no more; it is counted once nothing it sent is still waiting for its answer. */
+      let tryingNoMore = false
+      let counted = false
+      /** An answer that came late ended this way: the loop stops at its next turn. */
+      let endedLate = false
+      const count = () => {
+        if (counted || !tryingNoMore || flying.size) return
+        counted = true
         pending--
         if (done && !over && !silentNow().length) return conclude(stoppedId)
         sayLast()
+      }
+      /** This way will not try again. */
+      const ended = () => {
+        tryingNoMore = true
+        count()
       }
       /** This way's own tries. */
       const mine: StopAttempt[] = []
@@ -2116,11 +2163,68 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       let refusedThere = false
       /** Who took or refused this way's own stop there, nobody here knows, and is this way's alone: no second one by it. */
       const tookHere = new Set<string>()
+      /** What one send's answer comes to, by that send's own state: true where this way tries no more. */
+      const judged = async (answer: StopAnswer, attempt: StopAttempt): Promise<boolean> => {
+        if (answer !== 'lost') attempt.came = true
+        if (attempt.last && answer === 'lost') return true
+        if (key && (answer === 'stopped' || answer === 'refused')) {
+          // That printer's word, about itself: this one has stopped only if it is the one at the address. It is not sent again.
+          if (answer === 'refused') {
+            // It ends this way and no other.
+            for (const t of mine) t.closed = true
+            refusedBy(key, attempt)
+            sayAlso()
+            return true
+          }
+          attempt.stopped = true
+          noteSent(attempt)
+          printerStopped(key.id, expiry(), press)
+          if (done) conclude(stoppedId)
+          else if (heldWord && heldStands()) conclude(heldWord.by, false, heldWord.at)
+          // Whether it is the one at the address, for the words. Kept from earlier, its key never proves this one stopped.
+          else await askKept(target.apiUrl)
+          return true
+        }
+        if (answer === 'stopped' && late) {
+          printerStopped(late.id, expiry(), press)
+          learnedStopped(late)
+          return true
+        }
+        if (answer === 'stopped') {
+          await took(way.address, attempt, id => { if (asksOn && isAfresh(id)) tookHere.add(id) })
+          // Not known who took it: asked, and sent, again, so that proof can still come in this press.
+          if (done || over || !way.address || attempt.last || (elsewhere.has(way.address) && !asksOn)) return true
+        }
+        // Its answer to this caller: asking the same way again does not change it.
+        if (answer === 'refused') {
+          // Another printer at that address refusing says nothing about this one.
+          const found = way.address ? await whoIsAt(way.address, attempt.said) : null
+          const byOther = found?.who === 'other'
+          if (!byOther) noteRefused(attempt)
+          // One nobody here knows has refused it there: it gets no second one by this way in this press, and the address is
+          // asked on for this one, as after a refusal of a printer saved here (`backThere`). Only this way holds that: the
+          // stop's own connection and the page's go by their own rules, so `elsewhere` is not touched.
+          if (asksOn && found?.who === 'other' && !!found.id && isAfresh(found.id)) {
+            tookHere.add(found.id)
+            refusedThere = true
+          }
+          // Nobody has named itself there: nothing more is sent by this way until somebody does, and the address is asked on.
+          if (asksOn && found?.who === 'unknown') refusedThere = true
+          // Where it is another printer, the address is asked on for this one, as after any other answer of it. Where it is
+          // this one, its answer stands for the press.
+          if (found?.who === 'this' || over || !asksOn || !(elsewhere.has(way.address!) || refusedThere)) return true
+        }
+        // It answered, so nobody may say that nothing got there.
+        if (answer === 'error' && !attempt.left) noteSent(attempt)
+        if (attempt.last) return true
+        return false
+      }
       // eslint-disable-next-line no-unmodified-loop-condition -- `asksOn` is meant to stay: it is what this way is
       while (!abort.signal.aborted && (first || asksOn || !goneFromThere())) {
         // Over, though not yet expired (the socket is having its moment): nothing more is sent. A way's first send is not
         // taken away by that, unless it goes by another printer's key: that one had to be looked at first.
         if (over && (!first || key)) return
+        if (endedLate) return ended()
         // What it is for has stopped: only what goes by a kept key still has an answer to get.
         if ((done && !tried()) || late?.stopped) return ended()
         // Its first send there is not taken away by another press.
@@ -2164,6 +2268,26 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           }
           if ((done && !tried()) || (key && finished(key))) return ended()
           if (key && !stillHolds(key)) return rest(key)
+          // The question took its time: what may have come meanwhile is looked at again, right before the send.
+          if (late?.stopped) return ended()
+          if (!first && addressDone && way.address === target.apiUrl) return ended()
+          if (!first && (goneFromThere() || refusedThere)) {
+            if (asksOn) continue
+            return ended()
+          }
+        }
+        // Never more than a few waiting at once, and the next try never waits: it takes the place of the oldest that has
+        // left, which is ended. That one got no answer; what it answers later is judged by nothing. One still on its way
+        // out (a grant not given yet, say) is never ended: where none has left, the new one goes beside them.
+        if (flying.size >= AT_ONCE_PER_WAY) {
+          const gone = [...flying].find(([, held]) => held.attempt.left)
+          if (gone) {
+            const [oldest, held] = gone
+            held.dropped = true
+            held.attempt.unanswered = true
+            flying.delete(oldest)
+            held.stop?.abort(new RequestExpired())
+          }
         }
         first = false
         const attempt: StopAttempt = { address: way.address, sentAt: Date.now() }
@@ -2210,66 +2334,49 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         }
         // Each way by itself: whatever one throws, it costs no other its stop.
         let sending: Promise<StopAnswer>
+        const stop = way.line || !(way.address || way.open || way.asksItself) ? null : new AbortController()
         try {
-          sending = way.send(signalFor(attempt), report).catch((): StopAnswer => 'lost')
-          if (way.address && !way.line) askBeside(way.address, attempt.sentAt!)
+          const base = signalFor(attempt)
+          // Each send that may wait beside the next has its own end, so that the oldest can be ended alone.
+          if (stop) {
+            if (base.aborted) stop.abort(base.reason)
+            else base.addEventListener('abort', () => stop.abort(base.reason), { once: true })
+          }
+          sending = way.send(stop?.signal ?? base, report).catch((): StopAnswer => 'lost')
+          if (way.address && !way.line) askBeside(way.address, attempt)
         } catch (error) {
           console.error('Emergency stop: a way could not send', error)
           sending = Promise.resolve('lost')
         }
-        const answer = await sending
-        if (answer !== 'lost') attempt.came = true
-        if (attempt.last && answer === 'lost') return ended()
-        if (key && (answer === 'stopped' || answer === 'refused')) {
-          // That printer's word, about itself: this one has stopped only if it is the one at the address. It is not sent again.
-          if (answer === 'refused') {
-            // It ends this way and no other.
-            for (const t of mine) t.closed = true
-            refusedBy(key, attempt)
-            sayAlso()
-            return ended()
-          }
-          attempt.stopped = true
-          noteSent(attempt)
-          printerStopped(key.id, expiry(), press)
-          if (done) conclude(stoppedId)
-          else if (heldWord && heldStands()) conclude(heldWord.by, false, heldWord.at)
-          // Whether it is the one at the address, for the words. Kept from earlier, its key never proves this one stopped.
-          else await askKept(target.apiUrl)
-          return ended()
-        }
-        if (answer === 'stopped' && late) {
-          printerStopped(late.id, expiry(), press)
-          learnedStopped(late)
-          return ended()
-        }
-        if (answer === 'stopped') {
-          await took(way.address, attempt, id => { if (asksOn && isAfresh(id)) tookHere.add(id) })
-          // Not known who took it: asked, and sent, again, so that proof can still come in this press.
-          if (done || over || !way.address || attempt.last || (elsewhere.has(way.address) && !asksOn)) return ended()
-        }
-        // Its answer to this caller: asking the same way again does not change it.
-        if (answer === 'refused') {
-          // Another printer at that address refusing says nothing about this one.
-          const found = way.address ? await whoIsAt(way.address, attempt.said) : null
-          const byOther = found?.who === 'other'
-          if (!byOther) noteRefused(attempt)
-          // One nobody here knows has refused it there: it gets no second one by this way in this press, and the address is
-          // asked on for this one, as after a refusal of a printer saved here (`backThere`). Only this way holds that: the
-          // stop's own connection and the page's go by their own rules, so `elsewhere` is not touched.
-          if (asksOn && found?.who === 'other' && !!found.id && isAfresh(found.id)) {
-            tookHere.add(found.id)
-            refusedThere = true
-          }
-          // Nobody has named itself there: nothing more is sent by this way until somebody does, and the address is asked on.
-          if (asksOn && found?.who === 'unknown') refusedThere = true
-          // Where it is another printer, the address is asked on for this one, as after any other answer of it. Where it is
-          // this one, its answer stands for the press.
-          if (found?.who === 'this' || over || !asksOn || !(elsewhere.has(way.address!) || refusedThere)) return ended()
-        }
-        // It answered, so nobody may say that nothing got there.
-        if (answer === 'error' && !attempt.left) noteSent(attempt)
-        if (attempt.last) return ended()
+        // At an address, or over a connection that is open already, a send with no answer within ANSWER_WITHIN_MS holds back
+        // none after it: its answer still counts when it comes, by its own send (`judged`). The stop's own connection has one
+        // send a press, and a fresh dial by a key goes one at a time with its own limits for the press: both are waited for.
+        // No next try waits for who is there: the question asked with a send has had its 1.5 s before the try after it is due.
+        const beside = !way.line && (!!way.address || !!way.open || !!way.asksItself)
+        const answer = beside ? await within(sending) : await sending
+        if (answer === null) {
+          const held = { attempt, stop, dropped: false }
+          const waiting = sending.then(async came => {
+            // One that was ended for a newer try is judged by nothing.
+            if (held.dropped || counted) return
+            // Once the press is over, the second asked once more included, a late "stopped" may only take "Stopped" back, by
+            // the answer already asked there; nothing is asked or sent for it.
+            if (pressOver()) {
+              const shared = way.address ? asked.get(way.address)?.answer : undefined
+              if (came === 'stopped' && shared) lateWord(way.address!, await shared)
+              return
+            }
+            try {
+              attempt.late = true
+              if (await judged(came, attempt)) endedLate = true
+            } catch (error) { console.error('Emergency stop: a late answer could not be judged', error) }
+          }).finally(() => {
+            flying.delete(waiting)
+            // The loop ends the way at its next turn (`endedLate`); where it has ended already, it is counted now.
+            if (!over) count()
+          })
+          flying.set(waiting, held)
+        } else if (await judged(answer, attempt)) return ended()
         await new Promise(resolve => setTimeout(resolve, wait))
         while (holding() && live.has(press)) await Promise.race([...questions, new Promise(resolve => setTimeout(resolve, holdUntil - Date.now()))])
         wait = Math.min(MAX_RETRY_MS, wait * 2)
