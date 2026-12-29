@@ -1,4 +1,4 @@
-import type { Move } from '@/store/gcodePreview/types'
+import type { Move } from '@/services/gcode-preview/moves'
 
 /**
  * A print's extrusions as line segments, in the printer's own millimetres:
