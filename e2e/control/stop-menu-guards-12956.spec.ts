@@ -121,6 +121,50 @@ for (const view of ['cards', 'list']) {
   })
 }
 
+/** Menus fade out so slowly from here on that one is still on screen when it is pressed. */
+const slowFadeOut = (page: Page) => page.addStyleTag({ content: '.fade-transition-leave-active { transition-duration: 60s !important }' })
+const leaving = (page: Page) => page.locator('.menu-with-stop.fade-transition-leave-active')
+
+test('list: Emergency stop in a menu that is fading out still sends', async ({ page }) => {
+  await visit(page, 'list')
+  await openMenu(page, 'Alder M1')
+  await still(entry(page))
+  const at = await middle(entry(page))
+  await slowFadeOut(page)
+  // The three dots again, later than a double click: the menu closes.
+  await page.waitForTimeout(700)
+  await dots(page, 'Alder M1').click()
+  await expect(leaving(page)).toBeVisible()
+  await page.mouse.click(at.x, at.y)
+  await expect(notice(page)).toContainText('Alder M1')
+})
+
+test('list: a menu fading out never lies over one that is opening', async ({ page }) => {
+  await visit(page, 'list')
+  // Alder's menu is made first, so that Birch's comes after it in the page.
+  for (const name of ['Alder M1', 'Birch M1']) {
+    await openMenu(page, name)
+    await page.waitForTimeout(700)
+    if (name === 'Alder M1') {
+      await dots(page, name).click()
+      await expect(entry(page)).toHaveCount(0)
+    }
+  }
+  await slowFadeOut(page)
+  await dots(page, 'Alder M1').click()
+  await expect(leaving(page)).toBeVisible()
+  await expect(entry(page)).toBeVisible()
+  await still(entry(page))
+  // Every point of the opening menu is its own, where the closing one is under it too.
+  expect(await page.locator('.menuable__content__active').evaluate(menu => {
+    const r = menu.getBoundingClientRect()
+    return [0.1, 0.3, 0.5, 0.7, 0.9].every(x => [0.1, 0.3, 0.5, 0.7, 0.9].every(y =>
+      menu.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))))
+  })).toBe(true)
+  await entry(page).click()
+  await expect(notice(page)).toContainText('Alder M1')
+})
+
 test('list: a press beside the entry, left or right of it, does not close the menu', async ({ page }) => {
   await visit(page, 'list')
   await openMenu(page, 'Gone M1')
