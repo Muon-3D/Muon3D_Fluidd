@@ -24,6 +24,12 @@ const noSaved = (page: Page) => page.route('**/config.json', route => {
 
 const printer = (id: string, name: string, online = true) => ({ id, name, model: 'M1', version: '1', online, state: online ? 'idle' : 'offline', role: 'owner', shared: false, linked_at: 1, last_seen: Math.floor(Date.now() / 1000) - (online ? 0 : 7200) })
 
+/** The printer has said who it is at an address it is known by here, as the page notes it. */
+const answersHere = (page: Page, id: string) => page.evaluate(async id => {
+  const tries = await import(/* @vite-ignore */ '/src/services/muon-cloud/secure-tries.ts' as string)
+  tries.noteHere(id, 'yes')
+}, id)
+
 test.beforeEach(async ({ page }) => {
   await page.route(/^http:\/\/(?:192\.168\.|10\.)/, route => route.abort())
 })
@@ -31,7 +37,8 @@ test.beforeEach(async ({ page }) => {
 test.describe('signed in', () => {
   test.use({ signedIn: true })
 
-  test('the filters count every printer on the page, and Online includes one that is only nearby', async ({ page, account }) => {
+  // KAN-14831, Jack on 29 December of one the service listed: "it shouldn't show it as online when it isn't".
+  test('the filters count every printer on the page, and Online includes one nearby as soon as it has answered', async ({ page, account }) => {
     await noSaved(page)
     await nearby(page, FOUND, 'Ferret')
     account.printers = [printer('p-maple', 'Maple', false)] as never
@@ -39,6 +46,8 @@ test.describe('signed in', () => {
     await ready(page)
     await expect(page.getByTestId('found')).toContainText('Ferret')
     await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
+    await expect(page.getByTestId('strip-online')).toHaveText('0 online')
+    await answersHere(page, FOUND)
     await expect(page.getByTestId('strip-online')).toHaveText('1 online')
     // A screen reader hears the same number.
     await expect(page.getByTestId('printers-summary')).toHaveText(/^\s*2 printers · /)
@@ -47,13 +56,18 @@ test.describe('signed in', () => {
     await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Maple' })).toHaveCount(0)
   })
 
-  test('a printer the service puts on this network never reads Offline, though the account says it is', async ({ page, account }) => {
+  // Ruled on 29 December (KAN-14831): "'Offline, last seen N min ago' stays when the console loses a printer". That the service
+  // lists it behind the same internet connection is no reading of it. An answer here is.
+  test('a printer the account calls offline keeps that and its time until it has answered here, and then never reads Offline', async ({ page, account }) => {
     await noSaved(page)
     await nearby(page, 'p-maple', 'Maple')
     account.printers = [printer('p-maple', 'Maple', false)] as never
     await page.goto('/')
     await ready(page)
     const card = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Maple' })
+    await expect(card).toContainText(/Offline\s+Last seen 2 h ago/)
+    await expect(card).not.toContainText('On this network')
+    await answersHere(page, 'p-maple')
     await expect(card).toContainText('On this network')
     await expect(card).not.toContainText(/offline/i)
     await expect(page.getByTestId('strip-offline')).toHaveCount(0)
