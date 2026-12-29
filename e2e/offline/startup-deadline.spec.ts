@@ -193,7 +193,8 @@ test('a download link leaves late main free to mount in the same document', asyn
 // Playwright disables Chromium's back-forward cache by default.
 const cacheTest = test.extend({
   launchOptions: async ({ launchOptions }, use) => {
-    await use({ ...launchOptions, ignoreDefaultArgs: ['--disable-back-forward-cache'] })
+    // The headless shell keeps no page for Back; the full browser does.
+    await use({ ...launchOptions, channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] })
   }
 })
 
