@@ -11,12 +11,13 @@
  */
 import type { HostLibrary } from './vendor/printer-client/bridge/host'
 import { FEATURE_LIBRARY_WORDS, type LibraryStatus } from './vendor/printer-client/bridge/protocol'
+import { loadProject } from '@/services/library/sliceable'
 import { LibraryError } from '@/services/library/api'
 import { libraryBridgeError } from './errors'
 import {
   ensureLibraryRead,
   libraryStatus,
-  loadProject,
+  libraryClient,
   requireSignedIn,
   saveFromSlicer,
   setLibraryPreferences
@@ -88,7 +89,7 @@ export function createFluiddLibrary (options: FluiddLibraryOptions): HostLibrary
 
     get: (item, version) => guard(async () => {
       requireSignedIn()
-      const loaded = await loadProject(item, version)
+      const loaded = await loadProject(libraryClient(), item, version)
       return { item, version: loaded.version, name: loaded.name, project: buffer(loaded.project) }
     }),
 

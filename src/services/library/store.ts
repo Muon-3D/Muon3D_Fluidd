@@ -364,22 +364,6 @@ export async function ensureLibraryRead (): Promise<void> {
   if (libraryState.account && !libraryState.checked) await refreshLibrary()
 }
 
-/** One version's project (.3mf), for library.get: the print's current version when `version` is null. */
-export async function loadProject (id: string, version: number | null): Promise<{ name: string, version: number, project: Uint8Array }> {
-  const item = await client.item(id)
-  let number = item.version ?? null
-  let fileId = item.project_file_id ?? null
-  if (version !== null && version !== number) {
-    const found = (await client.versions(id)).versions.find(v => v.number === version)
-    if (!found) throw new LibraryError('not_found', 'That version of the print is not in your Library.', 404)
-    number = found.number
-    fileId = found.files.find(f => f.role === 'project')?.id ?? null
-  }
-  if (number === null || !fileId) throw new LibraryError('not_found', 'That print has no project saved.', 404)
-  const project = await client.get(await client.fileUrl(id, fileId))
-  return { name: item.name, version: number, project }
-}
-
 /** Saves what the slicer sent (library.save), then reads the storage used again. */
 export async function saveFromSlicer (request: SaveRequest, onProgress?: (progress: SaveProgress) => void) {
   if (request.consent) {

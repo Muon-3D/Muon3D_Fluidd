@@ -10,21 +10,34 @@
  */
 
 /** Runs `bytes` through a transform stream and collects what comes out. */
-async function through (bytes: Uint8Array, transform: { readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array> }): Promise<Uint8Array> {
+async function through (bytes: Uint8Array, transform: { readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array> }, limit?: number): Promise<Uint8Array> {
   const source = new ReadableStream<Uint8Array>({
     start (controller) {
       controller.enqueue(bytes)
       controller.close()
     }
   })
-  const reader = source.pipeThrough(transform).getReader()
+  return collectBytes(source.pipeThrough(transform), limit)
+}
+
+export class SizeExceeded extends Error {
+  constructor () { super('This file is too large for the slicer.') }
+}
+
+/** Stop at the first excess chunk, including on decompressed streams. */
+export async function collectBytes (stream: ReadableStream<Uint8Array>, limit = Infinity): Promise<Uint8Array> {
+  const reader = stream.getReader()
   const chunks: Uint8Array[] = []
   let length = 0
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
-    chunks.push(value)
     length += value.byteLength
+    if (length > limit) {
+      reader.cancel().catch(() => {})
+      throw new SizeExceeded()
+    }
+    chunks.push(value)
   }
   const out = new Uint8Array(length)
   let at = 0
@@ -35,12 +48,21 @@ async function through (bytes: Uint8Array, transform: { readable: ReadableStream
   return out
 }
 
+export async function limitedBytes (response: Response, limit: number): Promise<Uint8Array> {
+  if (Number(response.headers.get('content-length')) > limit) {
+    response.body?.cancel().catch(() => {})
+    throw new SizeExceeded()
+  }
+  if (!response.body) throw new Error('The file is empty.')
+  return collectBytes(response.body, limit)
+}
+
 export function gzip (bytes: Uint8Array): Promise<Uint8Array> {
   return through(bytes, new CompressionStream('gzip') as unknown as { readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array> })
 }
 
-export function gunzip (bytes: Uint8Array): Promise<Uint8Array> {
-  return through(bytes, new DecompressionStream('gzip') as unknown as { readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array> })
+export function gunzip (bytes: Uint8Array, limit?: number): Promise<Uint8Array> {
+  return through(bytes, new DecompressionStream('gzip') as unknown as { readable: ReadableStream<Uint8Array>, writable: WritableStream<Uint8Array> }, limit)
 }
 
 /** Whether `bytes` start as a gzip stream does (1f 8b). */
