@@ -91,4 +91,20 @@ describe('M1 command boundaries', () => {
     expect(read('UPDATE_DELAYED_GCODE ID=PARK DURATION=2')?.action).toBe('home')
     expect(read('UPDATE_DELAYED_GCODE ID=OTHER DURATION=2')?.uncertain).toBe(true)
   })
+
+  it('reads the LED effect command, not the template function used to compute a colour', () => {
+    const body = '{% macro rgb(x) %}\n{ (x + 1) / 100 },{ x }\n{% endmacro %}\nSET_LED_EFFECT EFFECT=mode R={rgb(1)}'
+    expect(macroParts('LED_MODE', body)).toBeNull()
+  })
+
+  it.each([
+    '{% macro hint() %}\nPAUSE\n{% endmacro %}\nRESPOND MSG="{hint()}"',
+    '{% set note %}\nM107\n{% endset %}\nRESPOND MSG="{note}"'
+  ])('a message template cannot exempt a real move in %s', body => {
+    expect(macroParts('MOVE', body + '\nG28 X')).toBe('home_xy')
+  })
+
+  it('treats computed commands in command position as uncertain', () => {
+    expect(macroParts('RUN', '{% macro cmd() %}G28 X{% endmacro %}\n{cmd()}')).toBe('home')
+  })
 })

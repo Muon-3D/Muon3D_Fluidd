@@ -1,6 +1,7 @@
 import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
+import { EventBus } from '@/eventBus'
 import SetupPartsDialog from '../SetupPartsDialog.vue'
 import { panelStore } from '@/components/control/__tests__/panel-fixture'
 import { clearPending, needParts, partsGate } from '@/services/setup-anim/gate'
@@ -184,10 +185,13 @@ it('ignores a stale press when another tab already answered, even before the sto
 it('does not accept a press held for over three seconds', async () => {
   const s = show()
   await s.fit()
+  const say = vi.spyOn(EventBus, '$emit')
   await s.button().trigger('pointerdown')
   vi.advanceTimersByTime(3001)
   await click(s.button())
   expect(s.start).not.toHaveBeenCalled()
+  expect(partsGate.pending).toBeNull()
+  expect(say).toHaveBeenCalledWith('That press took too long. Press again.', expect.objectContaining({ type: 'warning' }))
 })
 
 it.each(['plate', 'age'])('checks %s throughout the read after the new press', async reason => {
