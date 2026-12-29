@@ -279,6 +279,22 @@ describe('Camera full screen', () => {
     for (const tid of covered) expect(wrapper.get(`[data-tid="${tid}"]`).element.closest('[inert]')).toBeNull()
   })
 
+  it('does not call a stale frame live or offer its actions, then recovers without leaving full screen', async () => {
+    await wrapper.get(toggle).trigger('click')
+    await wrapper.setProps({ inert: '' })
+    expect(wrapper.find('[data-tid="camera-live"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="camera-stage-snapshot"]').exists()).toBe(false)
+    expect(wrapper.get(toggle).element.closest('[inert]')).toBeNull()
+    await wrapper.setData({ streamError: true })
+    expect(wrapper.get('[data-tid="camera-retry"]').element.closest('[inert]')).not.toBeNull()
+    expect(wrapper.get(toggle).element.closest('[inert]')).toBeNull()
+    await wrapper.setProps({ inert: undefined })
+    expect(wrapper.get('[data-tid="camera-retry"]').element.closest('[inert]')).toBeNull()
+    await wrapper.get('[data-tid="camera-retry"]').trigger('click')
+    expect(wrapper.get('[data-tid="camera-stage-snapshot"]').element.closest('[inert]')).toBeNull()
+    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
+  })
+
   it('allows another attempt after refusal and follows browser history exit', async () => {
     enter.mockRejectedValueOnce(new Error())
     await wrapper.get(toggle).trigger('click')
@@ -318,6 +334,23 @@ describe('Camera full screen', () => {
     expect(wrapper.get(toggle).text()).toBe('Full screen')
     await wrapper.get(toggle).trigger('click')
     expect(leave).not.toHaveBeenCalled()
+  })
+
+  it('allows only one outstanding request and cancels it on page hide', async () => {
+    let finish!: () => void
+    const request = new Promise<void>(resolve => { finish = resolve })
+    enter.mockImplementationOnce(() => request)
+    await wrapper.get(toggle).trigger('click')
+    await wrapper.get(toggle).trigger('click')
+    expect(enter).toHaveBeenCalledOnce()
+    window.dispatchEvent(new Event('pagehide'))
+    change(root)
+    finish()
+    await request
+    await wrapper.vm.$nextTick()
+    expect(current).toBeNull()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(leave).toHaveBeenCalledOnce()
   })
 
   it('releases a request that completes after navigation', async () => {

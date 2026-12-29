@@ -253,8 +253,8 @@ test.describe('KAN-12882 camera full screen', () => {
   test.use({ serviceWorkers: 'block' })
 
   // A fixed layer can have a box even when the browser is showing only another element.
-  async function onTop (page: Page, tid: string) {
-    const item = page.getByTestId(tid)
+  async function onTop (page: Page, tid: string, text?: string) {
+    const item = page.getByTestId(tid).filter({ hasText: text })
     await expect(item).toBeInViewport({ ratio: 0.99 })
     await expect.poll(() => item.evaluate(el => {
       const box = el.getBoundingClientRect()
@@ -308,20 +308,22 @@ test.describe('KAN-12882 camera full screen', () => {
       el.focus({ preventScroll: true })
       return document.activeElement !== el && (!!el.closest('[inert]') || !el.getClientRects().length)
     }))).toBe(true)
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key)
+      expect(await page.evaluate(selector => !!document.activeElement?.closest(selector), covered)).toBe(false)
+    }
     const hits = await page.evaluate(points => points.map(({ x, y }) => {
       const hit = document.elementFromPoint(x, y)
       if (!hit?.closest('.camera-stage, .conn-bar, .stop-notice')) return 'behind'
       return hit.closest('button, a, .conn-bar, .stop-notice') ? 'control' : 'picture'
     }), points)
     expect(hits).not.toContain('behind')
-    const target = points[hits.indexOf('picture')]
-    if (target) {
-      const url = page.url()
-      if (touch) await page.touchscreen.tap(target.x, target.y)
-      else await page.mouse.click(target.x, target.y)
-      await expect(page).toHaveURL(url)
-      await onTop(page, 'camera-stage-fullscreen')
-    }
+    const target = points[hits.indexOf('picture')] ?? { x: 6, y: page.viewportSize()!.height - 6 }
+    const url = page.url()
+    if (touch) await page.touchscreen.tap(target.x, target.y)
+    else await page.mouse.click(target.x, target.y)
+    await expect(page).toHaveURL(url)
+    await onTop(page, 'camera-stage-fullscreen')
   }
 
   for (const orientation of ['portrait', 'landscape'] as const) {
@@ -363,16 +365,17 @@ test.describe('KAN-12882 camera full screen', () => {
     const printer = await usePrinter(page, overlay(PRESETS.idleHomed(), {
       configfile: { warnings: [{ type: 'deprecated_option', message: 'Check this option.', section: 'printer', option: 'test_option' }] }
     }))
-    printer.state.answer['server.webcams.list'] = { webcams: [{ ...CHAMBER, service: 'unsupported' }] }
+    printer.state.answer['server.webcams.list'] = { webcams: [CHAMBER, TOOLHEAD].map(camera => ({ ...camera, service: 'unsupported' })) }
     await open('/camera')
     await expect(page.getByTestId('camera-stage')).toContainText('Camera service not supported')
+    await page.getByTestId('camera-chips').getByText('Toolhead').click()
+    await expect(page).toHaveURL(/\/camera\/toolhead$/)
     const points = await navPoints(page)
-    await page.evaluate(() => history.pushState(history.state, '', location.href))
     await expand(page)
     await isolated(page, points, isMobile)
     await onTop(page, 'notices-bell')
     await page.getByTestId('notices-bell').click()
-    await onTop(page, 'notice-warnings')
+    await onTop(page, 'notice-warnings', 'Check this option.')
     await onTop(page, 'camera-stage-fullscreen')
     await onTop(page, 'header-stop')
     await page.getByTestId('notices-bell').click()
@@ -383,10 +386,26 @@ test.describe('KAN-12882 camera full screen', () => {
     await onTop(page, 'camera-stage-fullscreen')
     await page.getByTestId('quick-actions').click()
     await page.goBack()
+    await expect(page).toHaveURL(/\/camera$/)
     await expect(page.getByTestId('camera-stage-fullscreen')).toHaveText('Full screen')
     await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true)
     await navPoints(page)
     expect(printer.gcode).toEqual([])
+  })
+
+  test('KAN-14817 a route change releases the screen even when the camera view is reused', async ({ page, open }) => {
+    await withCameras(page, [CHAMBER, TOOLHEAD])
+    await open('/camera')
+    await expand(page)
+    await page.evaluate(async () => {
+      const { default: router } = await import(/* @vite-ignore */ '/src/router/index.ts' as string)
+      await router.push(location.pathname + '/toolhead')
+    })
+    await expect(page.getByTestId('camera-stage-fullscreen')).toHaveText('Full screen')
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true)
+    await navPoints(page)
+    await page.getByTestId('camera-chips').getByText('Chamber').click()
+    await expect(page).toHaveURL(/\/camera\/chamber$/)
   })
 
   for (const refusal of ['missing', 'rejected']) {
