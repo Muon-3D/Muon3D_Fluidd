@@ -1,5 +1,4 @@
 import { ACTIONS, missingFor, PRINTER_CHECKS, type PartsAction } from './parts'
-import { SETUP_MESSAGES } from './setup-anim'
 
 export const PRESS_MS = 3000
 
@@ -52,7 +51,7 @@ export function partsRefusal (status: unknown, action: PartsAction, required: re
   const missing = machine?.missing
   if (missing != null && (typeof missing !== 'object' || Array.isArray(missing))) return UNREAD
   const [step] = missingFor(status, action)
-  if (step) return SETUP_MESSAGES[step].title + '.'
+  if (step) return 'Check the ' + step + '.'
   for (const key of ACTIONS[action]) {
     if (!missing || !Object.prototype.hasOwnProperty.call(missing, key)) {
       if (required.includes(key)) return UNREAD

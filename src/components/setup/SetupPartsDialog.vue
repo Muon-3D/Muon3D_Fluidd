@@ -109,7 +109,7 @@ import TypedCommandsMixin from '@/mixins/typed-commands'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
-import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts'
+import { gateMissing, missingFor } from '@/services/setup-anim/parts'
 import { atWork, partsReady, partsRefusal, pressExpired, reportedParts, setupPage } from '@/services/setup-anim/readiness'
 import { answerParts, clearPending, needParts, partsGate, PRESS_KEY, type PendingParts } from '@/services/setup-anim/gate'
 
@@ -251,7 +251,7 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
   }
 
   get step (): SetupStep | null {
-    return stepToShow(this.steps)
+    return this.steps[0] ?? null
   }
 
   get message () {
