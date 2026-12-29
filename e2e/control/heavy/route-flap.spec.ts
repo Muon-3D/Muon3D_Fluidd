@@ -1,5 +1,5 @@
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { test, expect, ready, goToAllPrinters } from '../../fixtures'
+import { test, expect, ready, goToAllPrinters, PRINTER } from '../../fixtures'
 import { MOCK_PORT } from '../../ports'
 import { routeCounts, ROUTE_PRINTER, useAllRoutes } from '../../fakes/routes'
 import { PRESETS, usePrinter } from '../printer'
@@ -32,13 +32,19 @@ async function menu (page: Page) {
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
 }
 
+// The socket can be open while Overview is still loading. At /?view=list
+// goToAllPrinters correctly sees the list and would skip the return click.
+async function expectPrinterPage (page: Page) {
+  await expect(page).toHaveURL(url => url.pathname === PRINTER)
+}
+
 async function openAuto (page: Page) {
   await page.goto('/')
   await ready(page)
   await printers(page)
   await tile(page).click()
   await expect.poll(() => where(page), { timeout: 45_000 }).toMatchObject({ activeCloud: ROUTE_PRINTER.id, socketOpen: true, mode: 'auto', switching: null })
-  await expect(page).not.toHaveURL(/\/$/)
+  await expectPrinterPage(page)
   await printers(page)
 }
 
@@ -48,7 +54,7 @@ async function choose (page: Page, name: string, returnToPrinters = true) {
   await item(page, name).click()
   if (name !== 'Connect locally') await expect.poll(async () => (await routeCounts(page)).dials).toBeGreaterThan(before.dials)
   await expect.poll(() => where(page), { timeout: 45_000 }).toMatchObject({ socketOpen: true, switching: null })
-  await expect(page).not.toHaveURL(/\/$/)
+  await expectPrinterPage(page)
   if (returnToPrinters) await printers(page)
 }
 
@@ -171,6 +177,30 @@ test.afterEach(async ({ page }, info) => {
   await info.attach('route-observations', { body: JSON.stringify({ labels: await labels(page), counts: await routeCounts(page) }, null, 2), contentType: 'application/json' })
 })
 
+test('one click returns from a slow first Overview to All printers (KAN-14791)', async ({ page }) => {
+  // Inject latency into the first route import while the list is still current.
+  let fromList = false
+  await page.route(/\/src\/components\/foreign\/OverviewRoute\.vue(?:\?|$)/, async route => {
+    const url = new URL(page.url())
+    fromList = url.pathname === '/' && url.searchParams.get('view') === 'list'
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await route.fallback()
+  }, { times: 1 })
+  await page.addInitScript(() => {
+    const clicks: string[][] = []
+    ;(window as any).__returnClicks = clicks
+    document.addEventListener('click', event => {
+      if (!event.isTrusted || !(event.target instanceof Element)) return
+      const link = event.target.closest<HTMLElement>('[data-tid="suite-item-control"], [data-tid="rail-all-printers"]')
+      if (link) clicks.push([location.pathname, link.dataset.tid!])
+    }, true)
+  })
+  await openAuto(page)
+  expect(fromList).toBe(true)
+  // Which of the two ways back is on screen depends on the window; that the one click arrives, from the printer's page, doesn't.
+  expect(await page.evaluate(() => (window as any).__returnClicks.map((c: string[]) => c[0]))).toEqual([PRINTER])
+})
+
 test('Auto on Muon3D offers every explicit route, including its current transport (KAN-3414)', async ({ page }) => {
   await openAuto(page)
   await menu(page)
@@ -181,6 +211,7 @@ test('Auto on Muon3D offers every explicit route, including its current transpor
   await expect(item(page, 'Connect over Bluetooth')).toBeVisible()
   await item(page, 'Connect over the cloud').click()
   await expect.poll(() => where(page)).toMatchObject({ mode: 'cloud', socketOpen: true })
+  await expectPrinterPage(page)
   await printers(page)
   await menu(page)
   await expect(item(page, 'Connect over the cloud')).toHaveCount(0)

@@ -7,7 +7,8 @@ import { resetSlicerProbe } from '@/services/slicer-bridge/slicerUrl'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import type { ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import { libraryPromise } from '@/services/library/promise'
-import { libraryState, resetLibrary } from '@/services/library/store'
+import { cloudState } from '@/services/muon-cloud/state'
+import { libraryClient, libraryState, resetLibrary } from '@/services/library/store'
 
 const EMBED_HTML = '<!doctype html><html><head><meta name="muon3d-embed-hosts" content="\'self\'" /><title>Muon3D Slicer</title></head></html>'
 const FLUIDD_HTML = '<!doctype html><html><head><title>Fluidd</title></head><body><div id="app"></div></body></html>'
@@ -80,6 +81,9 @@ describe('Slice', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    cloudState.account = null
+    cloudState.ready = false
   })
 
   it('frames the slicer\'s embed.html once it answers and its host listens, with no sandbox on this origin', async () => {
@@ -330,6 +334,17 @@ describe('Slice', () => {
     wrapper.destroy()
   })
 
+  function signedInProject () {
+    cloudState.ready = true
+    cloudState.account = { id: 'fixture' } as never
+    vi.spyOn(libraryClient(), 'item').mockResolvedValue({ id: 'item-7', version: 2, state: 'ready' } as never)
+    vi.spyOn(libraryClient(), 'versions').mockResolvedValue({
+      versions: [{
+        number: 2, state: 'ready', files: [{ id: 'part', role: 'project', format: '3mf', size_bytes: 42 }]
+      }]
+    } as never)
+  }
+
   it('opens a print from the Library once the slicer shows, and drops it from the address', async () => {
     const wrapper = await mountSlice(undefined, { computed: { routeQuery: () => ({ library: 'item-7', version: '2', from: 'x' }) } })
     const vm = wrapper.vm as any
@@ -338,10 +353,11 @@ describe('Slice', () => {
     const open = vi.fn()
     vm.host = { bridge: { connected: true, clientFeatures: ['ui.look', 'library'], libraryOpen: open, libraryStatus: vi.fn() }, close: () => {}, refresh: () => {}, printer: () => null }
     vm.ready = false
-    vm.openFromLibrary()
+    await vm.openFromLibrary()
     expect(open).not.toHaveBeenCalled()
+    signedInProject()
     vm.ready = true
-    vm.openFromLibrary()
+    await vm.openFromLibrary()
     expect(open).toHaveBeenCalledWith({ item: 'item-7', version: 2 })
     expect(vm.replaceQuery).toHaveBeenCalledWith({ from: 'x' })
     wrapper.destroy()
@@ -354,10 +370,36 @@ describe('Slice', () => {
     vm.host.close()
     const open = vi.fn()
     vm.host = { bridge: { connected: true, clientFeatures: ['ui.look'], libraryOpen: open, libraryStatus: vi.fn() }, close: () => {}, refresh: () => {}, printer: () => null }
+    signedInProject()
     vm.ready = true
-    vm.openFromLibrary()
+    await vm.openFromLibrary()
     expect(open).not.toHaveBeenCalled()
     expect(vm.replaceQuery).toHaveBeenCalledWith({})
+    wrapper.destroy()
+  })
+
+  it('resumes the requested version when sign-in finishes and asks about a second version', async () => {
+    const page = Vue.observable({ query: { library: 'item-7', version: '2' } })
+    const wrapper = await mountSlice(undefined, { computed: { routeQuery: () => page.query } })
+    const vm = wrapper.vm as any
+    vm.replaceQuery = vi.fn()
+    vm.host.close()
+    const open = vi.fn()
+    vm.host = { bridge: { connected: true, clientFeatures: ['library'], libraryOpen: open, libraryStatus: vi.fn() }, close: vi.fn(), refresh: vi.fn(), printer: () => null }
+    vm.ready = cloudState.ready = true
+    await vm.openFromLibrary()
+    expect(vm.libraryLink.state.signIn).toBe(true)
+    expect(vm.replaceQuery).not.toHaveBeenCalled()
+    signedInProject()
+    await flushPromises()
+    expect(open).toHaveBeenCalledWith({ item: 'item-7', version: 2 })
+    page.query.version = '1'
+    await Vue.nextTick()
+    expect(vm.libraryLink.state.confirm).toBe(true)
+    vm.libraryLink.dismiss()
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(vm.dialog).toBeNull()
+    expect(vm.manyDialog).toBeNull()
     wrapper.destroy()
   })
 
