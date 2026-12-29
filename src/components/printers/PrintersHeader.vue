@@ -53,6 +53,22 @@
             small
           />
         </button>
+        <button
+          v-if="links"
+          type="button"
+          class="phead__links"
+          data-tid="links-size"
+          :aria-expanded="links === 'full' ? 'true' : 'false'"
+          :aria-label="linksLabel"
+          :title="linksLabel"
+          @click="$emit('toggle-links')"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          ><path :d="links === 'full' ? 'M5 4h14M6 13l6-6 6 6M6 20l6-6 6 6' : 'M5 4h14M6 7l6 6 6-6M6 14l6 6 6-6'" /></svg>
+          <span>{{ linksLabel }}</span>
+        </button>
       </div>
       <!-- Not drawn (KAN-13415): the page shows its printers. Someone who can't see it hears the count, and when it changes. -->
       <p
@@ -102,6 +118,14 @@ export default class PrintersHeader extends Vue {
   /** Why Bluetooth cannot be used here, said plainly. */
   @Prop({ type: Object, default: null })
   readonly bluetoothWhy!: BluetoothWhy | null
+
+  /** How the cards above are shown; '' where there are none. */
+  @Prop({ type: String, default: '' })
+  readonly links!: '' | 'full' | 'small'
+
+  get linksLabel (): string {
+    return this.links === 'small' ? 'Expand links' : 'Shrink links'
+  }
 }
 </script>
 
@@ -174,6 +198,36 @@ export default class PrintersHeader extends Vue {
       padding: 0 12px;
       border-radius: 999px;
     }
+  }
+
+  .phead__links {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-width: 32px;
+    height: 32px;
+    justify-content: center;
+    padding: 0;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+
+    svg {
+      width: 17px;
+      height: 17px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    &:hover { color: var(--m3d-text); }
+  }
+
+  // Where the row is tight the arrows stand alone; the words stay as the button's name.
+  @media (max-width: 1279.98px) {
+    .phead__links span { display: none; }
   }
 
   .phead__bt {
