@@ -259,7 +259,7 @@ describe('leaving the page while it waits to shut down', () => {
     const ctx = await cooling(checksItself)
     const next = vi.fn()
     await ctx.onLeave(route('Jobs'), route('System'), next)
-    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveCancels('Walnut', RESTART_WORDS.heatersOff), expect.anything())
+    expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveCancels('Walnut', RESTART_WORDS.heatersUnseen), expect.anything())
     expect(next).toHaveBeenCalledWith(false)
     ctx.hotendTemp = 50
     await wait(1_000)
@@ -427,12 +427,15 @@ describe('leaving the page while it waits to shut down', () => {
   })
 
   it.each([
-    ['all targets are 0', [{ name: 'extruder', prettyName: 'Extruder', temperature: 90, target: 0 }], {}, RESTART_WORDS.heatersOff],
+    ['the nozzle is still hot', [{ name: 'extruder', prettyName: 'Extruder', temperature: 90, target: 0 }], {}, 'Extruder 90° Cooling.'],
+    ['the plate is still hot', [{ name: 'heater_bed', prettyName: 'Bed', temperature: 51, target: 0 }], {}, 'Bed 51° Cooling.'],
+    ['all targets are 0 and cool', [{ name: 'extruder', temperature: 48, target: 0 }], {}, RESTART_WORDS.heatersOff],
+    ['one reading is missing', [{ name: 'extruder', temperature: NaN, target: 0 }], {}, 'extruder — Unknown.'],
     ['one is set again', [{ name: 'extruder', prettyName: 'Extruder', temperature: 90, target: 210 }], {}, 'Extruder is still set to 210 °C.'],
     ['nothing can be read', [], { hotendTemp: null }, RESTART_WORDS.heatersUnseen]
   ])('words the question from a fresh read when %s', async (_, heaters, change, words) => {
     const ctx = await cooling()
-    ctx.$store = { getters: { 'printer/getHeaters': heaters } }
+    ctx.$store = { state: { printer: { printer: {} } }, getters: { 'printer/getHeaters': heaters } }
     Object.assign(ctx, change)
     await asking(ctx).answer(false)
     expect(ctx.$confirm).toHaveBeenCalledWith(RESTART_WORDS.leaveCancels('Walnut', words), expect.anything())

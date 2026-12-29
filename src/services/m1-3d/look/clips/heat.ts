@@ -1,3 +1,4 @@
+import { heaterTile } from '@/services/heater'
 import { light, AMBER, GREY } from './look'
 import type { V3 } from '../rig'
 import type { Clip } from './play'
@@ -11,7 +12,7 @@ import type { Heat, MachineState } from './state'
  */
 type Levels = { head: number, bed: number, headDoubt: number, bedDoubt: number }
 /** `null`: not known. */
-interface HeatState { head: number | null, bed: number | null, heating: boolean }
+interface HeatState { head: number | null, bed: number | null, heating: boolean, cooling: boolean }
 
 export const HEAT_MS = 1200
 
@@ -21,15 +22,16 @@ function level (h: MachineState['nozzle'], cold: number, hot: number): number | 
   const k = Math.min(1, Math.max(0, (h.now - cold) / (hot - cold)))
   return Math.min(1, Math.round(k * 10) / 10 + (rising(h) ? 0.3 : 0))
 }
-const rising = (h: Heat | 'unknown') => h !== 'unknown' && h.target > h.now + 3
+const status = (h: Heat | 'unknown') => h === 'unknown' ? h : h.status ?? heaterTile(h.now, h.target).status
+const rising = (h: Heat | 'unknown') => status(h) === 'heating'
 const known = ({ head, bed }: HeatState): boolean => head !== null && bed !== null
 /** Amber that has gone dull: as warm as it was seen last. */
 const dull = (doubt: number): V3 => AMBER.map((v, i) => v + (GREY[i] - v) * 0.55 * doubt) as V3
 
 export const heat: Clip<HeatState, Levels> = {
   name: 'heat',
-  of: m => ({ head: level(m.nozzle, 45, 220), bed: level(m.bed, 33, 75), heating: rising(m.nozzle) || rising(m.bed) }),
-  same: (a, b) => a.head === b.head && a.bed === b.bed && a.heating === b.heating,
+  of: m => ({ head: level(m.nozzle, 45, 220), bed: level(m.bed, 33, 75), heating: rising(m.nozzle) || rising(m.bed), cooling: status(m.nozzle) === 'cooling' || status(m.bed) === 'cooling' }),
+  same: (a, b) => a.head === b.head && a.bed === b.bed && a.heating === b.heating && a.cooling === b.cooling,
   rest: ({ head, bed }, drawn) => ({ head: head ?? drawn?.head ?? 0, bed: bed ?? drawn?.bed ?? 0, headDoubt: head === null ? 1 : 0, bedDoubt: bed === null ? 1 : 0 }),
   move: (_, to) => known(to) ? { name: 'warm', ms: HEAT_MS } : { name: 'unsure', ms: 400 },
   show: ({ head, bed, headDoubt, bedDoubt }, look) => {
@@ -41,8 +43,9 @@ export const heat: Clip<HeatState, Levels> = {
     look.nozzle *= 1 - 0.45 * headDoubt
     look.edge = look.edge.map(v => v * (1 - 0.45 * bedDoubt)) as V3
   },
-  word: s => s.heating ? 'heating' : !known(s) ? 'unknown' : s.head || s.bed ? 'hot' : 'cold',
+  word: s => !known(s) ? 'unknown' : s.heating ? 'heating' : s.cooling ? 'cooling' : s.head || s.bed ? 'hot' : 'cold',
   say: (now, was) => {
+    if (now.cooling) return ''
     if (now.heating) return was.heating ? '' : 'Heating up.'
     // Nothing is said about what isn't known, nor that it has cooled if nobody saw it hot just before.
     if (!known(now) || !known(was)) return ''

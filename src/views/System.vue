@@ -628,6 +628,7 @@ import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import type { Device } from '@/store/power/types'
+import { heaterText, liveHeater } from '@/services/heater'
 import type { MCU, Heater } from '@/store/printer/types'
 import type { ServiceInfo, SystemInfo } from '@/store/server/types'
 import { chartLines } from '@/services/overview/model'
@@ -1258,10 +1259,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** What the heaters are set to now, for the question about leaving. */
   heatWords (): string {
-    if (!this.heatNow()) return RESTART_WORDS.heatersUnseen
-    const set = ((this.$store.getters['printer/getHeaters'] as Array<Heater & { prettyName?: string }>) ?? []).filter(h => (h.target ?? 0) > 0)
-    if (!set.length) return RESTART_WORDS.heatersOff
-    return set.map(h => RESTART_WORDS.heaterSet(h.prettyName ?? h.name, Math.round(h.target))).join(' ')
+    const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
+    if (!heaters.length) return RESTART_WORDS.heatersUnseen
+    const lines = heaters.map(h => {
+      const r = liveHeater(this.$store, h.key || h.name, h)
+      const name = h.prettyName ?? h.name
+      if (r.status === 'off') return ''
+      if (r.status !== 'unknown' && r.target) return RESTART_WORDS.heaterSet(name, Math.round(r.target))
+      return `${name} ${heaterText(this, r, 0).text}.`
+    }).filter(Boolean)
+    return lines.join(' ') || (this.heatNow() ? RESTART_WORDS.heatersOff : RESTART_WORDS.heatersUnseen)
   }
 
   async onLeave (to: Route, from: Route, next: NavigationGuardNext) {

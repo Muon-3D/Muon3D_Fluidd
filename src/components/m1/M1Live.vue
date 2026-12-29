@@ -38,12 +38,13 @@
       aria-live="polite"
       data-tid="m1-said"
     >
-      {{ said }}
+      {{ said }} {{ screen.heatLabel }}
     </p>
   </stage-still>
 </template>
 
 <script lang="ts">
+import { heaterWord, liveHeater } from '@/services/heater'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import MaintenanceMixin from '@/mixins/maintenance'
 import StageStill from '@/components/printers/StageStill.vue'
@@ -244,9 +245,14 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   }
 
   /** The machine as the printer reports it, for the clips (look/clips/state.ts). */
+  get heaterReadings () {
+    return { nozzle: liveHeater(this.$store, 'extruder'), bed: liveHeater(this.$store, 'heater_bed') }
+  }
+
   get machine (): MachineState {
     const mesh = this.meshNow
     return machineState({
+      readings: this.heaterReadings,
       printer: this.$store.state.printer.printer,
       arrived: this.$store.state.socket.acceptingNotifications === true,
       online: this.socketConnected,
@@ -791,15 +797,14 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     const printer = this.$store.state.printer.printer
     const phase = this.meshRun?.progress.phase
     const remembered = updateWatch.remembered
-    return screenFrom({
+    const screen = screenFrom({
       printState: this.printState,
       updating: bannerVisible(remembered, updateWatch.now, !!updateWatch.answered),
       homing: this.hasWait([Waits.onHomeAll, Waits.onHomeXY, Waits.onHomeX, Waits.onHomeY, Waits.onHomeZ]) || phase === 'homing',
       probing: this.measuring || phase === 'measuring',
       // As the panel takes it, so that both say the same: what the file's own lines report.
       progress: (printer.display_status?.progress as number | undefined) ?? (this.$store.getters['printer/getPrintProgress'] as number),
-      nozzle: printer.extruder ?? null,
-      bed: printer.heater_bed ?? null,
+      ...this.heaterReadings,
       filename: (printer.print_stats?.filename as string | undefined) ?? '',
       phase: printer['gcode_macro _PRINT_START_MARK']?.phase as string | undefined,
       printed: printer.print_stats?.print_duration as number | undefined,
@@ -810,6 +815,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       // A printer that hasn't reported yet, or whose firmware has stopped, isn't "Ready", nor at 0°: its screen is empty.
       connected: !!this.$store.state.socket.open && (bannerVisible(remembered, updateWatch.now, !!updateWatch.answered) || (this.$store.state.socket.acceptingNotifications === true && this.klippyReady))
     })
+    const status = screen.status
+    if (screen.connected && (status === 'heating' || status === 'cooling' || status === 'unknown')) screen.heatLabel = heaterWord(this, status)
+    return screen
   }
 
   @Watch('screen')

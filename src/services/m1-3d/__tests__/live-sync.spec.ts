@@ -197,6 +197,12 @@ describe('the base\'s screen', () => {
     expect(screenFrom({ ...facts, printState: 'paused' }).status).toBe('paused')
   })
 
+  it('shows cooling on the home screen and never heats a missing reading from zero', () => {
+    expect(screenFrom({ ...facts, nozzle: { temperature: 51, target: 0 } }).status).toBe('cooling')
+    expect(screenFrom({ ...facts, bed: { temperature: NaN, target: 60 } })).toMatchObject({ status: 'unknown', bedTemp: null })
+    expect(screenFrom({ ...facts, nozzle: { target: 220 } }).status).toBe('unknown')
+  })
+
   it('carries the job, its progress and the temperatures', () => {
     expect(screenFrom({ ...facts, printState: 'printing' })).toMatchObject({
       progress: 43, jobName: 'bracket.gcode', nozzleTemp: 24, bedTarget: 0, connected: true

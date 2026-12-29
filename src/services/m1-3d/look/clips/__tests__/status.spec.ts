@@ -201,3 +201,10 @@ describe('what nobody can say', () => {
     for (const part of ['head', 'glass', 'lever', 'spine', 'connector'] as const) expect(look.lights[part], part).toBeDefined()
   })
 })
+
+it('never calls a cooling nozzle cold when its glow rounds to zero', () => {
+  const p = player(temps(51, 0))
+  expect(at(p, 0).clips.heat.state).toBe('cooling')
+  p.set(reported({ readingsStale: true }), 100)
+  expect(at(p, 900).clips.heat.state).toBe('unknown')
+})

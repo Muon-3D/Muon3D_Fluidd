@@ -12,7 +12,7 @@ const ICONS = [
   'M15 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2'
 ]
 const WORDS: Record<ScreenState['status'], [number, string]> = {
-  printing: [0, 'Printing'], paused: [0, 'Paused'], heating: [1, 'Heating'], homing: [2, 'Homing'], probing: [2, 'Probing'], updating: [5, 'Updating'], idle: [1, 'Ready']
+  printing: [0, 'Printing'], paused: [0, 'Paused'], heating: [1, 'Heating'], cooling: [1, 'Cooling'], unknown: [1, 'Unknown'], homing: [2, 'Homing'], probing: [2, 'Probing'], updating: [5, 'Updating'], idle: [1, 'Ready']
 }
 
 /** What is being printed, for the picture of it: its lines (six numbers each) and how many are laid; its colour. */
@@ -27,7 +27,7 @@ export function leftWords (seconds: number | null): string {
 
 /** What the face depends on: it is painted again only when this changes. */
 const degrees = (t: number | null) => t === null ? '–' : `${Math.round(t)}°`
-export const faceKey = (s: ScreenState | null) => s ? [s.status, s.progress, degrees(s.nozzleTemp), s.nozzleTarget, degrees(s.bedTemp), s.connected, s.step, leftWords(s.left), s.layer, prints(s) && s.jobName, s.colour].join() : ''
+export const faceKey = (s: ScreenState | null) => s ? [s.status, s.heatLabel, s.progress, degrees(s.nozzleTemp), s.nozzleTarget, degrees(s.bedTemp), s.connected, s.step, leftWords(s.left), s.layer, prints(s) && s.jobName, s.colour].join() : ''
 const prints = (s: ScreenState) => s.status === 'printing' || s.status === 'paused'
 
 /** The panel's own light theme (MuonUI, src/panel/theme.ts). The screen is always light, whatever the page is. */
@@ -182,7 +182,7 @@ export function paintFace (c: Paper, s: ScreenState | null, printing: FacePrint 
   })
   c.fillStyle = PANEL.ink
   c.font = '600 42px -apple-system, system-ui, sans-serif'
-  c.fillText(word, 0, 4)
+  c.fillText(s.heatLabel || word, 0, 4, 230)
   c.fillStyle = PANEL.mute
   c.font = '500 24px -apple-system, system-ui, sans-serif'
   c.fillText(`${degrees(s.nozzleTemp)} / ${degrees(s.bedTemp)}`, 0, 50)
