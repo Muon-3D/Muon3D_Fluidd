@@ -9,5 +9,7 @@
   "wait": "Počakajte nekaj minut in poskusite znova.",
   "release": "Razumem, da bodo tiskalniki ob izbrisu računa odvezani od računa.",
   "delegate": "Prosite skrbnika, naj najprej dodeli vlogo drugi osebi.",
-  "verified": "Ta e-poštni naslov je že potrjen."
+  "verified": "Ta e-poštni naslov je že potrjen.",
+  "linkProvider": "Prijavite se in povežite {provider} v razdelku Račun › Prijava in varnost.",
+  "minimum": "Uporabite geslo z najmanj {count} znaki."
 }

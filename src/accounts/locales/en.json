@@ -9,5 +9,7 @@
   "wait": "Wait a few minutes and try again.",
   "release": "I understand my printers will be released when my account is deleted.",
   "delegate": "Ask an administrator to assign the role to someone else first.",
-  "verified": "This email is already verified."
+  "verified": "This email is already verified.",
+  "linkProvider": "Sign in, then link {provider} from Account › Sign-in & security.",
+  "minimum": "Use a password of at least {count} characters."
 }

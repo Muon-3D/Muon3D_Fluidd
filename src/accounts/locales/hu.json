@@ -9,5 +9,7 @@
   "wait": "Várj néhány percet, és próbáld újra.",
   "release": "Tudomásul veszem, hogy a fiókom törlésekor a nyomtatóim leválnak a fiókról.",
   "delegate": "Előbb kérj meg egy rendszergazdát, hogy adja át a szerepkört másnak.",
-  "verified": "Ez az e-mail-cím már meg van erősítve."
+  "verified": "Ez az e-mail-cím már meg van erősítve.",
+  "linkProvider": "Jelentkezz be, majd a Fiók › Bejelentkezés és biztonság menüben kapcsold össze a fiókodat a(z) {provider} szolgáltatással.",
+  "minimum": "Használj legalább {count} karakterből álló jelszót."
 }

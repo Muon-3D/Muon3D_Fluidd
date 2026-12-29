@@ -15,3 +15,16 @@ it('has all account prompts for each supported language', () => {
   expect(accountWords('fr-CA')).toEqual(accountWords('fr'))
   expect(accountWords('')).toEqual(english)
 })
+
+it('keeps the provider and password minimum placeholders in each translation', () => {
+  for (const path of Object.keys(import.meta.glob('../../../locales/*.yaml'))) {
+    const locale = path.split('/').pop()!.split('.')[0]
+    const copy = accountWords(locale)
+    expect(copy.linkProvider.split('{provider}')).toHaveLength(2)
+    expect(copy.minimum.split('{count}')).toHaveLength(2)
+    if (locale !== 'en') {
+      expect(copy.linkProvider).not.toBe(english.linkProvider)
+      expect(copy.minimum).not.toBe(english.minimum)
+    }
+  }
+})

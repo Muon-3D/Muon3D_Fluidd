@@ -9,5 +9,7 @@
   "wait": "Wag ’n paar minute en probeer weer.",
   "release": "Ek verstaan dat my drukkers ontkoppel word wanneer my rekening uitgevee word.",
   "delegate": "Vra eers ’n administrateur om die rol aan iemand anders toe te ken.",
-  "verified": "Hierdie e-posadres is reeds bevestig."
+  "verified": "Hierdie e-posadres is reeds bevestig.",
+  "linkProvider": "Meld aan en koppel dan {provider} onder Rekening › Aanmelding en sekuriteit.",
+  "minimum": "Gebruik ’n wagwoord van minstens {count} karakters."
 }

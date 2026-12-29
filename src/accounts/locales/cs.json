@@ -9,5 +9,7 @@
   "wait": "Počkejte několik minut a zkuste to znovu.",
   "release": "Rozumím, že při smazání účtu se mé tiskárny odpojí.",
   "delegate": "Nejprve požádejte správce, aby roli přidělil někomu jinému.",
-  "verified": "Tato e-mailová adresa je již ověřena."
+  "verified": "Tato e-mailová adresa je již ověřena.",
+  "linkProvider": "Přihlaste se a pak propojte službu {provider} v části Účet › Přihlášení a zabezpečení.",
+  "minimum": "Použijte heslo o délce alespoň {count} znaků."
 }

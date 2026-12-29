@@ -9,5 +9,7 @@
   "wait": "Aguarde alguns minutos e tente novamente.",
   "release": "Compreendo que as impressoras serão desvinculadas quando a conta for eliminada.",
   "delegate": "Peça primeiro a um administrador que atribua a função a outra pessoa.",
-  "verified": "Este endereço já foi verificado."
+  "verified": "Este endereço já foi verificado.",
+  "linkProvider": "Inicie sessão e associe {provider} em Conta › Início de sessão e segurança.",
+  "minimum": "Use uma palavra-passe com pelo menos {count} caracteres."
 }

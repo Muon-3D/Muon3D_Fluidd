@@ -9,5 +9,7 @@
   "wait": "Attendi qualche minuto e riprova.",
   "release": "Ho capito che le stampanti verranno scollegate quando il mio account sarà eliminato.",
   "delegate": "Chiedi prima a un amministratore di assegnare il ruolo a un’altra persona.",
-  "verified": "Questo indirizzo è già verificato."
+  "verified": "Questo indirizzo è già verificato.",
+  "linkProvider": "Accedi, poi collega {provider} da Account › Accesso e sicurezza.",
+  "minimum": "Usa una password di almeno {count} caratteri."
 }

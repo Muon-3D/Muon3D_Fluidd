@@ -9,5 +9,7 @@
   "wait": "Birkaç dakika bekleyip tekrar deneyin.",
   "release": "Hesabım silindiğinde yazıcılarımın bağlantısının kaldırılacağını anlıyorum.",
   "delegate": "Önce bir yöneticiden rolü başka birine atamasını isteyin.",
-  "verified": "Bu e-posta adresi zaten doğrulanmış."
+  "verified": "Bu e-posta adresi zaten doğrulanmış.",
+  "linkProvider": "Oturum açın ve Hesap › Oturum açma ve güvenlik bölümünden {provider} hesabınızı bağlayın.",
+  "minimum": "En az {count} karakterden oluşan bir parola kullanın."
 }

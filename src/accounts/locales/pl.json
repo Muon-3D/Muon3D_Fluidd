@@ -9,5 +9,7 @@
   "wait": "Odczekaj kilka minut i spróbuj ponownie.",
   "release": "Rozumiem, że moje drukarki zostaną odłączone po usunięciu konta.",
   "delegate": "Najpierw poproś administratora o przypisanie roli innej osobie.",
-  "verified": "Ten adres jest już zweryfikowany."
+  "verified": "Ten adres jest już zweryfikowany.",
+  "linkProvider": "Zaloguj się, a następnie połącz konto {provider} w sekcji Konto › Logowanie i zabezpieczenia.",
+  "minimum": "Użyj hasła o długości co najmniej {count} znaków."
 }

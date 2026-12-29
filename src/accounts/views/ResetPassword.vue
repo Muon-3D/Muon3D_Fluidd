@@ -295,7 +295,7 @@ export default defineComponent({
           // The console says 400 for a spent link and for a password it will not take: only the second names the password.
           if (/password/i.test(error.message)) {
             const minimum = /^use a password of at least (\d{1,3}) characters\.?$/i.exec(error.detail)
-            passwordFieldError.value = minimum ? `Use a password of at least ${minimum[1]} characters.` : words.retry
+            passwordFieldError.value = minimum ? words.minimum.replace('{count}', minimum[1]) : words.retry
           } else {
             token = ''
             screen.value = 'invalid'

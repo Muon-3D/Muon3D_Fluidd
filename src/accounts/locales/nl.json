@@ -9,5 +9,7 @@
   "wait": "Wacht een paar minuten en probeer het opnieuw.",
   "release": "Ik begrijp dat mijn printers worden losgekoppeld bij het verwijderen van mijn account.",
   "delegate": "Vraag een beheerder eerst de rol aan iemand anders toe te wijzen.",
-  "verified": "Dit e-mailadres is al bevestigd."
+  "verified": "Dit e-mailadres is al bevestigd.",
+  "linkProvider": "Meld je aan en koppel {provider} via Account › Aanmelden en beveiliging.",
+  "minimum": "Gebruik een wachtwoord van minimaal {count} tekens."
 }

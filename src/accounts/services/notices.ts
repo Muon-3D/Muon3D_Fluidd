@@ -1,3 +1,4 @@
+import { words } from './words'
 import { providerIds, providerNames } from './providers'
 
 export type Notice = { text: string, variant: 'danger' | 'warning' | 'info' }
@@ -28,7 +29,7 @@ export function queryNotice (error: unknown, providerId: unknown): Notice | null
     case 'handoff_expired':
       return { text: 'That sign-in took too long. Sign in again.', variant: 'danger' }
     case 'link_required':
-      return { text: `Sign in, then link ${name} from Account › Sign-in & security.`, variant: 'danger' }
+      return { text: words.linkProvider.replace('{provider}', name), variant: 'danger' }
     case 'provider_failed':
       return { text: `${provider ? name : 'Provider'} sign-in didn't work. Try again, or use another way.`, variant: 'danger' }
     case 'provider_email_unverified':

@@ -9,5 +9,7 @@
   "wait": "请等待几分钟后重试。",
   "release": "我了解删除账户时会解除打印机的绑定。",
   "delegate": "请先让管理员将角色分配给其他人。",
-  "verified": "此邮箱已验证。"
+  "verified": "此邮箱已验证。",
+  "linkProvider": "登录后，请在“账户 › 登录与安全”中关联 {provider}。",
+  "minimum": "请使用至少包含 {count} 个字符的密码。"
 }
