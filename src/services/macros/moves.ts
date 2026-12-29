@@ -51,6 +51,10 @@ function bodyLines (body: string) {
   return withoutStrings(body)
     .replace(/\{#[\s\S]*?#\}/g, ' ')
     .replace(/[;#].*$/gm, '')
+    // A template function or captured string defines a value. Only a
+    // subsequent use in command position could run a computed command.
+    .replace(/\{%-?\s*macro\b[\s\S]*?\{%-?\s*endmacro\s*-?%\}/g, ' ')
+    .replace(/\{%-?\s*set\s+\w+\s*-?%\}[\s\S]*?\{%-?\s*endset\s*-?%\}/g, ' ')
     // Both arms can contain a command even when the template occupies one line.
     .replace(/\{%[\s\S]*?%\}/g, tag => /^\{%-?\s*(?:else|elif)\b/.test(tag) ? '\n' : ' ')
     .replace(/\{action_(?:respond_info|raise_error)\([\s\S]*?\)\s*\}/g, ' ')
