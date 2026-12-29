@@ -67,7 +67,7 @@ it('rejects a non-config response before using any settings', async () => {
 
 it('never infers a missing host mode from a partial file', async () => {
   const partial = { endpoints: [], blacklist: [] }
-  window.__muonHostConfig = Promise.resolve(partial as typeof config)
+  window.__muonHostConfig = Promise.resolve(partial as unknown as typeof config)
   const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: partial })
   await expect(appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })).rejects.toThrow('Unable to load host configuration')
   expect(get).toHaveBeenCalledOnce()
