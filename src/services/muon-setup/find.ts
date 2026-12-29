@@ -11,7 +11,7 @@ export interface SetupTarget {
 }
 
 /** KAN-14760: the QR prefix narrows the search. Only the full id and setup state from the same reply qualify. */
-export async function findNewPrinters (prefix: string, signal?: AbortSignal, suffix = ''): Promise<SetupTarget[]> {
+export async function findNewPrinters (prefix: string, signal?: AbortSignal, suffix = '', saved: string[] = []): Promise<SetupTarget[]> {
   if (prefix && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/i.test(prefix)) return []
   const list = discoveryState.cloud
   // A printer-served page may already have discovered the target on this LAN.
@@ -23,7 +23,8 @@ export async function findNewPrinters (prefix: string, signal?: AbortSignal, suf
     if (list.some(p => p.printerId.toLowerCase() === printerId)) continue
     local.push({ printerId, name: lan.name, model: '', linked: false, localAddrs: [lan.host] })
   }
-  const candidates = [...list, ...local].filter(p => !p.linked && p.access !== 'locked' && p.access !== 'yours' &&
+  const skip = new Set(saved.map(id => id.toLowerCase()))
+  const candidates = [...list, ...local].filter(p => !skip.has(p.printerId.toLowerCase()) && !p.linked && p.access !== 'locked' && p.access !== 'yours' &&
     /^[a-f0-9]{64}$/i.test(p.printerId) && p.printerId.toLowerCase().startsWith(prefix.toLowerCase()))
   const checked = await Promise.all(candidates.map(async p => {
     const id = p.printerId.toLowerCase()
@@ -47,10 +48,10 @@ export async function findNewPrinters (prefix: string, signal?: AbortSignal, suf
 
 // Home must never raise a local permission prompt or scan the network to classify a card.
 const checked = new WeakSet<CloudNearbyPrinter[]>()
-export async function checkNewPrinters () {
+export async function checkNewPrinters (saved: string[]) {
   const list = discoveryState.cloud
   if (!list.length || checked.has(list) || document.hidden || location.protocol !== 'https:') return
   if (await localNetworkPermission() !== 'granted' || list !== discoveryState.cloud || checked.has(list)) return
   checked.add(list)
-  await findNewPrinters('')
+  await findNewPrinters('', undefined, '', saved)
 }

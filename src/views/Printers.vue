@@ -939,7 +939,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   @Watch('nearbyList', { immediate: true })
   onNearbyList () {
-    checkNewPrinters().catch(() => {})
+    checkNewPrinters(this.savedInstances.map(p => p.endpointId ?? '')).catch(() => {})
   }
 
   @Watch('page.found', { immediate: true })
