@@ -844,15 +844,58 @@
     flex-wrap: nowrap;
 
     .stop-notice__icon, .stop-notice__dot, .stop-notice__close, [data-tid="stop-not-mine"] { display: none; }
-    .stop-notice__text { overflow: visible; }
-    strong {
+    // Let enlarged text break between the two words before it crowds the verdict.
+    [data-tid="stop-try-again"] {
+      max-width: 78px;
+      height: auto;
+      min-height: 40px;
+      padding-inline: 5px;
+      line-height: 1;
+      white-space: normal;
+    }
+
+    @media (width < 380px) {
+      padding-inline: 6px;
+      column-gap: 4px;
+    }
+
+    .stop-notice__strip {
+      display: flex;
+      flex-wrap: wrap;
+      flex: 1 1 auto;
+      min-width: 0;
+      align-items: baseline;
+      column-gap: 5px;
+      line-height: 1.05;
+      white-space: nowrap;
+
+      b { flex-shrink: 0; }
+
+      bdi {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      small {
+        width: 100%;
+        font-size: max(12px, 0.75em);
+        white-space: nowrap;
+      }
+    }
+
+    // Keep the entire title available to scroll if the short wording failed.
+    .stop-notice__text { max-height: 40px; }
+    .stop-notice__text--paired strong {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
     // Keep all the words in the live region.
-    .stop-notice__text span {
+    .stop-notice__text--paired,
+    .stop-notice__text--paired span {
       position: absolute;
       width: 1px;
       height: 1px;

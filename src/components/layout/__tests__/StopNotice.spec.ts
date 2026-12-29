@@ -1,3 +1,5 @@
+import { noticeCases } from '../../../../tests/notice-cases'
+import * as words from '../stop-words'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import StopNotice from '../StopNotice.vue'
@@ -297,5 +299,41 @@ describe('KAN-12607 what became of the stop', () => {
     const text = show({ phase: 'failed', why: 'unreachable', trying: true }).get(NOTICE).text()
     expect(text).toContain('Still trying')
     expect(text).not.toContain('will not be sent')
+  })
+})
+
+describe('KAN-14806 visual strip', () => {
+  const name = 'M'.repeat(40)
+
+  it.each(noticeCases)('%j shows %s for the intended printer only', (state, verdict) => {
+    const w = show({ noWay: false, printerName: name, ...state })
+    const strip = w.get('.stop-notice__strip')
+    expect(strip.attributes('aria-hidden')).toBe('true')
+    expect(strip.attributes('hidden')).toBeDefined()
+    expect(w.get('.stop-notice__text').classes()).toContain('stop-notice__text--paired')
+    expect(strip.get(':first-child').text()).toBe(verdict)
+    expect(strip.find('bdi').exists()).toBe(state.phase !== 'none')
+    if (state.phase !== 'none') expect(strip.get('bdi').text()).toBe(name)
+    if (state.phase === 'failed' || (state.phase === 'sending' && state.noWay)) {
+      expect(strip.get('small').text()).toBe('Use its screen or unplug')
+    } else expect(strip.find('small').exists()).toBe(false)
+    expect(w.get('strong').text().startsWith(`${name} stopped.`)).toBe(verdict === 'Stopped')
+    expect(w.find('[data-tid="stop-try-again"]').exists()).toBe(state.phase === 'failed' && state.why !== 'unsent')
+    w.destroy()
+  })
+
+  it('keeps the full title, detail and retry if the short wording fails', () => {
+    const fault = vi.spyOn(words, 'stripVerdict').mockImplementationOnce(() => { throw new Error() })
+    try {
+      const w = show({ phase: 'failed', why: 'unconfirmed', noWay: false, printerName: name })
+      expect(w.find('.stop-notice__strip').exists()).toBe(false)
+      expect(w.get('.stop-notice__text').classes()).not.toContain('stop-notice__text--paired')
+      expect(w.get('strong').text()).toBe(`${name}'s stop is not confirmed. ${words.OR_ELSE}`)
+      expect(w.get('.stop-notice__text').text()).toContain('It will not be sent later.')
+      expect(w.get('[data-tid="stop-try-again"]').text()).toBe('Try again')
+      w.destroy()
+    } finally {
+      fault.mockRestore()
+    }
   })
 })

@@ -28,7 +28,8 @@ describe('KAN-14806 notice strip', () => {
     app.className = 'v-application muon-shell'
     app.innerHTML = `<div class="stop-notice">
       <i class="stop-notice__icon"></i>
-      <div class="stop-notice__text"><strong>Title</strong><span>Detail</span></div>
+      <div class="stop-notice__text stop-notice__text--paired"><strong>Title</strong><span>Detail</span></div>
+      <div class="stop-notice__strip" hidden><b>Not confirmed</b><bdi>M1</bdi><small>Use its screen or unplug</small></div>
       <button data-tid="stop-try-again" class="cbtn cbtn--danger">Try again</button>
       <button data-tid="stop-not-mine"></button><button class="stop-notice__close"></button>
     </div>`
@@ -42,6 +43,15 @@ describe('KAN-14806 notice strip', () => {
   it('falls back as a whole without :has(), including the clearance and pinned menu', () => {
     const fallback = withHas(false)
     expect(fallback).not.toMatch(/--notice-edge|--notice-room|--pin-inset|stop-notice|stop-not-mine/)
+  })
+
+  it('leaves the full title readable when there is no short wording', () => {
+    app.querySelector('.stop-notice__strip')!.remove()
+    app.querySelector('.stop-notice__text')!.classList.remove('stop-notice__text--paired')
+    app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')
+    expect(style('strong').whiteSpace).not.toBe('nowrap')
+    expect(style('.stop-notice__text').overflowY).toBe('auto')
+    expect(style('.stop-notice__text').position).not.toBe('absolute')
   })
 
   it('limits scrolling to the words with an ordinary dialog, inactive menus and a header stop', () => {
@@ -98,6 +108,10 @@ describe('KAN-14806 notice strip', () => {
     app.append(panel)
     expect(style('.stop-notice__icon').display).toBe('none')
     expect(style('.stop-notice__text').display).not.toBe('none')
+    expect(style('.stop-notice__strip').display).toBe('flex')
+    expect(style('.stop-notice__strip b').flexShrink).toBe('0')
+    expect(style('.stop-notice__strip bdi').textOverflow).toBe('ellipsis')
+    expect(style('.stop-notice__strip small').whiteSpace).toBe('nowrap')
     expect(style('strong').whiteSpace).toBe('nowrap')
     expect(style('strong').textOverflow).toBe('ellipsis')
     expect(style('.stop-notice__text span').position).toBe('absolute')
@@ -105,7 +119,10 @@ describe('KAN-14806 notice strip', () => {
     expect(style('.stop-notice__close').display).toBe('none')
     expect(style('[data-tid="stop-not-mine"]').display).toBe('none')
     expect(style('[data-tid="stop-try-again"]').display).not.toBe('none')
+    expect(style('[data-tid="stop-try-again"]').whiteSpace).toBe('normal')
+    expect(style('[data-tid="stop-try-again"]').minHeight).toBe('40px')
     panel.remove()
+    expect(style('.stop-notice__strip').display).toBe('none')
     expect(style('strong').whiteSpace).not.toBe('nowrap')
     expect(style('.stop-notice__text').overflowY).toBe('auto')
     expect(style('.stop-notice__close').display).not.toBe('none')

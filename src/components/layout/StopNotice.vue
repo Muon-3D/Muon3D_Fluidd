@@ -16,7 +16,10 @@
       :name="state.phase === 'stopped' && !beside ? 'check' : 'alert'"
       class="stop-notice__icon"
     />
-    <div class="stop-notice__text">
+    <div
+      class="stop-notice__text"
+      :class="{ 'stop-notice__text--paired': verdict }"
+    >
       <strong>{{ said.title }}</strong>
       <span
         v-if="beside"
@@ -29,6 +32,16 @@
         data-tid="stop-also"
       >{{ also }}</span>
       <span v-if="after">{{ after }}</span>
+    </div>
+    <div
+      v-if="verdict"
+      hidden
+      aria-hidden="true"
+      class="stop-notice__strip"
+    >
+      <b>{{ verdict }}</b>
+      <bdi v-if="state.phase !== 'none'">{{ state.printerName }}</bdi>
+      <small v-if="loud">Use its screen or unplug</small>
     </div>
     <button
       v-if="failed && state.why !== 'unsent'"
@@ -70,7 +83,7 @@ import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress from '@/directives/stop-press'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
-import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress, savedThereNow } from './stop-words'
+import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress, savedThereNow, stripVerdict } from './stop-words'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { allowsCredentialsTo } from '@/services/printer-credentials'
 
@@ -98,6 +111,11 @@ export default class StopNotice extends Vue {
   /** This one has stopped, and another one its entry was once taken for has not answered (KAN-13412). */
   get beside (): boolean {
     return this.state.phase === 'stopped' && this.state.silentOther
+  }
+
+  // A missing strip leaves the original notice text in place.
+  get verdict (): string {
+    try { return stripVerdict(this.state) } catch { return '' }
   }
 
   get title (): string {
