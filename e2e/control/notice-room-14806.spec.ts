@@ -276,12 +276,13 @@ test.describe('menu position', () => {
 test.describe('a finger already down', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 568 }, reducedMotion: 'reduce' })
 
-  async function hold (page: Page, target: Locator) {
+  async function hold (page: Page, target: Locator, x?: number) {
     await settle(page)
     await hit(target)
     const cdp = await page.context().newCDPSession(page)
     const box = (await target.boundingBox())!
-    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    const point = { x: x ?? box.x + box.width / 2, y: box.y + box.height / 2 }
+    expect(await target.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), point)).toBe(true)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
     return () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
@@ -304,16 +305,36 @@ test.describe('a finger already down', () => {
           window.addEventListener(type, () => events.push(type), true)
         }
       })
-      const up = await hold(page, button)
-      const arrival = await page.evaluate(async () => {
+      // Leave only a line of text above the actions. For the ordinary row,
+      // put Try again directly at the landing so a stray mousedown is observable.
+      const up = await hold(page, button, ordinary ? 214 : undefined)
+      const shown = await button.evaluate(async (el, ordinary) => {
         const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+        const row = document.querySelector('[data-tid="command-estop"]')
+        const close = document.querySelector('.command-bar__close')!
+        const y = el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2
+        const height = ordinary ? y + 34 : Math.ceil(row!.getBoundingClientRect().bottom) + 100
+        Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: height })
+        const arrival = performance.now()
         Object.assign(stopState, { phase: 'failed', printerName: 'M1', why: 'unconfirmed', trying: false })
         await new Promise(resolve => requestAnimationFrame(resolve))
-        if (!document.querySelector('.stop-notice')) throw new Error('No notice before lift')
-        return performance.now()
-      })
+        const notice = document.querySelector('.stop-notice')!.getBoundingClientRect()
+        const retry = document.querySelector('[data-tid="stop-try-again"]')!
+        const clear = [close, row].every(e => !e || e.getBoundingClientRect().bottom <= notice.top)
+        return {
+          arrival,
+          clear,
+          compact: notice.height < 96 && notice.bottom <= height,
+          over: !ordinary || retry.contains(document.elementFromPoint(214, y))
+        }
+      }, ordinary)
       await up()
-      expect(await page.evaluate(() => performance.now()) - arrival).toBeLessThan(600)
+      expect(await page.evaluate(() => performance.now()) - shown.arrival).toBeLessThan(600)
+      expect(shown).toMatchObject({ compact: true, clear: true, over: true })
+      await page.evaluate(() => {
+        Reflect.deleteProperty(window.visualViewport!, 'height')
+        window.visualViewport!.dispatchEvent(new Event('resize'))
+      })
       await page.waitForTimeout(600)
       expect(await page.evaluate(() => (window as any).noticeEvents)).toEqual([])
       expect(printer.called('printer.emergency_stop')).toHaveLength(0)
