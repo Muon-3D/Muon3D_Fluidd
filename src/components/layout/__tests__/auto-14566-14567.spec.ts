@@ -80,7 +80,14 @@ let hour = Date.now()
 let start: number
 const elapsed = () => Date.now() - start
 
+function browserBrands (...brands: string[]) {
+  Object.defineProperty(navigator, 'userAgentData', {
+    configurable: true, value: brands.length ? { brands: brands.map(brand => ({ brand, version: '1' })) } : undefined
+  })
+}
+
 beforeEach(() => {
+  browserBrands('Not A Brand', 'Chromium')
   vi.useFakeTimers()
   vi.setSystemTime(hour += 3_600_000)
   vi.spyOn(Math, 'random').mockReturnValue(0.5)
@@ -99,6 +106,8 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  Reflect.deleteProperty(navigator, 'userAgentData')
+  cloudState.config = null
   useStopRoutes(null)
   dismissStop()
   wrapper?.destroy()
@@ -335,6 +344,91 @@ describe('ten minutes of Auto', () => {
     expect(sessions).toHaveLength(2)
     expect(result.changes).toBe(0)
     expect(result.searches).toBeLessThanOrEqual(6)
+  })
+})
+
+describe('KAN-14567: LAN beside a live route', () => {
+  for (const brand of ['Safari', 'Firefox', 'Unknown Chromium', ''] as const) {
+    for (const via of [undefined, 'secure', 'wt'] as const) {
+      it(`KAN-14567: ${brand || 'no hints'} leaves cloud alone over ${via ?? 'direct'} until a LAN press`, async () => {
+        browserBrands(...(brand ? [brand] : []))
+        const { sessions, vm, wires, entry, searches } = await play({ drops: [], advertised: true, start: 'cloud', via })
+        await advance(65_000)
+        expect(wires).toHaveLength(1)
+        if (via === 'wt') expect(wtOpen.dialForOpen).not.toHaveBeenCalled()
+        expect(searches).toHaveLength(3)
+        expect(vm.routeWaits.waiting(EID, 'lan', Date.now())).toBe(false)
+        expect(sessions).toEqual([{ way: 'cloud', at: 0 }])
+        const opening = vm.preferCardRoute(entry(), 'lan')
+        await advance(0)
+        await opening
+        expect(routeMode(EID)).toBe('lan')
+        expect(sessions[1]).toEqual({ way: 'lan', at: 65_000 })
+      })
+    }
+  }
+
+  it('KAN-14567: missing hints block even a direct invocation of the separate probe', async () => {
+    browserBrands()
+    const { wires } = await play({ start: 'cloud', drops: [] })
+    const move = new AbortController()
+    const result = tryLocalUpgrade(EID, local, move, () => true, async () => true)
+    await advance(0)
+    move.abort()
+    expect(await result).toBe(false)
+    expect(wires).toHaveLength(1)
+  })
+
+  it('KAN-14567: a hosted upgrade cannot start even the initial pinned dial without Chromium', async () => {
+    browserBrands()
+    const { wires } = await play({ start: 'cloud', drops: [], via: 'wt' })
+    const move = new AbortController()
+    const result = connectInPlace({ name: null, label: 'M1', printerId: EID, upgrade: move, move })
+    await advance(0)
+    move.abort()
+    expect(await result).toMatchObject({ ok: false })
+    expect(wtOpen.dialForOpen).not.toHaveBeenCalled()
+    expect(wires).toHaveLength(1)
+  })
+
+  it('KAN-14567: a live radio without Chromium can still upgrade to cloud with LAN listed', async () => {
+    browserBrands()
+    const { vm, wires } = await play({ start: 'cloud', drops: [], advertised: true })
+    bluetooth.useBluetoothFor(EID, fakePrinter().device)
+    const trial = relayTrial()
+    trial.answer.release()
+    await advance(5500)
+    expect(wires.map(w => w.way)).toEqual(['cloud', 'cloud'])
+    expect(vm.currentRoute(EID)).toBe('cloud')
+  })
+
+  it('KAN-14567: without hints LAN opens only after cloud loss even across short retries', async () => {
+    browserBrands()
+    const { sessions, wires } = await play({ start: 'cloud', drops: [], advertised: true, cloudDrops: 1500 })
+    await advance(60_000)
+    expect(sessions.at(-1)?.way).toBe('lan')
+    expect(wires.filter(w => w.way === 'lan')).toHaveLength(1)
+    expect(wires.find(w => w.way === 'lan')?.at).toBe(sessions.at(-1)?.at)
+  })
+
+  it('KAN-14567: after LAN recovers without hints cloud stays live until a press', async () => {
+    browserBrands()
+    const { sessions, report, entry, vm } = await play({ start: 'cloud', advertised: true, drops: [50], fixedAt: 300_000 })
+    await advance(TEN_MINUTES)
+    expect(report()).toMatchObject({ changes: 0, working: 0, local: 0, searches: 20 })
+    expect(sessions).toEqual([{ way: 'cloud', at: 0 }])
+    const press = vm.preferCardRoute(entry(), 'lan')
+    await advance(0)
+    await press
+    expect(sessions[1]).toEqual({ way: 'lan', at: TEN_MINUTES })
+  })
+
+  it('KAN-14567: after repeated drops without hints the banner explains how to return', async () => {
+    browserBrands()
+    const { component } = await play({ drops: [1100] })
+    await advance(20_000)
+    expect(component.text()).toContain('Choose Local network')
+    expect(component.text()).not.toContain('Auto will try it again')
   })
 })
 
@@ -1338,6 +1432,7 @@ describe('KAN-14566 and KAN-14567: choosing a working way', () => {
 
 /** Keep the real pin, page, Auto and stop registries. Fake the named Iroh dial below the HTTP adapter. */
 function relayTrial (fault = '') {
+  cloudState.config = { relay_url: location.origin, authority_key: '', orchestrator_id: '' }
   const answer = barrier()
   const dial = barrier()
   if (fault !== 'late dial') dial.release()
@@ -1365,6 +1460,21 @@ function relayTrial (fault = '') {
 }
 
 describe('KAN-14567: prove the relay beside Bluetooth', () => {
+  it('KAN-14567: without a relay config the grant cannot start a trial beside Bluetooth', async () => {
+    const { vm, client } = await play({ start: 'cloud', drops: [] })
+    bluetooth.useBluetoothFor(EID, fakePrinter().device)
+    const old = client.connection
+    const trial = relayTrial()
+    cloudState.config = null
+    trial.answer.release()
+    await advance(4500)
+    expect(trial.ask).toHaveBeenCalledOnce()
+    expect(iroh.browserEndpoint).not.toHaveBeenCalled()
+    expect(trial.connect).not.toHaveBeenCalled()
+    expect(client.connection).toBe(old)
+    expect(vm.currentRoute(EID)).toBe('ble')
+  })
+
   for (const fault of ['silent', 'late', 'late dial', 'denied', 'refused', 'wrong key', 'wrong grant', 'wrong answer', 'invalid', 'pinned', 'legacy', 'path lost']) {
     it(`KAN-14567: ${fault} relay leaves the radio open and earns the cloud wait`, async () => {
       const { vm, client, sessions } = await play({ start: 'cloud', drops: [] })
