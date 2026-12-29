@@ -23,8 +23,14 @@ for (const width of [390, 1280]) {
       const registry = await import(/* @vite-ignore */ '/src/services/foreign-printers/registry.ts' as string)
       await live.loadForeign()
       registry.mergeForeignRecords([{
-        id: 'probe', kind: 'moonraker', host: location.hostname, name: 'Probe', via: 'direct',
-        formFactor: 'open-frame', credentialsRef: null, addedAt: 0
+        id: 'probe',
+        kind: 'moonraker',
+        host: location.hostname,
+        name: 'Probe',
+        via: 'direct',
+        formFactor: 'open-frame',
+        credentialsRef: null,
+        addedAt: 0
       }])
       await live.connectLate()
     })
