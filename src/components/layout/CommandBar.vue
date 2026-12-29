@@ -203,11 +203,17 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   readonly listId = 'command-bar-list'
 
   created () {
+    EventBus.bus.$on('header-stop-sent', this.closeOnStop)
     window.addEventListener('keydown', this.onKey, false)
     EventBus.bus.$on('command-bar', this.show)
   }
 
+  closeOnStop () {
+    this.open = false
+  }
+
   beforeDestroy () {
+    EventBus.bus.$off('header-stop-sent', this.closeOnStop)
     window.removeEventListener('keydown', this.onKey)
     EventBus.bus.$off('command-bar', this.show)
   }

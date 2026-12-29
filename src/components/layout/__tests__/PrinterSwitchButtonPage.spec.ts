@@ -1,3 +1,4 @@
+import { EventBus } from '@/eventBus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import Vue, { nextTick } from 'vue'
@@ -64,6 +65,17 @@ afterEach(() => {
 })
 
 describe.each([false, true])('the printer button (phone %s)', phone => {
+  it('closes the switcher on a header stop and stops listening on teardown', async () => {
+    const { w } = button(phone, at('hazel'))
+    await w.setData({ open: true })
+    EventBus.bus.$emit('header-stop-sent')
+    expect(w.vm.$data.open).toBe(false)
+    w.destroy()
+    w.vm.$data.open = true
+    EventBus.bus.$emit('header-stop-sent')
+    expect(w.vm.$data.open).toBe(true)
+  })
+
   it('shows the open printer on its own page', () => {
     const { w } = button(phone, at('hazel'))
     expect(said(w).name).toBe('Hazel')

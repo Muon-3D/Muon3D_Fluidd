@@ -898,8 +898,8 @@ test.describe('opening a pinned card below the reserved space', () => {
   })
 })
 
-// An outside click dismisses a v-menu and a fullscreen dialog. For dialogs
-// with an overlay, Vuetify only counts an outside click on that overlay.
+// A header press closes either layer even when a scrim would keep it open.
+// The keyboard shortcut leaves the layer in place.
 for (const [width, press] of [[320, 'shortcut'], [320, 'header'], [1280, 'header']] as const) {
   for (const layer of ['search', 'switcher']) {
     test(`${press} press with ${layer} at ${width}px`, async ({ page, open }) => {
@@ -918,8 +918,7 @@ for (const [width, press] of [[320, 'shortcut'], [320, 'header'], [1280, 'header
       else await headerStop(page).click()
       await expect.poll(() => printer.called('printer.emergency_stop').length).toBeGreaterThan(0)
       await expect(page.getByTestId('stop-try-again')).toBeVisible()
-      const overlay = layer === 'search' ? width === 1280 : width === 320
-      if (press === 'shortcut' || overlay) {
+      if (press === 'shortcut') {
         await expect(panel).toBeVisible()
         await whole(page.locator('.stop-notice__strip small'))
         await whole(page.getByTestId('stop-try-again'))

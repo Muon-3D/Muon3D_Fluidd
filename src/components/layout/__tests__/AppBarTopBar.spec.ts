@@ -1,3 +1,4 @@
+import { EventBus } from '@/eventBus'
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import HeaderStop from '../HeaderStop.vue'
@@ -90,6 +91,28 @@ const ACCOUNT = { name: 'Account', path: '/account', params: {}, meta: { printer
 const ALL = { name: 'Home', path: '/', params: {} }
 
 describe('the top bar', () => {
+  it('sends before closing layers and preserves the result even if closing throws', async () => {
+    const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+    vi.spyOn(stopping, 'openPrinter').mockReturnValue(null)
+    const w = bar()
+    const close = vi.spyOn(EventBus.bus, '$emit').mockImplementation(() => { throw new Error('close failed') })
+    try {
+      const press = w.findComponent(HeaderStop).props('aim')()
+      expect(close).not.toHaveBeenCalled()
+      const result = press()
+      expect(send).toHaveBeenCalledOnce()
+      expect(close).toHaveBeenCalledWith('header-stop-sent')
+      expect(send.mock.invocationCallOrder[0]).toBeLessThan(close.mock.invocationCallOrder[0])
+      await expect(result).resolves.toBe('stopped')
+      send.mockImplementationOnce(() => { throw new Error('send failed') })
+      expect(press).toThrow('send failed')
+      expect(close).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.restoreAllMocks()
+      w.destroy()
+    }
+  })
+
   it('is opaque on every page, the banner\'s too, without a scroll condition (KAN-13411, KAN-12451)', () => {
     expect(barSource).toMatch(/\n {2}\.app-header \{[^}]*background-color: var\(--m3d-bg\) !important;/)
     expect(barSource).not.toContain('muon-shell--banner')
