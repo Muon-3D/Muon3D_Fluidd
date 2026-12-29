@@ -1097,7 +1097,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       }
     }
     // Let the settle clock run across short cloud retries. Only a gap can take LAN.
-    if (to === 'lan' && noLanTrial) return
+    if (to === 'lan' && (noLanTrial || (route === 'cloud' && triesOf(key).name === 'asking'))) return
     if (awaited || !to || now < until || (!upgrade && current) || switchBusy()) return
     this.pendingMove = null
     const e = this.entryFor(id)

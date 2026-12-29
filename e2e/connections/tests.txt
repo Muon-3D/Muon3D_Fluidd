@@ -315,6 +315,7 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: re
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: when every look catches a brief retry, the cloud waits for a close and still takes over
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14566: only the test clock ticks the banner and teardown retires it
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14835: Auto defers a live upgrade while %s
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14835: no parallel trial during an outstanding name probe on the relay
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14835: wait for this relay and this name, then stay on the relay throughout DNS expiry
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a move is dropped when another open begins while the name is asked (KAN-9748)

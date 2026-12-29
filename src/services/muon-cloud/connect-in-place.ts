@@ -257,8 +257,9 @@ function probeTwice (name: string, signal?: AbortSignal): Promise<SecureReach> {
   return probe
 }
 
-/** Probes whose first try failed at once: not a name to move past, its second try is a second away. */
+// The pinned route still gets its turn if the relay fails to open.
 const deferredLan = new WeakSet<Promise<SecureReach>>()
+/** Probes whose first try failed at once: not a name to move past, its second try is a second away. */
 const firstTries = new WeakMap<Promise<SecureReach>, { atOnce: boolean }>()
 
 async function tryAgain (name: string, first: SecureReach, signal?: AbortSignal): Promise<SecureReach> {
