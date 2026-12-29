@@ -961,7 +961,7 @@ describe('after a loss the open printer is opened anew only where it has been he
     return vm
   }
   afterEach(() => {
-    ;(Vue as any).$socket = real
+    (Vue as any).$socket = real
     socket.retryNow.mockReset()
     store.state.socket.open = false
     delete (store.state.socket as any).connecting
