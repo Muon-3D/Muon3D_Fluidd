@@ -308,3 +308,54 @@ it('KAN-14835: neither a stale idle read nor a connection without job status per
     expect(pickable(tile).ok).toBe(allowed)
   }
 })
+
+// KAN-14831: no route attempted or no browser support is not a negative reply.
+it('KAN-14831: Only a failed check turns Checking into Not reachable from here', () => {
+  try {
+    expect(listing().found[0].label).toBe('Checking')
+    noteLanTry(BOXWOOD, 'missing')
+    expect(listing().found[0].label).toBe('Checking')
+    noteLanTry(BOXWOOD, 'failed')
+    expect(listing().found[0].label).toBe('Not reachable from here')
+    noteLanTry(BOXWOOD, 'asking')
+    expect(listing().found[0].label).toBe('Checking')
+    forgetTries()
+    expect(listing({ cloudNearby: [{ ...listed, identityCheck: 'silent' }] }).found[0].label).toBe('Not reachable from here')
+  } finally { forgetTries() }
+})
+
+it('KAN-14831: Offline with last seen survives a same-internet listing and local silence', () => {
+  const now = Date.now()
+  const account = [{ ...owned(BOXWOOD, false), last_seen: Math.floor(now / 1000) - 180 }]
+  try {
+    for (const failed of [false, true]) {
+      if (failed) noteHere(BOXWOOD, 'no')
+      const [tile] = listing({ account, now, elsewhere: () => failed }).offline
+      expect(tile?.state).toBe('offline')
+      expect(cardStatePill(tile, now).label).toBe('Offline · last seen 3 min ago')
+    }
+  } finally { forgetTries() }
+})
+
+it.each(['identity', 'here', 'lan', 'name'])('KAN-14831: a %s reply expires in five minutes even on a refreshed listing', async route => {
+  vi.useFakeTimers()
+  vi.setSystemTime(NOW)
+  try {
+    const row = route === 'identity' ? { ...listed, identityCheck: 'answered' as const, identityAt: NOW } : listed
+    if (route === 'here') noteHere(BOXWOOD, 'yes')
+    if (route === 'lan') noteLanTry(BOXWOOD, 'up')
+    if (route === 'name') {
+      const { noteNameTry } = await import('../secure-tries')
+      noteNameTry(BOXWOOD, Promise.resolve('reached'))
+      await Promise.resolve()
+    }
+    for (const age of [299999, 300000]) {
+      vi.setSystemTime(NOW + age)
+      const source = { now: NOW + age, cloudNearby: [row], cloudNearbyAt: NOW + age }
+      const [tile] = listing(source).found
+      expect(tile.state).toBe(age < 300000 ? 'here' : 'unconfirmed')
+      expect(buildConnectionFacts(tile.entry, { signedIn: false }).onThisNetwork).toBe(age < 300000)
+      expect(hasReachableRoute({ endpointId: BOXWOOD }, { ...source, status: {}, account: [], found: [], nearby: [] })).toBe(age < 300000)
+    }
+  } finally { forgetTries(); vi.useRealTimers() }
+})

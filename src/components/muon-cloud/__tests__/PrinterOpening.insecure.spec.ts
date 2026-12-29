@@ -464,3 +464,24 @@ it('KAN-14835: a saved link needs permission and a failure for its current name'
     discoveryState.lanAccess = access
   }
 })
+
+// KAN-14835: a silent name cannot prove a move, and missing status cannot rule out a job.
+it.each(['printing', 'paused', 'error', 'unknown', 'standby', 'idle'])('KAN-14835: Wi-Fi guidance after %s', async state => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  discoveryState.lanAccess = 'granted'
+  page.target = null as never
+  page.state.notOpened = null
+  if (state !== 'unknown') Vue.set(cloudState.status, ID, { state, reachable: false, lastContactAt: Date.now(), updatedAt: Date.now() })
+  await name('late')
+  const w = show()
+  try {
+    expect(w.text()).toContain('It may have changed its Wi-Fi.')
+    expect(w.text().includes('Switch it off and on again')).toBe(['standby', 'idle'].includes(state))
+  } finally {
+    w.destroy()
+    Vue.delete(cloudState.status, ID)
+    page.target = before
+    discoveryState.lanAccess = access
+  }
+})

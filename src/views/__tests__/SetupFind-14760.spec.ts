@@ -59,3 +59,21 @@ it('KAN-14760: a malformed suffix cannot start the only other printer', async ()
   expect(client.start).not.toHaveBeenCalled()
   page.destroy()
 })
+
+it.each([1, 2])('KAN-14760: names and suffixes precede setup for %i secure candidates', async count => {
+  const choices = [fresh, { ...fresh, id: 'cd'.repeat(32) }].slice(0, count)
+  find.mockResolvedValueOnce(choices)
+  const page = shallowMount(SetupFind, {
+    mocks: { $route: { name: 'setup-find', fullPath: '/setup/find', query: {} } }
+  })
+  await flush()
+  expect(client.start).not.toHaveBeenCalled()
+  const buttons = page.findAll('button')
+  expect(buttons.length).toBe(count)
+  choices.forEach((target, i) => expect(buttons.at(i).text()).toBe(target.name + ' · ' + target.id.slice(-4).toUpperCase()))
+  await buttons.at(0).trigger('click')
+  await flush()
+  expect(find).toHaveBeenLastCalledWith(fresh.id, expect.any(AbortSignal))
+  expect(client.start).toHaveBeenCalledOnce()
+  page.destroy()
+})

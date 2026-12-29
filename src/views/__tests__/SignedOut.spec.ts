@@ -157,3 +157,14 @@ it('KAN-14831: the signed-out list never claims local presence from an address a
     w.destroy()
   } finally { vi.unstubAllGlobals() }
 })
+
+it('KAN-14831: signed out HTTPS shows Checking without trying the listing', async () => {
+  const discovery = await import('@/services/muon-cloud/discovery')
+  const secure = vi.spyOn(discovery, 'pageIsSecure').mockReturnValue(true)
+  const permission = vi.spyOn(discovery, 'localNetworkPermission').mockResolvedValue('granted')
+  const w = open(true)
+  try {
+    await settle()
+    expect(w.get('[data-tid="nearby-status"]').text()).toBe('Checking')
+  } finally { w.destroy(); secure.mockRestore(); permission.mockRestore() }
+})
