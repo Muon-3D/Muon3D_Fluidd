@@ -500,6 +500,7 @@
     "src/services/connection/__tests__/view.spec.ts",
     "src/services/control/__tests__/after-stops.spec.ts",
     "src/services/control/__tests__/leave-page.spec.ts",
+    "src/services/control/__tests__/stop-after-refusal.spec.ts",
     "src/services/control/__tests__/stop-confirm.spec.ts",
     "src/services/control/__tests__/stop-ends-waits.spec.ts",
     "src/services/control/__tests__/stop-lan.spec.ts",
