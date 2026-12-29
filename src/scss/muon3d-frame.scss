@@ -886,7 +886,7 @@ body:has(
 
 // Keep the card's horizontal pin and shorten its scroll area by any
 // space taken from the top, so the bottom stays clear of other dots.
-.muon-shell .home-card-menu[data-pinned] {
+body .muon-shell .home-card-menu[data-pinned] {
   --pin-inset: max(0px, var(--notice-edge) - var(--pin-top));
   top: max(var(--pin-top), var(--notice-edge)) !important;
 

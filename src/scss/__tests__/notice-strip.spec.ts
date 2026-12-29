@@ -15,6 +15,7 @@ describe('KAN-14806 notice strip', () => {
     document.head.append(sheet)
     app.className = 'v-application muon-shell'
     app.innerHTML = `<div class="stop-notice">
+      <i class="stop-notice__icon"></i>
       <div class="stop-notice__text"><strong>Title</strong><span>Detail</span></div>
       <button data-tid="stop-try-again" class="cbtn cbtn--danger">Try again</button>
       <button data-tid="stop-not-mine"></button><button class="stop-notice__close"></button>
@@ -37,6 +38,33 @@ describe('KAN-14806 notice strip', () => {
     expect(style('[data-tid="stop-not-mine"]').display).not.toBe('none')
   })
 
+  it('reserves the same room for detached layers with or without a notice', () => {
+    app.insertAdjacentHTML('beforeend', `<div class="v-dialog__content">
+      <div class="v-dialog command-bar__dialog"></div>
+      <div class="v-dialog printer-switch__sheet"></div>
+    </div>
+    <div class="v-menu__content printer-switch__menu"></div>
+    <div class="v-menu__content menu-with-stop"></div>
+    <div class="v-menu__content"><div class="acct-menu__stop"></div></div>
+    <div class="v-menu__content"><div class="stop-menu__stop"></div></div>`)
+    const panels = app.querySelectorAll('.v-dialog, .v-menu__content')
+    const check = () => panels.forEach(panel => {
+      expect(getComputedStyle(panel).position).toBe('fixed')
+      expect(getComputedStyle(panel).maxHeight).toBe('var(--notice-room)')
+    })
+    check()
+    app.querySelector('.stop-notice')!.remove()
+    check()
+  })
+
+  it('takes any extra space above a pinned card out of its scrolling panel', () => {
+    app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned>
+      <div class="home-card-menu__panel"></div>
+    </div>`)
+    expect(style('.home-card-menu').getPropertyValue('--pin-inset')).toContain('var(--notice-edge) - var(--pin-top)')
+    expect(style('.home-card-menu__panel').maxHeight).toContain('var(--pin-room) - var(--pin-inset)')
+  })
+
   it.each([
     ['command-bar__dialog v-dialog--active', 'command-bar'],
     ['printer-switch__sheet v-dialog--active', 'printer-switch__sheet-body'],
@@ -51,6 +79,8 @@ describe('KAN-14806 notice strip', () => {
     if (layer === 'home-card-menu') panel.setAttribute('data-pinned', '')
     panel.innerHTML = `<div class="${row}"></div>`
     app.append(panel)
+    expect(style('.stop-notice__icon').display).toBe('none')
+    expect(style('.stop-notice__text').display).not.toBe('none')
     expect(style('strong').whiteSpace).toBe('nowrap')
     expect(style('strong').textOverflow).toBe('ellipsis')
     expect(style('.stop-notice__text span').position).toBe('absolute')
