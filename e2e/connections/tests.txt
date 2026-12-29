@@ -353,22 +353,30 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: a printer
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: a stop goes out during the extra chance for the current address
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: eight seconds of healthy service between losses cannot renew grace forever
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: even a stable socket lost just before the next look gets a full 15 seconds
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: repeated cloud losses give Bluetooth its turn and leave it up
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: secure LAN with ${drops.join('/')} ms drops and ${retry} jitter settles on cloud
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: stop at once on every bound way during ${phase}
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: the printer is switched off and back on
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${badSocket} socket cannot earn a handover or hang the next probe
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${change} frees the hosted ${phase} without waiting for its answer
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${change} while Bluetooth still owns the page and its grant is pending
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${via ?? 'direct'} losing the probe leaves the original cloud session and the mode alone
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${via ?? 'direct'} refuses another printer before sending anything on its socket
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${via ?? 'direct'} waits for two answers on one live socket, then releases its probe
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${why} at the final identity check leaves cloud up
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${work} during the ${to} grant keeps the recovered page
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: LAN answers but keeps dropping, cloud stays up
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: Try again on the ${from} clears only this printer's waits before opening
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: Use Auto from the ${via} clears this printer's waits
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a ${change} cancels a trial, leaving the page and the new choice alone
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a LAN press takes over a live trial and no later timer reopens it
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a backward step preserves only the remaining wait and discovery interval
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a changed address still goes through the normal mismatch handling without replacing the page
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a cloud retry loop also paces discovery without a local alternative
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a held ${way} starts in the tick of the press, even under backoff
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a hosted LAN press takes the row from Auto in the same tick
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a local trial cancelled by a new open leaves no new wait
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a pause after the ${to} grant keeps the LAN socket that recovered
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a press on a different row during the trial frees both rows when it finishes
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a proven cloud or a different printer does not forgive LAN, and vice versa
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop also goes at once while the moved-to page awaits its own socket
@@ -376,13 +384,17 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop do
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop goes out during the hold after the cloud failed to answer
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop releases a pending local handshake and does not count as a failed way
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: after five minutes LAN works again
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: an online event during page load still judges the installed LAN socket
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: an unanswered ${failed} does not keep taking the next turn ahead of cloud
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: an upload during a radio ${how} leaves the page alone
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: both ways open and die
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: bounded spread at every step, even after the ten minute ceiling
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: changing ${change} during a cloud dial cannot inherit its late failure
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: choosing ${way} again during its own reconnect starts immediately
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: destruction during the last pinned identity read releases the trial and its activation
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: during ${via} proof the stop uses every bound way and never the trial
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: healthy LAN can replace a repeatedly dropping cloud
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: losing ${from} makes the other way eligible despite a ten minute wait
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no immediate return to the advertising LAN that Auto just left
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no page switch to a socket that closes at ${lasts} ms
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: no trial for mismatched origins, socket parameters or a plain address on a secure page
@@ -390,7 +402,10 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop at o
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop at once on every bound way during backoff at ${at} ms
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop at once on every bound way from the ${surface} inside the change to ${to}
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: stop during the first identity read over ${via ?? 'direct'} cancels the late trial
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: the ${phase} deadline survives a backward step
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: the late name worker cannot bypass Auto on ${from}
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: the late secure name worker leaves an established cloud to Auto
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: the named socket fails but pinned WebTransport proves itself beside cloud
 src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts :: KAN-14142: the link dialog, when the search %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": Connect anyway is offered: %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": never says that it can be opened
