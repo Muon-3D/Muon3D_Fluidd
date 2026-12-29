@@ -112,6 +112,61 @@ async function read (page: Page) {
   return result.scrolled
 }
 
+async function fixedAdvice (page: Page) {
+  const more = page.locator('.stop-notice__more')
+  const advice = more.locator('small')
+  const cue = more.locator('span')
+  const words = page.locator('.stop-notice__text')
+  await expect(advice).toHaveText('Use its screen or unplug')
+  await expect(cue).toContainText('More')
+  const before = await advice.boundingBox()
+  for (const end of [false, true]) {
+    const top = await words.evaluate((el, end) => {
+      el.scrollTop = end ? el.scrollHeight : 0
+      return el.scrollTop
+    }, end)
+    if (end) expect(top).toBeGreaterThan(0)
+    await whole(advice)
+    await whole(cue)
+    expect(await advice.boundingBox()).toEqual(before)
+  }
+  await words.evaluate(el => { el.scrollTop = 0 })
+  expect(await page.getByTestId('stop-notice').ariaSnapshot()).not.toContain('Use its screen or unplug')
+}
+
+async function longNotice (page: Page) {
+  await page.evaluate(async () => {
+    const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+    Object.assign(stopState, {
+      phase: 'failed',
+      why: 'elsewhere',
+      trying: false,
+      printerName: 'M'.repeat(40),
+      otherPrinter: 'W'.repeat(40),
+      socketOther: true,
+      there: 'W'.repeat(40),
+      alsoSent: ''
+    })
+  })
+  const words = page.locator('.stop-notice__text')
+  await expect(words).toContainText(`Treat ${'M'.repeat(40)} as still running: use its own screen, or switch it off.`)
+  await expect(words).toContainText('It will not be sent later.')
+  await settle(page)
+}
+
+test('at 1280 the entire long notice is in view without scrolling', async ({ page, open }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await open('/wifi')
+  await longNotice(page)
+  expect(await full(page)).toBe(0)
+  await expect(page.locator('.stop-notice__more')).toBeHidden()
+  const words = page.locator('.stop-notice__text')
+  expect(await words.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true)
+  for (const line of await words.locator('strong, span').all()) await hit(line)
+  await hit(headerStop(page))
+})
+
 for (const [width, height] of sizes) {
   for (const theme of ['light', 'dark'] as const) {
     for (const scale of [100, 150]) {
@@ -144,7 +199,10 @@ for (const [width, height] of sizes) {
           const words = page.locator('.stop-notice__text')
           const before = await words.textContent()
           const scroll = await full(page)
-          if (width === 320 && scale === 150) expect(scroll).toBeGreaterThan(0)
+          if (width === 320 && scale === 150) {
+            expect(scroll).toBeGreaterThan(0)
+            await fixedAdvice(page)
+          }
           await page.keyboard.press('Control+k')
           const bar = page.getByTestId('command-bar')
           await bar.locator('input').fill('Emergency stop')
@@ -193,6 +251,23 @@ for (const [width, height] of sizes) {
         test.describe('printers', () => {
           test.use({ signedIn: true })
           for (const view of ['cards', 'list']) {
+            if (width === 320 && scale === 150) {
+              test(`${view} gives the long notice the space above the first menu`, async ({ page }) => {
+                await threeNearby(page, view)
+                await prepare(page)
+                await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+                await longNotice(page)
+                const dots = page.locator('.printer-more:visible').first()
+                await hit(dots)
+                const banner = (await page.getByTestId('stop-notice').boundingBox())!
+                const gap = (await dots.boundingBox())!.y - banner.y - banner.height
+                expect(gap).toBeGreaterThan(0)
+                expect(gap).toBeLessThanOrEqual(5)
+                await fixedAdvice(page)
+                await hit(dots)
+                await full(page)
+              })
+            }
             test(view, async ({ page }) => {
               await threeNearby(page, view)
               await prepare(page)
@@ -478,6 +553,44 @@ async function whole (target: Locator) {
   }), String(target)).toEqual({ fits: true, clear: true })
 }
 
+test.describe('narrow retry position', () => {
+  test.use({ viewport: { width: 320, height: 568 } })
+
+  for (const scale of [100, 150]) {
+    test(`the retry box stays put through Sending and Not confirmed at ${scale}%`, async ({ page, open }) => {
+      await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      await open('/wifi')
+      if (scale === 150) {
+        await page.addStyleTag({ content: '.stop-notice { font-size: 22.5px !important } .stop-notice .cbtn { font-size: 21px !important }' })
+      }
+      await page.keyboard.press('Control+k')
+      await expect(page.getByTestId('command-bar')).toBeVisible()
+      const retry = page.getByTestId('stop-try-again')
+      const verdict = page.locator('.stop-notice__strip b')
+      const change = async (why: string | null, expected: string) => {
+        await page.evaluate(async why => {
+          const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+          Object.assign(stopState, { phase: why ? 'failed' : 'sending', why, printerName: 'M1', noWay: false })
+        }, why)
+        await expect(verdict).toHaveText(expected)
+        await settle(page)
+      }
+      await change('withheld', 'Not sent')
+      await whole(retry)
+      const before = (await retry.boundingBox())!
+      expect(before.width).toBe(78)
+      await change(null, 'Sending')
+      await expect(retry).toHaveCount(0)
+      await change('unconfirmed', 'Not confirmed')
+      await whole(retry)
+      expect(await retry.boundingBox()).toEqual(before)
+      await change('unreachable', 'NOT reached')
+      await whole(retry)
+      expect(await retry.boundingBox()).toEqual(before)
+    })
+  }
+})
+
 test.describe('short verdict at 150% text', () => {
   test.use({ viewport: { width: 320, height: 568 } })
 
@@ -531,6 +644,9 @@ test.describe('short verdict at 150% text', () => {
           await whole(advice)
           expect(await advice.evaluate(el => el.scrollWidth <= el.clientWidth &&
             el.getBoundingClientRect().top >= el.parentElement!.firstElementChild!.getBoundingClientRect().bottom - 1)).toBe(true)
+        } else if (state.phase === 'stopped' && state.silentOther) {
+          await expect(strip.locator('small')).toHaveText('Another printer: no answer')
+          await whole(strip.locator('small'))
         } else await expect(strip.locator('small')).toHaveCount(0)
         const retry = page.getByTestId('stop-try-again')
         if (state.phase === 'failed' && state.why !== 'unsent') await whole(retry)
