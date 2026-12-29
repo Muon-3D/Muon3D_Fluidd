@@ -274,8 +274,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       account.printers = []
       await lna(page, 'unsupported', IP)
       await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
-      // The list's menu has entries below the stop only for a saved printer.
-      if (view === 'list') await savedHere(page, NAME)
+      // Entries below the stop, in both views, only for a saved printer: a card that isn't saved has its buttons on itself.
+      await savedHere(page, NAME)
       await page.goto(`${HOSTED}/?view=${view}`)
       const opener = page.getByRole('button', { name: /^(More actions for|Options for) Boxwood/ }).first()
       const menu = page.locator('.menuable__content__active')
@@ -317,6 +317,9 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
   const WORDS = `This browser can't reach ${LONG}. To stop it, use its own screen or unplug it.`
 
   async function keepsItsPlace (stopButton: Locator, line: Locator) {
+    // In the first frame of an opening menu it has no size yet: measured once it stands still.
+    let last = ''
+    await expect.poll(async () => { const now = JSON.stringify(await stopButton.boundingBox()); const still = now !== 'null' && now === last; last = now; return still }).toBe(true)
     const stop = (await stopButton.boundingBox())!
     const under = (await line.boundingBox())!
     expect(stop.height).toBeGreaterThanOrEqual(44)
