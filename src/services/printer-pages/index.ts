@@ -632,7 +632,12 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   nearbyWatchers.set(slug, stop)
   // This watcher replaces the WebTransport-only one for the same slug. Keep both ways.
   const before = printerOnNow()
-  unwatch = watcher.$watch(() => besideSecureName(id) || !!wtTargetById(id), available => {
+  const original = besideSecureName(id)
+  // A router can hide a saved name. A replacement name or newly listed pinned route can still work.
+  unwatch = watcher.$watch(() => {
+    const name = besideSecureName(id)
+    return (name && name !== original) || !!wtTargetById(id)
+  }, available => {
     if (!available) return
     stop()
     const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
@@ -1357,6 +1362,7 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     if (named) {
       if (accepted) allowPlain(choiceKey(named))
       const opened = await openSavedPlain(named, isCurrent, { plain: plainChosen(choiceKey(named)), pressed: accepted, slug: target.slug })
+      if (!opened && isCurrent() && !discoveryState.cloudChecked) retryWhenNearbyLands(target.slug, named.endpointId, named.name, generation)
       return opened === true
     }
     if (target.kind === 'local') {
