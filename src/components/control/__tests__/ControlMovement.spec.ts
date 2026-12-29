@@ -1,3 +1,6 @@
+import Vue from 'vue'
+import { httpClientActions } from '@/api/httpClientActions'
+import { fresh } from '@/services/print-start/__tests__/fresh'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ControlMove, { jogLayout, zKeyWords } from '../ControlMove.vue'
@@ -273,4 +276,38 @@ describe('the Trackpad title bar (KAN-9253)', () => {
     expect(w.find('[data-tid="move-zoffset"]').exists()).toBe(false)
     w.destroy()
   })
+})
+
+it.each(['cancel', 'release', 'failed', 'next'])('keeps one planned drag read at a time on %s', async reason => {
+  vi.useFakeTimers()
+  const s = show({ head: [100, 100, 10] })
+  const pad = s.wrapper.findComponent(ControlTrackpad)
+  const p = s.store.state.printer.printer
+  const machine = { missing: { home_xy: [] } }
+  Vue.set(p, 'm1_machine', machine)
+  const answer = fresh()
+  Object.assign(answer.data.result.status, { m1_machine: machine })
+  let finish!: () => void
+  const promise = new Promise((resolve, reject) => { finish = () => reason === 'failed' ? reject(new Error('offline')) : resolve(answer) })
+  const read = vi.spyOn(httpClientActions, 'get').mockReturnValue(promise as never)
+  pad.vm.$emit('drag-start', { x: 110, y: 100 })
+  if (reason !== 'release') pad.vm.$emit('drag', { x: 120, y: 100 })
+  if (reason === 'cancel') pad.vm.$emit('drag-cancel')
+  else pad.vm.$emit('drag-end')
+  await vi.advanceTimersByTimeAsync(250)
+  expect(read).toHaveBeenCalledOnce()
+  expect(sent()).toEqual([])
+  finish()
+  await vi.advanceTimersByTimeAsync(0)
+  if (reason === 'next' || reason === 'release') {
+    expect(sent()).toEqual([expect.stringContaining('X110 Y100')])
+    p.toolhead.position = [110, 100, 10, 0]
+    p.gcode_move.gcode_position = [110, 100, 10, 0]
+  }
+  await vi.advanceTimersByTimeAsync(3200)
+  if (reason === 'next') {
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(sent()).toEqual([expect.stringContaining('X110 Y100'), expect.stringContaining('X120 Y100')])
+  } else expect(sent()).toHaveLength(reason === 'release' ? 1 : 0)
+  s.wrapper.destroy()
 })

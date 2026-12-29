@@ -311,3 +311,78 @@ it.each(['release', 'cancel', 'failed', 'missing', 'late', 'stop', 'success'])('
   } else expect(jogLines()).toEqual([])
   s.wrapper.destroy()
 })
+
+it.each(['blur', 'pagehide', 'lost part', 'disconnect', 'switch mode', 'destroy'])('keeps a pending live drag cancelled after %s', async reason => {
+  const s = show()
+  const machine = { missing: { home_xy: [] as string[] } }
+  Vue.set(s.store.state.printer.printer, 'm1_machine', machine)
+  const answer = fresh()
+  Object.assign(answer.data.result.status, { m1_machine: machine })
+  let finish!: () => void
+  const response = new Promise(resolve => { finish = () => resolve(answer) })
+  vi.spyOn(httpClientActions, 'get').mockReturnValue(response as never)
+  s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+  if (reason === 'blur' || reason === 'pagehide') window.dispatchEvent(new Event(reason))
+  if (reason === 'lost part') { machine.missing.home_xy = ['toolhead_disconnected']; machine.missing.home_xy = [] }
+  if (reason === 'disconnect') { s.store.getters['socket/getConnectionState'] = false; s.store.getters['socket/getConnectionState'] = true }
+  if (reason === 'switch mode') s.vm.setMode('release')
+  if (reason === 'destroy') s.wrapper.destroy()
+  finish()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(jogLines()).toEqual([])
+  if (reason !== 'destroy') s.wrapper.destroy()
+})
+
+it.each(['ok', 'fault', 'slow', 'release', 'field disappears'])('renews the report on a continuous jog and never holds its STOP on %s', async next => {
+  const s = show()
+  const machine = { missing: { home_xy: [] } }
+  Vue.set(s.store.state.printer.printer, 'm1_machine', machine)
+  const answer = fresh()
+  Object.assign(answer.data.result.status, { m1_machine: machine })
+  const read = vi.spyOn(httpClientActions, 'get').mockResolvedValueOnce(answer as never)
+  const nextAnswer = fresh()
+  Object.assign(nextAnswer.data.result.status, { m1_machine: next === 'fault' ? { missing: { home_xy: ['column_absent'] } } : machine })
+  let finish!: () => void
+  const response = new Promise(resolve => { finish = () => resolve(nextAnswer) })
+  read.mockReturnValue(response as never)
+  s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+  await vi.advanceTimersByTimeAsync(10)
+  expect(jogLines()).toEqual(['MUON_JOG X=110 Y=100 SPEED=130'])
+  s.pad.vm.$emit('drag', { x: 121, y: 100 })
+  await vi.advanceTimersByTimeAsync(2100)
+  expect(read).toHaveBeenCalledTimes(2)
+  if (next === 'field disappears') Vue.delete(machine.missing, 'home_xy')
+  if (next === 'slow') await vi.advanceTimersByTimeAsync(1100)
+  if (next === 'release') {
+    s.pad.vm.$emit('drag-end')
+    expect(jogLines().at(-1)).toBe('MUON_JOG STOP=1')
+  }
+  finish()
+  await vi.advanceTimersByTimeAsync(1100)
+  if (next === 'ok') {
+    expect(jogLines().at(-1)).toBe('MUON_JOG X=121 Y=100 SPEED=130')
+    s.pad.vm.$emit('drag-end')
+  }
+  expect(jogLines().at(-1)).toBe('MUON_JOG STOP=1')
+  expect(jogLines().filter(l => l === 'MUON_JOG STOP=1')).toHaveLength(1)
+  const count = sent().length
+  await vi.advanceTimersByTimeAsync(3500)
+  expect(sent()).toHaveLength(count)
+  s.wrapper.destroy()
+})
+
+it.each(['age', 'interrupt', 'cancel'])('drops a release queued behind a script on %s', async reason => {
+  const s = show({ mode: 'release' })
+  scriptsInFlight.count = 1
+  s.pad.vm.$emit('pick', { x: 110, y: 100 })
+  s.pad.vm.$emit('release')
+  expect(s.vm.queued).toBe(true)
+  if (reason === 'interrupt') notePrintInterrupted()
+  if (reason === 'age') await vi.advanceTimersByTimeAsync(3050)
+  if (reason === 'cancel') s.vm.dragCancel()
+  scriptsInFlight.count = 0
+  await vi.advanceTimersByTimeAsync(300)
+  expect(sent()).toEqual([])
+  if (reason === 'age') expect(s.vm.dragRefusal).toMatch(/too long/i)
+  s.wrapper.destroy()
+})

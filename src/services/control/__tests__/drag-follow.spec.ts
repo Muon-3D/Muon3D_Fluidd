@@ -145,3 +145,23 @@ describe('DragFollow', () => {
     expect(vm.moveTo).toHaveBeenCalledWith({ Z: 3 })
   })
 })
+
+it.each(['interrupt', 'late'])('drops the final point when the wait ends after %s', async reason => {
+  const { notePrintInterrupted } = await import('@/services/print-start/interrupt')
+  vi.useFakeTimers()
+  try {
+    const { h, api } = host()
+    const notice = vi.fn()
+    const drag = new DragFollow(api, { onRefused: notice })
+    drag.start({ X: 1, Y: 2 })
+    drag.update({ X: 2, Y: 3 })
+    drag.release()
+    if (reason === 'interrupt') notePrintInterrupted()
+    if (reason === 'late') vi.advanceTimersByTime(3001)
+    h.land()
+    vi.advanceTimersByTime(250)
+    expect(h.sent).toEqual([{ X: 1, Y: 2 }])
+    expect(drag.following).toBe(false)
+    if (reason === 'late') expect(notice).toHaveBeenCalledWith(expect.stringMatching(/too long/i))
+  } finally { vi.useRealTimers() }
+})
