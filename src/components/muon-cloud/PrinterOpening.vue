@@ -399,6 +399,7 @@ import PrinterRouteProblem from './PrinterRouteProblem.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
 import { activationState } from '@/services/muon-cloud/activate'
+import { retryAuto } from '@/services/muon-cloud/route-choice'
 import { cloudState } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
@@ -713,6 +714,7 @@ export default class PrinterOpening extends Vue {
 
   /** The person pressed Open, or Try again. */
   retry () {
+    retryAuto(this.wanted?.id)
     activationState.error = null
     openPrinterAt(this.slug, true).catch(() => {})
   }

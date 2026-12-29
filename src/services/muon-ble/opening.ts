@@ -42,7 +42,7 @@ export const settled = <E extends Error>(error: E): E => Object.assign(error, { 
 const isSettled = (error: unknown) => (error as { settled?: boolean } | null)?.settled === true
 
 /** `asked`, given up as soon as the printer falls silent on the radio. An answer that only takes long is waited for. */
-export function whileHeard<T> (printerId: string, asked: Promise<T>): Promise<T> {
+export function whileHeard<T> (printerId: string, asked: Promise<T>, signal?: AbortSignal): Promise<T> {
   const id = printerId.toLowerCase()
   const at = Date.now()
   return new Promise<T>((resolve, reject) => {
@@ -53,7 +53,13 @@ export function whileHeard<T> (printerId: string, asked: Promise<T>): Promise<T>
       const silent = Date.now() - Math.max(last, at)
       if (silent > (last > at ? FELL_SILENT_MS : NO_WORD_MS)) reject(new WentSilent())
     }, 250)
-    Promise.resolve(asked).then(resolve, reject).finally(() => clearInterval(timer))
+    // KAN-14567: a silent printer may never settle the read after its page goes away.
+    const cancel = () => { clearInterval(timer); reject(new Error('Cancelled')) }
+    signal?.addEventListener('abort', cancel, { once: true })
+    Promise.resolve(asked).then(resolve, reject).finally(() => {
+      signal?.removeEventListener('abort', cancel)
+      clearInterval(timer)
+    })
   })
 }
 

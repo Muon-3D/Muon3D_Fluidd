@@ -22,6 +22,7 @@ import { hostName, plainKey, resumePlain } from './plain-choice'
 import { plainIsOver } from './plain-over'
 import { noteNameTry } from './secure-tries'
 import { whyNotSecure } from './why-not-secure'
+import { canTrialLanBesideLive, tryLocalUpgrade } from './auto-local'
 import { switchBusy } from './switch-busy'
 import { stopRunning } from '@/services/control/stop-running'
 import { stopsOver } from '@/services/control/after-stops'
@@ -32,7 +33,7 @@ import { printerName } from '@/services/secure-origin'
 import { clearRelayChoice } from '@/services/secure-origin/hosted'
 import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './muon-local'
 import { activateCloudPrinter, activateLocalPrinter, activationState, webTransportReopen } from './activate'
-import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
+import { autoRunning, type AutoMove, beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
 import { cantReachLine, desktopChromium, FAILS_AT_ONCE_MS, noWayHereLine, otherWaysLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from './ways-in'
@@ -146,8 +147,10 @@ export type { SecureReach }
  * Whether anything answers HTTP at the name at all. An answer the page may not read (no CORS headers on a 502 or 401) is
  * still an answer: the name resolves. Asked only before the router would be blamed.
  */
-async function answersAtAll (zoned: string): Promise<boolean> {
+async function answersAtAll (zoned: string, signal?: AbortSignal): Promise<boolean> {
   const controller = new AbortController()
+  const cancel = () => controller.abort()
+  signal?.addEventListener('abort', cancel)
   const timer = setTimeout(() => controller.abort(), QUICK_MS)
   try {
     const response = await lanFetch(`https://${zoned}/server/info`, { mode: 'no-cors', credentials: 'omit', cache: 'no-store', signal: controller.signal })
@@ -155,6 +158,7 @@ async function answersAtAll (zoned: string): Promise<boolean> {
   } catch {
     return false
   } finally {
+    signal?.removeEventListener('abort', cancel)
     clearTimeout(timer)
   }
 }
@@ -193,10 +197,12 @@ export function secureInstance (name: string, label: string, endpointId?: string
  * know who is asking (a Viewer on its network is refused here and still reaches it through Muon3D). Only a refusal
  * of a request that carried a session counts as 'no access' (KAN-12442).
  */
-export async function probeSecureApi (name: string, limit = PROBE_MS): Promise<SecureReach> {
+export async function probeSecureApi (name: string, limit = PROBE_MS, signal?: AbortSignal): Promise<SecureReach> {
   const zoned = printerName(name)
   if (!zoned) return 'unreachable'
   const controller = new AbortController()
+  const cancel = () => controller.abort()
+  signal?.addEventListener('abort', cancel)
   const timer = setTimeout(() => controller.abort(), limit)
   const started = Date.now()
   // A phone suspends a tab that is out of sight, and its requests then fail for no reason of the network's.
@@ -209,11 +215,13 @@ export async function probeSecureApi (name: string, limit = PROBE_MS): Promise<S
     })
     return response.ok ? 'reached' : 'answered'
   } catch {
+    if (signal?.aborted) return 'unreachable'
     const late = hidden || Date.now() - started >= FAILS_AT_ONCE_MS
     if ((await localNetworkPermission()) === 'denied') return 'blocked'
     return late ? 'late' : 'unreachable'
   } finally {
     document.removeEventListener('visibilitychange', hid)
+    signal?.removeEventListener('abort', cancel)
     clearTimeout(timer)
   }
 }
@@ -223,16 +231,27 @@ export async function probeSecureApi (name: string, limit = PROBE_MS): Promise<S
  * router may be blamed for) means both tries failed at once: a browser is told no reason, so this is the best evidence
  * it can have that the name does not resolve. Anything slower is 'late'.
  */
-function probeTwice (name: string): Promise<SecureReach> {
+function probeTwice (name: string, signal?: AbortSignal): Promise<SecureReach> {
   const state = { atOnce: false }
   const probe = (async () => {
-    const first = await probeSecureApi(name)
+    const first = await probeSecureApi(name, PROBE_MS, signal)
+    if (signal?.aborted) return first
     if (first !== 'late' && first !== 'unreachable') return first
     state.atOnce = first === 'unreachable'
-    await new Promise(resolve => setTimeout(resolve, TRY_GAP_MS))
-    const second = await tryAgain(name, first)
+    await new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', done)
+        resolve()
+      }
+      const timer = setTimeout(done, TRY_GAP_MS)
+      signal?.addEventListener('abort', done)
+    })
+    if (signal?.aborted) return first
+    const second = await tryAgain(name, first, signal)
+    if (signal?.aborted) return second
     const zoned = printerName(name)
-    return second === 'unreachable' && zoned && await answersAtAll(zoned) ? 'answered' : second
+    return second === 'unreachable' && zoned && await answersAtAll(zoned, signal) ? 'answered' : second
   })()
   firstTries.set(probe, state)
   return probe
@@ -241,8 +260,8 @@ function probeTwice (name: string): Promise<SecureReach> {
 /** Probes whose first try failed at once: not a name to move past, its second try is a second away. */
 const firstTries = new WeakMap<Promise<SecureReach>, { atOnce: boolean }>()
 
-async function tryAgain (name: string, first: SecureReach): Promise<SecureReach> {
-  const second = await probeSecureApi(name, RETRY_PROBE_MS)
+async function tryAgain (name: string, first: SecureReach, signal?: AbortSignal): Promise<SecureReach> {
+  const second = await probeSecureApi(name, RETRY_PROBE_MS, signal)
   return first === 'late' && second === 'unreachable' ? 'late' : second
 }
 
@@ -286,14 +305,23 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
   const until = Date.now() + BACKGROUND_FOR_MS
   const live = () => asking.get(id) === mine && Date.now() < until
   const waiting = () => !store.state.config.apiUrl && currentOpenGeneration() === generation && !!o.stillShown?.()
-  const allowed = () => ['auto', 'lan'].includes(routeMode(id)) && !wantsBluetoothFor(id)
+  // KAN-14567: the controller owns the fallback throughout retries. A late HTTP answer
+  // cannot displace an established route or bypass its socket proof.
+  const controlled = autoRunning()
+  const automatic = () => routeMode(id) === 'auto' && onFallback(id) && (controlled || autoRunning() || store.state.socket?.open)
+  // Even a held local choice can have a working plain or pinned fallback when the name catches up.
+  const allowed = () => ['auto', 'lan'].includes(routeMode(id)) && !wantsBluetoothFor(id) && !automatic() &&
+    (!store.state.socket?.open || !onFallback(id) || canTrialLanBesideLive())
   let reach = await probe
   let quick = 0
   for (;;) {
     while (live() && (openInFlight() || activationState.switching)) await sleep(200)
     // A caller waiting on this same probe takes it first.
     await sleep(0)
-    if (!live() || !allowed() || reach === 'unreachable' || reach === 'blocked') return
+    if (!live() || !allowed() || reach === 'unreachable' || reach === 'blocked') {
+      if (asking.get(id) === mine) asking.delete(id)
+      return
+    }
     const working = onFallback(id)
     if (!working && !waiting()) return
     if (working ? quick >= 2 : reach === 'reached') {
@@ -317,7 +345,14 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
   const unchanged = () => live() && currentOpenGeneration() === opened && allowed()
   beginOpen()
   try {
-    const moved = await connectInPlace({ ...o, headStart: false, switching: true, probe: Promise.resolve('reached'), isCurrent: unchanged })
+    const moved = await connectInPlace({
+      ...o,
+      headStart: false,
+      switching: true,
+      probe: Promise.resolve('reached'),
+      isCurrent: unchanged,
+      ...(relayed ? { mayTakeOver: () => unchanged() && !switchBusy() } : {})
+    })
     if (moved.ok) {
       forgetSlowName(zoned)
       clearRelayChoice(id)
@@ -349,6 +384,9 @@ export interface ConnectInPlaceOptions {
   stillShown?: () => boolean,
   /** The background asking's own move: it stays on record until it is done. */
   switching?: boolean,
+  /** A working session is open. Prove the local socket beside it before the move (KAN-14567). */
+  upgrade?: AutoMove,
+  move?: AutoMove,
   /** For a move nobody pressed: asked again right before what is open is let go of. False leaves it open. */
   mayTakeOver?: () => boolean
 }
@@ -383,25 +421,54 @@ export const WT_BESIDE_MS = 1500
  * The session is made before anything is torn down.
  */
 async function overWebTransport (o: ConnectInPlaceOptions, id: string, target: WtTarget, probe: Promise<SecureReach> | null): Promise<InPlaceResult | 'name' | null> {
+  // KAN-14567: a browser dial can resolve after cancellation. Give that session
+  // straight back and clear the shorter relay budget as soon as the page moves on.
   const dial = dialForOpen(id, target)
   const closeLate = () => { dial.then(session => session?.close()).catch(() => {}) }
   const carried = cloudState.printers.some(p => p.id.toLowerCase() === id.toLowerCase() && p.online)
-  const lan = carried ? within(dial, WT_BESIDE_MS) : dial
+  const signal = o.move?.signal
+  let cancel: () => void
+  const pending = signal
+    ? Promise.race([dial, new Promise<null>(resolve => {
+      cancel = () => resolve(null)
+      signal.addEventListener('abort', cancel)
+    })])
+    : dial
+  const lan = carried ? within(pending, WT_BESIDE_MS) : pending
   const named = probe && new Promise<'name'>(resolve => { probe.then(reach => { if (reach === 'reached') resolve('name') }, () => {}) })
-  const first = await (named ? Promise.race([lan, named]) : lan)
+  const first = await (named ? Promise.race([lan, named]) : lan).finally(() => signal?.removeEventListener('abort', cancel))
   if (first === 'name' || !first) {
     closeLate()
+    if (signal?.aborted) return { ok: false, why: 'stale' }
     return first === 'name' ? 'name' : null
   }
   // Another open or a removal came while it was dialled, or this printer's session is in the middle of an upload or a
   // print start: neither is broken into.
   const stale = !!o.isCurrent && !o.isCurrent()
-  const mayTakeOver = () => !(openIs(id) && switchBusy()) && (o.mayTakeOver?.() ?? true)
+  let check = o.mayTakeOver
+  const mayTakeOver = () => !(openIs(id) && switchBusy()) && (check?.() ?? true)
   if (stale || !mayTakeOver()) {
     first.close()
     return { ok: false, why: stale ? 'stale' : 'failed' }
   }
-  if (!await openOverWebTransport({ printerId: id, label: o.label, endpointId: o.endpointId }, target, undefined, first, o.temporary, mayTakeOver)) return null
+  let handedOver = false
+  const activate = () => {
+    handedOver = true
+    return openOverWebTransport({ printerId: id, label: o.label, endpointId: o.endpointId }, target, undefined, first, o.temporary, mayTakeOver, o.move)
+  }
+  if (o.upgrade) {
+    try {
+      const opened = await tryLocalUpgrade(id, first, o.upgrade, o.isCurrent ?? (() => true), ready => {
+        check = ready
+        return activate()
+      })
+      if (!opened) return { ok: false, why: 'failed' }
+    } finally {
+      if (!handedOver) first.close()
+    }
+  } else if (!await activate()) return null
+  // The installed transport can be re-opened by the person after this trial is over.
+  check = undefined
   asking.delete(id.toLowerCase())
   return { ok: true }
 }
@@ -412,6 +479,8 @@ async function overWebTransport (o: ConnectInPlaceOptions, id: string, target: W
  * click: the browser's local-network question belongs to that gesture, and the probe is the first thing this does.
  */
 export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlaceResult> {
+  // WebTransport dials before tryLocalUpgrade sees the pinned session (KAN-14567).
+  if (o.upgrade && !canTrialLanBesideLive()) return { ok: false, why: 'failed' }
   const instance = o.name ? secureInstance(o.name, o.label, o.endpointId ?? o.printerId) : null
   const id = o.printerId ?? o.endpointId ?? null
   // Not again for a probe handed back: it was tried beside that one.
@@ -423,8 +492,8 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
     return over && over !== 'name' ? over : { ok: false, why: 'bad-name' }
   }
   const started = Date.now()
-  const probe = o.probe ?? probeTwice(o.name!)
-  if (id && !o.probe) noteNameTry(id, probe)
+  const probe = o.probe ?? probeTwice(o.name!, o.move?.signal)
+  if (id && !o.probe && !o.move) noteNameTry(id, probe)
   let reach = o.headStart ? await headStart(o.name!, probe, id) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
@@ -436,12 +505,12 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
     if (over === 'name') reach = 'reached'
     else if (over) {
       // A name that was only slow is still asked, and takes the printer back by #915's rule: it carries the camera.
-      if (over.ok && (reach === null || reach === 'late')) switchOverWhenAnswered(o, probe).catch(() => {})
+      if (over.ok && !o.move && (reach === null || reach === 'late')) switchOverWhenAnswered(o, probe).catch(() => {})
       return over
     }
     if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   }
-  if (reach === null || (reach === 'late' && !o.probe)) switchOverWhenAnswered(o, probe).catch(() => {})
+  if (!o.move && (reach === null || (reach === 'late' && !o.probe))) switchOverWhenAnswered(o, probe).catch(() => {})
   if (reach === null) return { ok: false, why: 'slow', probe }
   if (reach === 'reached' && !o.switching) asking.delete((o.printerId ?? o.endpointId ?? '').toLowerCase())
   if (reach !== 'reached') return { ok: false, why: reach }
@@ -449,16 +518,21 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   if (o.mayTakeOver && !o.mayTakeOver()) return { ok: false, why: 'failed' }
   const weak = !!o.probe || Date.now() - started >= FAILS_AT_ONCE_MS
   const activate = () => o.mayTakeOver
-    ? activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null, o.mayTakeOver)
+    ? activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null, o.mayTakeOver, undefined, false, o.move)
     : activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)
-  let activated = await activate()
+  let activated = o.upgrade && id
+    ? await tryLocalUpgrade(id, instance, o.upgrade, o.mayTakeOver ?? (() => true), ready => activateLocalPrinter(instance, id, ready, undefined, false, o.move))
+    : await activate()
+  // KAN-14567: a failed named socket may still have a pinned alternative. Never retry
+  // without proof, or start a second dial after a cancellation or a takeover.
+  if (o.move?.signal.aborted || (!activated && o.move?.taken)) return { ok: false, why: 'stale' }
   // A weak link loses a request now and then: one more go, unless it was another printer or another open took over.
-  if (!activated && weak && activationState.error && !activationState.mismatch && !(o.isCurrent && !o.isCurrent())) {
+  if (!activated && !o.upgrade && weak && activationState.error && !activationState.mismatch && !(o.isCurrent && !o.isCurrent())) {
     activated = await activate()
   }
   if (!activated) {
     // The name answered and would not open: the way without it, unless another printer is at that name.
-    if (lan && id && !activationState.mismatch) {
+    if (lan && id && !activationState.mismatch && (!o.isCurrent || o.isCurrent())) {
       const over = await overWebTransport(o, id, lan, null)
       if (over && over !== 'name') return over
     }

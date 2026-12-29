@@ -4,6 +4,7 @@ import { clearRelayChoice } from '@/services/secure-origin/hosted'
 import { leaveBluetoothRoute } from '@/services/muon-ble/link'
 import { letGoAfterStops } from '@/services/control/after-stops'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
+import type { AutoMove } from './route-choice'
 import { activateWebTransportPrinter } from './activate'
 import { discoveryState, localNetworkPermission } from './discovery'
 import { directAddressState, rememberByAddress } from './direct-address-state'
@@ -77,7 +78,8 @@ export async function openOverWebTransport (
   deps: WtDeps = realWtDeps,
   ready?: WebTransportPrinterTransport | null,
   temporary?: boolean,
-  mayTakeOver?: () => boolean
+  mayTakeOver?: () => boolean,
+  move?: AutoMove
 ): Promise<boolean> {
   let pending = ready ?? await dialForOpen(o.printerId, target, deps)
   if (!pending) return false
@@ -89,7 +91,7 @@ export async function openOverWebTransport (
     if (!session) throw new Error('wt: unreachable')
     return session
   }
-  const ok = await activateWebTransportPrinter({ ...o, temporary, ...(mayTakeOver ? { mayTakeOver } : {}) }, connect)
+  const ok = await activateWebTransportPrinter({ ...o, temporary, ...(move ? { move } : {}), ...(mayTakeOver ? { mayTakeOver } : {}) }, connect)
   if (ok) {
     clearRelayChoice(o.printerId)
     const at = currentOpenGeneration()

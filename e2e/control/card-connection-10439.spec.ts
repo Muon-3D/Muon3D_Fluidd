@@ -78,14 +78,18 @@ for (const mode of ['lan', 'cloud', 'ble'] as const) {
     // Start on a different transport so merely recording a preference cannot pass.
     await startOnRoute(page, mode === 'cloud' ? 'ble' : 'cloud')
     await reachOnLan(page)
-    if (mode === 'ble') await page.evaluate(async () => {
-      const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
-      await m.hearNearby()
-    })
+    if (mode === 'ble') {
+      await page.evaluate(async () => {
+        const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+        await m.hearNearby()
+      })
+    }
     await openConnection(page)
     await page.getByTestId(`connection-row-${mode}`).locator('.connection-row__name').click()
     await expect.poll(() => where(page)).toMatchObject({
-      socketOpen: true, mode, carrying: mode === 'ble',
+      socketOpen: true,
+      mode,
+      carrying: mode === 'ble',
       activeCloud: mode === 'lan' ? null : ROUTE_PRINTER.id,
       ...(mode === 'lan' ? { apiUrl: `http://localhost:${MOCK_PORT}` } : {})
     })
@@ -126,10 +130,12 @@ for (const route of ['lan', 'ble'] as const) {
   test(`the ${route} icon opens that route directly`, async ({ page }) => {
     await startOnRoute(page, 'cloud')
     await reachOnLan(page)
-    if (route === 'ble') await page.evaluate(async () => {
-      const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
-      await m.hearNearby()
-    })
+    if (route === 'ble') {
+      await page.evaluate(async () => {
+        const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+        await m.hearNearby()
+      })
+    }
     await page.getByTestId('view-grid').click()
     const card = page.locator('article').filter({ hasText: ROUTE_PRINTER.name })
     await card.getByTestId(`route-icon-${route}`).click()
@@ -163,7 +169,7 @@ test('Reconnect offers search when a disconnected device is still permitted but 
   await expect.poll(asks).toBe(before + 1)
 })
 
-test('Auto shows Next and Then through LAN loss until Cloud takes over', async ({ page }) => {
+test('Auto shows Next and Then through LAN loss until Cloud takes over', async ({ page, browserName }) => {
   test.setTimeout(180_000)
   const sockets = new Set<import('@playwright/test').WebSocketRoute>()
   let up = true
@@ -184,6 +190,13 @@ test('Auto shows Next and Then through LAN loss until Cloud takes over', async (
     await m.hearNearby()
   })
   await openConnection(page)
+  if (browserName !== 'chromium') {
+    // KAN-14567: get to the same live LAN through the person's choice, then release it to Auto.
+    await page.getByTestId('connection-prefer-lan').click()
+    await expect.poll(() => where(page)).toMatchObject({ mode: 'lan', socketOpen: true, activeCloud: null })
+    await goToAllPrinters(page)
+    await openConnection(page)
+  }
   await page.getByTestId('connection-prefer-auto').click()
   await expect.poll(() => where(page), { timeout: 45_000 }).toMatchObject({ mode: 'auto', socketOpen: true, activeCloud: null })
   await goToAllPrinters(page)

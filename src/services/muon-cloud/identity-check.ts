@@ -73,10 +73,12 @@ export async function refusalIsIts (apiUrl: string, id: string | null | undefine
  * access (KAN-12442). Not so at a secure name, where the certificate says who answers, nor from the printer whose own
  * page this is.
  */
-export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArray<string | null | undefined>, timeout = ASK_MS, headers?: Record<string, string>): Promise<IdentityVerdict> {
+export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArray<string | null | undefined>, timeout = ASK_MS, headers?: Record<string, string>, signal?: AbortSignal): Promise<IdentityVerdict> {
   if (!wantedIds(expected).length) return { verdict: 'unknown' }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
+  const cancel = () => controller.abort()
+  signal?.addEventListener('abort', cancel)
   try {
     const response = await lanFetch(`${apiUrl.replace(/\/+$/, '')}/server/muon/identity`, {
       mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal, ...(headers ? { headers } : {})
@@ -88,6 +90,7 @@ export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArr
   } catch {
     return { verdict: 'unknown' }
   } finally {
+    signal?.removeEventListener('abort', cancel)
     clearTimeout(timer)
   }
 }
