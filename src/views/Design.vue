@@ -13,7 +13,7 @@
       ref="frame"
       :src="src"
       title="Design"
-      sandbox="allow-scripts allow-same-origin allow-downloads"
+      sandbox="allow-scripts allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox"
       allow="fullscreen 'none'"
       referrerpolicy="no-referrer"
     />

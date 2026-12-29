@@ -109,7 +109,7 @@ it.each([true, false])('only reveals a frame after its own trusted ready signal 
   await Promise.resolve()
   await w.vm.$nextTick()
   const frame = w.get('iframe')
-  expect(frame.attributes()).toMatchObject({ src: LINK, referrerpolicy: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-downloads' })
+  expect(frame.attributes()).toMatchObject({ src: LINK, referrerpolicy: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox' })
   const source = (frame.element as HTMLIFrameElement).contentWindow!
   const send = (origin: string, from: Window) => window.dispatchEvent(new MessageEvent('message', { origin, source: from, data: 'muon3d-design-ready' }))
   const origin = 'https://design.muon3d.com'
