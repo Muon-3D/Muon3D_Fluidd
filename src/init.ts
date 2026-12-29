@@ -54,12 +54,7 @@ async function readHostConfig (request: Promise<HostConfig | null>, controller?:
   })
   try {
     const config = await Promise.race([request, deadline])
-    // These decide whether the current host may be treated as a printer.
-    if (!config || typeof config.hosted !== 'boolean') return null
-    for (const list of [config.endpoints, config.blacklist]) {
-      if (!Array.isArray(list) || !list.every(item => typeof item === 'string')) return null
-    }
-    return config
+    return config && typeof config === 'object' && !Array.isArray(config) ? config : null
   } catch {
     return null
   } finally {
@@ -71,6 +66,12 @@ export const takePreloadedHostConfig = async (): Promise<HostConfig | null> => {
   const pending = window.__muonHostConfig
   window.__muonHostConfig = undefined
   return pending ? readHostConfig(pending) : null
+}
+
+// Older files can omit either list. Never iterate a string as a list of
+// printers, or infer a host mode from missing fields.
+function hostList (value: unknown): string[] {
+  return Array.isArray(value) ? value.filter(item => typeof item === 'string') : []
 }
 
 const getHostConfig = async () => {
@@ -353,7 +354,8 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Load the Host Config
   if (!hostConfig) {
-    hostConfig = await getHostConfig()
+    const config = await getHostConfig()
+    hostConfig = { ...config, endpoints: hostList(config.endpoints), blacklist: hostList(config.blacklist) }
   }
 
   configureModelsTransport(hostConfig)
