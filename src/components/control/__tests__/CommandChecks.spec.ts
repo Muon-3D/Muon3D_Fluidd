@@ -497,6 +497,51 @@ describe('idle filament macros', () => {
 })
 
 describe('common check', () => {
+  it.each(['chip', 'prompt', 'macro'])('needs another Enter press after the %s has already sent a move', async source => {
+    define('CENTER', 'G1 X5')
+    const button = source === 'chip'
+      ? show(Console).find('[data-tid="console-quick-G28"]')
+      : source === 'prompt'
+        ? prompt('CENTER').find('[data-tid="printer-prompt-item-0"]')
+        : show(ControlMacros, true).find('[data-tid="macro-CENTER"]')
+    const command = source === 'chip' ? 'G28' : 'CENTER'
+    const enter = async (repeat: boolean) => {
+      button.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true }))
+      // The browser activates a focused button on each repeated Enter.
+      await button.trigger('click')
+      await tick()
+    }
+    await enter(false)
+    expect(sent()).toEqual([command])
+    await enter(true)
+    vi.advanceTimersByTime(3001)
+    await enter(true)
+    expect(sent()).toEqual([command])
+    await enter(false)
+    expect(sent()).toEqual([command, command])
+  })
+
+  it('does not retry typed motion when a held Enter repeats after a refusal', async () => {
+    const w = show(Console)
+    const vm = w.vm as any
+    const input = w.find('[data-tid="console-input"]').element
+    const enter = async (repeat: boolean) => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, repeat, bubbles: true }))
+      await tick()
+    }
+    state('printing')
+    vm.command = 'G1 Z4'
+    await enter(false)
+    expect(vm.commandRefusal).toMatch(/running/)
+    expect(sent()).toEqual([])
+    state('ready')
+    vi.advanceTimersByTime(3001)
+    await enter(true)
+    expect(sent()).toEqual([])
+    await enter(false)
+    expect(sent()).toEqual(['G1 Z4'])
+  })
+
   it.each(['ctrlKey', 'metaKey'])('starts a widget %s shortcut at keydown even after a stale pointer press', async modifier => {
     Vue.set(store.state.console, 'consoleCommand', 'G1 Z2')
     const w = show(ConsoleWidget)
