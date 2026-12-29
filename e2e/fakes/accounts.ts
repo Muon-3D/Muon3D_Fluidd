@@ -84,6 +84,9 @@ export class AccountsFake {
   confirmationAt = 0
   spentCodes = new Set<string>()
   reauthPending = false
+  /** The ways a refused passkey save names (KAN-14875). Unset: a server without the list. */
+  possibleProofs?: string[]
+  proofsLater?: Array<{ proof: string, from: string }>
   creationPending = false
   /** Opt in separately from the browser switch. Both simulated devices share this clock. */
   phoneApproval?: {
@@ -519,6 +522,13 @@ function confirmChange (state: AccountsFake, call: string, body: Record<string, 
   const fresh = Date.now() - (temporary ? state.confirmationAt : Date.parse(state.signedInAt)) < 600000
   const staff = me.staff && !call.startsWith('PATCH') && call !== 'DELETE /v1/me'
   let checked = false
+  if (call === 'POST /v1/me/passkeys' && state.possibleProofs) {
+    const byPasskey = !temporary && state.lastPasskeyAt && Date.now() - Date.parse(state.lastPasskeyAt) < 600000
+    // A listed password takes an authenticator code here, never a recovery code.
+    if (byPasskey || (state.possibleProofs.includes('password_app_code') && me.password === body.password &&
+      body.code === '123456' && spendCode(state, body.code))) return
+    return json(403, { error: 'confirm it is you', reauth_required: true, possible_proofs: state.possibleProofs, proofs_later: state.proofsLater })
+  }
   if (staff && (temporary || !state.lastPasskeyAt || Date.now() - Date.parse(state.lastPasskeyAt) >= 600000)) {
     if (me.passkeys.length) return refuse('confirm with a passkey it had before you signed in')
     if (!me.twoStep) return json(403, { error: 'ask a custodian' })

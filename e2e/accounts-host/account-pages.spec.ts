@@ -92,6 +92,9 @@ async function openAccount (page: Page, path: string, setup?: (state: AccountsFa
   await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
   await page.goto(path)
   await expect(page.locator('[data-tid="account-band"]')).toBeVisible({ timeout: 12_000 })
+  // On a busy machine the browser can drop a press made before the page has painted.
+  await page.waitForLoadState('networkidle')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   return state
 }
 
@@ -290,6 +293,7 @@ forEachTheme(() => {
       await page.locator('[data-tid="passkey-add"]').click()
       const passwordStep = page.getByRole('dialog', { name: 'Verify your identity', exact: true })
       const prompt = page.getByRole('dialog', { name: 'Enter your authenticator code', exact: true })
+      await passwordStep.locator('[data-tid="reauth-password"]').click()
       await passwordStep.getByLabel('Password', { exact: true }).fill(state.signedIn!.password)
       await expect(passwordStep.locator('.code-boxes')).toHaveCount(0)
       await passwordStep.getByRole('button', { name: 'Continue' }).click()
@@ -411,6 +415,7 @@ forEachTheme(() => {
       })
       await expect(page.locator('[data-tid="privacy-request-download"]')).toBeDisabled()
       await page.getByRole('button', { name: 'Download ZIP' }).click()
+      await page.locator('[data-tid="reauth-password"]').click()
       await page.locator('#acct-reauth-password').fill('fixture-password')
       await page.getByRole('button', { name: 'Continue' }).click()
       await expect(page.getByRole('group', { name: /Authenticator code/ }).locator('input')).toHaveCount(6)

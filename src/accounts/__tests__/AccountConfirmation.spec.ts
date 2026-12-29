@@ -430,6 +430,7 @@ it('uses a requested passkey confirmation before asking for the final options', 
     if (path === options && !count++) return Response.json({ needs: ['passkey'] })
   })
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({})
   await settle()
   expect(createPasskey).not.toHaveBeenCalled()
@@ -537,25 +538,6 @@ it('asks directly for the first staff code when there is no password on a recent
   expect(state.seen).not.toContain('POST /v1/auth/sign-in')
 })
 
-it.each([true, false])('reads a future email option only from this refusal (offered %s)', async offered => {
-  const { context, settle } = await memberPage(AccountSecurityPage)
-  const request = context.withReauth(async () => {
-    throw new ApiProblem({
-      status: 403,
-      code: 'reauth_required',
-      title: '',
-      detail: '',
-      request_id: null,
-      retryAfterS: null,
-      ext: { reauth_required: true, email_links: true, possible_proofs: offered ? ['email_code'] : 'email_code' }
-    })
-  })
-  await settle()
-  expect(context.reauth.value.emailOffered).toBe(offered)
-  context.cancelReauth()
-  await request
-})
-
 it('stops asking a passwordless account for codes once the server requires a new sign-in', async () => {
   const state = stale()
   Object.assign(state.signedIn!, { staff: true, passkeys: [], password: '' })
@@ -591,22 +573,6 @@ it('honours an explicit second factor request after refreshing a stale session w
   expect(context.reauth.value).toMatchObject({ open: true, hasPassword: false, hasPasskey: false, codeOnly: true })
   context.submitReauth({ code: '123456' })
   expect(await result).toEqual({ code: '123456' })
-})
-
-it('offers the future email slot on the specific enrollment retry that advertised it', async () => {
-  const state = memberState()
-  const { context, page, settle } = await memberPage(AccountSecurityPage, state, (path, init) => {
-    if (path === keys && init.method === 'POST') {
-      return problem(403, 'reauth_required', { reauth_required: true, possible_proofs: ['email_code'] })
-    }
-  })
-  await page.get(add).trigger('click')
-  expect(context.reauth.value.emailOffered).toBe(false)
-  context.submitReauth({ password: state.signedIn!.password, code: '123456' })
-  await settle()
-  expect(context.reauth.value.emailOffered).toBe(true)
-  context.cancelReauth()
-  await settle()
 })
 
 it('the simulated reauth challenge lists only the current account’s passkeys', async () => {

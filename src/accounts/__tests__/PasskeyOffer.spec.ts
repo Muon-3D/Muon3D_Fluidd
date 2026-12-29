@@ -266,7 +266,7 @@ it.each([true, false])('uses the pending bearer for an existing passkey after th
     const { token, account } = getPendingSession()!
     await button('Add a passkey').trigger('click')
     await vi.waitFor(() => expect(page.find('[data-tid="reauth-phone"]').exists()).toBe(true))
-    expect(page.find('#acct-reauth-password').exists()).toBe(!staff)
+    expect(page.find('[data-tid="reauth-password"]').exists()).toBe(!staff)
     await page.get('[data-tid="reauth-phone"]').trigger('click')
     await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
     const proof = fetch.mock.calls.filter(([path]) => path.includes('/reauth/'))

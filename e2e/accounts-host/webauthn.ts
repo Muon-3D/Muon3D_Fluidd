@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-export async function addVirtualAuthenticator (page: Page, transport: 'internal' | 'hybrid' = 'internal') {
+export async function addVirtualAuthenticator (page: Page, transport: 'internal' | 'hybrid' | 'usb' = 'internal') {
   const cdp = await page.context().newCDPSession(page)
   try {
     await cdp.send('WebAuthn.enable')
