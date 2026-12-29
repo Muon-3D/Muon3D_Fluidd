@@ -35,6 +35,7 @@ import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallb
 import { connectedEndpointId } from './services/people-access/identity'
 import { currentOpenGeneration, sinceAllPrinters } from './services/printer-pages/generation'
 import { answersPlain, connectByAddress, directFailure } from './services/muon-cloud/direct-address'
+import { leavePageAfterStops } from './services/control/leave-page'
 import { askAfterOpen, askBeforeReconnect } from './services/control/after-open'
 import {
   activeSlug,
@@ -72,6 +73,15 @@ import { followStartup } from '@/services/startup/heard'
 import { loadForeignRecords, startFirstRead } from './services/foreign-printers/load'
 import { isHostedControl } from '@/services/panel-keyboard'
 import { followMotionSetting } from '@/services/m1-3d/device-settings'
+
+// An import cannot be cancelled. A late module may supply the departure
+// guard but must never start another app behind the retry choice.
+const startup = window.muonStartup
+if (startup) {
+  startup.leave = leavePageAfterStops
+  if (!startup.pending()) throw new Error('Startup expired')
+  startup.progress?.()
+}
 
 // KAN-2198: no automatic sign-in trip away from a printer's page while a file is uploading to it.
 setPageBusyCheck(() => store.state.files.uploads.length > 0)
@@ -129,6 +139,7 @@ window.muonTheme?.subscribe(() => store.dispatch('config/applyAppearance'))
 if (firstPaintEnabled()) startFirstPaint()
 
 const mountApp = () => {
+  if (startup && !startup.mount()) return
   Vue.config.productionTip = false
   new Vue({
     i18n,
@@ -177,6 +188,8 @@ function bootControl () {
 }
 
 function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof startFirstRead>) {
+  if (startup && !startup.pending()) return
+  startup?.progress?.()
   // The check at accounts and appInit run independently: even a stalled service
   // must not hold up mounting the app, its emergency stop included. initCloud
   // adopts its result later; until then a printer page opens nothing by its name
@@ -186,6 +199,8 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
   fetchFirstPage()
   appInit()
     .then(async (config: InitConfig) => {
+      if (startup && !startup.pending()) return
+      startup?.progress?.()
       consola.debug('Loaded App Configuration', config)
       // KAN-12618: read now, before anything awaits: a later open changes what is active.
       const loadGeneration = currentOpenGeneration()
@@ -209,6 +224,8 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)
       }
+
+      if (startup && !startup.pending()) return
 
       // Init the socket plugin
       Vue.use(SocketPlugin, {
@@ -284,6 +301,9 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
       }))
     })
     .catch((e) => {
+      // A failed host read has already had its one fallback.
+      if (startup) startup.giveUp()
+      else document.getElementById(LOADER_ID)?.classList.add('muon-loader--failed')
       consola.debug('Error attempting to init App:', e)
     })
 }
