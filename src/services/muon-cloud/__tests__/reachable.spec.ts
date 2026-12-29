@@ -19,7 +19,7 @@ describe('reachable on any route', () => {
   it.each([
     { found: [lan] },
     // KAN-14831: only an answered listing belongs among the independent proofs.
-    { cloudNearby: [{ printerId: ID, name: 'Boxwood', model: 'M1', linked: true, localAddrs: [], identityCheck: 'answered' as const }] },
+    { cloudNearby: [{ printerId: ID, name: 'Boxwood', model: 'M1', linked: true, localAddrs: [], identityAt: NOW, identityCheck: 'answered' as const }] },
     { nearby: [advert] },
     { viaBluetooth: (id: string) => id === ID },
     { status: { [ID]: { reachable: true, state: 'standby', updatedAt: NOW } } },

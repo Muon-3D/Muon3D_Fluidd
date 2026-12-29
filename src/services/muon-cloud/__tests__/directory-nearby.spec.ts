@@ -148,7 +148,7 @@ it('KAN-14831: a matching route replaces uncertainty immediately, even after sil
     noteHere(BOXWOOD, 'no')
     expect(listing({ elsewhere: () => true }).found[0].label).toBe('Not reachable from here')
     noteLanTry(BOXWOOD, 'up')
-    expect(listing().found[0].state).toBe('here')
+    expect(listing({ now: Date.now() }).found[0].state).toBe('here')
     const lan = { endpointId: BOXWOOD, name: listed.name, host: listed.localAddrs[0], link: { phase: 'unlinked' }, health: { state: 'paused' } }
     expect(listing({ found: [lan] as never }).found[0].state).toBe('paused')
   } finally { forgetTries() }
@@ -191,7 +191,7 @@ it('KAN-14831: all 21 languages carry the listing and opening words', () => {
 it('KAN-14831: identity alone stays distinct from idle, and a later list needs fresh evidence', async () => {
   const { ConnectingWatch, CONNECTING_LIMIT_MS } = await import('@/services/printers-page/model')
   const connecting = new ConnectingWatch()
-  const confirmed = { ...listed, identityCheck: 'answered' as const }
+  const confirmed = { ...listed, identityAt: NOW, identityCheck: 'answered' as const }
   const page = (now: number) => printersPage({
     directory: directory({ cloudNearby: [confirmed] }), status: {}, signedIn: false, groups: [], activeJob: null, now, connecting
   })
@@ -341,7 +341,7 @@ it.each(['identity', 'here', 'lan', 'name'])('KAN-14831: a %s reply expires in f
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
   try {
-    const row = route === 'identity' ? { ...listed, identityCheck: 'answered' as const, identityAt: NOW } : listed
+    const row = route === 'identity' ? { ...listed, identityAt: NOW, identityCheck: 'answered' as const } : listed
     if (route === 'here') noteHere(BOXWOOD, 'yes')
     if (route === 'lan') noteLanTry(BOXWOOD, 'up')
     if (route === 'name') {

@@ -65,7 +65,7 @@ interface PresenceEntry {
  * session, or a secure name this browser reached lately. Never the service's list, which the internet supplies.
  */
 export function hasLiveLocalEvidence (entry: PresenceEntry, now = Date.now()): boolean {
-  if (entry.lan || entry.active === 'local' || (entry.beside && listingAnswered(entry.beside))) return true
+  if (entry.lan || entry.active === 'local' || (entry.beside && listingAnswered(entry.beside, now))) return true
   const name = secureNameOf(entry.cloud) ?? secureNameOf({ secure_name: entry.beside?.secureName })
   return !!name && knownReachable(name, now)
 }

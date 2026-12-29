@@ -16,6 +16,8 @@ interface Tries {
   lan?: 'asking' | 'up' | 'failed' | 'missing';
   /** Whether it says who it is at any address it is known by here. Only read, never opened (KAN-13413). */
   here?: 'asking' | 'yes' | 'no';
+  hereAt?: number;
+  lanAt?: number;
 }
 
 const tries = Vue.observable({ by: {} as Record<string, Tries> })
@@ -29,14 +31,14 @@ function note (id: string, change: Tries) {
   Vue.set(tries.by, keyOf(id), { ...tries.by[keyOf(id)], ...change })
 }
 
-export const noteHere = (id: string, here: NonNullable<Tries['here']>) => note(id, { here })
+export const noteHere = (id: string, here: NonNullable<Tries['here']>) => note(id, { here, hereAt: here === 'yes' ? Date.now() : undefined })
 /** A way without the name that was still being tried when the network changed: what it comes to says nothing now. */
 const lanBefore = new Set<string>()
 export function noteLanTry (id: string, lan: NonNullable<Tries['lan']>) {
   const key = keyOf(id)
   if (lan === 'asking') lanBefore.delete(key)
   else if (lanBefore.delete(key)) return
-  note(id, { lan })
+  note(id, { lan, lanAt: lan === 'up' ? Date.now() : undefined })
 }
 
 /** Something says this printer may be reached again (KAN-14730): what failed before is in doubt until it is tried again. */

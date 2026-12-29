@@ -10,10 +10,12 @@ export function listingText (key: 'moved' | 'internet' | 'checking' | 'silent' |
 }
 
 /** A shared internet connection suggests routes. Only this browser's replies establish local presence. */
-export function listingAnswered (row: Partial<CloudNearbyPrinter>): boolean {
+export function listingAnswered (row: Partial<CloudNearbyPrinter>, now = Date.now()): boolean {
   if (!row.printerId) return false
-  const { here, lan, name } = triesOf(row.printerId)
-  return row.identityCheck === 'answered' || !!row.setup || here === 'yes' || lan === 'up' || name === 'reached'
+  const { here, lan, name, hereAt, lanAt, completed } = triesOf(row.printerId)
+  const recent = (at?: number) => at !== undefined && now >= at && now - at < 5 * 60_000
+  return (row.identityCheck === 'answered' && recent(row.identityAt)) ||
+    (here === 'yes' && recent(hereAt)) || (lan === 'up' && recent(lanAt)) || (name === 'reached' && recent(completed))
 }
 
 export function listingLimit (id: string, access?: LocalAccess): string | null {

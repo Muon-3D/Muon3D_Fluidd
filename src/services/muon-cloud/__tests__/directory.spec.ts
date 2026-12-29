@@ -344,7 +344,7 @@ describe('health', () => {
       // KAN-14831: the listing alone cannot establish this network.
       expect(d.cloud[0].health).toBe('connecting')
       expect(d.cloud[0].detail).not.toContain('on this network')
-      const answered = directory({ account: [owned(BOXWOOD, 'Sloe')], cloudNearby: [{ ...d.cloud[0].beside!, identityCheck: 'answered' }] })
+      const answered = directory({ account: [owned(BOXWOOD, 'Sloe')], cloudNearby: [{ ...d.cloud[0].beside!, identityAt: Date.now(), identityCheck: 'answered' }] })
       expect(answered.cloud[0]).toMatchObject({ health: 'available', detail: 'On this network' })
     })
 

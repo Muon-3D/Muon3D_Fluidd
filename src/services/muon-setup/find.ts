@@ -38,6 +38,7 @@ export async function findNewPrinters (prefix: string, signal?: AbortSignal, suf
     })
     if (signal?.aborted || list !== discoveryState.cloud || (!local.includes(p) && !list.includes(p))) return null
     const matched = typeof identity?.endpoint_id === 'string' && identity.endpoint_id.toLowerCase() === id
+    Vue.set(p, 'identityAt', Date.now())
     Vue.set(p, 'identityCheck', matched ? 'answered' : 'silent')
     const setup = identity?.setup
     if (!matched || (setup !== 'new' && setup !== 'in_progress')) {

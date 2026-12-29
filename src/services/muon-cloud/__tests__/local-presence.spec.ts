@@ -93,7 +93,7 @@ describe('On this network, from the service list (KAN-12455)', () => {
   it('shows it while the list is recent', () => {
     // KAN-14831: even a fresh listing needs this browser's own answer.
     expect(only(page({ cloudNearby: [beside] })).state).toBe('connecting')
-    expect(only(page({ cloudNearby: [{ ...beside, identityCheck: 'answered' }] }))).toMatchObject({ state: 'here', label: 'On this network' })
+    expect(only(page({ cloudNearby: [{ ...beside, identityAt: NOW, identityCheck: 'answered' }] }))).toMatchObject({ state: 'here', label: 'On this network' })
   })
 
   it('clears it once the list is older than its lifetime: moved off the LAN, nothing refreshed', () => {
@@ -110,7 +110,7 @@ describe('On this network, from the service list (KAN-12455)', () => {
   it('comes back when the list is read again', () => {
     expect(only(page({ cloudNearby: [beside] }, true, CLOUD_NEARBY_TTL_MS)).state).not.toBe('here')
     expect(only(page({ cloudNearby: [beside] }, true, 0)).state).toBe('connecting')
-    expect(only(page({ cloudNearby: [{ ...beside, identityCheck: 'answered' }] }, true, 0)).state).toBe('here')
+    expect(only(page({ cloudNearby: [{ ...beside, identityAt: NOW, identityCheck: 'answered' }] }, true, 0)).state).toBe('here')
   })
 
   it('does not list a printer from a stale list as found nearby, as after a reload', () => {

@@ -76,6 +76,7 @@ export interface LanLinkStatus {
 /** A printer the Muon3D service sees behind this browser's public address. */
 export interface CloudNearbyPrinter {
   /** Only the local identity check writes this, for the lifetime of this list. */
+  identityAt?: number;
   identityCheck?: 'checking' | 'answered' | 'silent';
   /** Only from a matching printer identity, never inferred from account membership. */
   setup?: string;

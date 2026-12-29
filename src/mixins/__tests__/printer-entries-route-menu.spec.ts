@@ -212,7 +212,7 @@ describe('a known printer is on the network before it is opened (KAN-2487)', () 
     // KAN-14831: an address is a candidate until its identity answers.
     const row = { printerId: 'sloe-id', name: 'Sloe', model: 'M1', linked: true, localAddrs: ['192.168.1.30'] }
     expect(printerDirectory(sources({ cloudNearby: [row] })).local[0]).toMatchObject({ health: 'unconfirmed', detail: 'Checking' })
-    const [e] = printerDirectory(sources({ cloudNearby: [{ ...row, identityCheck: 'answered' }] })).local
+    const [e] = printerDirectory(sources({ cloudNearby: [{ ...row, identityAt: Date.now(), identityCheck: 'answered' }] })).local
     expect(e.health).toBe('available')
     expect(e.detail).toBe('On this network')
   })

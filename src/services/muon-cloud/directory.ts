@@ -130,7 +130,7 @@ export function hasReachableRoute (printer: { endpointId?: string | null, apiUrl
     id && l.endpointId ? l.endpointId === id : !!printer.apiUrl && lanAddresses(l).includes(hostOf(printer.apiUrl))) ||
     (secureName && knownReachable(secureName, src.now)) ||
     (id && (src.status[id]?.reachable || src.account.some(p => p.id === id && p.online) ||
-      src.cloudNearby.some(p => p.printerId.toLowerCase() === id.toLowerCase() && listingAnswered(p)) || src.viaBluetooth?.(id) ||
+      src.cloudNearby.some(p => p.printerId.toLowerCase() === id.toLowerCase() && listingAnswered(p, src.presenceNow ?? src.now)) || src.viaBluetooth?.(id) ||
       src.nearby.some(p => isPrinter(p, id) && heardRecently(p, src.now)))))
 }
 
@@ -308,7 +308,7 @@ export function printerDirectory (input: DirectorySources): Directory {
   const besideBrowser = (endpointId: string | null) => {
     const row = besideFor(endpointId)
     const name = secureNameOf(src.account.find(p => p.id === endpointId)) ?? secureNameOf({ secure_name: row?.secureName })
-    return !!endpointId && ((!!row && listingAnswered(row)) || (!!name && knownReachable(name, now)))
+    return !!endpointId && ((!!row && listingAnswered(row, src.presenceNow ?? now)) || (!!name && knownReachable(name, now)))
   }
 
   const besideFor = (endpointId: string | null | undefined) => {
