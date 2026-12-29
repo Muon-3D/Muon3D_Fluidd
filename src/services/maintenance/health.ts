@@ -88,16 +88,25 @@ function heatersRow (i: HealthInput): HealthRow | null {
   const words = i.words ?? {}
   const readings = i.heaters.map(h => h.reading ?? heaterTile(h.temperature, h.target, undefined, false, false, !i.socketConnected))
   const describe = (h: HealthInput['heaters'][number], index: number) => {
-    const value = h.reading || 'target' in h || !i.socketConnected ? heaterText(words, readings[index]).text : `${h.temperature.toFixed(1)} °C`
+    const value = h.reading || 'target' in h || !i.socketConnected ? heaterText(words, readings[index]).text : finite(h.temperature) ? `${h.temperature.toFixed(1)} °C` : '—'
     return `${heaterName(h.name)} ${value}`
   }
-  const silent = readings.some(r => r.old !== undefined)
-  if (!i.socketConnected || silent) return { ...unknown(base), pill: heaterWord(words, 'unknown'), sub: i.heaters.slice(0, 3).map(describe).join(' · ') }
-  const bad = i.heaters.filter((h, n) => !finite(h.temperature) || (h.reading && readings[n].status === 'unknown'))
-  if (bad.length) return { ...base, sub: bad.map(h => h.reading ? describe(h, i.heaters.indexOf(h)) : `${heaterName(h.name)} not reading`).join(', '), tone: 'err', pill: heaterWord(words, 'unknown') }
-  const hot = i.heaters.filter(h => finite(h.maxTemp) && h.temperature >= (h.maxTemp as number))
-  if (hot.length) return { ...base, sub: `${hot.map(h => heaterName(h.name)).join(', ')} at its limit`, tone: 'err', pill: 'Too hot' }
   const shown = i.heaters.slice(0, 3).map(describe).join(' · ')
+  const unseen = { ...unknown(base), pill: heaterWord(words, 'unknown'), sub: shown }
+  if (!i.socketConnected) return unseen
+  // A missing or retained sample on one channel must not mask another channel's live limit.
+  const hot = i.heaters.filter((h, n) => readings[n].old === undefined && finite(h.maxTemp) && h.temperature >= (h.maxTemp as number))
+  if (hot.length) {
+    const warning = `${hot.map(h => heaterName(h.name)).join(', ')} at its limit`
+    return { ...base, sub: `${warning} · ${shown}`, tone: 'err', pill: 'Too hot' }
+  }
+  const bad = i.heaters.flatMap((h, n) => {
+    if (readings[n].old !== undefined) return []
+    if (h.reading || 'target' in h) return readings[n].status === 'unknown' ? [describe(h, n)] : []
+    return finite(h.temperature) ? [] : [`${heaterName(h.name)} not reading`]
+  })
+  if (bad.length) return { ...base, sub: bad.join(', '), tone: 'err', pill: heaterWord(words, 'unknown') }
+  if (readings.some(r => r.old !== undefined)) return unseen
   return { ...base, sub: shown, tone: 'ok', pill: 'OK' }
 }
 

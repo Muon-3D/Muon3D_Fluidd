@@ -84,7 +84,7 @@ setLoaderProgress(0.8)
 // loader's wordmark stays when there is none (/setup, /sign-in, first run).
 const cachedSlot = document.querySelector<HTMLElement>(`#${LOADER_ID} .muon-loader__cached`)
 // First paint (KAN-5929, flag) takes the whole first screen: the cached last state would sit under it.
-startupState.cachedShown = !firstPaintEnabled() && !!cachedSlot && renderCachedState(cachedSlot, readSnapshot(), window.location.pathname)
+startupState.cachedShown = !firstPaintEnabled() && !!cachedSlot && renderCachedState(cachedSlot, readSnapshot(), window.location.pathname, { $i18n: i18n })
 if (startupState.cachedShown) document.getElementById(LOADER_ID)?.classList.add('muon-loader--cached')
 
 // Directives...

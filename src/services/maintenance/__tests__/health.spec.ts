@@ -98,3 +98,14 @@ it('includes residual heat in the heater sensor check and marks a stale value un
   expect(row({ ...healthy(), heaters }, 'heaters')?.sub).toContain('Cooling')
   expect(row({ ...healthy(), heaters, socketConnected: false }, 'heaters')?.sub).toContain('— Unknown · Old 72.0°')
 })
+
+it('keeps a live limit warning visible when a different heater has an old reading', () => {
+  const heaters = [
+    { name: 'extruder', temperature: 54, reading: { temperature: null, target: null, status: 'unknown' as const, progress: 0, old: 54 } },
+    { name: 'heater_bed', temperature: 120, target: 0, maxTemp: 120 }
+  ]
+  const result = row({ ...healthy(), heaters }, 'heaters')
+  expect(result).toMatchObject({ tone: 'err', pill: 'Too hot' })
+  expect(result?.sub).toContain('Bed at its limit')
+  expect(result?.sub).toContain('Hotend — Unknown · Old 54.0°')
+})
