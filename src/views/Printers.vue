@@ -152,6 +152,7 @@
           :thumbnail="thumbnailFor(printingNow[0])"
           :controllable="canControlPrintingNow(printingNow[0])"
           :busy="controlBusy"
+          :opening="openingKey === printingNow[0].key"
           @open="openEntry(printingNow[0].entry)"
           @pause="controlPrintingNow(printingNow[0], pausePrint)"
           @resume="controlPrintingNow(printingNow[0], resumePrint)"
@@ -169,6 +170,7 @@
             :thumbnail="thumbnailFor(tile)"
             :controllable="canControlPrintingNow(tile)"
             :busy="controlBusy"
+            :opening="openingKey === tile.key"
             @open="openEntry(tile.entry)"
             @pause="controlPrintingNow(tile, pausePrint)"
             @resume="controlPrintingNow(tile, resumePrint)"
@@ -503,7 +505,8 @@ import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { sinceAllPrinters } from '@/services/printer-pages/generation'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
-  canStart,
+  canResume,
+  quickStart,
   type PrinterTile,
   type TileGroup
 } from '@/services/printers-page/model'
@@ -1155,6 +1158,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   controlPrintingNow (tile: PrinterTile, action: () => unknown) {
     if (!this.canControlPrintingNow(tile)) return
+    if (action === this.resumePrint && !canResume(tile, this.openingKey === tile.key)) return
     this.control(action)
   }
 
@@ -1194,11 +1198,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       return this.openEntry(tile.entry)
     }
     if (action === 'resume') {
+      if (!canResume(tile, !!this.openingKey && this.openingKey === tile.key)) return
       if (tile.entry.active) return this.control(this.resumePrint)
       return this.openEntry(tile.entry)
     }
     if (action === 'start') {
-      if (!canStart(tile)) return
+      if (!quickStart(tile)) return
       if (tile.entry.active) {
         const home = printerHomePath()
         this.$router.push(home === '/' ? '/' : `${home}/jobs`).catch(() => {})

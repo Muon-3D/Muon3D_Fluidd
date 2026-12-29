@@ -237,7 +237,7 @@ for (const width of [390, 1280]) {
       const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
       const start = performance.now()
       cloudState.status = { ...cloudState.status, [id]: {
-        reachable: true, via: 'relay', updatedAt: Date.now() - age, state, filename: 'part.gcode', progress: 0.43,
+        reachable: true, via: 'relay', updatedAt: Date.now() - age, lastContactAt: Date.now() - age, state, filename: 'part.gcode', progress: 0.43,
         extruder: { temperature: 200, target: 205 }, bed: { temperature: 60, target: 60 }
       } }
       return new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start))))
@@ -254,7 +254,8 @@ for (const width of [390, 1280]) {
       await expect(tile).toBeVisible()
       await read('printing', 0)
       await expect(pill).toHaveText('Printing')
-      await tile.locator('.printer-more').click()
+      // Both the initial tile and the full card have .printer-more. Only the latter has the print menu.
+      await tile.getByTestId('home-card-more-cloud:' + ROUTE_PRINTER.id).click()
       await expect(rows.first()).toHaveAttribute('data-action', 'estop')
       const stop = await rows.first().boundingBox()
       for (const state of ['printing', 'paused']) {
@@ -264,6 +265,10 @@ for (const width of [390, 1280]) {
         await expect(tile).toContainText('Old 200°')
         await expect(tile).toContainText('Old 60°')
         await expect(rows.nth(2)).toHaveAttribute('data-action', state === 'printing' ? 'pause' : 'resume')
+        if (state === 'paused') {
+          await expect(rows.nth(2)).toHaveAttribute('aria-disabled', 'true')
+          await expect(page.getByTestId('card-menu')).toContainText('once the printer answers')
+        }
         await expect(rows.nth(3)).toHaveAttribute('data-action', 'stop')
         await expect(page.getByTestId('card-menu-start')).toHaveCount(0)
         expect(await rows.first().boundingBox()).toEqual(stop)

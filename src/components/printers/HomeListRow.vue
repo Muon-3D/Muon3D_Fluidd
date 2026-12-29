@@ -163,6 +163,7 @@ export default class HomeListRow extends HomeCard {
   }
 
   get routeDetail () {
+    if (this.tile.stale && !this.noAccess) return this.tile.label
     return this.offline || this.noAccess ? this.baseDetail : rowDetail(this.tile, this.busy)
   }
 

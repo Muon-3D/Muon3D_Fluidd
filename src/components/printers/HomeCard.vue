@@ -223,7 +223,8 @@ import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowAct
 import type Printers from '@/views/Printers.vue'
 import { sessionGone } from '@/services/connection/view'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
-import { canStart, jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { currentReading } from '@/util/last-reading'
+import { canResume, canStart, jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import { listingText } from '@/services/muon-cloud/listing'
 import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
@@ -266,6 +267,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
     state: noAccess ? 'offline' : tile.lastPrint ?? current,
+    resumeBlocked: offline || !canResume(tile),
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
     hasConnection: true,
@@ -322,6 +324,7 @@ function cardMenuContext (
   const actions = entry.section === 'found' ? view.foundActions(entry) : view.actionsFor(entry)
   return {
     ...menuContext,
+    resumeBlocked: busy || menuContext.resumeBlocked,
     canAsk: actions.some(action => action.id === 'ask'),
     canReconnectBluetooth: !busy && !!id && card.facts.bluetoothSupported && !menuContext.bleLinkOpen && (
       card.facts.bluetoothPaired || !!rememberedName(id) ||
@@ -331,17 +334,79 @@ function cardMenuContext (
   }
 }
 
-async function homePrint (tile: PrinterTile, action: 'pause' | 'resume' | 'cancel') {
+// Only this request expires. The connection may be shared with other commands.
+async function homePrint (view: CardActionHandlers, tile: PrinterTile, action: 'pause' | 'resume' | 'cancel') {
   const { lan, cloud } = tile.entry
   const path = `/printer/print/${action}`
-  const options = { method: 'POST' }
+  const local = lan && !tile.remote
+  const resume = action === 'resume'
+  const account = cloudState.account?.id
+  const started = Date.now()
+  const controller = new AbortController()
+  const { signal } = controller
+  let sent = false
+  let warned = false
+  const dropped = `Resume was not sent to ${tile.name}. Check the printer and try again.`
+  const valid = () => {
+    if (!resume) return true
+    if (signal.aborted || Date.now() < started || Date.now() - started >= 3000 ||
+        view.openingKey === tile.key || cloudState.account?.id !== account) return false
+    if (cloud) {
+      const current = cloudState.printers.find(p => p.id === cloud.id)
+      if (!current || cloudControlBlocked(current)) return false
+    }
+    const status = local ? lan.health?.status : cloud && cloudState.status[cloud.id]
+    return status?.state === 'paused' && status.reachable && currentReading(status.updatedAt)
+  }
+  const check = () => {
+    if (!valid()) {
+      controller.abort()
+      signal.throwIfAborted()
+    }
+  }
+  const sending = () => {
+    // The relay itself can still be dialling after cloudPrinterConnection resolves.
+    // Recheck here even if a suspended tab has not run its timer yet.
+    check()
+    sent = true
+    clearTimeout(timer)
+    if (warned) view.notice = `${action === 'pause' ? 'Pause' : 'Cancel'} sent to ${tile.name}.`
+  }
+  let timer: ReturnType<typeof setTimeout>
+  const expired = new Promise<null>(resolve => {
+    timer = setTimeout(() => {
+      if (sent) return
+      if (resume) {
+        controller.abort()
+        resolve(null)
+      } else {
+        warned = true
+        view.notice = `Not sent yet, ${tile.name} isn't answering. Look at the printer.`
+      }
+    }, 3000)
+  })
+  const send = async () => {
+    check()
+    const options = { method: 'POST', signal }
+    if (local) {
+      sending()
+      return lanFetch(`${lan.apiUrl}${path}`, options)
+    }
+    if (!cloud) return null
+    const connection = await cloudPrinterConnection(cloud.id)
+    check()
+    return connection.fetch(path, options, undefined, sending)
+  }
   try {
-    const response = lan && !tile.remote
-      ? await lanFetch(`${lan.apiUrl}${path}`, options)
-      : cloud ? await (await cloudPrinterConnection(cloud.id)).fetch(path, options) : null
-    if (response?.ok) return null
-  } catch { /* report the same message when the route is unavailable */ }
-  return `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
+    const response = await Promise.race([send(), expired])
+    if (response?.ok) {
+      if (!warned) view.notice = null
+      return
+    }
+  } catch { /* report below */ } finally {
+    clearTimeout(timer!)
+  }
+  view.notice = resume && !sent ? dropped : `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
 }
 
 function confirmHomeRemoval (tile: PrinterTile, confirm: Vue['$confirm']) {
@@ -380,7 +445,7 @@ export interface HomeCardAction {
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'unlinking' | 'noticeLink' | 'account' | 'accountDialog' | 'notice' | 'detailsTile' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
+  'preferCardRoute' | 'openingKey' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntry, name = entry.name, printing = false) {
   const account = view.account
@@ -441,9 +506,13 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'resume': {
       if (cloudControlBlocked(entry.cloud)) return
       const command = action.id
+      if (command === 'resume' && !canResume(tile, view.openingKey === tile.key)) {
+        view.notice = `Resume was not sent to ${tile.name}. Try again once the printer answers.`
+        return
+      }
       return view.control(async () => {
         if (entry.active) return command === 'pause' ? view.pausePrint() : view.resumePrint()
-        view.notice = await homePrint(tile, command)
+        await homePrint(view, tile, command)
       })
     }
     case 'stop':
@@ -459,7 +528,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
           const current = cloudState.printers.find(p => p.id === entry.cloud?.id)
           if (!current || cloudControlBlocked(current)) return
         }
-        view.notice = await homePrint(tile, 'cancel')
+        await homePrint(view, tile, 'cancel')
       })
     case 'move':
       if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)

@@ -292,7 +292,7 @@
 import TileActions from './TileActions.vue'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
-import { canStart, needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { canResume, quickStart, needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import {
   cardStatePill,
   finishClockData,
@@ -397,7 +397,7 @@ export default class PrinterTileCard extends Vue {
    * Start and a non-cloud (LAN or Bluetooth) entry are untouched (KAN-9761, KAN-9771).
    */
   get primaryHidden (): boolean {
-    return this.tile.lastPrint || this.isPrintingVisual ? cloudControlBlocked(this.tile.entry?.cloud) : !canStart(this.tile)
+    return this.tile.lastPrint || this.isPrintingVisual ? cloudControlBlocked(this.tile.entry?.cloud) : !quickStart(this.tile)
   }
 
   get primaryAction (): { id: 'pause' | 'resume' | 'start', label: string, disabled: boolean } {
@@ -406,12 +406,13 @@ export default class PrinterTileCard extends Vue {
       return { id: 'pause', label: 'Pause', disabled: this.controlBusy }
     }
     if (state === 'paused') {
-      return { id: 'resume', label: 'Resume', disabled: this.controlBusy }
+      const allowed = canResume(this.tile, this.busy)
+      return { id: 'resume', label: allowed ? 'Resume' : 'Resume once the printer answers', disabled: !allowed || this.controlBusy }
     }
     return {
       id: 'start',
       label: 'Start',
-      disabled: !canStart(this.tile)
+      disabled: !quickStart(this.tile)
     }
   }
 
