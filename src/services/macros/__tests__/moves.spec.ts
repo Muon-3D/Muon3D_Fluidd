@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { macroMoves, macroParts } from '../moves'
+import { commandReader, macroMoves, macroParts } from '../moves'
 
 // Macros as the M1's config has them, shortened. [name, G-code, waits while busy, the parts it needs]
 const cases: Array<[string, string, boolean, string | null]> = [
@@ -54,5 +54,41 @@ describe('literal commands', () => {
 
   it.each(['M104 S0.5', 'M104 S0 S220', 'M106', 'SET_FAN_SPEED FAN=part SPEED=0.6', 'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=210', 'M250', 'M1070', 'M117 CANCEL_PRINT', 'RESPOND MSG="M107"', 'SET_PAUSE_NEXT_LAYER ENABLE=1 MACRO=PAUSE'])('does not mistake %s for a cancellation or shutdown', line => {
     expect(macroMoves('PARK', 'G28\n' + line)).toBe(true)
+  })
+})
+
+describe('M1 command boundaries', () => {
+  it.each([
+    '{% if ready %} G28 {% else %} PAUSE {% endif %}',
+    'G1 Z2\nM104 T0',
+    'G1 Z2\nM104 T1 S0 T0',
+    'G1 Z2\nSET_HEATER_TEMPERATURE HEATER=extruder'
+  ])('keeps a literal switch-off or pause in %s', body => {
+    expect(macroMoves('RUN', body)).toBe(false)
+  })
+
+  it.each([
+    'G28\nRESPOND MSG="{% if ready %} PAUSE {% endif %}"',
+    'G28\n# {% if ready %} M107 {% endif %}',
+    'G28\n; {% else %} M107',
+    'G28\nM104 S120 T0',
+    'G28\nSET_HEATER_TEMPERATURE HEATER=extruder TARGET=0 TARGET=210'
+  ])('does not invent a switch-off or pause from %s', body => {
+    expect(macroMoves('RUN', body)).toBe(true)
+  })
+
+  it('can follow a lighting timer without assuming other timers are safe', () => {
+    const read = commandReader({
+      configfile: {
+        settings: {
+          'gcode_macro led_mode': { gcode: 'SET_LED_EFFECT EFFECT=ready\nUPDATE_DELAYED_GCODE ID=LED_TIMEOUT_HANDLER DURATION={m * 60}' },
+          'delayed_gcode led_timeout_handler': { gcode: 'STOP_LED_EFFECTS FADETIME=0.25' },
+          'delayed_gcode park': { gcode: 'G28' }
+        }
+      }
+    })
+    expect(read('LED_MODE')?.action).toBeNull()
+    expect(read('UPDATE_DELAYED_GCODE ID=PARK DURATION=2')?.action).toBe('home')
+    expect(read('UPDATE_DELAYED_GCODE ID=OTHER DURATION=2')?.uncertain).toBe(true)
   })
 })
