@@ -4,6 +4,8 @@
  * permission query really start together, whichever answer comes back first.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+import { SocketActions } from '@/api/socketActions'
 import { agreedWords } from '@/components/layout/stop-words'
 import { CANCEL_AFTER_MS, dismissStop, FAIL_AFTER_MS, sendStop, stopState, useStopRoutes, type StopAnswer, type StopReport, type StopWay } from '../emergency-stop'
 import { stopRoutes } from '../stop-ways'
@@ -97,9 +99,44 @@ it.each(['refused', 'stopped'] as const)('the other way keeps running and its an
   expect(send.mock.calls[0][0].aborted).toBe(false)
   second.resolve(result)
   await vi.advanceTimersByTimeAsync(0)
-  expect(title()).toBe(result === 'stopped' ? 'Printer stopped.' : refused)
+  // As on live, the late grant keeps the press open if the other way refuses too.
+  expect(title()).toBe(result === 'stopped' ? 'Printer stopped.' : 'Printer: not confirmed yet. Still trying.')
+  if (result === 'refused') {
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - FAIL_AFTER_MS)
+    expect(title()).toBe("Printer's stop is not confirmed. Stop it on the printer's screen, or unplug it.")
+  }
   expect(send).toHaveBeenCalledOnce()
   expect(post).toHaveBeenCalledOnce()
+})
+
+it('sends on a connection that opens after a 403, a late grant and the other refusal', async () => {
+  const { answer, post } = browser()
+  const second = pending<StopAnswer>()
+  beside((_signal, report) => {
+    report!.sent()
+    return second.promise
+  })
+  const config = { apiUrl: '' }
+  const before = Vue.$socket
+  const send = vi.spyOn(SocketActions, 'printerEmergencyStop').mockReturnValue(new Promise<never>(() => {}))
+  try {
+    const press = sendStop({ ...target, store: { state: { config } } })
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    await expect(press).resolves.toBe('failed')
+    expect(post).toHaveBeenCalledOnce()
+    await answer('granted')
+    second.resolve('refused')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).not.toHaveBeenCalled()
+
+    config.apiUrl = target.apiUrl
+    Vue.$socket = { connection: { readyState: 1 } } as never
+    await vi.advanceTimersByTimeAsync(100)
+    expect(send).toHaveBeenCalledOnce()
+  } finally {
+    Vue.$socket = before
+    send.mockRestore()
+  }
 })
 
 it('a proven stop can still replace a final refusal', async () => {
