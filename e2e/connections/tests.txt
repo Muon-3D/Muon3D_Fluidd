@@ -834,6 +834,8 @@ src/services/control/__tests__/stop-right-printer.spec.ts :: does not hide what 
 src/services/control/__tests__/stop-right-printer.spec.ts :: does not say that nothing could be sent while a way by its own key is still being made
 src/services/control/__tests__/stop-right-printer.spec.ts :: drops the stop still queued on every way that has gone quiet, the socket too
 src/services/control/__tests__/stop-right-printer.spec.ts :: from %s, with the answer lost: not confirmed to the end, never that it did not get there
+src/services/control/__tests__/stop-right-printer.spec.ts :: gets a try at 0, 2300 and 4900, while the ones before still wait
+src/services/control/__tests__/stop-right-printer.spec.ts :: gets no more once a printer saved here as another names itself there
 src/services/control/__tests__/stop-right-printer.spec.ts :: has its identity checked too: another printer at the address later is not taken for it
 src/services/control/__tests__/stop-right-printer.spec.ts :: has its own Muon3D route once it has said who it is
 src/services/control/__tests__/stop-right-printer.spec.ts :: is asked with the sign-in the stop carries, and so can say who it is

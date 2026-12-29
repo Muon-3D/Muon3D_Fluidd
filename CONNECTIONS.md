@@ -132,7 +132,8 @@ printer before trusting it. This page says what holds that, and what to do when 
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
    A stop that has no answer for 2 s holds back none after it (`ANSWER_WITHIN_MS`, `src/services/control/emergency-stop.ts`,
-   `go`), at an address and over a connection that is open already (`open`): the way's next try goes beside it at its usual
+   `go`), at an address, also a saved or listed one that the way asks itself (`asksItself`), and over a connection that is
+   open already (`open`): the way's next try goes beside it at its usual
    time. Its answer still counts when it comes, judged by its own send, as any other answer; once the press is over it may
    only take "Stopped" back. A way is counted as ended once, when it tries no more and nothing it sent still waits. At most
    three of one way's sends wait at once (`AT_ONCE_PER_WAY`), so that the page's own requests to the address still find a
@@ -310,9 +311,10 @@ Newest first.
   and nothing goes once the press has ended.
 - KAN-14639, `stop-own-word.spec.ts`, "a try goes at every usual time until the press ends ...": its way now says that
   each send has left, as only one that has is ended for a newer one. What is expected is unchanged.
-- KAN-14639: a way to a saved address that asks it itself (`asksItself` in `stop-ways.ts`) now also has its next tries
+- KAN-14639: a way to a saved or a newly listed address that asks it itself (`asksItself` in `stop-ways.ts`) now also has its next tries
   beside an unanswered send. `stop-table.spec.ts`, "a printer page not connected, with a saved address", is unchanged
-  and holds it.
+  and holds it. Added to `stop-right-printer.spec.ts` for a newly listed address: "gets a try at 0, 2300 and 4900, while the
+  ones before still wait" and "gets no more once a printer saved here as another names itself there".
 - KAN-14631, `page-target.spec.ts`, "without a key, its address names ${named} now, and where it was there answers: %s", the
   rows "nothing", "another with a key", "another without one" and "two others", each with silent and with locked (eight
   cases): the stop now goes to the old address, where before nothing went. A forgotten entry without an id counts as a

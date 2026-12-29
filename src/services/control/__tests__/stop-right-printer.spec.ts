@@ -3843,3 +3843,41 @@ describe('a stop that has no answer for a while holds back none after it', () =>
     expect(knownThere(HAZEL)).toBeNull()
   })
 })
+
+describe('an address that is listed only as the stop goes, and leaves it unanswered', () => {
+  const NEW = 'http://new.local'
+  /** The press, with the list read a moment later: the address is not known when the ways are put together. */
+  const pressed = async () => {
+    forgetAddresses()
+    w.config.instances = [saved('oak', OAK)]
+    w.at[NEW] = 'hazel'
+    w.frozen = new Set(['http'])
+    let read = () => {}
+    w.listing = new Promise<void>(resolve => { read = resolve })
+    sendStop({ id: 'hazel', apiUrl: '', name: 'Hazel', store: null })
+    await run(10)
+    Object.assign(w.lists, { cloud: [{ printerId: 'hazel', localAddrs: ['new.local'] }], cloudAt: Date.now() })
+    read()
+  }
+
+  it('gets a try at 0, 2300 and 4900, while the ones before still wait', async () => {
+    await pressed()
+    await run(990)
+    expect(w.stops).toEqual(['hazel'])
+    await run(1400)
+    expect(w.stops).toEqual(['hazel', 'hazel'])
+    await run(2600)
+    expect(w.stops).toEqual(['hazel', 'hazel', 'hazel'])
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).toEqual(['hazel', 'hazel', 'hazel'])
+  })
+
+  it('gets no more once a printer saved here as another names itself there', async () => {
+    await pressed()
+    await run(990)
+    w.at[NEW] = 'oak'
+    await run(CANCEL_AFTER_MS)
+    expect(w.stops).toEqual(['hazel'])
+    expect(stopState.phase).not.toBe('stopped')
+  })
+})

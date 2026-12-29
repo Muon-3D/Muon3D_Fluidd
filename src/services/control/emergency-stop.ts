@@ -125,7 +125,7 @@ export interface StopWay {
   line?: boolean;
   /** Over a connection that is open already: a send with no answer holds back none after it, as at an address. */
   open?: boolean;
-  /** To a saved address that it asks itself before it sends: a send with no answer holds back none after it either. */
+  /** To a saved or listed address that it asks itself before it sends: a send with no answer holds back none after it either. */
   asksItself?: boolean;
 }
 

@@ -1038,7 +1038,7 @@ export const stopRoutes: StopRoutes = {
           }
         : null)
     }
-    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]), maybe: true }))
+    add(() => ({ send: atNewlyListed(id, [...others, target.apiUrl]), maybe: true, asksItself: true }))
     return target.id ? ways : ways.map((way, i) => i < first ? way : { ...way, also: true })
   }
 }
