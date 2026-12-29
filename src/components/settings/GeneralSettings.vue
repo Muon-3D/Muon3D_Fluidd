@@ -28,8 +28,7 @@
             :rules="[$rules.required]"
             :error-messages="nameError"
             :disabled="renaming"
-            :value="instanceName"
-            :default-value="$globals.APP_NAME"
+            :value="shownName"
             aria-label="Name"
             data-tid="setting-name"
             @change="setInstanceName"
@@ -683,6 +682,11 @@ export default class GeneralSettings extends Mixins(StateMixin) {
     return this.general.instanceName
   }
 
+  /** Empty for a printer nobody has named: what is stored then is the app's internal name, not a printer's. */
+  get shownName (): string {
+    return this.instanceName === this.$globals.APP_NAME ? '' : this.instanceName
+  }
+
   /** The printer as the top bar names it. */
   get printerName (): string {
     return printerNameParts(this.$store.getters['config/getDisplayName'] as string ?? '').name || 'this printer'
@@ -984,7 +988,8 @@ export default class GeneralSettings extends Mixins(StateMixin) {
 
       const data = backupData.data
       const ui = data.uiSettings as { general?: { instanceName?: unknown } } | undefined
-      const from = typeof ui?.general?.instanceName === 'string' ? ui.general.instanceName : null
+      const name = ui?.general?.instanceName
+      const from = typeof name === 'string' && name !== this.$globals.APP_NAME ? name : null
 
       const base = await this.diffBase()
       if (!current()) return

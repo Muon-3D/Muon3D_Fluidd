@@ -111,7 +111,7 @@ app:
       view: عرض
     error:
       app_setup_link: >-
-        Fluidd setup requirements can be found <a target="_blank"
+        Control setup requirements can be found <a target="_blank"
         href="%{url}">here.</a>
       app_warnings_found: '%{appName} warnings found.'
       components_config: >-

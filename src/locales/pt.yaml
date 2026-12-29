@@ -156,7 +156,7 @@ app:
       copied: Copiado
     error:
       app_setup_link: >-
-        Os requisitos de configuração do Fluidd podem ser encontrados <a
+        Os requisitos de configuração do Control podem ser encontrados <a
         target="_blank" href="%{url}"> aqui. </a>
       app_warnings_found: '%{appName} avisos encontrados.'
       components_config: >-

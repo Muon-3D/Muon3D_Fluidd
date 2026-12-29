@@ -163,7 +163,7 @@ app:
       upload_folder: Téléversement du dossier
     error:
       app_setup_link: >-
-        Les instructions d'installation de Fluidd sont disponibles <a target="_blank"
+        Les instructions d'installation de Control sont disponibles <a target="_blank"
         href="%{url}">ici</a>
       app_warnings_found: '%{appName} avertissements .'
       components_config: >-
@@ -291,10 +291,10 @@ app:
       needs_refresh: Nouveau contenu disponible, veuillez cliquer sur le bouton <b>Recharger</b>
         pour mettre à jour.
       rolledover_logs: "Les journaux d'application suivants ont été transférés : %{applications}"
-      offline_ready: Fluidd est maintenant prêt à travailler hors ligne.
-      fluidd_settings_restore_failed: Échec de la restauration des paramètres Fluidd !
-      not_valid_fluidd_backup_file: Fichier de sauvegarde Fluidd non valide !
-      fluidd_settings_backup_failed: Échec de la sauvegarde des paramètres Fluidd !
+      offline_ready: Control est maintenant prêt à travailler hors ligne.
+      fluidd_settings_restore_failed: Échec de la restauration des paramètres Control !
+      not_valid_fluidd_backup_file: Fichier de sauvegarde Control non valide !
+      fluidd_settings_backup_failed: Échec de la sauvegarde des paramètres Control !
     simple_form:
       error:
         arrayofnums: Nombres uniquement
@@ -516,7 +516,7 @@ app:
     label:
       updates_available: Mises à jour disponibles
       old_component_version: Vous utilisez une ancienne version de %{name} qui ne
-        prend pas en charge toutes les fonctionnalités de Fluidd.<br>Mettre à jour
+        prend pas en charge toutes les fonctionnalités de Control.<br>Mettre à jour
         %{name} vers au moins %{version}.
     status:
       finished: Mises à jour terminées

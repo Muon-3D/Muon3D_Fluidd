@@ -72,6 +72,12 @@ describe('GeneralSettings', () => {
     expect(wrapper.find('[data-tid="layout-settings"]').exists()).toBe(true)
   })
 
+  it('leaves the Name box empty for a printer nobody has named, not the app\'s internal name', () => {
+    const name = (wrapper: ReturnType<typeof mount>['wrapper']) => wrapper.find('[data-tid="setting-name"]').attributes('value')
+    expect(name(mount({ general: { instanceName: 'Control' } }).wrapper)).toBeFalsy()
+    expect(name(mount().wrapper)).toBe('Boxwood')
+  })
+
   it('reads the model from the printer, with no serial when it reports none', async () => {
     const { wrapper } = mount()
     await vi.waitFor(() => expect(httpClientActions.serverMuonIdentityGet).toHaveBeenCalled())

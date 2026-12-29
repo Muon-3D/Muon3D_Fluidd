@@ -132,7 +132,7 @@ app:
       upload_print: 上傳並打印
       view: 查看
     error:
-      app_setup_link: '如需查看 Fluidd 詳細配置規則，請點擊<a target="_blank" href="%{url}">此處</a>。'
+      app_setup_link: '如需查看 Control 詳細配置規則，請點擊<a target="_blank" href="%{url}">此處</a>。'
       app_warnings_found: '％{appName} 出現警告。'
       components_config: '如需查看 Moonraker 詳細配置規則，請點擊<a target="_blank" href="%{url}">此處</a>。'
       failed_components: Moonraker 插件啟用失敗，請檢查您的日誌，更新您的配置並重新啟動 Moonraker。
@@ -241,7 +241,7 @@ app:
       password_changed: 密碼已更改
       wrong_password: 出現不明錯誤。您確定輸入正確密碼嗎？
       bed_screws_adjust: 如果需要對當前螺釘進行重大調整，請單擊<b>已調整</b>； 否則，單擊<b>接受</b>繼續。
-      offline_ready: Fluidd 現在可以離線工作了。
+      offline_ready: Control 現在可以離線工作了。
       needs_refresh: 有新內容可用，請單擊 <b>重新加載</b> 按鈕進行更新。
       pending_configuration_sections_deleted: 以下部分已標記為刪除
       rolledover_logs: '以下應用程序日誌已更新：%{applications}'

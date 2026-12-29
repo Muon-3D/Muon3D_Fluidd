@@ -278,7 +278,7 @@ app:
       system_overview: Informacje o systemie
       timelapse: Timelapse
     msg:
-      offline_ready: Fluidd jest teraz gotowy do pracy offline.
+      offline_ready: Control jest teraz gotowy do pracy offline.
       needs_refresh: Dostępna jest nowa zawartość, kliknij przycisk <b>Przeładuj</b>,
         aby zaktualizować.
       password_changed: Hasło zostało zmienione
@@ -311,7 +311,7 @@ app:
         no_file_preview: Nie można obecnie wyświetlić podglądu %{name}.
     error:
       app_warnings_found: '%{appName} - znaleziono ostrzeżenia.'
-      app_setup_link: Wymagania dotyczące konfiguracji Fluidd można znaleźć <a target="_blank"
+      app_setup_link: Wymagania dotyczące konfiguracji Control można znaleźć <a target="_blank"
         href="%{url}">tutaj.</a>
       failed_components: Moonraker ma niedziałające wtyczki, sprawdź logi, zaktualizuj
         konfigurację i uruchom ponownie moonraker.

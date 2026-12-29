@@ -111,7 +111,7 @@ app:
       view: Zobrazení
     error:
       app_setup_link: >-
-        Požadavky pro nastavení Fluidd naleznete <a target="_blank"
+        Požadavky pro nastavení Control naleznete <a target="_blank"
         href="%{url}">zde.</a>
       app_warnings_found: '%{appName} varování nalezena.'
       components_config: >-

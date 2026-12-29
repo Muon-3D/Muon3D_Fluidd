@@ -149,7 +149,7 @@ app:
       print: Imprimir
     error:
       app_warnings_found: '%{appName} avisos encontrados.'
-      app_setup_link: Os requisitos de configuração do Fluidd podem ser encontrados
+      app_setup_link: Os requisitos de configuração do Control podem ser encontrados
         <a target="_blank" href="%{url}"> aqui. </a>
       components_config: A configuração do plugin Moonraker pode ser encontrada <a
         target="_blank" href="%{url}"> aqui. </a>
@@ -267,15 +267,15 @@ app:
     msg:
       password_changed: Senha trocada
       wrong_password: Oops, algo errado! Sua senha esta correta?
-      offline_ready: Fluidd está pronto para trabalhar offline.
+      offline_ready: Control está pronto para trabalhar offline.
       needs_refresh: Novo conteúdo disponível, clique no botão <b>Recarregar</b> para
         atualizar.
       pending_configuration_sections_deleted: As seguintes seções estão marcadas para
         exclusão
       rolledover_logs: 'Os seguintes logs de aplicativos foram transferidos: %{applications}'
-      not_valid_fluidd_backup_file: Não é um arquivo de backup válido do Fluidd!
-      fluidd_settings_backup_failed: Falha ao fazer backup das configurações do Fluidd!
-      fluidd_settings_restore_failed: Falha ao restaurar as configurações do Fluidd!
+      not_valid_fluidd_backup_file: Não é um arquivo de backup válido do Control!
+      fluidd_settings_backup_failed: Falha ao fazer backup das configurações do Control!
+      fluidd_settings_restore_failed: Falha ao restaurar as configurações do Control!
       bed_screws_adjust: Clique em <b>Ajustado</b> se for necessário um ajuste significativo
         no parafuso atual; caso contrário, clique em <b>Aceitar</b> para continuar.
     simple_form:

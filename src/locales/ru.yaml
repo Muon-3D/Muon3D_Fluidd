@@ -162,7 +162,7 @@ app:
       view: Вид
     error:
       app_setup_link: >-
-        Требования для установки Fluidd можно посмотреть <a target="_blank"
+        Требования для установки Control можно посмотреть <a target="_blank"
         href="%{url}">здесь.</a>
       app_warnings_found: 'Найдены предупреждения %{appName}.'
       components_config: >-
@@ -290,14 +290,14 @@ app:
         к следующему винту. Если требуется значительная корректировка винта (более
         1/8 оборота), нажмите <b>«Скорректировать»</b> - будет запланирован дополнительный
         цикл регулировки.
-      offline_ready: Теперь Fluidd готов к работе в автономном режиме.
+      offline_ready: Теперь Control готов к работе в автономном режиме.
       needs_refresh: Доступен новый контент. Для обновления нажмите кнопку <b>Перезагрузить</b>.
       pending_configuration_sections_deleted: Следующие разделы помечены для удаления
       rolledover_logs: >-
         Файлы журналов следующих приложений были перезаписаны: %{applications}
-      not_valid_fluidd_backup_file: Неверный файл резервной копии Fluidd!
-      fluidd_settings_backup_failed: Не удалось создать резервную копию настроек Fluidd!
-      fluidd_settings_restore_failed: Не удалось восстановить настройки Fluidd!
+      not_valid_fluidd_backup_file: Неверный файл резервной копии Control!
+      fluidd_settings_backup_failed: Не удалось создать резервную копию настроек Control!
+      fluidd_settings_restore_failed: Не удалось восстановить настройки Control!
     simple_form:
       error:
         arrayofnums: Только цифры
@@ -531,7 +531,7 @@ app:
       updates_available: Доступны обновления
       old_component_version: >-
         Вы используете старую версию %{name}, которая не поддерживает все функции
-        Fluidd.<br>Обновите %{name} как минимум до версии %{version}.
+        Control.<br>Обновите %{name} как минимум до версии %{version}.
     status:
       finished: Обновление завершено
       updating: Обновление...

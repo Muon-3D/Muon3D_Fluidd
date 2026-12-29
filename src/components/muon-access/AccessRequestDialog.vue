@@ -132,7 +132,7 @@ export default class AccessRequestDialog extends Vue {
 
   async mounted () {
     try {
-      const request = await this.client.request(this.ask, 'Muon3D Fluidd')
+      const request = await this.client.request(this.ask, 'Muon3D Control')
       if (this.gone) {
         // Closed while the printer was still being asked: take it off the screen.
         this.client.cancelRequest(request.requestId).catch(() => {})

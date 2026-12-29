@@ -156,7 +156,7 @@ app:
       filter: Filtro
     error:
       app_setup_link: >-
-        Las instrucciones de instalación de Fluidd están disponibles <a
+        Las instrucciones de instalación de Control están disponibles <a
         target="_blank" href="%{url}">aquí.</a>
       app_warnings_found: '%{appName} advertencias encontradas.'
       components_config: >-

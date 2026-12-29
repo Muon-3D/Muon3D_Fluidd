@@ -143,7 +143,7 @@ app:
       accept: Accetta
     error:
       app_setup_link: >-
-        Puoi trovare i requisiti di configurazione di Fluidd <a target="_blank"
+        Puoi trovare i requisiti di configurazione di Control <a target="_blank"
         href="%{url}"> qui </a>.
       app_warnings_found: '% {appName} avvisi trovati.'
       components_config: >-
