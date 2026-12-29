@@ -551,15 +551,20 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   }
 
   async beforeRouteLeave (to: Route, from: Route, next: NavigationGuardNext) {
-    if (!this.dirty || this.signInLeaving) return next()
+    if (await this.mayLeave()) next()
+    else next(false)
+  }
+
+  /** Asks about plates the slicer has not saved. Also asked by the page Slice shares with Design (Workshop.vue). */
+  async mayLeave () {
+    if (!this.dirty || this.signInLeaving) return true
     const leave = await this.$confirm(this.$tc('app.slicer.leave.text'), {
       title: this.$tc('app.slicer.leave.title'),
       buttonTrueText: this.$tc('app.slicer.leave.leave'),
       buttonFalseText: this.$tc('app.slicer.leave.stay'),
       danger: true
     })
-    if (leave === true) next()
-    else next(false)
+    return leave === true
   }
 
   handleBeforeUnload (event: BeforeUnloadEvent) {

@@ -22,16 +22,20 @@
 
 <script lang="ts">
 import { listenForFrameKey, type PageKey } from '@/services/suite/frame-key'
-import { Component, Inject, Mixins } from 'vue-property-decorator'
+import { Component, Inject, Mixins, Watch } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
 import { DESIGN_URL } from '@/services/suite/design-link'
 import { designFrame, probeDesign } from '@/services/suite/design-frame'
+import { designWork, readDesignMessage, toDesign } from '@/services/suite/design-bridge'
+import { designPartOf, holdModels } from '@/services/slicer-bridge/handover'
+import { EventBus } from '@/eventBus'
 
 // A cross-origin frame fires load even on refusal. Only Design itself can
 // confirm it has rendered. Keep a usable link until then, including on timeout.
 @Component
 export default class Design extends Mixins(FrameMixin) {
   ready = false
+  readonly work = designWork
   @Inject({ default: undefined }) readonly pageKey?: PageKey
   releaseKey?: () => void
   src = ''
@@ -42,6 +46,7 @@ export default class Design extends Mixins(FrameMixin) {
     await probeDesign()
     if (this.closed || !designFrame.allowed || !this.designTo) return
     window.addEventListener('message', this.onReady)
+    window.addEventListener('message', this.onDesign)
     // Keep the document alive when the printer changes or its settings arrive.
     this.src = this.designTo
     this.timer = window.setTimeout(() => {
@@ -59,6 +64,60 @@ export default class Design extends Mixins(FrameMixin) {
     window.clearTimeout(this.timer)
     this.releaseKey?.()
     this.releaseKey = listenForFrameKey(this.pageKey, frame, event.origin)
+    this.sendTheme()
+    this.sendPrinter()
+    // The design that was on screen before the page was left, or the one asked for from Slice.
+    designWork.open ??= designWork.part
+    this.sendOpen()
+  }
+
+  get frameWindow () {
+    return (this.$refs.frame as HTMLIFrameElement | undefined)?.contentWindow
+  }
+
+  onDesign (event: MessageEvent) {
+    const message = readDesignMessage(event, this.frameWindow)
+    if (!message || !this.ready) return
+    if (message.type === 'state') {
+      designWork.part = message.part
+      designWork.unsaved = message.unsaved
+      return
+    }
+    // Only from the page the person is looking at: a hidden frame takes them nowhere.
+    if (this.$route.name !== 'Design') return
+    let problem: string | null
+    if (message.type === 'refused') {
+      problem = message.message
+    } else {
+      const file = new File([message.bytes], message.name)
+      designPartOf.set(file, message.part)
+      problem = holdModels([file])
+    }
+    toDesign(this.frameWindow!, 'taken', problem ? { ok: false, message: problem } : { ok: true })
+    if (problem || message.type !== 'part') return
+    designWork.sliced = { part: message.part, name: message.name }
+    this.$router.push(`/${this.$route.params.printer}/slice`)
+      .then(() => this.$nextTick(() => EventBus.bus.$emit('models-held')))
+      .catch(() => {})
+  }
+
+  @Watch('$vuetify.theme.dark')
+  sendTheme () {
+    if (this.ready && this.frameWindow) toDesign(this.frameWindow, 'theme', { theme: this.$vuetify?.theme?.dark ? 'dark' : 'light' })
+  }
+
+  /** The same words as after the '#' of the link: the name, the bed and the nozzle, never an address. */
+  @Watch('designTo')
+  sendPrinter () {
+    const facts = this.designTo?.split('#')[1]
+    if (this.ready && this.frameWindow) toDesign(this.frameWindow, 'printer', { facts: facts ? `#${facts}` : '#' })
+  }
+
+  @Watch('work.open')
+  sendOpen () {
+    if (!this.ready || !this.frameWindow || !designWork.open) return
+    toDesign(this.frameWindow, 'open', { part: designWork.open })
+    designWork.open = null
   }
 
   finish () {
@@ -70,6 +129,7 @@ export default class Design extends Mixins(FrameMixin) {
     this.releaseKey?.()
     this.closed = true
     this.finish()
+    window.removeEventListener('message', this.onDesign)
   }
 }
 </script>

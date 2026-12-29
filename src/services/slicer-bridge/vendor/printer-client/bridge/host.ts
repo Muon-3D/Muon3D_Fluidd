@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Vendored from @muon3d/printer-client 0.6.0 (src/bridge/host.ts), Copyright 2026 Muon 3D
+// Vendored from @muon3d/printer-client 0.8.0 (src/bridge/host.ts), Copyright 2026 Muon 3D
 // Technologies Limited, under the Apache License 2.0 (vendor/printer-client/LICENSE and NOTICE). Changed for
 // Fluidd by tools/vendor-printer-client.cjs: relative imports without ".ts"; Object.hasOwn as hasOwnProperty.call.
 // The host's side of printer-bridge/1 (protocol.ts), without a framework: the page that frames a printer client (Fluidd's
@@ -89,6 +89,7 @@ import {
   parseAccountStatus,
   parseLibraryOpen,
   parseLibraryProject,
+  parseLibrarySource,
   parseLibrarySaved,
   parseLibraryStatus,
   parseManyProgress,
@@ -107,6 +108,7 @@ import {
   type LibraryOpen,
   type LibraryPreferencesChange,
   type LibraryProject,
+  type LibrarySource,
   type LibrarySave,
   type LibrarySaved,
   type LibraryStatus,
@@ -182,6 +184,11 @@ export interface HostLibrary {
   /** Compresses, uploads and completes the save; reports what it sends (`sending`, of the compressed total). */
   save(save: LibrarySave, options: { signal: AbortSignal; onStep: (step: UploadStep) => void }): Promise<LibrarySaved>;
   get(item: string, version: number | null, signal: AbortSignal): Promise<LibraryProject>;
+  /**
+   * The app's editable file of a version, the first the version has of `formats`. Given, the welcome also grants
+   * `library.source` and library.save may carry `source`.
+   */
+  source?(item: string, version: number | null, formats: string[], signal: AbortSignal): Promise<LibrarySource>;
   /** Shows the host's own Library page. */
   browse(signal: AbortSignal): Promise<void>;
 }
@@ -420,6 +427,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
       ...(options.setup ? ['printer.setup'] : []),
       ...(options.onMaterial ? ['printer.material'] : []),
       ...(options.library ? ['library'] : []),
+      ...(options.library?.source ? ['library.source'] : []),
       ...(options.account ? ['account'] : []),
       ...(adapter.printMany ? ['print.many'] : []),
     ]),
@@ -872,8 +880,15 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         if (req.autosave !== undefined) change.autosave = req.autosave;
         return run(s, id, req.op, null, async (signal) => checked(parseLibraryStatus(await lib.preferences(change, signal)), req.op));
       }
+      case 'library.source': {
+        const source = lib.source?.bind(lib);
+        if (!source) return fail(s, req.op, id, null, { kind: 'unsupported', message: 'The host keeps no editable files' });
+        return run(s, id, req.op, null, async (signal) => checked(parseLibrarySource(await source(req.item, req.version, req.formats, signal), req), req.op));
+      }
       case 'library.save': {
         const { op: _op, printer: _printer, ...save } = req;
+        // A host that keeps no editable files refuses one, never drops it: the version would look editable and not be.
+        if (save.source && !lib.source) return fail(s, req.op, id, null, { kind: 'unsupported', message: 'The host keeps no editable files' });
         return run(s, id, req.op, null, async (signal) => {
           const onStep = (step: UploadStep) => {
             if (session === s && !signal.aborted) post(s, { v: 1, re: id, printer: null, progress: step });

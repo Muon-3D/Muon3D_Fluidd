@@ -16,6 +16,9 @@ export { MODEL_ACCEPT, SLICER_MODEL_EXTENSIONS, isSlicerModel } from './model-fi
 
 let held: File[] = []
 
+/** The design a held file was drawn as, in Muon3D Design: the slicer replaces what it added before (KAN-14840). */
+export const designPartOf = new WeakMap<File, string>()
+
 /**
  * Why `files` can't go to Slice in one models.open, checked before any byte
  * is read: more than LIMITS.paths files, or more than LIMITS.uploadBytes in
@@ -51,7 +54,12 @@ export function dropHeldModels (): void {
 
 /** What models.open carries for `files`: each name and its bytes. */
 export async function modelsOpenData (files: readonly File[]): Promise<ModelsOpen> {
-  return { files: await Promise.all(files.map(async file => ({ name: file.name, bytes: await file.arrayBuffer() }))) }
+  return {
+    files: await Promise.all(files.map(async file => {
+      const part = designPartOf.get(file)
+      return { name: file.name, bytes: await file.arrayBuffer(), ...(part ? { part } : {}) }
+    }))
+  }
 }
 
 /** The bridge as handOver needs it. */

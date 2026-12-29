@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { checkDesign } from '../design-frame'
+import { checkDesign, designSharesThread } from '../design-frame'
 
 const origin = 'https://control.muon3d.com'
 const policy = 'frame-ancestors ' + origin
@@ -28,4 +28,13 @@ it('keeps a link for missing, unreadable, denied or ambiguous policies', async (
   expect(await checkDesign(origin, answer(policy, 403))).toBe(false)
   expect(await checkDesign(origin, answer(policy, 200, 'DENY'))).toBe(false)
   expect(await checkDesign(origin, async () => { throw Error() })).toBe(false)
+})
+
+it('frames Design only where it has a thread of its own, away from the stop (Chrome and Edge)', () => {
+  const brands = (...names: string[]) => ({ userAgentData: { brands: names.map(brand => ({ brand })) } })
+  expect(designSharesThread(brands('Not A;Brand', 'Chromium', 'Google Chrome') as never)).toBe(false)
+  expect(designSharesThread(brands('Chromium', 'Microsoft Edge') as never)).toBe(false)
+  // Safari, every browser on an iPhone, and Firefox say nothing of the kind.
+  expect(designSharesThread({} as never)).toBe(true)
+  expect(designSharesThread(brands('Other') as never)).toBe(true)
 })

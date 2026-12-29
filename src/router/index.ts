@@ -42,6 +42,10 @@ const LinkLanding = () => import('@/views/LinkLanding.vue')
 const JoinLanding = () => import('@/views/JoinLanding.vue')
 const PrintHandoff = () => import('@/views/PrintHandoff.vue')
 
+
+/** One component for both routes, so vue-router keeps it, and both frames, between Design and Slice (KAN-14840). */
+const Workshop = () => import('@/views/Workshop.vue')
+
 Vue.use(VueRouter)
 
 // A cloud printer is never asked for Moonraker's login (auth/logout).
@@ -193,7 +197,7 @@ const printerRoutes: Array<RouteConfig> = [
     // fileDropRoot: a model dropped here is the slicer's, not an upload.
     path: `${P}/slice`,
     name: 'Slice',
-    component: () => import('@/components/foreign/SliceRoute.vue'),
+    component: designTabEnabled() ? Workshop : () => import('@/components/foreign/SliceRoute.vue'),
     beforeEnter: defaultRouteConfig.beforeEnter,
     meta: {
       printerIndependent: true,
@@ -209,7 +213,7 @@ const printerRoutes: Array<RouteConfig> = [
   {
     path: `${P}/design`,
     name: 'Design',
-    component: () => import('@/views/Design.vue'),
+    component: Workshop,
     beforeEnter: (to, from, next) => {
       if (!designTabEnabled()) return next('/' + to.params.printer)
       defaultRouteConfig.beforeEnter!(to, from, next)

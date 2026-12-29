@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { addModelText, dropHeldModels, handOverModels, heldModels, holdModels, isSlicerModel, MODEL_ACCEPT, SLICER_MODEL_EXTENSIONS, type ModelsBridge } from '../handover'
+import { addModelText, designPartOf, modelsOpenData, dropHeldModels, handOverModels, heldModels, holdModels, isSlicerModel, MODEL_ACCEPT, SLICER_MODEL_EXTENSIONS, type ModelsBridge } from '../handover'
 import type { ModelsOpen } from '../vendor/printer-client/bridge/protocol'
 import { isModelFile } from '@/services/jobs/model'
 
@@ -97,4 +97,12 @@ describe('handing models to the slicer (KAN-2191)', () => {
     // Every one is still a model (a drop of one is never uploaded to the printer).
     for (const name of ['a.stl', 'c.obj', 'd.3mf', 'e.step']) expect(isModelFile(name)).toBe(true)
   })
+})
+
+it('sends the design a part came from with it, and nothing of the kind for any other file (KAN-14840)', async () => {
+  const part = stl()
+  designPartOf.set(part, 'abc-1')
+  const data = await modelsOpenData([part, stl()])
+  expect(data.files.map(file => file.part)).toEqual(['abc-1', undefined])
+  expect(Object.keys(data.files[1])).toEqual(['name', 'bytes'])
 })

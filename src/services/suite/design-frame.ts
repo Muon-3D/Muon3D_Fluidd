@@ -28,10 +28,20 @@ export async function checkDesign (origin: string, request: typeof fetch): Promi
 }
 
 export const designFrame = Vue.observable({ allowed: false })
+
+/**
+ * Whether a frame of Design would run on this page's own thread, so that a long step of the editor would hold up the red
+ * stop in the header. Measured 29 Dec 2026: Safari waits, seconds; Chrome and Edge do not. There Design opens beside,
+ * as before. Remove this and its one use below once no step of the editor holds the thread for over 200 ms.
+ */
+export function designSharesThread (browser: { userAgentData?: { brands?: { brand: string }[] } } = window.navigator as never): boolean {
+  return !browser.userAgentData?.brands?.some(({ brand }) => brand === 'Chromium')
+}
 let probe: Promise<boolean> | undefined
 
 export function probeDesign () {
   if (!designTabEnabled()) return
+  if (designSharesThread()) return Promise.resolve(false)
   probe ??= checkDesign(window.location.origin, (...args) => window.fetch(...args)).then(allowed => {
     designFrame.allowed = allowed
     return allowed
