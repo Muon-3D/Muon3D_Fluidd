@@ -22,7 +22,7 @@ describe('Design and Slice on one page (KAN-14840)', () => {
     route.name = 'Slice'
     await w.vm.$nextTick()
     expect(w.find('[data-test="design"]').element).toBe(design)
-    expect((design as HTMLElement).style.display).toBe('none')
+    expect((design.parentElement as HTMLElement).style.display).toBe('none')
     route.name = 'Design'
     await w.vm.$nextTick()
     expect(w.find('[data-test="slice"]').exists()).toBe(true)

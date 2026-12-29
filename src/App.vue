@@ -156,6 +156,7 @@
 </template>
 
 <script lang="ts">
+import { designFrame } from '@/services/suite/design-frame'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { progressFavicon } from '@/util/progress-favicon'
 import { EventBus } from '@/eventBus'
@@ -866,9 +867,14 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   // Each printer page is named above its content, with its section's pages
   // as tabs. Not the slicer, which fills the page with its own bar; on a
   // phone the console and G-code preview keep that height for the tool.
+  /** Design framed here is the page, as Slice is: no heading of Control's above it. Where it opens beside, the page keeps one. */
+  get designRoute (): boolean {
+    return this.$route.name === 'Design' && designFrame.allowed
+  }
+
   get showPageHeader (): boolean {
     // The Library and the account (KAN-532) draw their own titles: they aren't the printer's sections.
-    if (!this.printerFrame || this.otherPrinterRoute || this.sliceRoute || this.$route.name?.startsWith('Library') || this.$route.name?.startsWith('Account')) return false
+    if (!this.printerFrame || this.otherPrinterRoute || this.sliceRoute || this.designRoute || this.$route.name?.startsWith('Library') || this.$route.name?.startsWith('Account')) return false
     // Shown with the page: while connected, and through a drop, when the page keeps its last view.
     if (!this.connection.page || this.connection.screen) return false
     // On a phone, Overview leads with the printer itself; the top bar names it.

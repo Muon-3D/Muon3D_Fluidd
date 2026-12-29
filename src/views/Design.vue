@@ -71,12 +71,13 @@ export default class Design extends Mixins(FrameMixin) {
     this.sendOpen()
   }
 
-  get frameWindow () {
+  // A method, not a getter: a getter here is cached, and a frame's window is not something Vue can watch.
+  frameWindow () {
     return (this.$refs.frame as HTMLIFrameElement | undefined)?.contentWindow
   }
 
   onDesign (event: MessageEvent) {
-    const message = readDesignMessage(event, this.frameWindow)
+    const message = readDesignMessage(event, this.frameWindow())
     if (!message || !this.ready) return
     if (message.type === 'state') {
       designWork.part = message.part
@@ -93,7 +94,7 @@ export default class Design extends Mixins(FrameMixin) {
       designPartOf.set(file, message.part)
       problem = holdModels([file])
     }
-    toDesign(this.frameWindow!, 'taken', problem ? { ok: false, message: problem } : { ok: true })
+    toDesign(this.frameWindow()!, 'taken', problem ? { ok: false, message: problem } : { ok: true })
     if (problem || message.type !== 'part') return
     designWork.sliced = { part: message.part, name: message.name }
     this.$router.push(`/${this.$route.params.printer}/slice`)
@@ -103,20 +104,20 @@ export default class Design extends Mixins(FrameMixin) {
 
   @Watch('$vuetify.theme.dark')
   sendTheme () {
-    if (this.ready && this.frameWindow) toDesign(this.frameWindow, 'theme', { theme: this.$vuetify?.theme?.dark ? 'dark' : 'light' })
+    if (this.ready && this.frameWindow()) toDesign(this.frameWindow()!, 'theme', { theme: this.$vuetify?.theme?.dark ? 'dark' : 'light' })
   }
 
   /** The same words as after the '#' of the link: the name, the bed and the nozzle, never an address. */
   @Watch('designTo')
   sendPrinter () {
     const facts = this.designTo?.split('#')[1]
-    if (this.ready && this.frameWindow) toDesign(this.frameWindow, 'printer', { facts: facts ? `#${facts}` : '#' })
+    if (this.ready && this.frameWindow()) toDesign(this.frameWindow()!, 'printer', { facts: facts ? `#${facts}` : '#' })
   }
 
   @Watch('work.open')
   sendOpen () {
-    if (!this.ready || !this.frameWindow || !designWork.open) return
-    toDesign(this.frameWindow, 'open', { part: designWork.open })
+    if (!this.ready || !this.frameWindow() || !designWork.open) return
+    toDesign(this.frameWindow()!, 'open', { part: designWork.open })
     designWork.open = null
   }
 

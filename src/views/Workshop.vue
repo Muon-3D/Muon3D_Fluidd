@@ -1,24 +1,35 @@
 <template>
   <div class="workshop">
-    <button
-      v-if="$route.name === 'Slice' && work.sliced"
-      type="button"
-      class="cbtn workshop__edit"
-      data-tid="edit-in-design"
-      @click="editInDesign"
-    >
-      Edit {{ work.sliced.name.replace(/\.3mf$/i, '') }} in Design
-    </button>
-    <design-view
-      v-if="seen.Design"
+    <!-- Three places that are always there: a frame that Vue moved in the page would load again. -->
+    <div class="workshop__bar">
+      <button
+        v-if="$route.name === 'Slice' && work.sliced"
+        type="button"
+        class="cbtn workshop__edit"
+        data-tid="edit-in-design"
+        @click="editInDesign"
+      >
+        Edit {{ work.sliced.name.replace(/\.3mf$/i, '') }} in Design
+      </button>
+    </div>
+    <div
       v-show="$route.name === 'Design'"
-      ref="design"
-    />
-    <slice-route
-      v-if="seen.Slice"
+      class="workshop__pane"
+    >
+      <design-view
+        v-if="seen.Design"
+        ref="design"
+      />
+    </div>
+    <div
       v-show="$route.name === 'Slice'"
-      ref="slice"
-    />
+      class="workshop__pane"
+    >
+      <slice-route
+        v-if="seen.Slice"
+        ref="slice"
+      />
+    </div>
   </div>
 </template>
 
@@ -88,6 +99,7 @@ export default class Workshop extends Vue {
 
 <style scoped>
 .workshop { flex: 1; min-height: 0; display: flex; flex-direction: column; align-self: stretch; width: 100%; }
-.workshop > :not(button) { flex: 1; min-height: 0; }
+.workshop__pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.workshop__pane > * { flex: 1; min-height: 0; }
 .workshop__edit { align-self: flex-start; margin: 6px 12px; }
 </style>
