@@ -44,6 +44,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import list from '@/services/suite/muon-products.json'
+import { loadDecoration } from '@/util/decoration'
 import { afterFirstPaint, sparingData } from '@/services/startup/idle'
 import type { PrintersPage } from '@/services/printers-page/model'
 import type { Stage } from './print-cards-stage'
@@ -95,7 +96,7 @@ export default class PrintCards extends Vue {
     if (!('ResizeObserver' in window) || !('IntersectionObserver' in window)) return
     this.asked = true
     try {
-      const { mountStage } = await import('./print-cards-stage')
+      const { mountStage } = await loadDecoration('print-cards-stage', () => import('./print-cards-stage'))
       if (this.gone) return
       this.stage = mountStage(this.$el as HTMLElement, {
         page: () => this.page,

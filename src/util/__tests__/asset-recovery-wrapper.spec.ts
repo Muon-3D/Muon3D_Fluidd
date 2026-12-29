@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { handleStaleChunk, recoverStaleAsset } from '../asset-recovery'
+import { handleStaleChunk, onPreloadError, recoverStaleAsset } from '../asset-recovery'
+import { loadDecoration } from '../decoration'
 
 afterEach(() => { delete (window as any).muonAssetRecovery; vi.unstubAllEnvs() })
 
@@ -49,5 +50,43 @@ describe('asset-recovery wrapper', () => {
     const fallback = vi.fn(() => true)
     expect(handleStaleChunk(fallback)).toBe(true)
     expect(fallback).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a file that only decorates the page', () => {
+  const failed = (message: string) => Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: new Error(message) })
+  const chrome = (file: string) => failed(`Failed to fetch dynamically imported module: https://control.example.com/assets/${file}-a1B2.js`)
+  const safari = () => failed('Importing a module script failed.')
+
+  /** What Vite does: it reports the failure while the file is still being asked for, then the import is rejected. */
+  async function fetching (event: Event) {
+    vi.stubEnv('DEV', false)
+    const reload = vi.fn(() => Promise.resolve(true))
+    ;(window as any).muonAssetRecovery = reload
+    const caught = await loadDecoration('print-cards-stage', async () => {
+      onPreloadError(event, () => true)
+      throw new Error('gone')
+    }).catch((e: Error) => e.message)
+    expect(caught).toBe('gone')
+    return reload
+  }
+
+  it.each([['Chrome', () => chrome('print-cards-stage')], ['Safari, which names no file', safari]])('fails alone, the page is not loaded afresh: %s', async (_, event) => {
+    const e = event()
+    expect(await fetching(e)).not.toHaveBeenCalled()
+    expect(e.defaultPrevented).toBe(false)
+  })
+
+  it('another file that fails meanwhile is recovered as before', async () => {
+    expect(await fetching(chrome('Dashboard'))).toHaveBeenCalledTimes(1)
+  })
+
+  it('once it is no longer asked for, every failure is recovered again', async () => {
+    await fetching(safari())
+    const reload = vi.fn(() => Promise.resolve(true))
+    ;(window as any).muonAssetRecovery = reload
+    onPreloadError(safari(), () => true)
+    onPreloadError(chrome('print-cards-stage'), () => true)
+    expect(reload).toHaveBeenCalledTimes(2)
   })
 })

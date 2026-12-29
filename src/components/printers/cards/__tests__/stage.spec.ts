@@ -185,7 +185,24 @@ describe('when the pictures on the cards play', () => {
     run(16)
     act()
     expect(playing()).toBeUndefined()
+    // At most the one frame that paints the pictures at rest.
+    run(16)
     expect(frames.size).toBe(0)
+  })
+
+  it('a press elsewhere is not kept waiting: the pictures are painted at rest a frame later', async () => {
+    await start()
+    run(16)
+    for (let i = 0; i < 40; i++) run(50)
+    expect(playing()).toBeDefined()
+    const paint = vi.fn()
+    const context = root.querySelector('canvas')!.getContext('2d') as unknown as Record<string, unknown>
+    for (const stroke of ['setTransform', 'clearRect', 'drawImage', 'fill', 'stroke']) context[stroke] = paint
+    pointer(document.body, 'pointerdown')
+    expect(playing()).toBeUndefined()
+    expect(paint).not.toHaveBeenCalled()
+    run(16)
+    expect(paint).toHaveBeenCalled()
   })
 
   it.each(['role="menu"', 'role="dialog"', 'class="v-dialog__content--active"'])('never over an open %s, and one that opens ends it', async attribute => {

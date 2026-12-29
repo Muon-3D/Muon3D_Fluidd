@@ -6,7 +6,7 @@ import { readSignedOut } from '@/services/account/signed-out-note'
 import { activeSlugNow, foreignSlugNow } from './printerSlugSource'
 import { noteAccountEntry } from '@/services/account/came-from'
 import { PRINTER_PAGE_PATHS } from './printerPagePaths'
-import { handleStaleChunk } from '@/util/asset-recovery'
+import { handleStaleChunk, onPreloadError } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
@@ -708,10 +708,7 @@ router.beforeEach((to, from, next) => {
 router.onError((error) => {
   if (isStaleChunkError(error)) handleStaleChunk(() => reloadForNewBuild(pendingTarget))
 })
-window.addEventListener('vite:preloadError', (event) => {
-  // KAN-9641: the guarded refresh-and-reload (60 s, never in dev) is the only reload path in a build; the per-build reload is the fallback only where there is no bootstrap.
-  if (handleStaleChunk(() => reloadForNewBuild(pendingTarget))) event.preventDefault()
-})
+window.addEventListener('vite:preloadError', event => onPreloadError(event, () => reloadForNewBuild(pendingTarget)))
 
 declare module 'vue-router' {
   interface RouteMeta {

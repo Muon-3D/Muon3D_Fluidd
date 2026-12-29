@@ -175,13 +175,23 @@ export function mountStage (root: HTMLElement, host: StageHost): Stage {
   })
   let dirty = false
 
-  function finish () {
+  /** `later`: a press is on its way, so the pictures stop now and are painted at rest in the next frame. */
+  function finish (later = false) {
     if (!current) return
     if (raf) cancelAnimationFrame(raf)
     raf = 0
     current = null
     observer.disconnect()
     delete deck.dataset.playing
+    if (later) resting = requestAnimationFrame(rest)
+    else rest()
+  }
+
+  let resting = 0
+  function rest () {
+    cancelAnimationFrame(resting)
+    resting = 0
+    if (gone || current) return
     if (!visible || !exposed()) for (let i = 0; i < 4; i++) decorate(i, 0, 1)
     else draw(film.pose(0))
   }
@@ -248,13 +258,13 @@ export function mountStage (root: HTMLElement, host: StageHost): Stage {
   // Whatever the person does elsewhere on the page ends the pictures, and the journey is not started over them.
   const busyHand = (event: Event) => {
     touched = true
-    if (!(event.target instanceof Node) || !deck.contains(event.target)) finish()
+    if (!(event.target instanceof Node) || !deck.contains(event.target)) finish(true)
   }
   for (const type of ['pointerdown', 'wheel', 'touchstart']) on(document, type, busyHand, { capture: true, passive: true })
   on(document, 'keydown', (event: KeyboardEvent) => {
     touched = true
     keyboard = event.key === 'Tab'
-    if (event.key !== 'Tab') finish()
+    if (event.key !== 'Tab') finish(true)
   }, { capture: true })
 
   links.forEach((link, i) => {
