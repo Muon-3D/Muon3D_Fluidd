@@ -29,6 +29,8 @@ export interface MachineState {
   laid?: boolean;
   /** The nozzle lays a line at the start of a print that is in no file: seen by this page too, out of the printer's reports. */
   purging?: boolean;
+  /** The desktop start strip by the spine, rather than a lane beside the part. */
+  purgeCorner?: boolean;
   /** The hose's connector on the toolhead; 'unlocking' while its button is held. */
   connector: 'on' | 'unlocking' | 'off' | Unknown | Unsensed;
   /** The lever at the back, and the spine it locks: up, or folded down into the base, where it lies in the toolhead's way. One sensor for both. */

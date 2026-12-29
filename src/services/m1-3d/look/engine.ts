@@ -13,8 +13,6 @@ import { paintPlate } from './plate-print'
 import type { ScreenState } from '../live-state'
 import type { Heights, Look, Part } from './clips/look'
 
-/** The widest line a nozzle presses onto the glass, mm. */
-const WIDEST = 2.4
 /** One thing that has fallen off the plate: its stretches of lines (from, to, ...), and where it is. */
 interface Fallen { of: Path, runs: number[], at: Mat }
 
@@ -44,6 +42,7 @@ export interface Frame {
   nib: [V3, V3] | null;
   /** It is in no file, as a purge line. */
   nibLoose: boolean;
+  nibSize?: [number, number];
   /** How much shows of the head with its rail: less while the camera looks at the screen under it. */
   head: number;
   /** How far each run of the belt has gone since the picture before (belts.ts beltRuns), mm. */
@@ -61,7 +60,7 @@ export interface Frame {
 type Values = Record<string, number | ArrayLike<number>>
 type Program = (values: Values) => void
 interface Mesh { draw: (from?: number, count?: number) => void, fill: (verts: ArrayBufferView, index?: Uint32Array) => void }
-interface Path { set: (positions: Float32Array) => void, draw: (from: number, to: number) => void, far: (n: number) => number, readonly count: number, bead: V3 }
+interface Path { set: (positions: Float32Array, sizes?: Float32Array) => void, draw: (from: number, to: number) => void, far: (n: number) => number, readonly count: number, bead: V3 }
 interface Programs { body: Program, hose: Program, thing: Program, room: Program, path: Program, glass: Program }
 
 /** So many times as long as drawing the turning spool took, it is left as it is: it never takes more than a small share of the time. */
@@ -300,6 +299,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const pb = gl.createBuffer()
     const fb = gl.createBuffer()
     const ib = gl.createBuffer()
+    let dimensions: WebGLBuffer | null = null
     let indexed = 0
     let count = 0
     let long = new Float32Array(0)
@@ -307,7 +307,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       bead: [0.24, 0.1, 0] as V3,
       get count () { return count },
       far: (n: number) => n > 0 ? long[Math.min(n, count) - 1] ?? 0 : 0,
-      set (p: Float32Array) {
+      set (p: Float32Array, sizes?: Float32Array) {
         count = p.length / 6
         long = new Float32Array(count)
         let sum = 0
@@ -343,6 +343,13 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
           gl.bindBuffer(gl.ARRAY_BUFFER, fb)
           gl.bufferData(gl.ARRAY_BUFFER, long, gl.STATIC_DRAW)
         }
+        if (sizes) {
+          dimensions ??= gl.createBuffer()
+          gl.bindBuffer(gl.ARRAY_BUFFER, dimensions)
+          // Same pair for each of a software quad’s corners, or one pair per instance.
+          const data = spread ? Float32Array.from({ length: count * 8 }, (_, k) => sizes[(k >> 3) * 2 + k % 2]) : sizes
+          gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
+        }
         // Half a layer: the commonest step up in the file.
         const steps = new Map<number, number>()
         let z = 0
@@ -359,6 +366,12 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         const n = Math.min(to, count) - from
         if (n <= 0) return
         gl.bindVertexArray(vao)
+        if (dimensions) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, dimensions)
+          gl.enableVertexAttribArray(3)
+          gl.vertexAttribPointer(3, 2, F, false, 8, spread ? 0 : from * 8)
+          gl.vertexAttribDivisor(3, spread ? 0 : 1)
+        }
         gl.bindBuffer(gl.ARRAY_BUFFER, pb)
         if (spread) {
           for (const i of [0, 1, 2]) {
@@ -796,7 +809,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       drawLines(s, loose, 0, loose.count, g.path)
     }
     if (live && s.f.nib) {
-      nib.bead = print.count && !s.f.nibLoose ? print.bead : loose.bead
+      const size = s.f.nibSize
+      nib.bead = size?.[1] ? [size[0] / 2, size[1] / 2, 0] : print.count && !s.f.nibLoose ? print.bead : loose.bead
       g.path({ ...value(nib, last), uNow: nib.far(1), uFresh: s.f.fresh * dark })
       nib.draw(0, 1)
     }
@@ -1321,12 +1335,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       for (let i = 0; i < heights.length; i++) heights[i] = p[i * 6 + 5]
       setScreen(said)
     },
-    setLoose: (positions: Float32Array, area = 0) => {
+    setLoose: (positions: Float32Array, sizes: Float32Array) => {
       looseLines = positions
-      loose.set(positions)
-      // Pressed flat between the glass and the nozzle, which is no wider than that.
-      const [wide, half] = loose.bead
-      loose.bead = [Math.max(wide, Math.min(WIDEST / 2, area / half / 4)), half, 0]
+      loose.set(positions, sizes)
     },
     setNib (n: [V3, V3] | null) {
       nib.set(n ? new Float32Array([...n[0], ...n[1]]) : new Float32Array(0))

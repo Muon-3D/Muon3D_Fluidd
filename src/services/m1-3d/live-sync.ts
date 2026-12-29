@@ -41,6 +41,9 @@ const length = (a: Vec3) => Math.hypot(a[0], a[1], a[2])
  */
 export class PlateTrace {
   readonly positions = new Float32Array(MAX_TRACE * 6)
+  /** Width and height in mm per segment. Zero keeps the renderer’s normal layer estimate. */
+  readonly sizes = new Float32Array(MAX_TRACE * 2)
+  tipSize: [number, number] = [0, 0]
   count = 0
   /** Bumped when lines already drawn change (cleared, or the oldest dropped), so a view loads them all again. */
   version = 0
@@ -60,7 +63,8 @@ export class PlateTrace {
   }
 
   /** Lays filament from the last point to `p`: so many mm² of it across, if that is told. */
-  add (p: Vec3, area = 0) {
+  add (p: Vec3, area = 0, width = 0, height = 0) {
+    this.tipSize = [width, height]
     const last = this.last
     if (!last) {
       this.last = [...p]
@@ -70,10 +74,12 @@ export class PlateTrace {
     if (this.count >= MAX_TRACE) {
       const keep = MAX_TRACE >> 1
       this.positions.copyWithin(0, (this.count - keep) * 6, this.count * 6)
+      this.sizes.copyWithin(0, (this.count - keep) * 2, this.count * 2)
       this.count = keep
       this.version++
     }
     this.positions.set([last[0], last[1], last[2], p[0], p[1], p[2]], this.count * 6)
+    this.sizes.set(this.tipSize, this.count * 2)
     this.count++
     this.last = [...p]
     if (area > 0) {
@@ -151,6 +157,7 @@ export class LiveSync {
   /** The machine as it was told last, and when filament was last laid on the glass that is in no file. */
   private said: MachineState | null = null
   private looseAt = -Infinity
+  private corner = false
   partGone = false
   private plate: MachineState['plate'] = 'unknown'
   private path: MotionPath | null = null
@@ -204,7 +211,7 @@ export class LiveSync {
     if (plate === 'on' || plate === 'off') this.plate = plate
     this.setInk(machine, now)
     this.said = { ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0), change: this.changed(machine) }
-    this.clips.set({ ...this.said, purging: this.purging(now) }, now)
+    this.clips.set({ ...this.said, purgeCorner: this.corner, purging: this.purging(now) }, now)
     // Stopped, or nobody hears it: nothing goes on that was only ordered.
     if (this.clips.halted || !machine.heard) {
       this.ordered = null
@@ -223,7 +230,7 @@ export class LiveSync {
   /** That begins and ends with what is laid, not with a report of the machine's state. */
   private tellPurge (now: number): void {
     const is = this.purging(now)
-    if (this.said && is !== !!this.clips.last?.purging) this.clips.set({ ...this.said, purging: is }, now)
+    if (this.said && is !== !!this.clips.last?.purging) this.clips.set({ ...this.said, purgeCorner: this.corner, purging: is }, now)
   }
 
   /** What is to be shown when the record of the loaded filament changes. The sensor may have told its part before that. */
@@ -295,6 +302,8 @@ export class LiveSync {
   /** A new print puts a part back on the plate. */
   newPrint (): void {
     this.partGone = false
+    this.looseAt = -Infinity
+    this.corner = false
     this.inks = []
   }
 
@@ -316,10 +325,21 @@ export class LiveSync {
       this.offsetAt = report.at
     }
     // Before a print whose file is known has begun, only what is laid on the glass stays: filament pushed out higher up hangs in the air and is wiped off.
-    const inTheAir = !!this.path && this.placeDone === null && report.live[2] >= 1
-    if (this.homed() && report.extruderVelocity > 0.05 && !now?.place && !inTheAir) {
-      this.trace.add(report.live, report.velocity > 1 ? FILAMENT_MM2 * report.extruderVelocity / report.velocity : 0)
-      if (report.live[2] < 1) this.looseAt = report.at
+    const [x, y, z] = report.live
+    const starting = !!this.path && this.placeDone === null
+    // Only the M1 start strip gets the extra mesh allowance. The glass, not the corrected Z, is its reference.
+    const corner = starting && x >= 135 && x <= 200 && y >= 0 && y <= 7 && Math.abs(z - 0.9) <= 0.2
+    const onGlass = z < 1 || corner
+    if (this.homed() && report.extruderVelocity > 0.05 && !now?.place && (!starting || onGlass)) {
+      const area = report.velocity > 1 ? FILAMENT_MM2 * report.extruderVelocity / report.velocity : 0
+      const height = corner ? 0.9 : starting ? Math.min(0.6, Math.max(0.06, z)) : 0
+      // The test lanes have a nominal 1 mm footprint even at the lower of their two flow rates.
+      const width = height ? Math.min(2.4, Math.max(corner ? 1 : 0.44, area / height)) : 0
+      this.trace.add(corner ? [x, y, height] : report.live, area, width, height)
+      if (onGlass) {
+        this.looseAt = report.at
+        this.corner = corner
+      }
     } else this.trace.lift()
     this.tellPurge(report.at)
   }
