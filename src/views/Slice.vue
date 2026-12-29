@@ -87,7 +87,8 @@
 
 <script lang="ts">
 import { allowsCredentials } from '@/services/printer-credentials'
-import { Component, Mixins } from 'vue-property-decorator'
+import { listenForFrameKey, type PageKey } from '@/services/suite/frame-key'
+import { Component, Inject, Mixins, Watch } from 'vue-property-decorator'
 import { watch } from 'vue'
 import type { Route, NavigationGuardNext } from 'vue-router'
 import { consola } from 'consola'
@@ -204,6 +205,8 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
    * hello shows on its load, a moment later.
    */
   ready = false
+  @Inject({ default: undefined }) readonly pageKey?: PageKey
+  releaseKey?: () => void
   readyTimer = 0
   styleObserver: MutationObserver | null = null
   setupFrame = 0
@@ -507,13 +510,22 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     }))
   }
 
+  @Watch('ready')
+  bindPageKey () {
+    this.releaseKey?.()
+    const frame = this.$refs.frame as HTMLIFrameElement | undefined
+    if (this.ready && frame && this.url) this.releaseKey = listenForFrameKey(this.pageKey, frame, this.url.origin)
+  }
+
   /** The frame's page has loaded: a slicer that hasn't said hello within 3 s shows anyway (an older one never will). */
   onFrameLoad () {
+    if (this.ready) this.bindPageKey()
     window.clearTimeout(this.readyTimer)
     this.readyTimer = window.setTimeout(() => { this.ready = true }, 3000)
   }
 
   beforeDestroy () {
+    this.releaseKey?.()
     this.closed = true
     this.libraryLink?.close()
     this.stopSignIn?.()

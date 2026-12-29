@@ -19,9 +19,10 @@ vi.mock('@/services/wifi/current-poller', () => ({ startWifiCurrentPoll: () => (
 vi.mock('../NetworkQuickMenu.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/muon-cloud/CloudAccountMenu.vue', () => ({ default: { template: '<div />' } }))
 
-function show (component: typeof AppRail | typeof AppTabBar | typeof Design, printer = 'maple-e5ca', page = '') {
+function show (component: typeof AppRail | typeof AppTabBar | typeof Design, printer = 'maple-e5ca', page = '', pageKey = vi.fn()) {
   return shallowMount(component, {
     attachTo: document.body,
+    provide: { pageKey },
     mocks: {
       $store: {
         state: { config: { apiUrl: 'http://192.168.1.5', uiSettings: { general: { enableKeyboardShortcuts: true } } }, webcams: { listed: true }, protection: { supported: null, status: null } },
@@ -152,4 +153,25 @@ it.each(['present', 'absent'] as const)('on All printers Design follows Slice (%
   expect(w.find('[data-tid=rail-design]').exists()).toBe(state === 'present')
   expect(w.find('[data-tid=rail-slice]').exists()).toBe(state === 'present')
   w.destroy()
+})
+
+it('connects the Design shortcut on ready and disconnects when leaving', async () => {
+  vi.stubEnv('VITE_CONTROL_DESIGN_TAB', 'true')
+  designFrame.allowed = true
+  const key = vi.fn()
+  const w = show(Design, undefined, '', key)
+  await Promise.resolve()
+  await w.vm.$nextTick()
+  const source = (w.get('iframe').element as HTMLIFrameElement).contentWindow!
+  const origin = new URL(LINK).origin
+  const send = (data: string) => window.dispatchEvent(new MessageEvent('message', { source, origin, data }))
+  send('muon3d-stop')
+  expect(key).not.toHaveBeenCalled()
+  send('muon3d-design-ready')
+  send('muon3d-design-ready')
+  send('muon3d-stop')
+  expect(key).toHaveBeenCalledOnce()
+  w.destroy()
+  send('muon3d-stop')
+  expect(key).toHaveBeenCalledOnce()
 })

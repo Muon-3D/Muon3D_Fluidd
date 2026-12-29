@@ -457,3 +457,25 @@ describe('Slice layout: the slicer is the page', () => {
     wrapper.destroy()
   })
 })
+
+it('connects the visible Slice shortcut once across a reload', async () => {
+  resetSlicerProbe()
+  const pageKey = vi.fn()
+  const url = new URL('https://example.test/embed.html')
+  const wrapper = await mountSlice(undefined, { attachTo: document.body, provide: { pageKey }, computed: { url: () => url } })
+  try {
+    const frame = wrapper.get('iframe')
+    const source = (frame.element as HTMLIFrameElement).contentWindow!
+    const send = () => window.dispatchEvent(new MessageEvent('message', { source, origin: url.origin, data: 'muon3d-stop' }))
+    send()
+    expect(pageKey).not.toHaveBeenCalled()
+    await wrapper.setData({ ready: true })
+    send()
+    expect(pageKey).toHaveBeenCalledOnce()
+    await frame.trigger('load')
+    send()
+    expect(pageKey).toHaveBeenCalledTimes(2)
+  } finally {
+    wrapper.destroy()
+  }
+})

@@ -21,7 +21,8 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins } from 'vue-property-decorator'
+import { listenForFrameKey, type PageKey } from '@/services/suite/frame-key'
+import { Component, Inject, Mixins } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
 import { DESIGN_URL } from '@/services/suite/design-link'
 import { designFrame, probeDesign } from '@/services/suite/design-frame'
@@ -31,6 +32,8 @@ import { designFrame, probeDesign } from '@/services/suite/design-frame'
 @Component
 export default class Design extends Mixins(FrameMixin) {
   ready = false
+  @Inject({ default: undefined }) readonly pageKey?: PageKey
+  releaseKey?: () => void
   src = ''
   timer?: number
   closed = false
@@ -53,7 +56,9 @@ export default class Design extends Mixins(FrameMixin) {
     if (event.origin !== new URL(DESIGN_URL).origin || !frame?.contentWindow ||
         event.source !== frame.contentWindow || event.data !== 'muon3d-design-ready') return
     this.ready = true
-    this.finish()
+    window.clearTimeout(this.timer)
+    this.releaseKey?.()
+    this.releaseKey = listenForFrameKey(this.pageKey, frame, event.origin)
   }
 
   finish () {
@@ -62,6 +67,7 @@ export default class Design extends Mixins(FrameMixin) {
   }
 
   beforeDestroy () {
+    this.releaseKey?.()
     this.closed = true
     this.finish()
   }

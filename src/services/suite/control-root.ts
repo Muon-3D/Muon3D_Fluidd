@@ -8,6 +8,9 @@ type Root = Vue & { printInProgressIconDataUrl?: string, progress: number }
 // sole owner of the browser colour and tab icon, including while a print is running.
 export const controlRoot = {
   extends: App,
+  provide (this: { onStopKey: (event: KeyboardEvent) => void }) {
+    return { pageKey: this.onStopKey }
+  },
   // The tab's icon is the same on every site and no longer fills up with a print. So its progress stands first in the
   // tab's title, by the very rule the icon had (App.vue): a print in a background tab is still seen.
   metaInfo (this: Root): MetaInfo {
