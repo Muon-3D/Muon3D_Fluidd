@@ -291,16 +291,16 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
   })
 
   describe('hosted Control (KAN-9493)', () => {
-    it('over the LAN: Start goes to the printer\'s own page, the only one it takes its set-up from', async () => {
-      hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987', page: 'http://192.168.1.20' }
-      const leaveTo = vi.fn()
-      const wrapper = mountPage({ id: '8987', leaveTo })
+    it('on this network, in a browser without Bluetooth: its own Wi-Fi by name, and no Start that the printer would refuse', async () => {
+      hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987' }
+      const wrapper = mountPage({ id: '8987' })
       await settled(wrapper)
       expect(wrapper.text()).toContain('Connected on this network')
-      expect(wrapper.find('[data-tid="new-printer-own-page"]').exists()).toBe(true)
-      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
-      expect(leaveTo).toHaveBeenCalledWith('http://192.168.1.20/setup')
-      expect(hosted.lan.start).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="setup-own-wifi-name"]').text()).toContain('starts with Muon- and ends with 8987')
+      setupState.state = { printer: { name: 'Walnut' }, hotspot: { ssid: 'Muon-walnut-8987' } } as never
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-tid="setup-own-wifi-name"]').text()).toContain('Muon-walnut-8987')
       expect(client.start).not.toHaveBeenCalled()
       wrapper.destroy()
     })

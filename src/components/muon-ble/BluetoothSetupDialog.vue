@@ -279,29 +279,11 @@
       v-else-if="phase === 'hotspot'"
       data-tid="setup-ble-hotspot"
     >
-      <setup-step-card
+      <setup-own-wifi
         flat
-        :title="$t('app.muon.setup.own_wifi.title', { name: shortName }).toString()"
-        :sub="$t('app.muon.setup.own_wifi.sub').toString()"
-      >
-        <ol class="muon-ble-setup__steps">
-          <li data-tid="setup-ble-hotspot-name">
-            {{ hotspotLine }}
-          </li>
-          <li>
-            {{ $t('app.muon.setup.own_wifi.opens') }}
-            <a
-              href="http://10.42.0.1/setup"
-              target="_blank"
-              rel="noopener"
-              data-tid="setup-ble-hotspot-open"
-            >http://10.42.0.1/setup</a>.
-          </li>
-        </ol>
-        <p class="muon-ble-setup__body">
-          {{ $t('app.muon.setup.own_wifi.stay') }}
-        </p>
-      </setup-step-card>
+        :name="shortName"
+        :hint="printer.localName"
+      />
     </div>
 
     <!-- After "They match": the steps, over the same connection. -->
@@ -386,6 +368,7 @@ import BluetoothSheet from './BluetoothSheet.vue'
 import BluetoothPrinterRow from './BluetoothPrinterRow.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import SetupGateCard from '@/components/muon-setup/SetupGateCard.vue'
+import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupScreenPicture from '@/components/muon-setup/SetupScreenPicture.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
@@ -414,7 +397,7 @@ const SLOW_AFTER_MS = 15000
  * the printer and checks the code, step 2 is setup's own steps over the same
  * connection, step 3 is the printer set up.
  */
-@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
+@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
 export default class BluetoothSetupDialog extends Vue {
   @VModel({ type: Boolean })
     open!: boolean
@@ -476,15 +459,6 @@ export default class BluetoothSetupDialog extends Vue {
 
   get gate (): SetupGate | null {
     return setupState.gate
-  }
-
-  /** Its Wi-Fi by name. The radio cuts a long name, so until the printer itself was heard only the end may be known. */
-  get hotspotLine (): string {
-    const said = setupState.state?.hotspot?.ssid
-    const whole = /^(?:muon-)?([a-z]{3,}-[0-9a-f]{4})$/i.exec(this.printer.localName)?.[1]
-    if (said || whole) return this.$t('app.muon.setup.own_wifi.join', { ssid: said || `Muon-${whole}` }).toString()
-    const end = /([0-9a-f]{4})$/i.exec(this.printer.localName)?.[1]
-    return this.$t(end ? 'app.muon.setup.own_wifi.join_like' : 'app.muon.setup.own_wifi.join_any', { end }).toString()
   }
 
   get step (): number {
@@ -726,17 +700,6 @@ export default class BluetoothSetupDialog extends Vue {
     font-size: 20px;
     font-weight: var(--m3d-weight-semibold);
     text-align: center;
-  }
-
-  &__steps {
-    margin: 0 0 12px;
-    padding-left: 20px;
-    font-size: var(--m3d-text-sm);
-    color: var(--m3d-text);
-
-    li {
-      margin-bottom: 4px;
-    }
   }
 }
 </style>

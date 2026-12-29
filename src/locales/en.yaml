@@ -1004,8 +1004,6 @@ app:
         body: "{name} isn't set up yet. A network is chosen in its set-up, and it takes everything else once its set-up is done."
         press_body: "Press the knob on {name} once. Then it opens."
         go: Set up
-      other_page:
-        body: A printer takes its set-up only from its own page or over Bluetooth. Start opens its own page.
       connecting:
         title: Connecting to your printer…
         preparing: Preparing the printer…

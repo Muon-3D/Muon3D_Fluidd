@@ -6,7 +6,7 @@
  * Nobody is signed in (no Muon3D account). A printer is nearby over Bluetooth
  * and the person uses the real buttons:
  * - one that has never been set up: Connect over Bluetooth opens the Bluetooth
- *   sheet on its code check, and "They match" goes on to its setup;
+ *   sheet on its code check, and "Yes" goes on to its setup;
  * - one that is set up and was never paired with this browser: the sheet says
  *   so and offers Pair over Bluetooth; the code is checked, the eight digits
  *   typed, and the printer opens;
@@ -57,8 +57,8 @@ test('Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi setup for a ne
   if (isMobile) await icon.tap()
   else await icon.hover()
   await expect(card.getByRole('tooltip')).toContainText('Nearby over Bluetooth')
-  await card.getByRole('button', { name: 'Set up Wi-Fi' }).click()
-  await expect(page.getByTestId('ble-sheet').getByTestId('setup-ble-compare')).toContainText('Check the code')
+  await card.getByRole('button', { name: 'Set up', exact: true }).click()
+  await expect(page.getByTestId('ble-sheet').getByTestId('setup-ble-compare')).toContainText("Look at the printer's screen")
 })
 
 test('a printer that has never been set up opens the Bluetooth sheet and its code check, signed out', async ({ page, isMobile }) => {
@@ -66,7 +66,7 @@ test('a printer that has never been set up opens the Bluetooth sheet and its cod
   const sheet = page.getByTestId('ble-sheet')
   await expect(sheet).toBeVisible()
   await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 1 of 3')
-  await expect(sheet.getByTestId('setup-ble-compare')).toContainText('Check the code')
+  await expect(sheet.getByTestId('setup-ble-compare')).toContainText("Look at the printer's screen")
   await expect(sheet.getByTestId('ble-sas')).toHaveAttribute('aria-label', COMPARE.split('').join(' '))
   if (isMobile) await expect.poll(async () => (await sheet.boundingBox())!.width).toBeGreaterThan(370)
   await expectNeverAskedToSignIn(page)

@@ -6,10 +6,12 @@
  * hosted Control (app.muon3d.com, control.muon3d.com), and on another printer's page, set-up has to get to the NEW
  * printer some other way:
  *
- *  1. Bluetooth, when this printer is heard (BluetoothSetupDialog, which has the person look at the printer's screen first);
- *  2. its own page, at its address on this network. That address comes from the nearby list the console gives, the LAN
- *     search, or the printer Control was just opened on, each one proven to be this printer by its /server/muon/identity
- *     suffix. A write from any other page is refused by the printer, so this page never tries one.
+ *  1. Bluetooth, where the browser has it (BluetoothSetupDialog, which has the person look at the printer's screen first);
+ *  2. the printer's own Wi-Fi, which a new printer always has. `lan` says that the printer is on this network as well: its
+ *     address comes from the nearby list the console gives, the LAN search, or the printer Control was just opened on, each
+ *     one proven to be this printer by its /server/muon/identity suffix. It is read there (its name, its Wi-Fi) and gets
+ *     the emergency stop, but no set-up: the printer refuses that from any page but its own, and Control sends nobody to
+ *     one printer's address (KAN-14059).
  *
  * Never the cloud relay: a printer that is not set up has no account to relay for.
  */
@@ -26,8 +28,8 @@ export const IDENTITY_TIMEOUT_MS = 3000
 export type SetupRoute =
   /** The printer served this page: its own origin. `suffix` is what it said it is, '' when it did not say. */
   | { kind: 'origin', suffix: string }
-  /** A printer on this network, proven to be the one asked for. `page`: the address its own page is at. */
-  | { kind: 'lan', origin: string, suffix: string, page: string }
+  /** A printer on this network, proven to be the one asked for. */
+  | { kind: 'lan', origin: string, suffix: string }
   /** Bluetooth: a printer already heard or held, or null to ask the browser's chooser when the person starts. */
   | { kind: 'bluetooth', printer: NearbyPrinter | null }
   /** Hosted, and nothing reached the printer. */
@@ -111,8 +113,8 @@ export function bluetoothPrinterFor (id: string, sources: RouteSources = {}): Ne
 }
 
 /**
- * Where to set up printer `id` from this page. The page's own printer: here. Any other: Bluetooth when it is heard, then its
- * own page on this network, then Bluetooth through the browser's chooser. `signal` ends the look (the page went away).
+ * Where to set up printer `id` from this page. The page's own printer: here. Any other: Bluetooth, a printer that is heard
+ * before the browser's chooser, and without Bluetooth its own Wi-Fi. `signal` ends the look (the page went away).
  */
 export async function resolveSetupRoute (id: string, signal?: AbortSignal, sources: RouteSources = {}): Promise<SetupRoute> {
   const hosted = (sources.hosted ?? hostedPage)()
@@ -127,16 +129,12 @@ export async function resolveSetupRoute (id: string, signal?: AbortSignal, sourc
   const fetchImpl: Fetch = sources.fetchImpl ?? ((url, init) => lanFetch(url, init))
   const candidates = lanCandidates(id, sources)
   const proven = await Promise.all(candidates.map(async origin => ({ origin, suffix: await readIdentity(origin, { fetchImpl, signal, timeoutMs: sources.timeoutMs }) })))
-  const answers = proven.filter(p => sameSuffix(p.suffix, id))
-  // Its page is at its plain address: under the name with a certificate it takes no set-up. An https page may not be let to
-  // ask that address itself; then the name speaks for it. Never one where another printer answered.
-  const page = (answers.find(p => p.origin.startsWith('http:')) ??
-    (answers.length ? proven.find(p => p.origin.startsWith('http:') && !p.suffix) : undefined))?.origin
+  const lan = proven.find(p => sameSuffix(p.suffix, id))
 
   const heard = bluetoothPrinterFor(id, sources)
   if (heard) return { kind: 'bluetooth', printer: heard }
-  if (page) return { kind: 'lan', origin: answers[0].origin, suffix: answers[0].suffix, page }
   if ((sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null }
+  if (lan) return { kind: 'lan', origin: lan.origin, suffix: lan.suffix }
   return here ?? { kind: 'none' }
 }
 

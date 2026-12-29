@@ -94,7 +94,7 @@
 
           <div class="new-printer__actions">
             <button
-              v-if="!mismatch && route?.kind !== 'none'"
+              v-if="!mismatch && route?.kind !== 'none' && route?.kind !== 'lan'"
               type="button"
               class="lib-btn lib-btn--pri"
               data-tid="new-printer-start"
@@ -119,13 +119,11 @@
           >
             {{ btNote || $t('app.muon.new_printer.unreachable') }}
           </p>
-          <p
+          <setup-own-wifi
             v-if="route?.kind === 'lan' && !mismatch"
-            class="new-printer__sub"
-            data-tid="new-printer-own-page"
-          >
-            {{ $t('app.muon.setup.other_page.body') }}
-          </p>
+            :name="printerName"
+            :hint="id"
+          />
           <button
             v-if="route?.kind === 'none'"
             type="button"
@@ -181,6 +179,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
+import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import type { SetupClient } from '@/services/muon-setup/client'
 import { bluetoothPrinterFor, readIdentity, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
@@ -217,7 +216,7 @@ interface NewPrinterStep {
  * (KAN-9302): the first row then reads "Join the printer's hotspot".
  */
 @Component({
-  components: { FrameIcon, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
+  components: { FrameIcon, SetupOwnWifi, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
   metaInfo () {
     return { title: this.$t('app.muon.new_printer.title').toString() }
   }
@@ -228,10 +227,6 @@ export default class NewPrinter extends Vue {
 
   @Prop({ type: [String, Array], default: '' })
   readonly from!: string | string[]
-
-  /** For tests: how this page goes to another address. */
-  @Prop({ type: Function, default: (url: string) => window.location.assign(url) })
-  readonly leaveTo!: (url: string) => void
 
   started = false
 
@@ -416,8 +411,7 @@ export default class NewPrinter extends Vue {
   async start () {
     if (this.checking || this.mismatch || !this.route || this.route.kind === 'none') return
     if (this.route.kind === 'bluetooth') return this.startBluetooth(this.route.printer)
-    // Only its own page may set it up; this one goes there.
-    if (this.route.kind === 'lan') return this.leaveTo(`${this.route.page}/setup`)
+    if (this.route.kind === 'lan') return
     this.started = true
     this.client.start()
   }

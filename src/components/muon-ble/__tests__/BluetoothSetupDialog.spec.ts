@@ -2,6 +2,7 @@ import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BluetoothSetupDialog from '../BluetoothSetupDialog.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
+import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import BluetoothCodeBoxes from '../BluetoothCodeBoxes.vue'
 import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -122,8 +123,8 @@ describe('setup over Bluetooth from the hosted page', () => {
       expect(s.requests.length).toBe(reads)
       ;(wrapper.vm as any).phase = 'hotspot'
       await wrapper.vm.$nextTick()
-      expect(tid(wrapper, 'setup-ble-hotspot').text()).toContain('Muon-walnut-8987')
-      expect(tid(wrapper, 'setup-ble-hotspot').text()).toContain('http://10.42.0.1/setup')
+      // Its words are held in NewPrinter.spec.ts and in BluetoothSetup-new-printer.spec.ts.
+      expect(tid(wrapper, 'setup-ble-hotspot').findComponent(SetupOwnWifi).props()).toMatchObject({ name: 'Walnut', hint: 'walnut-8987' })
       wrapper.destroy()
     } finally {
       vi.useRealTimers()

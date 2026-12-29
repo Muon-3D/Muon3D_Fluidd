@@ -107,14 +107,14 @@ async function goToSetup (first = false) {
   }
 }
 
-/** From here on a page of a printer that is not set up is its set-up. */
+/** Where a page of this printer leads instead: to its set-up, while it takes nothing else. Null for any other page. */
+export function setupInstead (slug: string | undefined): RawLocation | null {
+  return ways && slug && waitsForSetup(ways.apiUrl()) && isIts(slug) ? setupPage(notYet.suffix) : null
+}
+
+/** From here on Control goes to the set-up of a printer that says it takes nothing else. */
 export function installSetupFirst (to: Ways) {
   ways = to
-  to.router.beforeEach((target, _from, next) => {
-    const slug = target.params.printer
-    if (slug && waitsForSetup(to.apiUrl()) && isIts(slug)) next(setupPage(notYet.suffix))
-    else next()
-  })
   // The printer may have said it before there was a page.
   to.router.onReady(() => goToSetup(true))
 }

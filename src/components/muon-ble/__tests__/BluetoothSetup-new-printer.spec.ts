@@ -110,7 +110,7 @@ describe('a new printer over Bluetooth', () => {
     await tid('ble-sas-dark').trigger('click')
     await settle()
     expect(tid('setup-ble-hotspot').text()).toContain('Muon-mallow-8a7f')
-    expect(tid('setup-ble-hotspot-open').attributes('href')).toBe('http://10.42.0.1/setup')
+    expect(tid('setup-own-wifi-open').attributes('href')).toBe('http://10.42.0.1/setup')
     expect(close).toHaveBeenCalled()
     // The same laptop, now on that Wi-Fi: another device to the printer, and it is not asked about.
     expect(printer.ask({ who: 'on its Wi-Fi', method: 'POST', path: `${SETUP}/driver`, args: { kind: 'phone', client_id: 'x', app_setup: 1 } }).body.ok).toBe(true)

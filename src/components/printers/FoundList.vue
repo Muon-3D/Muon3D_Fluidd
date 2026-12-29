@@ -68,7 +68,7 @@
         {{ tile.label }}
       </tone-pill>
       <button
-        v-for="a in secondary(tile)"
+        v-for="a in beside(tile)"
         :key="a.id"
         type="button"
         class="btn btn--sm"
@@ -214,7 +214,7 @@
         Cancel
       </button>
       <button
-        v-for="a in secondary(tile)"
+        v-for="a in beside(tile)"
         :key="a.id"
         type="button"
         class="btn btn--sm"
@@ -374,21 +374,17 @@ export default class FoundList extends Vue {
     return this.busyKey === tile.key ? this.stepsFor(tile) : null
   }
 
-  /** New, or not known to be anything else: one thing to do with it. The rest is in its menu, or not there at all. */
-  private oneThing (tile: PrinterTile): boolean {
-    return !this.isPick && (tile.state === 'new' || !!tile.entry.row?.checkFirst)
+  /** One button for a printer that is new, or not known to be anything else. */
+  beside (tile: PrinterTile): CardAction[] {
+    return !this.isPick && (tile.state === 'new' || tile.entry.row?.checkFirst) ? [] : this.secondary(tile)
+  }
+
+  /** What else there is for it stands in its menu; for a new one it waits until it is set up. */
+  inMenu (tile: PrinterTile): CardAction[] {
+    return !this.isPick && tile.state !== 'new' && tile.entry.row?.checkFirst ? this.secondary(tile) : []
   }
 
   secondary (tile: PrinterTile): CardAction[] {
-    return this.oneThing(tile) ? [] : this.others(tile)
-  }
-
-  /** What a new printer offers besides its set-up waits until it is set up. */
-  inMenu (tile: PrinterTile): CardAction[] {
-    return this.oneThing(tile) && tile.state !== 'new' ? this.others(tile) : []
-  }
-
-  private others (tile: PrinterTile): CardAction[] {
     // Never a second button that says what the main one says.
     const main = this.primary(tile).label
     const list = this.actionsFor(tile).filter(a => a.id !== 'connect' && a.label !== main)

@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import VueRouter from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { installSetupFirst, notePrinterNotYet, noteSetupState, notYet, notYetReason, printerIsReady, waitsForSetup } from '../waiting'
+import { installSetupFirst, notePrinterNotYet, noteSetupState, notYet, notYetReason, printerIsReady, setupInstead, waitsForSetup } from '../waiting'
 import { NewPrinter, SETUP } from './new-printer'
 
 Vue.use(VueRouter)
@@ -65,13 +65,11 @@ describe('the way to its set-up', () => {
     notePrinterNotYet(`${ANOTHER}/`, 'nobody_pressed_yet')
     await settled()
     expect(router.currentRoute.path).toBe('/printers/new/8a7f')
-    await router.push('/mallow-8a7f/tune').catch(() => {})
-    expect(router.currentRoute.path).toBe('/printers/new/8a7f')
-    await router.push('/walnut-8987/tune')
-    expect(router.currentRoute.path).toBe('/walnut-8987/tune')
+    // What the router asks before it opens one (router/index.ts).
+    expect(setupInstead('mallow-8a7f')).toBe('/printers/new/8a7f')
+    expect(setupInstead('walnut-8987')).toBeNull()
     printerIsReady(ANOTHER)
-    await router.push('/mallow-8a7f/tune')
-    expect(router.currentRoute.path).toBe('/mallow-8a7f/tune')
+    expect(setupInstead('mallow-8a7f')).toBeNull()
   })
 
   it('is not taken for a printer Control is not on', async () => {

@@ -8,6 +8,7 @@ import { PRINTER_PAGE_PATHS } from './printerPagePaths'
 import { handleStaleChunk } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
+import { setupInstead } from '@/services/muon-setup/waiting'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { carriedQueryAndHash, withQueryAndHash } from '@/services/account/redirect-suffix'
 import { ADMIN_URL, accountPageUrl, accountsEmailLinkUrl } from '@/services/account/links'
@@ -60,6 +61,8 @@ const defaultRouteConfig: Partial<RouteConfig> = {
   beforeEnter: (to, from, next) => {
     const foreignRedirect = foreignPageRedirect(to)
     if (foreignRedirect) return next(foreignRedirect)
+    const setup = setupInstead(to.params.printer)
+    if (setup) return next(setup)
     // A page for another printer opens that printer (services/printer-pages):
     // whether it wants a password is that printer's to say, not this one's.
     if (to.params.printer && to.params.printer !== activeSlugNow()) {

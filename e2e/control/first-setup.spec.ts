@@ -226,7 +226,7 @@ test.describe('from Control on the web', () => {
     await page.getByTestId('found-set-up').click()
     await page.getByTestId('ble-sas-dark').click()
     await expect(page.getByTestId('setup-ble-hotspot')).toContainText('Muon-mallow-8a7f')
-    await expect(page.getByTestId('setup-ble-hotspot-open')).toHaveAttribute('href', `${HOTSPOT}/setup`)
+    await expect(page.getByTestId('setup-own-wifi-open')).toHaveAttribute('href', `${HOTSPOT}/setup`)
     await expect.poll(() => printer.doc.driver).toBeNull()
     expect(printer.ask({ who: 'the same laptop on its Wi-Fi', method: 'POST', path: `${SETUP}/driver`, args: { kind: 'phone', client_id: 'x', app_setup: 1 } }).body.ok).toBe(true)
   })
@@ -239,21 +239,19 @@ test.describe('from Control on the web', () => {
     await expect(list.locator('.nearby-card').locator('button.btn')).toHaveCount(1)
   })
 
-  test('found on this network: one entry, Set up, and from there to its own page', async ({ page }) => {
-    const { printer } = await printerAnswersAt(page, 'http://192.168.1.37', undefined, { via: 'lan' })
+  test('found on this network, in a browser without Bluetooth: the way over its own Wi-Fi, by name', async ({ page }) => {
+    const { printer } = await printerAnswersAt(page, 'http://192.168.1.37', undefined, { via: 'lan', serves: false })
+    await page.addInitScript(() => { Object.defineProperty(navigator, 'bluetooth', { value: undefined }) })
     await lna(page, 'granted', '192.168.1.37')
     await listed(page, { printer_id: MALLOW_ID, name: 'Mallow · 8A7F', local_addrs: ['192.168.1.37'], secure_name: undefined })
     await controlOnTheWeb(page)
     await page.goto(`${WEB}/printers/new/8a7f`)
     await ready(page)
-    await expect(page.getByTestId('new-printer-own-page')).toBeVisible()
-    await page.getByTestId('new-printer-start').click()
-    await expect(page).toHaveURL('http://192.168.1.37/setup')
-    await ready(page)
-    await page.getByTestId('setup-start').click()
-    await expect(title(page)).toHaveText('Choose Wi-Fi')
-    // Nothing was posted from the web page, which the printer would have refused.
-    expect(printer.asked.filter(a => a.method === 'POST' && a.origin?.startsWith('https:'))).toEqual([])
+    await expect(page.getByTestId('setup-own-wifi')).toContainText('Muon-mallow-8a7f')
+    await expect(page.getByTestId('new-printer-start')).toHaveCount(0)
+    await stopWorks(page, printer)
+    // Nothing of a set-up was posted, which the printer would have refused.
+    expect(printer.posts).toEqual([])
   })
 })
 
