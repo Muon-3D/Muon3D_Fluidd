@@ -34,7 +34,7 @@ test('Slice stays selected inside the printer while Control is the current produ
   await usePrinter(page, PRESETS.idleHomed())
   await open('/slice')
   await expect(frame(page)).toBeVisible()
-  if (!isMobile) await expect(page.getByTestId('rail-slice')).toHaveAttribute('aria-current', 'page')
+  if (!isMobile) await expect(page.locator('.app-rail').getByRole('link', { name: /^Slice/ })).toHaveAttribute('aria-current', 'page')
   const trigger = page.getByTestId('suite-selector')
   await expect(trigger).toHaveAccessibleName('Muon3D Control: switch product')
   await trigger.click()
