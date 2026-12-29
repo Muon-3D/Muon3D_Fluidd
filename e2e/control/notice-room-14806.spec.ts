@@ -163,7 +163,7 @@ for (const [width, height] of sizes) {
           await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
           await open('/wifi')
           await page.getByTestId('wifi-manual').click()
-          const input = page.getByTestId('wifi-manual-name').locator('input')
+          const input = page.getByTestId('wifi-manual-name')
           await expect(input).toBeVisible()
           await prepare(page)
           await notice(page)
