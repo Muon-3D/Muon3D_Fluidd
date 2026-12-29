@@ -579,30 +579,6 @@ test.describe('after the press', () => {
     await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
     await restored(page)
   })
-
-  for (const layer of ['search', 'switcher']) {
-    test(`${layer} stays open on the stop shortcut with advice and retry in reach`, async ({ page, open }) => {
-      const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-      printer.state.dropOn['printer.emergency_stop'] = true
-      await page.route('**/printer/emergency_stop*', route => route.abort())
-      await open('/wifi')
-      if (layer === 'search') await page.keyboard.press('Control+k')
-      else await page.getByTestId('printer-switch').first().click()
-      const panel = page.getByTestId(layer === 'search' ? 'command-bar' : 'find-printer')
-      await expect(panel).toBeVisible()
-      await page.keyboard.press('Control+Shift+E')
-      await expect.poll(() => printer.called('printer.emergency_stop').length).toBeGreaterThan(0)
-      await expect(page.getByTestId('stop-try-again')).toBeVisible()
-      await expect(panel).toBeVisible()
-      await whole(page.locator('.stop-notice__strip small'))
-      await whole(page.getByTestId('stop-try-again'))
-      await hit(headerStop(page))
-      await page.keyboard.press('Escape')
-      await expect(panel).toBeHidden()
-      await full(page)
-      await expect(page.locator('.stop-notice__text')).toContainText("Stop it on the printer's screen, or unplug it.")
-    })
-  }
 })
 
 test.describe('opening a pinned card below the reserved space', () => {
@@ -664,3 +640,39 @@ test.describe('opening a pinned card below the reserved space', () => {
     await expect(page.getByTestId('stop-notice')).toHaveCount(0)
   })
 })
+
+// An outside click dismisses a v-menu and a fullscreen dialog. For dialogs
+// with an overlay, Vuetify only counts an outside click on that overlay.
+for (const [width, press] of [[320, 'shortcut'], [320, 'header'], [1280, 'header']] as const) {
+  for (const layer of ['search', 'switcher']) {
+    test(`${press} press with ${layer} at ${width}px`, async ({ page, open }) => {
+      await page.setViewportSize({ width, height: 640 })
+      const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      printer.state.dropOn['printer.emergency_stop'] = true
+      await page.route('**/printer/emergency_stop*', route => route.abort())
+      await open('/wifi')
+      if (layer === 'search') await page.keyboard.press('Control+k')
+      else await page.getByTestId('printer-switch').first().click()
+      const panel = page.getByTestId(layer === 'search' ? 'command-bar' : 'find-printer')
+      await expect(panel).toBeVisible()
+      await settle(page)
+      await hit(headerStop(page))
+      if (press === 'shortcut') await page.keyboard.press('Control+Shift+E')
+      else await headerStop(page).click()
+      await expect.poll(() => printer.called('printer.emergency_stop').length).toBeGreaterThan(0)
+      await expect(page.getByTestId('stop-try-again')).toBeVisible()
+      const overlay = layer === 'search' ? width === 1280 : width === 320
+      if (press === 'shortcut' || overlay) {
+        await expect(panel).toBeVisible()
+        await whole(page.locator('.stop-notice__strip small'))
+        await whole(page.getByTestId('stop-try-again'))
+        await hit(headerStop(page))
+        await page.keyboard.press('Escape')
+      }
+      await expect(panel).toBeHidden()
+      await full(page)
+      await expect(page.locator('.stop-notice__text')).toContainText("Stop it on the printer's screen, or unplug it.")
+      await hit(headerStop(page))
+    })
+  }
+}
