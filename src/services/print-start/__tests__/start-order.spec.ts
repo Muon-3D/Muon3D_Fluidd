@@ -82,7 +82,6 @@ describe('the command bar', () => {
     expect(log).toEqual(['checklist for parts/a.gcode', 'ask parts/a.gcode', 'is it still allowed'])
     expect(start).not.toHaveBeenCalled()
   })
-
 })
 
 describe('print again', () => {
@@ -141,7 +140,7 @@ describe('print again', () => {
     const ctx = panel(true)
     ctx.ready = false
     await press(ctx)
-    expect(ctx.$confirm).not.toHaveBeenCalled()
+    expect(log).toEqual(['may it be controlled'])
     expect(start).not.toHaveBeenCalled()
   })
 })
