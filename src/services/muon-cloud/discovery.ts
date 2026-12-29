@@ -659,9 +659,10 @@ export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal): Prom
 }
 
 /** A setup look uses the same slots and deadlines as every other identity read. */
-export async function setupIdentity (origin: string, signal?: AbortSignal): Promise<{ endpoint_id?: unknown, suffix?: unknown, setup?: unknown } | null> {
+export async function setupIdentity (origin: string, signal?: AbortSignal): Promise<{ endpoint_id?: unknown, suffix?: unknown, setup?: unknown } | null | undefined> {
   const ask = await untilAsk(new URL(origin).hostname, { signal, patience: PROBE_TIMEOUT_MS })
-  if (!ask) return null
+  // No slot means no attempt. Reserve null for a failed request.
+  if (!ask) return undefined
   return getJson(`${origin}/server/muon/identity`, ask, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }, PROBE_TIMEOUT_MS, signal).catch(() => null)
 }
 
