@@ -21,7 +21,7 @@ afterEach(() => {
 it('bounds even a preload handed over without its own timer', async () => {
   window.__muonHostConfig = pending()
   const answer = vi.fn()
-  void takePreloadedHostConfig().then(answer)
+  takePreloadedHostConfig().then(answer)
   await vi.advanceTimersByTimeAsync(8000)
   expect(answer).toHaveBeenCalledWith(null)
 })
@@ -29,7 +29,7 @@ it('bounds even a preload handed over without its own timer', async () => {
 it.each(['headers', 'body'])('aborts stalled %s from parse time and takes only the fallback', async part => {
   let release!: (data: unknown) => void
   const held = new Promise(resolve => { release = resolve })
-  const fetch = vi.fn(async (_url: string, _options: RequestInit) =>
+  const fetch = vi.fn<[string, RequestInit], Promise<unknown>>(async () =>
     part === 'headers' ? held : { ok: true, json: () => held })
   // eslint-disable-next-line no-new-func
   new Function('fetch', script)(fetch)
@@ -63,4 +63,13 @@ it('aborts the only fallback and never initializes from a late answer', async ()
 it('rejects a non-config response before using any settings', async () => {
   vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: [] })
   await expect(appInit()).rejects.toThrow('Unable to load host configuration')
+})
+
+it('never infers a missing host mode from a partial file', async () => {
+  const partial = { endpoints: [], blacklist: [] }
+  window.__muonHostConfig = Promise.resolve(partial as typeof config)
+  const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: partial })
+  await expect(appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })).rejects.toThrow('Unable to load host configuration')
+  expect(get).toHaveBeenCalledOnce()
+  expect(store.dispatch).toHaveBeenCalledTimes(1)
 })

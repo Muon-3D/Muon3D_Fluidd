@@ -54,7 +54,12 @@ async function readHostConfig (request: Promise<HostConfig | null>, controller?:
   })
   try {
     const config = await Promise.race([request, deadline])
-    return config && typeof config === 'object' && !Array.isArray(config) ? config : null
+    // These decide whether the current host may be treated as a printer.
+    if (!config || typeof config.hosted !== 'boolean') return null
+    for (const list of [config.endpoints, config.blacklist]) {
+      if (!Array.isArray(list) || !list.every(item => typeof item === 'string')) return null
+    }
+    return config
   } catch {
     return null
   } finally {

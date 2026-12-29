@@ -104,7 +104,9 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
 (function () {
   ${assetRecoverySource}
   var realEnv = function (leave) {
-    return { leave: leave, dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: navigator.serviceWorker, location: window.location, history: window.history, timeoutMs: 3000 }
+    var worker
+    try { worker = navigator.serviceWorker } catch (e) {}
+    return { leave: leave, dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: worker, location: window.location, history: window.history, timeoutMs: 3000 }
   }
   window.muonAssetRecovery = function (leave) { return muonAssetRecovery(realEnv(leave)) }
   /* A second stalled load can outlast the 60 s stamp. Remember how this document arrived. */

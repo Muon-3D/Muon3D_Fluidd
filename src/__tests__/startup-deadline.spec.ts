@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import startup from '../../vite.config.startup'
 import { leavePageAfterStops } from '@/services/control/leave-page'
 import { running } from '@/services/control/stop-running'
-import { dismissStop, stopState } from '@/services/control/emergency-stop'
+import { dismissStop, sendStop, stopState, useStopRoutes } from '@/services/control/emergency-stop'
 
 const limit = 120_000
 const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -16,6 +16,7 @@ beforeEach(() => {
 afterEach(() => {
   running.delete(press)
   dismissStop()
+  useStopRoutes(null)
   sessionStorage.clear()
   vi.useRealTimers()
 })
@@ -35,10 +36,16 @@ function load (options: { href?: string, blocked?: boolean, slowWorker?: boolean
   const script = html.match(/<script>([\s\S]*)<\/script>/)![1].replace('import(ENTRY)', 'entry')
   let entry!: () => void
   const download = new Promise<void>(resolve => { entry = resolve })
+  const navigator = {
+    get serviceWorker () {
+      if (options.blocked) throw new Error('Storage disabled')
+      return worker
+    }
+  }
   // eslint-disable-next-line no-new-func
-  new Function('window', 'document', 'navigator', 'entry', script)(page, doc, { serviceWorker: worker }, download)
+  new Function('window', 'document', 'navigator', 'entry', script)(page, doc, navigator, download)
   const main = vi.fn()
-  void download.then(() => page.muonAppMayStart).then(() => {
+  download.then(() => page.muonAppMayStart).then(() => {
     if (page.muonStartup?.pending() !== false) main()
   })
   const css = (event = 'load') => doc.querySelector('link')!.dispatchEvent(new Event(event))
@@ -145,4 +152,30 @@ it('honours a press just before timeout, then its answer, then departure', async
   await tick(500)
   expect(p.location.reload).not.toHaveBeenCalled()
   expect(sessionStorage.getItem('muon.assetReload')).toBeNull()
+})
+
+it('waits for the real stop and its answer with the guard installed during worker update', async () => {
+  const p = load({ slowWorker: true })
+  let answer!: (result: 'stopped') => void
+  const reply = new Promise<'stopped'>(resolve => { answer = resolve })
+  const send = vi.fn(() => reply)
+  useStopRoutes({
+    connected: () => ({ id: null }),
+    pagePrinter: () => undefined,
+    whoIsAt: async () => ({ who: 'this' }),
+    ways: () => [{ send }]
+  })
+  await tick(limit + 2999)
+  if (p.page.muonStartup) p.page.muonStartup.leave = leavePageAfterStops
+  sendStop({ id: 'test', name: '', apiUrl: '', store: null })
+  expect(send).toHaveBeenCalledOnce()
+  await tick(1)
+  expect(p.location.reload).not.toHaveBeenCalled()
+  answer('stopped')
+  await tick(7000)
+  expect(stopState.phase).toBe('stopped')
+  expect(p.location.reload).not.toHaveBeenCalled()
+  dismissStop()
+  await tick(250)
+  expect(p.location.reload).toHaveBeenCalledOnce()
 })
