@@ -24,7 +24,7 @@ interface Setup { at?: { path: string }, path?: string, ready?: boolean, confirm
 function mountFiles ({ path = 'gcodes', at = Vue.observable({ path }), ready = true, confirm = true, folder = [] }: Setup = {}) {
   const dispatch = vi.fn()
   const $confirm = vi.fn(async () => confirm)
-  const rootProperties = { readonly: false, accepts: ['.gcode'], canView: ['.png'], canConfigure: true, filterTypes: [] }
+  const rootProperties = { readonly: false, accepts: ['.gcode'], canView: ['.png'], filterTypes: [] }
   const wrapper = shallowMount(FileSystem, {
     propsData: { roots: ['gcodes', 'config'], name: 'test', bulkActions: true },
     mocks: {
@@ -62,7 +62,7 @@ function mountFiles ({ path = 'gcodes', at = Vue.observable({ path }), ready = t
     },
     stubs: ['file-system-toolbar', 'file-system-bulk-actions', 'file-system-browser', 'file-system-context-menu',
       'file-editor-dialog', 'file-name-dialog', 'app-drag-overlay', 'file-system-upload-dialog', 'file-preview-dialog',
-      'file-system-go-to-file-dialog', 'v-card']
+      'v-card']
   })
   Object.defineProperty(wrapper.vm, '$route', { value: { meta: {}, path: '/m1' }, configurable: true })
   return { wrapper, vm: wrapper.vm as any, dispatch, $confirm }

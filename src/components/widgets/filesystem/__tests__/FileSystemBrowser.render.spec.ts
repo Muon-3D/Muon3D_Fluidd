@@ -90,7 +90,7 @@ describe('FileSystemBulkActions', () => {
     const wrapper = mount(Bulk, {
       vuetify: new Vuetify(),
       propsData: { root: 'gcodes', count: 3 },
-      mocks: { $t: (k: string) => k },
+      mocks: { $t: (k: string) => k, $store: { state: { config: { apiUrl: '' } }, getters: { 'files/getRootProperties': () => ({ readonly: false }) } } },
       attachTo: document.body
     })
     expect(wrapper.find('[data-tid="files-selected"]').text()).toBe('3 selected')

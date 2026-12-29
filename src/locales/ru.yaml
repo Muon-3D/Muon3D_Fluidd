@@ -91,7 +91,6 @@ app:
       devices: Устройства
       duplicate_dir: Создать копию папки
       duplicate_file: Создать копию файла
-      go_to_file: Перейти к файлу
       rename_dir: Переименовать папку
       rename_file: Переименовать файл
       upload_file: Отправка файла | Отправка файлов
@@ -143,7 +142,6 @@ app:
       extrude: Выдавить
       filter: Фильтр
       forgot_password: Забыли пароль?
-      go_to_file: Перейти к файлу
       login: Вход
       logout: Выйти
       multiply: Размножить
@@ -168,7 +166,6 @@ app:
       select_columns: Выбор столбцов
       send: Отправить
       set_color: Выбрать цвет
-      thumbnail_size: Размер миниатюр
       upload: Загрузить
       upload_files: Загрузить файлы
       upload_folder: Загрузить папку
@@ -268,7 +265,6 @@ app:
       sqv: Скорость на прямых углах
       stepper_enabled: Шаговый двигатель включён
       synced_extruder: Синхронизированный экструдер
-      thumbnail_size: Размер миниатюр
       total: Всего
       total_filament: Всего использовано прутка
       total_filament_avg: Средний расход на одну печать

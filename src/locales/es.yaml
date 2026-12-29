@@ -88,7 +88,6 @@ app:
       devices: Dispositivos
       command_palette: Paleta de comandos
       duplicate_dir: Directorio duplicado
-      go_to_file: Ir al archivo
       duplicate_file: Archivo duplicado
     tooltip:
       low_on_space: Espacio en disco limitado
@@ -158,7 +157,6 @@ app:
       delete: Eliminar
       create_zip_archive: Crear archivo ZIP
       duplicate: Duplicado
-      go_to_file: Ir al archivo
       multiply: Multiplicar
       reload: Recargar
       copied: Copiado
@@ -267,7 +265,6 @@ app:
       upload_and_print: Subir e imprimir
       stepper_enabled: Stepper habilitado
       unknown: Desconocido
-      thumbnail_size: Tamaño de la miniatura
       file_time: Archivo
     msg:
       bed_screws_adjust: >-

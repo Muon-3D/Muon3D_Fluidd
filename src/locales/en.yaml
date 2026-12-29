@@ -123,7 +123,6 @@ app:
       devices: Devices
       duplicate_dir: Duplicate Directory
       duplicate_file: Duplicate File
-      go_to_file: Go to file
       rename_dir: Rename Directory
       rename_file: Rename File
       upload_file: Uploading file | Uploading files
@@ -176,7 +175,6 @@ app:
       extrude: Extrude
       filter: Filter
       forgot_password: Forgotten your password?
-      go_to_file: Go to file
       login: Login
       logout: Logout
       multiply: Multiply
@@ -201,7 +199,6 @@ app:
       select_columns: Select columns
       send: Send
       set_color: Set Color
-      thumbnail_size: Thumbnail size
       upload: Upload
       upload_files: Upload Files
       upload_folder: Upload Folder
@@ -305,7 +302,6 @@ app:
       sqv: Square Corner Velocity
       stepper_enabled: Stepper Enabled
       synced_extruder: Synced Extruder
-      thumbnail_size: Thumbnail Size
       total: Total
       total_filament: Total filament used
       total_filament_avg: Avg per print

@@ -81,7 +81,6 @@ app:
       rename_dir: 폴더명 변경
       rename_file: 파일명 변경
       upload_file: 파일 업로드
-      go_to_file: 파일로 이동
       command_palette: 명령 팔레트
       duplicate_file: 파일 복제
       duplicate_dir: 디렉토리 복제
@@ -149,7 +148,6 @@ app:
       delete: 삭제
       logout: 로그아웃
       upload_folder: 폴더 업로드
-      go_to_file: 파일로 이동
       upload_files: 파일 업로드
       adjusted: 조정됨
       forgot_password: 비밀번호를 잊으셨나요?
@@ -160,7 +158,6 @@ app:
       login: 로그인
       filter: 필터
       refresh_metadata: 메타데이터 새로 고침
-      thumbnail_size: 썸네일 크기
       select_columns: 열 선택
       abort: 중단
       multiply: 곱하기
@@ -242,7 +239,6 @@ app:
       slicer: 슬라이서
       all: 모든
       edit_category: 카테고리 수정
-      thumbnail_size: 썸네일 크기
       upload_and_print: 업로드 및 인쇄
       file_time: 파일
       synced_extruder: 동기화된 압출기

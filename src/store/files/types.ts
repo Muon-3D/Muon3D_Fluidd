@@ -116,7 +116,6 @@ export interface RootProperties {
   readonly: boolean;
   accepts: string[];
   canView: string[];
-  canConfigure: boolean;
   filterTypes: FileFilterType[]
 }
 

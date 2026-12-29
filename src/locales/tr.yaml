@@ -88,7 +88,6 @@ app:
       devices: Aygıtlar
       duplicate_dir: Dizini Çoğalt
       duplicate_file: Dosyayı Çoğalt
-      go_to_file: Dosyaya git
       rename_dir: Dizini Yeniden Adlandır
       rename_file: Dosyayı Yeniden Adlandır
       upload_file: Dosya Yükleniyor | Dosyalar Yükleniyor
@@ -140,7 +139,6 @@ app:
       extrude: Ekstrüzyon
       filter: Filtrele
       forgot_password: Parolanızı mı unuttunuz?
-      go_to_file: Dosyaya git
       login: Giriş yap
       logout: Çıkış yap
       multiply: Çoğalt
@@ -165,7 +163,6 @@ app:
       select_columns: Sütunları Seç
       send: Gönder
       set_color: Renk Ayarla
-      thumbnail_size: Küçük Resim Boyutu
       upload: Yükle
       upload_files: Dosyaları Yükle
       upload_folder: Klasörü Yükle
@@ -265,7 +262,6 @@ app:
       sqv: Köşe Hızı
       stepper_enabled: Step Motor Etkin
       synced_extruder: Senkronize Ekstruder
-      thumbnail_size: Önizleme Boyutu
       total: Toplam
       total_filament: Kullanılan toplam filament
       total_filament_avg: Ortalama her baskı için

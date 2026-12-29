@@ -75,7 +75,6 @@ app:
       command_palette: 命令面板
       duplicate_dir: 重复目录
       duplicate_file: 重复文件
-      go_to_file: 转到文件
       rename_dir: 重命名目录
       rename_file: 重命名文件
       upload_file: 上传文件
@@ -121,7 +120,6 @@ app:
       extrude: 挤出
       filter: 过滤
       forgot_password: 忘记密码？
-      go_to_file: 转到文件
       login: 登录
       logout: 退出
       pause: 暂停
@@ -143,7 +141,6 @@ app:
       select_columns: 选择列
       send: 发送
       set_color: 设置颜色
-      thumbnail_size: 缩略图尺寸
       upload: 上传
       upload_files: 上传文件
       upload_folder: 上传文件夹
@@ -229,7 +226,6 @@ app:
       sqv: 转角速度
       stepper_enabled: 步进器已启用
       synced_extruder: 同步挤出机
-      thumbnail_size: 缩略图大小
       total: 已用时间
       total_filament: 总消耗耗材
       total_filament_avg: 平均消耗耗材

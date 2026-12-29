@@ -49,9 +49,6 @@ export const Globals = Object.freeze({
   CONSOLE_COMMAND_HISTORY: 20,
   CHART_HISTORY_RETENTION: 1200,
   JOB_HISTORY_LOAD: 50,
-  KLIPPY_DISCONNECTED_REDIRECT: '/configuration',
-  LOCAL_CARDSTATE_STORAGE_KEY: 'cardState', // collapsed or not
-  LOCAL_CARDLAYOUT_STORAGE_KEY: 'cardLayout2', // Specific layout / enabled / disabled
   LOCAL_INSTANCES_STORAGE_KEY: 'appInstances',
   KLIPPER_MIN_VERSION: 'v0.11.0-257',
   MOONRAKER_MIN_VERSION: 'v0.8.0-309',

@@ -86,7 +86,6 @@ app:
       devices: Naprave
       duplicate_dir: Podvoji mapo
       duplicate_file: Podvoji datoteko
-      go_to_file: Pojdi v datoteko
       rename_dir: Preimenuj mapo
       rename_file: Preimenuj datoteko
       upload_file: Nalaganje datoteke | Nalaganje datotek
@@ -138,7 +137,6 @@ app:
       extrude: Iztisni
       filter: Filter
       forgot_password: Ste pozabili geslo?
-      go_to_file: Pojdi v datoteko
       login: Prijava
       logout: Odjava
       multiply: Podvoji
@@ -163,7 +161,6 @@ app:
       select_columns: Izberi stolpce
       send: Pošlji
       set_color: Nastavi barvo
-      thumbnail_size: Velikost sličice
       upload: Naloži
       upload_files: Naloži datoteke
       upload_folder: Naloži mape
@@ -263,7 +260,6 @@ app:
       sqv: Hitrost v vogalu
       stepper_enabled: Motor omogočen
       synced_extruder: Sinhroniziran ekstruder
-      thumbnail_size: Velikost sličice
       total: Skupno
       total_filament: Skupno porabljenega filamenta
       total_filament_avg: Povp. dolžina na tisk

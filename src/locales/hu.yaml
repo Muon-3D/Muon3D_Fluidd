@@ -87,7 +87,6 @@ app:
       command_palette: Parancs paletta
       duplicate_dir: Duplikált könyvtár
       duplicate_file: Duplikált fájl
-      go_to_file: Menj a fájlhoz
       rename_dir: Könyvtár átnevezése
       rename_file: Fájl átnevezése
       upload_file: Fájl feltöltése
@@ -138,7 +137,6 @@ app:
       extrude: Extrudálás
       filter: Szűrő
       forgot_password: Elfelejtetted a jelszavad?
-      go_to_file: Menj a fájlhoz
       login: Belépés
       logout: Kijelentkezés
       multiply: Többszöröz
@@ -163,7 +161,6 @@ app:
       select_columns: Oszlopok kijelölése
       send: Küldés
       set_color: Szín beállítása
-      thumbnail_size: Miniatűr méret
       upload: Feltöltés
       upload_files: Fájlok feltöltése
       upload_folder: Mappa feltöltése
@@ -264,7 +261,6 @@ app:
       sqv: Négyzet saroksebesség
       stepper_enabled: Léptető engedélyezve
       synced_extruder: Szinkronizált extruder
-      thumbnail_size: Miniatűr mérete
       total: Eltelt
       total_filament: Összes felhasznált szál
       total_filament_avg: Átl. nyomtatásonként

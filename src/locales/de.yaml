@@ -95,7 +95,6 @@ app:
       upload_file: Datei hochladen | Dateien hochladen
       duplicate_dir: Doppelter Ordner
       duplicate_file: Doppelte Datei
-      go_to_file: Zur Datei gehen
       devices: Geräte
     tooltip:
       low_on_space: Wenig Speicherplatz auf der Festplatte
@@ -164,10 +163,8 @@ app:
       save_config_and_restart: Konfiguration speichern und neu starten
       add_to_queue: Zur Warteschlange hinzufügen
       filter: Filtern
-      go_to_file: Zur Datei gehen
       refresh_metadata: Metadaten aktualisieren
       reload: Aktualisieren
-      thumbnail_size: Vorschaugröße
       upload_files: Dateien hochladen
       upload_folder: Ordner hochladen
       create_zip_archive: ZIP-Archiv erstellen
@@ -286,7 +283,6 @@ app:
       command: Befehl
       default: Standard
       pause_at_next_layer: Pausieren bei nächster Schicht
-      thumbnail_size: Vorschaugröße
       upload_and_print: Hochladen und drucken
       version_sort: Versions-Sortierung
       all: Alle

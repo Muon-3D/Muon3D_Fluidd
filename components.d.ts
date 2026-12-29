@@ -39,7 +39,6 @@ declare module 'vue' {
     AppTabBar: typeof import('./src/components/layout/AppTabBar.vue')['default']
     AppTextField: typeof import('./src/components/ui/AppTextField.vue')['default']
     AppTextFieldWithCopy: typeof import('./src/components/ui/AppTextFieldWithCopy.vue')['default']
-    AppThumbnailSize: typeof import('./src/components/ui/AppThumbnailSize.vue')['default']
     AppUpDownBtnGroup: typeof import('./src/components/ui/AppUpDownBtnGroup.vue')['default']
     AppUploadAndPrintBtn: typeof import('./src/components/layout/AppUploadAndPrintBtn.vue')['default']
     AppUserMenu: typeof import('./src/components/layout/AppUserMenu.vue')['default']

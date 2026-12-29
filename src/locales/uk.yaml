@@ -232,7 +232,6 @@ app:
       sqv: Швидкість проходження кута
       stepper_enabled: Кроковий мотор увімкнено
       synced_extruder: Синхронізований екструдер
-      thumbnail_size: Розмір мініатюр
       total: Всього
       total_filament: Всього використано філаменту
       total_filament_avg: Середнє на друк

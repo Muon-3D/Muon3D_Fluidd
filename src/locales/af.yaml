@@ -80,7 +80,6 @@ app:
       command_palette: Opdraglys
       duplicate_dir: Dupliseer Vouer
       duplicate_file: Dupliseer Lêer
-      go_to_file: Gaan na lêer
       rename_dir: Herbenoem Vouer
       rename_file: Herbenoem Lêer
       upload_file: Lêer word opgelaai | Lêers word opgelaai
@@ -129,7 +128,6 @@ app:
       extrude: Druk Uit
       filter: Filter
       forgot_password: Wagwoord vergeet?
-      go_to_file: Gaan na lêer
       login: Teken in
       logout: Teken uit
       pause: Pouse
@@ -152,7 +150,6 @@ app:
       select_columns: Kies kolomme
       send: Stuur
       set_color: Stel Kleur
-      thumbnail_size: Duimnaelgrootte
       upload: Laai op
       upload_files: Laai lêers Op
       upload_folder: Laai Vouers Op
@@ -246,7 +243,6 @@ app:
       sqv: Reghoeksnelheid
       stepper_enabled: Stapper Aangeskakel
       synced_extruder: Gesinchroniseerde Ekstruder
-      thumbnail_size: Duimnaelgrootte
       total: Totaal
       total_filament: Totale filament gebruik
       total_filament_avg: Gem. per druktaak

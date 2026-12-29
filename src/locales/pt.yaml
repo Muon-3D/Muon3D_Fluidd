@@ -91,7 +91,6 @@ app:
       rename_file: Renomear ficheiro
       upload_file: Carregando ficheiro | Carregando ficheiros
       duplicate_dir: Duplicar directório
-      go_to_file: Ir para ficheiro
       duplicate_file: Duplicar ficheiro
       devices: Dispositivos
     tooltip:
@@ -141,7 +140,6 @@ app:
       set_color: Escolher Cor
       logout: Terminar sessão
       upload_folder: Carregar Pasta
-      go_to_file: Ir para ficheiro
       upload_files: Carregar Ficheiros
       adjusted: Ajustado
       forgot_password: Esqueceu-se da sua palavra passe?
@@ -154,7 +152,6 @@ app:
       login: Iniciar Sessão
       filter: Filtrar
       refresh_metadata: Actualizar Metadados
-      thumbnail_size: Tamanho da miniatura
       select_columns: Seleccionar colunas
       abort: Abortar
       multiply: Multiplicar
@@ -249,7 +246,6 @@ app:
       current_password: Password Atual
       edit_filter: Editar Filtro
       edit_user: Editar utilizador
-      thumbnail_size: Tamanho da Miniatura
       user_managed_source: Utilizador gerido pela autenticação %{source}
       screw_name: Nome do parafuso
       stepper_enabled: Motor Ligado

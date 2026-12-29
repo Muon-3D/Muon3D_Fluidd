@@ -84,7 +84,6 @@ app:
       command_palette: コマンドパレット
       duplicate_dir: ディレクトリの複製
       duplicate_file: ファイルを複製
-      go_to_file: ファイルへ移動
       rename_dir: ディレクトリの名変更
       rename_file: ファイル名変更
       upload_file: ファイルをアップロードする｜ファイルをアップロードする
@@ -133,7 +132,6 @@ app:
       extrude: 押し出し
       filter: フィルタ
       forgot_password: パスワードをお忘れですか？
-      go_to_file: ファイルへ移動
       login: ログイン
       logout: ログアウト
       multiply: 増やす
@@ -158,7 +156,6 @@ app:
       select_columns: カラムを選択
       send: 送信
       set_color: セットカラー
-      thumbnail_size: サムネイルサイズ
       upload: アップロード
       upload_files: ファイルをアップロード
       upload_folder: アップロードフォルダ
@@ -254,7 +251,6 @@ app:
       sqv: コーナー速度(SCV)
       stepper_enabled: ステッパーの停止
       synced_extruder: エクストルーダーの同期
-      thumbnail_size: サムネイルのサイズ
       total: 合計
       total_filament: フィラメント総使用量
       total_filament_avg: プリントあたりの平均値

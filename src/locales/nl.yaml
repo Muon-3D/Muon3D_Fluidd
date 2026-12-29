@@ -85,7 +85,6 @@ app:
       rename_dir: Map hernoemen
       rename_file: Bestand hernoemen
       upload_file: Upload bestand | Bestanden uploaden
-      go_to_file: Ga naar bestand
       command_palette: Command Palette
       duplicate_file: Dupliceer Bestand
       duplicate_dir: Dupliceer Directory
@@ -157,7 +156,6 @@ app:
       delete: Verwijder
       logout: Uitloggen
       upload_folder: Upload Map
-      go_to_file: Ga naar bestand
       upload_files: Bestanden Uploaden
       adjusted: Bijgesteld
       forgot_password: Wachtwoord vergeten?
@@ -168,7 +166,6 @@ app:
       login: Inloggen
       filter: Filter
       refresh_metadata: Ververs Metadata
-      thumbnail_size: Thumbnail grootte
       select_columns: Selecteer kolommen
       abort: Afbreken
       multiply: Vermenigvuldig
@@ -249,7 +246,6 @@ app:
       slicer: Slicer
       all: Alle
       edit_category: Wijzig categorie
-      thumbnail_size: Thumbnail Grootte
       upload_and_print: Uploaden en Printen
       file_time: Bestand
       pause_at_layer_number: Pauzeer bij laag nummer

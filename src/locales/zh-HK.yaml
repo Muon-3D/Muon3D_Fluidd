@@ -221,7 +221,6 @@ app:
       sqv: 轉角速度
       stepper_enabled: 啟用步進器
       synced_extruder: 同步擠出機
-      thumbnail_size: 縮圖大小
       total: 已用時間
       total_filament: 總消耗耗材
       total_filament_avg: 平均消耗耗材

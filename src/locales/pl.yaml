@@ -82,7 +82,6 @@ app:
       command_palette: Panel poleceń
       duplicate_dir: Duplikuj katalog
       duplicate_file: Duplikuj plik
-      go_to_file: Idź do pliku
       rename_file: Zmień nazwę pliku
       rename_dir: Zmień nazwę katalogu
       upload_file: Wgrywanie pliku | Wgrywanie plików
@@ -186,7 +185,6 @@ app:
       screw_index: Indeks śrub
       stepper_enabled: Silnik krokowy włączony
       total_filament: Całkowite użycie filamentu
-      thumbnail_size: Rozmiar miniatur
       total_filament_avg: Średnio na wydruk
       total_jobs: Łącznie wydrukowano
       total_print_time: Łączny czas drukowania
@@ -230,7 +228,6 @@ app:
       extrude: Wytłaczaj
       filter: Filtr
       close: Zamknij
-      go_to_file: Idź do pliku
       forgot_password: Nie pamiętasz hasła?
       remove_all: Usuń wszystko
       logout: Wyloguj
@@ -258,7 +255,6 @@ app:
       upload_print: Wgraj i drukuj
       view: Wyświetl
       upload: Wgraj
-      thumbnail_size: Rozmiar miniatur
       refresh_metadata: Odśwież metadane
       multiply: Powiel
       retry: Ponów

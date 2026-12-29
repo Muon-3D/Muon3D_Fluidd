@@ -63,7 +63,6 @@ app:
       duplicate_dir: Duplicar diretório
       add_file: Adicionar arquivo
       duplicate_file: Duplicar arquivo
-      go_to_file: Ir para arquivo
       rename_file: Renomear arquivo
       upload_file: Carregando arquivo | Carregando arquivos
     filters:
@@ -124,7 +123,6 @@ app:
       filter: Filtrar
       extrude: Extrudar
       forgot_password: Esqueceu sua senha?
-      go_to_file: Ir para arquivo
       remove: Remover
       remove_all: Remover todos
       rename: Renomear
@@ -148,7 +146,6 @@ app:
       restart_service_klipper: Reiniciar Klipper
       send: Enviar
       set_color: Escolher Cor
-      thumbnail_size: Tamanho da miniatura
       upload: Envio
       upload_folder: Carregar Pasta
       view: Ver
@@ -267,7 +264,6 @@ app:
       velocity: Velocidade
       version_sort: Ordenar por versão
       visible: Visível
-      thumbnail_size: Tamanho da Miniatura
       auth_source: Fonte de Autenticação
       total: Total
       turn_device_on: Ligar %{device}

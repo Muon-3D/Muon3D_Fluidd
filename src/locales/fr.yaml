@@ -88,7 +88,6 @@ app:
       devices: Périphériques
       duplicate_dir: Répertoire des doublons
       duplicate_file: Fichier Dupliqués
-      go_to_file: Aller au fichier
       command_palette: Palette de commandes
     tooltip:
       low_on_space: Espace disque limité
@@ -166,13 +165,11 @@ app:
       adjusted: Ajusté
       forgot_password: Vous avez oublié votre mot de passe ?
       logout: Déconnexion
-      thumbnail_size: Taille des vignettes
       upload_files: Téléversement de fichiers
       duplicate: Duplicata
       multiply: Multiplier
       abort: Abandonner
       accept: Accepter
-      go_to_file: Aller au fichier
       refresh_metadata: Actualiser les métadonnées
       upload_folder: Téléversement du dossier
     error:
@@ -285,7 +282,6 @@ app:
       manage_accounts: Gérer les comptes
       user_managed_source: Utilisateur géré par %{source} authentification
       pressure_advance: Avance de pression
-      thumbnail_size: Taille de la vignette
       file_time: Fichier
       bars: Barres
       cross: Croiser
