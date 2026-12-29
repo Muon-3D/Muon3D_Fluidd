@@ -32,6 +32,7 @@ afterEach(() => {
   live.forget.mockClear()
   live.connectAll.mockClear()
   live.liveForeign.status = {}
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -149,10 +150,15 @@ it('labels residual heat on other printers and marks offline temperatures old', 
   const router = new VueRouter({ mode: 'abstract', routes: [{ path: '/:printer', component: ForeignPrinterOverview }] })
   await router.push(`/${foreignSlug(record)}`)
   foreignRegistry.records.push(record)
-  for (const [state, expected] of [['idle', '55° Cooling'], ['offline', '— Unknown · Old 55°']]) {
-    live.liveForeign.status = { [record.id]: { state, timeLeft: null, progress: null, temps: [{ id: 'nozzle', actual: 55, target: 0 }] } }
+  const tempsAt = new Date().setHours(15, 4, 5, 0)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(tempsAt)
+  for (const [state, expected] of [['idle', '55° Cooling'], ['offline', 'Old 55° · 15:04:05'], ['error', 'Old 55° · 15:04:05'], ['connecting', 'Old 55° · 15:04:05']]) {
+    live.liveForeign.status = { [record.id]: { state, tempsAt, timeLeft: null, progress: null, temps: [{ id: 'nozzle', actual: 55, target: 0 }, { id: 'chamber', actual: 42, target: null }] } }
     const w = shallowMount(ForeignPrinterOverview, { localVue, router })
-    expect(w.text()).toContain(expected)
+    const lines = w.findAll('.foreign-temps span')
+    expect(lines.at(0).text()).toBe(`Nozzle ${expected}`)
+    expect(lines.at(1).text()).toBe(state === 'idle' ? 'Chamber 42°' : 'Chamber Old 42° · 15:04:05')
     w.destroy()
   }
 })

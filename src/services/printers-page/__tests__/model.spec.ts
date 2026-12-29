@@ -666,3 +666,32 @@ it('keeps unrounded heat history separate per printer and sensor, including acro
   expect(read('a', 23, 61000)?.[0]).toBe('Nozzle — Unknown · Old 23°')
   expect(read('a', NaN)?.[0]).toBe('Nozzle — Unknown')
 })
+
+it('gives cards and rows only the last values and time after a foreign error or silence', () => {
+  const record: ForeignPrinterRecord = { id: 'item', name: '', host: '', kind: 'moonraker', via: 'direct', formFactor: 'open-frame', credentialsRef: null, addedAt: 0 }
+  const tempsAt = new Date(2026, 0, 2, 15, 4, 5).getTime()
+  const read = (state: ForeignStatus['state'], age: number) => {
+    const status: ForeignStatus = {
+      state, tempsAt, message: null, file: null, progress: null, timeLeft: null, cameraUrl: null,
+      temps: [{ id: 'nozzle', actual: 61, target: 0 }, { id: 'bed', actual: -25, target: null }, { id: 'chamber', actual: 34, target: null }]
+    }
+    return printersPage(sources({ foreign: [entry('item', { section: 'foreign', foreign: { record, status } })], now: tempsAt + age })).other[0].heaterLines
+  }
+  const old = ['Nozzle Old 61° · 15:04:05', 'Bed Old -25° · 15:04:05', 'Chamber Old 34° · 15:04:05']
+  expect(read('error', 1)).toEqual(old)
+  expect(read('idle', 19999)).toEqual(['Nozzle 61° Cooling', 'Bed -25°', 'Chamber 34°'])
+  expect(read('printing', 20000)).toEqual(old)
+})
+
+it('uses the plate report on polled cards before the M1 temperature fallback', async () => {
+  const { statusFrom, STATUS_QUERY } = await import('@/services/muon-cloud/status')
+  const read = (model: string, plate?: string) => {
+    const data = statusFrom({ heater_bed: { temperature: -25, target: 0 }, webhooks: { state: 'ready' }, m1_machine: plate ? { conditions: { plate } } : undefined })
+    const directory = { local: [], found: [], cloud: [cloudEntry('p', '', { cloud: { ...cloudPrinter('p', ''), model } })] }
+    return printersPage(sources({ directory, status: { p: { reachable: true, updatedAt: Date.now(), ...data } } })).groups[0].tiles[0].heaterLines?.[1]
+  }
+  expect(read('M1')).toBe('Bed No plate')
+  expect(read('M1', 'present')).toBe('Bed -25° Off')
+  expect(read('other')).toBe('Bed -25° Off')
+  expect(STATUS_QUERY).toContain('m1_machine=faults,conditions')
+})

@@ -36,7 +36,7 @@ describe('heater observations', () => {
     expect(heaterText({ $i18n: { t: key => key } }, r).label).toBe('app.heater_state.cooling')
     for (const file of readdirSync('src/locales').filter(f => f.endsWith('.yaml'))) {
       const section = readFileSync(`src/locales/${file}`, 'utf8').split('  heater_state:\n')[1]?.split(/\n {2}\S/)[0]
-      for (const key of ['unknown', 'old', 'cooling', 'heating', 'holding', 'off', 'nozzle', 'bed']) {
+      for (const key of ['unknown', 'old', 'cooling', 'heating', 'holding', '"off"', 'noPlate', 'hot', 'chamber', 'nozzle', 'bed']) {
         expect(section, file).toMatch(new RegExp(`    ${key}: ".+"`))
       }
     }
@@ -57,4 +57,34 @@ it('does not revive a retained reading on a reconnect that omits that sensor', (
 it('does not show cached heat as live when the API is disconnected', () => {
   const state = { printer: { printer: { heater_bed: { temperature: 39, target: 0 } } } }
   expect(liveHeater({ state, getters: { 'socket/getApiConnected': false } }, 'heater_bed')).toMatchObject({ status: 'unknown', temperature: null, old: 39 })
+})
+
+it('uses the reported plate first, falling back only for an M1 bed at or below -20', () => {
+  const read = (temperature: number, muon: boolean, extra = {}, key = 'heater_bed') => {
+    const printer = { [key]: { temperature, target: 0 }, ...extra }
+    return heaterText({}, liveHeater({ state: { printer: { printer } }, getters: { 'server/isMuonPrinter': muon } }, key)).text
+  }
+  const removed = { bed_removal_detector: { bedRemoved: true } }
+  expect(read(23, true, removed)).toBe('No plate')
+  expect(read(23, true, { m1_machine: { conditions: { plate: 'absent' } } })).toBe('No plate')
+  expect(read(-25, true, { ...removed, m1_machine: { conditions: { plate: 'present' } } })).toBe('-25.0° Off')
+  expect(read(-25, true, { bed_removal_detector: { bedRemoved: false } })).toBe('-25.0° Off')
+  expect(read(-20, true)).toBe('No plate')
+  expect(read(-25, true)).toBe('No plate')
+  expect(read(-19.99, true)).toBe('-20.0° Off')
+  expect(read(-25, false)).toBe('-25.0° Off')
+  expect(read(-25, true, {}, 'extruder')).toBe('-25.0° Off')
+  expect(read(-25, true, { ...removed, readingsStale: true })).toContain('Old -25.0°')
+})
+
+it('shows heat without guessing direction for a chamber warmed by the bed', () => {
+  const history = new HeaterHistory()
+  for (const key of ['heater_generic chamber_heater', 'chamber']) {
+    const read = (temperature: number, target = 0) => heaterText({}, history.read(key, { temperature, target })).text
+    expect(read(50)).toBe('50.0° Hot')
+    expect(read(53)).toBe('53.0° Hot')
+    expect(read(49)).toBe('49.0° Hot')
+    expect(read(48)).toBe('48.0° Off')
+    expect(read(53, 70)).toBe('53.0° Heating')
+  }
 })

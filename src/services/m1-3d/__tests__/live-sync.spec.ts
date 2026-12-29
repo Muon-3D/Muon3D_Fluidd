@@ -189,6 +189,8 @@ describe('the base\'s screen', () => {
 
   it('says what the printer is doing, a print first', () => {
     expect(screenFrom(facts).status).toBe('idle')
+    expect(screenFrom({ ...facts, bed: { temperature: -25, target: 0 } })).toMatchObject({ status: 'idle', bedTemp: null })
+    expect(screenFrom({ ...facts, bed: { temperature: null, target: null, progress: 0, status: 'noPlate' } })).toMatchObject({ status: 'idle', bedTemp: null })
     expect(screenFrom({ ...facts, nozzle: { temperature: 100, target: 215 } }).status).toBe('heating')
     expect(screenFrom({ ...facts, homing: true, nozzle: { temperature: 100, target: 215 } }).status).toBe('homing')
     expect(screenFrom({ ...facts, probing: true, homing: true }).status).toBe('probing')

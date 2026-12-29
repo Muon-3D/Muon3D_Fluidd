@@ -110,7 +110,9 @@ describe('HeaterTile', () => {
     const store = tileStore()
     Vue.set(store.state.printer.printer, 'bed_removal_detector', { bedRemoved: true })
     const w = mountHeater(store, 'bed')
-    expect(w.text()).toContain('Bed disconnected')
+    expect(w.find('[data-tid="tile-state"]').text()).toBe('No plate')
+    expect(w.text()).not.toMatch(/disconnected|Unknown|Off/)
+    expect(w.classes()).not.toContain('ht--disconnected')
     expect(w.find('[data-tid="tile-door"]').attributes('disabled')).toBeDefined()
     w.destroy()
   })
@@ -337,13 +339,13 @@ describe('HeaterTile', () => {
 })
 
 describe.each(['hotend', 'bed'] as const)('%s residual heat', kind => {
-  it('warns above 50 and keeps warning until 48, including on a compact tile', async () => {
+  it('warns from 50 and keeps warning until 48, including on a compact tile', async () => {
     const store = tileStore()
     const h = store.getters['printer/getHeaters'][kind === 'bed' ? 1 : 0]
     Object.assign(h, { temperature: 50, target: 0 })
     const w = mountHeater(store, kind)
     const state = w.find('[data-tid="tile-state"]')
-    expect(state.text()).toBe('Off')
+    expect(state.text()).toBe('Cooling')
     for (const [temperature, cooling] of [[51, true], [50, true], [49, true], [48.1, true], [48, false], [47, false], [49, false]] as const) {
       h.temperature = temperature
       await Vue.nextTick()
