@@ -250,3 +250,26 @@ it('has the movement warning in all languages beside the existing actions', () =
     if (file.endsWith('/en.yaml')) expect(app.fitted.uncertain).toBe("Control can't tell whether this moves the printer.")
   }
 })
+
+it('answers with just the list this printer supports and passes the original clock', async () => {
+  const s = show()
+  Vue.delete(s.missing, 'home_xy')
+  needParts(s.status, 'home', s.start)
+  await s.fit()
+  expect(s.button().exists()).toBe(true)
+  await s.button().trigger('pointerdown')
+  vi.advanceTimersByTime(2000)
+  await click(s.button())
+  const expired = s.start.mock.calls[0][0]
+  expect(expired()).toBe(false)
+  vi.advanceTimersByTime(1001)
+  expect(expired()).toBe(true)
+})
+
+it('shows the fault that still prevents a move after fitting', async () => {
+  const s = show()
+  s.missing.home_z = ['load_cell_fault']
+  await Vue.nextTick()
+  expect(s.button().exists()).toBe(false)
+  expect(s.w.text()).toMatch(/load cell/i)
+})
