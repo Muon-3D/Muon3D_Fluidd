@@ -11,7 +11,7 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  * network what the app will need to know. The app itself (src/main.ts, many
  * times its size) is fetched beside it from the first byte of the page, and
  * the entry imports it when `muonAppMayStart` settles: after the first frame,
- * and once its styles are in. The first page's own script and styles are
+ * and once its styles have settled. The first page's own script and styles are
  * fetched along with it, by the address, instead of after the app has run.
  * Progress marks line up with loader.ts's setLoaderProgress.
  */
@@ -155,6 +155,13 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
   /* Offering a retry does not cancel an import. Only handoff, exhausted
      init or an issued reload closes this document to the arriving app. */
   var waiting = true
+  /* The entry scrubs a sign-in return before main can use it. Remember only
+     that fact, so an automatic reload cannot discard the pending exchange. */
+  function signInReturn () {
+    var query = new URL(window.location.href).searchParams
+    return query.has('state') && query.has('code')
+  }
+  var returning = loader && signInReturn()
   var attempted = false
   var resumed = false
   var watchdog
@@ -222,14 +229,14 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     if (!pending() || attempted) return
     attempted = true
     clearTimeout(watchdog)
-    if (recovered || pressed) { manual(); return }
+    if (recovered || returning || pressed) { manual(); return }
     var href = window.location.href
     var env = realEnv(function (go, wanted) {
       /* Look up the guard after the worker wait, even if main arrived late. */
       return startup.leave ? startup.leave(go, wanted) : go()
     })
     /* A real milestone during the worker or departure wait ends the silence.
-       A rejected import or failed stylesheet still needs recovery. */
+       A rejected import still needs recovery. */
     env.wanted = function () {
       return pending() && !(idle === true && resumed) && !pressed && navigator.onLine !== false && href === window.location.href
     }
@@ -266,12 +273,12 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
       l.rel = 'stylesheet'
       l.crossOrigin = 'anonymous'
       var next = function () {
-        l.onload = null
+        l.onload = l.onerror = null
         advance()
         if (pending() && ++done === CSS.length) { progress(0.5); boot() }
       }
-      l.onload = next
-      l.onerror = fail
+      /* Wait for the sheet, but a definite error must not keep the app away. */
+      l.onload = l.onerror = next
       l.href = href
       document.head.appendChild(l)
     })
