@@ -664,7 +664,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * never queues again. Check the axes and plan from the current position
    * only after the read, even if the person spent time fitting parts.
    */
-  handStep (action: PartsAction, axes: string, press: HandPress, retry: (panel: ControlMixin, expired: Expired) => void, send: () => boolean): boolean | 'held' {
+  handStep (action: PartsAction, axes: string, press: HandPress, retry: (panel: ControlMixin, expired: Expired) => void, send: () => boolean): boolean | 'held' | Promise<boolean> {
     const expired = press.expired ?? pressExpired()
     const wait = () => axes ? this.handMoveWait() : this.homeMustWait() ? IN_FLIGHT : ''
     const why = () => {
@@ -684,7 +684,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       this.holdMove(panel => retry(panel, expired), () => !wait(), expired)
       return 'held'
     }
-    const result = runMovement(this, action, () => {
+    return runMovement(this, action, () => {
       if (!send()) return false
       press.sent?.()
       return true
@@ -692,7 +692,6 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       label: axes ? 'app.fitted.move' : '', expired, own: () => this.busyWithOwnMove,
       refusal: () => why() || wait(), refuse
     })
-    return typeof result === 'boolean' ? result : 'held'
   }
 
   /** A step along one axis, cut short at the machine's limits, kept out of the bed's no-go regions. */
@@ -723,7 +722,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * Sent through moveTo, so it gets the same checks as every hand move
    * (homed, not printing, the hand-move wait and the no-go planner).
    */
-  moveByXY (dx: number, dy: number, expired = pressExpired()): boolean | 'held' {
+  moveByXY (dx: number, dy: number, expired = pressExpired()): boolean | 'held' | Promise<boolean> {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return explain(this, 'Enter a distance to move.')
     return this.handStep('home_xy', 'XY', { expired },
       p => p.moveByXY(dx, dy, expired), () => this.stepXY(dx, dy))
@@ -775,7 +774,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   /** To a place given in G-code coordinates, inside the machine and out of the bed's no-go regions. True when it was sent. */
-  moveTo (place: Place, press: HandPress = {}): boolean | 'held' {
+  moveTo (place: Place, press: HandPress = {}): boolean | 'held' | Promise<boolean> {
     const target = { ...place }
     const axes = (['X', 'Y', 'Z'] as Axis[]).filter(axis => target[axis] !== undefined).join('')
     if (!axes) return explain(this, 'Nothing to move.')

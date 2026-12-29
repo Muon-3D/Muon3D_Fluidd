@@ -25,6 +25,14 @@
  * `{ X, Y }`, the plate as `{ Z }`. Fine jog buttons stay on moveBy/moveByXY.
  */
 
+import { interruptMark } from '@/services/print-start/interrupt'
+import { pressExpired } from '@/services/setup-anim/readiness'
+
+interface DragPress {
+  expired: () => boolean
+  current: () => boolean
+}
+
 export type DragTarget = { X: number, Y: number } | { Z: number }
 
 /** What the drag needs from the page: in Control, `controlDragHost(this)` on any ControlMixin component. */
@@ -34,7 +42,7 @@ export interface DragFollowHost {
   /** The last hand move or a script is still in flight: hold the target. */
   waiting: () => boolean
   /** Send a planned move to `target`. True when it was sent. */
-  send: (target: DragTarget) => boolean
+  send: (target: DragTarget, press?: DragPress) => boolean | Promise<boolean>
 }
 
 export interface DragFollowOptions {
@@ -65,6 +73,10 @@ export class DragFollow {
   private readonly pollMs: number
   private readonly now: () => number
   private active = false
+  private generation = 0
+  private checking = false
+  private expired = pressExpired()
+  private mark = 0
   private releasing = false
   private latest: DragTarget | null = null
   private sent: DragTarget | null = null
@@ -91,19 +103,21 @@ export class DragFollow {
   }
 
   /** A drag begins at `target`. A drag already following carries on to it. */
-  start (target: DragTarget) {
+  start (target: DragTarget, expired = pressExpired()) {
     if (!this.active) {
       this.active = true
+      this.mark = interruptMark()
       this.releasing = false
       this.sent = null
       this.sends = 0
     }
-    this.update(target)
+    this.update(target, expired)
   }
 
   /** The pointer moved: the newest target replaces any not yet sent. */
-  update (target: DragTarget) {
+  update (target: DragTarget, expired = pressExpired()) {
     if (!this.active || this.releasing) return
+    this.expired = expired
     this.latest = { ...target }
     this.pump()
   }
@@ -121,6 +135,8 @@ export class DragFollow {
   }
 
   private stop () {
+    this.generation++
+    this.checking = false
     this.active = false
     this.releasing = false
     this.latest = null
@@ -134,17 +150,38 @@ export class DragFollow {
   }
 
   private pump () {
-    if (!this.active) return
+    if (!this.active || this.checking) return
+    if (this.mark !== interruptMark()) return this.stop()
     const target = this.latest
     if (!target || same(target, this.sent)) {
       if (this.releasing) this.stop()
       return
     }
+    if (this.expired()) {
+      this.stop()
+      this.onRefused('That press took too long. Press again.')
+      return
+    }
     if (this.host.waiting()) { this.later(this.pollMs); return }
     const since = this.now() - this.sentAt
     if (since < this.minInterval) { this.later(this.minInterval - since); return }
+    const generation = this.generation
+    const current = () => generation === this.generation
     const reason = this.host.refusal(target)
-    if (reason || !this.host.send(target)) {
+    const sent = !reason && this.host.send(target, { expired: this.expired, current })
+    if (typeof sent !== 'boolean') {
+      this.checking = true
+      sent.then(ok => {
+        if (!current()) return
+        this.checking = false
+        this.finish(target, ok, '')
+        this.pump()
+      })
+    } else this.finish(target, sent, reason)
+  }
+
+  private finish (target: DragTarget, sent: boolean, reason: string) {
+    if (!sent) {
       this.stop()
       this.onRefused(reason || 'The move was not sent.')
       return
@@ -152,7 +189,7 @@ export class DragFollow {
     this.sent = target
     this.sentAt = this.now()
     this.sends++
-    if (this.releasing) this.stop()
+    if (this.releasing && same(target, this.latest)) this.stop()
   }
 }
 
@@ -160,7 +197,7 @@ export class DragFollow {
 export interface ControlMoveContext {
   moveRefusal: (place: { X?: number, Y?: number, Z?: number }) => string
   handMoveWait: () => string
-  moveTo: (place: { X?: number, Y?: number, Z?: number }) => boolean | 'held'
+  moveTo: (place: { X?: number, Y?: number, Z?: number }, press?: DragPress) => boolean | 'held' | Promise<boolean>
 }
 
 /**
@@ -173,6 +210,9 @@ export function controlDragHost (vm: ControlMoveContext): DragFollowHost {
   return {
     refusal: target => vm.moveRefusal(target),
     waiting: () => !!vm.handMoveWait(),
-    send: target => vm.moveTo(target) !== false
+    send: (target, press) => {
+      const result = press ? vm.moveTo(target, press) : vm.moveTo(target)
+      return result === 'held' || result
+    }
   }
 }
