@@ -64,7 +64,10 @@ export const filament: Clip<S, { way: number }> = {
     // Flow shows a loaded strand even without a sensor. Keep the reported state and never overrule a run-out.
     if (machine.extruding && !folded && !machine.runOut && now !== 'empty') {
       look.loaded = 1
+      const angle = look.reel
       thread(look, 1, 'loaded')
+      // The sensor did not report a load. Adding a strand must not add a loading turn.
+      if (now !== 'loaded') look.reel = angle
       return
     }
     look.spoolOff = Math.max(0, -way)

@@ -9,7 +9,9 @@ import { SPOOL } from './look/rig'
 const USUAL = 4
 /** Interpolate each measured increment until the next printer report is due. */
 const REPORT_MS = 250
-/** An unusually large jump or an estimated feed eases in over this long. */
+/** Limit catch-up to a quarter radian per second after missed reports. */
+const MS_PER_RADIAN = 4000
+/** Estimated feed eases in over this long. */
 const SOFT_MS = 900
 /** Never further behind than this, radians: a long purge or a report that was missed doesn't make it race. */
 const BEHIND = 0.9
@@ -45,7 +47,7 @@ export class Reel {
     }
     if (before !== null && used > before) {
       this.to = Math.min(this.to + (used - before) / SPOOL.wound, this.shown + BEHIND)
-      this.until = now + Math.max(REPORT_MS, (this.to - this.shown) * 4000)
+      this.until = now + Math.max(REPORT_MS, (this.to - this.shown) * MS_PER_RADIAN)
     }
     return { angle: this.shown, moving: this.to > this.shown }
   }

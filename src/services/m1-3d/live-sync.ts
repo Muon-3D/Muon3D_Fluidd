@@ -156,9 +156,9 @@ export class LiveSync {
   private recorded: MachineState | null = null
   private change: MachineState['change'] = undefined
   private outSince = false
-  /** The machine as it was told last, and when filament was last laid on the glass that is in no file. */
+  /** The machine as it was told last, and when a purge was last seen. */
   private said: MachineState | null = null
-  private looseAt = -Infinity
+  private purgeAt = -Infinity
   private corner = false
   private feeding = false
   partGone = false
@@ -224,16 +224,19 @@ export class LiveSync {
     this.homing.freeze(this.clips.halted || !machine.heard)
   }
 
-  /** Whether it draws its purge line: at the start of a print whose file is known, on the glass, and not along that file's lines. */
+  /** At the start of a known job, either off the file or along its desktop start strip. */
   private purging (now: number): boolean {
     const doing = this.said?.activity
-    return (doing === 'printing' || doing === 'preparing') && !!this.path && (this.placeDone === null || this.corner) && now - this.looseAt < PURGING_MS
+    return (doing === 'printing' || doing === 'preparing') && !!this.path && (this.placeDone === null || this.corner) && now - this.purgeAt < PURGING_MS
   }
 
   /** That begins and ends with what is laid, not with a report of the machine's state. */
-  private tellPurge (now: number): void {
-    const is = this.purging(now)
-    if (this.said && (is !== !!this.clips.last?.purging || this.feeding !== !!this.clips.last?.extruding)) this.clips.set({ ...this.said, extruding: this.feeding, purgeCorner: this.corner, purging: is }, now)
+  private tellFlow (now: number): void {
+    const purging = this.purging(now)
+    const last = this.clips.last
+    if (this.said && (purging !== !!last?.purging || this.feeding !== !!last?.extruding || this.corner !== !!last?.purgeCorner)) {
+      this.clips.set({ ...this.said, extruding: this.feeding, purgeCorner: this.corner, purging }, now)
+    }
   }
 
   /** What is to be shown when the record of the loaded filament changes. The sensor may have told its part before that. */
@@ -305,8 +308,9 @@ export class LiveSync {
   /** A new print puts a part back on the plate. */
   newPrint (): void {
     this.partGone = false
-    this.looseAt = -Infinity
-    this.corner = false
+    this.purgeAt = -Infinity
+    this.placeDone = null
+    this.corner = this.feeding = false
     this.inks = []
   }
 
@@ -332,10 +336,10 @@ export class LiveSync {
     const [x, y, z] = report.live
     const starting = !!this.path && this.placeDone === null
     // Only the M1 start strip gets the extra mesh allowance. The glass, not the corrected Z, is its reference.
-    const corner = starting && onStrip(x, y, z)
+    const corner = this.placeDone === null && onStrip(x, y, z)
     if (now?.place && now.place.i <= (this.path?.purgeEnd ?? -1) && report.extruderVelocity > 0.05 && onStrip(x, y, z)) {
       this.corner = true
-      this.looseAt = report.at
+      this.purgeAt = report.at
     }
     const onGlass = z < 1 || corner
     if (this.homed() && report.extruderVelocity > 0.05 && !now?.place && (!starting || onGlass)) {
@@ -345,11 +349,11 @@ export class LiveSync {
       const width = height ? Math.min(2.4, Math.max(corner ? 1 : 0.44, area / height)) : 0
       this.trace.add(corner ? [x, y, height] : report.live, area, width, height)
       if (onGlass) {
-        this.looseAt = report.at
+        this.purgeAt = report.at
         this.corner = corner
       }
     } else this.trace.lift()
-    this.tellPurge(report.at)
+    this.tellFlow(report.at)
   }
 
   /** Whether the last report agrees with where the printer says it is, on the axes it knows. */
@@ -431,10 +435,10 @@ export class LiveSync {
     const allowed = active && (recent ? pushing : this.used !== null)
     const reel = this.reel.turn(allowed, this.used, this.clips.reducedMotion, now)
     this.feeding = active && (pushing || reel.moving)
-    this.tellPurge(now)
+    this.tellFlow(now)
     const tip = this.trace.tip
     if (!nib && tip && predicted && !predicted.place && predicted.extruding && position) {
-      nib = [tip, position]
+      nib = [tip, this.corner ? [position[0], position[1], tip[2]] : position]
       nibLoose = true
       nibSize = this.trace.tipSize
     }

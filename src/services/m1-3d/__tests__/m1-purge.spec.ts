@@ -75,6 +75,26 @@ describe('M1 start code', () => {
     expect(sync.trace.count).toBe(count)
   })
 
+  it('keeps the physical widths before the file arrives without calling an unknown print a purge', () => {
+    const sync = start()
+    sync.setPath(null)
+    drive(sync, 0.9)
+    expect(sync.trace.sizes[0]).toBeCloseTo(1.6)
+    expect(sync.trace.sizes[sync.trace.count * 2 - 2]).toBeCloseTo(1)
+    expect(sync.clips.last?.purging).toBe(false)
+  })
+
+  it('does not rotate the reel to load inferred filament with reduced motion', () => {
+    const sync = start()
+    sync.clips.reducedMotion = true
+    sync.setMachine({ ...FITTED, activity: 'preparing', filament: 'unsensed' }, 0)
+    const before = sync.clips.frame(0, plainLook()).look.reel
+    sync.observe({ at: 250, live: [199, 0.9, 0.9], target: [139, 0.9, 0.9], velocity: 5.55, extruderVelocity: 3, speedFactor: 1, filePosition: 0 })
+    sync.setUsed(1)
+    sync.frame(250)
+    expect(sync.clips.frame(250, plainLook()).look).toMatchObject({ reel: before, strand: 1 })
+  })
+
   it('drops sizes with the corresponding oldest positions', () => {
     const trace = new PlateTrace()
     for (let i = 0; i <= MAX_TRACE + 1; i++) trace.add([i, 0, 0.9], 1, i < MAX_TRACE / 2 ? 1.6 : 1, 0.9)

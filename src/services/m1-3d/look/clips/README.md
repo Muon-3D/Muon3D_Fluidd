@@ -79,8 +79,9 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
   real way is under a tenth of a millimetre. It follows the frequency the printer writes and ends with it (`../../tuning-run.ts`).
 - **A move sent from this page** (`../../ordered-move.ts`) is drawn from the order on; the reports then say how far behind it the printer is. Only the
   reports count again once the printer stops elsewhere, goes another way, doesn't begin, or is stopped.
-- **The purge line** is no clip's: it is what the printer reports laying where no file has a line (`../../live-sync.ts`). `purge.ts` only brings the
-  camera nearer meanwhile.
+- **The purge line** follows the desktop start moves in the file or the live extrusion reports (`../../live-sync.ts`). The camera
+  in `purge.ts` looks towards the back corner for the desktop M1 profile and towards the lane for the browser slicer.
+  The preview plays these as `purge` and `purge-lane`.
 - **What is off lies beside the machine** (`plate.ts`, `connector.ts`; where: `../rig.ts`): the plate at its front right, turned over with the print on
   the glass if there is one, the hose with both its connectors at its left. The printer only reports the toolhead's end of the hose; the other is shown
   off with it. All of it stays in the picture, on a phone too (`../framing.ts`). They stay there while the printer says they are off, also on a page that opens then. The
