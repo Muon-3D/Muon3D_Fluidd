@@ -34,8 +34,10 @@ it('reports available updates, honors notification settings and returns a separa
   const general = { enableVersionNotifications: true }
   const state = { version_info: { ui: { name: 'ui', version: '1.0.0-beta.1', remote_version: '1.0.0' } }, responses: ['ok'] }
   const store = new Vuex.Store({
-    state: { config: { uiSettings: { general } } },
-    modules: { version: { namespaced: true, state, getters: version } }
+    modules: {
+      config: { state: { uiSettings: { general } } },
+      version: { namespaced: true, state, getters: version }
+    }
   })
   expect(store.getters['version/hasUpdate']('ui')).toBe(true)
   expect(store.getters['version/hasUpdates']).toBe(true)

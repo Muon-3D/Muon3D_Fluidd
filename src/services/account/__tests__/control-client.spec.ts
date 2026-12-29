@@ -20,7 +20,7 @@ it('routes each retained Control operation through the account client', async ()
     unlinkIdentity: [() => accountApi.unlinkIdentity('a/b'), 'DELETE', '/me/identities/a%2Fb'],
     totpBegin: [accountApi.totpBegin, 'POST', '/me/totp'],
     totpConfirm: [() => accountApi.totpConfirm(''), 'POST', '/me/totp/confirm'],
-    totpOff: [accountApi.totpOff, 'DELETE', '/me/totp'],
+    totpOff: [() => accountApi.totpOff(''), 'DELETE', '/me/totp'],
     newRecoveryCodes: [accountApi.newRecoveryCodes, 'POST', '/me/totp/recovery-codes'],
     changePassword: [() => accountApi.changePassword(''), 'PUT', '/me/password'],
     preferences: [accountApi.preferences, 'GET', '/me/preferences'],

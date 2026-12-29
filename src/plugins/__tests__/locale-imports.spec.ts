@@ -79,23 +79,23 @@ it('retries a failed language download on the next selection', async () => {
 
 it.each(['first', 'last'])('uses the latest successful language when the newer download fails %s', async order => {
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en'])
-  let resolve!: (messages: object) => void
-  let reject!: (error: Error) => void
-  const de = () => new Promise<object>(done => { resolve = done })
-  const fr = () => new Promise<object>((_done, fail) => { reject = fail })
+  let succeed!: (messages: object) => void
+  let fail!: (error: Error) => void
+  const de = () => new Promise<object>(resolve => { succeed = resolve })
+  const fr = () => new Promise<object>((_resolve, reject) => { fail = reject })
   vi.doMock('@/dynamicImports', () => ({ I18nLocales: { de, fr } }))
   try {
     const { default: i18n, loadLocaleMessagesAsync } = await import('../i18n')
     const earlier = loadLocaleMessagesAsync('de')
     const later = loadLocaleMessagesAsync('fr')
     if (order === 'first') {
-      reject(new Error('offline'))
+      fail(new Error('offline'))
       await later
-      resolve({ test: 'ok' })
+      succeed({ test: 'ok' })
     } else {
-      resolve({ test: 'ok' })
+      succeed({ test: 'ok' })
       await earlier
-      reject(new Error('offline'))
+      fail(new Error('offline'))
     }
     await Promise.all([earlier, later])
     expect(i18n.locale).toBe('de')
