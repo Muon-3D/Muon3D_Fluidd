@@ -59,7 +59,8 @@ export async function useUsb (page: Page, printer: PrinterHandle, init: UsbInit 
   const calls: UsbCall[] = []
   let job: Json | null = null
 
-  const modifiedOf = (f: UsbFile) => f.modified ?? 1_700_000_000
+  const modified = Math.floor(Date.now() / 1000) - 86_400
+  const modifiedOf = (f: UsbFile) => f.modified ?? modified
 
   const push = () => { if (job) printer.notify('notify_muon_usb_job', job) }
 
