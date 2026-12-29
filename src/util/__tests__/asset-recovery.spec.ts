@@ -105,10 +105,10 @@ describe('asset failure during an account redirect (KAN-14243)', () => {
     const html = (startup() as any).transformIndexHtml.handler('<head></head><body></body>', {}) as string
     const script = html.match(/<script>([\s\S]*)<\/script>/)![1].replace('import(ENTRY)', 'new Promise(function () {})')
     const { env, location, history, store } = makeEnv()
-    const page = Object.assign(new EventTarget(), { location, history, sessionStorage: env.getStorage() }) as EventTarget & {
+    const page = Object.assign(new EventTarget() as EventTarget & {
       muonStartFailed: () => void
       muonAssetRecovery: (leave?: (go: () => void) => void) => false | Promise<boolean>
-    }
+    }, { location, history, sessionStorage: env.getStorage() })
     // eslint-disable-next-line no-new-func
     new Function('window', 'navigator', script)(page, {})
     function redirect () {
