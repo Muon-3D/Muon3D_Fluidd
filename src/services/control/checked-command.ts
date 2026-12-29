@@ -3,7 +3,7 @@ import { inspectTypedGcode } from '@/services/console/typed-gcode'
 import { macroTitle } from '@/services/macros/arrange'
 import { commandReader } from '@/services/macros/moves'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
-import { interruptMark } from '@/services/print-start/interrupt'
+import { interruptMark, notePrintInterrupted } from '@/services/print-start/interrupt'
 import { sendScript } from '@/services/print-start/send-script'
 import { typedStartsPrint } from '@/services/print-start/typed'
 import { needParts } from '@/services/setup-anim/gate'
@@ -27,20 +27,20 @@ export interface CommandOptions {
   send?: (code: string) => void
 }
 
-function linesOf (status: unknown, script: string, prompt?: string) {
-  const read = commandReader(status)
+function linesOf (status: unknown, script: string, prompt?: string, checkingRights = false) {
+  const read = commandReader(status, checkingRights)
   const lines = script.split('\n').map(line => ({ line, check: read(line) }))
   // A printer may name the macro behind Cancel anything. Never extend that
   // privilege to the other lines of a script on the same button.
   if (prompt && /^cancel\b/i.test(prompt.trim()) && lines.filter(l => l.check).length === 1) {
     const check = lines.find(l => l.check)?.check
-    if (check) check.immediate = true
+    if (check) check.interrupts = check.immediate = true
   }
   return lines
 }
 
 export function hasImmediate (status: unknown, script: string, prompt?: string) {
-  return linesOf(status, script, prompt).some(l => l.check?.immediate)
+  return linesOf(status, script, prompt, prompt !== undefined).some(l => l.check?.immediate)
 }
 
 /** Called only after the existing whole-submission stop path. */
@@ -49,21 +49,26 @@ export async function checkedCommand (vm: CommandClient, script: string, options
   const status = () => vm.$store.state.printer?.printer
   const expired = options.expired ?? pressFor(options.event)
   const session = commandSession(vm)
-  const lines = linesOf(status(), script, options.prompt)
+  const allowed = vm.commandControlAvailable
+  const checking = !allowed && prompt && vm.noControlReason === CHECKING_RIGHTS
+  const lines = linesOf(status(), script, options.prompt, checking)
   const urgent = lines.filter(l => l.check?.immediate)
   const rest = lines.filter(l => !l.check?.immediate)
   const refuse = (reason: string) => explain(vm, urgent.length ? 'The rest was not sent. ' + reason : reason)
-  const allowed = vm.commandControlAvailable
   const post = options.send ?? (line => vm.sendGcode(line))
 
   // Each urgent instruction leaves in order, in this tick. A macro is one
   // instruction. Its body is only read, never sent or split by Control.
-  if (allowed || (prompt && vm.noControlReason === CHECKING_RIGHTS)) {
+  if (allowed || checking) {
+    const before = interruptMark()
     for (const { line } of urgent) post(line)
+    // The transport already counts literal PAUSE and CANCEL_PRINT. It can't
+    // see a prompt's Cancel label or look through a printer-defined alias.
+    if (before === interruptMark() && urgent.some(l => l.check?.interrupts)) notePrintInterrupted()
     if (urgent.length && !rest.some(l => l.check)) return true
   }
   if (!allowed) {
-    if (prompt && vm.noControlReason === CHECKING_RIGHTS && urgent.length) return refuse(vm.noControlReason)
+    if (checking && urgent.length) return refuse(vm.noControlReason)
     vm.commandRefusal = 'Not sent. ' + vm.noControlReason
     return false
   }
@@ -98,11 +103,11 @@ export async function checkedCommand (vm: CommandClient, script: string, options
     if (!check?.action || check.action === 'print') return []
     // An active filament change and the printer's own pause workflow belong
     // to Klipper. A separate Home or jog still has to pass the move checks.
-    if (paused(status(), vm.printerState) && (prompt || check.filament)) return []
+    if (paused(status(), vm.printerState) && (check.filament || (prompt && !/^G28(?:\.1)?$/.test(check.name)))) return []
     return [check]
   })
   if (!starts && rest.some(l => l.check?.action === 'print')) return refuse('Start a print from Jobs.')
-  const ready = () => !current() ? CHANGED : prompt ? '' : preflight()
+  const ready = () => (!prompt && preflight()) || (!current() ? CHANGED : '')
   const send = (late: Expired) => {
     if (mark !== interruptMark()) return false
     const reason = ready()
