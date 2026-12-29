@@ -1336,6 +1336,140 @@ describe('KAN-14566 and KAN-14567: choosing a working way', () => {
   }
 })
 
+/** Keep the real pin, page, Auto and stop registries. Fake the named Iroh dial below the HTTP adapter. */
+function relayTrial (fault = '') {
+  const answer = barrier()
+  const dial = barrier()
+  if (fault !== 'late dial') dial.release()
+  const close = vi.fn()
+  const fetch = vi.fn(async (_method: string, _path: string) => {
+    await answer.wait
+    if (fault === 'denied') throw Object.assign(new Error('denied'), { kind: 'refused' })
+    const result = fault === 'invalid' ? {} : { klippy_state: 'ready', endpoint_id: fault === 'wrong answer' ? OTHER_EID : EID }
+    return { status: fault === 'refused' ? 403 : 200, headers: [], body: new TextEncoder().encode(JSON.stringify({ result })) }
+  })
+  const connect = vi.fn(async () => {
+    await dial.wait
+    return {
+      printerId: () => fault === 'wrong key' ? OTHER_EID : EID,
+      currentPath: fault === 'legacy' ? undefined : () => fault === 'pinned' ? 'bluetooth' : 'cloud',
+      fetch,
+      close
+    }
+  })
+  vi.spyOn(iroh, 'browserEndpoint').mockResolvedValue({ connect } as never)
+  vi.spyOn(endpoint, 'cloudRouteOpen').mockReturnValue(true)
+  const grant = { printer_id: fault === 'wrong grant' ? OTHER_EID : EID, relay_url: location.origin } as never
+  const ask = vi.spyOn(relay, 'requestAccess').mockResolvedValue(grant)
+  return { answer, dial, close, fetch, connect, ask, grant }
+}
+
+describe('KAN-14567: prove the relay beside Bluetooth', () => {
+  for (const fault of ['silent', 'late', 'late dial', 'denied', 'refused', 'wrong key', 'wrong grant', 'wrong answer', 'invalid', 'pinned', 'legacy']) {
+    it(`KAN-14567: ${fault} relay leaves the radio open and earns the cloud wait`, async () => {
+      const { vm, client, sessions } = await play({ start: 'cloud', drops: [] })
+      bluetooth.useBluetoothFor(EID, fakePrinter().device)
+      const old = client.connection
+      const trial = relayTrial(fault)
+      const drop = vi.spyOn(relay, 'dropCloudConnection')
+      await advance(4500)
+      expect(trial.ask).toHaveBeenCalledOnce()
+      expect(client.connection).toBe(old)
+      expect(bluetooth.wantsBluetoothFor(EID)).toBe(true)
+      if (['silent', 'late', 'late dial'].includes(fault)) {
+        expect(vm.moving?.to).toBe('cloud')
+        await advance(activation.REMOTE_OPEN_TIMEOUT_MS)
+        expect(openInFlight()).toBe(false)
+        if (fault !== 'late dial') expect(trial.close).toHaveBeenCalledOnce()
+      }
+      trial.dial.release()
+      if (fault !== 'silent') trial.answer.release()
+      await advance(0)
+      if (fault === 'wrong grant') expect(trial.connect).not.toHaveBeenCalled()
+      else expect(trial.close).toHaveBeenCalledOnce()
+      if (fault === 'wrong key' || fault === 'late dial') expect(trial.fetch).not.toHaveBeenCalled()
+      expect(drop).not.toHaveBeenCalled()
+      expect(old?.readyState).toBe(1)
+      expect(vm.currentRoute(EID)).toBe('ble')
+      expect(vm.routeWaits.waiting(EID, 'cloud', Date.now())).toBe(true)
+      expect(activationState.error).toBeNull()
+      expect(vm.routeProblem).toBeFalsy()
+      expect(sessions).toEqual([{ way: 'cloud', at: 0 }])
+    })
+  }
+
+  for (const change of ['pause', 'start', 'upload', 'page', 'printer', 'account', 'stop', 'success', 'lost radio']) {
+    it(`KAN-14567: ${change} during the unbound relay read`, async () => {
+      const { vm, client, sessions } = await play({ start: 'cloud', drops: [] })
+      bluetooth.useBluetoothFor(EID, fakePrinter().device)
+      const account = cloudState.account
+      const old = client.connection
+      const trial = relayTrial()
+      const make = () => ({ fetch: vi.fn(), openWebSocket: vi.fn(), close: vi.fn() })
+      const lan = make()
+      wt.holdLanSession(EID, lan)
+      vi.spyOn(transports, 'createPrinterTransportForSelection').mockResolvedValueOnce(make())
+      const cloud = await relay.cloudPrinterConnection(EID)
+      try {
+        await advance(4500)
+        expect(trial.connect).toHaveBeenCalledWith(EID, 'cloud')
+        expect(trial.fetch.mock.calls.map(c => c.slice(0, 2))).toEqual([['GET', '/server/info']])
+        expect(client.connection).toBe(old)
+        expect(vm.currentRoute(EID)).toBe('ble')
+        expect(await relay.heldConnection(EID)).toBe(cloud)
+        if (change === 'pause') client.requests.push({ method: 'printer.print.pause' } as never)
+        if (change === 'start') store.commit('wait/setAddWait', 'printStart')
+        if (change === 'upload') store.commit('files/setUpdateFileUpload', { filepath: 'test' })
+        if (change === 'page') noteAllPrinters()
+        if (change === 'printer') cloudState.activePrinterId = OTHER_EID
+        if (change === 'account') cloudState.account = { id: OTHER_EID } as never
+        if (change === 'lost radio') bluetooth.noteBluetoothDropped(EID, 'lost')
+        if (change === 'stop') await pressStop(undefined, { lan, cloud })
+        if (['page', 'account', 'printer', 'stop'].includes(change)) {
+          await advance(0)
+          expect(openInFlight()).toBe(false)
+          expect(trial.close).toHaveBeenCalledOnce()
+        }
+        trial.answer.release()
+        await advance(0)
+        expect(trial.close).toHaveBeenCalledOnce()
+        expect(trial.fetch).toHaveBeenCalledOnce()
+        expect(activationState.switching).toBeNull()
+        expect(openInFlight()).toBe(false)
+        if (change === 'success' || change === 'lost radio') {
+          expect(vm.currentRoute(EID)).toBe('cloud')
+          expect(sessions).toHaveLength(2)
+          expect(cloud.close).toHaveBeenCalledOnce()
+        } else {
+          expect(client.connection).toBe(old)
+          expect(old?.readyState).toBe(1)
+          expect(cloud.close).not.toHaveBeenCalled()
+          expect(bluetooth.wantsBluetoothFor(EID)).toBe(true)
+          expect(vm.routeWaits.waiting(EID, 'cloud', Date.now())).toBe(false)
+        }
+      } finally {
+        cloudState.account = account
+        client.requests = []
+        if (change === 'upload') store.commit('files/setRemoveFileUpload', 'test')
+        if (change === 'start') store.commit('wait/setRemoveWait', 'printStart')
+        trial.answer.release()
+        await advance(0)
+      }
+    })
+  }
+
+  it('KAN-14567: a person choosing cloud skips the Auto proof', async () => {
+    const { vm, entry } = await play({ start: 'cloud', drops: [] })
+    bluetooth.useBluetoothFor(EID, fakePrinter().device)
+    const trial = relayTrial()
+    const opening = vm.connectCloud(entry(), 'relay')
+    await advance(0)
+    expect(vm.currentRoute(EID)).toBe('cloud')
+    expect(trial.connect).not.toHaveBeenCalled()
+    expect(await opening).toBe(true)
+  })
+})
+
 describe('KAN-14567: the live radio during a relay upgrade', () => {
   for (const change of ['pause', 'choice', 'destroy', 'stop', 'answer'] as const) {
     it(`KAN-14567: ${change} while Bluetooth still owns the page and its grant is pending`, async () => {
@@ -1344,9 +1478,11 @@ describe('KAN-14567: the live radio during a relay upgrade', () => {
       bluetooth.useBluetoothFor(EID, device)
       const gate = barrier()
       vi.spyOn(endpoint, 'cloudRouteOpen').mockReturnValue(true)
-      const ask = vi.spyOn(relay, 'requestAccess').mockImplementation(async () => {
+      const trial = relayTrial()
+      trial.answer.release()
+      const ask = trial.ask.mockImplementation(async () => {
         await gate.wait
-        return {} as never
+        return trial.grant
       })
       const drop = vi.spyOn(relay, 'dropCloudConnection')
       try {
@@ -1556,6 +1692,63 @@ describe('KAN-14567: interrupted Bluetooth retries', () => {
     } finally {
       gate.release()
       await advance(0)
+    }
+  })
+})
+
+describe('KAN-14567: recovered sessions during automatic fallback', () => {
+  for (const to of ['cloud', 'ble'] as const) {
+    it(`KAN-14567: a refused ${to} answer cannot replace recovered LAN`, async () => {
+      const { vm, client } = await play({ drops: [1100], fixedAt: 8100 })
+      if (to === 'ble') {
+        vi.spyOn(bluetooth, 'bluetoothDeviceFor').mockReturnValue(fakePrinter().device)
+        vm.availability = () => ({ lan: false, cloud: false, ble: true })
+      }
+      const gate = barrier()
+      const fetch = vi.fn(async () => {
+        await gate.wait
+        return new Response('{}', { status: 403 })
+      })
+      const borrow = vi.mocked(borrowCloudPrinter).getMockImplementation()!
+      vi.mocked(borrowCloudPrinter).mockImplementationOnce(async id => ({ ...await borrow(id), fetch }))
+      await advance(11_000)
+      expect(fetch).toHaveBeenCalledWith('/server/info')
+      const recovered = client.connection!
+      expect(recovered.readyState).toBe(1)
+      gate.release()
+      await advance(0)
+      expect(recovered.readyState).toBe(1)
+      expect(client.connection).toBe(recovered)
+      expect(vm.currentRoute(EID)).toBe('lan')
+    })
+  }
+
+  it('KAN-14567: cloud recovery during Bluetooth preparation keeps its shared transport', async () => {
+    const { vm, client, entry } = await play({ start: 'cloud', drops: [] })
+    const gate = barrier()
+    const held = { fetch: vi.fn(), openWebSocket: vi.fn(), close: vi.fn() }
+    vi.spyOn(transports, 'createPrinterTransportForSelection').mockResolvedValueOnce(held)
+    await relay.cloudPrinterConnection(EID)
+    const release = vi.spyOn(bluetooth, 'releaseBluetoothLink').mockReturnValueOnce(gate.wait)
+    client.connection!.close()
+    await advance(0)
+    const { move, finish } = vm.startMove(EID, 'ble')
+    try {
+      const opening = vm.connectCloud(entry(), fakePrinter().device, true, false, move.controller)
+      await advance(0)
+      expect(release).toHaveBeenCalledOnce()
+      await advance(2500)
+      const recovered = client.connection!
+      expect(recovered.readyState).toBe(1)
+      gate.release()
+      await advance(0)
+      await opening
+      expect(held.close).not.toHaveBeenCalled()
+      expect(client.connection).toBe(recovered)
+      expect(vm.currentRoute(EID)).toBe('cloud')
+    } finally {
+      gate.release()
+      finish()
     }
   })
 })
