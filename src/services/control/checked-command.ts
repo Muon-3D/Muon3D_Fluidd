@@ -20,7 +20,7 @@ interface CommandClient extends MovementClient, Pick<StateMixin, 'addConsoleEntr
 
 export interface CommandOptions {
   event?: Event
-  expired?: Expired
+  getPress?: () => Expired
   current?: () => boolean
   prompt?: string
   label?: string
@@ -47,7 +47,7 @@ export function hasImmediate (status: unknown, script: string, prompt?: string) 
 export async function checkedCommand (vm: CommandClient, script: string, options: CommandOptions = {}): Promise<boolean> {
   const prompt = options.prompt !== undefined
   const status = () => vm.$store.state.printer?.printer
-  const expired = options.expired ?? pressFor(options.event)
+  const expired = options.getPress?.() ?? pressFor(options.event)
   const session = commandSession(vm)
   const allowed = vm.commandControlAvailable
   const checking = !allowed && prompt && vm.noControlReason === CHECKING_RIGHTS

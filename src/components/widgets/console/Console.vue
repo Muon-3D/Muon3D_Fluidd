@@ -205,7 +205,7 @@ export default class Console extends Mixins(TypedCommandsMixin) {
         sendScript(how, command, undefined)
       } else {
         const current = () => this.currentCommand === command
-        if (!await this.sendTypedGcode(command, { expired: pressOn(this.$el), current })) return
+        if (!await this.sendTypedGcode(command, { getPress: () => pressOn(this.$el), current })) return
       }
       this.currentCommand = ''
     }

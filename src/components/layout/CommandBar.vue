@@ -355,11 +355,13 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     if (await command.run() !== false) this.open = false
   }
 
-  /** Read the down event only for Home, typed lines and macro rows. */
-  fromRow<T> (id: string, send: (expired: Expired) => T): T {
-    const i = this.results.findIndex(row => row.id === id)
-    const row = (this.$refs.list as HTMLElement | undefined)?.querySelector('#' + this.optionId(i))
-    const result = send(pressOn(row))
+  /** A typed stop must reach the original handler without any row lookup. */
+  fromRow<T> (id: string, send: (getPress: () => Expired) => T): T {
+    const result = send(() => {
+      const i = this.results.findIndex(row => row.id === id)
+      const row = (this.$refs.list as HTMLElement | undefined)?.querySelector('#' + this.optionId(i))
+      return pressOn(row)
+    })
     if (partsGate.pending) this.open = false
     return result
   }
@@ -385,7 +387,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       run: () => {
         // A start is checked first, for up to 3 s: the palette closes at the press, so nothing covers the stop.
         if (!this.waitingFor && typedStartsPrint(gcode)) this.open = false
-        return this.fromRow('send-gcode', expired => this.sendTypedGcode(gcode, { expired, current: () => this.gcode === gcode }))
+        return this.fromRow('send-gcode', getPress => this.sendTypedGcode(gcode, { getPress, current: () => this.gcode === gcode }))
       }
     }]
   }
@@ -475,7 +477,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       if (this.printerPrinting || this.printerPaused) {
         list.push({ id: 'cancel', group: 'Do', label: 'Stop the print', words: 'cancel abort', keys: ['Shift', 'C'], icon: 'x', run: () => this.cancelPalettePrint(target) })
       } else if (!this.printerBusy) {
-        list.push({ id: 'home', group: 'Do', label: `Home all${on}`, words: 'axes g28', keys: ['Shift', 'H'], icon: 'control', suggested: true, run: () => this.runPaletteCommand(target, () => this.fromRow('home', expired => EventBus.bus.$emit('home-all', expired)), () => !this.printerBusy) })
+        list.push({ id: 'home', group: 'Do', label: `Home all${on}`, words: 'axes g28', keys: ['Shift', 'H'], icon: 'control', suggested: true, run: () => this.runPaletteCommand(target, () => this.fromRow('home', getPress => EventBus.bus.$emit('home-all', getPress())), () => !this.printerBusy) })
       }
       const presets = (this.$store.getters['config/getTempPresets'] as TemperaturePreset[]) ?? []
       presets.forEach((preset, i) => list.push({
@@ -639,7 +641,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       icon: 'console',
       run: () => {
         if (!this.runPaletteCommand(target)) return false
-        return this.fromRow('macro-' + m.name, expired => this.sendTypedGcode(m.name.toUpperCase(), { expired, current: () => target === this.paletteTarget() }))
+        return this.fromRow('macro-' + m.name, getPress => this.sendTypedGcode(m.name.toUpperCase(), { getPress, current: () => target === this.paletteTarget() }))
       }
     }))
   }
