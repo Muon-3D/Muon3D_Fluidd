@@ -423,3 +423,38 @@ describe('KAN-14806 visual strip', () => {
     }
   })
 })
+
+it.each(['v-dialog--active', 'menuable__content__active', 'data-pinned'])('holds both edges until the last %s closes', async active => {
+  const shell = document.createElement('div')
+  shell.className = 'muon-shell'
+  const w = shallowMount(StopNotice, { attachTo: shell.appendChild(document.createElement('div')) })
+  const panel = shell.appendChild(document.createElement('div'))
+  const room = () => shell.hasAttribute('data-notice-room')
+  const toggle = (open: boolean) => {
+    panel.className = active === 'data-pinned' ? 'home-card-menu' : open ? active : ''
+    panel.toggleAttribute('data-pinned', open && active === 'data-pinned')
+  }
+  expect(room()).toBe(false)
+  for (const present of [true, false]) {
+    toggle(true)
+    const second = shell.appendChild(panel.cloneNode() as Element)
+    for (const phase of present ? ['sending', 'failed'] as const : ['idle'] as const) {
+      stopState.phase = phase
+      await w.vm.$nextTick()
+      expect(room()).toBe(!present)
+    }
+    second.remove()
+    await Promise.resolve()
+    expect(room()).toBe(!present)
+    toggle(false)
+    await Promise.resolve()
+    expect(room()).toBe(present)
+  }
+  toggle(true)
+  stopState.phase = 'sending'
+  await w.vm.$nextTick()
+  w.destroy()
+  panel.remove()
+  await Promise.resolve()
+  expect(room()).toBe(false)
+})

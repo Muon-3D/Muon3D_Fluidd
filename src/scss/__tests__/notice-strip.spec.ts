@@ -14,16 +14,10 @@ function withHas (supported: boolean, narrow = false, short = false) {
     if (supported) rule.replaceWith(...rule.nodes!)
     else rule.remove()
   })
-  if (narrow) {
-    root.walkAtRules('media', rule => {
-      if (rule.params === '(width < 400px)' || rule.params === '(width < 600px)') rule.replaceWith(...rule.nodes!)
-    })
-  }
-  if (short) {
-    root.walkAtRules('media', rule => {
-      if (rule.params.includes('height <')) rule.replaceWith(...rule.nodes!)
-    })
-  }
+  root.walkAtRules('media', rule => {
+    const phone = ['(width < 400px)', '(width < 600px)'].includes(rule.params)
+    if ((narrow && phone) || (short && rule.params.includes('height <'))) rule.replaceWith(...rule.nodes!)
+  })
   return root.toString()
 }
 
@@ -36,6 +30,7 @@ describe('KAN-14806 notice strip', () => {
     sheet.textContent = withHas(true, true)
     document.head.append(sheet)
     app.className = 'v-application muon-shell'
+    app.setAttribute('data-notice-room', '')
     app.innerHTML = `<div class="stop-notice">
       <i class="stop-notice__icon"></i>
       <div class="stop-notice__text stop-notice__text--paired"><strong>Title</strong><span>Detail</span></div>
@@ -160,7 +155,7 @@ describe('KAN-14806 notice strip', () => {
     expect(style('[data-tid="stop-not-mine"]').display).not.toBe('none')
   })
 
-  it('reserves the same room for detached layers with or without a notice', () => {
+  it('uses only the opening decision for detached layers', () => {
     app.insertAdjacentHTML('beforeend', `<div class="v-dialog__content">
       <div class="v-dialog command-bar__dialog"></div>
       <div class="v-dialog printer-switch__sheet"></div>
@@ -169,22 +164,26 @@ describe('KAN-14806 notice strip', () => {
     <div class="v-menu__content menu-with-stop"></div>
     <div class="v-menu__content"><div class="acct-menu__stop"></div></div>
     <div class="v-menu__content"><div class="stop-menu__stop"></div></div>`)
-    const panels = app.querySelectorAll('.v-dialog, .v-menu__content')
-    const check = () => panels.forEach(panel => {
-      expect(getComputedStyle(panel).position).toBe('fixed')
-      expect(getComputedStyle(panel).maxHeight).toBe('var(--notice-room)')
-    })
-    check()
-    app.querySelector('.stop-notice')!.remove()
-    check()
+    const notice = app.querySelector('.stop-notice')!
+    for (const room of [true, false]) {
+      app.toggleAttribute('data-notice-room', room)
+      for (const present of [true, false]) {
+        if (present) app.append(notice)
+        else notice.remove()
+        app.querySelectorAll('.v-dialog, .v-menu__content').forEach(panel => {
+          expect(getComputedStyle(panel)).toMatchObject({ position: room ? 'fixed' : '', maxHeight: room ? 'var(--notice-room)' : '' })
+        })
+      }
+    }
   })
 
   it('aligns the list menu column at the right edge even on a wide touch screen', () => {
-    const row = readFileSync('src/components/printers/HomeListRow.vue', 'utf8')
-    const data = row.split('<style lang="scss" scoped>')[1].split('</style>')[0]
-    sheet.textContent = sass.renderSync({ data }).css.toString()
-    app.innerHTML = '<table><tr class="hrow"><td class="hrow__more"><button class="printer-more"></button></td></tr></table>'
+    app.insertAdjacentHTML('beforeend', '<table><tr><td class="hrow__more"></td></tr></table><div class="nearby-card"><button class="printer-more"></button></div>')
     expect(style('.hrow__more').textAlign).toBe('right')
+    expect(style('.printer-more').alignSelf).toBe('flex-end')
+    app.removeAttribute('data-notice-room')
+    expect(style('.hrow__more').textAlign).not.toBe('right')
+    expect(style('.printer-more').alignSelf).not.toBe('flex-end')
   })
 
   it('takes any extra space above a pinned card out of its scrolling panel', () => {
@@ -193,6 +192,9 @@ describe('KAN-14806 notice strip', () => {
     </div>`)
     expect(style('.home-card-menu').getPropertyValue('--pin-inset')).toContain('var(--notice-edge) - var(--pin-top)')
     expect(style('.home-card-menu__panel').maxHeight).toContain('var(--pin-room) - var(--pin-inset)')
+    app.removeAttribute('data-notice-room')
+    expect(style('.home-card-menu').getPropertyValue('--pin-inset')).toBe('')
+    expect(style('.home-card-menu__panel').maxHeight).toBe('')
   })
 
   it.each([
@@ -209,33 +211,24 @@ describe('KAN-14806 notice strip', () => {
     if (layer === 'home-card-menu') panel.setAttribute('data-pinned', '')
     panel.innerHTML = `<div class="${row}"></div>`
     app.append(panel)
-    expect(style('.stop-notice__icon').display).toBe('none')
+    for (const selector of ['.stop-notice__icon', '.stop-notice__close', '[data-tid="stop-not-mine"]']) expect(style(selector).display).toBe('none')
     expect(style('.stop-notice__text').display).not.toBe('none')
     expect(style('.stop-notice__strip').display).toBe('flex')
     expect(style('.stop-notice__strip b').flexShrink).toBe('0')
     expect(style('.stop-notice__strip bdi').textOverflow).toBe('ellipsis')
-    expect(style('.stop-notice__strip small').display).not.toBe('none')
-    expect(style('.stop-notice__strip small').whiteSpace).toBe('nowrap')
-    expect(style('strong').whiteSpace).toBe('nowrap')
-    expect(style('strong').textOverflow).toBe('ellipsis')
-    expect(style('.stop-notice__text span').position).toBe('absolute')
-    expect(style('.stop-notice__text span').display).not.toBe('none')
-    expect(style('.stop-notice__close').display).toBe('none')
-    expect(style('[data-tid="stop-not-mine"]').display).toBe('none')
-    expect(style('[data-tid="stop-try-again"]').display).not.toBe('none')
-    expect(style('[data-tid="stop-try-again"]').whiteSpace).toBe('normal')
-    expect(style('[data-tid="stop-try-again"]').minHeight).toBe('40px')
+    expect(style('.stop-notice__strip small')).toMatchObject({ display: 'block', whiteSpace: 'nowrap' })
+    expect(style('strong')).toMatchObject({ whiteSpace: 'nowrap', textOverflow: 'ellipsis' })
+    expect(style('.stop-notice__text span')).toMatchObject({ position: 'absolute', display: expect.not.stringMatching(/^none$/) })
+    expect(style('[data-tid="stop-try-again"]')).toMatchObject({ display: expect.not.stringMatching(/^none$/), whiteSpace: 'normal', minHeight: '40px' })
     panel.remove()
-    expect(style('.stop-notice__strip').display).toBe('flex')
     expect(style('.stop-notice__strip small').display).toBe('none')
-    expect(style('strong').whiteSpace).not.toBe('nowrap')
-    expect(style('.stop-notice__text').overflowY).toBe('auto')
-    expect(style('.stop-notice__close').display).not.toBe('none')
-    sheet.textContent = withHas(true)
-    expect(style('.stop-notice__strip').display).toBe('none')
-    expect(style('strong').whiteSpace).not.toBe('nowrap')
-    expect(style('.stop-notice__text').overflowY).toBe('auto')
-    expect(style('.stop-notice__close').display).not.toBe('none')
+    for (const phone of [true, false]) {
+      sheet.textContent = withHas(true, phone)
+      expect(style('.stop-notice__strip').display).toBe(phone ? 'flex' : 'none')
+      expect(style('strong').whiteSpace).not.toBe('nowrap')
+      expect(style('.stop-notice__text').overflowY).toBe('auto')
+      expect(style('.stop-notice__close').display).not.toBe('none')
+    }
   })
 
   // Glass has the larger list inset. A narrow card can wrap to three lines
@@ -246,7 +239,7 @@ describe('KAN-14806 notice strip', () => {
 
   it.each([[56, 'width < 600px'], [64, 'width >= 600px']])('releases the strip below a %ipx bar only if the padded row cannot fit', (bar, width) => {
     const overrides: string[] = []
-    parse(css).walkDecls('--notice-edge', decl => {
+    parse(css).walkDecls('top', decl => {
       if (decl.value !== 'var(--muon-bar-height)') return
       const media = decl.parent!.parent!
       if (media.type === 'atrule' && media.name === 'media') overrides.push(...media.params.split(','))
@@ -258,14 +251,14 @@ describe('KAN-14806 notice strip', () => {
     sheet.textContent = withHas(true, false, true)
     app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned>
       <div class="home-card-menu__panel"></div>
-    </div><div class="command-bar__dialog"><div class="command-bar"><div class="command-bar__list"></div></div></div>`)
+    </div><div class="v-dialog command-bar__dialog"><div class="command-bar"><div class="command-bar__list"></div></div></div>`)
     // jsdom discards custom properties in top. Check the winning compiled declaration.
     const tops: string[] = []
-    parse(sheet.textContent).walkRules('body .muon-shell .home-card-menu[data-pinned]', rule => {
+    parse(sheet.textContent).walkRules(/ \.home-card-menu\[data-pinned\]$/, rule => {
       rule.walkDecls('top', decl => { if (decl.important) tops.push(decl.value) })
     })
     expect(tops[tops.length - 1]).toBe('var(--muon-bar-height)')
-    expect(style('.home-card-menu__panel').maxHeight).toBe('var(--notice-room)')
+    expect(style('.home-card-menu__panel').maxHeight).toBe('calc(var(--notice-room) + 56px)')
     expect(style('.command-bar').overflowY).toBe('auto')
     expect(style('.command-bar__list').minHeight).toBe('48px')
   })
@@ -285,21 +278,19 @@ describe('KAN-14806 notice strip', () => {
       return { left, right, width, minWidth, maxWidth }
     }
     const normal = horizontal()
-    for (const has of [false, true]) {
-      sheet.textContent = withHas(has, false, true)
+    app.removeAttribute('data-notice-room')
+    sheet.textContent = withHas(true, false, true)
+    expect(style('.' + title).display).not.toBe('-webkit-box')
+    app.setAttribute('data-notice-room', '')
+    sheet.textContent = withHas(false, false, true)
+    expect(horizontal()).toEqual(normal)
+    sheet.textContent = withHas(true, false, true)
+    for (const previous of [true, false]) {
+      if (!previous) app.querySelector('.stop-notice')!.remove()
       expect(horizontal()).toEqual(normal)
-      if (!has) continue
-      for (const previous of [true, false]) {
-        if (!previous) app.querySelector('.stop-notice')!.remove()
-        expect(horizontal()).toEqual(normal)
-        expect(style('button.' + row).overflow).not.toBe('hidden')
-        expect(style('.stop-octagon').flexShrink).toBe('0')
-        const words = style('.' + title)
-        expect(words.overflow).toBe('hidden')
-        expect(words.display).toBe('-webkit-box')
-        expect(words.overflowWrap).toBe('anywhere')
-        expect(words.lineHeight).toBe('1.2')
-      }
+      expect(style('button.' + row).overflow).not.toBe('hidden')
+      expect(style('.stop-octagon').flexShrink).toBe('0')
+      expect(style('.' + title)).toMatchObject({ overflow: 'hidden', display: '-webkit-box', overflowWrap: 'anywhere', lineHeight: '1.2' })
     }
   })
 
@@ -336,13 +327,13 @@ describe('KAN-14806 notice strip', () => {
         <div class="command-bar"></div>
       </div></div>`)
     expect(style('.stop-notice').zIndex).toBe('')
-    expect(style('.printer-switch__menu').maxHeight).toBe('calc(var(--notice-room) - 56px)')
+    expect(style('.printer-switch__menu').maxHeight).toBe('var(--notice-room)')
     const search = app.querySelector('.command-bar__dialog')!
     for (const stop of [false, true, false]) {
       search.querySelector('.command-bar')!.innerHTML = stop ? '<button data-tid="command-estop"></button>' : ''
-      expect(style('.v-dialog__content').zIndex).toBe('10001')
-      expect(style('.command-bar__dialog').maxHeight).toBe('calc(var(--notice-room) - 56px)')
-      expect(style('.command-bar').maxHeight).toBe('calc(var(--notice-room) - 56px)')
+      expect(style('.v-dialog__content').zIndex).toBe(stop ? '10001' : '')
+      expect(style('.command-bar__dialog').maxHeight).toBe('var(--notice-room)')
+      expect(style('.command-bar').maxHeight).toBe('var(--notice-room)')
       expect(style('.stop-notice').zIndex).toBe('')
     }
     search.classList.remove('v-dialog--active')
@@ -350,32 +341,25 @@ describe('KAN-14806 notice strip', () => {
     app.querySelector('.stop-notice')!.remove()
     search.classList.add('v-dialog--active')
     expect(style('.v-dialog__content').zIndex).toBe('')
-    expect(style('.command-bar__dialog').maxHeight).toBe('calc(var(--notice-room) - 56px)')
+    expect(style('.command-bar__dialog').maxHeight).toBe('var(--notice-room)')
   })
 
-  it('keeps detached printer actions without a menu-with-stop class below the notice', () => {
-    app.insertAdjacentHTML('beforeend', `<div class="v-menu__content menuable__content__active">
-      <div class="v-list"><div class="v-list-item" data-action="open"><div class="v-list-item__icon"></div></div></div>
-    </div>`)
-    const menu = app.querySelector('.v-menu__content')!
-    expect(getComputedStyle(menu).zIndex).toBe('')
-    sheet.textContent = withHas(true, false, true)
-    expect(getComputedStyle(menu).zIndex).toBe('9999')
-    menu.insertAdjacentHTML('afterbegin', '<button class="menu-estop" data-action="estop"></button>')
-    expect(getComputedStyle(menu).zIndex).toBe('10001')
-    menu.querySelector('.menu-estop')!.remove()
+  it.each([
+    ['home-card-menu', 'home-card-menu__item--estop'],
+    ['v-menu__content menu-with-stop', 'menu-estop'],
+    ['v-menu__content', 'menu-estop']
+  ])('keeps %s below a notice only when it lacks a stop', (layer, row) => {
+    app.insertAdjacentHTML('beforeend', `<div class="${layer} menuable__content__active" data-pinned>
+      <div data-action="open"><div class="v-list-item__icon"></div></div></div>`)
+    const menu = app.lastElementChild!
+    for (const short of [false, true]) {
+      sheet.textContent = withHas(true, false, short)
+      expect(getComputedStyle(menu).zIndex).toBe('9999')
+      menu.insertAdjacentHTML('afterbegin', `<button class="${row}" data-action="estop"></button>`)
+      expect(getComputedStyle(menu).zIndex).toBe('10001')
+      menu.firstElementChild!.remove()
+    }
     app.querySelector('.stop-notice')!.remove()
     expect(getComputedStyle(menu).zIndex).toBe('')
-  })
-
-  it('keeps a connection panel or a tile with no stop below the verdict', () => {
-    sheet.textContent = withHas(true, false, true)
-    app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned></div>
-      <div class="v-menu__content menu-with-stop"></div>`)
-    for (const [selector, row] of [['.home-card-menu', 'home-card-menu__item--estop'], ['.menu-with-stop', 'menu-estop']]) {
-      expect(style(selector).zIndex).toBe('9999')
-      app.querySelector(selector)!.innerHTML = `<button class="${row}" data-action="estop"></button>`
-      expect(style(selector).zIndex).toBe('10001')
-    }
   })
 })

@@ -90,6 +90,7 @@
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress from '@/directives/stop-press'
+import { watchEffect } from 'vue'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
 import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress, savedThereNow, stripVerdict } from './stop-words'
@@ -105,7 +106,7 @@ const SHOWS_MS = 6000
  */
 @Component({ directives: { stopOnLanding, stopPress } })
 export default class StopNotice extends Vue {
-  private stopWatchingRoom: (() => void) | null = null
+  private stopWatchingRoom?: () => void
   state = stopState
   timer: number | null = null
 
@@ -238,51 +239,50 @@ export default class StopNotice extends Vue {
   }
 
   mounted () {
+    // Detached menus live under the shell. Observe only a pending change,
+    // until Vuetify releases the last layer or the notice reverses it.
+    const shell = this.$el.parentElement?.closest('.muon-shell')
     this.watchRoom()
+    if (!shell) return
+    watchEffect(cleanup => {
+      const present = this.state.phase !== 'idle'
+      if (shell.hasAttribute('data-notice-room') === present) return
+      const pending = new MutationObserver(sync)
+      function sync () {
+        if (shell?.querySelector('.v-dialog--active, .menuable__content__active, .home-card-menu[data-pinned]')) return
+        pending.disconnect()
+        shell?.toggleAttribute('data-notice-room', present)
+      }
+      cleanup(() => pending.disconnect())
+      pending.observe(shell, { subtree: true, childList: true, attributeFilter: ['class', 'data-pinned'] })
+      sync()
+    })
   }
 
-  updated () {
-    this.watchRoom()
-  }
+  updated () { this.watchRoom() }
 
   @Watch('$route.fullPath')
   onPageChange () {
-    if (!this.$refs.words) return
-    (this.$el as HTMLElement).style.removeProperty('--notice-space')
+    if (this.$refs.words) (this.$el as HTMLElement).style.removeProperty('--notice-space')
     this.watchRoom()
   }
 
-  // Measure only while the notice exists. Observe the page and individual lines, not
-  // the capped box whose height changes when the hint appears.
   watchRoom () {
     this.stopWatchingRoom?.()
-    this.stopWatchingRoom = null
+    this.stopWatchingRoom = undefined
     const words = this.$refs.words as HTMLElement | undefined
     if (!words || typeof ResizeObserver === 'undefined') return
     const notice = this.$el as HTMLElement
     const fit = () => {
-      // Only the phone layout and the fallback for a missing strip can scroll.
-      const style = getComputedStyle(notice)
-      if (style.display !== 'grid') return
+      if (getComputedStyle(notice).display !== 'grid') return
       // Use the page position so scrolling doesn't move the buttons under a press.
-      let space = ''
-      for (const button of Array.from(document.querySelectorAll('.printers .printer-more'))) {
-        const dots = button.getBoundingClientRect()
-        if (!dots.width) continue
-        const room = dots.top + window.scrollY - notice.getBoundingClientRect().top - 4
-        space = `${Math.floor(room)}px`
-        break
-      }
-      notice.style.setProperty('--notice-space', space)
-
-      // The hint shares the advice row and stays until this notice leaves the DOM.
+      const first = Array.from(document.querySelectorAll('.printers .printer-more')).find(el => el.getBoundingClientRect().width)
+      const top = first?.getBoundingClientRect().top
+      notice.style.setProperty('--notice-space', top == null ? '' : Math.floor(top + window.scrollY - notice.getBoundingClientRect().top - 4) + 'px')
       if (words.scrollHeight > words.clientHeight) notice.setAttribute('data-overflow', '')
     }
     const observer = new ResizeObserver(fit)
-    const main = document.querySelector('.muon-main')
-    if (main) observer.observe(main)
-    const printers = document.querySelector('.printers')
-    if (printers) observer.observe(printers)
+    document.querySelectorAll('.muon-main, .printers').forEach(el => observer.observe(el))
     for (const line of Array.from(words.children)) observer.observe(line)
     window.addEventListener('resize', fit)
     this.stopWatchingRoom = () => {

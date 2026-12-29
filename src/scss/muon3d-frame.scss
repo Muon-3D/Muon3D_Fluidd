@@ -797,8 +797,7 @@
   }
 }
 
-// KAN-14806. Reserve the same space from the moment a layer opens, even
-// before a notice arrives. A change of message must never move a row.
+// KAN-14806. Keep the verdict and retry above layers opened with a notice.
 @supports selector(:has(*)) {
   .muon-shell {
     --notice-edge: calc(var(--muon-bar-height) + 56px);
@@ -810,6 +809,17 @@
   }
 
   body .muon-shell .stop-notice {
+    .stop-notice__strip {
+      min-width: 0;
+      align-items: baseline;
+      column-gap: 5px;
+      line-height: 1.25;
+      white-space: nowrap;
+
+      b { flex-shrink: 0; }
+      bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    }
+
     @media (width < 600px) {
       top: calc(var(--muon-bar-height) + 4px);
       padding: 4px 10px;
@@ -826,20 +836,8 @@
       min-height: calc(var(--notice-title) + var(--notice-actions) + var(--notice-advice) + 20px);
       max-height: min(var(--notice-space, calc(var(--notice-room) / 2)), calc(var(--notice-room) - 72px - env(safe-area-inset-bottom, 0px)));
 
-      .stop-notice__strip {
-        grid-area: 1 / 2 / 2 / -1;
-        display: flex;
-        min-width: 0;
-        align-items: baseline;
-        column-gap: 5px;
-        line-height: 1.25;
-        white-space: nowrap;
-
-        b { flex-shrink: 0; }
-        bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-        small { display: none; }
-      }
-
+      .stop-notice__strip { grid-area: 1 / 2 / 2 / -1; display: flex; }
+      .stop-notice__strip small { display: none; }
       [data-tid="stop-try-again"], [data-tid="stop-not-mine"] {
         grid-area: 2 / 1 / 3 / 3;
         justify-self: start;
@@ -932,27 +930,10 @@
       display: flex;
       flex-wrap: wrap;
       flex: 1 1 auto;
-      min-width: 0;
-      align-items: baseline;
-      column-gap: 5px;
       line-height: 1.05;
-      white-space: nowrap;
 
-      b { flex-shrink: 0; }
-
-      bdi {
-        flex: 1 1 0;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      small {
-        display: block;
-        width: 100%;
-        font-size: max(12px, 0.75em);
-        white-space: nowrap;
-      }
+      bdi { flex: 1 1 0; }
+      small { display: block; width: 100%; font-size: max(12px, 0.75em); white-space: nowrap; }
     }
 
     // If the short wording failed, keep the original text scrollable above
@@ -1003,110 +984,92 @@
     }
   }
 
-  .muon-shell .v-menu__content.menu-with-stop,
-  .muon-shell .v-menu__content:has(.stop-menu__stop, .acct-menu__stop),
-  .muon-shell .printer-switch__menu,
-  .muon-shell .v-dialog.printer-switch__sheet,
-  .muon-shell .v-dialog__content .v-dialog.command-bar__dialog {
-    position: fixed !important;
-    top: var(--notice-edge) !important;
-    max-height: var(--notice-room) !important;
-    margin-block: 0 !important;
-  }
+  .acct-menu__title { display: contents; }
 
-  .muon-shell .v-dialog.command-bar__dialog.v-dialog--fullscreen {
-    height: var(--notice-room) !important;
-  }
-
-  .muon-shell .v-dialog.command-bar__dialog .command-bar {
-    max-height: min(640px, var(--notice-room));
-  }
-
-  .muon-shell .printer-switch__sheet .printer-switch__sheet-body,
-  .muon-shell .home-card-menu[data-pinned] .home-card-menu__flyout {
-    max-height: var(--notice-room);
-  }
-
-  // Keep the card's horizontal pin and shorten its scroll area by any
-  // space taken from the top, so the bottom stays clear of other dots.
-  body .muon-shell .home-card-menu[data-pinned] {
-    --pin-inset: max(0px, var(--notice-edge) - var(--pin-top));
-    top: max(var(--pin-top), var(--notice-edge)) !important;
-
-    .home-card-menu__panel:not(.home-card-menu__flyout) {
-      max-height: max(96px, var(--pin-room) - var(--pin-inset)) !important;
-    }
-  }
-
-  @media (height < 320px) {
-    // A connection submenu can replace the stop. TileActions without an
-    // entry still sets 10001 inline but omits the menu-with-stop class.
-    .muon-shell .home-card-menu[data-pinned],
-    .muon-shell .v-menu__content.menu-with-stop,
-    .muon-shell:has(.stop-notice) > :where(.v-menu__content:has([data-action] .v-list-item__icon)) {
-      z-index: 9999 !important;
-    }
-
-    .muon-shell .v-menu__content:has(.menu-estop) { z-index: 10001 !important; }
-    body .muon-shell .home-card-menu[data-pinned]:has(.home-card-menu__item--estop) { z-index: 10001 !important; }
-
-    // Leave the menu beside its opener. Three lines at 150% fit even
-    // the 96px pinned panel, with the action ahead of the name.
-    .muon-shell :is(.home-card-menu__item--estop, .menu-estop, .stop-menu__stop, .acct-menu__stop) {
-      .stop-octagon { flex-shrink: 0; }
-
-      :is(.home-card-menu__label, .menu-estop__title, .stop-menu__title, .acct-menu__title) {
-        display: -webkit-box;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 3;
-        min-width: 0;
-        overflow: hidden;
-        overflow-wrap: anywhere;
-        line-height: 1.2;
-      }
-    }
-  }
-
-  // Budget for the same row before a menu opens, even at 150% text.
-  // A narrow card wraps to three 21px lines at 1.5, plus the list's
-  // 6px insets and the 4px gap. This exceeds the dense row (2rem + 16px).
-  $row: ceil(3 * 21px * 1.5) + 6px + 4px + 6px;
-  @media (width < 600px) and (height < #{56px + 56px + $row}),
-         (width >= 600px) and (height < #{64px + 56px + $row}) {
-    .muon-shell { --notice-edge: var(--muon-bar-height); }
-
-    // Keep the horizontal pin. The usual 72px top and 96px panel
-    // can each clip the enlarged first entry with the keyboard up.
-    body .muon-shell .home-card-menu[data-pinned] {
-      top: var(--muon-bar-height) !important;
-
-      .home-card-menu__panel:not(.home-card-menu__flyout) {
-        max-height: var(--notice-room) !important;
-      }
-    }
-
-    // Reserve the strip from opening to close. A result can come and go
-    // while typing, so it must never choose the dialog's layer or position.
-    .muon-shell:has(.stop-notice) :is(.v-dialog__content:has(.v-dialog--active.command-bar__dialog)) {
+  // A late notice changes stacking only. Menus containing stops already
+  // stand at 10001. The connection panel can replace the stop in a card.
+  .muon-shell:has(.stop-notice) {
+    :is(.v-dialog__content:has(.v-dialog--active.command-bar__dialog [data-tid="command-estop"])) {
       z-index: 10001 !important;
     }
 
-    .muon-shell .printer-switch__menu,
-    .muon-shell .v-dialog.printer-switch__sheet,
-    .muon-shell .v-dialog__content .v-dialog.command-bar__dialog {
-      top: calc(var(--notice-edge) + 56px) !important;
-      max-height: calc(var(--notice-room) - 56px) !important;
+    .home-card-menu[data-pinned],
+    .v-menu__content.menu-with-stop,
+    > :where(.v-menu__content:has([data-action] .v-list-item__icon)) { z-index: 9999 !important; }
+
+    :is(.v-menu__content:has(.menu-estop)),
+    :is(.home-card-menu[data-pinned]:has(.home-card-menu__item--estop)) { z-index: 10001 !important; }
+  }
+
+  // StopNotice changes this attribute only between layers.
+  .muon-shell[data-notice-room] {
+    // Keep dots in the same column across saved and nearby printers.
+    .hrow__more { text-align: right; }
+    .nearby-card .printer-more { align-self: flex-end; }
+
+    .v-menu__content.menu-with-stop,
+    .v-menu__content:has(.stop-menu__stop, .acct-menu__stop),
+    .printer-switch__menu,
+    .v-dialog.printer-switch__sheet,
+    .v-dialog__content .v-dialog.command-bar__dialog {
+      position: fixed !important;
+      top: var(--notice-edge) !important;
+      max-height: var(--notice-room) !important;
+      margin-block: 0 !important;
     }
 
-    .muon-shell .v-dialog.command-bar__dialog .command-bar,
-    .muon-shell .printer-switch__sheet .printer-switch__sheet-body {
-      max-height: calc(var(--notice-room) - 56px);
+    .v-dialog.command-bar__dialog.v-dialog--fullscreen { height: var(--notice-room) !important; }
+    .v-dialog.command-bar__dialog .command-bar { max-height: min(640px, var(--notice-room)); }
+    .printer-switch__sheet .printer-switch__sheet-body,
+    .home-card-menu[data-pinned] .home-card-menu__flyout { max-height: var(--notice-room); }
+
+    // Keep the horizontal pin and the bottom clearance to other dots.
+    .home-card-menu[data-pinned] {
+      --pin-inset: max(0px, var(--notice-edge) - var(--pin-top));
+      top: max(var(--pin-top), var(--notice-edge)) !important;
+
+      .home-card-menu__panel:not(.home-card-menu__flyout) {
+        max-height: max(96px, var(--pin-room) - var(--pin-inset)) !important;
+      }
     }
 
-    // Let the footer scroll away before it squeezes out the result.
-    .muon-shell .command-bar__dialog .command-bar {
-      overflow-y: auto;
-      .command-bar__list { min-height: 48px; }
+    @media (height < 320px) {
+      :is(.home-card-menu__item--estop, .menu-estop, .stop-menu__stop, .acct-menu__stop) {
+        .stop-octagon { flex-shrink: 0; }
+
+        :is(.home-card-menu__label, .menu-estop__title, .stop-menu__title, .acct-menu__title) {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 3;
+          min-width: 0;
+          overflow: hidden;
+          overflow-wrap: anywhere;
+          line-height: 1.2;
+        }
+      }
+    }
+
+    // Three enlarged lines, insets and gap. Release the strip for menus
+    // only if the first row would be clipped. Search can scroll its footer.
+    $row: ceil(3 * 21px * 1.5) + 6px + 4px + 6px;
+    @media (width < 600px) and (height < #{56px + 56px + $row}),
+           (width >= 600px) and (height < #{64px + 56px + $row}) {
+      .v-menu__content.menu-with-stop,
+      .v-menu__content:has(.stop-menu__stop, .acct-menu__stop),
+      .home-card-menu[data-pinned] {
+        top: var(--muon-bar-height) !important;
+        max-height: calc(var(--notice-room) + 56px) !important;
+      }
+
+      .home-card-menu[data-pinned] .home-card-menu__panel:not(.home-card-menu__flyout) {
+        max-height: calc(var(--notice-room) + 56px) !important;
+      }
+
+      .v-dialog.command-bar__dialog .command-bar {
+        max-height: var(--notice-room);
+        overflow-y: auto;
+        .command-bar__list { min-height: 48px; }
+      }
     }
   }
 }
