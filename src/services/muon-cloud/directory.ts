@@ -187,7 +187,7 @@ function fromLanHealth (h: LanHealth | undefined): PrinterHealth {
 
 export function healthLabel (h: PrinterHealth): string {
   switch (h) {
-    case 'unconfirmed': return listingText('silent')
+    case 'unconfirmed': return listingText('checking')
     case 'online': return 'Online'
     case 'printing': return 'Printing'
     case 'paused': return 'Paused'
@@ -541,6 +541,9 @@ export function printerDirectory (input: DirectorySources): Directory {
     } else if (heard(e.nearby)) {
       e.health = 'nearby'
       e.detail = NEARBY_DETAIL
+    } else if (e.cloud && !e.cloud.online) {
+      // A listing is no new evidence about a printer the console has lost.
+      continue
     } else if (e.beside) {
       e.health = 'unconfirmed'
       e.detail = listingLabel(e.beside, src.lanAccess)
@@ -554,7 +557,7 @@ export function printerDirectory (input: DirectorySources): Directory {
   // has asked for it everywhere the service knows it to be, and nothing answered, it isn't called that any more.
   for (const e of [...cloud, ...local, ...found]) {
     const id = e.cloud?.id ?? e.endpointId
-    if (id && !e.active && !e.lan && !e.cloud?.online && !heard(e.nearby) && !src.status[id]?.reachable && !besideBrowser(id) && e.route !== 'bluetooth' && src.elsewhere?.(id)) e.elsewhere = true
+    if (id && !e.active && !e.lan && !e.cloud && !heard(e.nearby) && !src.status[id]?.reachable && !besideBrowser(id) && e.route !== 'bluetooth' && src.elsewhere?.(id)) e.elsewhere = true
   }
 
   // By its key, whatever its card says of it: the locked, the ones only heard over Bluetooth, and the open one too.

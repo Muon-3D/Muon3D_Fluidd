@@ -128,12 +128,12 @@ const listing = (over: Partial<DirectorySources> = {}) => printersPage({
 it('KAN-14831: an unconfirmed listing is only in All and keeps its opening route', () => {
   const page = listing()
   const [tile] = page.found
-  expect(tile.entry).toMatchObject({ health: 'unconfirmed', detail: 'Not reachable from here', host: listed.localAddrs[0], row: { action: 'open' } })
-  expect(tile).toMatchObject({ state: 'unconfirmed', tone: 'off', label: 'Not reachable from here' })
+  expect(tile.entry).toMatchObject({ health: 'unconfirmed', detail: 'Checking', host: listed.localAddrs[0], row: { action: 'open' } })
+  expect(tile).toMatchObject({ state: 'unconfirmed', tone: 'off', label: 'Checking' })
   expect(page.counts.found).toBe(0)
   expect(page.welcome).toBe(false)
-  expect(cardStatePill(tile)).toEqual({ label: 'Not reachable from here', tone: 'off' })
-  expect(rowDetail(tile, false)).toBe('Not reachable from here')
+  expect(cardStatePill(tile)).toEqual({ label: 'Checking', tone: 'off' })
+  expect(rowDetail(tile, false)).toBe('Checking')
   expect(rowDetail(tile, true)).toBe('Checking')
   expect(buildStatusStrip([tile]).items.map(i => i.label)).toEqual(['All · 1', '0 online'])
   expect(matchesStatusFilter(tile, 'finishing', new Set([tile.key]))).toBe(false)

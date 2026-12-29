@@ -272,12 +272,12 @@ export default class SignedOut extends Vue {
       // The service supplies candidates. This page hasn't read their status over HTTPS.
       if (pageIsSecure()) {
         const access = await localNetworkPermission()
-        for (const printer of this.nearby) printer.status = listingLimit(printer.id, access) ?? listingText('silent')
+        for (const printer of this.nearby) printer.status = listingLimit(printer.id, access) ?? listingText('checking')
         return
       }
       await Promise.all(this.nearby.map(async printer => {
         if (!printer.host) {
-          printer.status = listingText('silent')
+          printer.status = listingText('checking')
           return
         }
         const health = await printerHealth(`http://${printer.host}`)

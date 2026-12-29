@@ -27,7 +27,8 @@ export function listingLabel (row: CloudNearbyPrinter, access?: LocalAccess): st
   const { here, lan, name } = triesOf(row.printerId)
   if (access === 'denied' || name === 'blocked') return listingText('blocked')
   if (row.identityCheck === 'checking' || name === 'asking' || lan === 'asking' || here === 'asking') return listingText('checking')
-  return listingLimit(row.printerId, access) ?? listingText('silent')
+  const failed = row.identityCheck === 'silent' || here === 'no' || lan === 'failed' || name === 'unreachable' || name === 'late'
+  return listingLimit(row.printerId, access) ?? listingText(failed ? 'silent' : 'checking')
 }
 
 /** These ranges are also ordinary LANs. Neither silence nor another printer answering proves a different network. */
