@@ -70,6 +70,7 @@ describe('route hold on the hosted page', () => {
   })
 
   it('a picked Connect locally that cannot connect stays local: held, told, no tab, no other route tried', async () => {
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => ({}) } })
     chooseRouteMode('p1', 'cloud')
     const c = { ...component(), routeProblem: null as { line: string, choices: Array<{ id: string }> } | null, routeProblemEntry: null, failRoute: methods.failRoute }
     await methods.connectLocal.call(c, entry())
@@ -77,6 +78,7 @@ describe('route hold on the hosted page', () => {
     expect(routeMode('p1')).toBe('lan')
     expect(c.routeProblem?.line).toMatch(/This browser can't reach Boxwood/)
     expect(c.routeProblem?.choices.map(x => x.id)).toEqual(expect.arrayContaining(['cloud', 'bluetooth', 'muon-local']))
+    delete (navigator as any).bluetooth
     expect(c.connectCloud).not.toHaveBeenCalled()
     expect(c.connectOverBluetooth).not.toHaveBeenCalled()
   })

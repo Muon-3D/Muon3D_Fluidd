@@ -1198,7 +1198,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const onNetwork = why === 'rebinding' || (why === 'blocked' && !!besideAddrs(idOf(e)).length)
     if (asks && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect anyway' })
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
-    const webBluetooth = !(onNetwork || own?.nothingLeft) || bluetoothSupport().supported
+    // Never a button the browser can't do: Safari and Firefox have no Web Bluetooth (KAN-14831).
+    const webBluetooth = bluetoothSupport().supported
     if (picked === 'bluetooth' && idOf(e)) {
       choices.push({ id: 'search-bluetooth', label: 'Try again' })
     }
