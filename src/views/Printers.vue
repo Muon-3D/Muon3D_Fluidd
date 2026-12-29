@@ -1237,8 +1237,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   choicesFor (tiles: PrinterTile[]): FoundChoice[] {
     return tiles
-      .filter(t => t.entry.row?.action === 'open' && !!t.entry.host && (!t.entry.beside || !!t.entry.lan || t.state === 'here'))
-      .map(t => ({ key: t.key, name: t.name, detail: t.entry.host ?? t.detail }))
+      .filter(t => t.entry.row?.action === 'open' && !!t.entry.host)
+      .map(t => t.entry.beside && !t.entry.lan && t.state !== 'here'
+        ? { key: t.key, name: t.name, detail: t.label, unconfirmed: true }
+        : { key: t.key, name: t.name, detail: t.entry.host ?? t.detail })
   }
 
   /** The popup's search: the scan, or the nearby list still being read (all there is on the hosted page). */

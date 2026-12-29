@@ -25,6 +25,7 @@ export function listingLimit (id: string, access?: LocalAccess): string | null {
 
 export function listingLabel (row: CloudNearbyPrinter, access?: LocalAccess): string {
   const { here, lan, name } = triesOf(row.printerId)
+  if (access === 'denied' || name === 'blocked') return listingText('blocked')
   if (row.identityCheck === 'checking' || name === 'asking' || lan === 'asking' || here === 'asking') return listingText('checking')
   return listingLimit(row.printerId, access) ?? listingText('silent')
 }

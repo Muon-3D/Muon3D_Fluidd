@@ -129,6 +129,17 @@ describe('PrinterSwitcher', () => {
       w.destroy()
     })
 
+    // KAN-14831: searching by name must not change the kind of evidence.
+    it('KAN-14831: the filtered switcher keeps the listing state and a neutral heading', async () => {
+      const row = { ...e('f', 'M1', 'found'), health: 'unconfirmed', detail: 'Checking', beside: {} }
+      const w = await open({ cloud: [], local: [], found: [row] })
+      await w.setData({ query: 'M1' })
+      const found = w.get('[data-tid=switcher-found]')
+      expect(found.text()).not.toContain('Found on this network')
+      expect(found.get('printer-card-stub').props('entry')).toMatchObject({ health: 'unconfirmed', detail: 'Checking' })
+      w.destroy()
+    })
+
     it('keeps the search, All printers and Add a printer', async () => {
       const w = await open({ cloud: [], local: [], found: [] })
       expect(w.find('[data-tid="find-printer"]').exists()).toBe(true)

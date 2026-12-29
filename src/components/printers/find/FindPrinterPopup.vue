@@ -170,6 +170,7 @@ export interface FindFound {
   key: string;
   name: string;
   detail: string;
+  unconfirmed?: boolean;
 }
 
 /** How long to wait for a search to start before treating the first one as over. */
@@ -220,7 +221,9 @@ export default class FindPrinterPopup extends Vue {
   }
 
   get status () {
-    return findStatus(this.phase, { unfinished: this.unfinished, network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
+    const status = findStatus(this.phase, { unfinished: this.unfinished, network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
+    if (this.found.some(f => f.unconfirmed)) status.detail = ''
+    return status
   }
 
   get bluetooth () {
