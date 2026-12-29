@@ -12,9 +12,25 @@ import checker from 'vite-plugin-checker'
 import version from './vite.config.inject-version'
 import startup, { offlineSet } from './vite.config.startup'
 import dns from 'dns/promises'
-import { cpSync, realpathSync } from 'fs'
+import { cpSync, readFileSync, realpathSync } from 'fs'
+import { controlEntry } from './scripts/control-entry.mjs'
 import { muonLinkWeb } from './tools/muon-link-web'
 import { onlyUsedUtilities } from './vite.config.utility-css'
+
+// Control must mount without waiting for either of the shared assets.
+const inlineControlHeader: Plugin = {
+  name: 'inline-control-header',
+  transformIndexHtml: {
+    order: 'pre',
+    handler (html, context) {
+      if (path.resolve(context.filename) !== path.resolve(__dirname, 'index.html')) return html
+      const asset = (name: string) => readFileSync(path.join(__dirname, 'public/img/muon/v1', name), 'utf8')
+      return controlEntry(html)
+        .replace('<script src="/img/muon/v1/muon3d.theme.js"></script>', () => `<script>${asset('muon3d.theme.js')}</script>`)
+        .replace('<link rel="stylesheet" href="/img/muon/v1/header.css">', () => `<style>${asset('header.css')}</style>`)
+    }
+  }
+}
 
 // Fix for incorrect typings on vite-plugin-monaco-editor
 const isObjectWithDefaultFunction = (module: unknown): module is { default: typeof monacoEditorPluginModule } => (
@@ -76,6 +92,7 @@ export default defineConfig(async ({ command, mode }) => {
 
   return {
   plugins: [
+    inlineControlHeader,
     muonLinkWeb(),
     copyScenes(),
     VitePWA({
@@ -101,27 +118,27 @@ export default defineConfig(async ({ command, mode }) => {
         name: 'Muon3D',
         short_name: 'Muon3D',
         description: 'The web interface for your Muon3D printer',
-        theme_color: '#1A1F22',
-        background_color: '#000000',
+        theme_color: '#141414',
+        background_color: '#141414',
         icons: [
           {
-            src: 'img/icons/android-chrome-192x192.png',
+            src: 'img/icons/icon-192.png',
             sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: 'img/icons/android-chrome-512x512.png',
+            src: 'img/icons/icon-512.png',
             sizes: '512x512',
             type: 'image/png'
           },
           {
-            src: 'img/icons/android-chrome-maskable-192x192.png',
+            src: 'img/icons/icon-maskable-192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'maskable'
           },
           {
-            src: 'img/icons/android-chrome-maskable-512x512.png',
+            src: 'img/icons/icon-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable'
@@ -133,8 +150,8 @@ export default defineConfig(async ({ command, mode }) => {
             url: '/configure',
             icons: [
               {
-                src: 'img/icons/shortcut-configuration-96x96.png',
-                sizes: '96x96',
+                src: 'img/icons/icon-192.png',
+                sizes: '192x192',
                 type: 'image/png'
               }
             ]
@@ -144,8 +161,8 @@ export default defineConfig(async ({ command, mode }) => {
             url: '/settings',
             icons: [
               {
-                src: 'img/icons/shortcut-settings-96x96.png',
-                sizes: '96x96',
+                src: 'img/icons/icon-192.png',
+                sizes: '192x192',
                 type: 'image/png'
               }
             ]

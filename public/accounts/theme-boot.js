@@ -1,20 +1,13 @@
-(function () {
-  var mode = 'dark'
-  try {
-    var stored = window.localStorage.getItem('muon3d.theme')
-    if (stored === 'light' || stored === 'dark' || stored === 'auto') {
-      mode = stored
-    }
-  } catch (e) {}
-  var resolved = mode === 'auto'
-    ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : mode
-  var html = document.documentElement
-  html.dataset.theme = resolved
-  html.dataset.m3dStyle = 'glass'
-  var body = document.body
-  if (body) {
-    body.classList.remove('theme--light', 'theme--dark')
-    body.classList.add('theme--' + resolved)
+// The head already chose the theme. Apply it to Vuetify as soon as the body exists.
+;(function (theme, root, body) {
+  function apply (scheme) {
+    const dark = scheme === 'dark'
+    root.style.setProperty('--v-primary-base', dark ? '#80D6D1' : '#2E8580')
+    body.classList.toggle('theme--dark', dark)
+    body.classList.toggle('theme--light', !dark)
   }
-})()
+  root.dataset.m3dStyle = 'glass'
+  body.classList.add('v-application')
+  apply(theme?.resolved || root.dataset.theme)
+  theme?.subscribe((_, scheme) => apply(scheme))
+})(window.muonTheme, document.documentElement, document.body)

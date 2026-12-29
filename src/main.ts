@@ -56,7 +56,7 @@ import { ColorSetPlugin } from './plugins/colorSet'
 import { ConfirmPlugin } from './plugins/confirm'
 
 // Main App component
-import App from './App.vue'
+import { controlRoot } from './services/suite/control-root'
 import { LOADER_ID, setLoaderProgress, startupState } from './services/startup/loader'
 import { readSnapshot, renderCachedState } from './services/startup/snapshot'
 import { afterFirstPaint, fetchFirstPage, fetchOnPointing, prefetchRoutes } from './services/startup/idle'
@@ -120,6 +120,7 @@ store.commit('config/setRestoredUiStyle', restoreUiStyle())
 
 followMotionSetting()
 followStartup(store)
+window.muonTheme?.subscribe(() => store.dispatch('config/applyAppearance'))
 
 // Behind VITE_CONTROL_FIRST_PAINT: the rim and the printed wordmark take the loader's place until start-up is done.
 if (firstPaintEnabled()) startFirstPaint()
@@ -131,7 +132,7 @@ const mountApp = () => {
     router,
     store,
     vuetify,
-    render: (h) => h(App)
+    render: (h) => h(controlRoot)
   }).$mount('#app')
 
   // The next pages are fetched ahead: the likely ones once this one stands still, any other when it is pointed at.

@@ -56,10 +56,10 @@
       data-tid="slice-opening"
     >
       <span
-        class="slice-view__spinner"
+        class="mh-loading"
         aria-hidden="true"
       />
-      Opening the slicer…
+      <span class="d-sr-only">Opening the slicer…</span>
     </div>
 
     <print-confirm-dialog
@@ -663,31 +663,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   .slice-view__opening {
     position: absolute;
     inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    color: var(--m3d-text-muted);
-    font-size: 14px;
-  }
-
-  .slice-view__spinner {
-    width: 28px;
-    height: 28px;
-    border: 3px solid var(--m3d-border);
-    border-top-color: var(--m3d-accent);
-    border-radius: 50%;
-    animation: slice-opening 0.9s linear infinite;
-  }
-
-  @keyframes slice-opening {
-    to { transform: rotate(360deg); }
-  }
-
-  :root.m3d-reduced-motion {
-    .slice-view__spinner {
-      animation: none;
-    }
+    display: grid;
+    place-items: center;
   }
 </style>

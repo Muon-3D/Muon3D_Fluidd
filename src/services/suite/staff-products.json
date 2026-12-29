@@ -1,0 +1,5 @@
+[
+  { "id": "fleet", "roles": ["custodian", "staff"] },
+  { "id": "admin", "roles": ["beta_manager", "custodian", "kb_editor", "moderator", "obs_admin", "observer", "sales", "staff", "support", "warranty_agent"] },
+  { "id": "observability", "roles": ["custodian", "obs_admin", "observer", "staff"] }
+]

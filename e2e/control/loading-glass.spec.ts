@@ -19,6 +19,9 @@ const loaderLook = (page: Page) => page.locator('#muon-loader').evaluate(el => {
     fillWidth: fill.getBoundingClientRect().width,
     fillLayoutWidth: fill.offsetWidth,
     barWidth: bar.offsetWidth,
+    barHeight: bar.offsetHeight,
+    mark: bar.parentElement?.matches('.mh-loading'),
+    placeholder: getComputedStyle(bar.parentElement!, '::after').content,
     fillTransition: getComputedStyle(fill).transitionProperty
   }
 })
@@ -73,6 +76,10 @@ test('the loading bar grows by transform: its box stays full width while it fill
   await page.waitForTimeout(400)
   const look = await loaderLook(page)
   release()
+  expect(look.mark).toBe(true)
+  expect(look.placeholder).toBe('none')
+  expect(look.barWidth).toBe(132)
+  expect(look.barHeight).toBe(3)
   expect(look.fillLayoutWidth).toBe(look.barWidth)
   expect(look.fillWidth).toBeGreaterThan(look.barWidth * 0.35)
   expect(look.fillWidth).toBeLessThan(look.barWidth * 0.45)
