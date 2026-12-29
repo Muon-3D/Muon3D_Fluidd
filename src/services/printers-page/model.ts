@@ -1,4 +1,5 @@
-import { HeaterHistory, heaterHistory, heaterText, heaterWord, type HeaterTile, type Translator } from '@/services/heater'
+import { foreignTemperature } from '@/services/foreign-printers/temperatures'
+import { HeaterHistory, heaterText, heaterWord, type HeaterTile, type Translator } from '@/services/heater'
 import type { Directory, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { keyOf } from '@/services/muon-cloud/new-key'
 import type { PrinterStatus } from '@/services/muon-cloud/state'
@@ -327,10 +328,14 @@ function statusTemps (s?: PrinterStatus): TileTemps | null {
 function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, temps: TileTemps | null, status: PrinterStatus | undefined, now: number): string[] {
   if (!temps || state === 'locked') return []
   const words = src.words ?? {}
-  const polled = !e.active && !e.foreign
+  if (e.foreign) {
+    const { record, status } = e.foreign
+    return status ? status.temps.map(t => `${heaterWord(words, t.id)} ${foreignTemperature(words, record, status, t, now)}`) : []
+  }
+  const polled = !e.active
   const stale = ['offline', 'unreachable', 'reconnecting', 'connecting'].includes(state) ||
     (polled && (!status?.reachable || status.state?.startsWith('klipper ') || !Number.isFinite(status.updatedAt) || now - status.updatedAt >= HEATER_FRESH_MS))
-  let history = e.foreign ? heaterHistory(e.foreign.record) : src.heaterHistory?.get(e.key)
+  let history = src.heaterHistory?.get(e.key)
   if (!history) {
     history = new HeaterHistory()
     src.heaterHistory?.set(e.key, history)

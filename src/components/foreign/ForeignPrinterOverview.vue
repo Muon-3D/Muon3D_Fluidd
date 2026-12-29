@@ -89,7 +89,8 @@
 </template>
 
 <script lang="ts">
-import { heaterHistory, heaterText } from '@/services/heater'
+import { heaterWord } from '@/services/heater'
+import { foreignTemperature } from '@/services/foreign-printers/temperatures'
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import { EventBus } from '@/eventBus'
@@ -122,14 +123,11 @@ export default class ForeignPrinterOverview extends Mixins(StateMixin) {
   }
 
   temperatureText (reading: ForeignTemp) {
-    const status = this.status
-    const r = heaterHistory(this.record!).read(reading.id, { temperature: reading.actual, target: reading.target },
-      status.state === 'printing', status.state === 'offline' || status.state === 'connecting')
-    return heaterText(this, r, 0).withTarget
+    return foreignTemperature(this, this.record!, this.status, reading, Date.now(), true)
   }
 
   temperatureName (id: ForeignTemp['id']) {
-    return id[0].toUpperCase() + id.slice(1)
+    return heaterWord(this, id)
   }
 
   duration (seconds: number) {
