@@ -950,6 +950,13 @@ export default defineComponent({
       }
     }
 
+    function rejectAuthenticator (err: unknown) {
+      totpRejections.value++
+      if (err instanceof ApiProblem && [403, 429].includes(err.status)) totpError.value = confirmationMessage(err)
+      else if (err instanceof ApiProblem && err.status === 400) totpError.value = 'That code didn’t work. Enter a new code and try again.'
+      else totpError.value = changeMessage(err)
+    }
+
     async function confirmTwoStep () {
       if (totpBusy.value || !totpCode.value.trim()) return
       totpBusy.value = true
@@ -959,10 +966,7 @@ export default defineComponent({
         if (!res) return
         await showCodes(res, 'two_step_on')
       } catch (err) {
-        totpRejections.value++
-        totpError.value = err instanceof ApiProblem && [403, 429].includes(err.status)
-          ? confirmationMessage(err)
-          : 'That code didn’t work. Enter a new code and try again.'
+        rejectAuthenticator(err)
       } finally {
         totpBusy.value = false
       }
@@ -1036,10 +1040,7 @@ export default defineComponent({
         showToast({ kind: 'success', text: 'Two-step verification turned off.' })
         await page.refreshMe()
       } catch (err) {
-        totpRejections.value++
-        totpError.value = err instanceof ApiProblem && [403, 429].includes(err.status)
-          ? confirmationMessage(err)
-          : 'That code didn’t work. Enter a new code and try again.'
+        rejectAuthenticator(err)
       } finally {
         totpBusy.value = false
       }

@@ -128,3 +128,19 @@ it('updates the page when recovery codes are no longer available', async () => {
   expect(page.get(setup).text()).toBe('Turn on')
   expect(toastState.items[0].text).toBe('Check your settings and try again.')
 })
+
+it.each(['confirm', 'off'])('distinguishes a service interruption from an incorrect code on %s', async action => {
+  const state = memberState()
+  state.signedIn!.twoStep = action === 'off'
+  const { page, settle } = await memberPage(AccountSecurityPage, state, (path, init) => {
+    if (path === totp && init.method === 'POST') return Response.json({ secret: '•', otpauth_url: '' })
+    if (path === totp + '/confirm' || (path === totp && init.method === 'DELETE')) return problem(503, 'fixture_detail')
+  })
+  await page.get(setup).trigger('click')
+  await settle()
+  await page.get('.code-boxes input').setValue('012345')
+  await page.findAll('.a-dialog button').wrappers.find(b => b.text() === (action === 'off' ? 'Turn off' : 'Turn on'))!.trigger('click')
+  await settle()
+  expect(page.get('.a-dialog').text()).toContain('Check your settings and try again.')
+  expect(page.text()).not.toContain('fixture_detail')
+})

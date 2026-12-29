@@ -15,7 +15,16 @@
       :code="'code' in issue ? issue.code : undefined"
       :request-id="'requestId' in issue ? issue.requestId || undefined : undefined"
     >
-      {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+      <template v-if="issue.kind === 'limited'">
+        {{ words.wait }}
+        <Countdown
+          :retry-after-s="issue.seconds"
+          @done="issue = null"
+        />
+      </template>
+      <template v-else>
+        {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+      </template>
     </InlineAlert>
     <p
       v-if="sent"
@@ -27,6 +36,7 @@
     <AuthButton
       v-else
       :loading="busy"
+      :disabled="!!issue && issue.kind === 'limited'"
       @click="reset"
     >
       Reset your password
@@ -44,6 +54,8 @@
 import { defineComponent, getCurrentInstance, onMounted, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
+import Countdown from '../components/Countdown.vue'
+import { words } from '../services/words'
 import InlineAlert from '../components/InlineAlert.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { clearCancelState, takeCancelState } from '../services/link-cancel'
@@ -54,7 +66,7 @@ const serverCopy = 'Something went wrong on our side. Try again.'
 
 export default defineComponent({
   name: 'LinkCancelled',
-  components: { AuthButton, AuthLayout, InlineAlert },
+  components: { AuthButton, AuthLayout, Countdown, InlineAlert },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const state = takeCancelState()
@@ -66,11 +78,17 @@ export default defineComponent({
 
     onMounted(() => { document.title = "We've cancelled this link · MUON3D" })
 
+    function restart () {
+      clearCancelState()
+      const params = state?.continuePath ? { continueTo: state.continuePath } : undefined
+      vm.$router.push({ name: 'SignIn', params, query: { reset: '1' } })
+    }
+
     async function reset () {
-      if (busy.value) return
+      if (busy.value || issue.value?.kind === 'limited') return
       // Without a ticket (the page was reloaded) the sign-in page offers the reset itself.
       if (!state?.ticket) {
-        vm.$router.push({ path: '/signin', query: { reset: '1' } })
+        restart()
         return
       }
       busy.value = true
@@ -80,8 +98,8 @@ export default defineComponent({
         clearCancelState()
         sent.value = true
       } catch (error) {
-        if (error instanceof ApiProblem && error.status === 401) vm.$router.push({ path: '/signin', query: { reset: '1' } })
-        else issue.value = signInIssue(error, false)
+        if (error instanceof ApiProblem && (error.status === 401 || error.code === 'reset_restart_required')) restart()
+        else issue.value = signInIssue(error)
       } finally {
         busy.value = false
       }
@@ -91,7 +109,7 @@ export default defineComponent({
       vm.$router.push(signInTarget)
     }
 
-    return { backToSignIn, busy, issue, maskedEmail, offlineCopy, reset, sent, serverCopy, signInTarget }
+    return { backToSignIn, busy, issue, maskedEmail, offlineCopy, reset, sent, serverCopy, signInTarget, words }
   }
 })
 </script>

@@ -164,7 +164,7 @@ import { useRoute } from 'vue-router/composables'
 import { staffProducts, type HeaderOptions } from '@/services/suite/header'
 import { HELP_URL } from '../../services/links'
 import { signOut } from '../../services/session'
-import { accountsApi, ApiProblem, isUnauthorized } from '../../services/account-api'
+import { accountsApi, ApiProblem, changeMessage, isUnauthorized } from '../../services/account-api'
 import { fullDateText } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import AErrorCard from '../../ui/AErrorCard.vue'
@@ -252,8 +252,8 @@ export default defineComponent({
         // Everything on the page was refused while the account waited to be deleted: load it all again.
         state.retry()
       } catch (err) {
-        const msg = err instanceof ApiProblem ? (err.title || err.detail) : "We couldn't cancel deletion. Try again."
-        showToast({ kind: 'error', text: msg })
+        showToast({ kind: 'error', text: changeMessage(err) })
+        if (err instanceof ApiProblem && err.status === 409) state.retry()
       } finally {
         cancellingDeletion.value = false
       }
