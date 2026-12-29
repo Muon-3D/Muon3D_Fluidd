@@ -87,3 +87,16 @@ it('KAN-14760: Home checks only unsaved candidates, once per list and only with 
   expect(read).toHaveBeenCalledOnce()
   expect(discoveryState.cloud[0].setup).toBe('new')
 })
+
+// A second candidate may keep the finder waiting after the first replied. The first answer belongs to the old list too.
+it('KAN-14760: a network change while another identity is pending discards the whole setup choice', async () => {
+  discoveryState.cloud = [{ ...fresh, setup: undefined }, { ...saved, setup: undefined }]
+  let finish!: (r: Response) => void
+  const later = new Promise<Response>(resolve => { finish = resolve })
+  vi.stubGlobal('fetch', async (url: string) => url.includes(fresh.secureName!) ? reply(id, 'new') : later)
+  const looking = findNewPrinters('')
+  await vi.waitFor(() => expect(discoveryState.cloud[0].setup).toBe('new'))
+  discoveryState.cloud = [{ ...fresh, access: 'locked' }]
+  finish(reply(other, 'complete'))
+  expect(await looking).toEqual([])
+})
