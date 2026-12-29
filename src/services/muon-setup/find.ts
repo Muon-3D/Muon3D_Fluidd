@@ -14,16 +14,25 @@ export interface SetupTarget {
 export async function findNewPrinters (prefix: string, signal?: AbortSignal, suffix = ''): Promise<SetupTarget[]> {
   if (prefix && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/i.test(prefix)) return []
   const list = discoveryState.cloud
-  const candidates = list.filter(p => !p.linked && p.access !== 'locked' && p.access !== 'yours' &&
+  // A printer-served page may already have discovered the target on this LAN.
+  // Never let a LAN answer bypass a locked or linked service record.
+  const local: CloudNearbyPrinter[] = []
+  for (const lan of discoveryState.found) {
+    if (!lan.endpointId || lan.link.phase === 'linked' || (lan.setup !== 'new' && lan.setup !== 'in_progress')) continue
+    const printerId = lan.endpointId.toLowerCase()
+    if (list.some(p => p.printerId.toLowerCase() === printerId)) continue
+    local.push({ printerId, name: lan.name, model: '', linked: false, localAddrs: [lan.host] })
+  }
+  const candidates = [...list, ...local].filter(p => !p.linked && p.access !== 'locked' && p.access !== 'yours' &&
     /^[a-f0-9]{64}$/i.test(p.printerId) && p.printerId.toLowerCase().startsWith(prefix.toLowerCase()))
   const checked = await Promise.all(candidates.map(async p => {
     const id = p.printerId.toLowerCase()
     const secure = printerName(p.secureName)
     const address = p.localAddrs.find(a => isPrivateAddress(a) && !isOwnHotspot(a))
-    const origin = secure ? 'https://' + secure : address && lnaSupported() ? plainUrl(address) : null
+    const origin = secure ? 'https://' + secure : address && (location.protocol === 'http:' || lnaSupported()) ? plainUrl(address) : null
     if (!origin || signal?.aborted) return null
     const identity = await setupIdentity(origin, signal)
-    if (signal?.aborted || list !== discoveryState.cloud || !list.includes(p)) return null
+    if (signal?.aborted || list !== discoveryState.cloud || (!local.includes(p) && !list.includes(p))) return null
     const setup = identity?.setup
     if (typeof identity?.endpoint_id !== 'string' || identity.endpoint_id.toLowerCase() !== id || (setup !== 'new' && setup !== 'in_progress')) {
       if (p.setup) Vue.delete(p, 'setup')

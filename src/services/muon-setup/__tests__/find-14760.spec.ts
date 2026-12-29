@@ -54,3 +54,20 @@ it('KAN-14760: the setup suffix and the endpoint must agree in the same reply', 
   expect(await findNewPrinters('', undefined, 'abcd')).toHaveLength(1)
   expect(await findNewPrinters('', undefined, 'bcde')).toEqual([])
 })
+
+// A card discovered on a printer-served LAN must work even without a service entry.
+it('KAN-14760: a locally discovered setup card rechecks its private address without a service row', async () => {
+  const host = '192.168.1.20'
+  const lan = { name: 'New', endpointId: id, setup: 'new', link: { phase: 'unlinked' }, host, apiUrl: 'http://' + host }
+  discoveryState.found = [lan]
+  const read = vi.fn(async () => reply(id, 'new'))
+  vi.stubGlobal('fetch', read)
+  try {
+    expect(await findNewPrinters(id)).toMatchObject([{ id, origin: lan.apiUrl }])
+    discoveryState.cloud = [{ ...fresh, access: 'locked' }]
+    expect(await findNewPrinters(id)).toEqual([])
+    expect(read).toHaveBeenCalledTimes(1)
+  } finally {
+    discoveryState.found = []
+  }
+})
