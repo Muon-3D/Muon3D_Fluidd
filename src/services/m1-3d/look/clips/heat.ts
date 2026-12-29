@@ -30,7 +30,15 @@ const dull = (doubt: number): V3 => AMBER.map((v, i) => v + (GREY[i] - v) * 0.55
 
 export const heat: Clip<HeatState, Levels> = {
   name: 'heat',
-  of: m => ({ head: level(m.nozzle, 45, 220), bed: level(m.bed, 33, 75), heating: rising(m.nozzle) || rising(m.bed), cooling: status(m.nozzle) === 'cooling' || status(m.bed) === 'cooling' }),
+  of: m => {
+    const absent = m.plate === 'off'
+    return {
+      head: level(m.nozzle, 45, 220),
+      bed: absent ? 0 : level(m.bed, 33, 75),
+      heating: rising(m.nozzle) || (!absent && rising(m.bed)),
+      cooling: status(m.nozzle) === 'cooling' || (!absent && status(m.bed) === 'cooling')
+    }
+  },
   same: (a, b) => a.head === b.head && a.bed === b.bed && a.heating === b.heating && a.cooling === b.cooling,
   rest: ({ head, bed }, drawn) => ({ head: head ?? drawn?.head ?? 0, bed: bed ?? drawn?.bed ?? 0, headDoubt: head === null ? 1 : 0, bedDoubt: bed === null ? 1 : 0 }),
   move: (_, to) => known(to) ? { name: 'warm', ms: HEAT_MS } : { name: 'unsure', ms: 400 },

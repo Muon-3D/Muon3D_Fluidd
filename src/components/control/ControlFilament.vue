@@ -206,7 +206,7 @@ export default class ControlFilament extends Mixins(FilamentActionsMixin) {
     if (!this.ready) return null
     if (this.busy) return this.printLocked ? 'Not while printing' : 'The printer is busy'
     const temperature = this.activeExtruder?.temperature
-    if (typeof temperature !== 'number' || !Number.isFinite(temperature) || this.extrusionReading.status === 'unknown') return heaterText(this, this.extrusionReading).text
+    if (typeof temperature !== 'number' || !Number.isFinite(temperature) || this.extrusionReading.temperature === null) return heaterText(this, this.extrusionReading).text
     const canExtrude = this.activeExtruder?.can_extrude
     if (canExtrude === false && temperature >= this.minExtrude) return 'Klipper isn\'t allowing extrusion yet. Wait a moment for the nozzle to settle.'
     return extrudeBlocked(temperature, this.minExtrude, canExtrude === true)

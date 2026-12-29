@@ -1,3 +1,4 @@
+import { plateState } from '@/services/plate/reading'
 import { heaterTile, type HeaterTile } from '@/services/heater'
 import type { LedStrip } from '../../live-state'
 
@@ -145,12 +146,11 @@ export function machineState (f: MachineFacts): MachineState {
   const machine = p.m1_machine ?? {}
   const c = machine.conditions ?? {}
   const print = String(p.print_stats?.state ?? '')
-  const bed = p.bed_removal_detector
   const head = p['mcu toolhead']
   const sensor = p['filament_switch_sensor filament_sensor_toolhead']
   const band = c.column === undefined || c.column === 'none' ? p.z_power?.z : c.column
 
-  const plate = read(c.plate, { present: 'on', absent: 'off' } as const)
+  const plate = plateState(p, !p.readingsStale, p.heater_bed?.temperature)
   const plugged = read(c.toolhead, { connected: 'on', disconnected: 'off' } as const)
   const connector = plugged && plugged !== 'unsensed' ? plugged : head ? (head.non_critical_disconnected ? 'off' : 'on') : 'unsensed'
   const loaded = read(c.filament, { present: 'loaded', absent: 'empty' } as const)
@@ -164,7 +164,7 @@ export function machineState (f: MachineFacts): MachineState {
 
   return {
     heard: f.online,
-    plate: plate && plate !== 'unsensed' ? plate : bed ? (bed.bedRemoved ? 'off' : 'on') : 'unsensed',
+    plate,
     part: PARTS.includes(print) ? 'growing' : c.plate_cleared === false ? 'left' : c.plate_cleared === true ? 'none' : c.plate_cleared === undefined ? 'unsensed' : 'unknown',
     connector: connector === 'on' && p['gcode_button toolhead_umbilical_unlock_button']?.state === 'PRESSED' ? 'unlocking' : connector,
     lever,

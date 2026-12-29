@@ -1,4 +1,5 @@
-import { heaterTile, type HeaterTile } from '@/services/heater'
+import { plateState } from '@/services/plate/reading'
+import { heaterTile, noPlate, type HeaterTile } from '@/services/heater'
 
 /**
  * What the live M1 shows besides where its parts are: the base's round
@@ -83,7 +84,7 @@ const reading = (h: ScreenFacts['nozzle']) => h && 'status' in h ? h : heaterTil
  */
 export function screenFrom (f: ScreenFacts): ScreenState {
   const nozzle = reading(f.nozzle)
-  const bed = reading(f.bed)
+  const bed = f.bed && !('status' in f.bed) && plateState({}, true, f.bed.temperature) === 'off' ? noPlate() : reading(f.bed)
   const heat = [nozzle.status, bed.status]
   let status: ScreenStatus = 'idle'
   if (f.printState === 'printing') status = 'printing'

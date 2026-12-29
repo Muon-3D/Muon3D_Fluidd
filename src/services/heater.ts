@@ -1,3 +1,4 @@
+import { plateState } from './plate/reading'
 import { HOT_C as HEATER_HOT_WARN_C } from './heat-limit'
 
 /** Display only. Firmware, extrusion, update and shutdown limits are separate. */
@@ -73,6 +74,8 @@ interface HeaterStore {
 
 export const isHeaterKey = (key: string) => /^(extruder\d*|heater_bed|heater_generic .+)$/.test(key)
 
+export const noPlate = (): HeaterTile => ({ temperature: null, target: null, status: 'noPlate', progress: 0 })
+
 export function liveHeater (store: HeaterStore, key: string, sample?: HeaterSample | null): HeaterTile {
   const printer = store.state.printer?.printer
   if (!printer) return heaterTile(null, null)
@@ -81,8 +84,13 @@ export function liveHeater (store: HeaterStore, key: string, sample?: HeaterSamp
     store.getters['socket/getApiConnected'] === false ||
     store.getters['socket/getConnectionState'] === false || store.getters['printer/getKlippyConnected'] === false ||
     store.getters['printer/getKlippyReady'] === false
-  const missing = key === 'heater_bed' ? printer.bed_removal_detector?.bedRemoved : key === 'extruder' && printer['mcu toolhead']?.non_critical_disconnected
-  return heaterHistory(printer).read(key, missing ? null : sample === undefined ? printer[key] : sample, printer.print_stats?.state === 'printing', stale)
+  const reading = sample === undefined ? printer[key] : sample
+  if (key === 'heater_bed' && !stale && !reading?.stale) {
+    const m1 = !!printer.m1_machine || store.getters['server/isMuonPrinter'] === true
+    if (plateState(printer, m1, reading?.temperature) === 'off') return noPlate()
+  }
+  const missing = key === 'extruder' && printer['mcu toolhead']?.non_critical_disconnected
+  return heaterHistory(printer).read(key, missing ? null : reading, printer.print_stats?.state === 'printing', stale)
 }
 
 const labels = {

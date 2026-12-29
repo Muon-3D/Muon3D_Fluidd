@@ -1,5 +1,6 @@
+import { plateState } from '@/services/plate/reading'
 import { foreignTemperature } from '@/services/foreign-printers/temperatures'
-import { HeaterHistory, heaterText, heaterWord, type HeaterTile, type Translator } from '@/services/heater'
+import { HeaterHistory, heaterText, heaterWord, noPlate, type HeaterTile, type Translator } from '@/services/heater'
 import type { Directory, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { keyOf } from '@/services/muon-cloud/new-key'
 import type { PrinterStatus } from '@/services/muon-cloud/state'
@@ -341,6 +342,13 @@ function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, tem
     src.heaterHistory?.set(e.key, history)
   }
   return (['nozzle', 'bed'] as const).map(id => {
+    if (polled && !stale && id === 'bed') {
+      const m1 = /\bM1\b/i.test(e.cloud?.model ?? e.beside?.model ?? '')
+      const plate = status?.plate
+      if (plate === 'off' || ((!plate || plate === 'unsensed') && plateState({}, m1, temps.bed) === 'off')) {
+        return `${heaterWord(words, id)} ${heaterText(words, noPlate()).text}`
+      }
+    }
     const target = id === 'nozzle' ? temps.nozzleTarget : temps.bedTarget
     const r = !stale && temps.readings ? temps.readings[id] : history.read(id, { temperature: temps[id], target }, state === 'printing', stale)
     return `${heaterWord(words, id)} ${heaterText(words, r, 0).text}`

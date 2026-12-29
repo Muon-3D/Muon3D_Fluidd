@@ -1,13 +1,13 @@
 <template>
   <tile-shell
     :tile="kind"
-    :title="reconnecting ? 'Reconnecting toolhead…' : disconnected ? `${name} disconnected` : name"
+    :title="reconnecting ? 'Reconnecting toolhead…' : disconnected && kind === 'hotend' ? `${name} disconnected` : name"
     :icon="kind === 'bed' ? 'thermometer' : 'nozzle'"
     :state="status.state"
     :tone="reading.status === 'at temperature' ? 'ok' : thermalState ? 'warm' : 'off'"
     :open="open"
     :locked="locked"
-    :class="{ ht: true, [`ht--${size}`]: true, 'ht--disconnected': disconnected && !reconnecting, 'ht--heating': thermalState === 'heating', 'ht--cooling': thermalState === 'cooling', 'ht--hl': targetHighlighted }"
+    :class="{ ht: true, [`ht--${size}`]: true, 'ht--disconnected': kind === 'hotend' && disconnected && !reconnecting, 'ht--heating': thermalState === 'heating', 'ht--cooling': thermalState === 'cooling', 'ht--hl': targetHighlighted }"
     @toggle="toggle"
     @click.native="onBodyClick"
   >
