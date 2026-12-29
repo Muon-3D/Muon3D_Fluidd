@@ -28,7 +28,7 @@ import { appLinkFor, CONTROL_ROUTES } from '@/services/suite/products'
 export default defineComponent({
   name: 'SuiteSelector',
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') },
-  setup () {
+  setup (_, { emit }) {
     const start = ref<HTMLElement>()
     const scan = ref('')
     const open = ref(false)
@@ -62,6 +62,7 @@ export default defineComponent({
         }
       }
       header = mountHeader(start.value!, null, options)
+      emit('ready', header.openProducts, start.value!.querySelector('button'))
     })
     watch(() => vm.$route.fullPath, () => header.close())
     watch([staff, () => open.value && keep()], () => header.update({ staff: staff() }))

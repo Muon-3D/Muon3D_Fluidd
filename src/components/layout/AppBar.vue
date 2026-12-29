@@ -186,6 +186,7 @@ import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
+import CloudSuiteSelector from './ProductSwitcher.vue'
 import PrinterSwitchButton from './PrinterSwitchButton.vue'
 import QuickActionsMenu from './QuickActionsMenu.vue'
 import FrameMixin from '@/mixins/frame'
@@ -219,8 +220,7 @@ import type { Device } from '@/store/power/types'
     AppUploadAndPrintBtn,
     PrinterSwitchButton,
     QuickActionsMenu,
-    // Keep the explicit async import separate from the auto-registered component.
-    CloudSuiteSelector: () => import('./SuiteSelector.vue')
+    CloudSuiteSelector
   }
 })
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {
