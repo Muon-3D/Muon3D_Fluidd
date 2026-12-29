@@ -1,11 +1,11 @@
 import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createGraph } from '@/services/charts/engine'
+import { canvasAvailable, createGraph } from '@/services/charts/engine'
 import ThermalGraph from '../ThermalGraph.vue'
 
 const handle = vi.hoisted(() => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }))
-vi.mock('@/services/charts/engine', () => ({ createGraph: vi.fn(async () => handle) }))
+vi.mock('@/services/charts/engine', () => ({ canvasAvailable: vi.fn(() => true), createGraph: vi.fn(async () => handle) }))
 
 type Listener = (mutation: { type: string, payload: unknown }) => void
 
@@ -165,6 +165,43 @@ describe('drawing', () => {
     } finally {
       wrapper.destroy()
       visibility.mockRestore()
+    }
+  })
+
+  it.each(['online', 'visibilitychange'])('recovers a failed renderer on %s without polling or losing samples', async event => {
+    const o = makeStore()
+    vi.mocked(createGraph).mockClear().mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountGraph(o)
+    try {
+      vi.advanceTimersByTime(5000)
+      expect(createGraph).toHaveBeenCalledOnce()
+      o.emit('charts/setChartEntry', { type: 'chart', data: sample(Date.now() - 1000) })
+      const target = event === 'online' ? window : document
+      target.dispatchEvent(new Event(event))
+      target.dispatchEvent(new Event(event))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(createGraph).toHaveBeenCalledTimes(2)
+      expect(handle.setOption.mock.calls.at(-1)![0].series[0].data).toHaveLength(1)
+    } finally {
+      wrapper.destroy()
+    }
+    window.dispatchEvent(new Event('online'))
+    expect(createGraph).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the legend without repeatedly trying an unavailable canvas', async () => {
+    vi.mocked(canvasAvailable).mockReturnValue(false)
+    vi.mocked(createGraph).mockClear().mockRejectedValueOnce(new Error('no canvas'))
+    const wrapper = await mountGraph(makeStore())
+    try {
+      window.dispatchEvent(new Event('online'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.advanceTimersByTime(5000)
+      expect(createGraph).toHaveBeenCalledOnce()
+      expect(wrapper.text()).toContain('214.6°')
+    } finally {
+      vi.mocked(canvasAvailable).mockReturnValue(true)
+      wrapper.destroy()
     }
   })
 
