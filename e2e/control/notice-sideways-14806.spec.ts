@@ -258,14 +258,15 @@ for (const layer of ['search', 'switcher']) {
       await whole(headerStop(page))
       await headerStop(page).tap()
       await expect.poll(() => printer.called('printer.emergency_stop').length).toBeGreaterThan(0)
-      // A lost reply is normally unconfirmed. Supply the requested verdict
-      // after the real press so this probe exercises its visibility.
+      const verdict = page.locator('.stop-notice__strip b')
+      // A lost reply is normally unconfirmed. Wait for that real verdict, so
+      // it can't replace the one supplied here to exercise its visibility.
+      await expect(verdict).toHaveText('Not confirmed')
       await page.evaluate(async () => {
         const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
         Object.assign(stopState, { phase: 'failed', why: 'unreachable', trying: false })
       })
       await expect(panel).toBeHidden()
-      const verdict = page.locator('.stop-notice__strip b')
       await expect(verdict).toHaveText('NOT reached')
       await whole(verdict, 1)
       await whole(page.getByTestId('stop-try-again'), 40)
