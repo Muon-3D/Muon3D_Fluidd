@@ -440,9 +440,10 @@ describe('idle filament macros', () => {
 
 describe('common check', () => {
   it.each(['ctrlKey', 'metaKey'])('starts a widget %s shortcut at keydown even after a stale pointer press', async modifier => {
+    Vue.set(store.state.console, 'consoleCommand', 'G1 Z2')
     const w = show(ConsoleWidget)
     const vm = w.vm as any
-    store.state.console.consoleCommand = 'G1 Z2'
+    expect(vm.currentCommand).toBe('G1 Z2')
     const input = w.element.querySelector('console-command-stub')!
     input.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     vi.advanceTimersByTime(3001)
@@ -450,13 +451,15 @@ describe('common check', () => {
     input.addEventListener('keydown', () => vm.sendCommand('G1 Z2'), { once: true })
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', [modifier]: true, bubbles: true }))
     await tick()
+    expect(vm.commandRefusal).toBe('')
     expect(sent()).toEqual(['G1 Z2'])
   })
 
   it('keeps the original widget Enter down time through key repeat and release', async () => {
+    Vue.set(store.state.console, 'consoleCommand', 'G1 Z2')
     const w = show(ConsoleWidget)
     const vm = w.vm as any
-    store.state.console.consoleCommand = 'G1 Z2'
+    expect(vm.currentCommand).toBe('G1 Z2')
     const input = w.element.querySelector('console-command-stub')!
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     vi.advanceTimersByTime(3001)

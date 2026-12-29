@@ -18,12 +18,13 @@ export const commandPress = {
   bind (el: HTMLElement, binding: { value?: boolean }) {
     if (binding.value === false) return
     el.addEventListener('pointerdown', begin)
-    el.addEventListener('keydown', begin)
+    // A child can submit a keyboard shortcut before keydown bubbles.
+    el.addEventListener('keydown', begin, true)
     el.addEventListener('pointercancel', cancel)
   },
   unbind (el: HTMLElement) {
     el.removeEventListener('pointerdown', begin)
-    el.removeEventListener('keydown', begin)
+    el.removeEventListener('keydown', begin, true)
     el.removeEventListener('pointercancel', cancel)
     presses.delete(el)
   }
