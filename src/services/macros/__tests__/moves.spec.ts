@@ -12,7 +12,7 @@ const cases: Array<[string, string, boolean, string | null]> = [
   ['GO', 'BED_MESH_CALIBRATE', true, 'home'],
   ['PARK', '', true, 'home'],
   ['BED_MESH_CALIBRATE', 'BED_MESH_CALIBRATE_BASE {rawparams}', true, 'home'],
-  ['CALIBRATE_HEATING_BED', 'PID_CALIBRATE HEATER=heater_bed TARGET=60', true, null],
+  ['CALIBRATE_HEATING_BED', 'PID_CALIBRATE HEATER=heater_bed TARGET=60', true, 'home'],
   ['PURGE_LINE', 'G1 X10 Y5 F6000\nG1 E20 F300', true, 'home_xy'],
   ['TEST_SPEED', '{% if not homed %}\n  G28 STOW=0\n{% endif %}\nG0 X10 Y10', true, 'home'],
   // Not a move of the head or the plate.
