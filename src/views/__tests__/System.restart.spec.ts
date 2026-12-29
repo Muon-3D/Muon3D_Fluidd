@@ -888,6 +888,34 @@ describe('not known is never at rest', () => {
 
   const question = (ctx: any) => ctx.$confirm.mock.calls[0][0] as string
 
+  it('still warns about a cooling bed alongside a cool nozzle in the shutdown question', async () => {
+    const ctx = page()
+    const heaters = [{ name: 'extruder', temperature: 24, target: 0 }, { name: 'heater_bed', prettyName: 'Bed', temperature: 55, target: 0 }]
+    ctx.$store = { state: { printer: { printer: {} } }, getters: { 'printer/getHeaters': heaters } }
+    ctx.$confirm.mockResolvedValue(false)
+    await ctx.shutDown()
+    expect(question(ctx)).toContain('Bed 55° Cooling')
+    expect(question(ctx)).not.toContain('safe to shut down')
+  })
+
+  it.each([
+    [true, 24, '— Unknown · Old 24°'],
+    [false, 49, '49° Cooling'],
+    [false, NaN, '— Unknown']
+  ] as const)('never calls retained or cooling heat safe in the shutdown question (%s, %s)', async (stalled, temperature, expected) => {
+    const ctx = page()
+    const heater = { name: 'extruder', temperature: 51, target: 0 }
+    ctx.$store = { state: { printer: { printer: { extruder: heater } }, socket: { stalled } }, getters: { 'printer/getHeaters': [heater] } }
+    ctx.heatWords()
+    heater.temperature = ctx.hotendTemp = temperature
+    ctx.$confirm.mockResolvedValue(false)
+    await ctx.shutDown()
+    expect(question(ctx)).toContain(expected)
+    expect(question(ctx)).not.toContain('safe to shut down')
+    expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+  })
+
   it.each([['restartPrinter', 'Restart anyway?'], ['shutDown', 'Shut down anyway?']])('%s on an older printer asks the plain question, and the yes sends', async (method, anyway) => {
     const ctx = page({ checksItself: false })
     Object.assign(ctx, { unknownNow: true, klippyReady: false, heatUnknown: true })
