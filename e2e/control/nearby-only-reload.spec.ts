@@ -523,7 +523,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
         await expect(page.getByTestId('printer-opening-anyway')).toBeVisible()
         await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
       }
-      await expectOnlyWho(page)
+      // The test came by the list, which reads the state of a printer it can reach, and changes nothing.
+      await expectOnlyWho(page, { status: mode === 'granted' })
     })
   }
 
