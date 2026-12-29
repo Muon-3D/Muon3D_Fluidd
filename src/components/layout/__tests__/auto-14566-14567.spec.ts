@@ -1883,3 +1883,49 @@ describe('KAN-14567: recovered sessions during automatic fallback', () => {
     }
   })
 })
+
+// KAN-14835: work can begin after the background trial's first successful answer.
+it.each(['print', 'upload', 'stop'])('KAN-14835: a %s during the named trial keeps its cloud socket', async work => {
+  const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [], via: 'secure' })
+  await advance(6000)
+  expect(wires[1].socket.readyState).toBe(1)
+  const stats = store.state.printer.printer.print_stats
+  const before = stats.state
+  try {
+    if (work === 'print') store.commit('printer/setSocketNotify', { key: 'print_stats', payload: { ...stats, state: 'printing' } })
+    if (work === 'upload') store.commit('files/setUpdateFileUpload', { filepath: 'test' })
+    if (work === 'stop') {
+      // The default wire never acknowledges stops. It is deliberately closed by
+      // the stop itself. Here the session answers, like the other ways.
+      const socket = wires[0].socket
+      const send = socket.send.bind(socket)
+      vi.spyOn(socket, 'send').mockImplementation(data => {
+        send(data)
+        const { method, id } = JSON.parse(data)
+        if (method === 'printer.emergency_stop') setTimeout(() => {
+          socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ jsonrpc: '2.0', id, result: 'ok' }) }))
+        }, 0)
+      })
+      await pressStop()
+    }
+    await advance(11000)
+    expect(sessions).toHaveLength(1)
+    expect(sessions[0]).toMatchObject({ way: 'cloud' })
+    expect(sessions[0].end).toBeUndefined()
+    expect(wires[1].socket.readyState).toBe(3)
+  } finally {
+    if (work === 'print') store.commit('printer/setSocketNotify', { key: 'print_stats', payload: { ...stats, state: before } })
+    if (work === 'upload') store.commit('files/setRemoveFileUpload', 'test')
+  }
+})
+
+// KAN-14835: a silent session is retired by the stop itself. Keep its replacement
+// on the relay without starting another trial during the late identity checks.
+it('KAN-14835: a silent stop socket reconnects without a trial during proof', async () => {
+  const { sessions, wires } = await play({ start: 'cloud', advertised: true, drops: [], via: 'secure' })
+  await advance(6000)
+  await pressStop()
+  await advance(9500)
+  expect(sessions.map(s => s.way)).toEqual(['cloud', 'cloud'])
+  expect(wires.filter(w => w.way === 'lan' && w.at > 6000)).toHaveLength(0)
+})

@@ -157,3 +157,64 @@ for (const shape of ['fails at once', 'hangs'] as const) {
     })
   })
 }
+
+// KAN-14835: measure actual paint, one request and a real handoff, including
+// the engines where a speculative socket can delay a stop on the same host.
+test('KAN-14835: the working relay survives a stale name and one address check', async ({ page, account, browserName }, info) => {
+  await useAllRoutes(page, account, { printer: BEHIND_RELAY })
+  Object.assign(account.printers[0], { secure_name: SECURE })
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await relayReachesMock(page)
+  const name = await hosted(page, 'fails at once')
+  const calls: number[] = []
+  const probes: number[] = []
+  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'POST' }
+  await page.route(`${CONSOLE}/v1/printers/${ROUTE_PRINTER.id}/address-check`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postData()).toBeNull()
+    calls.push(Date.now())
+    await route.fulfill({ json: { result: 'asked' }, headers })
+  })
+  await page.route(`https://${SECURE}/**`, async route => {
+    if (!calls.length) return route.fallback()
+    probes.push(Date.now())
+    const url = new URL(route.request().url())
+    if (url.pathname === '/server/muon/identity') return route.fulfill({ json: { result: { endpoint_id: ROUTE_PRINTER.id } }, headers })
+    const response = await route.fetch({ url: `http://localhost:${MOCK_PORT}${url.pathname}${url.search}` })
+    await route.fulfill({ response, headers: { ...response.headers(), ...headers } })
+  })
+  let local = 0
+  await page.routeWebSocket(`wss://${SECURE}/websocket**`, socket => {
+    local++
+    const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
+    const waiting: Array<string | Buffer> = []
+    server.on('open', () => { for (const message of waiting.splice(0)) server.send(message) })
+    server.on('message', data => socket.send(idle(data.toString())))
+    server.on('close', () => { socket.close().catch(() => {}) })
+    server.on('error', () => { socket.close().catch(() => {}) })
+    socket.onMessage(message => { if (server.readyState === NodeSocket.OPEN) server.send(message); else waiting.push(message) })
+    socket.onClose(() => server.close())
+  })
+  await page.clock.install()
+  await page.goto(`${HOSTED}/${SLUG}`)
+  await timeToTemperature(page, name, 'KAN-14835')
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  info.annotations.push({ type: 'relay-temperature-paint-ms', description: String(Date.now() - name.askedAt) })
+  await expect.poll(() => calls.length).toBe(1)
+  const before = page.url()
+  await page.evaluate(() => { document.documentElement.dataset.continuity = 'same' })
+  await page.clock.fastForward(50000)
+  expect(probes).toHaveLength(0)
+  await expect(temperature(page)).toBeVisible()
+  await expect(page.getByTestId('connection-offline')).toHaveCount(0)
+  await expect.poll(() => probes.length).toBeGreaterThan(0)
+  expect(probes[0] - calls[0] + 50000).toBeGreaterThanOrEqual(60000)
+  if (browserName === 'chromium') {
+    await expect.poll(() => local, { timeout: 25000 }).toBeGreaterThanOrEqual(2)
+    await expect(temperature(page)).toBeVisible()
+  } else expect(local).toBe(0)
+  expect(calls).toHaveLength(1)
+  expect(page.url()).toBe(before)
+  expect(await page.locator('html').getAttribute('data-continuity')).toBe('same')
+})

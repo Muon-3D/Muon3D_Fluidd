@@ -597,3 +597,18 @@ test.describe('KAN-14831 public connection only', () => {
     })
   }
 })
+
+// KAN-14835: the ordinary instructions stay until the secure name has actually failed.
+test.describe('KAN-14835 unlinked printer', () => {
+  test.use({ signedIn: false })
+  test('KAN-14835: a freshly listed printer with a silent secure name explains a power cycle', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'granted', IP)
+    await hosted(page, { rows: [row({ access: 'open' })], status: 200, delay: 0 })
+    await page.route(`https://${SECURE}/**`, route => route.abort('namenotresolved'))
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByTestId('listing-help')).toHaveText("It has changed its Wi-Fi. Switch it off and on again, then it's found here.")
+    await expect(headerStop(page)).toBeVisible()
+    await expectOnlyWho(page)
+  })
+})

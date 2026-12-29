@@ -538,6 +538,7 @@
     "src/services/muon-ble/__tests__/webBluetooth.spec.ts",
     "src/services/muon-cloud/__tests__/account-switch.spec.ts",
     "src/services/muon-cloud/__tests__/activate-web-transport.spec.ts",
+    "src/services/muon-cloud/__tests__/address-check.spec.ts",
     "src/services/muon-cloud/__tests__/ask-budget-14142.spec.ts",
     "src/services/muon-cloud/__tests__/ask-old-key.spec.ts",
     "src/services/muon-cloud/__tests__/ask-the-printer-14152.spec.ts",
