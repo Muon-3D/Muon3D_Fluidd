@@ -22,14 +22,14 @@ interface MachineStatus {
   pause_resume?: { is_paused?: boolean }
 }
 
-export function atWork (status: unknown, state?: string): boolean {
+export function atWork (status: unknown, state?: string, ownMove = false): boolean {
   const s = status as MachineStatus | undefined
   const m = s?.m1_machine
   return !!m?.gate || !!s?.pause_resume?.is_paused ||
-    ['busy', 'printing', 'paused', 'preparing', 'waiting', 'stopped', 'offline', 'updating', 'unknown'].includes(m?.activity ?? '') ||
-    ['loading', 'printing', 'paused', 'busy'].includes(state ?? '') ||
+    ['printing', 'paused', 'preparing', 'waiting', 'stopped', 'offline', 'updating', 'unknown'].includes(m?.activity ?? '') ||
+    ['loading', 'printing', 'paused'].includes(state ?? '') ||
     ['printing', 'paused'].includes(s?.print_stats?.state ?? '') ||
-    s?.idle_timeout?.state?.toLowerCase() === 'printing'
+    (!ownMove && (state === 'busy' || m?.activity === 'busy' || s?.idle_timeout?.state?.toLowerCase() === 'printing'))
 }
 
 export function paused (status: unknown, state?: string): boolean {

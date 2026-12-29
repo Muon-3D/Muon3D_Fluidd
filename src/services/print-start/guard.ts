@@ -137,11 +137,25 @@ function within<T> (promise: Promise<T>, ms: number): Promise<T> {
   })
 }
 
-/** Why this answer does not allow a start; null when it does. */
-function refusal (body: unknown, required?: string[]): StartHeld | null {
+function statusOf (body: unknown) {
   let value: unknown = typeof body === 'string' ? JSON.parse(body) : body
   if (isRecord(value) && isRecord(value.result)) value = value.result
-  const status = isRecord(value) && isRecord(value.status) ? value.status : null
+  return isRecord(value) && isRecord(value.status) ? value.status : null
+}
+
+/** Moves use the same selected printer and timeout, without asking about its job queue. */
+export async function readMovementStatus () {
+  const status = statusOf(await within(readSelected(), START_CHECK_MS))
+  const state = status && isRecord(status.print_stats) && status.print_stats.state
+  const paused = status && isRecord(status.pause_resume) ? status.pause_resume.is_paused : null
+  if (typeof state !== 'string' || ![...STARTABLE, 'paused', 'printing'].includes(state) ||
+      (paused != null && typeof paused !== 'boolean')) throw new Error('Unexpected printer status answer')
+  return status
+}
+
+/** Why this answer does not allow a start; null when it does. */
+function refusal (body: unknown, required?: string[]): StartHeld | null {
+  const status = statusOf(body)
   const stats = status && isRecord(status.print_stats) ? status.print_stats : null
   const filename = stats && typeof stats.filename === 'string' ? stats.filename : ''
   // A printer set up without [pause_resume] answers nothing (or null) for it: it has no such pause to lose.
