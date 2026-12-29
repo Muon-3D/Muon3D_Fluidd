@@ -111,7 +111,7 @@ export const Globals = Object.freeze({
   DOCS_MOONRAKER_COMPONENTS: 'https://muon3d.com/docs',
   DOCS_AUTH_LOST_PASSWORD: 'https://muon3d.com/docs',
   DOCS_AUTH: 'https://muon3d.com/docs',
-  GITHUB_REPO: 'https://github.com/fluidd-core/fluidd'
+  GITHUB_REPO: 'https://github.com/Muon-3D/Muon3D_Fluidd'
 })
 
 /**

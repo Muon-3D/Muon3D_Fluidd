@@ -1,7 +1,5 @@
 {
   "blacklist": [
-    "fluidd.xyz",
-    "fluidd.net",
     "app.muon3d.com",
     "control.muon3d.com"
   ],

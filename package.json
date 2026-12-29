@@ -3,7 +3,7 @@
   "version": "1.31.0-rc.7",
   "private": true,
   "type": "module",
-  "description": "fluidd, a klipper web client.",
+  "description": "Muon3D Control, a web client for Klipper printers.",
   "author": {
     "name": "Harry Loud"
   },
@@ -137,11 +137,10 @@
     "workbox-window": "^7.1.0",
     "ws": "8.18.0"
   },
-  "_id": "fluidd@0.0.3",
   "bugs": {
-    "url": "https://github.com/fluidd-core/fluidd/issues"
+    "url": "https://github.com/Muon-3D/Muon3D_Fluidd/issues"
   },
-  "homepage": "https://github.com/fluidd-core/fluidd#readme",
+  "homepage": "https://github.com/Muon-3D/Muon3D_Fluidd#readme",
   "keywords": [
     "klipper"
   ],
@@ -149,7 +148,7 @@
   "readme": "README.md",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/fluidd-core/fluidd.git"
+    "url": "git+https://github.com/Muon-3D/Muon3D_Fluidd.git"
   },
   "engines": {
     "node": "^18 || ^20"
