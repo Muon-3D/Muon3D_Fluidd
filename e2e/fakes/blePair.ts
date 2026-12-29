@@ -50,7 +50,9 @@ export const MAPLE: NearbyFake = { id: '4e9f5a44'.repeat(8), advertised: 'muon-m
 export const MAPLE_NEW: NearbyFake = { id: '7a3b6c55'.repeat(8), advertised: 'muon-m1-maple-77c1', kind: 'new' }
 /** Set up and locked down: a stranger is refused and needs the code. */
 export const PROTECTED_PRINTER: NearbyFake = { id: '6d8e2f33'.repeat(8), advertised: 'muon-birch-7702', kind: 'set-up', entry: 'protected' }
-export const PRINTERS = [NEW_PRINTER, PAIRED_BEFORE, NOT_PAIRED_HERE, OPEN_PRINTER, PROTECTED_PRINTER, MAPLE, MAPLE_NEW]
+/** A brand-new one, whose set-up is played by e2e/control/new-printer-fake.ts. */
+export const MALLOW_NEW: NearbyFake = { id: 'c7d1e2f3'.repeat(8), advertised: 'muon-m1-mal8a7f', kind: 'new' }
+export const PRINTERS = [NEW_PRINTER, PAIRED_BEFORE, NOT_PAIRED_HERE, OPEN_PRINTER, PROTECTED_PRINTER, MAPLE, MAPLE_NEW, MALLOW_NEW]
 /** What the person types: the eight digits the printer's panel shows. */
 export const PANEL_CODE = '12345678'
 /** The six characters both screens show. */
@@ -146,6 +148,10 @@ class Printer {
     if (this.endpoint.closed) throw new Error('connection lost')
     const kind = S().printers.find(p => p.id === this.id)?.kind
     const text = o => new TextEncoder().encode(JSON.stringify(o))
+    if (window.__newPrinterAsk && (path.startsWith('/server/') || path.startsWith('/printer/'))) {
+      const answer = await window.__newPrinterAsk(method, path, body?.length ? new TextDecoder().decode(body) : '')
+      return { status: answer.status, headers: ['content-type', 'application/json'], body: new TextEncoder().encode(answer.body) }
+    }
     if (path.startsWith('/server/muon/setup')) {
       // A printer that is set up lets a stranger read nothing of its setup.
       if (kind !== 'new') return { status: 403, headers: ['content-type', 'application/json'], body: text({ error: 'set up already' }) }
@@ -259,7 +265,7 @@ class Link {
 
 class Endpoint {
   constructor () { this.links = []; this.pinned = new Set(); this.closed = false }
-  endpointId () { return 'e2ebrowserendpoint' }
+  endpointId () { return window.__e2eBrowserId ?? 'e2ebrowserendpoint' }
   secretKey () { return new Uint8Array(32).fill(7) }
   pinBluetooth (id, on) {
     if (on) this.pinned.add(id.toLowerCase())
