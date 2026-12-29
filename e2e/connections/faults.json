@@ -264,6 +264,20 @@
     ]
   },
   {
+    "ticket": "KAN-12897",
+    "saw": "A late browser permission changed the stop notice from a printer refusal to an unconfirmed stop.",
+    "tests": [
+      {
+        "file": "src/services/control/__tests__/stop-late-permission.spec.ts",
+        "title": "KAN-12897 keeps the refusal when the browser grants permission after the 403"
+      },
+      {
+        "file": "e2e/connections/stop-late-permission.spec.ts",
+        "title": "KAN-12897 keeps the visible refusal after a late browser grant"
+      }
+    ]
+  },
+  {
     "ticket": "KAN-12957",
     "saw": "The first Bluetooth connection had no rights: nothing could be done with the printer.",
     "tests": [

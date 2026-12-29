@@ -13,9 +13,9 @@ const title = () => agreedWords(stopState)?.title
 const refused = 'NOT stopped: Printer did not take the stop'
 
 function pending<T> () {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>(done => { resolve = done })
-  return { promise, resolve }
+  let finish!: (value: T) => void
+  const promise = new Promise<T>(resolve => { finish = resolve })
+  return { promise, resolve: finish }
 }
 
 function browser () {
@@ -43,7 +43,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('keeps the refusal when the browser grants permission after the 403', async () => {
+it('KAN-12897 keeps the refusal when the browser grants permission after the 403', async () => {
   const { post, query, answer } = browser()
   const press = sendStop(target)
   expect(query).toHaveBeenCalledOnce()
@@ -161,4 +161,49 @@ it('a late grant for an earlier try cannot weaken the final refusal of the retry
   expect(title()).toBe(refused)
   await answer('granted')
   expect(title()).toBe(refused)
+})
+
+it('still counts a new send by a way that refused while it was working', async () => {
+  const { answer } = browser()
+  beside((_signal, report) => {
+    report!.sent()
+    report!.refused()
+    // A second live session has sent the stop and is still waiting for its answer.
+    report!.sent()
+    return new Promise(() => {})
+  })
+  const press = sendStop(target)
+  await answer('granted')
+  await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+  await press
+  expect(stopState).toMatchObject({ phase: 'failed', why: 'unconfirmed', trying: false })
+})
+
+it('a late unanswered report cannot undo the final refusal', async () => {
+  const { answer } = browser()
+  let unanswered!: () => void
+  beside((_signal, report) => {
+    report!.sent()
+    report!.refused()
+    unanswered = report!.unanswered!
+    return new Promise(() => {})
+  })
+  const press = sendStop(target)
+  await answer('granted')
+  await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+  await press
+  expect(title()).toBe(refused)
+  unanswered()
+  expect(title()).toBe(refused)
+})
+
+it('a late grant still corrects a claim that nothing went out when nobody answered', async () => {
+  const { post, answer } = browser()
+  post.mockRejectedValue(new TypeError('Failed to fetch'))
+  const press = sendStop(target)
+  await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+  await press
+  expect(stopState).toMatchObject({ why: 'unreachable', nothingSent: true })
+  await answer('granted')
+  expect(stopState).toMatchObject({ why: 'unconfirmed', nothingSent: false })
 })

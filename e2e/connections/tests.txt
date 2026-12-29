@@ -18,6 +18,7 @@ e2e/connections/free-connection.spec.ts :: KAN-14142: two tabs that ask in the s
 e2e/connections/no-own-address.spec.ts :: KAN-14059: a press on its card that fails leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the printer’s page that could not open it leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the signed-out page that could not open it leads to no address of the printer’s own
+e2e/connections/stop-late-permission.spec.ts :: KAN-12897 keeps the visible refusal after a late browser grant
 e2e/connections/stop-own-connection.spec.ts :: KAN-14154: on a page over http a press reaches the printer and is confirmed, though no request is answered and the page has lost its connection
 e2e/connections/stop-own-connection.spec.ts :: KAN-14154: on the hosted page a press reaches the printer at its secure name and is confirmed, though no request is answered and the page has lost its connection
 e2e/connections/ways.spec.ts :: ${is === 'silent' ? 'the address never answers' : 'the name does not resolve'}: the page says so in time, and sends nothing unencrypted by itself
@@ -642,6 +643,17 @@ src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets a printe
 src/services/control/__tests__/stop-lan.spec.ts :: where the dial meets a printer that does not say who it is, that address is not dialled again, and the plain stop still goes there
 src/services/control/__tests__/stop-lan.spec.ts :: with %s of pinned certificates, nothing is dialled
 src/services/control/__tests__/stop-lan.spec.ts :: with every dial refused and %i address(es): spaced tries, within the limits
+src/services/control/__tests__/stop-late-permission.spec.ts :: KAN-12897 keeps the refusal when the browser grants permission after the 403
+src/services/control/__tests__/stop-late-permission.spec.ts :: a late grant for an earlier try cannot weaken the final refusal of the retry
+src/services/control/__tests__/stop-late-permission.spec.ts :: a late grant still corrects a claim that nothing went out when nobody answered
+src/services/control/__tests__/stop-late-permission.spec.ts :: a late unanswered report cannot undo the final refusal
+src/services/control/__tests__/stop-late-permission.spec.ts :: a proven stop can still replace a final refusal
+src/services/control/__tests__/stop-late-permission.spec.ts :: does not reopen a dismissed notice
+src/services/control/__tests__/stop-late-permission.spec.ts :: keeps the refusal when permission is denied late
+src/services/control/__tests__/stop-late-permission.spec.ts :: leaves a newer press for %s alone
+src/services/control/__tests__/stop-late-permission.spec.ts :: reports the same refusal when permission comes first
+src/services/control/__tests__/stop-late-permission.spec.ts :: still counts a new send by a way that refused while it was working
+src/services/control/__tests__/stop-late-permission.spec.ts :: the other way keeps running and its answer counts (%s)
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes as soon as the browser is allowed, when its question is answered during the press
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes to an address the list has only now
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes to its listed plain address, once it says it is this printer
