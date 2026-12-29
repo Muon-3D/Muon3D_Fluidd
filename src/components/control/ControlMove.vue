@@ -511,7 +511,7 @@ import { normaliseSteps } from '@/services/settings/motion-limits'
 
 type Axis = 'X' | 'Y' | 'Z'
 type Gesture = { expired: () => boolean, mark: number }
-type JogRead = Gesture & { initial: boolean, required: string[], timer?: number }
+type JogRead = Gesture & { initial: boolean, required: string[], pending: number, timer?: number }
 const gesture = (): Gesture => ({ expired: pressExpired(), mark: interruptMark() })
 
 /** The steps a jog takes, mm. Fine jog down to a tenth. */
@@ -730,7 +730,14 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
    */
   sendJog (script: string): boolean {
     if (this.jogPrinter !== this.panelTarget) return false
-    sendScript({ store: this.$store }, script)
+    const { answer } = sendScript({ store: this.$store }, script)
+    const read = this.jogRead
+    if (read && answer && !script.includes('STOP=1')) {
+      // Only this drag's unacknowledged targets may overlap its next read.
+      read.pending++
+      const done = () => { read.pending-- }
+      answer.then(done, done)
+    }
     tellJog(script, () => ({
       here: this.position,
       offset: this.gcodeOffset,
@@ -1004,7 +1011,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     this.following = true
     if (follower instanceof JogStream) {
       this.jogPrinter = this.panelTarget
-      this.jogRead = { ...press, initial: true, required: reportedParts(this.$store.state.printer.printer, 'home_xy') }
+      this.jogRead = { ...press, initial: true, pending: 0, required: reportedParts(this.$store.state.printer.printer, 'home_xy') }
       this.checkJog(follower, this.jogRead)
     } else {
       follower.start(this.placeOf(p), press.expired)
@@ -1030,7 +1037,9 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     const reason = refusal()
     if (reason) return refuse(reason)
     const result = runMovement(this, 'home_xy', expired => {
-      read.expired = expired
+      // The initial press has now been used. Only an actual report expires
+      // during a continuous jog on a printer that supports the list.
+      read.expired = read.required.length ? expired : () => false
       if (read.initial && this.target) {
         read.initial = false
         this.jogBase = this.jogStatus?.sessions ?? 0
@@ -1043,6 +1052,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     }, {
       expired: read.initial ? read.expired : pressExpired(),
       own: () => this.streaming,
+      ownScripts: () => read.pending,
       refusal,
       refuse
     })

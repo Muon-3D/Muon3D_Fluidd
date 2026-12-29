@@ -47,6 +47,7 @@ interface MoveOptions {
   uncertain?: boolean
   expired?: Expired
   own?: () => boolean
+  ownScripts?: () => number
   /** Recheck caller-specific gates immediately before sending. */
   refusal?: () => string
   refuse?: (reason: string) => false
@@ -97,7 +98,7 @@ export function runMovement (vm: MovementClient, action: PartsAction, send: (exp
       if (!fresh) return refuse("Control couldn't check the fitted parts. Try again.")
       const reason = changed || (other !== lastPress() ? CHANGED : '') || current() ||
         busyReason(fresh, undefined, options.own?.()) || partsRefusal(fresh, action, required) ||
-        (scriptsInFlight.count > 0 ? IN_FLIGHT : '')
+        (scriptsInFlight.count > (options.ownScripts?.() ?? 0) ? IN_FLIGHT : '')
       if (reason || expired()) return refuse(reason || LATE_MOVE)
       return send(expired) ?? true
     } finally {
