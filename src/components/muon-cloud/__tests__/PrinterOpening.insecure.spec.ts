@@ -437,3 +437,30 @@ it('KAN-14835: power cycling is suggested only for a fresh unlinked listing with
     discoveryState.lanAccess = access
   }
 })
+
+// KAN-14835: a saved link can skip Home. Read permission without prompting,
+// and never diagnose a move from a failure for an unknown or previous name.
+it('KAN-14835: a saved link needs permission and a failure for its current name', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  const query = vi.fn(async () => ({ state: 'granted' }))
+  vi.stubGlobal('navigator', { onLine: true, permissions: { query } })
+  discoveryState.lanAccess = null
+  page.target = { ...before, instance: { endpointId: ID } }
+  page.state.notOpened = null
+  const w = show()
+  try {
+    for (const probed of [undefined, 'other', NAME]) {
+      noteNameTry(ID, Promise.resolve('late'), probed)
+      await new Promise(resolve => setTimeout(resolve))
+      expect(w.text().includes('Switch it off and on again')).toBe(probed === NAME)
+    }
+    expect(query).toHaveBeenCalledOnce()
+    expect(page.open).not.toHaveBeenCalled()
+  } finally {
+    w.destroy()
+    vi.unstubAllGlobals()
+    page.target = before
+    discoveryState.lanAccess = access
+  }
+})
