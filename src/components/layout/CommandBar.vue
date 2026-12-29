@@ -82,7 +82,7 @@
             @mousemove="selected = i"
             v-stop-on-landing="command.id === 'estop'"
             v-stop-press="command.id === 'estop' ? () => aimAt(command) : null"
-            @click="command.id !== 'estop' && runAt(i, $event)"
+            @click="command.id !== 'estop' && runAt(i)"
           >
             <span class="command-bar__icon">
               <frame-icon
@@ -169,7 +169,7 @@ import stopPress from '@/directives/stop-press'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
 import { partsGate } from '@/services/setup-anim/gate'
-import { pressFor } from '@/services/control/press'
+import { pressOn, type Expired } from '@/services/control/press'
 import type { MoonrakerRootFile } from '@/store/files/types'
 import { GROUPS, V3_GROUPS, ago, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
 import { controlHomeV3, helpEnabled, searchLabel } from '@/services/flags'
@@ -346,15 +346,22 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return Object.assign(() => this.runCommand(command), { printer: command.printer })
   }
 
-  runAt (i: number, event?: Event) {
-    return this.runCommand(this.results[i], event)
+  runAt (i: number) {
+    return this.runCommand(this.results[i])
   }
 
-  async runCommand (command: Command | undefined, event?: Event) {
+  async runCommand (command: Command | undefined) {
     if (!command) return
-    const result = event ? command.run(event) : command.run()
+    if (await command.run() !== false) this.open = false
+  }
+
+  /** Read the down event only for Home, typed lines and macro rows. */
+  fromRow<T> (id: string, send: (expired: Expired) => T): T {
+    const i = this.results.findIndex(row => row.id === id)
+    const row = (this.$refs.list as HTMLElement | undefined)?.querySelector('#' + this.optionId(i))
+    const result = send(pressOn(row))
     if (partsGate.pending) this.open = false
-    if (await result !== false) this.open = false
+    return result
   }
 
   go (path: string) {
@@ -375,10 +382,10 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       hint: this.waitingFor ?? this.printerName ?? undefined,
       icon: 'console',
       verb: 'Send',
-      run: event => {
+      run: () => {
         // A start is checked first, for up to 3 s: the palette closes at the press, so nothing covers the stop.
         if (!this.waitingFor && typedStartsPrint(gcode)) this.open = false
-        return this.sendTypedGcode(gcode, { event, current: () => this.gcode === gcode })
+        return this.fromRow('send-gcode', expired => this.sendTypedGcode(gcode, { expired, current: () => this.gcode === gcode }))
       }
     }]
   }
@@ -468,7 +475,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       if (this.printerPrinting || this.printerPaused) {
         list.push({ id: 'cancel', group: 'Do', label: 'Stop the print', words: 'cancel abort', keys: ['Shift', 'C'], icon: 'x', run: () => this.cancelPalettePrint(target) })
       } else if (!this.printerBusy) {
-        list.push({ id: 'home', group: 'Do', label: `Home all${on}`, words: 'axes g28', keys: ['Shift', 'H'], icon: 'control', suggested: true, run: event => this.runPaletteCommand(target, () => EventBus.bus.$emit('home-all', pressFor(event)), () => !this.printerBusy) })
+        list.push({ id: 'home', group: 'Do', label: `Home all${on}`, words: 'axes g28', keys: ['Shift', 'H'], icon: 'control', suggested: true, run: () => this.runPaletteCommand(target, () => this.fromRow('home', expired => EventBus.bus.$emit('home-all', expired)), () => !this.printerBusy) })
       }
       const presets = (this.$store.getters['config/getTempPresets'] as TemperaturePreset[]) ?? []
       presets.forEach((preset, i) => list.push({
@@ -630,9 +637,9 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       words: 'macro run',
       verb: 'Run',
       icon: 'console',
-      run: event => {
+      run: () => {
         if (!this.runPaletteCommand(target)) return false
-        return this.sendTypedGcode(m.name.toUpperCase(), { event, current: () => target === this.paletteTarget() })
+        return this.fromRow('macro-' + m.name, expired => this.sendTypedGcode(m.name.toUpperCase(), { expired, current: () => target === this.paletteTarget() }))
       }
     }))
   }
