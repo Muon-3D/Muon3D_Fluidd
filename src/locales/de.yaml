@@ -3,6 +3,12 @@ app:
     warning: "Nach einer Neuinstallation kann MuonOS {build} dieses Update ablehnen. Verwende einen USB-Stick oder bitte Muon3D um Hilfe."
     try: "Trotzdem versuchen"
     usb: "USB-Update empfohlen"
+  last_state:
+    printing: "Druckt"
+    paused: "Pausiert"
+    ready: "Im Leerlauf"
+    error: "Fehler"
+    reading: "{state}, {age}"
   listing:
     moved: "Der Drucker hat das WLAN gewechselt. Schalte ihn aus und wieder ein, damit er hier erscheint."
     internet: "Über das Internet online, nicht in diesem Netzwerk"

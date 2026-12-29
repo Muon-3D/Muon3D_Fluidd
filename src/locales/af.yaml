@@ -3,6 +3,12 @@ app:
     warning: "MuonOS {build} kan ná ’n nuwe installasie hierdie opdatering weier. Gebruik ’n USB-stokkie of vra Muon3D vir hulp."
     try: "Probeer tog"
     usb: "USB-opdatering aanbeveel"
+  last_state:
+    printing: "Druk tans"
+    paused: "Onderbreek"
+    ready: "Ledig"
+    error: "Fout"
+    reading: "{state}, {age}"
   listing:
     moved: "Die drukker het van Wi-Fi verander. Skakel dit af en weer aan om dit hier te vind."
     internet: "Aanlyn via die internet, nie op hierdie netwerk nie"

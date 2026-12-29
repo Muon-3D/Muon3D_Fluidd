@@ -47,6 +47,7 @@ export function answeredLabel (ms?: number): string {
 }
 
 export function rowDetail (tile: PrinterTile, busy: boolean): string {
+  if (tile.stale) return tile.label
   if (tile.state === 'unconfirmed') return busy ? listingText('checking') : tile.label
   if (busy) return 'Connecting…'
   if (tile.state === 'printing') return tile.label === 'Printing' ? 'Printing' : `Printing · ${tile.label}`
@@ -142,7 +143,7 @@ export function matchesStatusFilter (
   browserOnline = true
 ): boolean {
   if (filter === 'all') return true
-  if (tile.state === 'unconfirmed' || (tile.entry.section === 'found' && tile.entry.beside?.access === 'locked')) return false
+  if (tile.stale || tile.state === 'unconfirmed' || (tile.entry.section === 'found' && tile.entry.beside?.access === 'locked')) return false
   if (isCardOffline(tile, browserOnline)) return filter === 'offline'
   switch (filter) {
     // A pending connection alone doesn't confirm a live printer; one on this network is there, read yet or not.
@@ -184,6 +185,7 @@ export function everyTile (page: Parameters<typeof stripCandidateTiles>[0] & Pic
 
 /** State pill copy & tone for the §1.6 card. */
 export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): { label: string, tone: TileTone } {
+  if (tile.stale) return { label: tile.label, tone: 'off' }
   switch (tile.state) {
     case 'printing': return { label: 'Printing', tone: 'run' }
     case 'ready': return { label: 'Idle', tone: 'ok' }

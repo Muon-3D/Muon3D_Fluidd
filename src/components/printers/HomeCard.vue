@@ -32,7 +32,8 @@
       />
     </div>
     <div class="hcard__meta">
-      <div class="hcard__title">
+      <div class="hcard__title"
+        :class="{ 'hcard__title--dated': tile.stale }">
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
@@ -207,7 +208,7 @@ import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowAct
 import type Printers from '@/views/Printers.vue'
 import { sessionGone } from '@/services/connection/view'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
-import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { canStart, jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import { listingText } from '@/services/muon-cloud/listing'
 import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
@@ -249,7 +250,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
     state: offline || noAccess
       ? 'offline'
-      : tile.state === 'printing' || tile.state === 'paused' ? tile.state : tile.state === 'ready' ? 'idle' : 'offline',
+      : tile.state === 'printing' || tile.state === 'paused' ? tile.state : canStart(tile) ? 'idle' : 'offline',
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
     hasConnection: true,
@@ -311,7 +312,7 @@ function cardMenuContext (
       card.facts.bluetoothPaired || !!rememberedName(id) ||
       actions.some(action => action.id === 'retry-bluetooth' && !action.disabled)
     ),
-    state: busy ? 'offline' : menuContext.state
+    state: busy && !tile.stale ? 'offline' : menuContext.state
   }
 }
 
@@ -415,7 +416,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
   }
   switch (action.id) {
     case 'open': return view.openCardEntry(entry)
-    case 'start': return view.openCardEntry(entry, 'jobs')
+    case 'start': return canStart(tile) && view.openCardEntry(entry, 'jobs')
     case 'link':
       if (!tile.sharedBy && printerLinkState(entry) === 'link') return view.onFoundAction(entry, 'link')
       return
@@ -620,6 +621,7 @@ export default class HomeCard extends Vue {
 
   get pill (): { label: string, tone: TileTone } {
     if (this.noAccess) return { label: 'No access', tone: 'warn' }
+    if (this.tile.stale) return cardStatePill(this.tile)
     if (this.busy && this.tile.state === 'unconfirmed') return { label: listingText('checking'), tone: 'off' }
     if (this.busy) return { label: 'Connecting', tone: 'run' }
     if (this.offline) return { label: 'Offline', tone: 'off' }
@@ -635,6 +637,7 @@ export default class HomeCard extends Vue {
   }
 
   get detail () {
+    if (this.tile.stale && !this.noAccess) return this.tile.heaterLines?.join(' · ') || this.tile.detail
     return this.baseDetail + this.percentSuffix
   }
 
@@ -811,6 +814,9 @@ export default class HomeCard extends Vue {
       white-space: nowrap;
     }
   }
+
+  .hcard__title--dated { flex-wrap: wrap; }
+  .hcard__title--dated + .hcard__line .hcard__detail span { white-space: normal; }
 
   .hcard__detail {
     display: flex;

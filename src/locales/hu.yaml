@@ -3,6 +3,12 @@ app:
     warning: "Tiszta telepítés után a MuonOS {build} elutasíthatja ezt a frissítést. Használj USB-meghajtót, vagy kérj segítséget a Muon3D-től."
     try: "Próba mégis"
     usb: "USB-s frissítés javasolt"
+  last_state:
+    printing: "Nyomtatás"
+    paused: "Szüneteltetve"
+    ready: "Tétlen"
+    error: "Hiba"
+    reading: "{state}, {age}"
   listing:
     moved: "A nyomtató másik Wi-Fi-hálózatra váltott. Kapcsold ki, majd be, hogy itt megjelenjen."
     internet: "Az interneten elérhető, ezen a hálózaton nem"

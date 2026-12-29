@@ -3,6 +3,12 @@ app:
     warning: "Temiz kurulumdan sonra MuonOS {build} bu güncellemeyi reddedebilir. USB bellek kullanın veya Muon3D’den yardım isteyin."
     try: "Yine de dene"
     usb: "USB ile güncelleme önerilir"
+  last_state:
+    printing: "Yazdırılıyor"
+    paused: "Duraklatıldı"
+    ready: "Boşta"
+    error: "Hata"
+    reading: "{state}, {age}"
   listing:
     moved: "Yazıcı Wi-Fi ağını değiştirdi. Burada görünmesi için kapatıp tekrar açın."
     internet: "İnternet üzerinden çevrimiçi, bu ağda değil"

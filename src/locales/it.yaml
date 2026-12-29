@@ -3,6 +3,12 @@ app:
     warning: "Dopo un’installazione pulita, MuonOS {build} potrebbe rifiutare questo aggiornamento. Usa una chiavetta USB o chiedi aiuto a Muon3D."
     try: "Prova comunque"
     usb: "Aggiornamento USB consigliato"
+  last_state:
+    printing: "In stampa"
+    paused: "In pausa"
+    ready: "Inattiva"
+    error: "Errore"
+    reading: "{state}, {age}"
   listing:
     moved: "La stampante ha cambiato rete Wi-Fi. Spegnila e riaccendila per ritrovarla qui."
     internet: "Online via Internet, fuori da questa rete"

@@ -3,6 +3,12 @@ app:
     warning: "Po czystej instalacji MuonOS {build} może odrzucić tę aktualizację. Użyj pamięci USB lub poproś Muon3D o pomoc."
     try: "Spróbuj mimo to"
     usb: "Zalecana aktualizacja przez USB"
+  last_state:
+    printing: "Drukowanie"
+    paused: "Wstrzymano"
+    ready: "Bezczynna"
+    error: "Błąd"
+    reading: "{state}, {age}"
   listing:
     moved: "Drukarka zmieniła sieć Wi-Fi. Wyłącz ją i włącz ponownie, aby pojawiła się tutaj."
     internet: "Online przez internet, poza tą siecią"

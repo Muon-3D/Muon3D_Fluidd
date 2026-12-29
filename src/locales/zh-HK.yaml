@@ -3,6 +3,12 @@ app:
     warning: "全新安裝的 MuonOS {build} 可能會拒絕此更新。請使用 USB 記憶棒更新或聯絡 Muon3D 尋求協助。"
     try: "仍要嘗試"
     usb: "建議透過 USB 更新"
+  last_state:
+    printing: "列印中"
+    paused: "已暫停"
+    ready: "閒置"
+    error: "錯誤"
+    reading: "{state}，{age}"
   listing:
     moved: "打印機已更換 Wi-Fi。關機後再開機，即可在這裡找到它。"
     internet: "透過互聯網連線，不在此網絡中"

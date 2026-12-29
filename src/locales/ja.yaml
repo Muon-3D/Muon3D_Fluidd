@@ -3,6 +3,12 @@ app:
     warning: "新規インストールした MuonOS {build} では、この更新が拒否されることがあります。USB メモリーを使用するか、Muon3D にお問い合わせください。"
     try: "それでも試す"
     usb: "USB での更新を推奨"
+  last_state:
+    printing: "印刷中"
+    paused: "一時停止中"
+    ready: "待機中"
+    error: "エラー"
+    reading: "{state}，{age}"
   listing:
     moved: "プリンターの Wi-Fi が変わりました。電源を切ってから入れ直すと、ここに表示されます。"
     internet: "このネットワーク外からインターネット経由で接続中"

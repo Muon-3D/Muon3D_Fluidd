@@ -1,3 +1,4 @@
+import i18n from '@/plugins/i18n'
 import { plateState } from '@/services/plate/reading'
 import { foreignTemperature } from '@/services/foreign-printers/temperatures'
 import { HeaterHistory, heaterText, heaterWord, noPlate, type HeaterTile, type Translator } from '@/services/heater'
@@ -46,6 +47,9 @@ export interface TileTemps {
 }
 
 export interface PrinterTile {
+  /** A dated observation, excluded from current status and finish estimates. */
+  stale?: boolean;
+  startBlocked?: boolean;
   lastContactAt?: number;
   key: string;
   entry: DirectoryEntry;
@@ -332,7 +336,7 @@ function statusTemps (s?: PrinterStatus): TileTemps | null {
   }
 }
 
-function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, temps: TileTemps | null, status: PrinterStatus | undefined, now: number): string[] {
+function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, temps: TileTemps | null, status: PrinterStatus | undefined, now: number, dated: boolean): string[] {
   if (!temps || state === 'locked') return []
   const words = src.words ?? {}
   if (e.foreign) {
@@ -340,7 +344,7 @@ function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, tem
     return status ? status.temps.map(t => `${heaterWord(words, t.id)} ${foreignTemperature(words, record, status, t, now)}`) : []
   }
   const polled = !e.active
-  const stale = ['offline', 'unreachable', 'reconnecting', 'connecting'].includes(state) ||
+  const stale = dated || ['offline', 'unreachable', 'reconnecting', 'connecting'].includes(state) ||
     (polled && (!status?.reachable || status.state?.startsWith('klipper ') || !Number.isFinite(status.updatedAt) || now - status.updatedAt >= HEATER_FRESH_MS))
   let history = src.heaterHistory?.get(e.key)
   if (!history) {
@@ -368,22 +372,34 @@ export function jobName (file: string | null): string | null {
   return base.replace(/\.(gcode|g|gco|bgcode)$/i, '')
 }
 
+export function canStart (tile: PrinterTile): boolean {
+  return tile.state === 'ready' && !tile.stale && !tile.startBlocked
+}
+
+function lastReading (state: TileState, job: TileJob | null, elapsed: number): string {
+  const seconds = Math.floor(elapsed / 1000)
+  const unit = seconds < 60 ? 'second' : seconds < 3600 ? 'minute' : seconds < 86400 ? 'hour' : 'day'
+  const scale = { second: 1, minute: 60, hour: 3600, day: 86400 }
+  const format = new Intl.RelativeTimeFormat(i18n.locale.replace('_', '-'), { style: 'short' })
+  const age = format.format(-Math.floor(seconds / scale[unit]), unit)
+  const progress = (state === 'printing' || state === 'paused') && job?.progress != null ? ` ${job.progress}%` : ''
+  return i18n.t('app.last_state.reading', { state: i18n.t(`app.last_state.${state}`).toString() + progress, age }).toString()
+}
+
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
   const now = src.now ?? Date.now()
   // KAN-14835: a retained selection does not renew an old relay read.
   // Keep a real local session or live Bluetooth job independent of that read.
   const last = e.cloud && src.status[e.cloud.id]
-  const expired = last?.via === 'relay' && last.reachable && now - last.updatedAt >= 30000 &&
-    e.active !== 'local' && !e.lan && !e.route && e.cloud?.online && src.online !== false
-  const { state, stalled } = expired
-    ? { state: 'connecting' as const, stalled: false }
-    : stateOf(e, src.status, src.connecting, now, src.unread, src.online)
+  const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
+  const stale = last?.via === 'relay' && last.reachable && now - last.updatedAt >= 30000 &&
+    e.active !== 'local' && !e.route && ['printing', 'paused', 'ready', 'error'].includes(state)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
-  const status = expired ? undefined : statusFor(e, src.status)
+  const status = statusFor(e, src.status)
   const nozzle = foreign?.temps.find(t => t.id === 'nozzle')
   const bed = foreign?.temps.find(t => t.id === 'bed')
   const foreignTemps = { nozzle: nozzle?.actual ?? null, nozzleTarget: nozzle?.target ?? null, bed: bed?.actual ?? null, bedTarget: bed?.target ?? null }
-  const job = foreign
+  let job = foreign
     ? {
         file: foreign.file,
         progress: foreign.progress === null ? null : Math.floor(foreign.progress * 100),
@@ -392,8 +408,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
         layers: null,
         ...foreignTemps
       }
-    : e.active ? src.activeJob : statusJob(status)
-  const temps = foreign ? (foreign.temps.length ? foreignTemps : null) : e.active ? src.activeTemps ?? job : statusTemps(status)
+    : e.active ? src.activeJob ?? (stale ? statusJob(status) : null) : statusJob(status)
+  if (stale && job) job = { ...job, secondsLeft: null }
+  const temps = foreign ? (foreign.temps.length ? foreignTemps : null) : e.active ? src.activeTemps ?? (stale ? statusTemps(status) : null) ?? job : statusTemps(status)
   const parts = printerNameParts(e.name)
   const viaBluetooth = e.route === 'bluetooth'
   // A held Bluetooth route that is not carrying (not connected, or up and waiting) is still Bluetooth, never Muon3D (KAN-7832).
@@ -417,8 +434,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     default: label = 'Connecting'
   }
   let detail: string
-  if (expired) {
-    detail = listingText('checking')
+  if (stale) {
+    label = lastReading(state, job, now - last.updatedAt)
+    detail = jobName(job?.file ?? null) ?? ''
   } else if (state === 'unconfirmed') {
     detail = e.detail
   } else if ((state === 'printing' || state === 'paused') && job?.file) {
@@ -457,13 +475,16 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     name: parts.name,
     suffix: parts.suffix,
     state,
-    tone: TONES[state],
+    stale,
+    startBlocked: state === 'ready' && e.active !== 'local' && !foreign &&
+      !(e.lan?.health?.state === 'ready' || (status?.reachable && ['idle', 'standby', 'complete', 'cancelled', 'ready'].includes(status.state ?? ''))),
+    tone: stale ? 'off' : TONES[state],
     label,
     detail,
     remote,
     job,
     temps,
-    heaterLines: heaterLines(src, e, state, temps, status, now),
+    heaterLines: heaterLines(src, e, state, temps, status, now, stale),
     groupName,
     stalled
   }
@@ -472,7 +493,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
 /** "1 printing · 2 ready", or "All ready", or "1 needs you" first when any do. */
 export function groupSummary (tiles: PrinterTile[]): { text: string, tone: TileTone } {
   if (!tiles.length) return { text: 'Empty', tone: 'off' }
-  const count = (f: (t: PrinterTile) => boolean) => tiles.filter(f).length
+  const count = (f: (t: PrinterTile) => boolean) => tiles.filter(t => !t.stale && f(t)).length
   const needing = count(t => needsYou(t.state))
   const printing = count(t => t.state === 'printing')
   const ready = count(t => t.state === 'ready')
@@ -563,8 +584,8 @@ export function printersPage (src: PageSources): PrintersPage {
   const allKnown = [...all, ...other]
   // A printer found on this network that is printing leads too: it is
   // printing now, whoever's it is.
-  const printingNow = [...all, ...found].filter(t => t.state === 'printing' || t.state === 'paused')
-  const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(f).length
+  const printingNow = [...all, ...found].filter(t => !t.stale && (t.state === 'printing' || t.state === 'paused'))
+  const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(t => !t.stale && f(t)).length
   src.connecting?.sweep()
 
   return {

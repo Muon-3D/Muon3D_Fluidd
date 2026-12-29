@@ -3,6 +3,12 @@ app:
     warning: "Po čisti namestitvi lahko MuonOS {build} zavrne to posodobitev. Uporabite ključ USB ali prosite Muon3D za pomoč."
     try: "Vseeno poskusi"
     usb: "Priporočena je posodobitev prek USB"
+  last_state:
+    printing: "Tiskanje"
+    paused: "Začasno ustavljeno"
+    ready: "V mirovanju"
+    error: "Napaka"
+    reading: "{state}, {age}"
   listing:
     moved: "Tiskalnik je zamenjal omrežje Wi-Fi. Izklopite ga in znova vklopite, da se prikaže tukaj."
     internet: "Povezan prek interneta, zunaj tega omrežja"

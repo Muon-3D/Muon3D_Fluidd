@@ -236,7 +236,7 @@ it('KAN-14835: only a recent relay answer counts as online through the internet'
 })
 
 // KAN-14835: a previous socket selection and job must not keep a card online after polling stops.
-it('KAN-14835: no online claim or last job from a stale or failed relay', () => {
+it('KAN-14835: no online claim from stale or failed relay, only dated jobs', () => {
   const tile = (reachable: boolean) => listing({
     account: [owned(BOXWOOD, true)],
     activeCloudId: BOXWOOD,
@@ -246,7 +246,8 @@ it('KAN-14835: no online claim or last job from a stale or failed relay', () => 
     const item = tile(reachable)
     expect(matchesStatusFilter(item, 'online')).toBe(false)
     expect(item.detail).not.toMatch(/online|printing/i)
-    expect(item.job).toBeNull()
+    if (reachable) expect(item).toMatchObject({ stale: true, state: 'printing', job: { file: 'part.gcode', secondsLeft: null } })
+    else expect(item.job).toBeNull()
   }
 })
 
@@ -290,9 +291,20 @@ it('KAN-14835: each language names the four last states with a place for age', (
   expect(Object.keys(locales)).toHaveLength(21)
   for (const locale of Object.values(locales)) {
     const words = locale.default.app.last_state
-    expect(Object.keys(words).sort()).toEqual(['error', 'paused', 'printing', 'ready', 'reading'])
+    expect(Object.keys(words).sort()).toEqual(['error', 'paused', 'printing', 'reading', 'ready'])
     expect(words.reading.match(/\{age\}/g)).toHaveLength(1)
     expect(words.reading.match(/\{state\}/g)).toHaveLength(1)
     expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(5)
+  }
+})
+
+// KAN-14835: the same gate must cover the print picker.
+it('KAN-14835: neither a stale idle read nor a connection without job status permits printing', async () => {
+  const { pickable } = await import('@/services/printers-page/pick')
+  const { canStart } = await import('@/services/printers-page/model')
+  for (const [state, age, allowed] of [['standby', 29999, true], ['standby', 30000, false], [undefined, 0, false]] as const) {
+    const [tile] = listing({ account: [owned(BOXWOOD, true)], status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt: NOW - age, state } } }).groups[0].tiles
+    expect(canStart(tile)).toBe(allowed)
+    expect(pickable(tile).ok).toBe(allowed)
   }
 })

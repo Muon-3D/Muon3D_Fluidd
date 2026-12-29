@@ -3,6 +3,12 @@ app:
     warning: "Po čisté instalaci může MuonOS {build} tuto aktualizaci odmítnout. Použijte USB flash disk nebo požádejte Muon3D o pomoc."
     try: "Přesto zkusit"
     usb: "Doporučujeme aktualizaci přes USB"
+  last_state:
+    printing: "Tiskne"
+    paused: "Pozastaveno"
+    ready: "Nečinná"
+    error: "Chyba"
+    reading: "{state}, {age}"
   listing:
     moved: "Tiskárna změnila síť Wi-Fi. Vypněte ji a znovu zapněte, aby se zde objevila."
     internet: "Online přes internet, mimo tuto síť"
