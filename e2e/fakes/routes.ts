@@ -301,7 +301,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState, { lan = f
     } as typeof HTMLCanvasElement.prototype.getContext
   })
   const now = Math.floor(Date.now() / 1000)
-  account.printers = [{ ...ROUTE_PRINTER, model: 'M1', state: 'ready', version: '1.0.0', linked_at: 1_700_000_000, last_seen: now, online: true, online_since: 1_700_000_000, role: 'operator' }]
+  account.printers = [{ ...ROUTE_PRINTER, model: 'M1', state: 'ready', version: '1.0.0', linked_at: now - 86_400, last_seen: now, online: true, online_since: now - 3600, role: 'operator' }]
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-allow-methods': '*' }
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) })
   await page.route(`${CONSOLE}/v1/config`, route => route.fulfill(json({ relay_url: RELAY, orchestrator_id: 'e2e', authority_key: 'e2e' })))

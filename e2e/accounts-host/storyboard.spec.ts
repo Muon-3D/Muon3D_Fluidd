@@ -8,7 +8,7 @@ import { expectTheme, setTheme } from './themes'
 // Set VITE_ACCOUNTS_PHONE_APPROVAL=true to include the E2E-only phone pages.
 // All identities, dates and requests in this capture are fixtures.
 const directory = process.env.ACCOUNTS_FRAMES
-const now = Date.UTC(2026, 0, 1, 12)
+const now = Math.floor(Date.now() / 1000) * 1000
 const ago = (minutes: number) => new Date(now - minutes * 60000).toISOString()
 
 function fixture () {
@@ -20,7 +20,7 @@ function fixture () {
     twoStep: false,
     staff: true,
     verified: true,
-    passkeys: [{ id: 'test', name: 'This device', created_at: 0 }]
+    passkeys: [{ id: 'test', name: 'This device', created_at: stamp(1440) }]
   }
   state.accounts.push(account)
   return { account, state }
@@ -231,7 +231,7 @@ if (directory) {
         test('2.5a–d · Match the number on a separate phone', async ({ page, context }) => {
           const { state, account } = passwordFixture()
           account.twoStep = true
-          account.passkeys = [{ id: 'test', name: 'Passkey', created_at: 0 }]
+          account.passkeys = [{ id: 'test', name: 'Passkey', created_at: stamp(1440) }]
           state.phoneApproval = { now: () => now }
           await serveAccounts(page, state)
           await page.goto('/signin?client=fluidd')
@@ -472,7 +472,9 @@ if (directory) {
           await expect(rows.first().locator('[data-tid="printer-timer"]')).toContainText('0:14:32')
           await expect(page.locator('[data-tid="spool-announce"]')).not.toBeEmpty()
           await expect(page.locator('[data-tid="activity-row"]')).toHaveCount(5)
-          await expect(page.locator('.sp-month')).toHaveText(['FEB', 'MAY', 'AUG', 'NOV', 'JAN'])
+          const month = await page.evaluate(() => new Date().getMonth())
+          const labels = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ')
+          await expect(page.locator('.sp-month')).toHaveText([1, 4, 7, 10, 12].map(offset => labels[(month + offset) % 12]))
           await expect(page.locator('.sp-stat')).toHaveCount(count === 12 ? 3 : 4)
           const toggle = page.locator('.ov-activity header [data-tid="activity-toggle"]')
           await expect(toggle).toHaveText('See all')

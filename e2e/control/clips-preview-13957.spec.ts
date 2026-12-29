@@ -291,3 +291,28 @@ for (const [theme, most] of [['dark', 45], ['light', 25]] as const) {
     expect(more).toBeGreaterThan(2)
   })
 }
+
+test('a single strip change during the first picture reaches the fine picture (KAN-14434)', async ({ page }) => {
+  test.setTimeout(360_000)
+  await page.goto(`${PAGE}?play=status-lights&loop=0&bare=1&theme=dark`)
+  await page.evaluate(() => window.m1Stage.ready)
+  const canvas = page.locator('.stage canvas')
+  const tell = (light: number) => page.evaluate(light => {
+    const strip = Array.from({ length: 40 }, () => [light, light, light])
+    window.m1Stage.set({ plate: 'off', connector: 'off', laid: true, leds: { left: strip, right: strip } })
+  }, light)
+  const before = await page.evaluate(() => window.m1Stage.frames())
+  await tell(0)
+  await page.waitForFunction(n => window.m1Stage.frames() > n, before)
+  const how = await canvas.getAttribute('data-how')
+  await tell(1)
+  await fine(page)
+  const box = (await canvas.boundingBox())!
+  const trough = await page.evaluate(() => [90, 97, 104, 111].flatMap(z => [-113, -121, -129].map(y => window.m1Stage.viewer.project({ x: 15, y, z })!)))
+  const sample = async () => bright(page, await page.screenshot(), trough.map(p => ({ x: p.x + box.x, y: p.y + box.y })))
+  const on = await sample()
+  await tell(0)
+  await fine(page)
+  const off = await sample()
+  expect(Math.max(...on.map((v, i) => v - off[i])), 'light in the trough after ' + how).toBeGreaterThan(25)
+})

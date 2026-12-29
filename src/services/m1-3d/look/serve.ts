@@ -205,6 +205,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       // Nor is it for the strips' light alone while the fine picture itself is made: on a slow computer that never came then.
       // It has their light as it is by then.
       if (unlit && unlit === quickWas && (warming || making)) {
+        // This may be the last report. Keep just the latest for when warmUp or stripNow finishes.
+        wanted = { f, still }
         quickKey = unlit
         answer({ t: 'drawn', ms: 0, how: 'quick', whole: false })
         return
@@ -291,8 +293,9 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       kept = { key: m.key, plate: m.plate, done: m.done, shade: m.shade, screen: m.screen }
       keptAt = performance.now()
       making = null
-      // The page draws a frame over it now.
-      answer({ t: 'drawn', ms, how: 'over', whole: false })
+      // Use the latest report if we have it, otherwise ask the page for a frame.
+      if (wanted) draw()
+      else answer({ t: 'drawn', ms, how: 'over', whole: false })
       return
     }
     // As long again for everything else; on a slow computer, longer.
