@@ -1,13 +1,13 @@
 import type { Page } from '@playwright/test'
 
-export async function addVirtualAuthenticator (page: Page) {
+export async function addVirtualAuthenticator (page: Page, transport: 'internal' | 'hybrid' = 'internal') {
   const cdp = await page.context().newCDPSession(page)
   try {
     await cdp.send('WebAuthn.enable')
     const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
       options: {
         protocol: 'ctap2',
-        transport: 'internal',
+        transport,
         hasResidentKey: true,
         hasUserVerification: true,
         isUserVerified: true
