@@ -24,7 +24,7 @@ function promptFor (dialog: Partial<PromptDialog>, displayName: string, control:
     mocks: {
       $store: {
         state: { console: { promptDialog }, config: {}, printer: { printer: {} } },
-        getters: { 'config/getDisplayName': displayName, 'socket/getConnectionState': true, 'socket/getApiConnected': true, 'auth/getAuthenticated': control },
+        getters: { 'printer/getKlippyReady': true, 'printer/getKlippyConnected': true, 'printer/getPrinterState': 'ready', 'config/getDisplayName': displayName, 'socket/getConnectionState': true, 'socket/getApiConnected': true, 'auth/getAuthenticated': control },
         dispatch: vi.fn()
       }
     }
@@ -102,5 +102,16 @@ it('holds both kinds of movement button while busy', async () => {
   await tid(w, 'printer-prompt-item-0').trigger('click')
   await tid(w, 'printer-prompt-button-0').trigger('click')
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  w.destroy()
+})
+
+it('refuses a move on a lost connection while still offering cancellation', async () => {
+  const w = show({ footerButtons: [{ text: 'Home', command: 'G28' }, { text: 'Cancel', command: 'CANCEL_PRINT' }] })
+  Object.assign(w.vm.$store.getters, { 'printer/getKlippyConnected': false, 'printer/getKlippyReady': false })
+  await tid(w, 'printer-prompt-button-0').trigger('click')
+  expect(w.text()).toMatch(/connect|ready/i)
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  await tid(w, 'printer-prompt-button-1').trigger('click')
+  expect(socket.printerGcodeScript.mock.calls.map(c => c[0])).toEqual(['CANCEL_PRINT'])
   w.destroy()
 })

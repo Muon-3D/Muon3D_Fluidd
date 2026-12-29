@@ -261,3 +261,57 @@ it.each(['printing', 'busy', 'loading', 'parts'])('keeps dashboard macros visibl
   expect(send).not.toHaveBeenCalled()
   if (condition === 'parts') expect(partsGate.pending?.action).toBe('home_xy')
 })
+
+describe('the same hand press through every wait', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    headStatus.fresh = true
+    vi.spyOn(EventBus, '$emit')
+  })
+  afterEach(() => {
+    scriptsInFlight.count = 0
+    releaseHandMove()
+    clearHeld()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it.each(['home', 'step', 'place'])('includes time waiting for another script before the %s read', async kind => {
+    lacks([], [])
+    const vm = mount(ControlMacros)
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: store.state.printer.printer.m1_machine })
+    let finish!: () => void
+    const late = new Promise(resolve => { finish = () => resolve(answer) })
+    const read = vi.spyOn(httpClientActions, 'get').mockReturnValue(late as never)
+    scriptsInFlight.count = 1
+    if (kind === 'home') vm.home()
+    else if (kind === 'step') vm.moveBy('X', 1)
+    else vm.moveTo({ X: 110 })
+    await vi.advanceTimersByTimeAsync(2100)
+    scriptsInFlight.count = 0
+    await vi.advanceTimersByTimeAsync(100)
+    expect(read).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(801)
+    finish()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).not.toHaveBeenCalled()
+    expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/too long/i), expect.anything())
+  })
+
+  it('explains a move in flight on the new press instead of saving the answer for later', async () => {
+    const { answerParts } = await import('@/services/setup-anim/gate')
+    lacks(['plate_absent'], [])
+    const vm = mount(ControlMacros)
+    vm.home()
+    const question = partsGate.pending!
+    expect(question?.action).toBe('home')
+    scriptsInFlight.count = 1
+    lacks([], [])
+    answerParts(question, () => false)
+    scriptsInFlight.count = 0
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(send).not.toHaveBeenCalled()
+    expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/finish|in flight/i), expect.anything())
+  })
+})
