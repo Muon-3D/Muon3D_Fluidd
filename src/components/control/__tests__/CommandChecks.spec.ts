@@ -38,8 +38,13 @@ function show (component: any, full = false, computed = {}) {
     computed: { isMobileViewport: () => false, sectionContext: () => ({ foreign: false }), ...computed },
     stubs,
     mocks: {
-      $store: store, $waits: waits, $route: { params: { printer: 'mock' }, fullPath: '/control', meta: {} },
-      $vuetify: { breakpoint: {} }, $t: (k: string) => k, $filters: {}, $confirm: vi.fn().mockResolvedValue(true)
+      $store: store,
+      $waits: waits,
+      $route: { params: { printer: 'mock' }, fullPath: '/control', meta: {} },
+      $vuetify: { breakpoint: {} },
+      $t: (k: string) => k,
+      $filters: {},
+      $confirm: vi.fn().mockResolvedValue(true)
     }
   } as any)
   mounted.push(w)
@@ -72,8 +77,11 @@ beforeEach(() => {
   state('ready')
   store.state.config.uiSettings.general.enableKeyboardShortcuts = true
   Object.assign(store.getters, {
-    'config/getDisplayName': 'Printer', 'console/getConsoleEntries': [], 'console/getAllKnownCommands': {},
-    'macros/getVisibleMacros': [{ id: 'main', name: null, macros: store.getters['macros/getMacros'] }], 'files/getRootFiles': () => []
+    'config/getDisplayName': 'Printer',
+    'console/getConsoleEntries': [],
+    'console/getAllKnownCommands': {},
+    'macros/getVisibleMacros': [{ id: 'main', name: null, macros: store.getters['macros/getMacros'] }],
+    'files/getRootFiles': () => []
   })
 })
 

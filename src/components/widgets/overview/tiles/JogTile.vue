@@ -31,6 +31,7 @@
         aria-label="Move the head"
       >
         <button
+          v-command-press
           type="button"
           class="jg__b jg__n"
           aria-label="Head back"
@@ -38,12 +39,12 @@
           :data-tid="'jog-n'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
-          v-command-press
           @click="moveBy('Y', Y_BACK * step, pressFor($event))"
         >
           <frame-icon name="chevronUp" />
         </button>
         <button
+          v-command-press
           type="button"
           class="jg__b jg__w"
           aria-label="Head left"
@@ -51,7 +52,6 @@
           :data-tid="'jog-w'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
-          v-command-press
           @click="moveBy('X', -X_RIGHT * step, pressFor($event))"
         >
           <frame-icon name="chevronLeft" />
@@ -62,6 +62,7 @@
           data-jog="centre"
         />
         <button
+          v-command-press
           type="button"
           class="jg__b jg__e"
           aria-label="Head right"
@@ -69,12 +70,12 @@
           :data-tid="'jog-e'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
-          v-command-press
           @click="moveBy('X', X_RIGHT * step, pressFor($event))"
         >
           <frame-icon name="chevronRight" />
         </button>
         <button
+          v-command-press
           type="button"
           class="jg__b jg__s"
           aria-label="Head forward"
@@ -82,7 +83,6 @@
           :data-tid="'jog-s'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
-          v-command-press
           @click="moveBy('Y', -Y_BACK * step, pressFor($event))"
         >
           <frame-icon name="chevronDown" />
@@ -95,6 +95,7 @@
         data-tid="jog-z"
       >
         <button
+          v-command-press
           type="button"
           class="jg__zb"
           :aria-label="zKeys.up.label"
@@ -103,13 +104,13 @@
           :data-tid="'jog-z-up'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveZ"
-          v-command-press
           @click="moveBy('Z', step, pressFor($event))"
         >
           <frame-icon name="arrowUp" />
           <span>{{ zKeys.up.text }}</span>
         </button>
         <button
+          v-command-press
           type="button"
           class="jg__zb"
           :aria-label="zKeys.down.label"
@@ -118,7 +119,6 @@
           :data-tid="'jog-z-down'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveZ"
-          v-command-press
           @click="moveBy('Z', -step, pressFor($event))"
         >
           <frame-icon name="arrowDown" />

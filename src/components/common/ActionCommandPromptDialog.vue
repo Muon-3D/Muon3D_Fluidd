@@ -19,10 +19,10 @@
       <button
         v-else-if="item.type === 'button'"
         :key="`item-${index}`"
+        v-command-press
         type="button"
         class="cbtn cbtn--wide"
         :class="tint(item.color)"
-        v-command-press
         :disabled="locked(item)"
         :data-tid="`printer-prompt-item-${index}`"
         @click="handleClick(item, $event)"
@@ -53,10 +53,10 @@
       <button
         v-for="(button, index) in dialog.footerButtons"
         :key="`button-${index}`"
+        v-command-press
         type="button"
         class="cbtn"
         :class="tint(button.color, true)"
-        v-command-press
         :disabled="locked(button)"
         :data-tid="`printer-prompt-button-${index}`"
         @click="handleClick(button, $event)"
@@ -134,7 +134,8 @@ export default class ActionCommandPromptDialog extends Mixins(TypedCommandsMixin
     this.commandRefusal = ''
     const dialog = this.dialog
     return checkedCommand(this, command, {
-      event, prompt: button.text,
+      event,
+      prompt: button.text,
       current: () => !dialog || (dialog.open && dialog !== this.closedHere && dialog === this.dialog &&
         command === (button.command || button.text) && (dialog.items.includes(button as PromptDialog['items'][number]) || dialog.footerButtons.includes(button)))
     })

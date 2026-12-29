@@ -108,7 +108,8 @@ export async function checkedCommand (vm: TypedCommandsMixin, script: string, op
     }
     // File starts and M24 still go through the printer and queue checks.
     const { sent } = sendScript({
-      store: vm.$store, echo: line => vm.addConsoleEntry(line),
+      store: vm.$store,
+      echo: line => vm.addConsoleEntry(line),
       still: () => !late() && current()
     }, code)
     return Promise.resolve(sent).then(ok => {
@@ -120,8 +121,11 @@ export async function checkedCommand (vm: TypedCommandsMixin, script: string, op
   const move = moves.find(m => m.action === 'home') ?? moves[0]
   if (move?.action) {
     return runMovement(vm, move.action, send, {
-      label: options.label || macroTitle(move.name) || 'app.fitted.move', uncertain: moves.some(m => m.uncertain),
-      expired, refusal: ready, refuse
+      label: options.label || macroTitle(move.name) || 'app.fitted.move',
+      uncertain: moves.some(m => m.uncertain),
+      expired,
+      refusal: ready,
+      refuse
     })
   }
   if (starts && !atWork(status(), vm.printerState) && missingFor(status(), 'print').length) {

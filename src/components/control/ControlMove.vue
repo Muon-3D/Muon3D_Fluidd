@@ -32,6 +32,7 @@
         data-tid="move-homes"
       >
         <button
+          v-command-press
           type="button"
           class="move__hbtn"
           :class="{ 'move__hbtn--icon': trackpadOnly }"
@@ -40,7 +41,6 @@
           :aria-label="trackpadOnly ? 'Home all' : undefined"
           title="Home all (G28)"
           data-tid="home-all"
-          v-command-press
           @click="home('', pressFor($event))"
         >
           <v-progress-circular
@@ -58,6 +58,7 @@
         </button>
         <button
           v-if="!trackpadOnly"
+          v-command-press
           type="button"
           class="move__hbtn move__hbtn--z"
           :disabled="busy"
@@ -65,7 +66,6 @@
           aria-label="Home Z"
           title="Home Z (G28 Z)"
           data-tid="home-z"
-          v-command-press
           @click="home('Z', pressFor($event))"
         >
           <v-progress-circular
@@ -307,11 +307,11 @@
                 </button>
                 <button
                   v-if="!following"
+                  v-command-press
                   type="button"
                   class="cbtn cbtn--primary"
                   :disabled="!canConfirm"
                   data-tid="trackpad-move"
-                  v-command-press
                   @click="confirmMove(pressFor($event))"
                 >
                   Move here
@@ -358,6 +358,7 @@
                   <button
                     v-else
                     :key="b.id"
+                    v-command-press
                     type="button"
                     class="move__b"
                     :class="[`move__b--${b.id}`, { 'move__b--diag': b.diagonal }]"
@@ -366,7 +367,6 @@
                     :disabled="!canMoveXY"
                     :aria-busy="moveInFlight ? 'true' : undefined"
                     :data-tid="`jog-${b.id}`"
-                    v-command-press
                     @click="b.run(pressFor($event))"
                   >
                     {{ b.text }}
@@ -375,6 +375,7 @@
               </div>
               <div class="move__zcol">
                 <button
+                  v-command-press
                   type="button"
                   class="move__b move__b--z"
                   :aria-label="zKeys.up.label"
@@ -382,7 +383,6 @@
                   :disabled="!canMoveZ"
                   :aria-busy="moveInFlight ? 'true' : undefined"
                   data-tid="jog-z-up"
-                  v-command-press
                   @click="moveBy('Z', step, pressFor($event))"
                 >
                   {{ zKeys.up.text }}
@@ -393,6 +393,7 @@
                   stack
                 />
                 <button
+                  v-command-press
                   type="button"
                   class="move__b move__b--z"
                   :aria-label="zKeys.down.label"
@@ -400,7 +401,6 @@
                   :disabled="!canMoveZ"
                   :aria-busy="moveInFlight ? 'true' : undefined"
                   data-tid="jog-z-down"
-                  v-command-press
                   @click="moveBy('Z', -step, pressFor($event))"
                 >
                   {{ zKeys.down.text }}
@@ -429,10 +429,10 @@
           </template>
           <form
             v-else
+            v-command-press
             class="move__go"
             aria-label="Go to a position"
             data-tid="move-go-form"
-            v-command-press
             @submit.prevent="go"
           >
             <label
@@ -1042,7 +1042,9 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
       if (read.required.length) read.timer = window.setTimeout(() => this.checkJog(follower, read), 2000)
     }, {
       expired: read.initial ? read.expired : pressExpired(),
-      own: () => this.streaming, refusal, refuse
+      own: () => this.streaming,
+      refusal,
+      refuse
     })
     if (typeof result !== 'boolean') result.then(sent => { if (!sent && current()) refuse('The move was interrupted.') })
   }
@@ -1132,7 +1134,8 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     const target = this.target
     if (!this.canConfirm || !place) return
     this.moveTo(place, {
-      expired, current: () => this.target === target && this.targetFor === this.panelTarget,
+      expired,
+      current: () => this.target === target && this.targetFor === this.panelTarget,
       sent: () => { this.target = null },
       refused: reason => { this.dragRefusal = reason }
     })
@@ -1203,7 +1206,8 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     if (!this.canGo) return
     const place = this.goPlace
     this.moveTo(place, {
-      expired: this.pressFor(event), current: () => this.canGo && this.goPlace === place,
+      expired: this.pressFor(event),
+      current: () => this.canGo && this.goPlace === place,
       sent: () => { this.goOpen = false }
     })
   }

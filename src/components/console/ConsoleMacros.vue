@@ -20,11 +20,11 @@
         :key="m.name"
       >
         <button
+          v-command-press
           type="button"
           :disabled="disabled(m)"
           :title="m.description || m.name"
           :data-tid="`console-macro-${m.name}`"
-          v-command-press
           @click="$emit('run', m, $event)"
         >
           <span class="cmac__name">{{ m.name }}</span>

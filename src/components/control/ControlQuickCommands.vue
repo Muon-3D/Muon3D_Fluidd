@@ -32,6 +32,7 @@
       <button
         v-for="c in shown"
         :key="c.name"
+        v-command-press
         type="button"
         role="listitem"
         class="qc__row"
@@ -39,7 +40,6 @@
         :aria-disabled="c.reason ? 'true' : undefined"
         :title="c.tooltip"
         :data-tid="`qc-${c.name}`"
-        v-command-press
         @click="runCommand(c, $event)"
       >
         <frame-icon
@@ -98,10 +98,10 @@
 
     <form
       v-if="selected"
+      v-command-press
       class="macros__values"
       data-tid="macro-send"
       aria-label="Quick command values"
-      v-command-press
       @submit.prevent="submitMacro"
     >
       <h3>{{ selected.title }}</h3>

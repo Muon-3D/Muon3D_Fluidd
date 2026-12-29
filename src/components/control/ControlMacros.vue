@@ -33,12 +33,12 @@
       <button
         v-for="macro in topMacroList(8)"
         :key="macro.name"
+        v-command-press
         type="button"
         class="macros__macro"
         :disabled="!controlReady || (macro.disabledWhilePrinting && busy)"
         :title="tooltipOf(macro)"
         :data-tid="`macro-${macro.name}`"
-        v-command-press
         @click="run(macro, $event)"
       >
         <span class="macros__title">{{ macro.title }}</span>
@@ -75,12 +75,12 @@
             <button
               v-for="macro in group.macros"
               :key="macro.name"
+              v-command-press
               type="button"
               class="macros__macro"
               :disabled="!controlReady || (macro.disabledWhilePrinting && busy)"
               :title="tooltipOf(macro)"
               :data-tid="`macro-${macro.name}`"
-              v-command-press
               @click="run(macro, $event)"
             >
               <span class="macros__title">{{ macro.title }}</span>
@@ -106,10 +106,10 @@
     </p>
     <form
       v-if="selected"
+      v-command-press
       class="macros__values"
       data-tid="macro-send"
       aria-label="Quick command values"
-      v-command-press
       @submit.prevent="submitMacro"
     >
       <h3>{{ selected.title }}</h3>

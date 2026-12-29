@@ -689,8 +689,11 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       press.sent?.()
       return true
     }, {
-      label: axes ? 'app.fitted.move' : '', expired, own: () => this.busyWithOwnMove,
-      refusal: () => why() || wait(), refuse
+      label: axes ? 'app.fitted.move' : '',
+      expired,
+      own: () => this.busyWithOwnMove,
+      refusal: () => why() || wait(),
+      refuse
     })
   }
 

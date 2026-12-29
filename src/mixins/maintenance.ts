@@ -201,7 +201,8 @@ export default class MaintenanceMixin extends Mixins(ControlMixin, DevGuardMixin
     const current = () => target === this.maintenanceTarget && !this.checksBlocked && this.checks.find(c => c.id === row.id)?.gcode === code
     if (!current()) return explain(this, this.checksBlocked || CHANGED)
     checkedCommand(this, code, {
-      label: row.title, current,
+      label: row.title,
+      current,
       send: line => {
         if (line.includes(code.split('\n').at(-1)!)) {
           running.check = { id: row.id, printer: activeSlug(), target, startedAt: Date.now(), before: this.evidence, homeFirst: /(^|\n)G28\b/.test(line) }

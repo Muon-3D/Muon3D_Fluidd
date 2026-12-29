@@ -72,6 +72,7 @@
           <button
             :id="optionId(i)"
             :key="command.id"
+            v-command-press="command.id === 'send-gcode' || command.id.startsWith('macro-')"
             type="button"
             role="option"
             class="command-bar__row"
@@ -81,7 +82,6 @@
             @mousemove="selected = i"
             v-stop-on-landing="command.id === 'estop'"
             v-stop-press="command.id === 'estop' ? () => aimAt(command) : null"
-            v-command-press="command.id === 'send-gcode' || command.id.startsWith('macro-')"
             @click="command.id !== 'estop' && runAt(i, $event)"
           >
             <span class="command-bar__icon">

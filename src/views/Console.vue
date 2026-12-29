@@ -124,12 +124,12 @@
           <button
             v-for="q in quick"
             :key="q.id"
+            v-command-press
             type="button"
             class="cons__quick"
             :disabled="chipOff(q)"
             :title="chipTitle(q)"
             :data-tid="`console-quick-${q.command}`"
-            v-command-press
             @click="tapQuick(q, $event)"
           >
             {{ chipLabel(q) }}
@@ -188,8 +188,8 @@
             </li>
           </ul>
           <form
-            class="cons__send"
             v-command-press
+            class="cons__send"
             @submit.prevent="send"
           >
             <span aria-hidden="true">›</span>

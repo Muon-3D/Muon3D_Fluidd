@@ -16,6 +16,7 @@
       <button
         v-for="c in tiles"
         :key="c.key"
+        v-command-press
         type="button"
         class="mt__chip"
         :disabled="c.disabled"
@@ -23,7 +24,6 @@
         :aria-label="iconOnly ? c.title : undefined"
         :data-macro="c.key"
         data-tid="macro-chip"
-        v-command-press
         @click="c.go($event)"
       >
         <frame-icon :name="c.icon" />
@@ -62,10 +62,10 @@
 
     <form
       v-if="selected"
+      v-command-press
       class="macros__values mt__form"
       data-tid="macro-send"
       aria-label="Quick command values"
-      v-command-press
       @submit.prevent="submitMacro"
     >
       <h3>{{ selected.title }}</h3>

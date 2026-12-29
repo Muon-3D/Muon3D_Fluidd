@@ -4,13 +4,13 @@
     data-tid="position-title-actions"
   >
     <button
+      v-command-press
       type="button"
       class="po__tb po__tb--xy"
       :disabled="!canHome || !!homeXYReason"
       aria-label="Home XY"
       :title="homeXYReason || 'Home XY'"
       data-tid="home-xy"
-      v-command-press
       @click="home('XY', pressFor($event))"
     >
       <v-progress-circular
@@ -31,13 +31,13 @@
       </template>
     </button>
     <button
+      v-command-press
       type="button"
       class="po__tb"
       :disabled="!canHome"
       aria-label="Home all"
       title="Home all"
       data-tid="home-all"
-      v-command-press
       @click="home('', pressFor($event))"
     >
       <v-progress-circular
