@@ -935,7 +935,7 @@
   },
   {
     "ticket": "KAN-14760",
-    "saw": "Control offered an install the running 24 December image would refuse.",
+    "saw": "A flashed build before the first fixed release on 24 December may refuse an update.",
     "tests": [
       {
         "file": "e2e/connections/found-14760.spec.ts",

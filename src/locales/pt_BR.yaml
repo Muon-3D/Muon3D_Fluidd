@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "Após uma instalação limpa, o MuonOS {build} pode recusar esta atualização. Use um pendrive USB ou peça ajuda à Muon3D."
+    try: "Tentar mesmo assim"
+    usb: "Atualização por USB recomendada"
   listing:
+    moved: "A impressora mudou de rede Wi-Fi. Desligue e ligue a impressora novamente para que apareça aqui."
+    internet: "Online pela internet, fora desta rede"
     checking: "Verificando"
     silent: "Inacessível daqui"
     blocked: "Acesso local bloqueado"

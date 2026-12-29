@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "Tiszta telepítés után a MuonOS {build} elutasíthatja ezt a frissítést. Használj USB-meghajtót, vagy kérj segítséget a Muon3D-től."
+    try: "Próba mégis"
+    usb: "USB-s frissítés javasolt"
   listing:
+    moved: "A nyomtató másik Wi-Fi-hálózatra váltott. Kapcsold ki, majd be, hogy itt megjelenjen."
+    internet: "Az interneten elérhető, ezen a hálózaton nem"
     checking: "Ellenőrzés"
     silent: "Innen nem érhető el"
     blocked: "Helyi hozzáférés tiltva"

@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "Temiz kurulumdan sonra MuonOS {build} bu güncellemeyi reddedebilir. USB bellek kullanın veya Muon3D’den yardım isteyin."
+    try: "Yine de dene"
+    usb: "USB ile güncelleme önerilir"
   listing:
+    moved: "Yazıcı Wi-Fi ağını değiştirdi. Burada görünmesi için kapatıp tekrar açın."
+    internet: "İnternet üzerinden çevrimiçi, bu ağda değil"
     checking: "Kontrol ediliyor"
     silent: "Buradan erişilemiyor"
     blocked: "Yerel erişim engellendi"

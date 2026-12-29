@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "Nach einer Neuinstallation kann MuonOS {build} dieses Update ablehnen. Verwende einen USB-Stick oder bitte Muon3D um Hilfe."
+    try: "Trotzdem versuchen"
+    usb: "USB-Update empfohlen"
   listing:
+    moved: "Der Drucker hat das WLAN gewechselt. Schalte ihn aus und wieder ein, damit er hier erscheint."
+    internet: "Über das Internet online, nicht in diesem Netzwerk"
     checking: "Wird geprüft"
     silent: "Von hier nicht erreichbar"
     blocked: "Lokaler Zugriff blockiert"

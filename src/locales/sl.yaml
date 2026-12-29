@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "Po čisti namestitvi lahko MuonOS {build} zavrne to posodobitev. Uporabite ključ USB ali prosite Muon3D za pomoč."
+    try: "Vseeno poskusi"
+    usb: "Priporočena je posodobitev prek USB"
   listing:
+    moved: "Tiskalnik je zamenjal omrežje Wi-Fi. Izklopite ga in znova vklopite, da se prikaže tukaj."
+    internet: "Povezan prek interneta, zunaj tega omrežja"
     checking: "Preverjanje"
     silent: "Od tu ni dosegljiv"
     blocked: "Lokalni dostop blokiran"

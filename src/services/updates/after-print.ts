@@ -11,6 +11,7 @@ import { needsCooling } from '@/services/system/restart'
  * open. That yes is for one print and one version (afterPrintDue).
  */
 export interface QueuedInstall {
+  triedAnyway?: boolean;
   from: string | null;
   to: string | null;
   /** The print it waits for, as the person saw it. */
@@ -164,7 +165,9 @@ export function afterPrintDue (queued: QueuedInstall | null, printerState: strin
   if (!queued) return 'wait'
   if (queued.account !== accountKey()) return 'drop'
   if (!status) return 'wait'
-  if (updateRecovery(status) || !status.update_available || !status.target_version || status.current_version === queued.to) return 'drop'
+  // A queued exception is only for the exact build pair the person saw.
+  if (updateRecovery(status) && !(queued.triedAnyway && queued.from === status.current_version && queued.to === status.target_version)) return 'drop'
+  if (!status.update_available || !status.target_version || status.current_version === queued.to) return 'drop'
   const state = printerState.toLowerCase()
   const job = (ctx.job || state).toLowerCase()
   if (printerAtWork(state, job, ctx.idle) || !PRINT_OVER.includes(state)) return 'wait'

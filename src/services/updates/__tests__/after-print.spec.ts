@@ -193,3 +193,13 @@ it('KAN-14835: the fixed build can install after a print', () => {
   const from = '20261224012020-9eab958'
   expect(afterPrintDue({ ...Q, from }, 'complete', { ...READY, current_version: from }, 2000)).toBe('install')
 })
+
+// KAN-14835: Try anyway applies only to the update the person saw.
+it('KAN-14835: a queued exception follows neither a different build nor a different target', () => {
+  const from = '20261222154140-fcf0151'
+  const queue = { ...Q, from, triedAnyway: true }
+  const status = { ...READY, current_version: from }
+  expect(afterPrintDue(queue, 'complete', status, 2000)).toBe('install')
+  expect(afterPrintDue(queue, 'complete', { ...status, current_version: '20261221154140-abcdef0' }, 2000)).toBe('drop')
+  expect(afterPrintDue(queue, 'complete', { ...status, target_version: '3' }, 2000)).toBe('drop')
+})

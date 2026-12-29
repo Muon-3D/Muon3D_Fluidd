@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "全新安装的 MuonOS {build} 可能会拒绝此更新。请使用 USB 闪存盘更新或联系 Muon3D 获取帮助。"
+    try: "仍要尝试"
+    usb: "建议通过 USB 更新"
   listing:
+    moved: "打印机已更换 Wi-Fi。关机后再开机，即可在这里找到它。"
+    internet: "通过互联网在线，不在此网络中"
     checking: "正在检查"
     silent: "从这里无法连接"
     blocked: "本地访问被阻止"

@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "Na een schone installatie kan MuonOS {build} deze update weigeren. Gebruik een USB-stick of vraag Muon3D om hulp."
+    try: "Toch proberen"
+    usb: "USB-update aanbevolen"
   listing:
+    moved: "De printer is van wifi gewisseld. Zet hem uit en weer aan om hem hier te vinden."
+    internet: "Online via internet, buiten dit netwerk"
     checking: "Controleren"
     silent: "Vanaf hier niet bereikbaar"
     blocked: "Lokale toegang geblokkeerd"

@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "MuonOS {build} may refuse this update after a fresh installation. Use a USB stick to update the printer or contact Muon3D for help."
+    try: "Try anyway"
+    usb: "USB update recommended"
   listing:
+    moved: "It has changed its Wi-Fi. Switch it off and on again, then it's found here."
+    internet: "Online through the internet, not on this network"
     checking: "Checking"
     silent: "Not reachable from here"
     blocked: "Local access blocked"

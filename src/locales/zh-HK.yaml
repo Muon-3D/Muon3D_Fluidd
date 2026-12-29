@@ -1,5 +1,11 @@
 app:
+  recovery:
+    warning: "全新安裝的 MuonOS {build} 可能會拒絕此更新。請使用 USB 記憶棒更新或聯絡 Muon3D 尋求協助。"
+    try: "仍要嘗試"
+    usb: "建議透過 USB 更新"
   listing:
+    moved: "打印機已更換 Wi-Fi。關機後再開機，即可在這裡找到它。"
+    internet: "透過互聯網連線，不在此網絡中"
     checking: "正在檢查"
     silent: "從這裏無法連線"
     blocked: "本機存取被封鎖"
