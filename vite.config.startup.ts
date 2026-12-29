@@ -21,8 +21,8 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  * and, through window.muonAssetRecovery, by the router's chunk-error handlers; tests evaluate this same text.
  *
  * One guarded recovery: refresh the service workers (short timeout), then reload on a cache-busting `_r` query
- * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab (only a cancelled attempt gives its stamp back); if
- * storage is unusable, or in dev, nothing reloads, so it can never loop. muonAssetRecovery returns false at once
+ * that is stripped again once the page is up. The tab must both reach handoff and wait out the 60 s stamp before
+ * another reload. If storage is unusable, or in dev, nothing reloads. muonAssetRecovery returns false at once
  * when it will not reload, else a promise (true once the reload has been issued).
  *
  * KAN-13866: `env.leave` gets the reload last of all, after the worker has had its time, so that a stop pressed meanwhile
@@ -30,6 +30,7 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  */
 export const assetRecoverySource = `
 var MUON_ASSET_KEY = 'muon.assetReload'
+var MUON_STARTUP_KEY = 'muon.startupReload'
 var MUON_ASSET_WINDOW_MS = 60000
 /* A download or Stay can leave this page here after beforeunload. A page in the back-forward cache waits for pageshow. */
 var muonLeavingUntil = 0
@@ -46,6 +47,7 @@ function muonAssetRecovery (env) {
   var now = env.now()
   try {
     var storage = env.getStorage()
+    if (storage.getItem(MUON_STARTUP_KEY)) return false
     var last = Number(storage.getItem(MUON_ASSET_KEY))
     if (last && Math.abs(now - last) < MUON_ASSET_WINDOW_MS) return false
     storage.setItem(MUON_ASSET_KEY, String(now))
@@ -71,7 +73,11 @@ function muonAssetRecovery (env) {
       try {
         if (!wanted()) return
         /* It may have waited: the 60 s count from the reload. */
-        env.getStorage().setItem(MUON_ASSET_KEY, String(env.now()))
+        var tab = env.getStorage()
+        tab.setItem(MUON_ASSET_KEY, String(env.now()))
+        /* A clean URL or a slow manual retry must not buy another automatic reload. */
+        tab.setItem(MUON_STARTUP_KEY, '1')
+        if (tab.getItem(MUON_STARTUP_KEY) !== '1') return
         var url = new URL(env.location.href)
         url.searchParams.set('_r', String(now))
         env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
@@ -108,7 +114,14 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     try { worker = navigator.serviceWorker } catch (e) {}
     return { leave: leave, dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: worker, location: window.location, history: window.history, timeoutMs: 3000 }
   }
-  window.muonAssetRecovery = function (leave) { return muonAssetRecovery(realEnv(leave)) }
+  /* Late main can install the router's preloadError listener before throwing.
+     With a loader, only fail() may recover until the handoff to Vue. Keep the
+     hook present so the router cannot fall back to its old reload path. */
+  var mounted = false
+  window.muonAssetRecovery = function (leave) {
+    if (loader && !mounted) return false
+    return muonAssetRecovery(realEnv(leave))
+  }
   /* A second stalled load can outlast the 60 s stamp. Remember how this document arrived. */
   var recovered = muonStripCacheBust(realEnv())
   var ENTRY = ${JSON.stringify(entry)}
@@ -177,6 +190,8 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     progress: advance,
     mount: function () {
       if (!finish()) return false
+      mounted = true
+      try { window.sessionStorage.removeItem(MUON_STARTUP_KEY) } catch (e) {}
       stopListening()
       if (notice) {
         window.removeEventListener('offline', networkChanged)
