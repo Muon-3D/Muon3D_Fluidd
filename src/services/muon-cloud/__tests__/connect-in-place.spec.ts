@@ -379,7 +379,7 @@ it('KAN-14835: an online Auto route starts without a head start for a silent nam
 // KAN-14835: only the signed-in console receives the request. No network data goes with it.
 it('KAN-14835: the address check is a bodyless POST scoped to one printer', async () => {
   const { cloudApi } = await import('../api')
-  const send = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ result: 'asked' }))
+  const send = vi.fn<[string, RequestInit], Promise<Response>>().mockResolvedValue(Response.json({ result: 'asked' }))
   vi.stubGlobal('fetch', send)
   expect(await cloudApi.addressCheck('p/1')).toEqual({ result: 'asked' })
   expect(send).toHaveBeenCalledTimes(1)

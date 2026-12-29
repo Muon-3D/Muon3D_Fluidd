@@ -31,7 +31,11 @@ interface Checks {
 export class AddressChecks {
   private readonly printers = new Map<string, Checks>()
 
-  constructor (private readonly send: (id: string) => Promise<AddressAnswer>) {}
+  private readonly send: (id: string) => Promise<AddressAnswer>
+
+  constructor (send: (id: string) => Promise<AddressAnswer>) {
+    this.send = send
+  }
 
   waiting (id: string): boolean {
     const entry = this.printers.get(id.toLowerCase())

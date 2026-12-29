@@ -949,7 +949,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (tried.name === 'asking' || this.checks.waiting(id)) return
     if (tried.probed === local.name && tried.completed && now - tried.completed < 60000) {
       if (tried.name === 'unreachable' || tried.name === 'late') {
-        void this.checks.failed(id, printer.role)
+        this.checks.failed(id, printer.role)
       } else if (tried.name === 'reached') this.checks.answered(id)
       return
     }

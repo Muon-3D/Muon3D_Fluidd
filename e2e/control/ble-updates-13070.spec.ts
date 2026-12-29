@@ -65,9 +65,9 @@ async function overBluetooth (page: Page, open: (path: string) => Promise<void>,
   await printerAnswers(page)
   await open('/system')
   await page.evaluate(async ({ port, prefix, options }) => {
-    const fixture = await import(/* @vite-ignore */ '../../../../../../../../e2e/fakes/managedBluetooth.ts')
+    const fixture = await import(/* @vite-ignore */ new URL('/e2e/fakes/managedBluetooth.ts', location.origin).href)
     ;(window as any).managedBle = await fixture.managedBluetooth(`http://localhost:${port}`, { operator: true, ...options })
-    const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
+    const { default: router } = await import(/* @vite-ignore */ new URL('/src/router/index.ts', location.origin).href)
     await router.push(`${prefix}/settings#versions`)
   }, { port: MOCK_PORT, prefix: PRINTER, options })
   await expect.poll(() => page.evaluate(() => (window as any).managedBle.label())).toBe('Via Bluetooth')
@@ -102,7 +102,7 @@ test('an older printer: what it has shows, and what it lacks is said in a line e
 test('System shows what the printer gives; on a printer too old to be asked, restart is said to be at the printer', async ({ page, open }, testInfo) => {
   await overBluetooth(page, open, { updates: 'new' })
   await page.evaluate(async prefix => {
-    const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
+    const { default: router } = await import(/* @vite-ignore */ new URL('/src/router/index.ts', location.origin).href)
     await router.push(`${prefix}/system`)
   }, PRINTER)
   await expect(page.getByTestId('system-page')).toBeVisible()
@@ -124,7 +124,7 @@ test('a question that names a printer is only for that printer: if another is op
   page.on('request', r => { if (r.url().includes('/muon-link/restart')) asked.push(r.url()) })
   await overBluetooth(page, open, { updates: 'new', asks: true })
   await page.evaluate(async prefix => {
-    const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
+    const { default: router } = await import(/* @vite-ignore */ new URL('/src/router/index.ts', location.origin).href)
     await router.push(`${prefix}/system`)
   }, PRINTER)
   await page.getByTestId('system-reboot').click()
@@ -132,7 +132,7 @@ test('a question that names a printer is only for that printer: if another is op
   await expect(dialog).toContainText(/Restart .+\?/)
   // A shortcut or Back opens another printer while the question is open.
   await page.evaluate(async () => {
-    const { cloudState } = await import(/* @vite-ignore */ '../../../../../../../../src/services/muon-cloud/state.ts')
+    const { cloudState } = await import(/* @vite-ignore */ new URL('/src/services/muon-cloud/state.ts', location.origin).href)
     cloudState.activePrinterId = 'another-printer'
   })
   await dialog.getByTestId('confirm-ok').click()

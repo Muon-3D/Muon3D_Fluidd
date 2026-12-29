@@ -1902,9 +1902,11 @@ it.each(['print', 'upload', 'stop'])('KAN-14835: a %s during the named trial kee
       vi.spyOn(socket, 'send').mockImplementation(data => {
         send(data)
         const { method, id } = JSON.parse(data)
-        if (method === 'printer.emergency_stop') setTimeout(() => {
-          socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ jsonrpc: '2.0', id, result: 'ok' }) }))
-        }, 0)
+        if (method === 'printer.emergency_stop') {
+          setTimeout(() => {
+            socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ jsonrpc: '2.0', id, result: 'ok' }) }))
+          }, 0)
+        }
       })
       await pressStop()
     }
