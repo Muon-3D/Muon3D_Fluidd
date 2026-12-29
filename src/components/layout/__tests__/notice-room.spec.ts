@@ -221,3 +221,115 @@ it('moves beside the dots in a short view and leaves the original pin intact', a
   expect(menu.style.translate).toBe('')
   expect(menu.style.getPropertyValue('--pin-left')).toBe('28px')
 })
+
+function search () {
+  const dialog = document.body.appendChild(document.createElement('div'))
+  dialog.className = 'v-dialog__content'
+  const button = (top: number) => {
+    const el = dialog.appendChild(document.createElement('button'))
+    el.getBoundingClientRect = () => new DOMRect(10, top, 300, 44)
+    return el
+  }
+  const close = button(76)
+  close.className = 'command-bar__close'
+  const stop = button(146)
+  stop.dataset.tid = 'command-estop'
+  return { close, stop, ordinary: button(218) }
+}
+
+function touch (el: Element, type: string, identifier = 1) {
+  const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { changedTouches: [{ identifier, target: el }] })
+  el.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+it.each(['ordinary', 'close'] as const)('cancels the old %s touch at lift, leaving a second touch and the next tap alone', async key => {
+  const { stop, [key]: button } = search()
+  press(button, 'pointerdown')
+  touch(button, 'touchstart')
+  vi.advanceTimersByTime(500)
+  await show()
+  press(stop, 'pointerdown', 2)
+  expect(touch(stop, 'touchstart', 2)).toBe(false)
+  press(stop, 'pointerup', 2)
+  expect(touch(stop, 'touchend', 2)).toBe(false)
+  vi.advanceTimersByTime(599)
+  press(button, 'pointerup')
+  expect(touch(button, 'touchend')).toBe(true)
+  touch(button, 'touchstart')
+  expect(touch(button, 'touchend')).toBe(false)
+})
+
+it('drops only the touch on a covered page button, even if it leaves the page', async () => {
+  const button = document.body.appendChild(document.createElement('button'))
+  const safe = document.body.appendChild(document.createElement('button'))
+  safe.getBoundingClientRect = () => new DOMRect(12, 400, 100, 40)
+  touch(button, 'touchstart')
+  touch(safe, 'touchstart', 2)
+  await show()
+  expect(touch(safe, 'touchend', 2)).toBe(false)
+  button.remove()
+  expect(touch(button, 'touchend')).toBe(true)
+})
+
+it('never consumes a stop landing or the lift of a cancelled or expired touch', async () => {
+  const { stop, close, ordinary } = search()
+  touch(stop, 'touchstart')
+  touch(close, 'touchstart', 2)
+  touch(ordinary, 'touchstart', 3)
+  await show()
+  expect(touch(stop, 'touchend')).toBe(false)
+  touch(close, 'touchcancel', 2)
+  expect(touch(close, 'touchend', 2)).toBe(false)
+  vi.advanceTimersByTime(600)
+  expect(touch(ordinary, 'touchend', 3)).toBe(false)
+})
+
+it.each([[310, 96], [292, 80]])('keeps Close and the stop clear at %i px, even where only an ordinary row can give way', async (height, expected) => {
+  view.height = height
+  const { ordinary } = search()
+  press(ordinary, 'pointerdown')
+  const el = await show()
+  expect(parseFloat(el.style.top)).toBeGreaterThanOrEqual(198)
+  expect(parseFloat(el.style.height)).toBe(expected)
+  expect(parseFloat(el.style.top) + expected).toBeLessThanOrEqual(height - 8)
+  expect(root.classList.contains('has-notice')).toBe(false)
+})
+
+it('uses a compact inset if no gap clears both Close and the stop', async () => {
+  view.height = 270
+  const { close } = search()
+  press(close, 'pointerdown')
+  const el = await show()
+  expect(root.classList.contains('has-notice')).toBe(true)
+  expect(el.style.height).toBe('80px')
+})
+
+function click (el: Element, pointerId: number, detail = 1) {
+  const event = Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true, detail }), { pointerId })
+  el.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+it('drops the displaced mouse click before outside-click handlers, without blocking keys or other pointers', async () => {
+  const { close } = search()
+  press(close, 'pointerdown')
+  const notice = await show()
+  press(close, 'pointerup')
+  expect(click(close, 1, 0)).toBe(false)
+  expect(click(close, 2)).toBe(false)
+  expect(click(notice, 1)).toBe(true)
+  expect(click(close, 1)).toBe(false)
+})
+
+it('does not dismiss search on a release outside a notice button that moves on resize', async () => {
+  search()
+  const notice = await show()
+  const button = notice.querySelector('button.stop-notice__close')!
+  press(button, 'pointerdown')
+  view.height = 330
+  resize()
+  vi.advanceTimersByTime(610)
+  press(document.body, 'pointerup')
+  expect(click(document.body, 1)).toBe(true)
+})
