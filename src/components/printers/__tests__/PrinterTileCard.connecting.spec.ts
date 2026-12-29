@@ -22,3 +22,10 @@ describe('a card while its printer opens (I-129)', () => {
     expect(w.find('v-progress-circular-stub').exists()).toBe(false)
   })
 })
+
+it.each([true, false])('shows both heater states on a card, selectable=%s', selectable => {
+  const heaterLines = ['Nozzle — Unknown', 'Bed 55° Cooling']
+  const w = shallowMount(PrinterTileCard, { propsData: { tile: Object.assign({}, tile, { heaterLines }), selectable } })
+  for (const line of heaterLines) expect(w.text()).toContain(line)
+  w.destroy()
+})

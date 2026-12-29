@@ -1,10 +1,11 @@
 import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { canvasAvailable, createGraph } from '@/services/charts/engine'
 import ThermalGraph from '../ThermalGraph.vue'
 
 const handle = vi.hoisted(() => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }))
-vi.mock('@/services/charts/engine', () => ({ createGraph: vi.fn(async () => handle) }))
+vi.mock('@/services/charts/engine', () => ({ canvasAvailable: vi.fn(() => true), createGraph: vi.fn(async () => handle) }))
 
 type Listener = (mutation: { type: string, payload: unknown }) => void
 
@@ -119,6 +120,91 @@ describe('legend', () => {
 })
 
 describe('drawing', () => {
+  it('waits for the graph to come into view, keeping samples collected before the first draw', async () => {
+    const o = makeStore()
+    let intersect!: (visible: boolean) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor (notify: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = visible => notify([{ isIntersecting: visible }])
+      }
+
+      observe () {}
+      disconnect () {}
+    })
+    vi.mocked(createGraph).mockClear()
+    const wrapper = await mountGraph(o)
+    try {
+      intersect(false)
+      vi.advanceTimersByTime(2000)
+      o.emit('charts/setChartEntry', { type: 'chart', data: sample(Date.now() - 1000) })
+      expect(createGraph).not.toHaveBeenCalled()
+      intersect(true)
+      intersect(false)
+      intersect(true)
+      expect(createGraph).toHaveBeenCalledOnce()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      const option = handle.setOption.mock.calls.at(-1)![0]
+      expect(option.series.find((s: any) => s.id === 'extruder').data).toHaveLength(1)
+    } finally {
+      wrapper.destroy()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('leaves a hidden tab idle and starts the graph when shown, even without an intersection observer', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    vi.mocked(createGraph).mockClear()
+    const wrapper = await mountGraph(makeStore())
+    try {
+      expect(createGraph).not.toHaveBeenCalled()
+      visibility.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(createGraph).toHaveBeenCalledOnce()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(handle.setOption).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.destroy()
+      visibility.mockRestore()
+    }
+  })
+
+  it.each(['online', 'visibilitychange'])('recovers a failed renderer on %s without polling or losing samples', async event => {
+    const o = makeStore()
+    vi.mocked(createGraph).mockClear().mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountGraph(o)
+    try {
+      vi.advanceTimersByTime(5000)
+      expect(createGraph).toHaveBeenCalledOnce()
+      o.emit('charts/setChartEntry', { type: 'chart', data: sample(Date.now() - 1000) })
+      const target = event === 'online' ? window : document
+      target.dispatchEvent(new Event(event))
+      target.dispatchEvent(new Event(event))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(createGraph).toHaveBeenCalledTimes(2)
+      expect(handle.setOption.mock.calls.at(-1)![0].series[0].data).toHaveLength(1)
+    } finally {
+      wrapper.destroy()
+    }
+    window.dispatchEvent(new Event('online'))
+    expect(createGraph).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the legend without repeatedly trying an unavailable canvas', async () => {
+    vi.mocked(canvasAvailable).mockReturnValue(false)
+    vi.mocked(createGraph).mockClear().mockRejectedValueOnce(new Error('no canvas'))
+    const wrapper = await mountGraph(makeStore())
+    try {
+      window.dispatchEvent(new Event('online'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.advanceTimersByTime(5000)
+      expect(createGraph).toHaveBeenCalledOnce()
+      expect(wrapper.text()).toContain('214.6°')
+    } finally {
+      vi.mocked(canvasAvailable).mockReturnValue(true)
+      wrapper.destroy()
+    }
+  })
+
   it('draws only the series that are on, from the history the store holds', async () => {
     const o = makeStore({ heater_bed: false })
     o.store.getters['charts/getChartData'] = [sample(Date.now() - 2000), sample(Date.now() - 1000)]
@@ -209,4 +295,20 @@ describe('drawing', () => {
     expect(handle.setOption).not.toHaveBeenCalled()
     expect(handle.dispose).toHaveBeenCalled()
   })
+})
+
+it('labels heat, missing and retained readings on the legend without treating a fan as a heater', async () => {
+  const o = makeStore()
+  o.printer.extruder.target = 0
+  o.printer.heater_bed.temperature = null
+  const w = await mountGraph(o)
+  await showAll(w)
+  const text = (key: string) => w.find(`[data-legend="${key}"]`).text()
+  expect(text('extruder')).toContain('Cooling')
+  expect(text('heater_bed')).toContain('— Unknown')
+  expect(text('temperature_fan box')).not.toContain('Heating')
+  o.printer.readingsStale = true
+  ;(w.vm as any).paintValues()
+  expect(text('extruder')).toContain('— Unknown · Old 214.6°')
+  w.destroy()
 })

@@ -6,6 +6,7 @@
  * never innerHTML.
  */
 
+import { heaterText, heaterTile, heaterWord, type Translator } from '@/services/heater'
 import { slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -127,7 +128,7 @@ const printerRow = (doc: Document, p: SnapshotPrinter): HTMLElement => {
   return row
 }
 
-const drawStatus = (doc: Document, slot: HTMLElement, slug: string, st: SnapshotStatus): void => {
+const drawStatus = (doc: Document, slot: HTMLElement, slug: string, st: SnapshotStatus, words: Translator): void => {
   const box = el(doc, 'div', 'muon-loader__status')
   const head = el(doc, 'div', 'muon-loader__printer')
   head.appendChild(el(doc, 'span', 'muon-loader__printer-name', st.name))
@@ -142,10 +143,11 @@ const drawStatus = (doc: Document, slot: HTMLElement, slug: string, st: Snapshot
     track.appendChild(fill)
     box.appendChild(track)
   }
-  const temps = [
-    st.nozzle != null ? `Nozzle ${st.nozzle}°C` : null,
-    st.bed != null ? `Bed ${st.bed}°C` : null
-  ].filter(Boolean).join(' · ')
+  const temps = (['nozzle', 'bed'] as const).map(key => {
+    if (st[key] == null) return null
+    const reading = heaterTile(st[key], null, undefined, false, false, true)
+    return `${heaterWord(words, key)} ${heaterText(words, reading, 0).text}`
+  }).filter(Boolean).join(' · ')
   if (temps) box.appendChild(el(doc, 'div', 'muon-loader__status-temps', temps))
   const when = new Date(st.savedAt).toLocaleTimeString()
   box.appendChild(el(doc, 'div', 'muon-loader__status-when', `${slug} · as of ${when}`))
@@ -157,7 +159,7 @@ const drawStatus = (doc: Document, slot: HTMLElement, slug: string, st: Snapshot
  * anything was drawn — nothing for /setup, /sign-in, an unknown slug or no
  * snapshot, where the loader keeps its wordmark.
  */
-export function renderCachedState (slot: HTMLElement, snap: Snapshot | null, pathname: string): boolean {
+export function renderCachedState (slot: HTMLElement, snap: Snapshot | null, pathname: string, words: Translator = {}): boolean {
   if (!snap || /^\/(?:setup|sign-in)(?:\/|$)/.test(pathname)) return false
 
   if (pathname === '/') {
@@ -170,7 +172,7 @@ export function renderCachedState (slot: HTMLElement, snap: Snapshot | null, pat
     const slug = pathname.split('/')[1]
     const st = slug ? snap.status[slug] : undefined
     if (!st) return false
-    drawStatus(slot.ownerDocument, slot, slug, st)
+    drawStatus(slot.ownerDocument, slot, slug, st, words)
   }
 
   slot.setAttribute('aria-busy', 'true')

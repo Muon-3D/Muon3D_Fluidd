@@ -18,7 +18,7 @@ vi.mock('../thin.worker.ts?worker', () => ({
     return own
   }
 }))
-vi.mock('../choice', () => ({ workerDraws: () => false, softChoice: () => null }))
+vi.mock('../choice', () => ({ workerDraws: () => false, softChoice: () => null, cutChoice: () => undefined, keyChoice: () => undefined }))
 
 const { createLookViewer } = await import('../look-viewer')
 const { LiveSync } = await import('../../live-sync')
@@ -76,6 +76,92 @@ describe('the live view, while whoever draws is silent', () => {
     await pass(100)
     expect(heard.frame).toHaveBeenCalled()
   }
+
+  describe('takes over from the still picture', () => {
+    const HIGH = { x: 100, y: 90, z: 20, led: false, progress: 0 }
+    /** The plate's height in each picture, from the first on; the still shows it at -13.6. */
+    const heights = () => drawer.asked.filter(a => a.t === 'frame').map(a => (a as Extract<Ask, { t: 'frame' }>).f.pose.plate)
+    const STILL = -13.59
+    const takeOver = async (soft = false) => {
+      sync.setPose(HIGH)
+      drawer.say({ t: 'ready', soft, renderer: 'test', ms: 1 })
+      for (let i = 0; i < 80; i++) {
+        await pass(20)
+        drawer.say({ t: 'drawn', ms: 5, how: soft ? 'over' : 'all', whole: true })
+      }
+    }
+    const reported = async () => {
+      change('on')
+      await pass(200)
+      return heights().at(-1)!
+    }
+
+    it.each(['idle', 'printing'] as const)('%s: from the same place, in the same view, and is where the printer says in under a second', async activity => {
+      modelSettings.animations = true
+      sync.setMachine({ ...FITTED, activity }, 0)
+      await takeOver()
+      const [seen, there] = [heights(), await reported()]
+      expect(seen[0]).toBeCloseTo(STILL, 1)
+      expect(Math.abs(there - STILL)).toBeGreaterThan(20)
+      // Without a jump, and never the other way.
+      seen.slice(1).forEach((h, i) => expect(Math.abs(h - seen[i])).toBeLessThan(Math.abs(there - STILL) * 0.12))
+      expect(seen.filter(h => Math.abs(h - there) > 0.01).length).toBeLessThan(1000 / 33)
+      expect(seen.at(-1)).toBeCloseTo(there, 2)
+      // The camera doesn't turn meanwhile.
+      const turned = drawer.asked.filter(a => a.t === 'frame').map(a => (a as Extract<Ask, { t: 'frame' }>).f.shot).map(({ yaw, pitch }) => [yaw, pitch].join())
+      expect(new Set(turned).size).toBe(1)
+    })
+
+    it.each([
+      ['paused', { activity: 'paused' }],
+      ['stopped', { activity: 'stopped' }],
+      ['a fault', { activity: 'fault' }],
+      ['nobody knows', { activity: 'unknown' }],
+      ['not heard', { heard: false }]
+    ] as const)('%s: everything is at its reported place at once', async (_, part) => {
+      modelSettings.animations = true
+      sync.setMachine({ ...FITTED, ...part }, 0)
+      await takeOver()
+      expect(new Set(heights().map(h => h.toFixed(2))).size).toBe(1)
+      expect(Math.abs(heights()[0] - STILL)).toBeGreaterThan(20)
+    })
+
+    it('without a graphics chip: the same', async () => {
+      modelSettings.animations = true
+      await takeOver(true)
+      expect(new Set(heights().map(h => h.toFixed(2))).size).toBe(1)
+      expect(Math.abs(heights()[0] - STILL)).toBeGreaterThan(20)
+    })
+
+    it('with less motion: the same', async () => {
+      modelSettings.animations = false
+      await takeOver()
+      expect(new Set(heights().map(h => h.toFixed(2))).size).toBe(1)
+      expect(Math.abs(heights()[0] - STILL)).toBeGreaterThan(20)
+    })
+
+    it('the printer moves meanwhile: from the next picture on it is where the printer says', async () => {
+      modelSettings.animations = true
+      sync.setPose(HIGH)
+      drawer.say({ t: 'ready', soft: false, renderer: 'test', ms: 1 })
+      for (let i = 0; i < 15; i++) {
+        await pass(20)
+        drawn()
+      }
+      const before = heights().at(-1)!
+      sync.setPose({ ...HIGH, z: 20.4 })
+      view.wake()
+      await pass(40)
+      const at = heights().at(-1)!
+      for (let i = 0; i < 40; i++) {
+        drawn()
+        await pass(20)
+      }
+      const there = heights().at(-1)!
+      expect(Math.abs(before - there)).toBeGreaterThan(10)
+      expect(Math.abs(at - there)).toBeLessThan(0.5)
+    })
+  })
 
   it('without a graphics chip, holds its drawing while a print’s lines arrive, and draws as soon as they are here', async () => {
     const holds = () => drawer.asked.filter(a => a.t === 'hold').map(a => (a as Extract<Ask, { t: 'hold' }>).on)

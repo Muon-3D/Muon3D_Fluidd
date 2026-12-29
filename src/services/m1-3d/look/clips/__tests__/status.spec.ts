@@ -201,3 +201,25 @@ describe('what nobody can say', () => {
     for (const part of ['head', 'glass', 'lever', 'spine', 'connector'] as const) expect(look.lights[part], part).toBeDefined()
   })
 })
+
+it('never calls a cooling nozzle cold when its glow rounds to zero', () => {
+  const p = player(temps(51, 0))
+  expect(at(p, 0).clips.heat.state).toBe('cooling')
+  p.set(reported({ readingsStale: true }), 100)
+  expect(at(p, 900).clips.heat.state).toBe('unknown')
+})
+
+it('shows a removed plate without an unknown sensor or a bed glow', () => {
+  for (const m of [temps(24, 0, -25), reported({ m1_machine: { conditions: { plate: 'absent' } }, heater_bed: { temperature: 70, target: 100 } })]) {
+    expect(m.plate).toBe('off')
+    const frame = at(player(m), 0)
+    expect(frame.clips.heat.state).toBe('cold')
+    expect(frame.look.lights.glass).toBeUndefined()
+  }
+})
+
+it('does not announce that a hot plate has cooled just because it was removed', () => {
+  const p = player(temps(24, 0, 70))
+  p.set(temps(24, 0, -25), 100)
+  expect(p.words).toBe('The build plate is off.')
+})

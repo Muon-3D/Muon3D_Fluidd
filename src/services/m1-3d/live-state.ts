@@ -1,14 +1,18 @@
+import { plateState } from '@/services/plate/reading'
+import { heaterTile, noPlate, type HeaterTile } from '@/services/heater'
+
 /**
  * What the live M1 shows besides where its parts are: the base's round
  * screen, the two LED strips down the trough, and the touches of the plate.
  * The model's own contract for these is m1-model's STATE.md.
  */
 
-export type ScreenStatus = 'idle' | 'printing' | 'paused' | 'heating' | 'homing' | 'probing' | 'updating'
+export type ScreenStatus = 'idle' | 'printing' | 'paused' | 'heating' | 'cooling' | 'unknown' | 'homing' | 'probing' | 'updating'
 
 /** The base's round screen: MuonUI's Home, as the printer's own panel shows it. */
 export interface ScreenState {
   status: ScreenStatus;
+  heatLabel?: string;
   /** 0 to 100; shown while printing or paused. */
   progress: number;
   /** Null: not known. */
@@ -43,8 +47,8 @@ export interface ScreenFacts {
   probing: boolean;
   /** 0 to 1. */
   progress: number;
-  nozzle: Heater | null;
-  bed: Heater | null;
+  nozzle: Heater | HeaterTile | null;
+  bed: Heater | HeaterTile | null;
   /** print_stats.filename. */
   filename: string;
   connected: boolean;
@@ -71,8 +75,7 @@ function leftOf ({ progress, printed = 0, reckoned = null }: ScreenFacts): numbe
   return typeof reckoned === 'number' && Number.isFinite(reckoned) ? reckoned * (1 - progress) : null
 }
 
-/** A heater still on its way up to its target. */
-const warming = (h: Heater | null) => !!h && (h.target ?? 0) > 0 && (h.temperature ?? 0) < (h.target ?? 0) - 2
+const reading = (h: ScreenFacts['nozzle']) => h && 'status' in h ? h : heaterTile(h?.temperature, h?.target)
 
 /**
  * What the screen says the printer is doing. A print wins, since the
@@ -80,21 +83,26 @@ const warming = (h: Heater | null) => !!h && (h.target ?? 0) > 0 && (h.temperatu
  * then an update, a measurement, homing, and a heater warming.
  */
 export function screenFrom (f: ScreenFacts): ScreenState {
+  const nozzle = reading(f.nozzle)
+  const bed = f.bed && !('status' in f.bed) && plateState({}, true, f.bed.temperature) === 'off' ? noPlate() : reading(f.bed)
+  const heat = [nozzle.status, bed.status]
   let status: ScreenStatus = 'idle'
   if (f.printState === 'printing') status = 'printing'
   else if (f.printState === 'paused') status = 'paused'
   else if (f.updating) status = 'updating'
   else if (f.probing) status = 'probing'
   else if (f.homing) status = 'homing'
-  else if (warming(f.nozzle) || warming(f.bed)) status = 'heating'
+  else if (heat.includes('heating')) status = 'heating'
+  else if (heat.includes('cooling')) status = 'cooling'
+  else if (heat.includes('unknown')) status = 'unknown'
   const name = f.filename.split('/').pop() ?? ''
   return {
     status,
     progress: Math.max(0, Math.min(100, Math.round(f.progress * 100))),
-    nozzleTemp: f.nozzle?.temperature ?? null,
-    nozzleTarget: f.nozzle?.target ?? 0,
-    bedTemp: f.bed?.temperature ?? null,
-    bedTarget: f.bed?.target ?? 0,
+    nozzleTemp: nozzle.temperature,
+    nozzleTarget: nozzle.target ?? 0,
+    bedTemp: bed.temperature,
+    bedTarget: bed.target ?? 0,
     jobName: name,
     connected: f.connected,
     step: status === 'printing' && f.phase ? STEP_AFTER[f.phase] ?? null : null,

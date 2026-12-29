@@ -1,3 +1,5 @@
+import { plateState } from '@/services/plate/reading'
+import { heaterTile, type HeaterTile } from '@/services/heater'
 import type { LedStrip } from '../../live-state'
 
 /**
@@ -18,7 +20,7 @@ export interface Touch { x: number, y: number, z: number, no: number, homing: bo
  */
 export interface Mesh { points: Array<{ x: number, y: number, z: number, taps?: number[] }>, planned: Array<[number, number]> | null, over: boolean }
 /** A heater, °C. A target of 0 is off. */
-export interface Heat { now: number, target: number }
+export interface Heat { now: number, target: number, status?: HeaterTile['status'] }
 
 export interface MachineState {
   /** The glass plate. */
@@ -104,6 +106,7 @@ export const NOTHING_KNOWN: Readonly<MachineState> = Object.freeze({
 
 /** Where the state is read from: Klipper's status objects as Moonraker gives them, and what the page knows besides. */
 export interface MachineFacts {
+  readings?: { nozzle: HeaterTile, bed: HeaterTile };
   printer: Record<string, any>;
   /** The printer's first status has come: before, nothing is known. */
   arrived: boolean;
@@ -124,7 +127,10 @@ export interface MachineFacts {
 
 const PARTS = ['printing', 'paused']
 const FEED: Record<string, MachineState['feed']> = { 'Filament Load': 'loading', 'Unload Filament': 'unloading', 'Load Mode': 'grabbed', 'Filament Load Failed': 'failed' }
-const heat = (h: any): Heat | Unknown => h && Number.isFinite(h.temperature) ? { now: h.temperature, target: Number(h.target) || 0 } : 'unknown'
+function heat (r: HeaterTile): Heat | Unknown {
+  if (r.temperature === null || r.target === null) return 'unknown'
+  return { now: r.temperature, target: r.target, status: r.status }
+}
 
 /** One of the printer's own words turned into ours; anything it hasn't settled on is unknown. */
 function read<T extends string> (said: unknown, words: Record<string, T>): T | Unknown | Unsensed | null {
@@ -140,12 +146,11 @@ export function machineState (f: MachineFacts): MachineState {
   const machine = p.m1_machine ?? {}
   const c = machine.conditions ?? {}
   const print = String(p.print_stats?.state ?? '')
-  const bed = p.bed_removal_detector
   const head = p['mcu toolhead']
   const sensor = p['filament_switch_sensor filament_sensor_toolhead']
   const band = c.column === undefined || c.column === 'none' ? p.z_power?.z : c.column
 
-  const plate = read(c.plate, { present: 'on', absent: 'off' } as const)
+  const plate = plateState(p, !p.readingsStale, p.heater_bed?.temperature)
   const plugged = read(c.toolhead, { connected: 'on', disconnected: 'off' } as const)
   const connector = plugged && plugged !== 'unsensed' ? plugged : head ? (head.non_critical_disconnected ? 'off' : 'on') : 'unsensed'
   const loaded = read(c.filament, { present: 'loaded', absent: 'empty' } as const)
@@ -159,7 +164,7 @@ export function machineState (f: MachineFacts): MachineState {
 
   return {
     heard: f.online,
-    plate: plate && plate !== 'unsensed' ? plate : bed ? (bed.bedRemoved ? 'off' : 'on') : 'unsensed',
+    plate,
     part: PARTS.includes(print) ? 'growing' : c.plate_cleared === false ? 'left' : c.plate_cleared === true ? 'none' : c.plate_cleared === undefined ? 'unsensed' : 'unknown',
     connector: connector === 'on' && p['gcode_button toolhead_umbilical_unlock_button']?.state === 'PRESSED' ? 'unlocking' : connector,
     lever,
@@ -174,8 +179,8 @@ export function machineState (f: MachineFacts): MachineState {
     mesh: f.mesh ?? null,
     shaking: f.shaking ?? null,
     runOut: print === 'paused' && machine.pause_reason === 'filament_out',
-    nozzle: heat(p.extruder),
-    bed: heat(p.heater_bed),
+    nozzle: heat(f.readings?.nozzle ?? heaterTile(p.extruder?.temperature, p.extruder?.target, undefined, false, false, p.readingsStale)),
+    bed: heat(f.readings?.bed ?? heaterTile(p.heater_bed?.temperature, p.heater_bed?.target, undefined, false, false, p.readingsStale)),
     fan: Number.isFinite(p.fan?.speed) ? Math.min(1, Math.max(0, p.fan.speed)) : 'unknown',
     cooling: machine.cooling === true,
     fanFault: c.fan_fault === true,

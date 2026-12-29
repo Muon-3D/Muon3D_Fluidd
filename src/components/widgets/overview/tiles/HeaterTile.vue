@@ -1,13 +1,13 @@
 <template>
   <tile-shell
     :tile="kind"
-    :title="reconnecting ? 'Reconnecting toolhead…' : disconnected ? `${name} disconnected` : name"
+    :title="reconnecting ? 'Reconnecting toolhead…' : disconnected && kind === 'hotend' ? `${name} disconnected` : name"
     :icon="kind === 'bed' ? 'thermometer' : 'nozzle'"
-    :state="disconnected ? '' : status.label"
-    :tone="status.tone"
+    :state="status.state"
+    :tone="reading.status === 'at temperature' ? 'ok' : thermalState ? 'warm' : 'off'"
     :open="open"
     :locked="locked"
-    :class="{ ht: true, [`ht--${size}`]: true, 'ht--disconnected': disconnected && !reconnecting, 'ht--heating': thermalState === 'heating', 'ht--cooling': thermalState === 'cooling', 'ht--hl': targetHighlighted }"
+    :class="{ ht: true, [`ht--${size}`]: true, 'ht--disconnected': kind === 'hotend' && disconnected && !reconnecting, 'ht--heating': thermalState === 'heating', 'ht--cooling': thermalState === 'cooling', 'ht--hl': targetHighlighted }"
     @toggle="toggle"
     @click.native="onBodyClick"
   >
@@ -21,7 +21,7 @@
           <span
             class="ot__value ht__now"
             data-tid="heater-value"
-          >{{ valueText }}</span>
+          >{{ status.value }}</span>
           <template v-if="heater && !disconnected">
             <span
               class="ht__arrow"
@@ -32,7 +32,7 @@
               <number-field
                 :key="context"
                 class="ht__target"
-                :value="Math.round(heater.target)"
+                :value="reading.target"
                 unit="°"
                 :label="`${name} target`"
                 :min="0"
@@ -77,7 +77,7 @@
             :disabled="!controlReady"
             @click.stop="setHeater(heater, 0)"
           >
-            Off
+            {{ offLabel }}
           </button>
         </span>
       </div>
@@ -109,12 +109,12 @@
             <button
               type="button"
               class="hp__preset"
-              :class="{ 'hp__preset--on': heater && !heater.target }"
+              :class="{ 'hp__preset--on': reading.status === 'off' }"
               :disabled="!controlReady"
               data-tid="heater-off"
               @click="setHeater(heater, 0)"
             >
-              Off
+              {{ offLabel }}
             </button>
           </div>
           <button
@@ -208,8 +208,8 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import { reconnectGrace } from '@/services/recovery/planned-restart'
-import OverviewMixin from '@/mixins/overview'
-import { heaterTile, type HeaterTile as HeaterReading } from '@/services/overview/model'
+import { OverviewTileMixin } from '@/mixins/overview'
+import { heaterText, heaterWord, liveHeater } from '@/services/heater'
 import FilamentActionsMixin from '@/mixins/filament-actions'
 import type { Heater } from '@/store/printer/types'
 import TileShell from './TileShell.vue'
@@ -225,7 +225,7 @@ type Kind = 'hotend' | 'bed'
  * an exact target, the materials, show on graph, PID, and cool down.
  */
 @Component({ components: { TileShell, NumberField, ToggleSwitch, HeaterSparkline } })
-export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMixin) {
+export default class HeaterTile extends Mixins(OverviewTileMixin, FilamentActionsMixin) {
   @Prop({ type: String, default: 'hotend' }) readonly kind!: Kind
 
   open = false
@@ -252,28 +252,16 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 
   get locked (): boolean { return !this.heater || this.disconnected }
   get maxTemp (): number { return this.heater?.maxTemp || 300 }
-  get reading (): HeaterReading | null { return this.heater ? heaterTile(this.heater.temperature, this.heater.target, undefined, this.$store.state.printer.printer.print_stats?.state === 'printing') : null }
-
-  get status (): { label: string, tone: string } {
-    const r = this.reading
-    if (r?.status === 'unknown') return { label: 'No reading', tone: 'off' }
-    if (!r) return { label: '', tone: 'off' }
-    if (r.status === 'at temperature') return { label: 'At temperature', tone: 'ok' }
-    if (r.status === 'off') return { label: 'Off', tone: 'off' }
-    return { label: r.status === 'heating' ? 'Heating' : 'Cooling', tone: 'warm' }
-  }
-
-  get valueText (): string {
-    return this.heater && Number.isFinite(this.heater.temperature) && !this.disconnected ? `${this.heater.temperature.toFixed(1)}°` : '—'
-  }
+  get reading () { return liveHeater(this.$store, this.seriesKey, this.heater) }
+  get status () { return heaterText(this, this.reading) }
+  get offLabel () { return heaterWord(this, 'off') }
 
   /** 'heating' or 'cooling' only outside the deadband (HEATER_DEADBAND_C), so sensor noise never flickers the colour. */
   get thermalState (): 'heating' | 'cooling' | '' {
-    if (this.disconnected || !this.reading) return ''
     return this.reading.status === 'heating' || this.reading.status === 'cooling' ? this.reading.status : ''
   }
 
-  get barFraction (): number { return this.reading?.progress ?? 0 }
+  get barFraction (): number { return this.reading.progress }
 
   /** The materials that say a temperature for this heater. */
   get presetChoices (): Array<{ name: string, temp: number }> {
@@ -357,13 +345,13 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 </script>
 
 <style lang="scss">
-.ht .ot__state { margin-right: 0; }
-.ht--S .ot__state { display: none; }
+.ht .ot__head { width: 100%; flex-wrap: wrap; gap: 4px; }
+.ht .ot__state { display: block; margin-right: 0; white-space: normal; overflow-wrap: anywhere; }
+.ht--cooling .ot__state { color: var(--m3d-cool); background: var(--m3d-cool-soft); }
 .ht:has(.ot__door:disabled) { cursor: default; }
 .ht .ot__value { color: var(--m3d-text); font-weight: 700; }
 .ht .ot__bar { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m3d-text-muted) 45%, transparent); background: color-mix(in srgb, var(--m3d-text-muted) 22%, transparent); } /* KAN-9746: an empty track stays visible at 0 */
 .ht__spark { display: block; margin-top: 6px; }
-@media (max-width: 599px) { .ht .ot__state { display: none; } }
 .ht--disconnected { outline: 1px solid var(--m3d-danger); outline-offset: -1px; }
 /* KAN-9460: one row in the tile, current -> [target box]; orange while heating, soft blue while cooling (outside the deadband). */
 /* Heating is --m3d-heat, cooling --m3d-cool (heater tokens, KAN-9745). */

@@ -1,6 +1,6 @@
 import list from './muon-products.json'
 
-export const CONTROL_ROUTES = { control: '/', slicer: '/slice' } as const
+export const CONTROL_ROUTES = { control: '/' } as const
 
 /** The Library, for the links to it elsewhere in Control: the list's address, without its last slash. */
 export const LIBRARY_URL = list.products.find(p => p.id === 'library')!.address!.replace(/\/$/, '')

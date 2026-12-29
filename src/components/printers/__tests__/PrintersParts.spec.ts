@@ -210,3 +210,15 @@ describe('the Add printer sheet', () => {
     expect(idle.emitted('rescan')).toHaveLength(1)
   })
 })
+
+it('shows textual heater states on print cards, discovered rows and offline rows', () => {
+  const heaterLines = ['Nozzle 75° Cooling', 'Bed — Unknown']
+  const tile = found({ state: 'printing', job: { progress: 10, nozzle: 75, bed: null }, heaterLines })
+  const propsData = { tile, tiles: [tile], variant: 'wide', actionsFor: () => [] }
+  for (const component of [PrintingNowCard, FoundList, OfflineList]) {
+    const w = shallowMount(component as typeof PrintingNowCard, { propsData, stubs: { 'v-icon': true, 'frame-icon': true } })
+    expect(w.text()).toContain(heaterLines[0])
+    expect(w.text()).toContain(heaterLines[1])
+    w.destroy()
+  }
+})

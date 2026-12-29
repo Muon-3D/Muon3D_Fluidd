@@ -53,7 +53,7 @@
           <td>
             <number-field
               v-if="row.heater"
-              :value="row.heater.target"
+              :value="row.target"
               unit="°"
               :label="`${row.label} target`"
               :min="0"
@@ -80,6 +80,7 @@
 </template>
 
 <script lang="ts">
+import { heaterText, liveHeater } from '@/services/heater'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { chartWindows, defaultChartWindow, sensorRows, type SensorRow } from '@/services/overview/model'
@@ -139,8 +140,13 @@ export default class GraphTile extends Mixins(OverviewMixin) {
     return [...main, ...others, ...this.sensors.map(s => s.key)]
   }
 
-  get rows (): Array<SensorRow<Heater> & { context: string }> {
-    return sensorRows(this.heaters, this.sensors).map(row => ({ ...row, context: this.panelTarget }))
+  get rows (): Array<SensorRow<Heater> & { context: string, target: number | null }> {
+    return sensorRows(this.heaters, this.sensors).map(row => {
+      const context = this.panelTarget
+      if (!row.heater) return { ...row, context, target: null }
+      const r = liveHeater(this.$store, row.heater.key || row.key, row.heater)
+      return { ...row, context, target: r.target, actual: heaterText(this, r).text, power: r.status === 'unknown' ? null : row.power }
+    })
   }
 
   commitTarget (context: string, heater: Heater, value: number) {
@@ -204,7 +210,7 @@ export default class GraphTile extends Mixins(OverviewMixin) {
 .gt__table td { height: 36px; padding: 0 8px 0 0; border-top: 1px solid var(--m3d-border); white-space: nowrap; }
 .gt__swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; vertical-align: -1px; }
 .gt__num { color: var(--m3d-text-muted); font-variant-numeric: tabular-nums; }
-.gt__actual { color: var(--m3d-text); font-weight: 600; }
+.gt__table td.gt__actual { white-space: normal; overflow-wrap: anywhere; color: var(--m3d-text); font-weight: 600; }
 .gt__target { width: 88px; }
 .gt__none { color: var(--m3d-text-subtle); }
 </style>

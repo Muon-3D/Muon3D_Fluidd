@@ -7,6 +7,9 @@ export const defaultState = (): GcodePreviewState => {
     parts: [],
     file: undefined,
     maxFlow: null,
+    peakFlow: null,
+    paths: null,
+    parserError: '',
     parserProgress: 0,
     parserWorker: null,
 

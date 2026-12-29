@@ -10,7 +10,7 @@
       class="row other"
       role="link"
       tabindex="0"
-      :aria-label="`Open ${tile.name}`"
+      :aria-label="[`Open ${tile.name}`, ...(tile.heaterLines || [])].join(' · ')"
       @click="onRowClick(tile)"
       @keydown.enter.prevent="onRowClick(tile)"
       @keydown.space.prevent="onRowClick(tile)"
@@ -20,6 +20,11 @@
       </span>
       <div class="row__text">
         <span class="row__title">{{ tile.name }}</span>
+        <span
+          v-for="line in tile.heaterLines"
+          :key="line"
+          class="heater-line"
+        >{{ line }}</span>
         <span class="row__sub">
           {{ brand(tile) }}<template v-if="record(tile).model"> · {{ record(tile).model }}</template>
           · {{ record(tile).via === 'direct' ? 'direct' : `through ${record(tile).m1Name || 'M1'}` }}
@@ -95,6 +100,11 @@
         </span>
         <div class="row__text">
           <span class="row__title">{{ tile.name }}</span>
+          <span
+            v-for="line in tile.heaterLines"
+            :key="line"
+            class="heater-line"
+          >{{ line }}</span>
           <span
             v-if="pickOf(tile).reason"
             class="row__sub"
@@ -254,4 +264,5 @@ export default class OtherPrinters extends Vue {
     border-color: var(--m3d-accent);
     background: var(--m3d-accent);
   }
+  .heater-line { display: block; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 </style>

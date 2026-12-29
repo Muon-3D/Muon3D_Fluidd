@@ -13,6 +13,11 @@
       <div class="row__text">
         <span class="row__title">{{ tile.name }}</span>
         <span
+          v-for="line in tile.heaterLines"
+          :key="line"
+          class="heater-line"
+        >{{ line }}</span>
+        <span
           class="row__sub"
           data-tid="offline-reason"
         >{{ reason(tile) }} · Is it switched on and on Wi-Fi?</span>
@@ -59,6 +64,11 @@
         <span class="row__icon"><frame-icon name="printer" /></span>
         <div class="row__text">
           <span class="row__title">{{ tile.name }}</span>
+          <span
+            v-for="line in tile.heaterLines"
+            :key="line"
+            class="heater-line"
+          >{{ line }}</span>
           <span
             class="row__sub"
             data-tid="offline-reason"
@@ -146,4 +156,5 @@ export default class OfflineList extends Vue {
       border-radius: 10px;
     }
   }
+  .heater-line { display: block; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 </style>

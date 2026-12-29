@@ -1,4 +1,16 @@
 app:
+  heater_state:
+    unknown: "Bilinmiyor"
+    noPlate: "Plaka yok"
+    hot: "Sıcak"
+    chamber: "Hazne"
+    "off": "Kapalı"
+    heating: "Isınıyor"
+    cooling: "Soğuyor"
+    holding: "Hedefte"
+    old: "Önceki"
+    nozzle: "Nozul"
+    bed: "Tabla"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

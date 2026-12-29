@@ -1,4 +1,16 @@
 app:
+  heater_state:
+    unknown: "Ismeretlen"
+    noPlate: "Nincs lap"
+    hot: "Forró"
+    chamber: "Kamra"
+    "off": "Ki"
+    heating: "Fűtés"
+    cooling: "Hűl"
+    holding: "Célhőfokon"
+    old: "Régi"
+    nozzle: "Fúvóka"
+    bed: "Tárgyasztal"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

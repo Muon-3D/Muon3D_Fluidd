@@ -9,11 +9,13 @@ import './services/muon-cloud/early-callback'
 import './services/scrub-printer-credentials'
 import { startSession } from './services/startup/session-start'
 
-startSession()
+if (window.muonStartup?.pending() !== false) startSession()
 
 // In a build the page says when the loader has been drawn and the styles are there (vite.config.startup.ts).
 Promise.resolve(window.muonAppMayStart)
-  .then(() => import('./main'))
+  .then(() => {
+    if (window.muonStartup?.pending() !== false) return import('./main')
+  })
   .catch((error) => {
     if (!window.muonStartFailed) throw error
     window.muonStartFailed()

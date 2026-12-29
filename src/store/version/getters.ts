@@ -1,24 +1,9 @@
 import type { GetterTree } from 'vuex'
-import type { CommitItem, VersionState } from './types'
+import type { VersionState } from './types'
 import type { RootState } from '../types'
-import { valid, gt } from 'semver'
+import { valid, gt } from '@/util/versions'
 
 export const getters: GetterTree<VersionState, RootState> = {
-  /**
-   * Returns an array list of available components
-   */
-  getVisibleComponents: (state) => {
-    const o = Object.keys(state.version_info)
-      .map(k => {
-        const r = state.version_info[k]
-        r.key = k
-        return r
-      })
-      .sort((a, b) => a.key.localeCompare(b.key))
-
-    return o
-  },
-
   /**
    * Returns an object indicating if any component (but system) has an update.
    */
@@ -58,36 +43,5 @@ export const getters: GetterTree<VersionState, RootState> = {
 
   getResponses: (state) => {
     return [...state.responses]
-  },
-
-  /**
-   * Returns commit history grouped by day.
-   */
-  getCommitHistory: (state) => (component: string) => {
-    // This is only relevant for certain types.
-    const componentVersionInfo = state.version_info[component]
-    if (componentVersionInfo && 'git_messages' in componentVersionInfo) {
-      const result = [...componentVersionInfo.commits_behind]
-        .reduce((groups, commitItem) => {
-          const dateAndTime = new Date(+commitItem.date * 1000)
-          const dateOnly = +(new Date(dateAndTime.getFullYear(), dateAndTime.getMonth(), dateAndTime.getDate()))
-
-          if (dateOnly in groups) {
-            groups[dateOnly].push(commitItem)
-          } else {
-            groups[dateOnly] = [commitItem]
-          }
-
-          return groups
-        }, {} as Record<number, CommitItem[]>)
-      return {
-        keys: Object
-          .keys(result)
-          .map(key => parseInt(key))
-          .sort()
-          .reverse(),
-        result
-      }
-    }
   }
 }

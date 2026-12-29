@@ -2,7 +2,8 @@
   <stage-still
     class="m1-live"
     :class="{ 'm1-live--on': shown, 'm1-live--still': !viewerSettings.animate }"
-    :state="state"
+    :state="stillState"
+    :shift="shift"
     data-tid="m1-live"
     :data-live="shown ? 'on' : 'off'"
     :data-state-source="stateSource"
@@ -33,17 +34,23 @@
       class="m1-live__old"
       data-tid="m1-old"
     >{{ oldWords }}</span>
+    <span
+      v-if="!shown && stillState === 'offline'"
+      class="m1-live__old"
+      data-tid="m1-still-status"
+    >{{ machine.activity === 'stopped' ? 'Stopped · not live' : 'Not live' }}</span>
     <p
       class="m1-live__said"
       aria-live="polite"
       data-tid="m1-said"
     >
-      {{ said }}
+      {{ said }} {{ screen.heatLabel }}
     </p>
   </stage-still>
 </template>
 
 <script lang="ts">
+import { heaterWord, liveHeater } from '@/services/heater'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import MaintenanceMixin from '@/mixins/maintenance'
 import StageStill from '@/components/printers/StageStill.vue'
@@ -54,7 +61,7 @@ import { built, canDrawWebgl, loadViewer, newCanvas, park, prebuild, takeParked,
 import { liveSyncFor, type LiveSync } from '@/services/m1-3d/live-sync'
 import { screenFrom, type LedStrip, type ScreenState } from '@/services/m1-3d/live-state'
 import { homingEnds } from '@/services/m1-3d/homing-glide'
-import { motionPathFrom, type MotionPath } from '@/services/m1-3d/motion'
+import type { MotionPath } from '@/services/m1-3d/motion'
 import { modelPose, samePose, type ModelPose } from '@/services/m1-3d/pose'
 import { onHeadOrder } from '@/services/control/head-orders'
 import { savedMaterialName } from '@/services/control/model'
@@ -63,12 +70,14 @@ import { LIST_COMES_S, meshSeen, SEEN_S } from '@/services/m1-3d/mesh-run'
 import { shakingSeen, TUNING_SILENT_S } from '@/services/m1-3d/tuning-run'
 import { tuningSettings } from '@/services/m1-3d/tuning-slide'
 import { planFrom, type MeshPlan } from '@/services/maintenance/live-probe'
-import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode, type Toolpath } from '@/services/m1-3d/toolpath'
+import { partColour, segmentsDone, type Toolpath } from '@/services/m1-3d/toolpath'
 import type { DrawnState, M1Viewer } from '@/services/m1-3d/m1-viewer'
 import { modelAnimates, modelDetail, modelGlass, type ModelDetail, type ModelGlass } from '@/services/m1-3d/render-options'
 import { modelSettings } from '@/services/m1-3d/device-settings'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
-import type { Move } from '@/store/gcodePreview/types'
+import { beginDownload, cancelDownload, downloading } from '@/services/gcode-preview/download'
+import { readPart } from '@/services/gcode-preview/reader'
+import { currentPrinterGeneration } from '@/services/printer-pages/generation'
 import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activeSlug } from '@/services/printer-pages'
@@ -89,8 +98,6 @@ const AUTO_LOAD_BYTES = 16 * 1024 * 1024
  * the stage could only lay the part from the moment it opened.
  */
 const PART_ONLY_BYTES = 96 * 1024 * 1024
-/** Past this many moves the head isn't followed along the file (the path would cost a phone too much); the part is still drawn. */
-const MAX_FOLLOWED_MOVES = 2_000_000
 /** The spine's and the lever's moves as those of the column they are in one (data-column). */
 const COLUMN_MOVES: Record<string, string> = { 'spine:fold': 'remove', 'spine:unfold': 'fit', 'lever:open': 'unlock', 'lever:close': 'lock' }
 /** The graphics gone twice within this long: the picture stays. */
@@ -156,6 +163,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   motionPath: Readonly<MotionPath> | null = null
   printPathFor = ''
   loadingFor = ''
+  jobRequest: AbortController | null = null
+  jobWorker: Worker | null = null
+  readingPart = false
   /** A job whose part was read straight from its file, too big for the preview. */
   partOnlyFor = ''
 
@@ -207,6 +217,12 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     return modelSettings.printGrowing ? this.printPath : null
   }
 
+  /** The still picture looks from lower down when the live view will: while a print runs, and when one still hangs there. */
+  get stillState (): ThumbState {
+    if (this.oldWords) return 'offline'
+    return this.state === 'idle' && this.shownPrintPath?.count ? 'printing' : this.state
+  }
+
   @Watch('shownPrintPath')
   onShownPrintPath () {
     this.viewer?.setPrint(this.shownPrintPath, this.partColour)
@@ -244,9 +260,14 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   }
 
   /** The machine as the printer reports it, for the clips (look/clips/state.ts). */
+  get heaterReadings () {
+    return { nozzle: liveHeater(this.$store, 'extruder'), bed: liveHeater(this.$store, 'heater_bed') }
+  }
+
   get machine (): MachineState {
     const mesh = this.meshNow
     return machineState({
+      readings: this.heaterReadings,
       printer: this.$store.state.printer.printer,
       arrived: this.$store.state.socket.acceptingNotifications === true,
       online: this.socketConnected,
@@ -334,7 +355,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   get oldWords (): string {
     const { heard, activity } = this.machine
     if (activity === 'stopped') return 'Stopped · as last seen'
-    return !heard || activity === 'unknown' || activity === 'offline' ? 'Not live · as last seen' : ''
+    return this.state === 'offline' || !heard || activity === 'unknown' || activity === 'offline' ? 'Not live · as last seen' : ''
   }
 
   /** The stage around it must not call it live either. */
@@ -491,7 +512,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
    * as well, or none could draw here, the still picture stays for as long as this page is open.
    */
   lost (forGood = false) {
-    this.stop()
+    // A software renderer can refuse the canvas before the HTTP adapter even
+    // starts. The open printer page still owns the job and its preview.
+    this.releaseViewer()
     if (forGood || performance.now() - this.lostAt < LOST_AGAIN_MS) {
       this.givenUp = true
       return
@@ -508,8 +531,13 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     this.viewer.follow(sync)
   }
 
-  /** Lets the live M1 go, parking it for the next view. */
   stop () {
+    this.cancelJob()
+    this.releaseViewer()
+  }
+
+  /** Lets the live M1 go, parking it for the next view. */
+  releaseViewer () {
     const viewer = this.viewer
     const canvas = this.canvas
     if (viewer) {
@@ -646,69 +674,94 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   @Watch('jobPath', { immediate: true })
   @Watch('previewPath')
   onPrintFile () {
-    if (!this.jobPath) {
+    if (this.loadingFor && this.loadingFor !== this.jobPath) this.cancelJob()
+    if (this.printPathFor !== this.jobPath) {
       this.printPath = null
       this.motionPath = null
       this.printPathFor = ''
       this.partOnlyFor = ''
-    } else if (this.previewPath === this.jobPath && this.printPathFor !== this.jobPath) {
-      const moves = this.$store.getters['gcodePreview/getMoves'] as Move[]
-      this.printPath = Object.freeze(toolpathFrom(moves))
-      this.motionPath = moves.length <= MAX_FOLLOWED_MOVES ? Object.freeze(motionPathFrom(moves)) : null
-      this.printPathFor = this.jobPath
-    } else if (this.previewPath !== this.jobPath) {
+    }
+    if (this.jobPath && this.previewPath === this.jobPath) {
+      const paths = this.$store.state.gcodePreview.paths
+      if (paths) {
+        this.printPath = paths.print
+        this.motionPath = paths.motion
+        this.printPathFor = this.jobPath
+      }
+    } else if (this.jobPath && this.printPathFor !== this.jobPath) {
       this.loadJob()
     }
     this.drawPrint()
   }
 
-  /**
-   * Fetches the job's file into the preview, quietly: while it prints, on
-   * this network, a file under 16 MB, nothing parsing. A finished part is
-   * drawn only from a preview that already holds it, so opening the
-   * overview after a print doesn't download the file again.
-   */
-  async loadJob () {
-    const file = this.$store.state.printer.printer.current_file as { filename?: string, path?: string, size?: number } | undefined
-    const job = this.jobPath
-    if (!this.live || !job || this.loadingFor === job || this.partOnlyFor === job) return
-    if (this.printState !== 'printing' && this.printState !== 'paused') return
-    if (!file?.filename || !file.size) return
-    const intoPreview = file.size <= AUTO_LOAD_BYTES
-    // The preview is busy with another file: onPrintFile tries again when it ends.
-    if (intoPreview && this.$store.state.gcodePreview.parserWorker) return
-    if (!intoPreview && file.size > (cloudState.activePrinterId ? PART_ONLY_BYTES / 3 : PART_ONLY_BYTES)) return
-    this.loadingFor = job
-    try {
-      if (!intoPreview) {
-        await this.loadPartOnly(job)
-        return
-      }
-      const response = await httpClientActions.serverFilesGet<string>(`gcodes/${job}`, { responseType: 'text', transformResponse: [v => v] })
-      if (this.jobPath !== job || !response?.data) return
-      // Asked again after the download: another preview may have begun
-      // parsing meanwhile (onPrintFile tries again when it ends), or the
-      // preview may hold this file already.
-      if (this.$store.state.gcodePreview.parserWorker || this.previewPath === job) return
-      const appFile = { ...file, path: file.path ?? job.split('/').slice(0, -1).join('/') }
-      this.$store.dispatch('gcodePreview/loadGcode', { file: appFile, gcode: response.data })
-    } catch (e) {
-      console.warn('[m1] the print could not be fetched; the stage goes on without it', e)
-    } finally {
-      // Only a request in flight holds the job back; a failed or stale one lets the next try go.
-      if (this.loadingFor === job) this.loadingFor = ''
+  cancelJob () {
+    cancelDownload(this.$store.state.gcodePreview, this)
+    this.jobRequest = null
+    this.readingPart = false
+    this.loadingFor = ''
+    if (this.jobWorker) this.$store.dispatch('gcodePreview/terminateParserWorker', this.jobWorker)
+    this.jobWorker = null
+  }
+
+  @Watch('$store.state.gcodePreview.parserWorker')
+  onReaderChanged (worker: Worker | null) {
+    if (this.jobWorker && this.jobWorker !== worker) {
+      this.jobWorker = null
+      this.loadingFor = ''
     }
   }
 
-  /** Reads a file too big for the preview, for the part alone: the head then follows the reports only. */
-  async loadPartOnly (job: string) {
-    const response = await httpClientActions.serverFilesGet<ArrayBuffer>(`gcodes/${job}`, { responseType: 'arraybuffer' })
-    if (this.jobPath !== job || !response?.data) return
-    this.printPath = Object.freeze(toolpathFromGcode(new Uint8Array(response.data)))
-    this.motionPath = null
-    this.printPathFor = job
-    this.partOnlyFor = job
-    this.drawPrint()
+  /** The renderer receives the same paths as before. Only the reader owns the bytes. */
+  async loadJob () {
+    const file = this.$store.state.printer.printer.current_file as { filename?: string, path?: string, size?: number } | undefined
+    const job = this.jobPath
+    // Metadata can arrive after the viewer has fallen back to its still picture.
+    if (!this.live && (!this.givenUp || this.gone || !this.showModel || this.state === 'offline')) return
+    if (!job || this.loadingFor === job || this.partOnlyFor === job) return
+    if (this.printState !== 'printing' && this.printState !== 'paused') return
+    if (!file?.filename || !file.size) return
+    const state = this.$store.state.gcodePreview
+    if (state.parserWorker || downloading(state)) return
+    if (file.size > (cloudState.activePrinterId ? PART_ONLY_BYTES / 3 : PART_ONLY_BYTES)) return
+    const slash = job.lastIndexOf('/')
+    const path = job.slice(0, Math.max(0, slash))
+    const filename = job.slice(slash + 1)
+    if (file.filename.includes('/') ? file.filename !== job : file.filename !== filename || (file.path ?? path) !== path) return
+    const generation = currentPrinterGeneration()
+    const api = this.$store.state.config.apiUrl
+    const { request, finish } = beginDownload(state, this)
+    const { signal } = request
+    this.jobRequest = request
+    this.loadingFor = job
+    const current = () => !signal.aborted && this.jobPath === job &&
+      generation === currentPrinterGeneration() && api === this.$store.state.config.apiUrl
+    try {
+      const response = await httpClientActions.serverFilesGet<ArrayBuffer>(`gcodes/${job}`, { responseType: 'arraybuffer', signal })
+      if (!current() || !response?.data || state.parserWorker || this.previewPath === job) return
+      if (file.size > AUTO_LOAD_BYTES) {
+        this.readingPart = true
+        const print = await readPart(response.data, signal)
+        if (!print || !current()) return
+        this.printPath = print
+        this.motionPath = null
+        this.printPathFor = job
+        this.partOnlyFor = job
+        this.drawPrint()
+      } else {
+        finish()
+        this.$store.dispatch('gcodePreview/loadGcode', { file: { ...file, path, filename }, gcode: response.data })
+        this.jobWorker = state.parserWorker
+      }
+    } catch {
+      if (current()) console.warn('[m1] the print could not be read')
+    } finally {
+      finish()
+      if (this.jobRequest === request) {
+        this.jobRequest = null
+        this.readingPart = false
+        if (!this.jobWorker) this.loadingFor = ''
+      }
+    }
   }
 
   /** The job's file once its metadata has come: a print that starts gets it a moment after its name. */
@@ -743,7 +796,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
    * only on its way over the network: that can take long, or never end, and costs the page nothing.
    */
   get linesArriving (): boolean {
-    return !!this.$store.state.gcodePreview.parserWorker
+    return this.readingPart || !!this.$store.state.gcodePreview.parserWorker
   }
 
   @Watch('linesArriving')
@@ -791,15 +844,14 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     const printer = this.$store.state.printer.printer
     const phase = this.meshRun?.progress.phase
     const remembered = updateWatch.remembered
-    return screenFrom({
+    const screen = screenFrom({
       printState: this.printState,
       updating: bannerVisible(remembered, updateWatch.now, !!updateWatch.answered),
       homing: this.hasWait([Waits.onHomeAll, Waits.onHomeXY, Waits.onHomeX, Waits.onHomeY, Waits.onHomeZ]) || phase === 'homing',
       probing: this.measuring || phase === 'measuring',
       // As the panel takes it, so that both say the same: what the file's own lines report.
       progress: (printer.display_status?.progress as number | undefined) ?? (this.$store.getters['printer/getPrintProgress'] as number),
-      nozzle: printer.extruder ?? null,
-      bed: printer.heater_bed ?? null,
+      ...this.heaterReadings,
       filename: (printer.print_stats?.filename as string | undefined) ?? '',
       phase: printer['gcode_macro _PRINT_START_MARK']?.phase as string | undefined,
       printed: printer.print_stats?.print_duration as number | undefined,
@@ -810,6 +862,9 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       // A printer that hasn't reported yet, or whose firmware has stopped, isn't "Ready", nor at 0°: its screen is empty.
       connected: !!this.$store.state.socket.open && (bannerVisible(remembered, updateWatch.now, !!updateWatch.answered) || (this.$store.state.socket.acceptingNotifications === true && this.klippyReady))
     })
+    const status = screen.status
+    if (screen.connected && (status === 'heating' || status === 'cooling' || status === 'unknown')) screen.heatLabel = heaterWord(this, status)
+    return screen
   }
 
   @Watch('screen')
@@ -906,18 +961,21 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     white-space: nowrap;
   }
 
-  .m1-live--still :deep(.m1-live__canvas) {
-    transition: none;
-  }
-
   .m1-live--on {
     :deep(.m1-live__canvas) {
       opacity: 1;
     }
 
+    /* It stays under the live one until that is all there: both half there would let the ground through. */
     :deep(.stage-still__m1) {
       opacity: 0;
-      transition: opacity 0.4s ease;
+      transition: opacity 0s linear 0.4s;
+    }
+  }
+  .m1-live--still {
+    :deep(.m1-live__canvas),
+    :deep(.stage-still__m1) {
+      transition: none;
     }
   }
 </style>

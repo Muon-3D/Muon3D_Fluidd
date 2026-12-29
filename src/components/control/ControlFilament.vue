@@ -105,6 +105,7 @@
 </template>
 
 <script lang="ts">
+import { heaterText, liveHeater } from '@/services/heater'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import FilamentActionsMixin from '@/mixins/filament-actions'
 import ControlCard from './ControlCard.vue'
@@ -171,9 +172,15 @@ export default class ControlFilament extends Mixins(FilamentActionsMixin) {
   get heatMax (): number { return Math.round(this.nozzle?.maxTemp || this.extruderMaxTemp || 300) }
   get heatTemp (): number { return this.heatDraft ?? this.heatChoice.temp }
 
+  get extrusionReading () {
+    const key = this.$store.state.printer.printer.toolhead?.extruder || 'extruder'
+    const heater = this.heaters.find(h => h.name === key)
+    return liveHeater(this.$store, key, { ...heater, ...this.activeExtruder })
+  }
+
   get heatNote (): string {
-    const n = this.nozzle
-    if (n && n.target >= this.minExtrude && n.temperature < this.minExtrude) return `heating to ${Math.round(n.target)}° · now ${Math.round(n.temperature)}°`
+    const reading = this.extrusionReading
+    if (reading.status === 'heating' || reading.status === 'cooling' || reading.status === 'unknown') return heaterText(this, reading).withTarget
     if (this.heatDraft !== null) return 'your temperature'
     return this.heatChoice.material ? `for ${this.heatChoice.material}` : ''
   }
@@ -198,7 +205,8 @@ export default class ControlFilament extends Mixins(FilamentActionsMixin) {
   get extrudeReason (): string | null {
     if (!this.ready) return null
     if (this.busy) return this.printLocked ? 'Not while printing' : 'The printer is busy'
-    const temperature = this.activeExtruder?.temperature ?? 0
+    const temperature = this.activeExtruder?.temperature
+    if (typeof temperature !== 'number' || !Number.isFinite(temperature) || this.extrusionReading.temperature === null) return heaterText(this, this.extrusionReading).text
     const canExtrude = this.activeExtruder?.can_extrude
     if (canExtrude === false && temperature >= this.minExtrude) return 'Klipper isn\'t allowing extrusion yet. Wait a moment for the nozzle to settle.'
     return extrudeBlocked(temperature, this.minExtrude, canExtrude === true)

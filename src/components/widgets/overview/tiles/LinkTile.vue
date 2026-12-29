@@ -32,7 +32,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
-import OverviewMixin from '@/mixins/overview'
+import { OverviewTileMixin } from '@/mixins/overview'
 import TileShell from './TileShell.vue'
 
 /**
@@ -42,7 +42,7 @@ import TileShell from './TileShell.vue'
  * data lands (see the TODOs in registry.ts).
  */
 @Component({ components: { TileShell } })
-export default class LinkTile extends Mixins(OverviewMixin) {
+export default class LinkTile extends Mixins(OverviewTileMixin) {
   @Prop({ type: String, required: true }) readonly tile!: string
   @Prop({ type: String, required: true }) readonly title!: string
   @Prop({ type: String, default: 'pulse' }) readonly icon!: string

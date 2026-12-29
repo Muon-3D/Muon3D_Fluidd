@@ -50,6 +50,8 @@ export interface ForeignStatus {
   progress: number | null
   timeLeft: number | null
   temps: ForeignTemp[]
+  tempsAt?: number
+  tempsExpired?: boolean
   cameraUrl: string | null
 }
 

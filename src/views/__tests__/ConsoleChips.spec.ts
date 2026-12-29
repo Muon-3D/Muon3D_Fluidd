@@ -128,3 +128,9 @@ describe('Console quick commands after Klipper shuts down (KAN-2040)', () => {
     w.destroy()
   })
 })
+
+it('shows the command list heater readings as unknown when absent', () => {
+  const w = show()
+  expect(w.text()).toContain('— Unknown')
+  w.destroy()
+})

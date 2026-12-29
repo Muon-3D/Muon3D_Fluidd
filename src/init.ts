@@ -40,37 +40,52 @@ export { ownEndpoint }
  * 4. Resume Vue Init
  */
 
-/**
- * The answer to the config.json request index.html starts while the page is
- * still being parsed. Taken once; null when there was none or it failed, and
- * the caller then asks for itself.
- */
+const STARTUP_REQUEST_TIMEOUT_MS = 8000
+
+// Bound the wait even if an older page gave us an unbounded promise, or a
+// client ignores cancellation. Late answers cannot become host settings.
+async function readHostConfig (request: Promise<HostConfig | null>, controller?: AbortController): Promise<HostConfig | null> {
+  let timer: number | undefined
+  const deadline = new Promise<null>(resolve => {
+    timer = window.setTimeout(() => {
+      resolve(null)
+      controller?.abort()
+    }, STARTUP_REQUEST_TIMEOUT_MS)
+  })
+  try {
+    const config = await Promise.race([request, deadline])
+    return config && typeof config === 'object' && !Array.isArray(config) ? config : null
+  } catch {
+    return null
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 export const takePreloadedHostConfig = async (): Promise<HostConfig | null> => {
   const pending = window.__muonHostConfig
   window.__muonHostConfig = undefined
-  if (!pending) return null
-  const config = await pending.catch(() => null)
-  return config && typeof config === 'object' && !Array.isArray(config) ? config : null
+  return pending ? readHostConfig(pending) : null
+}
+
+// Older files can omit either list. Never iterate a string as a list of
+// printers, or infer a host mode from missing fields.
+function hostList (value: unknown): string[] {
+  return Array.isArray(value) ? value.filter(item => typeof item === 'string') : []
 }
 
 const getHostConfig = async () => {
   const preloaded = await takePreloadedHostConfig()
-  if (preloaded) {
-    consola.debug('Loaded web host configuration', preloaded)
-    return preloaded
-  }
-  const hostConfigResponse = await httpClientActions.get<HostConfig>(`${import.meta.env.BASE_URL}config.json`)
-  if (hostConfigResponse && hostConfigResponse.data) {
-    consola.debug('Loaded web host configuration', hostConfigResponse.data)
-    return hostConfigResponse.data
-  } else {
-    consola.debug('Failed loading web host configuration')
-    throw new Error('Unable to load host configuration. Please check the host.')
-  }
-}
+  if (preloaded) return preloaded
 
-/** How long a start-up request may take before Fluidd stops waiting for it. */
-const STARTUP_REQUEST_TIMEOUT_MS = 8000
+  const controller = new AbortController()
+  const request = httpClientActions.get<HostConfig>(`${import.meta.env.BASE_URL}config.json`, {
+    signal: controller.signal, timeout: STARTUP_REQUEST_TIMEOUT_MS
+  })
+  const config = await readHostConfig(request.then(response => response?.data), controller)
+  if (!config) throw new Error('Unable to load host configuration. Please check the host.')
+  return config
+}
 
 /** How long the printer last used may take to answer before the page's own is used. */
 const SAVED_PRINTER_ANSWER_MS = 3000
@@ -339,11 +354,16 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Load the Host Config
   if (!hostConfig) {
-    hostConfig = await getHostConfig()
+    const config = await getHostConfig()
+    hostConfig = { ...config, endpoints: hostList(config.endpoints), blacklist: hostList(config.blacklist) }
   }
 
+  // Count completed startup work even if the next request takes a long time.
+  const progress = window.muonStartup?.progress
+  progress?.()
   configureModelsTransport(hostConfig)
 
+  const firstLoad = !apiConfig
   if (!(Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage)) {
     for (const endpoint of hostConfig.endpoints) {
       apiConfig = Vue.$filters.getApiUrls(endpoint)
@@ -354,6 +374,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   // Load the API Config
   if (!apiConfig) {
     apiConfig = await getApiConfig(hostConfig)
+    progress?.()
   }
 
   // KAN-12763: something real is being loaded, so the printer the page could not start on is no longer the one in hand.
@@ -370,8 +391,10 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Init authentication
   await store.dispatch('auth/initAuth')
+  progress?.()
 
   // Load any configuration we may have in moonrakers db
+  let lanList: Promise<string | null> | undefined
   let refused = false
   let apiConnected = true
   let apiAuthenticated = true
@@ -384,7 +407,14 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
       continue
     }
 
-    const result = await getMoorakerDatabase(apiConfig, NAMESPACE)
+    const settings = getMoorakerDatabase(apiConfig, NAMESPACE)
+    // On the first local open the serving printer's list can travel beside the settings.
+    // Only store.init publishes it. Switches and connected transports keep their existing order.
+    if (firstLoad && apiConfig.apiUrl && !isTransportApiUrl(apiConfig.apiUrl)) {
+      lanList ??= store.dispatch('config/readLanList')
+    }
+    const result = await settings
+    progress?.()
 
     refused = result.refused
     apiAuthenticated = result.apiAuthenticated
@@ -423,7 +453,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   if (apiConnected && !apiAuthenticated) store.commit('auth/setAuthenticated', false)
 
   // apiConfig could have empty strings, meaning we have no valid connection.
-  await store.dispatch('init', { apiConfig, hostConfig, apiConnected })
+  await store.dispatch('init', { apiConfig, hostConfig, apiConnected, lanList })
 
   // Replaced by a later switch while it loaded: that one owns the address. Its result is not read.
   if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated, localRefusal: false }

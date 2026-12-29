@@ -50,6 +50,19 @@ it('idle, Change filament opens the material panel and sends nothing', async () 
   wrapper.destroy()
 })
 
+it('includes nozzle state before confirming a filament change', async () => {
+  const { wrapper } = mountIt({}, store => {
+    store.getters['printer/getPrinterState'] = 'printing'
+    store.getters['printer/getHeaters'][0].target = 0
+  })
+  const confirm = vi.fn(async () => false)
+  wrapper.vm.$confirm = confirm
+  await (wrapper.vm as any).changeFilament()
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Nozzle 214.6° Cooling'), expect.anything())
+  expect(sent()).toEqual([])
+  wrapper.destroy()
+})
+
 it('mid-print, Change filament is M600 after its confirm; Load waits', async () => {
   const { wrapper } = mountIt({}, store => { store.getters['printer/getPrinterState'] = 'printing' })
   expect(wrapper.find('[data-tid="load-filament"]').attributes('disabled')).toBeDefined()
