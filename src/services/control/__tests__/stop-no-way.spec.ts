@@ -280,6 +280,71 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     expect(named.answersAs).toBe('Birch')
   })
 
+  const later = <T>(ms: number, value: T) => new Promise<T>(resolve => setTimeout(resolve, ms, value))
+
+  /** What the notice says 2.5 s into a press where nothing could reach the printer, with one way. */
+  async function said (way: StopWay, over: Partial<ReturnType<typeof routes>> = {}) {
+    vi.useFakeTimers()
+    useStopRoutes({ ...routes(true), ...over, ways: () => [way] })
+    const outcome = sendStop(target())
+    await vi.advanceTimersByTimeAsync(2500)
+    const title = agreedWords({ ...stopState })?.title
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    await outcome
+    dismissStop()
+    return title
+  }
+  const silent = () => new Promise<StopAnswer>(() => {})
+
+  it('a name heard by a try ends "did NOT reach"', async () => {
+    const way: StopWay = { send: (_signal, report) => { setTimeout(() => report?.named?.('http://one', 'oak', 'Oak'), 1000); return silent() } }
+    expect(await said(way)).not.toBe('The stop did NOT reach Hazel.')
+  })
+
+  it('an answer naming its own id ends "did NOT reach", with nothing sent again', async () => {
+    const way: StopWay = { address: 'http://one', send: silent }
+    expect(await said(way, { whoIsAt: async () => ({ who: 'this' as const }) })).toBe('Hazel: nothing sent yet. Still trying.')
+  })
+
+  it('a try that only asks, with no answer, does not end it', async () => {
+    const way: StopWay = { asksItself: true, send: (_signal, report) => { report?.sent(); return silent() } }
+    expect(await said(way)).toBe('The stop did NOT reach Hazel.')
+  })
+
+  it('an answer that comes as the press ends counts for its notice', async () => {
+    vi.useFakeTimers()
+    // Only the first try is answered, long after the next ones have gone beside it, as the press ends.
+    let tries = 0
+    const way: StopWay = {
+      address: 'http://one',
+      send: signal => new Promise<StopAnswer>(resolve => { if (!tries++) signal.addEventListener('abort', () => resolve('error')) })
+    }
+    useStopRoutes({ ...routes(true), ways: () => [way] })
+    const outcome = sendStop(target())
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - 100)
+    expect(stopState.noWay).toBe(true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(stopState.noWay).toBe(false)
+    expect(agreedWords({ ...stopState })?.title).not.toBe('The stop did NOT reach Hazel.')
+    await outcome
+    dismissStop()
+  })
+
+  it('the question before a retry answers while another press is confirmed there: that try still goes, once', async () => {
+    vi.useFakeTimers()
+    const apiUrl = 'http://192.168.1.20'
+    let sends = 0
+    const plain: StopWay = { address: apiUrl, send: () => { sends += 1; return later(10, 'lost' as const) } }
+    const byKey: StopWay = { send: () => later(850, 'stopped' as const) }
+    useStopRoutes({ ...routes(false), whoIsAt: () => later(500, { who: 'unknown' as const }), ways: t => [t.id ? byKey : plain] })
+    const second = sendStop(target({ id: null, apiUrl, name: 'Garage', notSame: ['elm'] }))
+    const first = sendStop(target({ id: 'oak', apiUrl, name: 'Oak' }))
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS + 500)
+    await Promise.all([first, second])
+    dismissStop()
+    expect(sends).toBe(2)
+  })
+
   it('its own late "Stopped" is said all the same', () => {
     expect(agreedWords({ phase: 'stopped', printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, noWay: true })?.title).toBe('Hazel stopped.')
   })
@@ -328,6 +393,21 @@ describe('the line beside a stop', () => {
     await vi.advanceTimersByTimeAsync(1100)
     expect(room()).toBe(true)
     expect(wrapper.text()).toBe('')
+    wrapper.destroy()
+  })
+
+  it('its room stays while there is for a moment nobody the stop would be for', async () => {
+    vi.useFakeTimers()
+    let who: StopTarget | null = target()
+    useStopRoutes({ connected: () => ({}), pagePrinter: () => undefined, noWay: () => true, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
+    const wrapper = mount(NoWayLine, { propsData: { target: () => who, name: 'Hazel', open: true } })
+    who = null
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(wrapper.find('.stop-no-way').exists()).toBe(true)
+    who = target()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(wrapper.find('.stop-no-way').exists()).toBe(true)
+    expect(wrapper.text()).not.toBe('')
     wrapper.destroy()
   })
 })

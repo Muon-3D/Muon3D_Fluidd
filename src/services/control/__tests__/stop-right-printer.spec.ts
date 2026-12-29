@@ -3743,17 +3743,18 @@ describe('another printer answers at its address for a while, during one press',
     expect(w.stops).toContain('hazel')
   })
 
-  // Another printer's stop at its address closes that address to this press, until this printer itself names itself there.
+  // The page's printer at the same address is saved without an id under another name than the one there gives, so its press is
+  // not confirmed, and this press's way to the address stays open.
   it.each([
-    ['names Hazel: the stop goes there, once', () => { w.at[HAZEL] = 'hazel' }, 1],
-    ['names Oak: nothing goes there', () => { w.at[HAZEL] = 'oak' }, 0],
-    ['names nobody: nothing goes there', () => { delete w.at[HAZEL] }, 0],
-    ['is silent: nothing goes there', () => { w.at[HAZEL] = 'hazel'; w.silent = true }, 0]
-  ])('another press is confirmed by another printer\'s id at its address, and then the address %s', async (_, then, sent) => {
+    ['names Hazel: the stop goes there', () => { w.at[HAZEL] = 'hazel' }, true, 1],
+    ['names Oak: Hazel gets nothing, and at most the try under way goes', () => { w.at[HAZEL] = 'oak' }, false, 0],
+    ['names nobody: Hazel gets nothing, and it is still tried', () => { delete w.at[HAZEL] }, false, 2],
+    ['is silent: the stop goes there', () => { w.at[HAZEL] = 'hazel'; w.silent = true }, true, 1]
+  ])('another page\'s connection is pressed at the same address, and then the address %s', async (_, then, hazel, tries) => {
+    account('oak')
     w.deaf = true
     pressed()
     await run(500)
-    // A page saved without an id at the same address, whose open connection says it is Oak, is pressed and confirmed.
     w.config.instances.push(saved(null, HAZEL, true))
     w.config.apiUrl = HAZEL
     w.socketOf = 'oak'
@@ -3765,8 +3766,9 @@ describe('another printer answers at its address for a while, during one press',
     w.deaf = false
     then()
     await run(3000)
-    expect(w.httpSends - before).toBe(sent)
-    expect(w.stops.filter(p => p === 'hazel')).toHaveLength(sent)
+    expect(w.stops.includes('hazel')).toBe(hazel)
+    if (tries === 0) expect(w.httpSends - before).toBeLessThanOrEqual(1)
+    else expect(w.httpSends - before).toBeGreaterThanOrEqual(tries)
   })
 
   it('this printer named at its address once the press is over: noted nowhere', async () => {

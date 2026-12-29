@@ -108,7 +108,6 @@ printer before trusting it. This page says what holds that, and what to do when 
    - `done`, a printer that has stopped (`late`, `needless`): a proven stop.
    - `addressDone`: one record per address, not per printer. Any confirmed stop at the address, by another press and
      whatever its id, ends this press's way to that address. The other ways of the press go on.
-     This printer naming itself at that address, asked there before a next try, opens it again for this press.
    - A send beside an unanswered one (no answer for 2 s): the question of who is there that went with the earlier send
      has had its 1.5 s by then, so no next try waits for it or starts one to wait for. A "stopped" that comes after
      the next try has gone is judged by what was asked with its own send (`told`).
@@ -312,9 +311,10 @@ None at the moment.
 Newest first.
 
 - `stop-right-printer.spec.ts`, "another press is confirmed by another printer's id at its address: this press sends
-  nothing more there, also once Hazel answers" expected no send to Hazel. It is now "another press is confirmed by another
-  printer's id at its address, and then the address %s", four cases: where the address then names Hazel herself the stop
-  goes there once, as on develop; where it names Oak, nobody, or is silent, nothing goes.
+  nothing more there, also once Hazel answers" expected no send to Hazel. The page's press is not confirmed there (two names
+  that differ), and the live release sends to Hazel. It is now "another page's connection is pressed at the same address,
+  and then the address %s", four cases that follow the live release: Hazel naming herself or a silent address gets the
+  stop; Oak or nobody there, Hazel gets nothing.
 
 - KAN-14730: tests added only. `stop-no-way.spec.ts` (new, listed in `suite.json`) and `nearby-only-reload.spec.ts`: where
   nothing from the page can reach a printer, what stands beside its stop and what a press says, with a long name on a narrow

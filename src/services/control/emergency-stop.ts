@@ -1604,6 +1604,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       answer.then(found => {
         if (found.who === 'other') return anotherAnswers(address, found)
         if (found.who === 'this') {
+          // It has answered by its own id: there is a way, whether or not anything is sent by it again.
+          usedAWay()
           namedThere(address, expected || metAt)
           noteSaid(address, expected || metAt)
           // Kept for later presses: only while this one is not over (`pressOver`).
@@ -1941,6 +1943,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** A try was answered, or left over an open connection or a way found since: "did NOT reach" is not true of this press. */
     let wayUsed = false
     const usedAWay = () => {
+      // Heard once the press is over, it counts for this press's notice only as long as "Stopped" may be taken back.
+      if (over && Date.now() > mayTakeBackUntil) return
       wayUsed = true
       if (shown !== press || !stopState.noWay) return
       stopState.noWay = false
@@ -2282,21 +2286,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         // What it is for has stopped: only what goes by a kept key still has an answer to get.
         if ((done && !tried()) || late?.stopped) return ended()
         // Its first send there is not taken away by another press.
-        // Only this printer, naming itself there, opens its own address again for this press: not another, and not nobody.
-        if (addressDone && !first && !!way.address && way.address === target.apiUrl) {
-          if (!asksOn) return ended()
-          const found = await whoSince(way.address, Date.now()).catch((): Who => ({ who: 'unknown' }))
-          if (over) return
-          if (done && !tried()) return ended()
-          if (found.who !== 'this') {
-            await new Promise(resolve => setTimeout(resolve, wait))
-            wait = Math.min(MAX_RETRY_MS, wait * 2)
-            continue
-          }
-          addressDone = false
-          notHeld(way.address)
-          refusedThere = false
-        }
+        if (addressDone && !first && !!way.address && way.address === target.apiUrl) return ended()
         if (!first && asksOn && (goneFromThere() || refusedThere)) {
           const back = await backThere(way.address!, tookHere)
           if (over) return
@@ -2338,11 +2328,6 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           if (key && !stillHolds(key)) return rest(key)
           // The question took its time: what may have come meanwhile is looked at again, right before the send.
           if (late?.stopped) return ended()
-          // Closed while the question ran: the top of the loop asks for this printer there.
-          if (!first && addressDone && way.address === target.apiUrl) {
-            if (asksOn) continue
-            return ended()
-          }
           if (!first && (goneFromThere() || refusedThere)) {
             if (asksOn) continue
             return ended()
@@ -2375,7 +2360,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             if (way.line || way.open) attempt.open = true
             noteSent(attempt)
             // A way by the printer's key says so once it is connected. One to an address may be a way that has appeared.
-            if (!way.address || (stopState.noWay && !stopHasNoWay(pressed))) usedAWay()
+            // One that only asks who is there before it sends has had no answer by this.
+            if ((!way.address && !way.asksItself) || (stopState.noWay && !stopHasNoWay(pressed))) usedAWay()
           },
           needless: () => over || (done && !tried()) || !!late?.stopped || (!!key && (finished(key) || !stillHolds(key))),
           shut: () => { shut = true },
@@ -2392,7 +2378,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           named: (address, id, name) => {
             // A way that asked at an address is never taken for one by the printer's own key, whatever it says after.
             attempt.at ??= address
-            if (id || name) attempt.met = true
+            if (id || name) {
+              attempt.met = true
+              usedAWay()
+            }
             noteSaid(address, id, name)
           },
           another: (address, said) => {
@@ -2444,6 +2433,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             // Once the press is over, the second asked once more included, a late "stopped" may only take "Stopped" back, by
             // the answer already asked there; nothing is asked or sent for it.
             if (pressOver()) {
+              if (came !== 'lost') {
+                held.attempt.came = true
+                usedAWay()
+              }
               const shared = way.address ? asked.get(way.address)?.answer : undefined
               try {
                 if (came === 'stopped' && shared) lateWord(way.address!, await shared)
