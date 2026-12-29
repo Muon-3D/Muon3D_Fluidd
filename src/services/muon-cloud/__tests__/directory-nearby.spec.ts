@@ -268,7 +268,8 @@ it('KAN-14835: all 21 languages explain the update warning and offer a retry', (
 // KAN-14835: losing freshness changes the age, never the kind of job.
 it.each(['printing', 'paused', 'idle', 'error'])('KAN-14835: keeps the dated %s reading at the relay boundary', state => {
   const tile = (age: number, activeCloudId: string | null) => listing({
-    account: [owned(BOXWOOD, true)], activeCloudId,
+    account: [owned(BOXWOOD, true)],
+    activeCloudId,
     status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt: NOW - age, state, filename: 'part.gcode', progress: 0.43, extruder: { temperature: 200, target: 205 }, bed: { temperature: 60, target: 60 } } }
   }).groups[0].tiles[0]
   const word = state === 'idle' ? 'Idle' : state === 'error' ? 'Error' : state === 'paused' ? 'Paused 43%' : 'Printing 43%'
@@ -358,4 +359,45 @@ it.each(['identity', 'here', 'lan', 'name'])('KAN-14831: a %s reply expires in f
       expect(hasReachableRoute({ endpointId: BOXWOOD }, { ...source, status: {}, account: [], found: [], nearby: [] })).toBe(age < 300000)
     }
   } finally { forgetTries(); vi.useRealTimers() }
+})
+
+// A missing filename is not a missing job. Keep its progress independently.
+it('KAN-14835: relay progress and both old heaters survive without a filename', () => {
+  const [tile] = listing({
+    account: [owned(BOXWOOD, true)],
+    status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt: NOW - 30000, state: 'printing', progress: 0.43, extruder: { temperature: 200, target: 205 }, bed: { temperature: 60, target: 60 } } }
+  }).groups[0].tiles
+  expect(tile.label).toMatch(/^Printing 43%, /)
+  expect(tile.heaterLines).toEqual([expect.stringContaining('Old 200°'), expect.stringContaining('Old 60°')])
+})
+
+it('KAN-14835: idle eligibility ends at thirty seconds between page ticks', async () => {
+  const { ConnectingWatch } = await import('@/services/printers-page/model')
+  const connecting = new ConnectingWatch()
+  const status = { [BOXWOOD]: { reachable: true, via: 'relay' as const, state: 'standby', updatedAt: NOW - 29000 } }
+  printersPage({
+    directory: directory({ account: [owned(BOXWOOD, true)], status }), status, connecting, now: NOW, groups: [], signedIn: true, activeJob: null
+  })
+  expect(connecting.nextDue(NOW)).toBe(1000)
+})
+
+it('KAN-14835: missing state and invalid dates never imply idle', async () => {
+  const { canStart } = await import('@/services/printers-page/model')
+  for (const [state, updatedAt] of [[undefined, NOW - 30000], ['standby', NaN], ['standby', NOW + 1000]] as const) {
+    const [tile] = listing({
+      account: [owned(BOXWOOD, true)],
+      status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt, state } }
+    }).groups[0].tiles
+    expect(canStart(tile)).toBe(false)
+    expect(cardStatePill(tile).label).not.toMatch(/Idle/)
+  }
+})
+
+it.each(['printing', 'paused'] as const)('KAN-14835: a failed poll retains the last successful %s observation', state => {
+  const [tile] = listing({
+    account: [owned(BOXWOOD, false)],
+    status: { [BOXWOOD]: { reachable: false, error: 'offline', updatedAt: NOW, lastContactAt: NOW - 180000, state, progress: 0.43 } }
+  }).offline
+  expect(tile).toMatchObject({ state: 'offline', lastPrint: state, job: { progress: 43 } })
+  expect(cardStatePill(tile, NOW).label).toBe('Offline · last seen 3 min ago')
 })

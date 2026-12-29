@@ -62,7 +62,7 @@ describe('home card print control', () => {
       expect(view[method === 'pausePrint' ? 'resumePrint' : 'pausePrint']).not.toHaveBeenCalled()
     })
 
-    it.each(['viewer', undefined])('refuses ' + id + ' before dispatch for a non-active card with role %s', async role => {
+    it.each(['viewer', undefined])(`refuses ${id} before dispatch for a non-active card with role %s`, async role => {
       const control = vi.fn()
       const printer = activePrintTile(state, role)
       printer.entry.active = null
@@ -436,4 +436,12 @@ it.each(['printing', 'paused', 'ready'] as const)('KAN-14835: keeps old %s readi
   const openCardEntry = vi.fn()
   await homeCardActions.activate({ openCardEntry } as never, printer, { id: 'start' })
   expect(openCardEntry).not.toHaveBeenCalled()
+})
+
+it.each(['printing', 'paused'] as const)('KAN-14835: loss after a %s report keeps print actions and the offline detail', state => {
+  const printer = { ...tile('offline'), lastPrint: state, lastContactAt: Date.now() - 180000 }
+  const model = homeCardActions.homeCardModel(printer, true, true, false, false)
+  const rows = homeCardMenuRows(model.menuContext)
+  expect(rows.map(row => row.id).slice(0, 5)).toEqual(['estop', 'separator', 'open', state === 'printing' ? 'pause' : 'resume', 'stop'])
+  expect(mountCard(printer, true).text()).toContain('Last seen 3 min ago')
 })

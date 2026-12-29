@@ -237,3 +237,14 @@ describe('what a held place says', () => {
     expect(placed(by)).toBe(was)
   })
 })
+
+// The old reading no longer counts as current. A filtered card stays under its open menu.
+it('KAN-14835: a relay expiry updates the label while holding its filter position', () => {
+  const current = tile('M1', { state: 'printing', stale: false })
+  const dated = tile('M1', { state: 'printing', stale: true })
+  for (const pressed of [true, false]) {
+    const shown = keepPlaces(page([], [current]), page([], [dated]), true, pressed).groups[0].tiles[0]
+    expect(shown.stale).toBe(true)
+    expect(placed(shown).stale).toBe(false)
+  }
+})

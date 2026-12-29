@@ -117,3 +117,16 @@ it('KAN-14831: a live identity check belongs only to the listed endpoint and the
   await findNewPrinters(id)
   expect(p).toMatchObject({ identityCheck: 'silent' })
 })
+
+it('KAN-14831: no room for a local request does not count as a failed check', async () => {
+  const budget = await import('@/services/muon-cloud/ask-budget')
+  const slot = vi.spyOn(budget, 'untilAsk').mockResolvedValue(null)
+  const read = vi.fn()
+  vi.stubGlobal('fetch', read)
+  discoveryState.cloud = [row(id, 'a')]
+  try {
+    expect(await findNewPrinters('')).toEqual([])
+    expect(read).not.toHaveBeenCalled()
+    expect(discoveryState.cloud[0].identityCheck).toBeUndefined()
+  } finally { slot.mockRestore() }
+})
