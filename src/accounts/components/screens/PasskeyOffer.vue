@@ -68,7 +68,10 @@ import InlineAlert from '../InlineAlert.vue'
 export default defineComponent({
   name: 'PasskeyOffer',
   components: {
-    AIcon, AuthButton, Fingerprint, InlineAlert,
+    AIcon,
+    AuthButton,
+    Fingerprint,
+    InlineAlert,
     AccountReauthDialog: () => import('../../views/account/AccountReauthDialog.vue')
   },
   props: { round: { type: Number, required: true } },

@@ -149,7 +149,7 @@ test.describe('12.3 provider sign-in', () => {
   test('12.3 link_required error shows the link message', async ({ page }) => {
     await install(page)
     await page.goto('/signin?error=link_required&provider=google')
-    await expect(page.getByRole('alert')).toContainText("There's already a MUON3D account with that email. Sign in to it, then link Google")
+    await expect(page.getByRole('alert')).toContainText('Sign in, then link Google')
   })
 
   test('12.3 provider_failed shows its alert and provider_cancelled shows none', async ({ page }) => {

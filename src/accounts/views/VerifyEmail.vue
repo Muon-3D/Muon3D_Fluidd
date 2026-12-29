@@ -161,7 +161,7 @@ const headings: Record<Screen, string> = {
   invalid: "That link didn't work",
   offline: "You're offline",
   server: 'Something went wrong on our side',
-  taken: "Confirm your email"
+  taken: 'Confirm your email'
 }
 const offlineCopy = "You're offline. Check your connection and try again."
 

@@ -37,8 +37,8 @@
         v-else
         label="Authenticator code"
         allow-recovery
-        @recovery="recovery = $event"
         autofocus
+        @recovery="recovery = $event"
         @input="code = $event"
       />
     </form>

@@ -1,7 +1,9 @@
 <template>
   <AuthLayout step="code">
     <template v-if="expired">
-      <h1 class="auth-h1">{{ words.signIn }}</h1>
+      <h1 class="auth-h1">
+        {{ words.signIn }}
+      </h1>
       <AuthButton @click="signIn">
         Sign in
       </AuthButton>

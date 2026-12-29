@@ -42,7 +42,7 @@ const routes: RouteConfig[] = [
   },
   { path: '/signin/finish', name: 'SignInFinish', component: () => import('./views/SignInFinish.vue') },
   // KAN-9601: the mailed link (`#token=`) and the six-digit code both land here.
-  { path: '/reset-password', component: () => import('./views/ResetPassword.vue') },
+  { path: '/reset-password', name: 'ResetPassword', component: () => import('./views/ResetPassword.vue') },
   // KAN-9663: the mailed address-confirmation link (moved here from Control's /account/verify-email).
   { path: '/verify-email', component: () => import('./views/VerifyEmail.vue') },
   { path: '/signup', name: 'SignUp', component: () => import('./views/SignUp.vue') },

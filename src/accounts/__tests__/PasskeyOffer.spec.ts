@@ -221,3 +221,16 @@ it.each(['password', 'staff code', 'cancel', 'changed account', 'declined'])('re
     } else await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
   } finally { page.destroy() }
 })
+
+it('returns to sign-in when an offer handoff has expired', async () => {
+  const { page, button, go } = await passwordPage({
+    reply: async (path, init, state) => path === '/v1/handoff' ? Response.json({}, { status: 401 }) : answer(state, path, init)
+  })
+  try {
+    await button('Not now').trigger('click')
+    await vi.waitFor(() => expect(page.find('#accounts-signin-email').exists()).toBe(true))
+    expect(page.text()).toContain('Sign in again to continue.')
+    expect(getPendingSession()).toBeNull()
+    expect(go).not.toHaveBeenCalled()
+  } finally { page.destroy() }
+})

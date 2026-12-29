@@ -175,6 +175,7 @@ import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import StrengthMeter from '../components/StrengthMeter.vue'
 import { words } from '../services/words'
+import { parseReturn } from '../services/return'
 import { leaveDoneNotice } from '../services/notices'
 import { ApiProblem } from '../services/api'
 import {
@@ -307,12 +308,16 @@ export default defineComponent({
       }
     }
 
+    const continueTo = parseReturn({ return: vm.$route.params?.continueTo })
+
     function askAgain () {
+      if (continueTo) return vm.$router.push({ name: 'SignIn', params: { continueTo }, query: { reset: '1' } })
       vm.$router.push({ path: '/signin', query: { reset: '1' } })
     }
 
     function signIn () {
       leaveDoneNotice('Password changed. Sign in with your new password.')
+      if (continueTo) return vm.$router.push({ name: 'SignIn', params: { continueTo }, query: {} })
       vm.$router.push('/signin')
     }
 

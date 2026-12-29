@@ -201,7 +201,7 @@ import { queryNotice, type Notice } from '../services/notices'
 import { getProviders, providerIds, providerNames, type Provider, type ProviderId } from '../services/providers'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import {
-  getPendingSession, keepPendingSession, signInSessionRequest, finishSignIn, signInIssue, updatePendingEmail,
+  clearPendingSession, getPendingSession, keepPendingSession, signInSessionRequest, finishSignIn, signInIssue, updatePendingEmail,
   type AuthIssue, type SignInSession
 } from '../services/session'
 import {
@@ -313,10 +313,18 @@ export default defineComponent({
 
     function problemField (error: ApiProblem) {
       const field = error.ext.field
+      if (error.detail.startsWith('declare your age') || field === 'declared_age') {
+        ageRequired.value = true
+        errors.age = ageError(age.value) || 'You must be 13 or older to use MUON3D.'
+        return true
+      }
+      if (error.detail === 'that is not an email address') {
+        errors.email = words.address
+        return true
+      }
       if (field === 'email') errors.email = 'Enter an email address like you@example.com.'
       else if (field === 'name') errors.name = 'Enter your name.'
       else if (field === 'password') errors.password = 'Use at least ' + MIN_PASSWORD + ' characters.'
-      else if (field === 'declared_age') errors.age = ageError(age.value) || 'You must be 13 or older to use MUON3D.'
       else if (field === 'accepted_terms') errors.terms = termsError
       else return false
       return true
@@ -405,6 +413,12 @@ export default defineComponent({
         if (error.status === 409 && !pendingProvider.value) {
           errors.email = words.address
           emailTaken.value = true
+          return
+        }
+        if (replacing.value && [401, 403].includes(error.status)) {
+          setSignupDraft(null)
+          clearPendingSession()
+          vm.$router.replace({ path: '/signin', query: { ...forwardQuery.value, verify: '1' } })
           return
         }
         if (error.status === 401 && pendingProvider.value) {
