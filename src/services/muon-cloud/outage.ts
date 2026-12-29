@@ -1,5 +1,3 @@
-import { ref, type Ref } from 'vue'
-
 /**
  * Whether the Muon3D service is out of reach right now, so a Bluetooth open
  * skips every cloud call instead of waiting each one out. True when the browser
@@ -16,23 +14,23 @@ function remainingMs () {
 
 // Only the product menu subscribes. Connection and retry decisions still
 // read the clock on demand, without acquiring a new reactive dependency.
-let recentMiss: Ref<boolean> | undefined
+let miss: { recent: boolean } | undefined
 let expiry: ReturnType<typeof setTimeout> | undefined
 
 function refreshMiss () {
-  if (!recentMiss) return
+  if (!miss) return
   clearTimeout(expiry)
   const remaining = remainingMs()
-  recentMiss.value = remaining > 0
+  miss.recent = remaining > 0
   if (remaining > 0) expiry = setTimeout(refreshMiss, remaining)
 }
 
-export function recentCloudMiss (): boolean {
-  if (!recentMiss) {
-    recentMiss = ref(false)
+export function cloudMissState () {
+  if (!miss) {
+    miss = { recent: false }
     refreshMiss()
   }
-  return recentMiss.value
+  return miss
 }
 
 export function noteCloudUnreachable () {
