@@ -271,19 +271,23 @@ describe('M4 prompt cancellations', () => {
   })
 
   it.each([
-    ['ready', 'CANCEL_AND_CLOSE'], ['printing', 'CANCEL_AND_CLOSE'], ['busy', '_CANCEL_CALIBRATE_PROBE'], ['busy', 'FINISH_STEP']
+    ['ready', 'CANCEL_AND_CLOSE'], ['printing', 'CANCEL_AND_CLOSE'], ['preparing', 'CANCEL_AND_CLOSE'],
+    ['busy', '_CANCEL_CALIBRATE_PROBE'], ['busy', 'FINISH_STEP']
   ])('sends Cancel when %s via %s', async (activity, command) => {
-    state(activity)
+    state(activity === 'preparing' ? 'printing' : activity)
     lacksPlate()
+    Vue.set(status.m1_machine, 'activity', activity)
     define('CANCEL_AND_CLOSE', 'CANCEL_PRINT\nRESPOND TYPE=command MSG="action:prompt_end"')
     define('CANCEL_PRINT', 'CANCEL_PRINT_BASE\nRESPOND MSG="BED_MESH_CALIBRATE"')
     define('_CANCEL_CALIBRATE_PROBE', '_CLOSE_CALIBRATE_PROBE\n_STOW_IF_IDLE')
     define('_STOW_IF_IDLE', '{% if idle %} Z_PARK {% endif %}')
     define('Z_PARK', 'G0 Z140')
     define('FINISH_STEP', 'Z_PARK')
+    const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue(fresh() as never)
     const w = prompt(command, 'CANCEL')
     await w.find('[data-tid="printer-prompt-button-0"]').trigger('click')
     expect(sent()).toEqual([command])
+    expect(get).not.toHaveBeenCalled()
     expect(partsGate.pending).toBeNull()
   })
 

@@ -61,7 +61,7 @@ for (const width of [390, 1280]) {
       await expect.poll(() => printer.gcode).toEqual(['EXPLAIN'])
       for (const [index, command] of ['CANCEL_AND_CLOSE', '_CANCEL_CALIBRATE_PROBE', 'CANCEL_AND_CLOSE'].entries()) {
         if (index === 1) printer.report(overlay(status('standby', ['plate_absent']), { idle_timeout: { state: 'Printing' } }))
-        if (index === 2) printer.report(status('printing', ['plate_absent']))
+        if (index === 2) printer.report(overlay(status('printing', ['plate_absent']), { m1_machine: { activity: 'preparing' } }))
         printer.say('// action:prompt_begin Continue?', '// action:prompt_footer_button Cancel|' + command + '|error', '// action:prompt_show')
         await page.getByTestId('printer-prompt-button-0').click()
         await expect.poll(() => printer.gcode.length).toBe(index + 2)
@@ -148,6 +148,9 @@ for (const width of [390, 1280]) {
       test('M2 urgent printer prompt items and footer are usable while Home is locked', async ({ page }) => {
         await useNearbyPrinters(page, OPEN_PRINTER, { advertise: true, ownerOnly: 'after-160' })
         const printer = await usePrinter(page, status(), { ticks: false })
+        printer.state.answers['server.muon.identity'] = {
+          endpoint_id: OPEN_PRINTER.id, name: OPEN_PRINTER.advertised, display: OPEN_PRINTER.advertised
+        }
         await page.goto('/')
         await ready(page)
         await page.evaluate(() => { (window as any).__e2ePair.level = 'starting' })
@@ -155,12 +158,18 @@ for (const width of [390, 1280]) {
         await setPairingGate(page, true)
         await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
         await expect(page).toHaveURL(url => url.pathname.includes(OPEN_PRINTER.advertised.replace(/^muon-/, '')))
+        await expect.poll(() => page.evaluate(async id => {
+          const path = '/src/services/muon-ble/link.ts'
+          const { remoteRouteLabel } = await import(/* @vite-ignore */ path)
+          return remoteRouteLabel(id)
+        }, OPEN_PRINTER.id)).toBe('Via Bluetooth')
         await page.evaluate(async () => {
           const path = '/src/router/index.ts'
           const { default: router } = await import(/* @vite-ignore */ path)
           await router.push('/' + location.pathname.split('/')[1] + '/control')
         })
         await expect(page.getByText('Checking what you can do here…').first()).toBeVisible()
+        await expect.poll(() => printer.socketOpens).toBeGreaterThan(0)
         printer.say('// action:prompt_begin Choose an action', '// action:prompt_button Pause|PAUSE',
           '// action:prompt_button Heat off|M104 S0', '// action:prompt_button Fan off|M107',
           '// action:prompt_button Home|G28', '// action:prompt_footer_button Cancel|CANCEL_PRINT|error', '// action:prompt_show')
