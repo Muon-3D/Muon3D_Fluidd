@@ -40,10 +40,13 @@
       data-tid="handoff-needs-slicing"
     >
       <h2>This print needs slicing first</h2>
-      <a
+      <router-link
         class="lib-btn lib-btn--pri"
-        :href="sliceUrl"
-      >Open in Slice</a>
+        :to="sliceTo"
+        data-tid="handoff-slice"
+      >
+        Slice
+      </router-link>
     </section>
     <section
       v-else
@@ -145,6 +148,7 @@ import { libraryClient } from '@/services/library/store'
 import { defaultPrintTarget, handoffWarnings } from '@/services/library/handoff'
 import { fetchGcode, downloadSharedGcode, gcodeFileName, uploadGcode, activePrinterFacts, printingNow, START_ANSWER_MS, type StoredFileFacts } from '@/services/library/print-on'
 import { fitText, setupFit } from '@/services/library/fit'
+import { libraryLinkQuery } from '@/services/library/slice-link'
 import { httpClientActions } from '@/api/httpClientActions'
 import { rememberLibraryFile } from '@/services/library/runs'
 import { printerPath } from '@/services/printer-pages'
@@ -184,7 +188,7 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
   // Start goes to the printer Fluidd is on, so it must be the one chosen: never another printer's file.
   get canStart () { return !!this.selected && this.selected.active && this.uploadedPrinterId === this.selected.id && !!this.uploadedPath && !printingNow(this.$store) }
   get facts () { return this.setup ? [this.setup.print_seconds ? `${Math.round(this.setup.print_seconds / 60)} min` : '', this.setup.filament_g ? `${this.setup.filament_g} g` : ''].filter(Boolean).join(' · ') : '' }
-  get sliceUrl () { return `https://slicer.muon3d.com/?library=${encodeURIComponent(this.itemId)}&version=${this.version ?? ''}` }
+  get sliceTo () { return { path: '/slice', query: libraryLinkQuery({ kind: this.isPublic ? 'public' : 'own', id: this.isPublic ? this.publicationId : this.itemId, version: this.version }) } }
 
   @Watch('signedIn', { immediate: true })
   async load () {

@@ -21,6 +21,11 @@ describe('gzip', () => {
     expect(await gunzip(await gzip(binary))).toEqual(binary)
   })
 
+  it('stops expanding gzip as soon as the output exceeds the limit', async () => {
+    const packed = await gzip(new Uint8Array(100_000))
+    await expect(gunzip(packed, 1024)).rejects.toThrow('too large')
+  })
+
   it('refuses bytes that are not gzip', async () => {
     await expect(gunzip(text('G28\n'))).rejects.toThrow()
   })

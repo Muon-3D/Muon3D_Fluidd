@@ -11,12 +11,14 @@
  */
 import type { HostLibrary } from './vendor/printer-client/bridge/host'
 import { FEATURE_LIBRARY_WORDS, type LibraryStatus } from './vendor/printer-client/bridge/protocol'
+import { loadProject } from '@/services/library/sliceable'
 import { LibraryError } from '@/services/library/api'
 import { libraryBridgeError } from './errors'
 import {
   ensureLibraryRead,
   libraryStatus,
-  loadProject,
+  libraryClient,
+  libraryState,
   requireSignedIn,
   saveFromSlicer,
   setLibraryPreferences
@@ -57,6 +59,7 @@ export interface FluiddLibraryOptions {
   showsWords: () => boolean;
   /** library.browse: open the external Library without leaving Slice. */
   browse: () => void;
+  readFailed?: (error: unknown) => void;
 }
 
 export function createFluiddLibrary (options: FluiddLibraryOptions): HostLibrary {
@@ -88,8 +91,15 @@ export function createFluiddLibrary (options: FluiddLibraryOptions): HostLibrary
 
     get: (item, version) => guard(async () => {
       requireSignedIn()
-      const loaded = await loadProject(item, version)
-      return { item, version: loaded.version, name: loaded.name, project: buffer(loaded.project) }
+      const account = libraryState.account
+      try {
+        const loaded = await loadProject(libraryClient(), item, version)
+        if (account !== libraryState.account) throw new LibraryError('not-signed-in', 'The account changed.')
+        return { item, version: loaded.version, name: loaded.name, project: buffer(loaded.project) }
+      } catch (error) {
+        options.readFailed?.(error)
+        throw error
+      }
     }),
 
     browse: () => guard(async () => {

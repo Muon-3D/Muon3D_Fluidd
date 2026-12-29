@@ -62,6 +62,13 @@
       <span class="d-sr-only">Opening the slicer…</span>
     </div>
 
+    <library-link-bar
+      v-if="ready && libraryLink"
+      :state="libraryLink.state"
+      @accept="libraryLink.accept()"
+      @dismiss="libraryLink.dismiss()"
+    />
+
     <print-confirm-dialog
       :request="dialogRequest"
       :loaded="dialogLoaded"
@@ -113,6 +120,9 @@ import { createFluiddLibrary, showsPromiseWords, slicerLibraryStatus } from '@/s
 import { createFluiddAccount } from '@/services/slicer-bridge/account'
 import { addModelText, handOverModels, heldModels } from '@/services/slicer-bridge/handover'
 import { libraryStatus, refreshLibrary, watchLibraryAccount } from '@/services/library/store'
+import { createLibraryLinkOpener, linkFailureText, type LibraryLinkOpener } from '@/services/slicer-bridge/libraryLink'
+import { cloudState } from '@/services/muon-cloud/state'
+import LibraryLinkBar from '@/components/slicer/LibraryLinkBar.vue'
 import { EventBus } from '@/eventBus'
 import { isForeignSlug } from '@/services/printer-pages'
 import ForeignPrinterSlice from '@/components/foreign/ForeignPrinterSlice.vue'
@@ -170,14 +180,16 @@ export const CROSS_ORIGIN_SANDBOX = 'allow-scripts allow-same-origin allow-forms
  * The account's Library (KAN-521, printer-client 0.4.0): the slicer saves
  * to it and opens from it through Fluidd (services/slicer-bridge/library.ts),
  * and hears library.status whenever sign-in, consent or the preferences
- * change. "Open in Slice" on the Library page comes here with ?library=<id>:
- * once the slicer is welcomed, it is sent library.open.
+ * change. Slice in the Library comes here with ?library=<your item> or
+ * ?publication=<public model>: once the slicer is welcomed, it is given that
+ * model, whatever kind it is (services/slicer-bridge/libraryLink.ts).
  */
 @Component({
   components: {
     PrintConfirmDialog,
     PrintToPrintersDialog,
-    ForeignPrinterSlice
+    ForeignPrinterSlice,
+    LibraryLinkBar
   }
 })
 export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
@@ -203,6 +215,18 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   stopWatching: (() => void) | null = null
   stopSignIn: (() => void) | null = null
   signInLeaving = false
+  libraryLink: LibraryLinkOpener | null = null
+  plateInUse = false
+
+  created () {
+    this.libraryLink = createLibraryLinkOpener({
+      query: () => this.routeQuery,
+      replaceQuery: query => this.replaceQuery(query),
+      bridge: () => this.ready ? this.host?.bridge : null,
+      occupied: () => this.dirty || this.plateInUse || heldModels().length > 0,
+      say: text => EventBus.$emit(text, { timeout: 6000 })
+    })
+  }
 
   get foreignPrinter (): boolean {
     return isForeignSlug(this.$route?.params.printer)
@@ -360,10 +384,19 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       look: this.readLook(),
       setup: (key) => (key === this.host?.printer()?.key ? this.currentSetup : null),
       onMaterial: (key, material) => { if (key === this.host?.printer()?.key) this.takeMaterial(material) },
-      library: createFluiddLibrary({ showsWords: () => showsPromiseWords(this.host?.bridge.clientFeatures), browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') } }),
+      library: createFluiddLibrary({
+        showsWords: () => showsPromiseWords(this.host?.bridge.clientFeatures),
+        browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') },
+        readFailed: error => {
+          if (this.libraryLink && !this.closed) this.libraryLink.state.error = linkFailureText(error)
+        }
+      }),
       account: createFluiddAccount(),
       hostVersion: String(import.meta.env.VERSION ?? ''),
-      onState: (state) => { this.dirty = state.dirty === true },
+      onState: (state) => {
+        this.dirty = state.dirty === true
+        if (this.dirty) this.plateInUse = true
+      },
       log: (entry) => consola.debug('[slicer bridge]', entry)
     })
     // Synchronous: the frame hears of a new printer before anything else about it.
@@ -385,39 +418,28 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     })
     // library.status whenever sign-in, consent or the preferences change.
     this.$watch(() => JSON.stringify(libraryStatus()), () => this.host?.bridge.libraryStatus(slicerLibraryStatus(showsPromiseWords(this.host.bridge.clientFeatures))))
-    this.$watch(() => this.routeQuery.library, () => this.openFromLibrary())
+    // Another model named while the slicer is open, or a sign-in the one named waits for.
+    this.$watch(() => JSON.stringify(this.routeQuery), () => {
+      // The frame may already contain a saved file, even if it reports no unsaved changes.
+      if (this.ready && (this.routeQuery.library || this.routeQuery.publication)) this.plateInUse = true
+      this.openFromLibrary()
+    })
+    this.$watch(() => cloudState.account?.id, () => this.openFromLibrary())
     this.watchFeatures()
   }
 
-  /** The address's query, where "Open in Slice" names the print. */
+  /** The address's query, where Slice in the Library names the model. */
   get routeQuery (): Record<string, unknown> {
     return { ...(this.$route?.query ?? {}) }
   }
 
   replaceQuery (query: Record<string, unknown>) {
-    this.$router.replace({ query: query as Route['query'] }).catch(() => {})
+    this.$router.replace({ query: query as Route['query'], hash: this.$route?.hash }).catch(() => {})
   }
 
-  /**
-   * "Open in Slice" from the Library (?library=<id>, and &version=<n> for an
-   * older one): once the slicer is welcomed, library.open, and the address
-   * drops it, so a reload doesn't open it over the person's changes. A
-   * slicer that predates the Library is told nothing, and the person is.
-   */
+  /** Slice in the Library: the model the address names goes to the slicer once, whatever kind it is. */
   openFromLibrary () {
-    const query = this.routeQuery
-    const item = query.library
-    const bridge = this.host?.bridge
-    if (typeof item !== 'string' || !item || !bridge?.connected || !this.ready) return
-    if (bridge.clientFeatures.includes('library')) {
-      const version = Number(query.version)
-      bridge.libraryOpen({ item, version: Number.isInteger(version) && version > 0 ? version : null })
-    } else {
-      EventBus.$emit('This slicer can\'t open prints from your Library yet.', { type: 'warning', timeout: 6000 })
-    }
-    delete query.library
-    delete query.version
-    this.replaceQuery(query)
+    return this.libraryLink?.open()
   }
 
   /**
@@ -454,6 +476,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const names = heldModels().map(f => f.name)
     if (!names.length) return
     if (!giveUp && (this.closed || !this.ready)) return
+    if (!giveUp) this.plateInUse = true
     const result = await handOverModels(this.host?.bridge, giveUp || this.featuresSettled)
     if (result !== 'none') window.clearTimeout(this.heldTimer)
     if (result === 'not-taken') EventBus.$emit(addModelText(names), { type: 'warning', timeout: 10000 })
@@ -492,6 +515,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
 
   beforeDestroy () {
     this.closed = true
+    this.libraryLink?.close()
     this.stopSignIn?.()
     window.clearTimeout(this.readyTimer)
     window.removeEventListener('beforeunload', this.handleBeforeUnload)
