@@ -39,8 +39,9 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
     const command = this.preview
     if (!command) { this.formError = 'Enter each required value. Use one number or word without spaces, quotes or command separators.'; return }
     const target = this.formTarget
-    const selected = this.selected
-    const unchanged = () => this.selected === selected && this.preview === command && this.panelTarget === target
+    // Reopening the same macro creates another form, even with identical defaults.
+    const form = this.values
+    const unchanged = () => this.values === form && this.preview === command && this.panelTarget === target
     if (await this.sendTypedGcode(command, { event, current: unchanged }) && unchanged()) this.selected = null
   }
 
