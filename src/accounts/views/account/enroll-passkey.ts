@@ -5,7 +5,9 @@ import { rememberPasskey } from '../../services/passkey-hint'
 import { endPasskeySession } from '../../services/passkey'
 import type { SignInSession } from '../../services/session'
 import { showToast } from '../../ui/toast'
-import { hasStaffRole, type AccountPageState } from './page-state'
+import { enrollmentReason, hasStaffRole } from '../../services/confirmation'
+import { words } from '../../services/words'
+import type { AccountPageState } from './page-state'
 
 type Confirmation = SignInSession & { account: { id: string } }
 
@@ -44,7 +46,7 @@ function requestedSteps (needs: unknown): string[] {
 }
 
 async function requestedProof (page: AccountPageState, needs: string[], entered: ReauthBody) {
-  if (needs.includes('custodian')) return stopSetup('Ask your account administrator for help changing how you sign in.')
+  if (needs.includes('custodian')) return stopSetup(words.adminHelp)
   if (needs.includes('sign_in')) {
     if (!redirectToSignIn()) stopSetup('Sign in again, then try adding a passkey.')
     return
@@ -52,16 +54,16 @@ async function requestedProof (page: AccountPageState, needs: string[], entered:
   const methods = page.me.value?.sign_in
   const ask = async (proof: ReauthBody) => proof
   if (needs.length === 1 && needs[0] === 'passkey' && methods?.passkeys) {
-    return page.withReauth(ask, 'Confirm with an existing passkey.', 'passkey')
+    return page.withReauth(ask, words.existingKey, 'passkey')
   }
   if (needs.some(item => item !== 'code' && item !== 'password')) return stopSetup()
   const code = needs.includes('code')
   if (needs.includes('password')) {
     if (!methods?.password) return stopSetup()
-    return page.withReauth(ask, 'Confirm it’s you to add a passkey.', code ? 'password-code' : 'password-only')
+    return page.withReauth(ask, words.addReason, code ? 'password-code' : 'password-only')
   }
   if (entered.code) return { code: entered.code }
-  return page.withReauth(ask, 'Enter a new code to add a passkey.', 'code')
+  return page.withReauth(ask, words.firstCode, 'code')
 }
 
 export async function enrollPasskey (page: AccountPageState) {
@@ -92,7 +94,7 @@ export async function enrollPasskey (page: AccountPageState) {
             if (!requested || !current()) return
             proof = requested
           }
-          if (firstStaffKey && body.code && normaliseCode(proof.code) === normaliseCode(body.code)) {
+          if (firstStaffKey && session && body.code && normaliseCode(proof.code) === normaliseCode(body.code)) {
             return stopSetup('That code was just used. Try again with a new authenticator code or an unused recovery code.')
           }
           if (needs.length) {
@@ -114,7 +116,7 @@ export async function enrollPasskey (page: AccountPageState) {
             if (!firstStaffKey && !methods?.password && !methods?.passkeys) return stopSetup('Sign in again, then try adding a passkey.')
             const retry = firstStaffKey
               ? await page.withReauth(ask, 'Enter a new authenticator code or an unused recovery code to finish saving this passkey.', 'code')
-              : await page.withReauth(ask, 'Confirm it’s you to add a passkey.', 'enroll')
+              : await page.withReauth(ask, enrollmentReason(me), 'enroll')
             if (!retry || !current()) return
             // Passkey confirmation updates the page session itself.
             if (!firstStaffKey && !retry.password) return accountsApi.passkeyCreate(options.ceremony_id, credential, name)
@@ -130,9 +132,9 @@ export async function enrollPasskey (page: AccountPageState) {
 
       // Staff without an existing passkey need a distinct, unspent code on
       // the write itself, even on a freshly confirmed session.
-      const result = await (firstStaffKey
+      const result = await (firstStaffKey && !!session
         ? page.withReauth(finish, 'To save your first staff passkey, wait for a new authenticator code or use an unused recovery code. Your device may then ask you to create the passkey.', 'code')
-        : finish({}))
+        : finish(firstStaffKey ? body : {}))
       if (result && result !== expired && current()) rememberPasskey(me.account.id)
       return result
     } finally {
@@ -140,7 +142,7 @@ export async function enrollPasskey (page: AccountPageState) {
     }
   }
 
-  const result = await page.withReauth(register, 'Confirm it’s you before your device creates a passkey.', 'enroll')
+  const result = await page.withReauth(register, enrollmentReason(me), 'enroll')
   if (result !== expired) return result
   if (!current()) return
 

@@ -16,6 +16,7 @@
       variant="warning"
     >
       No passkey was added. You can add one later in your account.
+      <span v-if="staffHelp">{{ words.adminHelp }}</span>
     </InlineAlert>
     <p
       v-if="added"
@@ -43,10 +44,7 @@
     <AccountReauthDialog
       v-if="prompt"
       open
-      :needs-code="prompt.needsCode"
-      :code-only="prompt.codeOnly"
-      :has-password="!prompt.codeOnly"
-      reason="Confirm it’s you to add a passkey."
+      v-bind="prompt"
       @cancel="respond(null)"
       @submit="respond"
     />
@@ -57,8 +55,10 @@
 <script lang="ts">
 import { defineComponent, onBeforeUnmount, ref } from 'vue'
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
-import type { AccountMe, ReauthBody } from '../../services/account-api'
+import type { AccountMe, accountsApi, ReauthBody } from '../../services/account-api'
 import { ApiProblem, apiFetch } from '../../services/api'
+import { confirmationChoices, enrollmentReason, hasStaffRole } from '../../services/confirmation'
+import { words } from '../../services/words'
 import { rememberPasskey } from '../../services/passkey-hint'
 import { getPendingSession, signInSessionRequest } from '../../services/session'
 import AIcon from '../../ui/AIcon.vue'
@@ -85,7 +85,9 @@ export default defineComponent({
     const signal = controller.signal
     const session = getPendingSession()
     const current = () => !signal.aborted && session === getPendingSession()
-    const prompt = ref<{ needsCode: boolean, codeOnly: boolean } | null>(null)
+    type ProofApi = Pick<typeof accountsApi, 'passkeyReauthOptions' | 'passkeyReauth'>
+    const prompt = ref<(ReturnType<typeof confirmationChoices> & { reason: string, passkeyApi: ProofApi }) | null>(null)
+    const staffHelp = ref(false)
     let resolveProof: ((body: ReauthBody | null) => void) | undefined
 
     function respond (proof: ReauthBody | null) {
@@ -103,6 +105,7 @@ export default defineComponent({
       if (busy.value || !session || !current()) return
       busy.value = true
       failed.value = false
+      staffHelp.value = false
       const request = { method: 'POST', ...signInSessionRequest(session), signal }
       if (!add) {
         await apiFetch('/v1/me/passkey-prompt', {
@@ -123,14 +126,23 @@ export default defineComponent({
             const me = await apiFetch<AccountMe>('/v1/me', { ...request, method: 'GET', cache: 'no-store' })
             if (!current() || !session.account.id || me.account.id !== session.account.id) throw error
             const methods = me.sign_in
-            const staff = Boolean(me.staff_roles?.length || me.staff_role || me.account.staff_role)
-            if (!methods || methods.passkeys || (staff ? !methods.two_step : !methods.password)) throw error
+            const staff = staffHelp.value = hasStaffRole(me)
+            if (!methods || (!methods.passkeys && (staff ? !methods.two_step : !methods.password))) throw error
+            // This sign-in has no account-page bearer. Bind both requests
+            // to the same pending session as the registration.
+            const passkeyApi: ProofApi = {
+              passkeyReauthOptions: () => apiFetch('/v1/me/reauth/passkey/options', { ...request, body: {} }),
+              passkeyReauth: (ceremony, credential) => apiFetch('/v1/me/reauth/passkey', {
+                ...request, body: { ceremony_id: ceremony, credential }
+              })
+            }
             // Let a failed load return to the offer before waiting for input.
             await import('../../views/account/AccountReauthDialog.vue')
             if (!current()) throw error
             const proof = await new Promise<ReauthBody | null>(resolve => {
               resolveProof = resolve
-              prompt.value = { codeOnly: staff, needsCode: methods.two_step }
+              const mode = staff ? (methods.passkeys ? 'enroll' : 'code') : 'normal'
+              prompt.value = { ...confirmationChoices(me, mode, error.ext), reason: enrollmentReason(me), passkeyApi }
             })
             if (!current() || !proof) throw error
             return save(proof)
@@ -148,7 +160,7 @@ export default defineComponent({
       }
       if (current()) emit('done')
     }
-    return { busy, failed, added, choose, prompt, respond }
+    return { busy, failed, added, choose, prompt, respond, words, staffHelp }
   }
 })
 </script>

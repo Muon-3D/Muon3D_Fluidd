@@ -13,15 +13,14 @@ import {
 import { startAccountView, takeAccountChange } from '../../services/shown-account'
 import { clearGeneration, TOKEN_KEY } from '../../services/api'
 import { showToast } from '../../ui/toast'
-
-type ConfirmationMode = 'passkey' | 'password-only' | 'password-code' | 'enroll' | 'code' | 'password' | 'method' | 'normal'
-
-export function hasStaffRole (me: AccountMe | null) {
-  return Boolean(me?.staff_roles?.length || me?.staff_role || me?.account.staff_role)
-}
+import { confirmationChoices, hasStaffRole, type ConfirmationMode } from '../../services/confirmation'
+import { words } from '../../services/words'
 
 export interface ReauthPrompt {
   open: boolean
+  accountId?: string
+  staff?: boolean
+  emailOffered?: boolean
   needsCode: boolean
   codeOnly?: boolean
   recentOnly?: boolean
@@ -126,19 +125,12 @@ export function provideAccountPage (): AccountPageState {
     refreshPrinters()
   }
 
-  function askReauth (reason: string, mode: ConfirmationMode): Promise<ReauthBody | null> {
-    const signIn = me.value?.sign_in
-    const hasPassword = signIn ? Boolean(signIn.password ?? me.value?.account.has_password) : true
-    const hasPasskey = (signIn?.passkeys ?? 0) > 0
+  function askReauth (reason: string, mode: ConfirmationMode, answer?: Record<string, unknown>): Promise<ReauthBody | null> {
     if (reauth.value.open) return Promise.resolve(null)
     return new Promise(resolve => {
       reauth.value = {
         open: true,
-        needsCode: mode === 'password-code' || (mode !== 'password-only' && Boolean(signIn?.two_step)),
-        hasPassword: mode !== 'passkey' && mode !== 'code' && hasPassword,
-        hasPasskey: !['password', 'password-code', 'password-only', 'code'].includes(mode) && hasPasskey,
-        codeOnly: mode === 'code',
-        recentOnly: mode === 'enroll' && !hasPassword && !hasPasskey,
+        ...confirmationChoices(me.value, mode, answer),
         reason,
         resolve
       }
@@ -169,11 +161,11 @@ export function provideAccountPage (): AccountPageState {
     const needsPasskey = mode === 'passkey' || (staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode))
     const needsPassword = mode === 'password-only' || mode === 'password-code' || (mode === 'password' && methods?.password)
     try {
-      if (mode === 'enroll' && staff && !methods?.passkeys && !methods?.two_step) {
-        showToast({ kind: 'error', text: 'Ask your account administrator to help you add a first passkey.' })
+      if (['enroll', 'password', 'method'].includes(mode) && staff && !methods?.passkeys && !methods?.two_step) {
+        showToast({ kind: 'error', text: words.adminHelp })
         return
       }
-      if (needsPasskey && !await askReauth('Confirm with a passkey you had before signing in.', 'passkey')) return
+      if (needsPasskey && !await askReauth(mode === 'enroll' ? words.strictKey : words.existingKey, 'passkey')) return
       let body: ReauthBody | null = {}
       if (needsPassword || mode === 'code' || (mode === 'enroll' && !needsPasskey)) {
         body = await askReauth(reason, mode)
@@ -190,7 +182,7 @@ export function provideAccountPage (): AccountPageState {
             return
           }
           const codeOnly = secondFactor || (mode === 'method' && staff && !methods?.password && methods?.two_step)
-          body = await askReauth(reason, codeOnly ? 'code' : 'normal')
+          body = await askReauth(reason, codeOnly ? 'code' : 'normal', err instanceof ApiProblem ? err.ext : undefined)
         }
       }
       if (!body || writesDisabled.value || generation !== clearGeneration() || account?.account.id !== me.value?.account.id) return

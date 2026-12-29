@@ -36,7 +36,7 @@ async function stubReauthFetch () {
     if (url === '/v1/me/reauth/passkey/options') {
       return new Response(JSON.stringify({
         ceremony_id: 'ceremony-1',
-        options: { publicKey: { challenge: 'Zm9v' } },
+        options: { publicKey: { challenge: 'Zm9v', allowCredentials: [{ type: 'public-key', id: 'cred-1' }] } },
         expires_at: Math.floor(Date.now() / 1000) + 300
       }))
     }

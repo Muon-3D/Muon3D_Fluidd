@@ -16,3 +16,14 @@ export function forgetPasskey (id?: string) {
   if (!id) return
   try { localStorage.removeItem(prefix + id) } catch { /* Optional. */ }
 }
+
+// This capability describes how get() behaves, not which account has a key.
+// Even immediate get() can show UI on a match. Only call it after a tap.
+export async function supportsImmediateGet () {
+  try {
+    const client = window.PublicKeyCredential as typeof PublicKeyCredential & {
+      getClientCapabilities?: () => Promise<Record<string, boolean>>
+    }
+    return (await client?.getClientCapabilities?.())?.immediateGet === true
+  } catch { return false }
+}

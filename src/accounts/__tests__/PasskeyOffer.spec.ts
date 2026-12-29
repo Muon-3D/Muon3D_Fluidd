@@ -236,3 +236,47 @@ it('returns to sign-in when an offer handoff has expired', async () => {
     expect(go).not.toHaveBeenCalled()
   } finally { page.destroy() }
 })
+
+it.each([true, false])('uses the pending bearer for an existing passkey after the offer, staff %s', async staff => {
+  let saves = 0
+  const { page, button, fetch, go } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys') {
+        if (saves++) return Response.json({ id: 'added' })
+        Object.assign(state.signedIn!, { staff, passkeys: [{ id: 'AQ' }] })
+        return Response.json({ reauth_required: true }, { status: 403 })
+      }
+      if (path.endsWith('/reauth/passkey/options')) {
+        return Response.json({
+          ceremony_id: 'one',
+          expires_at: Date.now() / 1000 + 60,
+          options: { publicKey: { challenge: 'AQ', allowCredentials: [{ id: 'AQ', type: 'public-key' }] } }
+        })
+      }
+      if (path.endsWith('/reauth/passkey')) return Response.json({ ok: true })
+      return answer(state, path, init)
+    }
+  })
+  vi.stubGlobal('PublicKeyCredential', class {})
+  const rawId = new Uint8Array([1]).buffer
+  const create = vi.fn().mockResolvedValue({ rawId, response: { clientDataJSON: rawId, attestationObject: rawId } })
+  const get = vi.fn().mockResolvedValue({ id: 'AQ', rawId, response: { clientDataJSON: rawId, signature: rawId } })
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create, get } })
+  try {
+    const { token, account } = getPendingSession()!
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(page.find('[data-tid="reauth-phone"]').exists()).toBe(true))
+    expect(page.find('#acct-reauth-password').exists()).toBe(!staff)
+    await page.get('[data-tid="reauth-phone"]').trigger('click')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
+    const proof = fetch.mock.calls.filter(([path]) => path.includes('/reauth/'))
+    expect(proof).toHaveLength(2)
+    for (const [, init] of proof) {
+      expect(init!.headers).toMatchObject({
+        Authorization: 'Bearer ' + token, 'X-Muon-Account': account.id
+      })
+    }
+    expect(create).toHaveBeenCalledOnce()
+    expect(saves).toBe(2)
+  } finally { page.destroy() }
+})

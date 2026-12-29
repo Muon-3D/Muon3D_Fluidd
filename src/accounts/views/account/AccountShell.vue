@@ -145,6 +145,9 @@
     />
     <AccountReauthDialog
       :open="state.reauth.value.open"
+      :account-id="state.reauth.value.accountId"
+      :staff="state.reauth.value.staff"
+      :email-offered="state.reauth.value.emailOffered"
       :code-only="state.reauth.value.codeOnly"
       :recent-only="state.reauth.value.recentOnly"
       :needs-code="state.reauth.value.needsCode"

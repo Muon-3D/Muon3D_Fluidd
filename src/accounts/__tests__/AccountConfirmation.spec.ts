@@ -73,6 +73,7 @@ it('staff with a passkey must use it, even on a fresh password session', async (
   await page.get(add).trigger('click')
   await settle()
   expect(context.reauth.value).toMatchObject({ open: true, hasPassword: false, hasPasskey: true })
+  expect(context.reauth.value.reason).toMatch(/new passkey needs one you already have/i)
   await accountsApi.passkeyReauthOptions()
   await accountsApi.passkeyReauth('fixture-reauth', { id: 'key', response: { signature: 'test' } })
   context.submitReauth({})
@@ -522,4 +523,35 @@ it('clears the account hint when a passkey is removed even if the session stays 
   await settle()
   expect(state.signedIn!.passkeys).toHaveLength(0)
   expect(localStorage.getItem(hint)).toBeNull()
+})
+
+it('asks directly for the first staff code when there is no password on a recent session', async () => {
+  const state = memberState()
+  Object.assign(state.signedIn!, { staff: true, passkeys: [], password: '' })
+  const { context, page, settle } = await memberPage(AccountSecurityPage, state)
+  await page.get(add).trigger('click')
+  expect(context.reauth.value).toMatchObject({ codeOnly: true, recentOnly: false, hasPassword: false, hasPasskey: false })
+  context.submitReauth({ code: '123456' })
+  await settle()
+  expect(state.signedIn!.passkeys).toHaveLength(1)
+  expect(state.seen).not.toContain('POST /v1/auth/sign-in')
+})
+
+it.each([true, false])('reads a future email option only from this refusal (offered %s)', async offered => {
+  const { context, settle } = await memberPage(AccountSecurityPage)
+  const request = context.withReauth(async () => {
+    throw new ApiProblem({
+      status: 403,
+      code: 'reauth_required',
+      title: '',
+      detail: '',
+      request_id: null,
+      retryAfterS: null,
+      ext: { reauth_required: true, email_links: true, possible_proofs: offered ? ['email_code'] : 'email_code' }
+    })
+  })
+  await settle()
+  expect(context.reauth.value.emailOffered).toBe(offered)
+  context.cancelReauth()
+  await request
 })

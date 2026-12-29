@@ -74,8 +74,12 @@ export async function createPasskey (publicKey: Json): Promise<Json> {
 }
 
 /** `signal` closes the browser's sheet when the page that asked goes away: an open one would refuse the next request. */
-export async function usePasskey (publicKey: Json, signal?: AbortSignal): Promise<Json> {
-  const credential = await navigator.credentials.get({ publicKey: requestOptions(publicKey), signal }) as PublicKeyCredential | null
+export async function usePasskey (publicKey: Json, signal?: AbortSignal, immediate = false): Promise<Json> {
+  // This project's lib.dom predates immediate mediation. Callers must
+  // positively detect support before requesting it.
+  const options = { publicKey: requestOptions(publicKey), signal, ...(immediate ? { mediation: 'immediate' } : {}) }
+  const credential = await navigator.credentials.get(options as CredentialRequestOptions) as PublicKeyCredential | null
+  if (!credential && immediate) throw new DOMException('', 'NotFoundError')
   if (!credential) throw new DOMException('No passkey was chosen.', 'NotAllowedError')
   return credentialJson(credential)
 }
