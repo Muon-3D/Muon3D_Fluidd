@@ -259,7 +259,12 @@ describe('KAN-14806 notice strip', () => {
     app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned>
       <div class="home-card-menu__panel"></div>
     </div><div class="command-bar__dialog"><div class="command-bar"><div class="command-bar__list"></div></div></div>`)
-    expect(style('.home-card-menu').top).toBe('var(--muon-bar-height)')
+    // jsdom discards custom properties in top. Check the winning compiled declaration.
+    const tops: string[] = []
+    parse(sheet.textContent).walkRules('body .muon-shell .home-card-menu[data-pinned]', rule => {
+      rule.walkDecls('top', decl => { if (decl.important) tops.push(decl.value) })
+    })
+    expect(tops[tops.length - 1]).toBe('var(--muon-bar-height)')
     expect(style('.home-card-menu__panel').maxHeight).toBe('var(--notice-room)')
     expect(style('.command-bar').overflowY).toBe('auto')
     expect(style('.command-bar__list').minHeight).toBe('48px')
