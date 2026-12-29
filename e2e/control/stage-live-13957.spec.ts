@@ -29,6 +29,15 @@ test('a still picture of the machine stands there until the live one is drawn', 
   await expect(still(page)).toHaveAttribute('src', /m1-stage-(dark|light)[^/]*\.webp/)
   expect(await still(page).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true)
   await expect(stage(page)).toHaveAttribute('data-live', 'off')
+  // As large as the live one will be, whatever the stage's shape: as high as the stage, and its room reaches from side to side.
+  const size = page.viewportSize()!
+  for (const width of [size.width, ...size.width > 1000 ? [1024] : []]) {
+    await page.setViewportSize({ width, height: size.height })
+    await expect.poll(async () => {
+      const [on, of] = [await still(page).boundingBox(), await stage(page).boundingBox()]
+      return !!on && !!of && Math.abs(on.height - of.height) < 1 && on.x <= of.x + 0.5 && on.x + on.width >= of.x + of.width - 0.5
+    }).toBe(true)
+  }
   letGo()
   await live(page)
   await expect(still(page)).toHaveCSS('opacity', '0')
@@ -135,4 +144,18 @@ test('the graphics taken away and given back: it is drawn again as it was, witho
   await expect.poll(() => page.evaluate(() => (window as unknown as { __was: string[] }).__was), { timeout: 30_000 }).toEqual(['off', 'on'])
   await live(page)
   expect(printer.gcode).toEqual([])
+})
+
+test('a shutdown while the studio picture stands cannot look live', async ({ page, open }, info) => {
+  const idle = PRESETS.idleHomed()
+  const printer = await usePrinter(page, idle, { ticks: false })
+  await page.route(/m1-look[^/]*\.bin/, route => route.abort())
+  await open('/')
+  await expect(still(page)).toBeVisible()
+  printer.report({ ...idle, webhooks: { state: 'shutdown', state_message: 'Emergency stop' } })
+  await expect(page.getByTestId('m1-still-status')).toHaveText('Stopped · not live')
+  await expect(stage(page)).toHaveAttribute('data-live', 'off')
+  await expect(stage(page)).toHaveClass(/stage-still--pale/)
+  await expect(page.getByTestId('overview-stage')).not.toContainText('Live')
+  await info.attach('stopped-still', { body: await stage(page).screenshot(), contentType: 'image/png' })
 })

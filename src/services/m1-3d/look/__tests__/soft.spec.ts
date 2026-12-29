@@ -30,7 +30,6 @@ const frame = (light: number, more: Record<string, unknown> = {}) => ({
   h: 10,
   ratio: 1,
   day: false,
-  dim: 1,
   done: 0,
   fresh: 0,
   nib: null,
