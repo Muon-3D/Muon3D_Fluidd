@@ -1,5 +1,7 @@
 <template>
+  <!-- Keyed: without it the entry vanishes when a link out becomes a page of Control (Design, once it may be framed). -->
   <v-tooltip
+    :key="href ? 'out' : 'in'"
     right
     :disabled="!compact"
     open-delay="150"

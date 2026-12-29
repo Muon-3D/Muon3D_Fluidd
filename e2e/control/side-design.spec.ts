@@ -24,11 +24,11 @@ for (const grant of [true, false]) test(`printer Design, framing granted: ${gran
   await page.goto(`${PRINTER}/jobs`)
   await ready(page)
   const phone = info.project.name === 'phone'
-  // On the rail the test id is on the tooltip around each link, so the link is found inside it.
-  const rail = (id: string) => page.locator(`[data-tid=rail-${id}] a`)
-  await expect(phone ? page.getByTestId('tab-slice') : rail('slice')).toBeVisible()
+  // On the rail the test id stays on the empty tooltip beside each link, so the link is found by its name.
+  const rail = (name: string) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: new RegExp(`^${name}`) })
+  await expect(phone ? page.getByTestId('tab-slice') : rail('Slice')).toBeVisible()
   if (phone) await page.getByTestId('tab-more').click()
-  const link = phone ? page.getByTestId('more-design') : rail('design')
+  const link = phone ? page.getByTestId('more-design') : rail('Design')
   if (!grant) {
     await expect(link).toHaveAttribute('target', '_blank')
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
@@ -40,7 +40,7 @@ for (const grant of [true, false]) test(`printer Design, framing granted: ${gran
   await link.click()
   const frame = page.locator('iframe[title=Design]')
   await expect(frame).toBeVisible()
-  await expect(phone ? page.locator('.app-tab-bar__tab--on[data-tid=tab-more]') : page.locator('[data-tid=rail-design] a[aria-current=page]')).toBeVisible()
+  await expect(phone ? page.locator('.app-tab-bar__tab--on[data-tid=tab-more]') : rail('Design').and(page.locator('[aria-current=page]'))).toBeVisible()
   expect(await frame.evaluate(el => (el as HTMLIFrameElement).referrerPolicy)).toBe('no-referrer')
   const stop = page.getByTestId('header-stop')
   await expect(stop).toBeVisible()
