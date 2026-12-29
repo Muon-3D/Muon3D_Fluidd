@@ -258,6 +258,7 @@ function probeTwice (name: string, signal?: AbortSignal): Promise<SecureReach> {
 }
 
 /** Probes whose first try failed at once: not a name to move past, its second try is a second away. */
+const deferredLan = new WeakSet<Promise<SecureReach>>()
 const firstTries = new WeakMap<Promise<SecureReach>, { atOnce: boolean }>()
 
 async function tryAgain (name: string, first: SecureReach, signal?: AbortSignal): Promise<SecureReach> {
@@ -486,8 +487,8 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   if (o.upgrade && !canTrialLanBesideLive()) return { ok: false, why: 'failed' }
   const instance = o.name ? secureInstance(o.name, o.label, o.endpointId ?? o.printerId) : null
   const id = o.printerId ?? o.endpointId ?? null
-  // Not again for a probe handed back: it was tried beside that one.
-  let lan = id && !o.probe ? wtTargetById(id) : null
+  // A handed-back probe only needs the pinned attempt if the relay went first.
+  let lan = id && (!o.probe || deferredLan.delete(o.probe)) ? wtTargetById(id) : null
   if (!instance) {
     if (!lan || !id) return { ok: false, why: 'bad-name' }
     if (onWebTransport(id)) return { ok: true }
@@ -504,6 +505,7 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   // The caller can reuse this exact probe if cloud activation fails.
   if (reach === null && id && routeMode(id) === 'auto' &&
     cloudState.printers.some(p => p.id.toLowerCase() === id.toLowerCase() && p.online)) {
+    deferredLan.add(probe)
     switchOverWhenAnswered(o, probe).catch(() => {})
     return { ok: false, why: 'slow', probe }
   }

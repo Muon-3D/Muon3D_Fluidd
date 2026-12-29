@@ -1016,7 +1016,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const seen = this.lastLive?.id.toLowerCase() === key ? this.lastLive : null
     const drops = this.recentDrops?.key === key && this.recentDrops.route === seen?.route ? this.recentDrops : null
     const grace = seen && !drops?.failing && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
-    const current = route ?? (seen && now < grace ? seen.route : null)
+    let current = route ?? (seen && now < grace ? seen.route : null)
     // This is what tells the page where its printer is now, and that it is gone: at once after a loss, then every 30 s. While
     // the printer is away the search asks for that one and the saved ones; nothing else may be left to wait there.
     const justLost = !route && seen && !drops?.failing && (seen.lostAt ?? seen.at) > this.lastDiscover
@@ -1044,6 +1044,18 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     // need not wait for that dial's retry. With no alternative, keep the short recovery cap.
     const failed = !route && this.failedDial?.key === key ? this.failedDial.to : null
     if (failed && AUTO_ORDER.some(way => way !== failed && available[way])) available[failed] = false
+    // A relay answer newer than the loss of this very name is already
+    // proof of a working fallback. Keep retry limits for failed dials.
+    const status = cloudState.status[key]
+    const entry = !route && seen?.route === 'lan' && available.cloud && !failed && status?.reachable &&
+      status.via === 'relay' && status.updatedAt > (seen.lostAt ?? seen.at) && now - status.updatedAt < 30000
+      ? this.entryFor(id) : null
+    const local = entry && this.localRouteFor(entry)
+    const relayNow = local?.kind === 'secure' && this.$store.state.config.apiUrl === 'https://' + local.name
+    if (relayNow) {
+      current = null
+      available.lan = false
+    }
     const repeated = drops?.route === 'lan' && (drops.times.length === REPEATED_DROPS || seen?.brief === 'repeated')
     // KAN-14566: repeated relay losses must give the radio a turn even with a fresh online list.
     const failingCloud = drops?.route === 'cloud' && drops.failing && available.ble
@@ -1070,7 +1082,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.pendingMove = { id: key, to, since: now }
     }
     const retry = failed && to !== failed ? 0 : this.moveNotBefore[key] ?? 0
-    const until = this.pendingMove
+    const until = relayNow && to === 'cloud' ? retry : this.pendingMove
       ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, retry, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
       : grace
     if (lost && (!to || now < until)) {
