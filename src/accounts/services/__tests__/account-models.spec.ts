@@ -178,14 +178,14 @@ describe('account-models', () => {
       expect(formatPrinterRow({ ...base, last_route: null }).hasConnection).toBe(false)
       expect(formatPrinterRow(base).hasJobState).toBe(false)
       expect(formatPrinterRow({ ...base, job: { state: 'unknown' } }).hasJobState).toBe(false)
-      expect(formatPrinterRow({ ...base, job: { state: 'error' } }).pill).toBe('error')
+      expect(formatPrinterRow({ ...base, job: { state: 'error', read_at: Date.now() / 1000 } }).pill).toBe('error')
       expect(formatPrinterRow({ ...base, job: { state: 'standby' } }).hasJobState).toBe(true)
       for (const progress of [null, -1, NaN, 0.01, 2]) {
         const row = formatPrinterRow({ ...base, job: { ...job, progress } }, now)
         expect(row.leftSeconds).toBeNull()
         expect(row.subLine).not.toMatch(/NaN|done|200%|-100%/)
       }
-      expect(formatPrinterRow({ ...base, job: { state: 'printing' } }).subLine).toBe('A print')
+      expect(formatPrinterRow({ ...base, job: { state: 'printing' } }).subLine).toBe('Printing, time unknown')
     })
   })
 

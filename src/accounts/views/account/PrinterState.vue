@@ -9,7 +9,7 @@
       title="Estimated time remaining"
     >{{ time }} <small>left<template v-if="finish"> · done {{ finish }}</template></small></span>
     <span
-      v-else-if="row.note"
+      v-else-if="row.note && (card || row.note !== row.subLine)"
       class="printer-state__note"
     >{{ row.note }}</span>
   </span>

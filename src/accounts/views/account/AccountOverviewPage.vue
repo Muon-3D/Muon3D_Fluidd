@@ -678,7 +678,7 @@ import AIcon from '../../ui/AIcon.vue'
 import AMenu from '../../ui/AMenu.vue'
 import { showToast } from '../../ui/toast'
 import { enrollPasskey } from './enroll-passkey'
-import { useAccountPage } from './page-state'
+import { useAccountPage, useReadingClock } from './page-state'
 import PrinterState from './PrinterState.vue'
 
 const LEVEL_TONES = [0, 28, 52, 78, 100]
@@ -706,6 +706,7 @@ export default defineComponent({
   components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu, PrinterState },
   setup () {
     const page = useAccountPage()
+    const now = useReadingClock()
     const route = useRoute()
     const router = useRouter()
     type CardState = 'loading' | 'ready' | 'error'
@@ -725,7 +726,7 @@ export default defineComponent({
     const printersReady = computed(() => page.printersLoaded.value)
     const meReady = computed(() => Boolean(page.me.value))
 
-    const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p))))
+    const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p, now.value))))
     const visibleRows = computed(() => allRows.value.slice(0, 5))
 
     const footerMeta = computed(() => {
