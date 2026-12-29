@@ -1,9 +1,4 @@
-/**
- * E05-T01 (E05 SPEC 17.2, 17.3; D-12, R-035, R-043, R-089). Control served by a printer is the old Control: none of the
- * Control home, menus, search, connections or sharing UI of epic E05 exists there, no scene is fetched, and nothing
- * draws a Library iframe. These tests pass today because that UI does not exist yet, and keep passing as each E05
- * ticket lands: each of them draws only on the cloud origin.
- */
+// The product menu is shared on every origin. The hosted home, search, connections and sharing stay gated.
 import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { expectNoA11yViolations } from '../a11y'
@@ -14,7 +9,7 @@ test.use({ printerHosted: true })
 
 /** data-tid values that must not exist on a printer origin: exact ids, and prefixes (`route-icons-*`). */
 const ABSENT_IDS = [
-  'suite-selector', 'control-menu', 'top-banner', 'banner-picker', 'muon-scene', 'connection-menu', 'share-sheet',
+  'header-brand', 'control-menu', 'top-banner', 'banner-picker', 'muon-scene', 'connection-menu', 'share-sheet',
   'account-needed-sheet', 'first-run-art', 'nearby-button', 'connection-legend',
   // Section 21: the find-a-printer popup, Bluetooth cards and Save on found printers.
   'dont-see-printer', 'find-printer', 'bt-find', 'card-menu-ble-disconnect'
@@ -39,12 +34,11 @@ test.beforeEach(async ({ page }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
 })
 
-test('printer-served Control has none of the E05 UI', async ({ page }) => {
+test('printer-served Control shares only the product menu with hosted Control', async ({ page }) => {
   for (const path of ['/', `${PRINTER}/`]) {
     await visit(page, path)
-    // The phone's bar of an open printer shows the printer switch instead of the wordmark.
-    const phoneOnPrinter = (page.viewportSize()?.width ?? 1440) < 600 && path !== '/'
-    await expect(page.getByTestId(phoneOnPrinter ? 'printer-switch' : 'header-brand')).toBeVisible()
+    await expect(page.getByTestId('suite-selector')).toBeVisible()
+    if (path !== '/') await expect(page.getByTestId('printer-switch')).toBeVisible()
     for (const tid of ABSENT_IDS) {
       // The old header's Bluetooth control renders as before: it is a different element, not `nearby-button`.
       await expect(page.getByTestId(tid), `${path}: ${tid}`).toHaveCount(0)

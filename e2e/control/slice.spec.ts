@@ -29,6 +29,22 @@ async function serveSlicer (page: Page, kind: 'present' | 'absent' | 'held') {
 
 const frame = (page: Page) => page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')
 
+test('Slice stays selected inside the printer while Control is the current product', async ({ page, open, isMobile }) => {
+  await serveSlicer(page, 'present')
+  await usePrinter(page, PRESETS.idleHomed())
+  await open('/slice')
+  await expect(frame(page)).toBeVisible()
+  if (!isMobile) await expect(page.getByTestId('rail-slice')).toHaveAttribute('aria-current', 'page')
+  const trigger = page.getByTestId('suite-selector')
+  await expect(trigger).toHaveAccessibleName('Muon3D Control: switch product')
+  await trigger.click()
+  await expect(page.getByTestId('suite-item-control')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByTestId('suite-item-slicer')).toHaveAttribute('href', 'https://slicer.muon3d.com/')
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/slice$/)
+  await expect(frame(page)).toBeVisible()
+})
+
 test('the slicer is the page: under the banner (or the bar), beside the rail, to the window\'s right and bottom edges', async ({ page, open, isMobile }) => {
   await serveSlicer(page, 'present')
   const printer = await usePrinter(page, PRESETS.idleHomed())

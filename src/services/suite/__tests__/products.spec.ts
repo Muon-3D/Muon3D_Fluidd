@@ -9,8 +9,9 @@ describe('suite products', () => {
     expect(productsFor().find(p => p.id === 'store')).toMatchObject({ name: 'Store', address: 'https://muon3d.com/' })
   })
 
-  it('Control and Slicer are pages of Control, the others open their own sites', () => {
-    expect(Object.values(CONTROL_ROUTES)).toEqual(['/', '/slice'])
+  it('only Control stays local, the others open their own sites', () => {
+    expect(CONTROL_ROUTES).toEqual({ control: '/' })
+    expect(productsFor().find(p => p.id === 'slicer')?.address).toBe('https://slicer.muon3d.com/')
   })
 
   it('staff products by access, and nothing that has no address yet', () => {

@@ -19,16 +19,18 @@
 <script lang="ts">
 import { defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isNavigationFailure } from 'vue-router'
+import { controlHomeV3 } from '@/services/flags'
 import { cloudState } from '@/services/muon-cloud/state'
 import { accountProducts } from '@/services/admin/membership'
 import { leavingLoses } from '@/services/control/leaving-loses'
 import { mountHeader, productsFor, type HeaderOptions } from '@/services/suite/header'
 import { appLinkFor, CONTROL_ROUTES } from '@/services/suite/products'
+import { productNote } from './product-note'
 
 export default defineComponent({
   name: 'SuiteSelector',
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') },
-  setup () {
+  setup (_, { emit }) {
     const start = ref<HTMLElement>()
     const scan = ref('')
     const open = ref(false)
@@ -40,16 +42,20 @@ export default defineComponent({
         if (!isNavigationFailure(error)) throw error
       }
     }
-    const product = () => (vm.$route.name ? vm.$route.name.startsWith('Slice') : /^\/slice(?:\/|$)/.test(vm.$route.path)) ? 'slicer' : 'control'
     const staff = () => accountProducts(cloudState.account)
+    // Keep the printer and its stop in this tab even when nothing is running.
+    const products = (): Partial<HeaderOptions> => {
+      const printerServed = !controlHomeV3(vm.$store?.getters?.['config/getHostConfig'])
+      return { staff: staff(), newTab: printerServed || undefined, productNote: productNote(printerServed) }
+    }
     const keep = () => leavingLoses(vm.$store)
     onMounted(() => {
       const app = productsFor().find(p => p.id === 'app')
       const options: HeaderOptions = {
-        product: product(),
-        staff: staff(),
+        product: 'control',
+        ...products(),
         keep,
-        routes: { control: go(CONTROL_ROUTES.control), slicer: go(CONTROL_ROUTES.slicer) },
+        routes: { control: go(CONTROL_ROUTES.control) },
         links: app?.address ? { app: appLinkFor(navigator.userAgent, app.address) } : undefined,
         scan: /android|iphone|ipad|ipod/i.test(navigator.userAgent) ? undefined : value => { scan.value = value },
         onProducts (shown) {
@@ -63,9 +69,10 @@ export default defineComponent({
         }
       }
       header = mountHeader(start.value!, null, options)
+      emit('ready', header.openProducts, start.value!.querySelector('button'))
     })
-    watch(() => vm.$route.fullPath, () => { header.close(); header.update({ product: product() }) })
-    watch([staff, () => open.value && keep()], () => header.update({ staff: staff() }))
+    watch(() => vm.$route.fullPath, () => header.close())
+    watch([products, () => open.value && keep()], () => header.update(products()))
     onBeforeUnmount(() => header?.destroy())
     return { start, scan }
   }
