@@ -7,6 +7,7 @@ import type { Locator, Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { test, expect, ready } from '../fixtures'
 import { intoView } from './cards-still'
+import { menuSettled } from './stop-press'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -112,6 +113,7 @@ for (const view of ['cards', 'list']) {
   test(`${view}: a press 150 ms after the menu opened is sent`, async ({ page }) => {
     await visit(page, view)
     await expect(async () => {
+      await menuSettled(page)
       if (!await entry(page).isVisible()) await dots(page, 'Alder M1').click({ timeout: 2000 })
       await expect(entry(page)).toBeVisible({ timeout: 2000 })
     }).toPass()
