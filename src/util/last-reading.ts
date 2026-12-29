@@ -33,7 +33,8 @@ export function lastReading (kind: ReadingState, progress: number | null | undef
   const age = ageOf(at, now, words?.locale ?? 'en')
   if (kind === 'ready' && age === 'time unknown') return 'State unknown, time unknown'
   const percent = (kind === 'printing' || kind === 'paused') && typeof progress === 'number' && progress >= 0 && progress <= 1
-    ? ` ${Math.floor(progress * 100)}%` : ''
+    ? ` ${Math.floor(progress * 100)}%`
+    : ''
   const state = String(words?.t(`app.last_state.${kind}`) ?? states[kind]) + percent
   return String(words?.t('app.last_state.reading', { state, age }) ?? `${state}, ${age}`)
 }

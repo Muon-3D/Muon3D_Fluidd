@@ -470,7 +470,8 @@ describe('KAN-14835: print commands at the card', () => {
           sent(path)
           return new Response()
         },
-        openWebSocket: vi.fn(), close: vi.fn()
+        openWebSocket: vi.fn(),
+        close: vi.fn()
       }
     })
     const view = { control: (run: () => unknown) => run(), notice: '', $confirm: async () => true }
@@ -478,7 +479,13 @@ describe('KAN-14835: print commands at the card', () => {
     const result = press()
     await vi.advanceTimersByTimeAsync(0)
     return {
-      result, release, sent, view, sample, press, printer,
+      result,
+      release,
+      sent,
+      view,
+      sample,
+      press,
+      printer,
       end () {
         release()
         connection.mockRestore()

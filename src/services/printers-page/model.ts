@@ -416,7 +416,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   const relay = last?.via === 'relay' && last.reachable && e.active !== 'local' && !e.route
   const lost = state === 'offline' || state === 'reconnecting' || state === 'unreachable'
   const dated = e.active !== 'local' && !e.route && !(e.lan?.health?.status?.reachable && !last?.reachable)
-    ? datedStatus(last, now, lost) : undefined
+    ? datedStatus(last, now, lost)
+    : undefined
   const observedAt = relay ? last.updatedAt : dated?.at
   const stale = !!dated || (relay && !currentReading(observedAt, now))
   if (relay && !stale) src.connecting?.watchRelay(last.updatedAt + CURRENT_MS)
