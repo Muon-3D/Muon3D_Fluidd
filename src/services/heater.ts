@@ -80,7 +80,7 @@ const labels = {
   unknown: 'Unknown', off: 'Off', heating: 'Heating', cooling: 'Cooling', holding: 'At temperature', old: 'Old', nozzle: 'Nozzle', bed: 'Bed'
 }
 
-type Translator = { $i18n?: { t: (key: string) => unknown } }
+export type Translator = { $i18n?: { t: (key: string) => unknown } }
 
 export function heaterWord (vm: Translator, word: keyof typeof labels): string {
   return String(vm.$i18n?.t(`app.heater_state.${word}`) ?? labels[word])

@@ -92,3 +92,9 @@ describe('naming and counting', () => {
     expect(healthSummary('Boxwood', healthRows(healthy()), null, now)).toBe('Boxwood is in good shape · no check run from here yet')
   })
 })
+
+it('includes residual heat in the heater sensor check and marks a stale value unknown', () => {
+  const heaters = [{ name: 'extruder', temperature: 72, target: 0 }]
+  expect(row({ ...healthy(), heaters }, 'heaters')?.sub).toContain('Cooling')
+  expect(row({ ...healthy(), heaters, socketConnected: false }, 'heaters')?.sub).toContain('— Unknown · Old 72.0°')
+})

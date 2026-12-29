@@ -64,3 +64,17 @@ it('says what is needed without "heat the nozzle first", and is not pressable wh
   expect(sent()).toEqual([])
   wrapper.destroy()
 })
+
+it('explains residual heat and never describes a missing reading as zero', async () => {
+  const { store, wrapper } = mountIt(null)
+  const nozzle = store.getters['printer/getHeaters'][0]
+  nozzle.temperature = store.extruder.temperature = 90
+  await Vue.nextTick()
+  expect(wrapper.text()).toContain('Cooling')
+  nozzle.temperature = store.extruder.temperature = null
+  await Vue.nextTick()
+  expect(wrapper.text()).toContain('— Unknown')
+  expect(wrapper.text()).not.toContain('at 0°')
+  expect(wrapper.find('[data-tid="extrude"]').attributes('disabled')).toBeDefined()
+  wrapper.destroy()
+})

@@ -44,3 +44,18 @@ it('discards an edited target when the selected printer changes', async () => {
   expect((field.element as HTMLInputElement).value).toBe('215')
   wrapper.destroy()
 })
+
+it('gives a text state to each heater and marks retained values old', async () => {
+  const store = panelStore()
+  const [nozzle, bed] = store.getters['printer/getHeaters']
+  nozzle.target = 0
+  bed.temperature = null
+  const w = mount(ControlHeat, { mocks: { $store: store, $waits: waits }, stubs: panelStubs })
+  expect(w.text()).toContain('Cooling')
+  expect(w.text()).toContain('Unknown')
+  expect(w.findAll('[data-tid="heat-now"]').at(1).text()).toBe('—')
+  store.getters['socket/getConnectionState'] = false
+  await w.vm.$nextTick()
+  expect(w.text()).toContain('Old 214.6°')
+  w.destroy()
+})

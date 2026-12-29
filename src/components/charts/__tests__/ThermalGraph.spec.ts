@@ -210,3 +210,19 @@ describe('drawing', () => {
     expect(handle.dispose).toHaveBeenCalled()
   })
 })
+
+it('labels heat, missing and retained readings on the legend without treating a fan as a heater', async () => {
+  const o = makeStore()
+  o.printer.extruder.target = 0
+  o.printer.heater_bed.temperature = null
+  const w = await mountGraph(o)
+  await showAll(w)
+  const text = (key: string) => w.find(`[data-legend="${key}"]`).text()
+  expect(text('extruder')).toContain('Cooling')
+  expect(text('heater_bed')).toContain('— Unknown')
+  expect(text('temperature_fan box')).not.toContain('Heating')
+  o.printer.readingsStale = true
+  ;(w.vm as any).paintValues()
+  expect(text('extruder')).toContain('— Unknown · Old 214.6°')
+  w.destroy()
+})

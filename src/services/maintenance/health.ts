@@ -1,3 +1,4 @@
+import { heaterTile, heaterText, heaterWord, type HeaterTile, type Translator } from '@/services/heater'
 /**
  * Maintenance's Checks tile: what the printer can tell about itself without
  * moving anything or running a test. With Moonraker not answering, the rows that
@@ -30,7 +31,8 @@ export interface HealthInput {
   version?: string;
   /** The boards Klipper talks to (mcu, mcu toolhead...). */
   mcus: Array<{ name: string, awake?: number }>;
-  heaters: Array<{ name: string, temperature: number, maxTemp?: number }>;
+  heaters: Array<{ name: string, temperature: number, maxTemp?: number, target?: number, reading?: HeaterTile }>;
+  words?: Translator;
   /** The bed mesh, when the printer has one: whether a measured mesh is loaded, how its check stands and how far apart its points are. */
   bedMesh: { loaded: boolean, status: CheckStatus, spread: number | null, measured: string } | null;
   /** The disk Moonraker keeps files on, in bytes. */
@@ -83,12 +85,19 @@ function mcuRow (i: HealthInput): HealthRow | null {
 function heatersRow (i: HealthInput): HealthRow | null {
   if (!i.heaters.length) return null
   const base = { id: 'heaters', icon: 'thermometer', title: 'Heater sensors' } as const
-  if (!i.socketConnected) return unknown(base)
-  const bad = i.heaters.filter(h => !finite(h.temperature))
-  if (bad.length) return { ...base, sub: `${bad.map(h => heaterName(h.name)).join(', ')} not reading`, tone: 'err', pill: 'No reading' }
+  const words = i.words ?? {}
+  const readings = i.heaters.map(h => h.reading ?? heaterTile(h.temperature, h.target, undefined, false, false, !i.socketConnected))
+  const describe = (h: HealthInput['heaters'][number], index: number) => {
+    const value = h.reading || 'target' in h || !i.socketConnected ? heaterText(words, readings[index]).text : `${h.temperature.toFixed(1)} °C`
+    return `${heaterName(h.name)} ${value}`
+  }
+  const silent = readings.some(r => r.old !== undefined)
+  if (!i.socketConnected || silent) return { ...unknown(base), pill: heaterWord(words, 'unknown'), sub: i.heaters.slice(0, 3).map(describe).join(' · ') }
+  const bad = i.heaters.filter((h, n) => !finite(h.temperature) || (h.reading && readings[n].status === 'unknown'))
+  if (bad.length) return { ...base, sub: bad.map(h => h.reading ? describe(h, i.heaters.indexOf(h)) : `${heaterName(h.name)} not reading`).join(', '), tone: 'err', pill: heaterWord(words, 'unknown') }
   const hot = i.heaters.filter(h => finite(h.maxTemp) && h.temperature >= (h.maxTemp as number))
   if (hot.length) return { ...base, sub: `${hot.map(h => heaterName(h.name)).join(', ')} at its limit`, tone: 'err', pill: 'Too hot' }
-  const shown = i.heaters.slice(0, 3).map(h => `${heaterName(h.name)} ${h.temperature.toFixed(1)} °C`).join(' · ')
+  const shown = i.heaters.slice(0, 3).map(describe).join(' · ')
   return { ...base, sub: shown, tone: 'ok', pill: 'OK' }
 }
 
