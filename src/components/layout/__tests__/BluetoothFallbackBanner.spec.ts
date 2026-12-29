@@ -466,7 +466,10 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
       expect(send).toHaveBeenCalledTimes(1)
       expect(inPlace).not.toHaveBeenCalled()
       store.state.socket.open = false
-      await seconds(5)
+      // A gap of the relay's own is no reason to ask a name that still has the old address.
+      await seconds(12)
+      expect(inPlace).not.toHaveBeenCalled()
+      await seconds(8)
       expect(inPlace).toHaveBeenCalledTimes(1)
     } finally {
       forgetTries()
