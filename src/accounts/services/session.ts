@@ -1,3 +1,5 @@
+import { accountView } from './shown-account'
+import { rememberPasskey } from './passkey-hint'
 import type { Route } from 'vue-router'
 import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, clearTokensNow } from './api'
 import type { ProviderId } from './providers'
@@ -123,6 +125,7 @@ export async function finishSignIn (session: SignInSession, method: SignInMethod
   })
   if (!isActive(current, options)) return 'interrupted'
   current.account.id ??= profile?.account?.id
+  if (method === 'passkey') rememberPasskey(current.account.id)
   if (profile?.email_verified === false) {
     options.verify()
     return 'verify'
@@ -228,6 +231,7 @@ export async function signOut (doc: Document = document): Promise<void> {
     form.style.display = 'none'
     doc.body.appendChild(form)
     // 3. gone locally, whatever the first two did: synchronously, with no dependence on the lazy OAuth chunk.
+    accountView()?.forgetPasskey()
     clearTokensNow()
     form.submit()
   } catch (error) {

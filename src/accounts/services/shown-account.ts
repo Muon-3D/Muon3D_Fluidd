@@ -1,4 +1,5 @@
 import { apiFetch, ApiProblem, session } from './api'
+import { forgetPasskey } from './passkey-hint'
 import type { AccountMe } from './account-me'
 
 const noticeKey = 'muon.accounts.view-changed'
@@ -23,6 +24,10 @@ class AccountView {
   private pending?: { bearer: string, profile: Promise<AccountMe> }
   private leaving = false
   private signingOut = false
+
+  forgetPasskey () {
+    forgetPasskey(this.id)
+  }
 
   noteSignOutRequest () {
     this.signingOut = true

@@ -597,6 +597,7 @@ import CodeBoxes from '../../components/CodeBoxes.vue'
 import AuthField from '../../components/AuthField.vue'
 import ProviderMark from '../../components/ProviderMark.vue'
 import { clearTokensNow } from '../../services/api'
+import { forgetPasskey } from '../../services/passkey-hint'
 import { accountView } from '../../services/shown-account'
 import { phoneApprovalEnabled } from '../../services/phone-feature'
 import { getProviders, providerIds, providerNames, startProvider, type Provider, type ProviderId } from '../../services/providers'
@@ -865,6 +866,7 @@ export default defineComponent({
       try {
         const res = await page.withReauth(reauth => accountsApi.removePasskey(target.id, reauth), 'Confirm it’s you to remove this passkey.', 'method')
         if (!res) return
+        forgetPasskey(page.me.value?.account.id)
         removeTarget.value = null
         if (res.signed_out) return signInAfter('passkey_removed')
         showToast({ kind: 'success', text: 'Passkey removed.' })
@@ -981,8 +983,10 @@ export default defineComponent({
       recoveryCodes.value = res.recovery_codes ?? []
       afterCodes = res.signed_out ? done : null
       // Now, not when the codes are saved: by then another tab may have signed in, and its tokens are not ours to drop.
-      if (res.signed_out) clearTokensNow()
-      else await page.refreshMe()
+      if (res.signed_out) {
+        accountView()?.forgetPasskey()
+        clearTokensNow()
+      } else await page.refreshMe()
     }
 
     async function copyCodes () {

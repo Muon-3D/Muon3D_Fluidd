@@ -59,6 +59,7 @@ import { defineComponent, onBeforeUnmount, ref } from 'vue'
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
 import type { AccountMe, ReauthBody } from '../../services/account-api'
 import { ApiProblem, apiFetch } from '../../services/api'
+import { rememberPasskey } from '../../services/passkey-hint'
 import { getPendingSession, signInSessionRequest } from '../../services/session'
 import AIcon from '../../ui/AIcon.vue'
 import AuthButton from '../AuthButton.vue'
@@ -137,6 +138,7 @@ export default defineComponent({
           if (!current()) return
           // Some sessions return a single-use continuation for the handoff.
           if (result?.handoff_continuation) session.token = result.handoff_continuation
+          rememberPasskey(session.account.id)
           added.value = true
         } catch {
           failed.value = true

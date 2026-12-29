@@ -1,6 +1,7 @@
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
 import { apiFetch, ApiProblem, clearGeneration } from '../../services/api'
 import { accountsApi, confirmationHeaders, isUnauthorized, redirectToSignIn, type ReauthBody } from '../../services/account-api'
+import { rememberPasskey } from '../../services/passkey-hint'
 import { endPasskeySession } from '../../services/passkey'
 import type { SignInSession } from '../../services/session'
 import { showToast } from '../../ui/toast'
@@ -129,9 +130,11 @@ export async function enrollPasskey (page: AccountPageState) {
 
       // Staff without an existing passkey need a distinct, unspent code on
       // the write itself, even on a freshly confirmed session.
-      return await (firstStaffKey
+      const result = await (firstStaffKey
         ? page.withReauth(finish, 'To save your first staff passkey, wait for a new authenticator code or use an unused recovery code. Your device may then ask you to create the passkey.', 'code')
         : finish({}))
+      if (result && result !== expired && current()) rememberPasskey(me.account.id)
+      return result
     } finally {
       if (session?.token) await endPasskeySession(session).catch(() => { /* Expires in ten minutes. */ })
     }

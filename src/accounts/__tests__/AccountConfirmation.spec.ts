@@ -60,6 +60,7 @@ it.each(['security', 'overview'])('%s confirms before options and never submits 
   for (const init of [calls(options)[0], post[0], calls('/v1/auth/sign-out')[0]]) {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer fixture-confirmation')
   }
+  expect(localStorage.getItem('muon.accounts.passkey.' + context.me.value!.account.id)).toBe('yes')
   expect(state.signedIn!.passkeys).toHaveLength(1)
   expect(state.validAccess.has('fixture-confirmation')).toBe(false)
   expect(localStorage.getItem('muon.accounts.token')).toBe('•')
@@ -509,4 +510,16 @@ it('finishes on the page session after confirming with an existing passkey', asy
   expect(saves[1].body).toEqual(saves[0].body)
   expect(saves[1].headers).toMatchObject({ Authorization: 'Bearer •' })
   expect(page.find('[data-tid="passkey-added"]').exists()).toBe(true)
+})
+
+it('clears the account hint when a passkey is removed even if the session stays open', async () => {
+  const { page, context, state, settle } = await memberPage(AccountSecurityPage)
+  const hint = 'muon.accounts.passkey.' + context.me.value!.account.id
+  localStorage.setItem(hint, 'yes')
+  await page.get('[data-tid="passkey-menu"]').trigger('click')
+  await page.get('.pk-opt--danger').trigger('click')
+  await page.get('[role="alertdialog"] .a-btn--danger').trigger('click')
+  await settle()
+  expect(state.signedIn!.passkeys).toHaveLength(0)
+  expect(localStorage.getItem(hint)).toBeNull()
 })

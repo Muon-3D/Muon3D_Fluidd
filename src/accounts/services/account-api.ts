@@ -300,6 +300,7 @@ export type DoneKind = keyof typeof doneTexts
  * and sign-in says what happened instead of a load error. Never held back by the loop guard: the person did this.
  */
 export function signInAfter (done: DoneKind, go: (url: string) => void = url => window.location.assign(url)) {
+  accountView()?.forgetPasskey()
   clearTokensNow()
   goToSignInAfter(done, go)
 }

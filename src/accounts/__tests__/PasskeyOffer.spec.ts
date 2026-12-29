@@ -91,9 +91,11 @@ it.each([true, false])('adds the passkey using the pending session and honours a
   const create = vi.fn().mockResolvedValue({ id: 'added', type: 'public-key', rawId: data, response: { attestationObject: data, clientDataJSON: data } })
   Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } })
   try {
+    const id = getPendingSession()!.account.id
     const bearer = getPendingSession()!.token
     await button('Add a passkey').trigger('click')
     await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+    expect(localStorage.getItem('muon.accounts.passkey.' + id)).toBe('yes')
     expect(create).toHaveBeenCalledOnce()
     const save = fetch.mock.calls.find(([path]) => path === '/v1/me/passkeys')![1]!
     const options = fetch.mock.calls.find(([path]) => path === '/v1/me/passkeys/options')![1]!

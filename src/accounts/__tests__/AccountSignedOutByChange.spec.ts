@@ -85,7 +85,9 @@ it('keeps the recovery codes on the screen until they are saved, though every se
 
 it('a change that signs you out ends on sign-in, which says once what happened', () => {
   const go = vi.fn()
+  localStorage.setItem('muon.accounts.passkey.a', 'yes')
   signInAfter('password', go)
+  expect(localStorage.getItem('muon.accounts.passkey.a')).toBeNull()
   expect(go).toHaveBeenCalledWith('/signin?return=%2Faccount%2Fsecurity')
   expect(takeDoneNotice()?.text).toBe('Password changed. Sign in with your new password.')
   expect(takeDoneNotice()).toBeNull()
