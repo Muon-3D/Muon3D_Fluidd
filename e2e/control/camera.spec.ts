@@ -492,6 +492,12 @@ test.describe('KAN-12882 camera full screen', () => {
     await onTop(page, 'stop-try-again')
     await onTop(page, 'camera-stage-fullscreen')
     await onTop(page, 'header-stop')
+    const { width, height } = page.viewportSize()!
+    await page.setViewportSize({ width: height, height: width })
+    await onTop(page, 'stop-notice')
+    await onTop(page, 'stop-try-again')
+    await onTop(page, 'camera-stage-fullscreen')
+    await onTop(page, 'header-stop')
     expect(printer.called('printer.emergency_stop')).toHaveLength(1)
     printer.state.dropOn['printer.emergency_stop'] = false
     printer.state.answers['printer.emergency_stop'] = 'ok'

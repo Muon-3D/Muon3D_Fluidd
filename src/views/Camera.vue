@@ -2,7 +2,7 @@
   <div
     class="camera-page"
     :inert="full ? undefined : inert"
-    :class="{ 'camera-page--phone': isMobileViewport }"
+    :class="{ 'camera-page--phone': isMobileViewport, 'camera-page--full': full }"
     data-tid="camera-page"
     @keydown.esc="closeDetails"
   >
@@ -126,7 +126,7 @@
           </div>
 
           <div
-            v-else
+            v-else-if="!stale"
             class="camera-stage__live"
             data-tid="camera-live"
           >
@@ -960,11 +960,29 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
   }
 
   // A filter on the page would anchor the fixed stage to the old tile area on disconnect.
-  // Keep the stale picture grey and leave the page's inert state alone.
-  .camera-page.muon-stale:has(.camera-stage--full) {
+  // Dim the stale picture alone. The opaque stage catches taps even without a frame.
+  .camera-page--full.muon-stale {
     filter: none;
+    opacity: 1;
+    pointer-events: auto;
 
-    .camera-stage__item { filter: grayscale(0.5); }
+    .camera-stage__item, .camera-stage__error {
+      filter: grayscale(0.5);
+      opacity: 0.55;
+    }
+  }
+
+  .camera-stage--full {
+    .camera-stage__glass {
+      right: calc(12px + env(safe-area-inset-right, 0px));
+      bottom: var(--camera-bottom);
+    }
+
+    .camera-stage__error {
+      bottom: calc(52px + var(--camera-bottom));
+      overflow-y: auto;
+      justify-content: safe center;
+    }
   }
 
   .camera-stage__reach {
@@ -1125,13 +1143,52 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
 </style>
 
 <style lang="scss">
-  // Lift the picture over the rail and tabs, keeping the bar and the page's dialogs above it.
-  :where(.muon-shell:has(.camera-stage--full)) {
-    .muon-content { z-index: 100 !important; }
+  // Keep the normal content stacking context below the header's detached
+  // menus. Remove covered content from layout, including late banners.
+  .muon-shell--camera {
+    --camera-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    --camera-room: calc(100dvh - var(--muon-bar-height) - var(--camera-bottom) - 72px);
+
+    .app-rail, .app-tab-bar, .footer,
+    .muon-content > :not(.camera-page, .connection-lines) {
+      display: none !important;
+    }
+
     .v-app-bar.app-header { z-index: 101 !important; }
 
+    .muon-content > .connection-lines {
+      position: fixed;
+      z-index: 101;
+      bottom: var(--camera-bottom);
+      left: calc(12px + env(safe-area-inset-left, 0px));
+      display: block;
+      max-width: calc(100% - 340px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+      max-height: 35dvh;
+      overflow: auto;
+      overflow-wrap: anywhere;
+
+      > * { margin: 0; }
+    }
+
+    // Leave room beside Exit for the connection title on narrow screens.
+    @media (max-width: 599px) {
+      .muon-content > .connection-lines { max-width: calc(100% - 190px); }
+      .conn-bar { padding: 8px; }
+      .conn-bar__text span, .conn-bar__icon, .conn-bar__btn,
+      .connection-lines:has(> *) ~ .camera-page [data-tid="camera-stage-snapshot"] {
+        display: none;
+      }
+    }
+
+    .muon-notices__menu, .muon-account__menu {
+      position: fixed;
+      top: calc(var(--muon-bar-height) + 8px) !important;
+      max-height: var(--camera-room) !important;
+      overflow-y: auto;
+    }
+
     .stop-notice {
-      max-height: calc(100dvh - var(--muon-bar-height) - 24px);
+      max-height: var(--camera-room);
       overflow-y: auto;
     }
   }

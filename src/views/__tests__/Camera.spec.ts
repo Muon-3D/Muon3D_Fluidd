@@ -308,6 +308,14 @@ describe('Camera full screen', () => {
     expect(leave).toHaveBeenCalledOnce()
   })
 
+  it('leaves full screen before the page enters the back-forward cache', async () => {
+    await wrapper.get(toggle).trigger('click')
+    window.dispatchEvent(new Event('pagehide'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
   it('exits when switching printers', async () => {
     await wrapper.get(toggle).trigger('click')
     wrapper.vm.onPrinterSwitch()
@@ -341,6 +349,7 @@ describe('Camera full screen', () => {
     const request = new Promise<void>(resolve => { finish = resolve })
     enter.mockImplementationOnce(() => request)
     await wrapper.get(toggle).trigger('click')
+    expect(wrapper.get(toggle).text()).toBe('Full screen')
     await wrapper.get(toggle).trigger('click')
     expect(enter).toHaveBeenCalledOnce()
     window.dispatchEvent(new Event('pagehide'))

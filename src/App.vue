@@ -6,6 +6,7 @@
     :class="{
       'no-pointer-events': dragState,
       'muon-shell--banner': showBanner,
+      'muon-shell--camera': coveredByCamera,
       'muon-shell--tabbed': showTabBar,
       'muon-shell--rail': showRail
     }"
@@ -60,14 +61,14 @@
           :class="{ 'muon-stale': connection.stale }"
         />
 
-        <connection-banner
-          v-if="connection.banner"
-          :kind="connection.banner"
-        />
-
-        <recovery-banner />
-
-        <bluetooth-fallback-banner />
+        <div class="connection-lines">
+          <connection-banner
+            v-if="connection.banner"
+            :kind="connection.banner"
+          />
+          <recovery-banner />
+          <bluetooth-fallback-banner />
+        </div>
 
         <upload-progress />
 
@@ -1378,6 +1379,10 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   .muon-main {
     background: var(--m3d-bg);
+  }
+
+  .connection-lines {
+    display: contents;
   }
 
   .muon-content {
