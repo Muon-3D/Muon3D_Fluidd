@@ -28,7 +28,7 @@ export function atWork (status: unknown, state?: string, ownMove = false): boole
     ['printing', 'paused', 'preparing', 'waiting', 'stopped', 'offline', 'updating', 'unknown'].includes(m?.activity ?? '') ||
     ['loading', 'printing', 'paused'].includes(state ?? '') ||
     ['printing', 'paused'].includes(s?.print_stats?.state ?? '') ||
-    (!ownMove && (state === 'busy' || m?.activity === 'busy' || s?.idle_timeout?.state?.toLowerCase() === 'printing'))
+    (!ownMove && (state === 'busy' || m?.activity === 'busy' || String(s?.idle_timeout?.state).toLowerCase() === 'printing'))
 }
 
 export function paused (status: unknown, state?: string): boolean {
@@ -65,7 +65,9 @@ export function partsRefusal (status: unknown, action: PartsAction, required: re
     for (const code of codes) {
       if (Object.prototype.hasOwnProperty.call(PRINTER_CHECKS, code)) return PRINTER_CHECKS[code]
     }
-    if (codes.length || machine?.ready?.[key] === false) return 'The printer has not confirmed it is ready to move.'
+    const ready = machine?.ready?.[key]
+    if (ready != null && typeof ready !== 'boolean') return UNREAD
+    if (codes.length || ready === false) return 'The printer has not confirmed it is ready to move.'
   }
   return ''
 }

@@ -146,10 +146,16 @@ function statusOf (body: unknown) {
 /** Moves use the same selected printer and timeout, without asking about its job queue. */
 export async function readMovementStatus () {
   const status = statusOf(await within(readSelected(), START_CHECK_MS))
-  const state = status && isRecord(status.print_stats) && status.print_stats.state
-  const paused = status && isRecord(status.pause_resume) ? status.pause_resume.is_paused : null
+  const state = status && isRecord(status.print_stats) ? status.print_stats.state : null
+  const pause = status?.pause_resume
+  const idle = status?.idle_timeout
+  const machine = status?.m1_machine
   if (typeof state !== 'string' || ![...STARTABLE, 'paused', 'printing'].includes(state) ||
-      (paused != null && typeof paused !== 'boolean')) throw new Error('Unexpected printer status answer')
+      (pause != null && (!isRecord(pause) || (pause.is_paused != null && typeof pause.is_paused !== 'boolean'))) ||
+      (idle != null && (!isRecord(idle) || (idle.state != null && typeof idle.state !== 'string'))) ||
+      (machine != null && (!isRecord(machine) || (machine.activity != null && typeof machine.activity !== 'string')))) {
+    throw new Error('Unexpected printer status answer')
+  }
   return status
 }
 
