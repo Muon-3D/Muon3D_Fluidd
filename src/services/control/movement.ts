@@ -1,42 +1,113 @@
+import { watch } from 'vue'
 import type TypedCommandsMixin from '@/mixins/typed-commands'
-import { macroBody, macroMoves, macroParts } from '@/services/macros/moves'
-import { macroTitle } from '@/services/macros/arrange'
-import { needParts } from '@/services/setup-anim/gate'
-import { atWork, partsReady } from '@/services/setup-anim/readiness'
-import type { PartsAction } from '@/services/setup-anim/parts'
-import { typedIsStop, typedStartsPrint } from '@/services/print-start/typed'
+import { EventBus } from '@/eventBus'
+import { readMovementStatus } from '@/services/print-start/guard'
+import { interruptMark } from '@/services/print-start/interrupt'
+import { lastPress, needParts, PRESS_KEY } from '@/services/setup-anim/gate'
+import { missingFor, type PartsAction } from '@/services/setup-anim/parts'
+import { atWork, partsRefusal, paused, pressExpired, reportedParts } from '@/services/setup-anim/readiness'
+import type { Expired } from './press'
+import { scriptsInFlight } from './safe-move'
 
-/** One check for a button press and its replay. A stream of hand moves may follow its own move. */
-export function holdMovement (vm: TypedCommandsMixin, action: PartsAction, again: () => void, label = '', own = false): boolean {
-  const status = vm.$store.state.printer?.printer
-  if (!vm.commandControlAvailable || !vm.klippyReady || !vm.klippyConnected || (!own && atWork(status, vm.printerState))) return true
-  const replay = () => {
-    if (!(vm as unknown as { _isDestroyed?: boolean })._isDestroyed) again()
-  }
-  return needParts(status, action, replay, label) || !partsReady(status, action)
+export const LATE_MOVE = 'That press took too long. Press again.'
+export const CHANGED = 'The printer, page or command changed. Try again.'
+export const IN_FLIGHT = 'Wait for the printer to finish the previous move or command.'
+
+export function explain (vm: TypedCommandsMixin, reason: string): false {
+  vm.commandRefusal = reason
+  EventBus.$emit(reason, { type: 'warning', timeout: 5000 })
+  return false
 }
 
-/** Stored buttons can name a macro, contain G-code, or both. Never split a script into separate sends. */
-export function holdCommand (vm: TypedCommandsMixin, script: string, again: () => void): boolean {
-  if (typedIsStop(script)) return false
-  const status = vm.$store.state.printer?.printer
-  let action: PartsAction | null = null
-  let label = ''
-  for (const line of script.split('\n')) {
-    const name = line.trim().split(/\s/)[0]
-    if (!name || /^[;#]/.test(name)) continue
-    const code = macroBody(status, name) || line
-    const parts = macroParts(name, code)
-    if (parts && (!action || parts === 'print' || (parts === 'home' && action !== 'print'))) {
-      action = parts
-      label = macroTitle(name)
+export function commandSession (vm: TypedCommandsMixin) {
+  return JSON.stringify([vm.commandTarget, vm.$route?.fullPath, vm.$store.state.config?.apiUrl,
+    vm.$store.state.socket?.connectionId, vm.$store.state.socket?.open, vm.commandControlAvailable,
+    vm.klippyReady, vm.klippyConnected, (vm as unknown as { _isDestroyed?: boolean })._isDestroyed])
+}
+
+function busyReason (status: unknown, state?: string, own?: boolean): string {
+  if (!atWork(status, state, own)) return ''
+  if (paused(status, state)) return 'A print is paused. Resume or cancel it before moving.'
+  if (state === 'loading') return 'Wait for the printer to report its status.'
+  if (state === 'printing' || (status as { print_stats?: { state?: string } })?.print_stats?.state === 'printing') {
+    return 'A print is running. Wait until it finishes before moving.'
+  }
+  return 'The printer is busy. Wait until it finishes before moving.'
+}
+
+interface MoveOptions {
+  label?: string
+  uncertain?: boolean
+  expired?: Expired
+  own?: () => boolean
+  /** Recheck caller-specific gates immediately before sending. */
+  refusal?: () => string
+  refuse?: (reason: string) => false
+}
+
+const checking = new WeakSet<object>()
+type Sent = boolean | Promise<boolean>
+
+/**
+ * A question can wait for a person. Only the new answer press can send, and
+ * the read and send share that press's three seconds. Never queue a replay.
+ */
+export function runMovement (vm: TypedCommandsMixin, action: PartsAction, send: (expired: Expired) => Sent | void, options: MoveOptions = {}): Sent {
+  const status = () => vm.$store.state.printer?.printer
+  const session = commandSession(vm)
+  const required = reportedParts(status(), action)
+  const mark = interruptMark()
+  const refuse = options.refuse ?? (why => explain(vm, why))
+  const allowed = () => {
+    if (commandSession(vm) !== session) return CHANGED
+    if (!vm.commandControlAvailable) return vm.noControlReason
+    if (!vm.klippyReady || !vm.klippyConnected || vm.$store.state.socket?.open === false) return 'Wait for the printer to connect and be ready.'
+    return busyReason(status(), vm.printerState, options.own?.())
+  }
+  const current = () => allowed() || partsRefusal(status(), action, required) || options.refusal?.() || ''
+  const check = (expired: Expired) => {
+    if (mark !== interruptMark()) return false
+    const reason = current()
+    if (reason || expired()) return refuse(reason || LATE_MOVE)
+    // No list for this action on this printer. Keep the live, synchronous send.
+    if (!required.length) return send(expired) ?? true
+    if (checking.has(vm.$store)) return refuse(IN_FLIGHT)
+    return read(expired)
+  }
+  const read = async (expired: Expired): Promise<boolean> => {
+    const other = lastPress()
+    let changed = ''
+    const invalidate = () => { changed = CHANGED }
+    const storage = (e: StorageEvent) => { if (e.key === PRESS_KEY) invalidate() }
+    // An edge matters even if the connection or part comes back in this tick.
+    const unwatch = watch(current, reason => { if (reason) changed = reason }, { flush: 'sync' })
+    window.addEventListener('pagehide', invalidate)
+    window.addEventListener('storage', storage)
+    checking.add(vm.$store)
+    try {
+      const fresh = await readMovementStatus().catch(() => null)
+      if (mark !== interruptMark()) return false
+      if (!fresh) return refuse("Control couldn't check the fitted parts. Try again.")
+      const reason = changed || (other !== lastPress() ? CHANGED : '') || current() ||
+        busyReason(fresh, undefined, options.own?.()) || partsRefusal(fresh, action, required) ||
+        (scriptsInFlight.count > 0 ? IN_FLIGHT : '')
+      if (reason || expired()) return refuse(reason || LATE_MOVE)
+      return send(expired) ?? true
+    } finally {
+      checking.delete(vm.$store)
+      unwatch()
+      window.removeEventListener('pagehide', invalidate)
+      window.removeEventListener('storage', storage)
     }
-    if (!parts && macroMoves(name, code) && atWork(status, vm.printerState)) return true
   }
-  // File and queue starts have their own checked paths. A stored alias must not start one indirectly.
-  if (action === 'print' && !typedStartsPrint(script)) {
-    vm.commandRefusal = 'Start a print from Jobs.'
-    return true
-  }
-  return !!action && holdMovement(vm, action, again, label)
+
+  const expired = options.expired ?? pressExpired()
+  const reason = allowed()
+  if (reason || expired()) return refuse(reason || LATE_MOVE)
+  if (!missingFor(status(), action).length) return check(expired)
+  return new Promise<boolean>(resolve => {
+    needParts(status(), action, late => resolve(check(late)), options.label, () => {
+      resolve(mark === interruptMark() && options.refuse ? options.refuse('The move was not confirmed.') : false)
+    }, options.uncertain)
+  })
 }

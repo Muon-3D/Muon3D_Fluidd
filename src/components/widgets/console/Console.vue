@@ -1,5 +1,14 @@
 <template>
-  <div class="console">
+  <div
+    v-command-press
+    class="console"
+  >
+    <p
+      v-if="commandRefusal"
+      role="alert"
+    >
+      {{ commandRefusal }}
+    </p>
     <console-command
       v-if="!readonly && flipLayout"
       v-model="currentCommand"
@@ -56,11 +65,12 @@
 
 <script lang="ts">
 import { Component, Prop, Mixins, Watch, Ref, PropSync } from 'vue-property-decorator'
-import StateMixin from '@/mixins/state'
+import TypedCommandsMixin from '@/mixins/typed-commands'
+import { pressOn } from '@/services/control/press'
 import ConsoleCommand from './ConsoleCommand.vue'
 import ConsoleItem from './ConsoleItem.vue'
 import { sendScript } from '@/services/print-start/send-script'
-import { typedIsStop, typedStartsPrint } from '@/services/print-start/typed'
+import { typedIsStop } from '@/services/print-start/typed'
 import { Globals } from '@/globals'
 import type { DinamicScroller } from 'vue-virtual-scroller'
 import { DynamicScroller, DynamicScrollerItem } from '@/util/list-scroller'
@@ -75,7 +85,7 @@ import type { UpdateResponse } from '@/store/version/types'
     DynamicScrollerItem
   }
 })
-export default class Console extends Mixins(StateMixin) {
+export default class Console extends Mixins(TypedCommandsMixin) {
   @Prop({ type: [Array<ConsoleEntry>, Array<UpdateResponse>], default: () => [] })
   readonly items!: ConsoleEntry[] | UpdateResponse[]
 
@@ -193,11 +203,9 @@ export default class Console extends Mixins(StateMixin) {
       const how = { store: this.$store, echo: (line: string) => this.addConsoleEntry(line) }
       if (typedIsStop(command)) {
         sendScript(how, command, undefined)
-      } else if (typedStartsPrint(command)) {
-        // A typed start is checked against the printer first; the line stays in the box if it is not sent.
-        if (!await sendScript(how, command).sent) return
       } else {
-        this.sendGcode(command)
+        const current = () => this.currentCommand === command
+        if (!await this.sendTypedGcode(command, { expired: pressOn(this.$el), current })) return
       }
       this.currentCommand = ''
     }

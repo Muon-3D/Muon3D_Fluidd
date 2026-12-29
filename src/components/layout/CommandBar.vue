@@ -81,7 +81,8 @@
             @mousemove="selected = i"
             v-stop-on-landing="command.id === 'estop'"
             v-stop-press="command.id === 'estop' ? () => aimAt(command) : null"
-            @click="command.id !== 'estop' && runAt(i)"
+            v-command-press="command.id === 'send-gcode' || command.id.startsWith('macro-')"
+            @click="command.id !== 'estop' && runAt(i, $event)"
           >
             <span class="command-bar__icon">
               <frame-icon
@@ -167,7 +168,7 @@ import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import stopPress from '@/directives/stop-press'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
-import { macroGroupOf } from '@/services/macros/arrange'
+import { partsGate } from '@/services/setup-anim/gate'
 import type { MoonrakerRootFile } from '@/store/files/types'
 import { GROUPS, V3_GROUPS, ago, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
 import { controlHomeV3, helpEnabled, searchLabel } from '@/services/flags'
@@ -344,13 +345,15 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return Object.assign(() => this.runCommand(command), { printer: command.printer })
   }
 
-  runAt (i: number) {
-    return this.runCommand(this.results[i])
+  runAt (i: number, event?: Event) {
+    return this.runCommand(this.results[i], event)
   }
 
-  async runCommand (command: Command | undefined) {
+  async runCommand (command: Command | undefined, event?: Event) {
     if (!command) return
-    if (await command.run() !== false) this.open = false
+    const result = event ? command.run(event) : command.run()
+    if (partsGate.pending) this.open = false
+    if (await result !== false) this.open = false
   }
 
   go (path: string) {
@@ -371,10 +374,10 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       hint: this.waitingFor ?? this.printerName ?? undefined,
       icon: 'console',
       verb: 'Send',
-      run: () => {
+      run: event => {
         // A start is checked first, for up to 3 s: the palette closes at the press, so nothing covers the stop.
         if (!this.waitingFor && typedStartsPrint(gcode)) this.open = false
-        return this.sendTypedGcode(gcode)
+        return this.sendTypedGcode(gcode, { event, current: () => this.gcode === gcode })
       }
     }]
   }
@@ -505,7 +508,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return list
   }
 
-  runPaletteCommand (target: string, send: () => void, available: () => boolean = () => true, klipperRequired = true): boolean {
+  runPaletteCommand (target: string, send?: () => void, available: () => boolean = () => true, klipperRequired = true): boolean {
     this.commandRefusal = target !== this.paletteTarget()
       ? 'Not sent. The selected printer changed. Try again.'
       : !this.inPrinter || !this.commandControlAvailable
@@ -516,7 +519,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
                 ? 'Not sent. The printer state changed. Try again.'
                 : ''
     if (this.commandRefusal) return false
-    send()
+    send?.()
     return true
   }
 
@@ -617,9 +620,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   get macroCommands (): Command[] {
     if (!this.inPrinter || !this.commandControlAvailable || !this.klippyReady) return []
     const target = this.paletteTarget()
-    const printing = this.printerPrinting || this.printerPaused
-    // Moving the toolhead is off while printing (KAN-2606): the macros that are plain moves are not offered.
-    const macros = visibleMacros(this.$store.getters['macros/getVisibleMacros'] as MacroGroup[]).filter(m => !(printing && macroGroupOf(m.name) === 'moving'))
+    const macros = visibleMacros(this.$store.getters['macros/getVisibleMacros'] as MacroGroup[])
     return macros.map(m => ({
       id: `macro-${m.name}`,
       group: 'Quick commands' as const,
@@ -628,7 +629,10 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       words: 'macro run',
       verb: 'Run',
       icon: 'console',
-      run: () => this.runPaletteCommand(target, () => this.sendGcode(m.name.toUpperCase()))
+      run: event => {
+        if (!this.runPaletteCommand(target)) return false
+        return this.sendTypedGcode(m.name.toUpperCase(), { event, current: () => target === this.paletteTarget() })
+      }
     }))
   }
 

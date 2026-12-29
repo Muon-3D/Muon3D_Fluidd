@@ -31,7 +31,7 @@ export interface Command {
   /** The printer it is about, for the notice when a stop can't be sent. */
   printer?: string;
   /** False keeps the palette open after a refusal or cancelled confirmation. */
-  run: () => void | boolean | Promise<void | boolean>;
+  run: (event?: Event) => void | boolean | Promise<void | boolean>;
 }
 
 export interface Segment {

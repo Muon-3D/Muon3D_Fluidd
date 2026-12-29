@@ -1,0 +1,136 @@
+import type TypedCommandsMixin from '@/mixins/typed-commands'
+import { inspectTypedGcode } from '@/services/console/typed-gcode'
+import { macroTitle } from '@/services/macros/arrange'
+import { commandReader } from '@/services/macros/moves'
+import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
+import { interruptMark } from '@/services/print-start/interrupt'
+import { sendScript } from '@/services/print-start/send-script'
+import { typedStartsPrint } from '@/services/print-start/typed'
+import { needParts } from '@/services/setup-anim/gate'
+import { missingFor } from '@/services/setup-anim/parts'
+import { atWork, paused } from '@/services/setup-anim/readiness'
+import { CHANGED, commandSession, explain, LATE_MOVE, runMovement } from './movement'
+import { pressFor, type Expired } from './press'
+
+export interface CommandOptions {
+  event?: Event
+  expired?: Expired
+  current?: () => boolean
+  prompt?: string
+  label?: string
+  send?: (code: string) => void
+}
+
+function linesOf (status: unknown, script: string, prompt?: string) {
+  const read = commandReader(status)
+  const lines = script.split('\n').map(line => ({ line, check: read(line) }))
+  // A printer may name the macro behind Cancel anything. Never extend that
+  // privilege to the other lines of a script on the same button.
+  if (prompt && /^cancel\b/i.test(prompt.trim()) && lines.filter(l => l.check).length === 1) {
+    const check = lines.find(l => l.check)?.check
+    if (check) check.immediate = true
+  }
+  return lines
+}
+
+export function hasImmediate (status: unknown, script: string, prompt?: string) {
+  return linesOf(status, script, prompt).some(l => l.check?.immediate)
+}
+
+/** Called only after the existing whole-submission stop path. */
+export async function checkedCommand (vm: TypedCommandsMixin, script: string, options: CommandOptions = {}): Promise<boolean> {
+  const prompt = options.prompt !== undefined
+  const status = () => vm.$store.state.printer?.printer
+  const expired = options.expired ?? pressFor(options.event)
+  const session = commandSession(vm)
+  const lines = linesOf(status(), script, options.prompt)
+  const urgent = lines.filter(l => l.check?.immediate)
+  const rest = lines.filter(l => !l.check?.immediate)
+  const refuse = (reason: string) => explain(vm, urgent.length ? 'The rest was not sent. ' + reason : reason)
+  const allowed = vm.commandControlAvailable
+  const post = options.send ?? (line => vm.sendGcode(line))
+
+  // Each urgent instruction leaves in order, in this tick. A macro is one
+  // instruction. Its body is only read, never sent or split by Control.
+  if (allowed || (prompt && vm.noControlReason === CHECKING_RIGHTS)) {
+    for (const { line } of urgent) post(line)
+    if (urgent.length && !rest.some(l => l.check)) return true
+  }
+  if (!allowed) {
+    if (prompt && vm.noControlReason === CHECKING_RIGHTS && urgent.length) return refuse(vm.noControlReason)
+    vm.commandRefusal = 'Not sent. ' + vm.noControlReason
+    return false
+  }
+
+  const code = rest.map(l => l.line).join('\n')
+  const mark = interruptMark()
+  const definition = JSON.stringify(rest.map(l => l.check?.bodies))
+  const current = () => {
+    if (session !== commandSession(vm) || !vm.commandControlAvailable || options.current?.() === false) return false
+    const read = commandReader(status())
+    return definition === JSON.stringify(rest.map(l => read(l.line)?.bodies))
+  }
+
+  // Keep the console's sensor, recovery and restart checks on the remainder.
+  const preflight = () => {
+    const batch = inspectTypedGcode(code, status()?.configfile)
+    if (batch.refusal) return batch.refusal
+    if (batch.savesConfig && (!vm.klippyConnected || !vm.klippyReady)) return 'Not sent. Klipper must be running to save settings.'
+    if (!vm.klippyConnected && !batch.onlyRestarts) return 'Not sent. Klipper is not connected.'
+    return vm.klippyHalted && !batch.onlyRecovery ? vm.haltedRefusal : ''
+  }
+  if (!prompt) {
+    const reason = preflight()
+    if (reason) return refuse(reason)
+    if (inspectTypedGcode(code, status()?.configfile).restarts && !await vm.confirmCommandRestart()) {
+      return urgent.length ? refuse(vm.commandRefusal || 'Restart was not confirmed.') : false
+    }
+  }
+
+  const starts = typedStartsPrint(code)
+  const moves = rest.flatMap(({ check }) => {
+    if (!check?.action || check.action === 'print') return []
+    // An active filament change and the printer's own pause workflow belong
+    // to Klipper. A separate Home or jog still has to pass the move checks.
+    if (paused(status(), vm.printerState) && (prompt || check.filament)) return []
+    return [check]
+  })
+  if (!starts && rest.some(l => l.check?.action === 'print')) return refuse('Start a print from Jobs.')
+  const ready = () => !current() ? CHANGED : prompt ? '' : preflight()
+  const send = (late: Expired) => {
+    if (mark !== interruptMark()) return false
+    const reason = ready()
+    if (reason) return refuse(reason)
+    if (late() && (moves.length || starts)) return refuse(LATE_MOVE)
+    if (!starts) {
+      post(code)
+      return true
+    }
+    // File starts and M24 still go through the printer and queue checks.
+    const { sent } = sendScript({
+      store: vm.$store, echo: line => vm.addConsoleEntry(line),
+      still: () => !late() && current()
+    }, code)
+    return Promise.resolve(sent).then(ok => {
+      if (!ok && urgent.length && mark === interruptMark()) return refuse('The printer did not confirm the start.')
+      return ok
+    })
+  }
+
+  const move = moves.find(m => m.action === 'home') ?? moves[0]
+  if (move?.action) {
+    return runMovement(vm, move.action, send, {
+      label: options.label || macroTitle(move.name) || 'app.fitted.move', uncertain: moves.some(m => m.uncertain),
+      expired, refusal: ready, refuse
+    })
+  }
+  if (starts && !atWork(status(), vm.printerState) && missingFor(status(), 'print').length) {
+    if (expired()) return refuse(LATE_MOVE)
+    return new Promise(resolve => {
+      needParts(status(), 'print', late => resolve(send(late)), '', () => {
+        resolve(mark === interruptMark() && urgent.length ? refuse('The start was not confirmed.') : false)
+      })
+    })
+  }
+  return send(expired)
+}

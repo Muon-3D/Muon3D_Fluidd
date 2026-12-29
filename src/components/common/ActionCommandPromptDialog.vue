@@ -22,9 +22,10 @@
         type="button"
         class="cbtn cbtn--wide"
         :class="tint(item.color)"
-        :disabled="!commandControlAvailable && !isStop(item)"
+        v-command-press
+        :disabled="locked(item)"
         :data-tid="`printer-prompt-item-${index}`"
-        @click="handleClick(item)"
+        @click="handleClick(item, $event)"
       >
         {{ item.text }}
       </button>
@@ -38,6 +39,13 @@
       {{ noControlReason }}
     </p>
 
+    <p
+      v-if="commandRefusal"
+      class="m3-dlg__text"
+      role="alert"
+    >
+      {{ commandRefusal }}
+    </p>
     <template
       v-if="dialog.footerButtons.length"
       #actions
@@ -48,9 +56,10 @@
         type="button"
         class="cbtn"
         :class="tint(button.color, true)"
-        :disabled="!commandControlAvailable && !isStop(button)"
+        v-command-press
+        :disabled="locked(button)"
         :data-tid="`printer-prompt-button-${index}`"
-        @click="handleClick(button)"
+        @click="handleClick(button, $event)"
       >
         {{ button.text }}
       </button>
@@ -59,9 +68,10 @@
 </template>
 
 <script lang="ts">
-import { holdCommand } from '@/services/control/movement'
+import { checkedCommand, hasImmediate } from '@/services/control/checked-command'
+import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { typedIsStop } from '@/services/print-start/typed'
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import type { PromptDialog, PromptDialogButton } from '@/store/console/types'
 import { printerNameParts } from '@/util/printer-name'
@@ -88,8 +98,8 @@ export default class ActionCommandPromptDialog extends Mixins(TypedCommandsMixin
 
   set open (value: boolean) {
     if (value) return
-    if (!this.commandControlAvailable) this.closedHere = this.dialog
-    else {
+    this.closedHere = this.dialog
+    if (this.commandControlAvailable) {
       this.sendGcode('RESPOND TYPE=command MSG="action:prompt_end"')
     }
   }
@@ -109,20 +119,25 @@ export default class ActionCommandPromptDialog extends Mixins(TypedCommandsMixin
     }
   }
 
-  isStop (button: PromptDialogButton) {
-    return typedIsStop(button.command || button.text)
+  @Watch('dialog')
+  clearRefusal () { this.commandRefusal = '' }
+
+  locked (button: PromptDialogButton) {
+    const command = button.command || button.text
+    if (this.commandControlAvailable || typedIsStop(command)) return false
+    return this.noControlReason !== CHECKING_RIGHTS || !hasImmediate(this.$store.state.printer?.printer, command, button.text)
   }
 
-  handleClick (button: PromptDialogButton) {
+  handleClick (button: PromptDialogButton, event?: Event) {
     const command = button.command || button.text
-    if (!typedIsStop(command)) {
-      if (!this.commandControlAvailable) return
-      const dialog = this.dialog
-      if (holdCommand(this, command, () => {
-        if (this.open && dialog === this.dialog && command === (button.command || button.text)) this.handleClick(button)
-      })) return
-    }
-    this.sendGcode(command)
+    if (typedIsStop(command)) return this.sendGcode(command)
+    this.commandRefusal = ''
+    const dialog = this.dialog
+    return checkedCommand(this, command, {
+      event, prompt: button.text,
+      current: () => !dialog || (dialog.open && dialog !== this.closedHere && dialog === this.dialog &&
+        command === (button.command || button.text) && (dialog.items.includes(button as PromptDialog['items'][number]) || dialog.footerButtons.includes(button)))
+    })
   }
 }
 </script>

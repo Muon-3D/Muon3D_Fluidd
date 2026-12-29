@@ -24,7 +24,8 @@
           :disabled="disabled(m)"
           :title="m.description || m.name"
           :data-tid="`console-macro-${m.name}`"
-          @click="$emit('run', m)"
+          v-command-press
+          @click="$emit('run', m, $event)"
         >
           <span class="cmac__name">{{ m.name }}</span>
           <frame-icon
@@ -46,11 +47,12 @@
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import MacrosMixin, { type ShownMacro } from '@/mixins/macros'
+import { commandPress } from '@/services/control/press'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 
 /** A short list of the macros you'd reach for. Tapping one runs it, or, if it needs values, puts it in the line to fill in. */
-@Component({})
+@Component({ directives: { commandPress } })
 export default class ConsoleMacros extends Mixins(MacrosMixin) {
   @Prop({ type: Boolean, default: false }) readonly locked!: boolean
   @Prop({ type: Boolean, default: false }) readonly busy!: boolean

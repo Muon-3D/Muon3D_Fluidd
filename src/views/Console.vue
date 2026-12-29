@@ -129,7 +129,8 @@
             :disabled="chipOff(q)"
             :title="chipTitle(q)"
             :data-tid="`console-quick-${q.command}`"
-            @click="tapQuick(q)"
+            v-command-press
+            @click="tapQuick(q, $event)"
           >
             {{ chipLabel(q) }}
           </button>
@@ -188,6 +189,7 @@
           </ul>
           <form
             class="cons__send"
+            v-command-press
             @submit.prevent="send"
           >
             <span aria-hidden="true">›</span>
@@ -257,8 +259,7 @@
 
 <script lang="ts">
 import { typedIsStop } from '@/services/print-start/typed'
-import { macroBody } from '@/services/macros/moves'
-import { holdCommand } from '@/services/control/movement'
+import { hasImmediate } from '@/services/control/checked-command'
 import { Component, Mixins, Ref, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
 import FilesMixin from '@/mixins/files'
@@ -540,8 +541,8 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
   }
 
   /** A chip set to "Put it in the input" fills the line to be edited; the rest send. */
-  tapQuick (q: QuickCommand) {
-    if (q.send) { this.sendNow(q.command); return }
+  tapQuick (q: QuickCommand, event?: Event) {
+    if (q.send) { this.sendNow(q.command, event); return }
     this.command = q.command
     this.open = false
     this.$nextTick(() => (this.$refs.input as HTMLInputElement | undefined)?.focus())
@@ -575,6 +576,8 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
     const word = firstWord(chip.command)
     const q = QUICK_RULES[word] ?? { moves: false, homed: false }
     if (!chip.send) return this.commandControlAvailable ? '' : 'You can only send when you can control this printer'
+    if (typedIsStop(chip.command)) return ''
+    if (this.commandControlAvailable && hasImmediate(this.$store.state.printer.printer, chip.command)) return ''
     // After a shutdown or error only a chip made wholly of recovery commands goes (KAN-2040).
     if (this.klippyHalted) {
       if (!this.commandControlAvailable) return 'You can only send when you can control this printer'
@@ -596,26 +599,23 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
   }
 
   /** A tap on a chip goes the way a typed line does: same checks, same restart confirm. */
-  async sendNow (gcode: string) {
-    if (holdCommand(this, gcode, () => this.sendNow(gcode))) return
-    if (!await this.sendTypedGcode(gcode)) return
+  async sendNow (gcode: string, event?: Event) {
+    if (!await this.sendTypedGcode(gcode, { event })) return
     this.$store.dispatch('console/onUpdateCommandHistory', [gcode, ...this.history].slice(0, this.prefs.historyCount))
     this.toLatest(true)
   }
 
   /** A macro with no values runs; one that needs values goes in the line to be filled in. */
-  onMacro (macro: ShownMacro) {
-    if (!macro.params.length) { this.sendNow(macro.name); return }
+  onMacro (macro: ShownMacro, event?: Event) {
+    if (!macro.params.length) { this.sendNow(macro.name, event); return }
     this.command = `${macro.name} `
     this.open = false
     this.$nextTick(() => (this.$refs.input as HTMLInputElement | undefined)?.focus())
   }
 
-  async send () {
+  async send (event?: Event) {
     const gcode = this.command.trim()
-    if (!typedIsStop(gcode) && macroBody(this.$store.state.printer.printer, this.typedCommand) &&
-      holdCommand(this, gcode, () => { if (this.command.trim() === gcode) this.send() })) return
-    if (!await this.sendTypedGcode(gcode)) return
+    if (!await this.sendTypedGcode(gcode, { event, current: () => this.command.trim() === gcode })) return
     this.$store.dispatch('console/onUpdateCommandHistory', [gcode, ...this.history].slice(0, this.prefs.historyCount))
     this.command = ''
     this.back = -1

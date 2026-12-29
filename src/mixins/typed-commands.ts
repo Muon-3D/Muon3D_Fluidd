@@ -2,8 +2,10 @@ import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { printerAtWork } from '@/services/updates/after-print'
 import { sendScript } from '@/services/print-start/send-script'
-import { typedIsStop, typedStartsPrint } from '@/services/print-start/typed'
-import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
+import { typedIsStop } from '@/services/print-start/typed'
+import { checkedCommand, type CommandOptions } from '@/services/control/checked-command'
+import { commandPress } from '@/services/control/press'
+import { RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
 import { printerNameParts } from '@/util/printer-name'
@@ -50,7 +52,7 @@ function rightsPending (flags: ControlFlags, apiUrl?: string): boolean {
 export const NO_CONTROL = 'Connect to a printer you can control first.'
 
 /** Typed entry points share this preflight/send path; panel-generated G-code stays in StateMixin. */
-@Component
+@Component({ directives: { commandPress } })
 export default class TypedCommandsMixin extends Mixins(StateMixin) {
   commandRefusal = ''
 
@@ -125,7 +127,7 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     return !this.commandRefusal
   }
 
-  async sendTypedGcode (gcode: string): Promise<boolean> {
+  async sendTypedGcode (gcode: string, options?: CommandOptions): Promise<boolean> {
     this.commandRefusal = ''
     // A typed M112 is an emergency stop, so none of the checks below apply to it: they are about commands (KAN-12607).
     if (typedIsStop(gcode)) {
@@ -133,50 +135,6 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
       return true
     }
     if (!gcode.trim()) return false
-    if (!this.commandControlAvailable) {
-      this.commandRefusal = `Not sent. ${this.noControlReason}`
-      return false
-    }
-    const batch = inspectTypedGcode(gcode, this.$store.state.printer.printer.configfile)
-    this.commandRefusal = batch.refusal ?? ''
-    if (this.commandRefusal) return false
-    if (batch.savesConfig && (!this.klippyConnected || !this.klippyReady)) {
-      this.commandRefusal = 'Not sent. Klipper must be running to save settings.'
-      return false
-    }
-    if (!this.klippyConnected && !(batch.restarts && batch.onlyRestarts)) {
-      this.commandRefusal = 'Not sent. Klipper is not connected.'
-      return false
-    }
-    if (this.klippyHalted && !batch.onlyRecovery) {
-      this.commandRefusal = this.haltedRefusal
-      return false
-    }
-    if (batch.restarts && !await this.confirmCommandRestart()) return false
-    if (batch.savesConfig && (!this.klippyConnected || !this.klippyReady)) {
-      this.commandRefusal = 'Not sent. Klipper must be running to save settings.'
-      return false
-    }
-    if (!this.klippyConnected && !batch.onlyRestarts) {
-      this.commandRefusal = 'Not sent. Klipper is not connected.'
-      return false
-    }
-    if (this.klippyHalted && !batch.onlyRecovery) {
-      this.commandRefusal = this.haltedRefusal
-      return false
-    }
-    // Re-read config after a confirmation as well as connection, identity and busy state.
-    this.commandRefusal = inspectTypedGcode(gcode, this.$store.state.printer.printer.configfile).refusal ?? ''
-    if (this.commandRefusal) return false
-    if (typedStartsPrint(gcode)) {
-      const target = this.commandTarget
-      return sendScript({
-        store: this.$store,
-        echo: line => this.addConsoleEntry(line),
-        still: () => target === this.commandTarget && this.commandControlAvailable
-      }, gcode).sent
-    }
-    this.sendGcode(gcode)
-    return true
+    return checkedCommand(this, gcode, options)
   }
 }
