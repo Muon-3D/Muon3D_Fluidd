@@ -39,6 +39,8 @@ printer before trusting it. This page says what holds that, and what to do when 
      earlier, beside a stop or for a stop sent again, counts as well, also after that second and after "Stopped" by another
      press's word: another printer named there takes "Stopped" back, until `mayTakeBackUntil` (KAN-14583; see the list of
      what one way learns and another reads, below).
+     After a press that ended not confirmed, another printer that answers late that it took the stop is named too: words only,
+     and only on that press's own notice.
    - Only the id a press had confirms it. A printer whose id is learned meanwhile gets the stop too, and is said to have
      stopped by its own name; the one that was pressed is then "not confirmed". The same goes for another press's word.
    - A printer saved without an id is not called stopped where the one that answers has an id another saved entry holds, or
@@ -88,6 +90,7 @@ printer before trusting it. This page says what holds that, and what to do when 
      came late (`withdraw`, `lateWord`). A guard on `over` may stand only in front of a send or a note for another press.
      Where "Stopped" stands and an answer that came once the press was over names another printer that took the stop,
      the notice names that printer beside it. Words only.
+     After a press that ended not confirmed, such a printer is named as well (`lateWord`): words only.
    - `stoppedAt` (`printerStopped`): the printers that have said, by their own word, that they stopped, for as long as the
      page is open. What goes by such a printer's key ends, in this press and in any other under way, and a later press goes
      by that key only where it was kept after that. That is a proven stop of that printer, never of another.

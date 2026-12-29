@@ -1276,9 +1276,17 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const lateWord = (address: string, found: Who) => {
       if (found.who !== 'other') return
       noteSaid(address, found.id, found.name)
-      if (!done) return
-      if (stands()) sayTookToo(found.name)
+      // Ended not confirmed: the other printer that took it is named, on this press's own notice only.
+      if (!done) {
+        judgeStranger(found.name, found.id)
+        if (shown === press) {
+          show('failed', press.target, other, 'elsewhere', false, sentTo())
+          sayStranger()
+        }
+        return
+      }
       withdraw(address)
+      if (stands()) sayTookToo(found.name)
     }
 
     /** Not called stopped yet: a printer tried by a kept key has not answered (`heldWord`). */
@@ -1684,15 +1692,20 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       sayStranger()
     }
 
-    /** Another printer took the stop at `address`: said at once, and loudly, unless the one meant has confirmed another way. */
-    const someoneElse = (address: string, name: string | null, id?: string) => {
+    /** What the notice says of the printer that took it, by its id and what it calls itself (`sayStranger`). Words only. */
+    const judgeStranger = (name: string | null, id?: string) => {
       stranger = isAfresh(id)
       // A default name is no name of its own (`realName`): then nothing tells it from the one meant, and no other one is said.
       strangerName = stranger && name && stopName(name) !== NO_NAME && !!realName({ apiUrl, name }) ? stopName(name) : ''
       strangerKnown = stranger && !!id && knownOther(id)
-      const meant = target.savedName ?? target.name
       strangerIsNamesake = stranger && !strangerKnown && !!ownId && isNamesake(name)
       other = calledInstead(name)
+    }
+
+    /** Another printer took the stop at `address`: said at once, and loudly, unless the one meant has confirmed another way. */
+    const someoneElse = (address: string, name: string | null, id?: string) => {
+      judgeStranger(name, id)
+      const meant = target.savedName ?? target.name
       elsewhere.add(address)
       if (target.id && !stranger) savedOtherAt.add(address)
       // What took the stop there was not this one: it settles nothing once a kept key's printer has stopped.
