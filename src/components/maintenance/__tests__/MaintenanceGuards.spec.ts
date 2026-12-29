@@ -7,6 +7,10 @@ import MeshProfiles from '../MeshProfiles.vue'
 import { panelStore, panelStubs, waits } from '@/components/control/__tests__/panel-fixture'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
+import { httpClientActions } from '@/api/httpClientActions'
+import { fresh } from '@/services/print-start/__tests__/fresh'
+import { EventBus } from '@/eventBus'
+import { answerParts, clearPending, partsGate } from '@/services/setup-anim/gate'
 import { running } from '@/services/maintenance/running'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn(), printerQueryEndstops: vi.fn() }))
@@ -189,4 +193,58 @@ it('checks parts before recording and sending a bed mesh', async () => {
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   expect(running.check).toBeNull()
   wrapper.destroy()
+})
+
+it.each(['probe', 'bedMesh', 'firstLayer', 'shaper', 'pid'])('uses one confirmation, one parts answer and one fresh read for %s', async id => {
+  vi.useFakeTimers()
+  const { wrapper, vm, store, confirm } = show(id === 'probe' ? ProbeCard : MaintenanceCalibration)
+  try {
+    const machine = { missing: { home_z: ['plate_absent'], home_xy: [] } }
+    Vue.set(store.state.printer.printer, 'm1_machine', machine)
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: machine })
+    const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(answer as never)
+    if (id === 'probe') await vm.checkAccuracy()
+    else await vm.runCheck(vm.checks.find((r: any) => r.id === id))
+    expect(read).not.toHaveBeenCalled()
+    expect(partsGate.pending).toMatchObject({ action: 'home', uncertain: true })
+    const pending = partsGate.pending!
+    machine.missing.home_z = []
+    await Vue.nextTick()
+    expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+    answerParts(pending, () => false)
+    answerParts(pending, () => false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(read).toHaveBeenCalledOnce()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(socket.printerGcodeScript).toHaveBeenCalledOnce()
+    if (id !== 'probe') expect(running.check?.id).toBe(id)
+  } finally {
+    wrapper.destroy()
+    clearPending()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  }
+})
+
+it.each(['probe', 'bedMesh'])('explains a newly reported sensor fault before %s and records no check', async id => {
+  vi.useFakeTimers()
+  const { wrapper, vm, store } = show(id === 'probe' ? ProbeCard : MaintenanceCalibration)
+  try {
+    Vue.set(store.state.printer.printer, 'm1_machine', { missing: { home_z: [] } })
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: { missing: { home_z: ['load_cell_fault'] } } })
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue(answer as never)
+    const say = vi.spyOn(EventBus, '$emit')
+    if (id === 'probe') await vm.checkAccuracy()
+    else await vm.runCheck(vm.checks.find((r: any) => r.id === id))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+    expect(running.check).toBeNull()
+    expect(say).toHaveBeenCalledWith(expect.stringMatching(/load cell/i), expect.anything())
+  } finally {
+    wrapper.destroy()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  }
 })
