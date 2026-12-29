@@ -128,3 +128,135 @@ for (const [width, height] of sizes) {
     })
   })
 }
+
+const longName = 'W'.repeat(40)
+
+async function namedRow (stop: Locator) {
+  await expect(stop).toHaveAccessibleName(`Emergency stop, ${longName}`)
+  await whole(stop)
+  await expect.poll(() => stop.evaluate(el => {
+    const menu = el.closest('.v-menu__content')!.getBoundingClientRect()
+    const row = el.getBoundingClientRect()
+    const icon = el.querySelector('.stop-octagon')!.getBoundingClientRect()
+    const label = el.querySelector('.home-card-menu__label, .menu-estop__title, .stop-menu__title, .acct-menu__title')!
+    const text = label.firstChild!
+    const range = document.createRange()
+    const action = 'Emergency stop'
+    const start = text.textContent!.indexOf(action)
+    range.setStart(text, start)
+    range.setEnd(text, start + action.length)
+    const hit = (x: number, y: number) => el.contains(document.elementFromPoint(x, y))
+    const clear = (r: DOMRect) => r.width > 0 && r.height > 0 && r.top >= row.top && r.bottom <= row.bottom &&
+      r.left >= row.left && r.right <= row.right &&
+      [r.left + 1, r.right - 1].every(x => hit(x, r.top + r.height / 2))
+    const lines = [...range.getClientRects()]
+    return {
+      wide: Math.abs(menu.left - 8) < 1 && Math.abs(menu.right - document.documentElement.clientWidth + 8) < 1,
+      edges: [row.left + 6, row.right - 6].every(x => [row.top + 6, row.bottom - 6].every(y => hit(x, y))),
+      icon: clear(icon),
+      action: lines.length > 0 && lines.every(r => clear(r) && r.bottom <= label.getBoundingClientRect().bottom + 1),
+      clamped: getComputedStyle(label).webkitLineClamp === String([222, 230].includes(innerHeight) ? 5 : 3),
+      enlarged: getComputedStyle(label).fontSize === '21px',
+      noSideClip: label.scrollWidth <= label.clientWidth + 1
+    }
+  })).toEqual({ wide: true, edges: true, icon: true, action: true, clamped: true, enlarged: true, noSideClip: true })
+}
+
+for (const [width, height] of [[320, 222], [320, 223], [568, 160], [600, 230], [600, 231]]) {
+  test.describe(`40 characters at 150% in ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } })
+
+    test.describe('printers', () => {
+      test.use({ signedIn: true })
+      for (const view of ['cards', 'list']) {
+        test(`${view} keeps the action and octagon whole`, async ({ page }) => {
+          const nearby = NEARBY.map((p, i) => i === 1 ? { ...p, name: longName } : p)
+          const { sent } = await threeNearby(page, view, nearby)
+          await enlarge(page)
+          const dots = page.locator(`.printer-more[aria-label$=" ${longName}"]:visible`).first()
+          await dots.tap()
+          const row = page.getByTestId(view === 'cards' ? 'card-menu-estop' : 'menu-estop')
+          await namedRow(row)
+          const before = await row.boundingBox()
+          await row.tap()
+          await expect.poll(() => sent.length).toBeGreaterThan(0)
+          expect([...new Set(sent)]).toEqual([nearby[1].at])
+          await expect(row).toBeHidden()
+          await dots.press('Enter')
+          await namedRow(row)
+          await expect(page.getByTestId('stop-notice')).toBeVisible()
+          expect(await row.boundingBox()).toEqual(before)
+        })
+      }
+    })
+
+    for (const signedIn of [false, true]) {
+      test.describe(signedIn ? 'header menu' : 'account menu', () => {
+        test.use({ signedIn })
+        test('keeps the action and octagon whole', async ({ page }) => {
+          const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+          printer.state.answers['printer.emergency_stop'] = 'ok'
+          await page.goto('/settings/appearance')
+          await ready(page)
+          await page.evaluate(async name => {
+            const store = (document.querySelector('.v-application') as any).__vue__.$store
+            const { localSession } = await import(/* @vite-ignore */ ['', 'src', 'services/muon-cloud/local-session.ts'].join('/'))
+            const { apiUrl, instances } = store.state.config
+            for (const entry of [...instances, localSession.instance]) {
+              if (entry?.apiUrl === apiUrl) Object.assign(entry, { name, ownName: name })
+            }
+            store.commit('config/setUiSettings', { general: { instanceName: name } })
+          }, longName)
+          await enlarge(page)
+          const dots = page.locator('.app-header [data-stop-menu]:visible')
+          const row = page.locator(signedIn ? '.stop-menu__stop:visible' : '.acct-menu__stop:visible')
+          await dots.tap()
+          await namedRow(row)
+          const before = await row.boundingBox()
+          await row.tap()
+          await expect.poll(() => printer.called('printer.emergency_stop').length).toBeGreaterThan(0)
+          await expect(row).toBeHidden()
+          await dots.tap()
+          await namedRow(row)
+          await expect(page.getByTestId('stop-notice')).toBeVisible()
+          expect(await row.boundingBox()).toEqual(before)
+        })
+      })
+    }
+  })
+}
+
+for (const layer of ['search', 'switcher']) {
+  test.describe(`header stop with ${layer} open`, () => {
+    test.use({ viewport: { width: 568, height: 160 } })
+
+    test('shows NOT reached without manual dismissal', async ({ page, open }) => {
+      const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      printer.state.dropOn['printer.emergency_stop'] = true
+      await page.route('**/printer/emergency_stop*', route => route.abort())
+      await open('/wifi')
+      await enlarge(page)
+      if (layer === 'search') {
+        await page.keyboard.press('Control+k')
+        await page.getByTestId('command-bar').locator('input').fill('Emergency stop')
+        await expect(page.getByTestId('command-estop')).toBeVisible()
+      } else await page.getByTestId('printer-switch').first().tap()
+      const panel = page.getByTestId(layer === 'search' ? 'command-bar' : 'find-printer')
+      await expect(panel).toBeVisible()
+      await whole(headerStop(page))
+      await headerStop(page).tap()
+      await expect.poll(() => printer.called('printer.emergency_stop').length).toBeGreaterThan(0)
+      // A lost reply is normally unconfirmed. Supply the requested verdict
+      // after the real press so this probe exercises its visibility.
+      await page.evaluate(async () => {
+        const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+        Object.assign(stopState, { phase: 'failed', why: 'unreachable', trying: false })
+      })
+      await expect(panel).toBeHidden()
+      const verdict = page.locator('.stop-notice__strip b')
+      await expect(verdict).toHaveText('NOT reached')
+      await whole(verdict, 1)
+      await whole(page.getByTestId('stop-try-again'), 40)
+    })
+  })
+}
