@@ -503,8 +503,10 @@
     "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
     "src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts",
     "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+    "src/components/printers/__tests__/HomeCard.spec.ts",
     "src/components/printers/__tests__/NewKeyNote.spec.ts",
     "src/components/printers/__tests__/PrintersParts.spec.ts",
+    "src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts",
     "src/components/printers/__tests__/SamePrinterQuestion.spec.ts",
     "src/components/printers/__tests__/open-stays-put-13863.spec.ts",
     "src/components/settings/__tests__/OneLayoutSettings.spec.ts",
@@ -646,7 +648,9 @@
     "src/store/server/__tests__/bluetooth-state-first.spec.ts",
     "src/store/version/__tests__/updated-reload.spec.ts",
     "src/util/__tests__/reload-waits-for-stop.spec.ts",
-    "src/views/__tests__/SetupFind-14760.spec.ts"
+    "src/views/__tests__/Printers.quickActionGate.spec.ts",
+    "src/views/__tests__/SetupFind-14760.spec.ts",
+    "src/views/__tests__/SignedOut.spec.ts"
   ],
   "unsteady": [
     {

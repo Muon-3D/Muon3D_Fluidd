@@ -10,7 +10,7 @@ e2e/connections/auto-settles-14567.spec.ts :: KAN-14567: the stop closes a half-
 e2e/connections/auto-settles-14567.spec.ts :: KAN-14567: the stop reaches the same host while Connect locally awaits HTTP identity
 e2e/connections/back-elsewhere.spec.ts :: KAN-14142: a printer that comes back at another address is found by its name and opened there
 e2e/connections/closed.spec.ts :: no address outside this computer is reached, by a request or a WebSocket: refused at once
-e2e/connections/found-14760.spec.ts :: KAN-14760: Set up here finds the only new printer on a mixed network
+e2e/connections/found-14760.spec.ts :: KAN-14760: Set up here waits for a named choice at ${width}
 e2e/connections/found-14760.spec.ts :: KAN-14760: just the new printer offers setup and its card starts that printer
 e2e/connections/found-14760.spec.ts :: KAN-14760: the QR link never starts setup on a mismatched printer
 e2e/connections/found-14760.spec.ts :: KAN-14760: update recovery follows the reported version, affected ${affected}
@@ -132,6 +132,7 @@ e2e/control/connect-reach-2528-2530.spec.ts :: a printer the console calls offli
 e2e/control/connect-reach-2528-2530.spec.ts :: is the Bluetooth icon alone, named and with a tooltip
 e2e/control/connect-reach-2528-2530.spec.ts :: the same printer with no advert stays Offline (control)
 e2e/control/connecting-bounded-9445.spec.ts :: a cloud printer with no status reads Connecting, then Not reachable after the limit
+e2e/control/fast-fallback-9748.spec.ts :: KAN-14835: relay readings age in place without replacing print controls at ${width}
 e2e/control/fast-fallback-9748.spec.ts :: KAN-14835: the working relay survives a stale name and one address check
 e2e/control/fast-fallback-9748.spec.ts :: a printer on the account shows a temperature quickly over the cloud, with no plain request
 e2e/control/fast-fallback-9748.spec.ts :: a saved printer chosen without encryption a moment ago shows a temperature quickly
@@ -159,8 +160,9 @@ e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a saved page takes the secu
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a service error on a saved page leaves reachability unknown
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: pressing a saved card opens its page with local access ${mode}
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: signed out, the unlinked printer proves its identity before the first secure socket
+e2e/control/nearby-only-reload.spec.ts :: KAN-14831: Checking until the identity request fails at ${width}
 e2e/control/nearby-only-reload.spec.ts :: KAN-14831: first paint and late secure reply at width ${width}
-e2e/control/nearby-only-reload.spec.ts :: KAN-14835: a freshly listed printer with a silent secure name explains a power cycle
+e2e/control/nearby-only-reload.spec.ts :: KAN-14835: a silent name only suggests a power cycle after idle at ${width}
 e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
 e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
 e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
@@ -467,7 +469,9 @@ src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413: what "Connect anyway" risks stands beside it with "Why?" closed; the reason opens in place
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14831: a fresh link checks browser access without asking to connect
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14831: an unsaved page helps from the first render through silence, until a way answers
+src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14835: Wi-Fi guidance after %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14835: a saved link needs permission and a failure for its current name
+src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14835: newer local work vetoes an older idle observation and vice versa
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14835: power cycling is suggested only for a fresh unlinked listing with a failed name
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: a printer saved by its address alone
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: changes by itself when more is known
@@ -483,12 +487,41 @@ src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: several a
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: shows while the secure ways are still at work, and covers nothing else
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: shows without the internet, which is a reason of its own; not without any network
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: with nothing more than the reason known, "Try again" stays, and no button without words
+src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and keeps its stop first
+src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: keeps old %s readings and controls together
+src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: loss after a %s report keeps print actions and the offline detail
+src/components/printers/__tests__/HomeCard.spec.ts :: connects when the Bluetooth link is up and no route is active (KAN-10442)
+src/components/printers/__tests__/HomeCard.spec.ts :: disables Start print when %s
+src/components/printers/__tests__/HomeCard.spec.ts :: does not infer local discovery from a cached nearby record (host: %s)
+src/components/printers/__tests__/HomeCard.spec.ts :: does the same for an account printer when the browser has no network
+src/components/printers/__tests__/HomeCard.spec.ts :: is Offline, and not on this network, for an account printer when the browser has no network
+src/components/printers/__tests__/HomeCard.spec.ts :: is neither once the network is back
+src/components/printers/__tests__/HomeCard.spec.ts :: keeps the live relay route on an online card
+src/components/printers/__tests__/HomeCard.spec.ts :: leaves the percent to the timer pill when the time left is known, and says nothing when not printing
+src/components/printers/__tests__/HomeCard.spec.ts :: never puts the route line's Offline beside "On this network" (KAN-12442)
+src/components/printers/__tests__/HomeCard.spec.ts :: offers no live cloud or network route on an Offline card, though a relay session is up
+src/components/printers/__tests__/HomeCard.spec.ts :: omits a repeated offline label when last seen and file are unknown
+src/components/printers/__tests__/HomeCard.spec.ts :: opens the share intent for the selected printer without opening the printer
+src/components/printers/__tests__/HomeCard.spec.ts :: refuses ${id} before dispatch for a non-active card with role %s
+src/components/printers/__tests__/HomeCard.spec.ts :: renders a route-free %s card for detail %s
+src/components/printers/__tests__/HomeCard.spec.ts :: shows Offline when the page says so, whatever else the card holds
+src/components/printers/__tests__/HomeCard.spec.ts :: shows known Details for a %s printer without connecting
+src/components/printers/__tests__/HomeCard.spec.ts :: shows the link and lets the user disconnect it while on %s
+src/components/printers/__tests__/HomeCard.spec.ts :: shows the percent when a print has a percent but no time left
+src/components/printers/__tests__/HomeCard.spec.ts :: stays on this network, not Offline, while its own LAN probe answers with the browser offline
+src/components/printers/__tests__/HomeCard.spec.ts :: stays out of Offline over Bluetooth with the browser offline
+src/components/printers/__tests__/HomeCard.spec.ts :: uses the same route-aware open as Open, with Jobs as its destination
 src/components/printers/__tests__/NewKeyNote.spec.ts :: a press that was meant for something else is no answer; a key always is
 src/components/printers/__tests__/NewKeyNote.spec.ts :: in a list only the question is asked, and it is still called by both sentences
 src/components/printers/__tests__/NewKeyNote.spec.ts :: says what may have happened, by the saved name, and tells the page what the person said without opening the card
 src/components/printers/__tests__/NewKeyNote.spec.ts :: stands below the buttons of every card, so that none of them moves under a finger (KAN-13412)
 src/components/printers/__tests__/NewKeyNote.spec.ts :: takes no second answer while the saved printer is being asked
 src/components/printers/__tests__/NewKeyNote.spec.ts :: the older entry can be opened, and has its own menu with its own stop
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: no Start action when %s
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: no quick Start for an aged idle reading
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: keeps Start for a viewer: the gate only covers Pause and Resume
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: leaves a non-cloud (LAN) entry alone: %s stays
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: shows ${label} to a %s
 src/components/printers/__tests__/PrintersParts.spec.ts :: KAN-14760: the network card names its setup action and keeps the selected row
 src/components/printers/__tests__/PrintersParts.spec.ts :: falls back to what the page knows when no time is known
 src/components/printers/__tests__/PrintersParts.spec.ts :: has its title, a muted count and a note
@@ -507,6 +540,7 @@ src/components/printers/__tests__/PrintersParts.spec.ts :: reads its pill from t
 src/components/printers/__tests__/PrintersParts.spec.ts :: says when it was last seen, and in which group
 src/components/printers/__tests__/PrintersParts.spec.ts :: searches again from the sheet, but not while it is looking
 src/components/printers/__tests__/PrintersParts.spec.ts :: shows Connect over Bluetooth only where Web Bluetooth exists, else one quiet line (KAN-2470)
+src/components/printers/__tests__/PrintersParts.spec.ts :: shows textual heater states on print cards, discovered rows and offline rows
 src/components/printers/__tests__/PrintersParts.spec.ts :: shows the view switch without search or Add printer (KAN-12445), and says the count only to a screen reader (KAN-13415)
 src/components/printers/__tests__/PrintersParts.spec.ts :: still only says what it is when the sighting has no id to pair with
 src/components/printers/__tests__/PrintersParts.spec.ts :: waits while a control is busy, so a second click is not sent
@@ -1681,6 +1715,9 @@ src/services/muon-cloud/__tests__/direct-address.spec.ts :: what to do next when
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: where it was looked for, and what to do next
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: with no id nothing is proven, and the first answer is taken as before
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: without that press asks the network nothing and opens nothing, for a printer with no secure way too (KAN-13413)
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: Offline with last seen survives a same-internet listing and local silence
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: Only a failed check turns Checking into Not reachable from here
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a %s reply expires in five minutes even on a refreshed listing
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a Bluetooth session or status read beats a listing, without inventing Wi-Fi
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a blocked prompt wins over an unfinished local check
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a locked listing has no online or attention count
@@ -1690,9 +1727,16 @@ src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: an unco
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: identity alone stays distinct from idle, and a later list needs fresh evidence
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: live account readings take precedence over a locked discovery record
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: permission and browser limits are different from a silent printer
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: a failed poll retains the last successful %s observation
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: all 21 languages explain the update warning and offer a retry
-src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: no online claim or last job from a stale or failed relay
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: each language names the four last states with a place for age
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: idle eligibility ends at thirty seconds between page ticks
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: keeps the dated %s reading at the relay boundary
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: missing state and invalid dates never imply idle
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: neither a stale idle read nor a connection without job status permits printing
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: no online claim from stale or failed relay, only dated jobs
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: only a recent relay answer counts as online through the internet
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: relay progress and both old heaters survive without a filename
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not attach an ambiguous Bluetooth name to a legacy saved printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not bring a previous account's printers back (KAN-2249)
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: is Offline again once the advert is older than the window
@@ -2092,6 +2136,7 @@ src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: once found it is
 src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: one also saved at its secure name is left to that name
 src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: one with a secure name beside this browser is left to that name: nothing is asked over http (KAN-9478)
 src/services/muon-cloud/__tests__/saved-plain-status.spec.ts :: two printers saved at one address are two: the one found is read, the other is marked, and neither hides the other
+src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: KAN-14835: loss keeps only the last explicit idle evidence for its printer
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: a printer removed before the next round leaves no found record and no unread mark
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: a printer removed while its read is out gets no record and no mark when the read lands
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: every successful read refreshes the remembered last seen, and a failed read keeps the last good one (KAN-9644)
@@ -2256,6 +2301,7 @@ src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a second new 
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: setup rejects another endpoint even with the same prefix and never probes a locked or foreign name
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: the setup suffix and the endpoint must agree in the same reply
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14831: a live identity check belongs only to the listed endpoint and the current list
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14831: no room for a local request does not count as a failed check
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: a name with no 4-character tail still gets a slug the router accepts
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: differs for two printers with the same name
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: is the printer name: "Boxwood · 367A" is boxwood-367a
@@ -2550,6 +2596,7 @@ src/services/printer-pages/__tests__/slug.spec.ts :: names an account printer by
 src/services/printer-pages/__tests__/slug.spec.ts :: names any other printer by its name and a hash of its address
 src/services/printer-pages/__tests__/slug.spec.ts :: never starts with a path the printer's nginx sends to Moonraker
 src/services/printer-pages/__tests__/slug.spec.ts :: reads the same slug from the .local name
+src/services/printers-page/__tests__/places.spec.ts :: KAN-14835: a relay expiry updates the label while holding its filter position
 src/services/printers-page/__tests__/places.spec.ts :: a finger whose button went away with its press is up when its pointer is; one that scrolls is still down
 src/services/printers-page/__tests__/places.spec.ts :: a printer found while a menu is open is drawn after all the others, but never while a finger is down
 src/services/printers-page/__tests__/places.spec.ts :: does not come into a card meanwhile, nor does a question
@@ -2663,6 +2710,23 @@ src/util/__tests__/reload-waits-for-stop.spec.ts :: after a wait there is still 
 src/util/__tests__/reload-waits-for-stop.spec.ts :: no stop: the page is loaded afresh as before, once its worker has had its time
 src/util/__tests__/reload-waits-for-stop.spec.ts :: pressed while the worker is still being asked: the reload already on its way waits too
 src/util/__tests__/reload-waits-for-stop.spec.ts :: the stop never waits: it is sent in the press itself, whatever the reload is doing
+src/views/__tests__/Printers.quickActionGate.spec.ts :: KAN-14835: a late Start event cannot open Jobs after the reading expires
+src/views/__tests__/Printers.quickActionGate.spec.ts :: does not gate Start
+src/views/__tests__/Printers.quickActionGate.spec.ts :: does not gate a non-cloud entry (LAN behaviour is unchanged)
+src/views/__tests__/Printers.quickActionGate.spec.ts :: refuses pause and resume for role %s, fail-closed
+src/views/__tests__/Printers.quickActionGate.spec.ts :: runs %s for an operator and an owner
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: Set up here preserves the link and only the finding page starts the one verified printer
+src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: a changed identity cannot inherit a press for the same name and origin
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: a malformed suffix cannot start the only other printer
+src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: names and suffixes precede setup for %i secure candidates
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: setup waits for consent on a plain route and rechecks before starting
+src/views/__tests__/SignedOut.spec.ts :: KAN-14831: signed out HTTPS shows Checking without trying the listing
+src/views/__tests__/SignedOut.spec.ts :: KAN-14831: the signed-out list never claims local presence from an address alone
+src/views/__tests__/SignedOut.spec.ts :: a note up to 15 minutes old still says why, an older one does not
+src/views/__tests__/SignedOut.spec.ts :: has the public product list, home route and the existing sign-in action in one header
+src/views/__tests__/SignedOut.spec.ts :: keeps Open available when the status read answers %s
+src/views/__tests__/SignedOut.spec.ts :: limits the offline line in the standalone product menu to printer pages (hosted %s)
+src/views/__tests__/SignedOut.spec.ts :: says it for %s
+src/views/__tests__/SignedOut.spec.ts :: says status is unavailable when local access is blocked
+src/views/__tests__/SignedOut.spec.ts :: says the existing or generic text for %s, never the raw key
+src/views/__tests__/SignedOut.spec.ts :: shows %s using Control status words

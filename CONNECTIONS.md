@@ -265,8 +265,9 @@ lookup leaves reachability unknown. Explicit reads stay independent.
 
 On Home, a missing account link alone says nothing about setup. Use the identity's setup state.
 Automatic checks require local permission already granted. The hosted setup link opens the finder
-on request. Its QR hint only filters candidates. Check the whole endpoint ID before starting setup
-and ask before using an unencrypted connection. The printer's own setup page stays local.
+on request. Its QR hint only filters candidates. Even one match waits for a press showing the name and
+last four characters of its ID. Check the whole endpoint ID and origin again before starting setup.
+Ask before using an unencrypted connection. The printer's own setup page stays local.
 
 ## The suite
 
@@ -334,6 +335,15 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- “KAN-14760: Set up here finds the only new printer on a mixed network” now checks both widths, zero setup requests before choosing and the same verified target after the press. The directed card also waits for a named choice.
+- “KAN-14835: a freshly listed printer with a silent secure name explains a power cycle” now tests the conditional wording at both widths and keeps the header stop and request checks. “KAN-14835: a saved link needs permission and a failure for its current name” requires uncertainty and rules out power advice without an idle reading.
+- “KAN-14835: no online claim or last job from a stale or failed relay” now requires retention of the dated job without a running estimate. The failed read without any dated success still supplies no job. Neither counts as online.
+- “KAN-14831: an unconfirmed listing is only in All and keeps its opening route” and “a saved Open printer with no id and the service listing it beside this browser are one row, on this network” now require Checking before an attempt. Separate checks require the failure words after silence.
+- “KAN-14831: a matching route replaces uncertainty immediately, even after silence”, “shows it while the list is recent” and “comes back when the list is read again” now date the successful reply on the clock used by the listing. The new boundary cases also reject expired replies.
+- “KAN-14831: all 21 languages carry the listing and opening words” requires a separate twelfth string for the idle-only instruction. KAN-14835 checks the four state words and age template in each language.
+- “KAN-14831: an unsaved page helps from the first render through silence, until a way answers” requires Checking while the attempt is still pending and the named failure after a negative result. Wi-Fi instructions still appear immediately.
+- KAN-14835 adds the Home card and quick-action tests to the connections suite. KAN-14831 adds the signed-out view tests. No browser, deadline or delivery requirement changed.
 
 - KAN-14760 adds route, setup and installed-version tests to the suite and fault ledger.
   `found-14760.spec.ts` covers a mixed network, a directed link and update recovery. The saved-page

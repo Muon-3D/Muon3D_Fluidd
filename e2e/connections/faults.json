@@ -983,7 +983,7 @@
     "tests": [
       {
         "file": "e2e/connections/found-14760.spec.ts",
-        "title": "KAN-14760: Set up here finds the only new printer on a mixed network"
+        "title": "KAN-14760: Set up here waits for a named choice at ${width}"
       },
       {
         "file": "e2e/connections/found-14760.spec.ts",
@@ -1122,6 +1122,144 @@
       {
         "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
         "title": "KAN-14831: a live identity check belongs only to the listed endpoint and the current list"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14835",
+    "saw": "Cards lost the print when a relay reading expired. A failed name alone led to advice to switch off.",
+    "tests": [
+      {
+        "file": "e2e/control/fast-fallback-9748.spec.ts",
+        "title": "KAN-14835: relay readings age in place without replacing print controls at ${width}"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14835: a silent name only suggests a power cycle after idle at ${width}"
+      },
+      {
+        "file": "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+        "title": "KAN-14835: Wi-Fi guidance after %s"
+      },
+      {
+        "file": "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+        "title": "KAN-14835: newer local work vetoes an older idle observation and vice versa"
+      },
+      {
+        "file": "src/components/printers/__tests__/HomeCard.spec.ts",
+        "title": "KAN-14835: keeps old %s readings and controls together"
+      },
+      {
+        "file": "src/components/printers/__tests__/HomeCard.spec.ts",
+        "title": "KAN-14835: loss after a %s report keeps print actions and the offline detail"
+      },
+      {
+        "file": "src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts",
+        "title": "KAN-14835: no Start action when %s"
+      },
+      {
+        "file": "src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts",
+        "title": "KAN-14835: no quick Start for an aged idle reading"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: a failed poll retains the last successful %s observation"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: each language names the four last states with a place for age"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: idle eligibility ends at thirty seconds between page ticks"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: keeps the dated %s reading at the relay boundary"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: missing state and invalid dates never imply idle"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: neither a stale idle read nor a connection without job status permits printing"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: no online claim from stale or failed relay, only dated jobs"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: relay progress and both old heaters survive without a filename"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/saved-secure-status.spec.ts",
+        "title": "KAN-14835: loss keeps only the last explicit idle evidence for its printer"
+      },
+      {
+        "file": "src/services/printers-page/__tests__/places.spec.ts",
+        "title": "KAN-14835: a relay expiry updates the label while holding its filter position"
+      },
+      {
+        "file": "src/views/__tests__/Printers.quickActionGate.spec.ts",
+        "title": "KAN-14835: a late Start event cannot open Jobs after the reading expires"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14831",
+    "saw": "An untried listing claimed failure, hid the offline time and could reuse old local answers.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14831: Checking until the identity request fails at ${width}"
+      },
+      {
+        "file": "src/components/printers/__tests__/HomeCard.spec.ts",
+        "title": "KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and keeps its stop first"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: Offline with last seen survives a same-internet listing and local silence"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: Only a failed check turns Checking into Not reachable from here"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: a %s reply expires in five minutes even on a refreshed listing"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14831: no room for a local request does not count as a failed check"
+      },
+      {
+        "file": "src/views/__tests__/SignedOut.spec.ts",
+        "title": "KAN-14831: signed out HTTPS shows Checking without trying the listing"
+      },
+      {
+        "file": "src/views/__tests__/SignedOut.spec.ts",
+        "title": "KAN-14831: the signed-out list never claims local presence from an address alone"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "The finder started the only new printer without a named choice.",
+    "tests": [
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: Set up here waits for a named choice at ${width}"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: a changed identity cannot inherit a press for the same name and origin"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: names and suffixes precede setup for %i secure candidates"
       }
     ]
   }
