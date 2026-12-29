@@ -154,6 +154,7 @@ export default class ControlTrackpad extends Mixins(PredictedHeadMixin) {
     // One pointer at a time: a second finger while one is down does nothing.
     if (this.disabled || this.pointer !== null || (e.pointerType === 'mouse' && e.button !== 0)) return
     this.pointer = e.pointerId
+    this.$emit('press')
     this.downAt = { x: e.clientX, y: e.clientY }
     this.dragging = false
     ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId)

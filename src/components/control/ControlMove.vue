@@ -209,6 +209,7 @@
                 :disabled="streaming ? !dragCan : (!canMoveXY || moving)"
                 :on-release="releaseOnly"
                 :step="step"
+                @press="beginPad"
                 @pick="pick"
                 @drag-start="dragStart"
                 @drag="dragTo"
@@ -310,7 +311,8 @@
                   class="cbtn cbtn--primary"
                   :disabled="!canConfirm"
                   data-tid="trackpad-move"
-                  @click="confirmMove"
+                  v-command-press
+                  @click="confirmMove(pressFor($event))"
                 >
                   Move here
                 </button>
@@ -430,6 +432,7 @@
             class="move__go"
             aria-label="Go to a position"
             data-tid="move-go-form"
+            v-command-press
             @submit.prevent="go"
           >
             <label
@@ -483,6 +486,9 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
+import { CHANGED, LATE_MOVE, runMovement } from '@/services/control/movement'
+import { interruptMark } from '@/services/print-start/interrupt'
+import { partsRefusal, pressExpired, reportedParts } from '@/services/setup-anim/readiness'
 import { sendScript } from '@/services/print-start/send-script'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import { bedFrom, type Bed, type Point } from '@/services/control/trackpad'
@@ -504,6 +510,9 @@ import NumberField from './NumberField.vue'
 import { normaliseSteps } from '@/services/settings/motion-limits'
 
 type Axis = 'X' | 'Y' | 'Z'
+type Gesture = { expired: () => boolean, mark: number }
+type JogRead = Gesture & { initial: boolean, required: string[], timer?: number }
+const gesture = (): Gesture => ({ expired: pressExpired(), mark: interruptMark() })
 
 /** The steps a jog takes, mm. Fine jog down to a tenth. */
 export const MOVE_STEPS = [0.1, 1, 10, 50]
@@ -635,6 +644,14 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
    * the head mid-move) is the motion project's MUON_JOG.
    */
   queued = false
+  padPress: Gesture | null = null
+  queuedPress: Gesture | null = null
+  jogRead: JogRead | null = null
+
+  beginPad () {
+    this.queued = false
+    this.padPress = gesture()
+  }
 
   /** Live moving: only on the Overview's Trackpad, only when chosen, and only while the printer can stream it (MUON_JOG, not printing). Never a run of G1s. */
   get liveMoving (): boolean {
@@ -656,6 +673,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   get releaseOnly (): boolean { return !!this.trackpadOnly && !this.liveMoving }
 
   setMode (mode: TrackpadMode) {
+    if (mode !== this.mode) this.dragCancel()
     this.mode = writeTrackpadMode(mode)
   }
 
@@ -694,7 +712,11 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     if (this.jogPrinter !== this.panelTarget) return 'The printer changed; that move was not sent.'
     if (!this.controlReady) return this.controlLock || 'Not connected to the printer'
     if (this.printLocked) return 'Not while printing: moving the head would ruin the print.'
-    if (!this.xyPartsReady) return 'Check the fitted parts first.'
+    const read = this.jogRead
+    if (read?.expired()) return LATE_MOVE
+    if (read && read.mark !== interruptMark()) return 'The move was interrupted.'
+    const reason = partsRefusal(this.$store.state.printer.printer, 'home_xy', read?.required)
+    if (reason) return reason
     if (!this.liveAvailable) return this.liveReason
     if (!this.xyHomedHere) return 'Home X and Y first.'
     if (this.homing() || this.homing('Z')) return 'Wait for homing to finish.'
@@ -729,6 +751,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   onAway () {
     if (followers.get(this)?.jog.following) this.dragCancel()
     else if (this.jogRunning) this.stopJog()
+    else if (this.jogRead || this.following || this.queued) this.dragCancel()
   }
 
   /** A lost connection or control ends the jog as far as a message can: the printer's own 0.5 s cutoff does the rest. */
@@ -743,6 +766,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   mounted () {
     window.addEventListener('blur', this.onAway)
+    window.addEventListener('pagehide', this.onAway)
     document.addEventListener('visibilitychange', this.onVisibility)
   }
 
@@ -771,7 +795,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   onTick () {
     this.tick++
     if (this.queued) this.sendQueued()
-    const following = !!this.follower?.following
+    const following = !!this.jogRead?.initial || !!this.follower?.following
     if (this.streaming && !followers.get(this)?.jog.following) this.streaming = false
     if (this.following && !following && !this.dragRefusal) {
       // The drag has sent its last move: the head is on its way, the pick is done.
@@ -784,6 +808,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   beforeDestroy () {
     this.stopDrag()
     window.removeEventListener('blur', this.onAway)
+    window.removeEventListener('pagehide', this.onAway)
     document.removeEventListener('visibilitychange', this.onVisibility)
     followers.delete(this)
     if (this.ticker !== null) window.clearInterval(this.ticker)
@@ -922,18 +947,25 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   release () {
     if (!this.releaseOnly || !this.target || !this.canMoveXY || this.targetFor !== this.panelTarget) return
     if (this.targetProblem) { this.queued = false; return }
-    if (this.handMoveWait()) { this.queued = true; return }
-    this.queued = false
-    this.confirmMove()
+    this.queuedPress = this.padPress ?? gesture()
+    this.padPress = null
+    this.queued = true
+    this.sendQueued()
   }
 
   /** Send the queued target once nothing is in the way any more; drop it if it can no longer go. */
   sendQueued () {
-    if (!this.queued) return
+    const press = this.queuedPress
+    if (!this.queued || !press) return
+    if (press.expired() || press.mark !== interruptMark()) {
+      this.queued = false
+      this.dragRefusal = press.expired() ? LATE_MOVE : 'The move was interrupted.'
+      return
+    }
     if (!this.target || !this.canMoveXY || this.targetFor !== this.panelTarget || this.targetProblem) { this.queued = false; return }
     if (this.handMoveWait()) return
     this.queued = false
-    this.confirmMove()
+    this.confirmMove(press.expired)
   }
 
   clearTarget () {
@@ -956,35 +988,80 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   // -- live drag -------------------------------------------------------------
 
-  /** A drag began: the head follows it, one planned move at a time (drag-follow). */
+  /** A drag began. The release-only pad still sends nothing until the pointer lifts. */
   dragStart (p: Point) {
-    if (!this.canMoveXY || !this.follower || !this.xyPartsReady || this.printerState === 'loading') return
+    const follower = this.follower
+    if (!this.canMoveXY || !follower || this.printerState === 'loading') return
     if (this.releaseOnly) { this.pick(p); return }
+    const press = this.padPress ?? gesture()
+    this.padPress = null
+    if (press.mark !== interruptMark()) return
+    this.dragRefusal = partsRefusal(this.$store.state.printer.printer, 'home_xy')
+    if (this.dragRefusal) return
     this.target = { x: p.x, y: p.y }
     this.targetFor = this.panelTarget
     this.dragTarget = true
-    this.dragRefusal = ''
     this.following = true
-    const follower = this.follower
     if (follower instanceof JogStream) {
       this.jogPrinter = this.panelTarget
-      this.jogBase = this.jogStatus?.sessions ?? 0
-      follower.start(this.placeOf(p), this.jogStatus)
-      this.streaming = follower.following
-      this.jogStarted = follower.sentAny
-    } else follower.start(this.placeOf(p))
-    this.following = follower.following
+      this.jogRead = { ...press, initial: true, required: reportedParts(this.$store.state.printer.printer, 'home_xy') }
+      this.checkJog(follower, this.jogRead)
+    } else {
+      follower.start(this.placeOf(p), press.expired)
+      this.following = follower.following
+    }
+  }
+
+  /**
+   * Check before the first target. During one uninterrupted drag, renew the
+   * report before it expires. A renewal can only keep an existing stream
+   * going. It never starts a jog, and a release never waits for a read.
+   */
+  checkJog (follower: JogStream, read: JogRead) {
+    const current = () => this.jogRead === read && this.liveMoving && (read.initial || follower.following)
+    const refusal = () => !current() || !this.target ? CHANGED : this.jogRefusal(this.placeOf(this.target))
+    const refuse = (reason: string) => {
+      if (this.jogRead === read) {
+        this.stopDrag()
+        this.dragRefusal = reason
+      }
+      return false as const
+    }
+    const reason = refusal()
+    if (reason) return refuse(reason)
+    const result = runMovement(this, 'home_xy', expired => {
+      read.expired = expired
+      if (read.initial && this.target) {
+        read.initial = false
+        this.jogBase = this.jogStatus?.sessions ?? 0
+        follower.start(this.placeOf(this.target), this.jogStatus)
+        this.streaming = this.following = follower.following
+        this.jogStarted = follower.sentAny
+      }
+      if (!follower.following) return this.endJogRead()
+      if (read.required.length) read.timer = window.setTimeout(() => this.checkJog(follower, read), 2000)
+    }, {
+      expired: read.initial ? read.expired : pressExpired(),
+      own: () => this.streaming, refusal, refuse
+    })
+    if (typeof result !== 'boolean') result.then(sent => { if (!sent && current()) refuse('The move was interrupted.') })
+  }
+
+  endJogRead () {
+    window.clearTimeout(this.jogRead?.timer)
+    this.jogRead = null
   }
 
   dragTo (p: Point) {
     if (this.releaseOnly) { this.pick(p); return }
-    if (!this.follower?.following || !this.dragCan) return
+    if ((!this.jogRead?.initial && !this.follower?.following) || !this.dragCan) return
     this.target = { x: p.x, y: p.y }
-    this.follower.update(this.placeOf(p))
+    this.follower?.update(this.placeOf(p))
   }
 
   dragEnd () {
     this.follower?.release()
+    this.endJogRead()
     this.streaming = false
   }
 
@@ -999,6 +1076,8 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     const movers = followers.get(this)
     movers?.jog.cancel()
     movers?.follow.cancel()
+    this.endJogRead()
+    this.padPress = null
     this.streaming = false
     this.following = false
     this.dragTarget = false
@@ -1048,10 +1127,15 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   }
 
   /** The confirm step: only here does a pick become a move, through moveTo and its planner. The pick stays if nothing was sent. */
-  confirmMove () {
+  confirmMove (expired = pressExpired()) {
     const place = this.targetPlace
+    const target = this.target
     if (!this.canConfirm || !place) return
-    if (this.moveTo(place) === true) this.target = null
+    this.moveTo(place, {
+      expired, current: () => this.target === target && this.targetFor === this.panelTarget,
+      sent: () => { this.target = null },
+      refused: reason => { this.dragRefusal = reason }
+    })
   }
 
   // -- keys --------------------------------------------------------------------
@@ -1115,9 +1199,13 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     return this.goOpen && this.goTarget === this.panelTarget && !this.goProblem
   }
 
-  go () {
+  go (event?: Event) {
     if (!this.canGo) return
-    if (this.moveTo(this.goPlace) === true) this.goOpen = false
+    const place = this.goPlace
+    this.moveTo(place, {
+      expired: this.pressFor(event), current: () => this.canGo && this.goPlace === place,
+      sent: () => { this.goOpen = false }
+    })
   }
 }
 </script>
