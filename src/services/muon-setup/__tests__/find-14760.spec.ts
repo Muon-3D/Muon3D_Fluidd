@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { discoveryState, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
-import { findNewPrinters } from '../find'
+import { checkNewPrinters, findNewPrinters } from '../find'
 
 const id = 'ab'.repeat(32)
 const other = 'cd'.repeat(32)
@@ -70,4 +70,20 @@ it('KAN-14760: a locally discovered setup card rechecks its private address with
   } finally {
     discoveryState.found = []
   }
+})
+
+// The list must not raise a permission prompt, repeat status work for a saved printer or probe on each repaint.
+it('KAN-14760: Home checks only unsaved candidates, once per list and only with permission', async () => {
+  discoveryState.cloud = [{ ...fresh }, { ...saved }]
+  vi.stubGlobal('location', { protocol: 'https:' })
+  const query = vi.fn().mockResolvedValue({ state: 'prompt' })
+  vi.stubGlobal('navigator', { permissions: { query } })
+  const read = vi.fn(async () => reply(id, 'new'))
+  vi.stubGlobal('fetch', read)
+  await checkNewPrinters([other])
+  expect(read).not.toHaveBeenCalled()
+  query.mockResolvedValue({ state: 'granted' })
+  await Promise.all([checkNewPrinters([other]), checkNewPrinters([other])])
+  expect(read).toHaveBeenCalledOnce()
+  expect(discoveryState.cloud[0].setup).toBe('new')
 })
