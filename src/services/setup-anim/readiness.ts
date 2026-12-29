@@ -1,4 +1,5 @@
-import type { PartsAction } from './parts'
+import { ACTIONS, missingFor, PRINTER_CHECKS, type PartsAction } from './parts'
+import { SETUP_MESSAGES } from './setup-anim'
 
 export const PRESS_MS = 3000
 
@@ -31,22 +32,53 @@ export function atWork (status: unknown, state?: string): boolean {
     s?.idle_timeout?.state?.toLowerCase() === 'printing'
 }
 
-/** Once the printer has reported parts, silence is not an all-clear. */
-export function partsReady (status: unknown, action: PartsAction, required = false): boolean {
+export function paused (status: unknown, state?: string): boolean {
+  const s = status as MachineStatus | undefined
+  return state === 'paused' || s?.print_stats?.state === 'paused' ||
+    s?.pause_resume?.is_paused === true || s?.m1_machine?.activity === 'paused'
+}
+
+/** Older software can support one of these lists without supporting the others. */
+export function reportedParts (status: unknown, action: PartsAction): string[] {
+  const missing = (status as MachineStatus | undefined)?.m1_machine?.missing
+  return missing ? ACTIONS[action].filter(key => Object.prototype.hasOwnProperty.call(missing, key)) : []
+}
+
+const UNREAD = "Control couldn't check the fitted parts. Try again."
+
+/** An unsupported field is left to Klipper. A lost or malformed report is never an all-clear. */
+export function partsRefusal (status: unknown, action: PartsAction, required: readonly string[] = []): string {
   const machine = (status as MachineStatus | undefined)?.m1_machine
-  // Some printers return null for each requested field of an unsupported object.
-  // Never accept that answer once this printer has advertised parts.
-  if (!machine || (machine.missing === null && machine.ready === null && machine.activity === null && machine.gate === null)) return !required
-  const keys = action === 'home' ? ['home_xy', 'home_z'] : [action]
-  return keys.every(key => {
-    const codes = machine.missing?.[key]
-    return Array.isArray(codes) && codes.length === 0 && machine.ready?.[key] !== false
-  })
+  const missing = machine?.missing
+  if (missing != null && (typeof missing !== 'object' || Array.isArray(missing))) return UNREAD
+  const [step] = missingFor(status, action)
+  if (step) return SETUP_MESSAGES[step].title + '.'
+  for (const key of ACTIONS[action]) {
+    if (!missing || !Object.prototype.hasOwnProperty.call(missing, key)) {
+      if (required.includes(key)) return UNREAD
+      continue
+    }
+    const codes = missing[key]
+    if (!Array.isArray(codes) || !codes.every(code => typeof code === 'string' && code.length)) return UNREAD
+    // ready.print is false for *any* reason, including no filament. Only a
+    // fitting step above needs an answer here. All other codes belong to Klipper.
+    if (action === 'print') continue
+    for (const code of codes) {
+      if (Object.prototype.hasOwnProperty.call(PRINTER_CHECKS, code)) return PRINTER_CHECKS[code]
+    }
+    if (codes.length || machine?.ready?.[key] === false) return 'The printer has not confirmed it is ready to move.'
+  }
+  return ''
+}
+
+export function partsReady (status: unknown, action: PartsAction, required: boolean | readonly string[] = false): boolean {
+  return !partsRefusal(status, action, typeof required === 'boolean' ? (required ? ACTIONS[action] : []) : required)
 }
 
 /** Only the selected printer has a live setup dialog. Other targets use the fresh read alone. */
 export interface StartPage {
   wait?: Promise<boolean>
+  required: string[]
   current: () => boolean
 }
 export const setupPage: { beforeStart?: (queue: boolean) => StartPage | undefined } = {}

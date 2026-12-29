@@ -103,7 +103,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
 import { gateMissing, missingFor, stepToShow } from '@/services/setup-anim/parts'
-import { atWork, partsReady, pressExpired, setupPage } from '@/services/setup-anim/readiness'
+import { atWork, partsReady, pressExpired, reportedParts, setupPage } from '@/services/setup-anim/readiness'
 import { answerParts, clearPending, needParts, partsGate, PRESS_KEY, type PendingParts } from '@/services/setup-anim/gate'
 
 /** The picture's side, in CSS pixels. */
@@ -155,10 +155,11 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
 
   beforeStart (queue: boolean) {
     if (!this.$store.state.printer.printer?.m1_machine) return
+    const required = reportedParts(this.status, 'print')
     let generation = this.generation
     let late = pressExpired()
-    const current = () => generation === this.generation && !late() && this.available && partsReady(this.status, 'print', true)
-    if (!this.available || !missingFor(this.status, 'print').length) return { current }
+    const current = () => generation === this.generation && !late() && this.available && partsReady(this.status, 'print', required)
+    if (!this.available || !missingFor(this.status, 'print').length) return { current, required }
     const wait = new Promise<boolean>(resolve => {
       needParts(this.status, 'print', () => {
         generation = this.generation
@@ -166,7 +167,7 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
         resolve(true)
       }, String(this.$t(queue ? 'app.fitted.queue' : 'app.fitted.print')), () => resolve(false))
     })
-    return { current, wait }
+    return { current, wait, required }
   }
 
   invalidate () {

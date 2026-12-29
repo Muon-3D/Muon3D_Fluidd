@@ -3,7 +3,7 @@ import { guardedStart } from '../guard'
 
 it.each([
   { m1_machine: { missing: { print: ['plate_absent'] } } },
-  { m1_machine: { missing: { print: ['hotend_detecting'] } } },
+  { m1_machine: { missing: { print: ['hotend_detecting', 'toolhead_disconnected'] } } },
   { m1_machine: { missing: { print: 'unknown' } } },
   { m1_machine: { gate: { action: 'print' } } },
   { m1_machine: { activity: 'busy' } },

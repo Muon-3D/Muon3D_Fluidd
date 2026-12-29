@@ -15,7 +15,7 @@
  * never do, and never wait for it.
  */
 import { httpClientActions } from '@/api/httpClientActions'
-import { atWork, partsReady, PRESS_MS, pressExpired, setupPage } from '@/services/setup-anim/readiness'
+import { atWork, partsRefusal, PRESS_MS, pressExpired, setupPage } from '@/services/setup-anim/readiness'
 import { interruptMark } from './interrupt'
 
 export const START_CHECK_QUERY = '/printer/objects/query?print_stats=state,filename&pause_resume=is_paused&m1_machine=missing,ready,activity,gate&idle_timeout=state'
@@ -138,7 +138,7 @@ function within<T> (promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /** Why this answer does not allow a start; null when it does. */
-function refusal (body: unknown, expectsParts: boolean): StartHeld | null {
+function refusal (body: unknown, required?: string[]): StartHeld | null {
   let value: unknown = typeof body === 'string' ? JSON.parse(body) : body
   if (isRecord(value) && isRecord(value.result)) value = value.result
   const status = isRecord(value) && isRecord(value.status) ? value.status : null
@@ -152,9 +152,8 @@ function refusal (body: unknown, expectsParts: boolean): StartHeld | null {
   if (typeof state !== 'string' || !STARTABLE.includes(state) || (paused !== null && paused !== false)) {
     return { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename, cause: new Error('Unexpected printer status answer') }
   }
-  if (atWork(status) || !partsReady(status, 'print', expectsParts)) {
-    return { kind: 'held', why: 'changed', message: 'Check the printer and its fitted parts. Nothing was started.', filename }
-  }
+  const reason = atWork(status) ? 'The printer is busy.' : partsRefusal(status, 'print', required)
+  if (reason) return { kind: 'held', why: 'changed', message: reason + ' Nothing was started.', filename }
   return null
 }
 
@@ -195,7 +194,7 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
       : queueRefusal((async () => (options.readQueue ?? readSelectedQueue)())(), options.name || 'The printer')
     try {
       const body = await within(Promise.resolve((options.read ?? readSelected)()), START_CHECK_MS)
-      held = refusal(body, !!page)
+      held = refusal(body, page?.required)
     } catch (cause) {
       held = { kind: 'held', why: 'unchecked', message: CHECK_FAILED_MESSAGE, filename: '', cause }
     }

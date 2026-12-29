@@ -11,7 +11,7 @@ import { SETUP_STEPS, nextSetupStep, type SetupStep } from './setup-anim'
  * bed power, fan, a plate not yet confirmed clear...) has its own place and is left
  * out, and so are the two "checking" codes, which are a moment at start-up, not a part.
  */
-const STEP_OF: Record<string, SetupStep> = {
+export const STEP_OF: Record<string, SetupStep> = {
   toolhead_disconnected: 'toolhead',
   column_absent: 'spine',
   column_unlocked: 'lever',
@@ -20,13 +20,30 @@ const STEP_OF: Record<string, SetupStep> = {
   plate_absent: 'plate'
 }
 
+// The other reasons in m1_machine.REASONS (47cb4cb4). A print may start with
+// these: the printer waits for them or reports its own fault. A hand move
+// cannot wait on the printer's print gate, so give its reason here.
+export const PRINTER_CHECKS: Record<string, string> = {
+  column_reading: 'The printer is still checking the spine.',
+  plate_unknown: 'The printer is still checking the build plate.',
+  hotend_detecting: 'The printer is still checking the hot end.',
+  hotend_failed: 'The hot end sensor has a fault.',
+  load_cell_fault: 'The load cell has a fault. Check the printer before moving.',
+  filament_absent: 'The printer is waiting for filament.',
+  filament_not_grabbed: 'The printer has not picked up the filament.',
+  bed_power_starting: 'Bed power is starting.',
+  bed_power_inhibited: 'Bed power is off.',
+  bed_power_fault: 'The bed power supply has a fault.',
+  fan_fault: 'The hot end fan has a fault.'
+}
+
 type Json = Record<string, unknown>
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** The actions Control can ask the printer for that need parts. `home` is Home all. */
 export type PartsAction = 'print' | 'resume' | 'home_z' | 'home_xy' | 'home'
 
-const ACTIONS: Record<PartsAction, string[]> = {
+export const ACTIONS: Record<PartsAction, string[]> = {
   print: ['print'],
   resume: ['resume'],
   home_z: ['home_z'],
@@ -37,7 +54,7 @@ const ACTIONS: Record<PartsAction, string[]> = {
 function steps (codes: unknown, into: Set<SetupStep>): void {
   if (!Array.isArray(codes)) return
   for (const code of codes) {
-    const step = typeof code === 'string' ? STEP_OF[code] : undefined
+    const step = typeof code === 'string' && Object.prototype.hasOwnProperty.call(STEP_OF, code) ? STEP_OF[code] : undefined
     if (step) into.add(step)
   }
 }
