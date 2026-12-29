@@ -27,8 +27,7 @@ test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in thi
   await openMenu(page)
   await expect(page.getByTestId('suite-item-admin')).toBeVisible()
   await expect(page.getByTestId('suite-item-fleet')).toBeVisible()
-  // Observability has no address yet: not offered.
-  await expect(page.getByTestId('suite-item-observability')).toHaveCount(0)
+  await expect(page.getByTestId('suite-item-observability')).toHaveAttribute('href', 'https://observe.muon3d.com/')
   await expect(page.getByText('Grafana')).toHaveCount(0)
   await page.getByTestId('suite-item-fleet').click()
   await expect(page).toHaveURL('https://fleet.muon3d.com/')
@@ -50,6 +49,7 @@ test('a moderator sees the group with Admin only: no Fleet, no Grafana', async (
   await openMenu(page)
   await expect(page.getByTestId('suite-item-admin')).toBeVisible()
   await expect(page.getByTestId('suite-item-fleet')).toHaveCount(0)
+  await expect(page.getByTestId('suite-item-observability')).toHaveCount(0)
   await expect(page.getByText('Grafana')).toHaveCount(0)
 })
 

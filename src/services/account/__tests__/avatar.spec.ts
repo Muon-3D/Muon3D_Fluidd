@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { announceAccount, SIGNED_OUT } from '../../muon-cloud/account-events'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar, publicAvatarUrl, removeOwnAvatar, setOwnAvatar } from '../avatar'
 
 const photo = vi.fn()
@@ -107,4 +108,24 @@ describe('publicAvatarUrl', () => {
     expect(publicAvatarUrl('')).toBeNull()
     expect(publicAvatarUrl('javascript:alert(1)')).toBeNull()
   })
+})
+
+it('invalidates the previous photo and any late refresh even without a mounted toolbar', async () => {
+  announceAccount({ signedIn: true, id: 'one', name: null })
+  try {
+    setOwnAvatar(blob())
+    let finish!: (value: Blob) => void
+    photo.mockReturnValue(new Promise<Blob>(resolve => { finish = resolve }))
+    const refresh = loadOwnAvatar(true)
+    announceAccount({ signedIn: true, id: 'two', name: null })
+    expect(ownAvatar.url).toBeNull()
+    expect(revoked).toEqual([created[0]])
+    finish(blob())
+    await refresh
+    expect(ownAvatar.url).toBeNull()
+    expect(ownAvatar.loaded).toBe(false)
+    expect(created).toHaveLength(1)
+  } finally {
+    announceAccount(SIGNED_OUT)
+  }
 })

@@ -3,28 +3,7 @@
     class="acct-solo"
     data-tid="signed-out-page"
   >
-    <header class="acct-solo__top">
-      <router-link
-        to="/"
-        aria-label="Muon3D home"
-      >
-        <span class="muon-wordmark">MUON3D</span>
-      </router-link>
-      <span class="acct-solo__links">
-        <a
-          class="lib-btn lib-btn--ghost"
-          href="https://muon3d.com"
-        >muon3d.com</a>
-        <button
-          type="button"
-          class="lib-btn"
-          data-tid="signed-out-sign-in"
-          @click="signIn"
-        >
-          Sign in
-        </button>
-      </span>
-    </header>
+    <control-page-header :sign-in="signIn" />
 
     <main class="acct-solo__main sgo">
       <div class="sgo__head">
@@ -171,6 +150,13 @@
         </section>
       </div>
 
+      <router-link
+        to="/"
+        class="acct-link"
+        aria-label="Muon3D home"
+      >
+        Back to Control
+      </router-link>
       <span class="sgo__foot">On a shared computer? Close this browser window as well.</span>
     </main>
 
@@ -182,6 +168,7 @@
 </template>
 
 <script lang="ts">
+import ControlPageHeader from '@/components/layout/ControlPageHeader.vue'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import PrinterThumb from '@/components/ui/PrinterThumb.vue'
 import { cloudApi } from '@/services/muon-cloud/api'
@@ -210,6 +197,7 @@ import '@/scss/muon3d-account.scss'
  */
 @Component({
   components: {
+    ControlPageHeader,
     PrinterRouteProblem,
     PrinterThumb,
     CloudAccountDialog: () => import('@/components/muon-cloud/CloudAccountDialog.vue')

@@ -567,28 +567,6 @@ a.acct-tile:hover {
   color: var(--m3d-text);
 }
 
-.acct-solo__top {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 64px;
-  padding: 0 28px;
-  border-bottom: 1px solid var(--m3d-border);
-
-  a {
-    color: inherit;
-    text-decoration: none;
-  }
-}
-
-.acct-solo__links {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .acct-solo__main {
   display: flex;
   flex-direction: column;
@@ -683,10 +661,6 @@ a.acct-tile:hover {
 }
 
 @media (max-width: 600px) {
-  .acct-solo__top {
-    padding: 0 16px;
-  }
-
   .acct-solo__main {
     padding-top: 32px;
   }

@@ -141,14 +141,36 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await openMenu(page)
     const card = page.getByTestId('account-card')
     await expect(card).toContainText('@')
-    await expect(card.getByTestId('account-open')).toContainText('Manage your MUON3D account')
+    await expect(card.getByTestId('account-open')).toBeHidden()
+    await expect(page.getByTestId('account-profile')).toHaveText('My account')
+    await expect(page.getByTestId('account-models')).toHaveAttribute('href', 'https://library.muon3d.com/library/all')
+    await expect(page.getByTestId('account-printers')).toHaveAttribute('href', 'https://control.muon3d.com/')
+    await expect(page.getByTestId('menu-theme')).toBeVisible()
     for (const id of ['menu-share', 'menu-remote', 'menu-app', 'menu-library', 'account-forget-device']) await expect(page.getByTestId(id)).toHaveCount(0)
     await page.getByTestId('account-settings').click()
-    await expect(page.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
+    const theme = page.getByTestId('menu-theme').getByRole('group', { name: 'Theme' })
+    await expect(theme.getByRole('menuitemradio')).toHaveCount(3)
+    await expect(theme.getByRole('menuitemradio', { checked: true })).toHaveCount(1)
     const menu = page.locator('.acct-menu')
     await expect(menu.getByTestId('account-sign-out')).toHaveText(/^\s*Sign out\s*$/)
     await expect(menu.getByTestId('account-forget-device')).toContainText('Sign out and forget this device')
     await expect(page.getByTestId('account-library')).toHaveCount(0)
+  })
+
+  test('Appearance and the open account menu show the same theme choice', async ({ page }) => {
+    await openMenu(page)
+    const picker = page.getByTestId('setting-theme-mode')
+    for (const [mode, label] of [['light', 'Light'], ['dark', 'Dark'], ['auto', 'As the computer']]) {
+      const button = page.getByTestId('menu-theme-' + mode)
+      await button.click()
+      await expect(button).toBeFocused()
+      await expect(picker.getByRole('radio', { name: label })).toHaveAttribute('aria-checked', 'true')
+      await expect(picker.getByRole('radio', { checked: true })).toHaveCount(1)
+    }
+    await page.keyboard.press('Escape')
+    await picker.getByRole('radio', { name: 'Light' }).click()
+    await visible(page, 'account').click()
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
   })
 
   test('loads and updates the signed-in theme without changing the guest preference', async ({ page, account }) => {
@@ -162,9 +184,9 @@ test.describe('2.9 the avatar menu, signed in', () => {
     expect(await page.evaluate(() => localStorage.getItem('muon3d.appearance'))).toBe('{"mode":"dark"}')
   })
 
-  test('Manage your MUON3D account opens a new tab and closes the menu', async ({ page }) => {
+  test('My account opens a new tab and closes the menu', async ({ page }) => {
     await openMenu(page)
-    await expectNewTab(page, 'https://accounts.muon3d.com/account', () => page.getByTestId('account-open').click())
+    await expectNewTab(page, 'https://accounts.muon3d.com/account', () => page.getByTestId('account-profile').click())
     await expect(page.getByTestId('account-card')).toBeHidden()
   })
 
