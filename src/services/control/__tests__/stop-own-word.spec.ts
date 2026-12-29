@@ -378,6 +378,68 @@ describe('"Stopped" by an address\'s word: asked once more', () => {
     expect(stopState).toMatchObject({ phase: 'failed', why: 'unproven' })
   })
 
+  it('ended not confirmed, then a late "ok" from a printer saved here as another at its address: it is named, never "Stopped"', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // Nothing answers within the press; the request's stop is answered at 6.5 s, and who took it is then asked: Oak.
+    ways = [request([6500, 'stopped'])]
+    answers = [[20, NOBODY], [100, OAK]]
+    const outcome = press()
+    const seen = new Set<string>()
+    for (let at = 0; at < 6400; at += 100) { await run(100); seen.add(stopState.phase) }
+    expect(stopState.phase).toBe('failed')
+    expect(stopState.otherPrinter).toBeNull()
+    await run(300)
+    seen.add(stopState.phase)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Oak', trying: false })
+    expect(seen).not.toContain('stopped')
+    expect(outcome.is).toBe('failed')
+  })
+
+  it('an "ok" at 5.9 s whose question names a printer saved here as another at 6.5 s, after the press: it is named, never "Stopped"', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    ways = [request([5900, 'stopped'])]
+    answers = [[20, NOBODY], [600, OAK]]
+    press()
+    await run(6400)
+    expect(stopState).toMatchObject({ phase: 'failed', otherPrinter: null })
+    await run(200)
+    expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Oak' })
+  })
+
+  it('"Stopped" by another press\'s word, then this press\'s late "ok" whose answer names a printer saved here as another: that answer alone takes it back', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    // The first press stops over its own connection at 30 ms. The second has named nobody at the address itself, so Oak's
+    // name there makes no two printers of it: only what its late "ok" comes to can take its "Stopped" back.
+    ways = [own(30, 'hazel')]
+    press()
+    await run(5)
+    ways = [request([1500, 'stopped'])]
+    // The second press's question beside its stop, the first press's question once more, and who took the late "ok".
+    answers = [[20, NOBODY], [5000, NOBODY], [50, OAK]]
+    press()
+    await run(100)
+    expect(stopState.phase).toBe('stopped')
+    await run(1400)
+    expect(stopState.phase).toBe('stopped')
+    await run(100)
+    expect(stopState.phase).toBe('failed')
+  })
+
+  it('a newer press of the same card is shown: the older press\'s late "ok" from another printer leaves its notice alone', async () => {
+    savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    ways = [request([6500, 'stopped'])]
+    answers = [[20, NOBODY], [100, OAK]]
+    press()
+    await run(6100)
+    // The newer press has no way that goes by the address, so it asks nobody there.
+    ways = [{ send: () => never() }]
+    press()
+    await run(10)
+    expect(stopState.phase).toBe('sending')
+    await run(600)
+    expect(stopState).toMatchObject({ phase: 'sending', why: null, otherPrinter: null })
+  })
+
   it('"Stopped" by another press\'s word, which asks nothing once more: this press\'s question beside its stop names a printer saved here as another later, taken back, not confirmed', async () => {
     savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
     let calls = 0
