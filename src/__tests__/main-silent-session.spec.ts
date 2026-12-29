@@ -121,7 +121,7 @@ it('installs the stop guard before init and gives up explicitly if the host rema
   }
 })
 
-it('never mounts when the session arrives after the watchdog expired', async () => {
+it('never mounts when the session arrives after reload began', async () => {
   let known!: () => void
   boot.start.mockImplementationOnce(() => new Promise<void>(resolve => { known = resolve }))
   let waiting = true
@@ -139,7 +139,7 @@ it('never mounts when the session arrives after the watchdog expired', async () 
   }
 })
 
-it('ignores an entry delivered after the deadline', async () => {
+it('ignores an entry delivered during navigation', async () => {
   window.muonStartup = { pending: () => false, mount: () => false, giveUp: vi.fn() }
   try {
     await import('@/start')

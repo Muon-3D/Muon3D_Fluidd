@@ -24,7 +24,7 @@ afterEach(() => {
 })
 
 // Run the generated script, controlling the entry promise and stylesheet events separately.
-function load (options: { href?: string, blocked?: boolean, slowWorker?: boolean, offline?: boolean, config?: Promise<unknown>, activated?: boolean } = {}) {
+function load (options: { href?: string, blocked?: boolean, slowWorker?: boolean, offline?: boolean, config?: Promise<unknown>, activated?: boolean, storage?: Storage } = {}) {
   const doc = document.implementation.createHTMLDocument()
   doc.head.innerHTML = '<link rel="modulepreload" href="/main.js">'
   doc.body.innerHTML = body
@@ -32,7 +32,7 @@ function load (options: { href?: string, blocked?: boolean, slowWorker?: boolean
   const location = { href: options.href ?? window.location.href, reload: vi.fn() }
   const history = { replaceState: (_: unknown, title: string, url: string) => { location.href = new URL(url, location.href).href } }
   const page = Object.assign(new EventTarget(), {
-    location, history, __muonHostConfig: options.config, sessionStorage: options.blocked ? undefined : sessionStorage
+    location, history, __muonHostConfig: options.config, sessionStorage: options.blocked ? undefined : options.storage ?? sessionStorage
   }) as unknown as Window & { muonAssetRecovery: () => false | Promise<boolean> }
   const worker = options.slowWorker ? { getRegistrations: () => new Promise(() => {}) } : undefined
   const html = (startup() as any).transformIndexHtml.handler('<head><link rel="stylesheet" crossorigin href="/style.css"></head><body></body>', {}) as string
@@ -113,8 +113,7 @@ it.each(['second loss', 'init failure', 'press'])('rejects late router recovery 
   if (reason === 'press') p.doc.body.dispatchEvent(new Event('pointerdown'))
   await tick(limit * 2)
   expect(p.failed()).toBe(true)
-  // Late main registers the router before throwing. Vite reports the import
-  // error there before the entry's catch calls muonStartFailed.
+  // Vite can notify the router before the entry catches an import failure.
   const recovery = p.page.muonAssetRecovery()
   p.page.muonStartFailed!()
   await tick(limit)
@@ -135,9 +134,10 @@ it('keeps the tab retry spent through clean URLs and manual attempts until hando
   await tick(limit)
   expect(retry.location.reload).not.toHaveBeenCalled()
   expect(retry.failed()).toBe(true)
+  expect(sessionStorage.getItem('muon.startupReload')).toBe('1')
+  expect(retry.page.muonStartup!.mount()).toBe(true)
   expect(retry.page.muonStartup!.mount()).toBe(false)
-  const success = load()
-  expect(success.page.muonStartup!.mount()).toBe(true)
+  expect(sessionStorage.getItem('muon.startupReload')).toBeNull()
   const next = load()
   await tick(limit)
   expect(next.location.reload).toHaveBeenCalledOnce()
@@ -382,4 +382,107 @@ it('honours an interaction reported before the bootstrap ran on a partially rece
   expect(p.location.reload).not.toHaveBeenCalled()
   expect(p.failed()).toBe(true)
   expect(sessionStorage.getItem('muon.assetReload')).toBeNull()
+})
+
+it.each(['press', 'offline', 'storage refused', 'second loss', 'reload threw'])('hands off once when main arrives at 61 s after %s', async reason => {
+  if (reason === 'second loss') sessionStorage.setItem('muon.startupReload', '1')
+  const p = load({ offline: reason === 'offline', blocked: reason === 'storage refused' })
+  if (reason === 'press') p.doc.body.dispatchEvent(new Event('pointerdown'))
+  if (reason === 'reload threw') p.location.reload.mockImplementation(() => { throw Error('denied') })
+  p.entry()
+  await tick(300)
+  p.css()
+  await tick(61_000)
+  expect(p.failed()).toBe(true)
+  expect(p.doc.querySelector('.muon-stuck a')).toBeTruthy()
+  const startup = p.page.muonStartup!
+  expect(startup.pending()).toBe(true)
+  startup.progress!()
+  expect(startup.mount()).toBe(true)
+  expect(startup.mount()).toBe(false)
+  p.page.muonStartFailed!()
+  p.page.dispatchEvent(new Event('offline'))
+  await tick(2 * limit)
+  expect(p.failed()).toBe(false)
+  expect(p.doc.querySelector('.muon-stuck')).toBeNull()
+  expect(p.location.reload).toHaveBeenCalledTimes(reason === 'reload threw' ? 1 : 0)
+})
+
+it.each(['entry', 'stylesheet'])('still waits for a late %s after offering retry', async held => {
+  const p = load({ activated: true })
+  await tick(300)
+  if (held === 'entry') p.css()
+  else p.entry()
+  await tick(61_000)
+  expect(p.failed()).toBe(true)
+  expect(p.main).not.toHaveBeenCalled()
+  if (held === 'entry') p.entry()
+  else p.css()
+  await tick(0)
+  expect(p.main).toHaveBeenCalledOnce()
+  expect(p.page.muonStartup!.mount()).toBe(true)
+  await tick(limit)
+  expect(p.location.reload).not.toHaveBeenCalled()
+})
+
+it.each(['before', 'after'])('main resumes during worker refresh and mounts %s the worker timeout', async order => {
+  const p = load({ slowWorker: true })
+  await tick(limit + 1000)
+  expect(sessionStorage.getItem('muon.assetReload')).toBeTruthy()
+  p.page.muonStartup!.progress!()
+  if (order === 'after') await tick(2000)
+  expect(p.location.reload).not.toHaveBeenCalled()
+  expect(p.page.muonStartup!.mount()).toBe(true)
+  await tick(limit * 2)
+  expect(p.failed()).toBe(false)
+  expect(p.location.reload).not.toHaveBeenCalled()
+  expect(sessionStorage.getItem('muon.assetReload')).toBeNull()
+  expect(sessionStorage.getItem('muon.startupReload')).toBeNull()
+})
+
+it('cancels the outstanding departure when config is exhausted during recovery', async () => {
+  const p = load({ slowWorker: true })
+  await tick(limit + 1000)
+  p.page.muonStartup!.giveUp()
+  expect(p.failed()).toBe(true)
+  expect(p.page.muonStartup!.mount()).toBe(false)
+  await tick(limit)
+  expect(p.failed()).toBe(true)
+  expect(p.location.reload).not.toHaveBeenCalled()
+})
+
+it.each(['beforeunload', 'pagehide'])('blocks handoff during %s even before the deadline', event => {
+  const p = load()
+  p.page.dispatchEvent(new Event(event))
+  expect(p.page.muonStartup!.mount()).toBe(false)
+})
+
+it('closes handoff as soon as reload returns, before its promise settles', async () => {
+  const p = load()
+  const late = vi.fn()
+  p.location.reload.mockImplementation(() => {
+    Promise.resolve().then(() => late(p.page.muonStartup!.mount()))
+  })
+  await tick(limit)
+  expect(late).toHaveBeenCalledWith(false)
+  expect(p.location.reload).toHaveBeenCalledOnce()
+})
+
+it('keeps a second tab independent of a late handoff and a spent reload', async () => {
+  const other = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => other.get(key) ?? null,
+    setItem: (key: string, value: string) => other.set(key, value),
+    removeItem: (key: string) => other.delete(key)
+  } as unknown as Storage
+  sessionStorage.setItem('muon.startupReload', '1')
+  const first = load()
+  const second = load({ storage })
+  await tick(limit)
+  expect(first.location.reload).not.toHaveBeenCalled()
+  expect(second.location.reload).toHaveBeenCalledOnce()
+  expect(first.page.muonStartup!.mount()).toBe(true)
+  expect(second.page.muonStartup!.mount()).toBe(false)
+  expect(other.get('muon.startupReload')).toBe('1')
+  expect(sessionStorage.getItem('muon.startupReload')).toBeNull()
 })

@@ -60,16 +60,43 @@ it('aborts the only fallback and never initializes from a late answer', async ()
   expect(store.dispatch).toHaveBeenCalledTimes(1) // reset only
 })
 
-it('rejects a non-config response before using any settings', async () => {
-  vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: [] })
+it.each([null, [], '<html>', false, 1])('rejects %j on both reads before using any settings', async data => {
+  window.__muonHostConfig = Promise.resolve(data as unknown as typeof config)
+  const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data })
   await expect(appInit()).rejects.toThrow('Unable to load host configuration')
-})
-
-it('never infers a missing host mode from a partial file', async () => {
-  const partial = { endpoints: [], blacklist: [] }
-  window.__muonHostConfig = Promise.resolve(partial as unknown as typeof config)
-  const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: partial })
-  await expect(appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })).rejects.toThrow('Unable to load host configuration')
   expect(get).toHaveBeenCalledOnce()
   expect(store.dispatch).toHaveBeenCalledTimes(1)
+})
+
+for (const source of ['preload', 'fallback']) {
+  it.each([
+    {}, { endpoints: [] }, { hosted: true }, { hosted: false },
+    { endpoints: [], blacklist: [] },
+    { endpoints: 'edited', blacklist: 'edited', hosted: false }
+  ])('initializes from %j on ' + source + ' without requiring a host mode or lists', async data => {
+    if (source === 'preload') window.__muonHostConfig = Promise.resolve(data as unknown as typeof config)
+    const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data })
+    const result = await appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })
+    expect(get).toHaveBeenCalledTimes(source === 'preload' ? 0 : 1)
+    expect(result.hostConfig.hosted).toBe('hosted' in data ? data.hosted : undefined)
+    expect(result.hostConfig.endpoints).toEqual([])
+    expect(result.hostConfig.blacklist).toEqual([])
+    expect(store.dispatch).toHaveBeenCalledWith('init', expect.objectContaining({ hostConfig: result.hostConfig }))
+  })
+}
+
+it('hands over an edited object as supplied, including legacy list values', async () => {
+  const data = { endpoints: 'edited', blacklist: 'edited' }
+  window.__muonHostConfig = Promise.resolve(data as unknown as typeof config)
+  expect(await takePreloadedHostConfig()).toEqual(data)
+})
+
+it('retains string entries from edited lists without converting other values into hosts', async () => {
+  const data = { blacklist: ['excluded', null], endpoints: [false], hosted: false }
+  window.__muonHostConfig = Promise.resolve(data as unknown as typeof config)
+  const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data })
+  const result = await appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })
+  expect(get).not.toHaveBeenCalled()
+  expect(result.hostConfig.blacklist).toEqual(['excluded'])
+  expect(result.hostConfig.endpoints).toEqual([])
 })
