@@ -7,12 +7,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 const sass = createRequire(import.meta.url)('sass')
 const css = sass.renderSync({ outputStyle: 'compressed', data: readFileSync('src/scss/muon3d-frame.scss', 'utf8') }).css.toString()
 // jsdom does not evaluate @supports. Exercise both outcomes on the compiled sheet.
-function withHas (supported: boolean) {
+function withHas (supported: boolean, narrow = false) {
   const root = parse(css)
   root.walkAtRules('supports', rule => {
     if (rule.params !== 'selector(:has(*))') return
     if (supported) rule.replaceWith(...rule.nodes)
     else rule.remove()
+  })
+  if (narrow) root.walkAtRules('media', rule => {
+    if (rule.params === '(width < 400px)' || rule.params === '(width < 600px)') rule.replaceWith(...rule.nodes)
   })
   return root.toString()
 }
@@ -22,8 +25,8 @@ const style = (selector: string) => getComputedStyle(document.querySelector(sele
 describe('KAN-14806 notice strip', () => {
   const app = document.createElement('div')
   const sheet = document.createElement('style')
-  sheet.textContent = withHas(true)
   beforeEach(() => {
+    sheet.textContent = withHas(true, true)
     document.head.append(sheet)
     app.className = 'v-application muon-shell'
     app.innerHTML = `<div class="stop-notice">
@@ -43,6 +46,14 @@ describe('KAN-14806 notice strip', () => {
   it('falls back as a whole without :has(), including the clearance and pinned menu', () => {
     const fallback = withHas(false)
     expect(fallback).not.toMatch(/--notice-edge|--notice-room|--pin-inset|stop-notice|stop-not-mine/)
+  })
+
+  it('leaves retry at its usual width where the strip has room', () => {
+    sheet.textContent = withHas(true)
+    app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')
+    const retry = style('[data-tid="stop-try-again"]')
+    expect(retry.whiteSpace).toBe('nowrap')
+    expect(retry.height).toBe('40px')
   })
 
   it('leaves the full title readable when there is no short wording', () => {

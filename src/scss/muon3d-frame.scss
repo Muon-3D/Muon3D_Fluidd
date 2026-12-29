@@ -844,19 +844,20 @@
     flex-wrap: nowrap;
 
     .stop-notice__icon, .stop-notice__dot, .stop-notice__close, [data-tid="stop-not-mine"] { display: none; }
-    // Let enlarged text break between the two words before it crowds the verdict.
-    [data-tid="stop-try-again"] {
-      max-width: 78px;
-      height: auto;
-      min-height: 40px;
-      padding-inline: 5px;
-      line-height: 1;
-      white-space: normal;
-    }
 
-    @media (width < 380px) {
+    @media (width < 400px) {
       padding-inline: 6px;
       column-gap: 4px;
+
+      // Let enlarged text break between the two words before it crowds the verdict.
+      [data-tid="stop-try-again"] {
+        max-width: 78px;
+        height: auto;
+        min-height: 40px;
+        padding-inline: 5px;
+        line-height: 1;
+        white-space: normal;
+      }
     }
 
     .stop-notice__strip {
