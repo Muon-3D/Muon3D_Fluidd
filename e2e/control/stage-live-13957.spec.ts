@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { canDraw, hasChip } from './graphics'
 import { overlay, usePrinter, PRESETS } from './printer'
+import { watchStageFrames } from './stage-frames'
 
 test.use({ webgl: true })
 test.slow()
@@ -74,22 +75,25 @@ test('after an emergency stop in the middle of a print the machine stays as it w
 
 test('without a graphics chip the fine picture stays while the printer heats up', async ({ page, open }) => {
   await page.addInitScript(() => localStorage.setItem('m1soft', '1'))
-  const idle = PRESETS.idleHomed()
+  await page.addInitScript(watchStageFrames)
+  const idle = { ...PRESETS.idleHomed(), extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 23, target: 0 } }
   const printer = await usePrinter(page, idle)
   await open('/')
   test.skip(!await canDraw(page), 'no WebGL')
   await live(page)
-  const how = () => page.locator('.m1-live__canvas').getAttribute('data-how')
-  // 'over': what moves is drawn over a picture kept in full; 'quick': all of it anew, coarser.
-  await expect.poll(how, { timeout: 60_000 }).toBe('over')
-  await page.waitForTimeout(1500)
-  const seen = new Set<string | null>()
+  // data-how also says 'over' when shader warm-up finishes, before the first fine picture.
+  const frames = () => page.evaluate(() => window.stageFrames)
+  await expect.poll(async () => (await frames()).over, { timeout: 60_000 }).toBeGreaterThan(0)
+  await expect(stage(page)).toHaveAttribute('data-heat', 'cold')
+  const before = await frames()
   for (let i = 0; i < 24; i++) {
-    printer.report({ ...idle, extruder: { temperature: 100 + i, target: 160 }, heater_bed: { temperature: 23, target: 0 } })
+    printer.report({ ...idle, extruder: { temperature: 100 + i, target: 160 } })
     await page.waitForTimeout(250)
-    seen.add(await how())
   }
-  expect([...seen]).toEqual(['over'])
+  await expect(stage(page)).toHaveAttribute('data-heat', 'heating')
+  const after = await frames()
+  expect(after.over).toBeGreaterThan(before.over)
+  expect(after.quickAfterOver).toBe(0)
   expect(printer.gcode).toEqual([])
 })
 

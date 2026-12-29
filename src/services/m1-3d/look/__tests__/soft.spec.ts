@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { watchStageFrames } from '../../../../../e2e/control/stage-frames'
+import { screenFrom } from '../../live-state'
+import { nozzleGlow } from '../warmth'
+import { FITTED } from '../clips/examples'
+import { heat } from '../clips/heat'
+import { ClipPlayer } from '../clips/play'
 import { plainLook } from '../clips/look'
 import type { Answer, Ask } from '../serve'
 
@@ -48,7 +54,7 @@ describe('without a graphics chip', () => {
   }
   const how = () => said.flatMap(a => a.t === 'drawn' ? [a.how] : []).at(-1)
   beforeEach(async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     vi.clearAllMocks()
     vi.resetModules()
     vi.stubGlobal('document', undefined)
@@ -63,6 +69,53 @@ describe('without a graphics chip', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('starts watching at the first fine frame and catches even one quick frame before recovery', async () => {
+    vi.stubGlobal('Worker', class extends EventTarget {})
+    vi.stubGlobal('stageFrames', undefined)
+    watchStageFrames()
+    const worker = new Worker('look')
+    const replay = () => {
+      for (const data of said.splice(0)) worker.dispatchEvent(new MessageEvent('message', { data }))
+    }
+    // Shader warm-up asks for another frame before there is a kept picture.
+    expect(said.find(a => a.t === 'drawn' && a.how === 'over')).toMatchObject({ whole: false })
+    replay()
+    expect(window.stageFrames).toEqual({ over: 1, quickAfterOver: 0 })
+
+    // A real change of view invalidates the picture. Don't lose the quick frame when the fine one returns.
+    const turned = frame(0.4)
+    turned.shot.yaw = 1
+    await show(turned)
+    await show(turned)
+    replay()
+    expect(window.stageFrames).toEqual({ over: 2, quickAfterOver: 1 })
+  })
+
+  it('keeps drawing over the fine picture through heating and the delayed screen refresh', async () => {
+    engine.drawQuick.mockClear()
+    engine.drawOver.mockClear()
+    engine.keep.mockClear()
+    said.length = 0
+    const bed = { temperature: 23, target: 0 }
+    const clips = new ClipPlayer([heat])
+    clips.set(FITTED, 0)
+    for (let i = 0; i < 24; i++) {
+      const nozzle = { temperature: 100 + i, target: 160 }
+      const screen = screenFrom({ nozzle, bed, connected: true, printState: 'standby', progress: 0, updating: false, homing: false, probing: false, filename: '' })
+      take({ t: 'screen', screen })
+      const f = frame(0.4, { nozzle: nozzleGlow(nozzle.temperature) })
+      clips.set({ ...FITTED, nozzle: { now: nozzle.temperature, target: nozzle.target } }, performance.now())
+      clips.frame(performance.now(), f.look)
+      take({ t: 'frame', f, still: false })
+      await vi.advanceTimersByTimeAsync(250)
+    }
+    expect(said).toContainEqual({ t: 'drawn', ms: 0, how: 'over', whole: false })
+    // Once without the stationary head's shadow, then for the new temperature on the screen.
+    expect(engine.keep).toHaveBeenCalledTimes(2)
+    expect(engine.drawOver).toHaveBeenCalledTimes(24)
+    expect(engine.drawQuick).not.toHaveBeenCalled()
   })
 
   it('keeps the fine picture while the strips breathe, and draws only their light', async () => {
