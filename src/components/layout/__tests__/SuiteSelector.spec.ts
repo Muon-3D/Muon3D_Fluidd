@@ -2,6 +2,7 @@ import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { cloudState } from '@/services/muon-cloud/state'
+import { noteCloudReached, noteCloudUnreachable } from '@/services/muon-cloud/outage'
 import { stopMarks, stopState } from '@/services/control/emergency-stop'
 import { running } from '@/services/control/stop-running'
 import { countedSend } from '@/services/print-many/sends-running'
@@ -66,6 +67,75 @@ afterEach(async () => {
 })
 
 describe('SuiteSelector', () => {
+  const internet = 'These need the internet.'
+
+  it('shows a single offline line only in the printer menu and keeps Library separate through recovery', async () => {
+    const { wrapper, trigger, row, key, push } = selector('/printer', [], false)
+    try {
+      window.dispatchEvent(new Event('offline'))
+      await trigger.trigger('click')
+      expect(wrapper.get('[role=menu]').findAll('.mh-note').wrappers.map(w => w.text())).toEqual([internet])
+      expect(wrapper.text()).not.toMatch(/error/i)
+      await key('ArrowDown')
+      window.dispatchEvent(new Event('online'))
+      await Vue.nextTick()
+      expect(wrapper.text()).not.toContain(internet)
+      expect(document.activeElement).toBe(row('library').element)
+      window.dispatchEvent(new Event('offline'))
+      await Vue.nextTick()
+      expect(wrapper.get('[role=menu]').text()).toContain(internet)
+      const library = row('library')
+      library.element.addEventListener('click', e => e.preventDefault(), { once: true })
+      await library.trigger('click')
+      expect(library.attributes('target')).toBe('_blank')
+      expect(push).not.toHaveBeenCalled()
+      expect(wrapper.text()).not.toContain(internet)
+    } finally {
+      wrapper.destroy()
+      window.dispatchEvent(new Event('online'))
+    }
+  })
+
+  it('updates the open printer menu on a missed cloud answer, an answer and expiry', async () => {
+    vi.useFakeTimers()
+    const { wrapper, trigger } = selector('/', [], false)
+    try {
+      await trigger.trigger('click')
+      expect(wrapper.text()).not.toContain(internet)
+      noteCloudUnreachable()
+      await Vue.nextTick()
+      expect(wrapper.get('[role=menu]').text()).toContain(internet)
+      noteCloudReached()
+      await Vue.nextTick()
+      expect(wrapper.text()).not.toContain(internet)
+      noteCloudUnreachable()
+      await Vue.nextTick()
+      expect(wrapper.text()).toContain(internet)
+      vi.advanceTimersByTime(60_000)
+      await Vue.nextTick()
+      expect(wrapper.text()).not.toContain(internet)
+    } finally {
+      wrapper.destroy()
+      noteCloudReached()
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves hosted Control unchanged even offline with no cloud answer', async () => {
+    const { wrapper, trigger, row } = selector()
+    try {
+      window.dispatchEvent(new Event('offline'))
+      noteCloudUnreachable()
+      await trigger.trigger('click')
+      expect(wrapper.text()).not.toContain(internet)
+      expect(row('library').attributes('target')).toBeUndefined()
+    } finally {
+      wrapper.destroy()
+      noteCloudReached()
+      window.dispatchEvent(new Event('online'))
+    }
+  })
+
   it('keeps printer-served Control open for every product and staff link even when idle', async () => {
     const { wrapper, trigger, row, push } = selector('/printer/slice', [], false)
     await trigger.trigger('click')

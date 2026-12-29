@@ -438,11 +438,13 @@ test.describe('printerHosted', () => {
     try {
       await selector(page).click()
       const library = page.getByTestId('suite-item-library')
+      await expect(menu(page).getByText('These need the internet.', { exact: true })).toBeVisible()
       await expect(library).toHaveAttribute('target', '_blank')
       const [tab] = await Promise.all([context.waitForEvent('page'), library.click()])
       await expect(page).toHaveURL(original)
       await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
       await expect(menu(page)).toHaveCount(0)
+      await expect(page.getByText('These need the internet.', { exact: true })).toHaveCount(0)
       await stop.click({ trial: true })
       await tab.close()
     } finally {
@@ -460,6 +462,7 @@ test.describe('printerHosted', () => {
       await selector(page).click()
       await expect(menu(page)).toBeVisible()
       await expect(menu(page).getByRole('menuitem')).toHaveCount(5)
+      await expect(menu(page).getByText('These need the internet.', { exact: true })).toBeVisible()
       await expect(page.getByTestId('suite-item-control')).toHaveAttribute('aria-current', 'page')
       for (const id of ['library', 'design', 'slicer', 'store']) {
         await expect(menu(page).locator(`a[data-tid="suite-item-${id}"]`)).toHaveAttribute('href', /^https:\/\//)
@@ -468,6 +471,8 @@ test.describe('printerHosted', () => {
     } finally {
       await page.context().setOffline(false)
     }
+    await expect(menu(page)).toBeVisible()
+    await expect(menu(page)).not.toContainText('These need the internet.')
   })
 })
 

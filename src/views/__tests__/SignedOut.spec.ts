@@ -11,16 +11,32 @@ vi.mock('@/services/account/state', () => ({ describe: (e: Error) => e.message }
 vi.mock('@/services/account/sign-in', () => ({}))
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
-function open (stubDialog = false) {
+function open (stubDialog = false, hosted = true) {
   nearby.mockResolvedValue({ printers: [{ printer_id: 'p1', name: 'Sample M1', local_addrs: ['127.0.0.1:9876'] }] })
   return mount(SignedOut, {
-    mocks: { $router: { replace: vi.fn() } },
+    mocks: { $router: { replace: vi.fn() }, $store: { state: {}, getters: { 'config/getHostConfig': { hosted } } } },
     stubs: { 'router-link': { template: '<a><slot /></a>' }, 'frame-icon': true, PrinterThumb: true, ...(stubDialog && { CloudAccountDialog: true }) }
   })
 }
 
 describe('nearby printer state after signing out', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
+  it.each([true, false])('limits the offline line in the standalone product menu to printer pages (hosted %s)', async hosted => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })))
+    const w = open(true, hosted)
+    try {
+      window.dispatchEvent(new Event('offline'))
+      await w.get('[data-tid=suite-selector]').trigger('click')
+      await settle()
+      expect(w.get('[data-tid=suite-menu]').text().includes('These need the internet.')).toBe(!hosted)
+      window.dispatchEvent(new Event('online'))
+      await settle()
+      expect(w.text()).not.toContain('These need the internet.')
+    } finally {
+      w.destroy()
+      window.dispatchEvent(new Event('online'))
+    }
+  })
   it('has the public product list, home route and the existing sign-in action in one header', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })))
     const w = open(true)

@@ -25,6 +25,7 @@ import { accountProducts } from '@/services/admin/membership'
 import { leavingLoses } from '@/services/control/leaving-loses'
 import { mountHeader, productsFor, type HeaderOptions } from '@/services/suite/header'
 import { appLinkFor, CONTROL_ROUTES } from '@/services/suite/products'
+import { productNote } from './product-note'
 
 export default defineComponent({
   name: 'SuiteSelector',
@@ -43,14 +44,16 @@ export default defineComponent({
     }
     const staff = () => accountProducts(cloudState.account)
     // Keep the printer and its stop in this tab even when nothing is running.
-    const newTab = () => controlHomeV3(vm.$store?.getters?.['config/getHostConfig']) ? undefined : true as const
+    const products = (): Partial<HeaderOptions> => {
+      const printerServed = !controlHomeV3(vm.$store?.getters?.['config/getHostConfig'])
+      return { staff: staff(), newTab: printerServed || undefined, productNote: productNote(printerServed) }
+    }
     const keep = () => leavingLoses(vm.$store)
     onMounted(() => {
       const app = productsFor().find(p => p.id === 'app')
       const options: HeaderOptions = {
         product: 'control',
-        staff: staff(),
-        newTab: newTab(),
+        ...products(),
         keep,
         routes: { control: go(CONTROL_ROUTES.control) },
         links: app?.address ? { app: appLinkFor(navigator.userAgent, app.address) } : undefined,
@@ -69,7 +72,7 @@ export default defineComponent({
       emit('ready', header.openProducts, start.value!.querySelector('button'))
     })
     watch(() => vm.$route.fullPath, () => header.close())
-    watch([staff, newTab, () => open.value && keep()], () => header.update({ staff: staff(), newTab: newTab() }))
+    watch([products, () => open.value && keep()], () => header.update(products()))
     onBeforeUnmount(() => header?.destroy())
     return { start, scan }
   }
