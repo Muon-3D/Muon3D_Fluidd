@@ -22,13 +22,17 @@
       aria-hidden="true"
     />
     <m1-parts
-      v-if="parts && shown && state !== 'offline'"
+      v-if="partsShown"
       :viewer="viewer"
       :canvas="canvas"
       :stage-state="state"
       @select="$emit('select-part', $event)"
       @screen="$emit('screen', $event)"
-    />
+    >
+      <template #status>
+        <slot name="status" />
+      </template>
+    </m1-parts>
     <span
       v-if="shown && oldWords"
       class="m1-live__old"
@@ -197,6 +201,16 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   /** This printer's sync, which outlives the view. Not data: Vue mustn't walk it. */
   sync (): LiveSync {
     return liveSyncFor(activeSlug() ?? (this.$store.state.config.apiUrl as string) ?? '')
+  }
+
+  /** Whether the interactive part chips are mounted over the stage. */
+  get partsShown (): boolean {
+    return this.parts && this.shown && this.state !== 'offline'
+  }
+
+  @Watch('partsShown', { immediate: true })
+  onPartsShown (shown: boolean) {
+    this.$emit('parts-shown', shown)
   }
 
   /** Settings › G-code preview and 3D › Show the 3D printer; off, the stage shows its picture. */

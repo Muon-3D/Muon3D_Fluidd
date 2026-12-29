@@ -1170,13 +1170,31 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
       > * { margin: 0; }
     }
 
-    // Leave room beside Exit for the connection title on narrow screens.
+    // Stack above the bottom glass bar on narrow screens so the first action fits at touch height without covering Exit or Snapshot.
     @media (max-width: 599px) {
-      .muon-content > .connection-lines { max-width: calc(100% - 190px); }
-      .conn-bar { padding: 8px; }
-      .conn-bar__text span, .conn-bar__icon, .conn-bar__btn,
-      .connection-lines:has(> *) ~ .camera-page [data-tid="camera-stage-snapshot"] {
+      .muon-content > .connection-lines {
+        bottom: calc(var(--camera-bottom) + 60px);
+        max-width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+        max-height: min(35dvh, var(--camera-room));
+      }
+
+      .muon-content .conn-bar {
+        flex-wrap: wrap;
+        gap: 6px 8px;
+        padding: 8px 10px;
+      }
+
+      .conn-bar__text span,
+      .conn-bar__icon,
+      .conn-bar .conn-bar__btn ~ .conn-bar__btn {
         display: none;
+      }
+
+      .conn-bar .conn-bar__btn {
+        height: auto;
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 13px;
       }
     }
 

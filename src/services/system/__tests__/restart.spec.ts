@@ -36,13 +36,22 @@ describe('System restart rows', () => {
     expect(runningLine(120)).toMatch(/Usually 2–3 min/)
   })
 
-  it('shut down shows the hotend, and waits to cool it above 50 °C', () => {
+  it('shut down shows the hotend, and waits to cool it at 50 °C and above', () => {
     expect(shutdownHeatLine(34)).toBe('Hotend is 34 °C: safe to shut down.')
-    expect(shutdownHeatLine(62)).toMatch(/the fan cools it to 50 °C first/)
+    expect(shutdownHeatLine(49.9)).toBe('Hotend is 50 °C: safe to shut down.')
+    expect(shutdownHeatLine(50)).toMatch(/the fan cools it below 50 °C first/)
+    expect(shutdownHeatLine(50.1)).toMatch(/the fan cools it below 50 °C first/)
+    expect(shutdownHeatLine(62)).toMatch(/the fan cools it below 50 °C first/)
     expect(shutdownHeatLine(null)).toBe('')
-    expect(needsCooling(50)).toBe(false)
+    expect(shutdownHeatLine(Number.NaN)).toBe('')
+    expect(shutdownHeatLine(Number.POSITIVE_INFINITY)).toBe('')
+    expect(needsCooling(49.9)).toBe(false)
+    expect(needsCooling(50)).toBe(true)
+    expect(needsCooling(50.1)).toBe(true)
     expect(needsCooling(51)).toBe(true)
     expect(needsCooling(null)).toBe(false)
+    expect(needsCooling(Number.NaN)).toBe(false)
+    expect(needsCooling(Number.POSITIVE_INFINITY)).toBe(false)
   })
 
   it('has no Stop for Moonraker, nor for Muon link while away', () => {
