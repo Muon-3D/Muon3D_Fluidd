@@ -144,7 +144,8 @@ export function matchesStatusFilter (
   if (filter === 'all') return true
   // A filter keeps the printer and its menu. The dated pill distinguishes it from live readings.
   if (tile.lastState && filter !== 'offline') {
-    if (filter === 'online') return true
+    // A card that says Offline is not counted as online beside it (KAN-12453). It stays under its last state, with its stop.
+    if (filter === 'online') return !isCardOffline(tile, browserOnline)
     if (filter === 'printing') return tile.lastState === 'printing'
     if (filter === 'attention') return isNeedsAttention({ state: tile.lastState })
     if (filter === 'idle') return tile.lastState === 'ready'

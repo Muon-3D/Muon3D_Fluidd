@@ -462,7 +462,8 @@ it.each(['reconnecting', 'unreachable', 'offline', 'aged'])('KAN-14835: keeps th
   expect.soft(item.entry.detail).toContain('Printing 43%, 2 min. ago')
   expect.soft(cardStatePill(item).label).toContain('Printing 43%, 2 min. ago')
   expect.soft(matchesStatusFilter(item, 'printing')).toBe(true)
-  expect.soft(matchesStatusFilter(item, 'online')).toBe(true)
+  // KAN-12453: only one that is called Offline leaves Online. It stays under Printing, and among the prints that run now.
+  expect.soft(matchesStatusFilter(item, 'online')).toBe(error !== 'offline')
   expect(page.printingNow).toContain(item)
 })
 
