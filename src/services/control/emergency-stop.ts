@@ -864,8 +864,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     const stands = () => keyProven || !(tookBack || mixed(provenAt))
     /** Whatever goes wrong in noting a name, it must cost neither a stop nor the answer it came with (KAN-14344). */
     const noteSaid = (address: string, id: string | null | undefined, name?: string | null) => {
-      // The press ends when the once-more second is over: until then, who names itself there still counts (`onceMore`).
-      if (over && onceMore !== 'open') return
+      // This press's own record, and what takes its "Stopped" back: it counts until `mayTakeBackUntil` (`withdraw`), also once
+      // the press is over. Nothing here is kept for another press.
       try {
         noteName(address, id, name)
         // This one has named itself at its own address again: what was said of another printer there no longer stands.
@@ -1550,13 +1550,13 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
                 })
       if (!said) asked.set(address, { at: Date.now(), answer })
       answer.then(found => {
-        // Once the press is over, the once-more second included, what is answered is noted nowhere.
-        if (over && onceMore !== 'open') return
+        // For this press's notice every answer counts (`anotherAnswers` holds nothing back once the press is over).
         if (found.who === 'other') return anotherAnswers(address, found)
         if (found.who === 'this') {
           namedThere(address, expected || metAt)
           noteSaid(address, expected || metAt)
-          noteSeen(expected || metAt, address)
+          // Kept for later presses: only what was heard before this one was over, the once-more second included.
+          if (!(over && onceMore !== 'open')) noteSeen(expected || metAt, address)
         }
         if (found.who === 'unknown') noteSaid(address, null, found.name)
         const forget = () => { if (asked.get(address)?.answer === answer) asked.delete(address) }
@@ -1646,7 +1646,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     /** Heard after the press is over, with "Stopped" standing: another printer took the stop too. Words only. */
     const sayTookToo = (name: string | null) => {
       other = calledInstead(name)
-      if (shown === press) show('stopped', press.target, other, null, false, sentTo())
+      if (shown !== press) return
+      show('stopped', press.target, other, null, false, sentTo())
+      // The same words as for any other printer that took it (`someoneElse`).
+      sayStranger()
     }
 
     /** Another printer took the stop at `address`: said at once, and loudly, unless the one meant has confirmed another way. */
@@ -1749,10 +1752,15 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       reword()
       const judged = question.then(found => {
         questions.delete(question)
-        // Once the press is over, the once-more second included, what is answered is noted nowhere. A "Stopped" that stands
-        // still names another printer that took the stop there: no hold, no note for another press, and nothing is sent.
+        // Once the press is over, the once-more second included, its answer is for this press's notice only: another printer
+        // there takes "Stopped" back until `mayTakeBackUntil`, or, where it stands, is named beside it. Nothing is held,
+        // kept for another press, or sent.
         if (over && onceMore !== 'open') {
-          if (found.who === 'other' && done && stands()) sayTookToo(found.name)
+          if (found.who !== 'other') return
+          noteSaid(address, found.id, found.name)
+          if (!done) return
+          withdraw(address)
+          if (stands()) sayTookToo(found.name)
           return
         }
         if (found.who === 'other' && found.id) taken?.(found.id)

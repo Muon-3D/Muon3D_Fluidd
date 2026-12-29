@@ -39,7 +39,8 @@ printer before trusting it. This page says what holds that, and what to do when 
      earlier, beside a stop or for a stop sent again, counts as well, also after that second and after "Stopped" by another
      press's word: another printer named there takes "Stopped" back (KAN-14583).
    - What takes "Stopped" back never ends before `mayTakeBackUntil`; a guard on `over` may stand only in front of a send or
-     a note for another press.
+     a note for another press. Where the printer's own key proved it, another printer heard that late is named beside
+     "Stopped". What later presses keep of an address is only what was heard before this press ended (KAN-14631).
    - Only the id a press had confirms it. A printer whose id is learned meanwhile gets the stop too, and is said to have
      stopped by its own name; the one that was pressed is then "not confirmed". The same goes for another press's word.
    - A printer saved without an id is not called stopped where the one that answers has an id another saved entry holds, or
