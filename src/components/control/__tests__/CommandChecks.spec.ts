@@ -189,6 +189,17 @@ describe('M1 mixed scripts', () => {
 })
 
 describe('M2 pending rights', () => {
+  it.each(['CANCEL_AND_CLOSE', 'FILAMENT_INSERT_CANCEL', '_CANCEL_CALIBRATE_PROBE', '_CANCEL_M600', 'BED_PROMPT_CLOSE'])('sends the printer Cancel button for %s even when it only closes a prompt', async command => {
+    define(command, 'RESPOND TYPE=command MSG="action:prompt_end"')
+    lacksPlate()
+    const w = prompt(command, 'Cancel', true)
+    const button = w.find('[data-tid="printer-prompt-button-0"]')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    expect(sent()).toEqual([command])
+    expect(partsGate.pending).toBeNull()
+  })
+
   it('keeps a positive fan request locked even with the disconnected toolhead fallback', async () => {
     define('M106', '{% if toolhead.non_critical_disconnected %}\nM106.1 S0\n{% else %}\nM106.1 {rawparams}\n{% endif %}')
     const button = prompt('M106 S128', 'Fan on', true).find('[data-tid="printer-prompt-item-0"]')
@@ -428,6 +439,33 @@ describe('idle filament macros', () => {
 })
 
 describe('common check', () => {
+  it.each(['ctrlKey', 'metaKey'])('starts a widget %s shortcut at keydown even after a stale pointer press', async modifier => {
+    const w = show(ConsoleWidget)
+    const vm = w.vm as any
+    store.state.console.consoleCommand = 'G1 Z2'
+    const input = w.element.querySelector('console-command-stub')!
+    input.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    vi.advanceTimersByTime(3001)
+    // ConsoleCommand emits its shortcut synchronously, before keydown bubbles.
+    input.addEventListener('keydown', () => vm.sendCommand('G1 Z2'), { once: true })
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', [modifier]: true, bubbles: true }))
+    await tick()
+    expect(sent()).toEqual(['G1 Z2'])
+  })
+
+  it('keeps the original widget Enter down time through key repeat and release', async () => {
+    const w = show(ConsoleWidget)
+    const vm = w.vm as any
+    store.state.console.consoleCommand = 'G1 Z2'
+    const input = w.element.querySelector('console-command-stub')!
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    vi.advanceTimersByTime(3001)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true }))
+    await vm.sendCommand('G1 Z2')
+    expect(sent()).toEqual([])
+    expect(vm.commandRefusal).toMatch(/too long/i)
+  })
+
   it.each(['G28', 'N10 G1Z20', 'G1 Z-10', 'G1X1Z2', 'G91\nG1 Z1\nG90'])('checks typed %s even without a macro', code => {
     lacksPlate()
     const vm = show(Console).vm as any
@@ -563,6 +601,23 @@ it.each(['chip', 'prompt', 'macro'])('counts the initial %s press even without a
 })
 
 describe('macro buttons and command lifetime', () => {
+  it.each(['paused', 'busy', 'printing'])('explains a disabled move while %s without discouraging an urgent action', async activity => {
+    state(activity)
+    define('PARK_PRINTER', 'G28 X')
+    define('COOL_DOWN', 'G28 X\nM107')
+    const { default: List } = await import('@/components/console/ConsoleMacros.vue')
+    const panel = show(ControlMacros, true)
+    const list = show(List, true, {}, { busy: true })
+    for (const [w, prefix] of [[panel, 'macro-'], [list, 'console-macro-']] as const) {
+      const move = w.find('[data-tid="' + prefix + 'PARK_PRINTER"]')
+      const off = w.find('[data-tid="' + prefix + 'COOL_DOWN"]')
+      expect(move.attributes('disabled')).toBeDefined()
+      expect(move.attributes('title')).toMatch(/printing|busy|paused/i)
+      expect(off.attributes('disabled')).toBeUndefined()
+      expect(off.attributes('title')).not.toMatch(/printing|busy|paused/i)
+    }
+  })
+
   it.each(['M600', 'M701', 'M702', 'FILAMENT_LOAD', 'FILAMENT_UNLOAD', 'FILAMENT_CHANGE'])('leaves %s available during a filament change', async name => {
     state('paused')
     lacksPlate()
