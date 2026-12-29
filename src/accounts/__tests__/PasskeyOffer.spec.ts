@@ -170,3 +170,54 @@ it.each(skipCases)('continues without the optional offer for %j', async options 
     expect(page.find('.fingerprint').exists()).toBe(false)
   } finally { page.destroy() }
 })
+
+it.each(['password', 'staff code', 'cancel', 'changed account', 'declined'])('resumes the offer only after requested proof, %s', async mode => {
+  const saves: Record<string, unknown>[] = []
+  const { page, button, go } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys') {
+        saves.push(JSON.parse(String(init?.body)))
+        if (saves.length === 1 || mode === 'declined') return Response.json({ reauth_required: true }, { status: 403 })
+        return Response.json({ id: 'added' })
+      }
+      if (path === '/v1/me' && saves.length) {
+        if (mode === 'changed account') return Response.json({ account: { id: 'other' }, sign_in: { password: true } })
+        if (mode === 'staff code') Object.assign(state.signedIn!, { staff: true, twoStep: true })
+      }
+      return answer(state, path, init)
+    }
+  })
+  const data = new Uint8Array([1, 2]).buffer
+  const create = vi.fn().mockResolvedValue({ id: 'added', type: 'public-key', rawId: data, response: { attestationObject: data, clientDataJSON: data } })
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } })
+  try {
+    await button('Add a passkey').trigger('click')
+    if (mode === 'changed account') {
+      await settle()
+      expect(page.text()).toContain('No passkey was added.')
+      expect(page.find('form').exists()).toBe(false)
+      expect(saves).toHaveLength(1)
+      return
+    }
+    await vi.waitFor(() => expect(page.find('#acct-reauth-form').exists()).toBe(true))
+    expect(go).not.toHaveBeenCalled()
+    if (mode === 'cancel') {
+      await button('Cancel').trigger('click')
+      await settle()
+      expect(saves).toHaveLength(1)
+      expect(page.find('form').exists()).toBe(false)
+      return
+    }
+    const codeOnly = mode === 'staff code'
+    await page.get(codeOnly ? '.code-boxes input' : '#acct-reauth-password').setValue(codeOnly ? '012345' : '•'.repeat(12))
+    await page.get('#acct-reauth-form').trigger('submit')
+    await settle()
+    expect(create).toHaveBeenCalledOnce()
+    expect(saves).toHaveLength(2)
+    expect(saves[1]).toEqual({ ...saves[0], ...(codeOnly ? { code: '012345' } : { password: '•'.repeat(12) }) })
+    if (mode === 'declined') {
+      expect(page.text()).toContain('No passkey was added.')
+      expect(go).not.toHaveBeenCalled()
+    } else await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
+  } finally { page.destroy() }
+})

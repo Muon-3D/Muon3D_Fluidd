@@ -88,7 +88,7 @@ export default defineComponent({
     rejectionCount: { type: Number, default: undefined },
     loading: Boolean
   },
-  emits: ['complete', 'input'],
+  emits: ['complete', 'input', 'recovery'],
   data () {
     return { recovery: false, saved: '', digits: emptyDigits(), lastComplete: '', errorId: `code-boxes-error-${++nextErrorId}` }
   },
@@ -109,6 +109,7 @@ export default defineComponent({
     },
     switchMethod () {
       this.recovery = !this.recovery
+      this.$emit('recovery', this.recovery)
       this.reset()
     },
     onRecovery (value: string) {

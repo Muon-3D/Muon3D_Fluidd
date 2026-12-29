@@ -2,7 +2,7 @@
   <ADialog
     :open="open"
     eyebrow="Confirm it's you"
-    title="Verify your identity"
+    :title="heading"
     @close="$emit('cancel')"
   >
     <p class="reauth__reason">
@@ -37,6 +37,7 @@
         v-else
         label="Authenticator code"
         allow-recovery
+        @recovery="recovery = $event"
         autofocus
         @input="code = $event"
       />
@@ -83,7 +84,8 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, watch } from 'vue'
+import { words } from '../../services/words'
+import { computed, defineComponent, ref, watch } from 'vue'
 import { cancelledPasskey, passkeysSupported, usePasskey } from '@/services/account/webauthn'
 import CodeBoxes from '../../components/CodeBoxes.vue'
 import AuthField from '../../components/AuthField.vue'
@@ -111,6 +113,11 @@ export default defineComponent({
     const passkeyBusy = ref(false)
 
     const enteringCode = ref(props.codeOnly)
+    const recovery = ref(false)
+    const heading = computed(() => {
+      if (enteringCode.value) return recovery.value ? words.recovery : words.authenticator
+      return props.hasPasskey && !props.hasPassword ? 'Confirm with passkey' : 'Verify your identity'
+    })
     let attempt = 0
 
     watch(() => props.open, () => {
@@ -118,6 +125,7 @@ export default defineComponent({
       password.value = ''
       code.value = ''
       error.value = ''
+      recovery.value = false
       enteringCode.value = props.codeOnly
       passkeyBusy.value = false
     })
@@ -175,7 +183,7 @@ export default defineComponent({
       }
     }
 
-    return { password, code, enteringCode, error, passkeyBusy, submit, confirmPasskey }
+    return { heading, recovery, password, code, enteringCode, error, passkeyBusy, submit, confirmPasskey }
   }
 })
 </script>

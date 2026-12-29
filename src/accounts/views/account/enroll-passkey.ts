@@ -106,16 +106,23 @@ export async function enrollPasskey (page: AccountPageState) {
           try {
             return await save(proof)
           } catch (err) {
-            if (!firstStaffKey || !(err instanceof ApiProblem) || err.status !== 403 || err.ext.reauth_required !== true || !current()) throw err
-            const retry = await page.withReauth(async answer => answer,
-              'Enter a new authenticator code or an unused recovery code to finish saving this passkey.', 'code')
+            // The server checks confirmation before consuming the ceremony.
+            if (!(err instanceof ApiProblem) || err.status !== 403 || err.ext.reauth_required !== true || !current()) throw err
+            const methods = me.sign_in
+            const ask = async (answer: ReauthBody) => answer
+            if (!firstStaffKey && !methods?.password && !methods?.passkeys) return stopSetup('Sign in again, then try adding a passkey.')
+            const retry = firstStaffKey
+              ? await page.withReauth(ask, 'Enter a new authenticator code or an unused recovery code to finish saving this passkey.', 'code')
+              : await page.withReauth(ask, 'Confirm it’s you to add a passkey.', 'enroll')
             if (!retry || !current()) return
+            // Passkey confirmation updates the page session itself.
+            if (!firstStaffKey && !retry.password) return accountsApi.passkeyCreate(options.ceremony_id, credential, name)
             return await save(retry)
           }
         } catch (err) {
           // The code dialog treats a 401 as account sign-out. This bearer
           // belongs only to the ten-minute confirmation.
-          if (firstStaffKey && session && isUnauthorized(err)) return expired
+          if (session && isUnauthorized(err)) return expired
           throw err
         }
       }

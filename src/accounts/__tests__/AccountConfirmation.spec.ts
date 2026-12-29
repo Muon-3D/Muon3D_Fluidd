@@ -440,3 +440,73 @@ it('uses a requested passkey confirmation before asking for the final options', 
   expect(createPasskey).toHaveBeenCalledOnce()
   expect(state.signedIn!.passkeys).toHaveLength(2)
 })
+
+it.each(['cancel', 'finish', 'repeat', 'leave'])('requests fresh proof once when saving a passkey, %s', async mode => {
+  let saves = 0
+  const state = stale()
+  state.signedIn!.passkeys = []
+  const { page, context, calls, settle } = await memberPage(AccountSecurityPage, state, (path, init) => {
+    if (path === keys && init.method === 'POST') {
+      if (++saves === 1 || mode === 'repeat') return Response.json({ reauth_required: true }, { status: 403 })
+      return Response.json({ id: 'added' })
+    }
+  })
+  await page.get(add).trigger('click')
+  context.submitReauth({ password: state.signedIn!.password, code: '123456' })
+  await settle()
+  expect(context.reauth.value).toMatchObject({ open: true, needsCode: true, hasPassword: true })
+  expect(saves).toBe(1)
+  if (mode === 'leave') context.me.value = null
+  if (mode === 'cancel') context.cancelReauth()
+  else context.submitReauth({ password: state.signedIn!.password, code: '012345' })
+  await settle()
+  expect(createPasskey).toHaveBeenCalledOnce()
+  expect(calls(options)).toHaveLength(1)
+  expect(calls('/v1/auth/sign-out')).toHaveLength(1)
+  expect(saves).toBe(['leave', 'cancel'].includes(mode) ? 1 : 2)
+  if (saves === 2) {
+    const posts = calls(keys).filter(c => c.method === 'POST').map(c => JSON.parse(String(c.body)))
+    expect(posts[1]).toEqual({ ...posts[0], password: state.signedIn!.password, code: '012345' })
+  }
+  expect(context.reauth.value.open).toBe(false)
+  expect(page.find('[data-tid="passkey-added"]').exists()).toBe(mode === 'finish')
+})
+
+it('restarts an expired temporary password confirmation without using the old device response', async () => {
+  let tries = 0
+  const { page, state, context, calls, settle } = await memberPage(AccountSecurityPage, stale(), path => {
+    if (path === options && ++tries === 1) return Response.json({}, { status: 401 })
+  })
+  await page.get(add).trigger('click')
+  context.submitReauth({ password: state.signedIn!.password, code: '123456' })
+  await settle()
+  expect(context.reauth.value.open).toBe(true)
+  expect(calls('/v1/auth/sign-out')).toHaveLength(1)
+  expect(createPasskey).not.toHaveBeenCalled()
+  context.cancelReauth()
+  await settle()
+  expect(calls(options)).toHaveLength(1)
+})
+
+it('finishes on the page session after confirming with an existing passkey', async () => {
+  let posts = 0
+  const { context, page, state, calls, settle } = await memberPage(AccountSecurityPage, stale(), (path, init) => {
+    if (path === keys && init.method === 'POST') {
+      if (++posts === 1) return Response.json({ reauth_required: true }, { status: 403 })
+      return Response.json({ id: 'added' })
+    }
+  })
+  await page.get(add).trigger('click')
+  context.submitReauth({ password: state.signedIn!.password, code: '123456' })
+  await settle()
+  expect(context.reauth.value.hasPasskey).toBe(true)
+  await accountsApi.passkeyReauthOptions()
+  await accountsApi.passkeyReauth('fixture-reauth', { id: 'key', response: { signature: 'test' } })
+  context.submitReauth({})
+  await settle()
+  const saves = calls(keys).filter(c => c.method === 'POST')
+  expect(saves).toHaveLength(2)
+  expect(saves[1].body).toEqual(saves[0].body)
+  expect(saves[1].headers).toMatchObject({ Authorization: 'Bearer •' })
+  expect(page.find('[data-tid="passkey-added"]').exists()).toBe(true)
+})

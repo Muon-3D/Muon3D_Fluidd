@@ -122,3 +122,18 @@ describe('AccountReauthDialog', () => {
     w.destroy()
   })
 })
+
+it('names the current confirmation method in the dialog heading', async () => {
+  const w = mount(AccountReauthDialog as unknown as ComponentOptions<Vue>, {
+    propsData: { open: true, needsCode: true }
+  })
+  await w.get('#acct-reauth-password').setValue('••••')
+  await w.get('form').trigger('submit')
+  expect(w.get('h2').text()).toBe('Enter your authenticator code')
+  await w.get('[data-tid="use-recovery"]').trigger('click')
+  expect(w.get('h2').text()).toBe('Enter a recovery code')
+  await w.setProps({ open: false })
+  await w.setProps({ open: true, hasPassword: false, hasPasskey: true })
+  expect(w.get('h2').text()).toBe('Confirm with passkey')
+  w.destroy()
+})

@@ -40,6 +40,16 @@
     >
       Not now
     </AuthButton>
+    <AccountReauthDialog
+      v-if="prompt"
+      open
+      :needs-code="prompt.needsCode"
+      :code-only="prompt.codeOnly"
+      :has-password="!prompt.codeOnly"
+      reason="Confirm it’s you to add a passkey."
+      @cancel="respond(null)"
+      @submit="respond"
+    />
     <slot />
   </div>
 </template>
@@ -47,7 +57,8 @@
 <script lang="ts">
 import { defineComponent, onBeforeUnmount, ref } from 'vue'
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
-import { apiFetch } from '../../services/api'
+import type { AccountMe, ReauthBody } from '../../services/account-api'
+import { ApiProblem, apiFetch } from '../../services/api'
 import { getPendingSession, signInSessionRequest } from '../../services/session'
 import AIcon from '../../ui/AIcon.vue'
 import AuthButton from '../AuthButton.vue'
@@ -56,7 +67,10 @@ import InlineAlert from '../InlineAlert.vue'
 
 export default defineComponent({
   name: 'PasskeyOffer',
-  components: { AIcon, AuthButton, Fingerprint, InlineAlert },
+  components: {
+    AIcon, AuthButton, Fingerprint, InlineAlert,
+    AccountReauthDialog: () => import('../../views/account/AccountReauthDialog.vue')
+  },
   props: { round: { type: Number, required: true } },
   emits: ['done'],
   setup (props, { emit }) {
@@ -67,7 +81,19 @@ export default defineComponent({
     const signal = controller.signal
     const session = getPendingSession()
     const current = () => !signal.aborted && session === getPendingSession()
-    onBeforeUnmount(() => controller.abort())
+    const prompt = ref<{ needsCode: boolean, codeOnly: boolean } | null>(null)
+    let resolveProof: ((body: ReauthBody | null) => void) | undefined
+
+    function respond (proof: ReauthBody | null) {
+      prompt.value = null
+      resolveProof?.(proof)
+      resolveProof = undefined
+    }
+
+    onBeforeUnmount(() => {
+      controller.abort()
+      respond(null)
+    })
 
     async function choose (add: boolean) {
       if (busy.value || !session || !current()) return
@@ -84,8 +110,26 @@ export default defineComponent({
           if (!current()) return
           const credential = await createPasskey(options.options.publicKey)
           if (!current()) return
-          const result = await apiFetch<{ handoff_continuation?: string }>('/v1/me/passkeys', {
-            ...request, body: { ceremony_id: options.ceremony_id, credential, name: deviceLabel() }
+          const registration = { ceremony_id: options.ceremony_id, credential, name: deviceLabel() }
+          const save = (proof: ReauthBody) => apiFetch<{ handoff_continuation?: string }>('/v1/me/passkeys', {
+            ...request, body: { ...registration, ...proof }
+          })
+          const result = await save({}).catch(async error => {
+            if (!current() || !(error instanceof ApiProblem) || error.status !== 403 || error.ext.reauth_required !== true) throw error
+            const me = await apiFetch<AccountMe>('/v1/me', { ...request, method: 'GET', cache: 'no-store' })
+            if (!current() || !session.account.id || me.account.id !== session.account.id) throw error
+            const methods = me.sign_in
+            const staff = Boolean(me.staff_roles?.length || me.staff_role || me.account.staff_role)
+            if (!methods || methods.passkeys || (staff ? !methods.two_step : !methods.password)) throw error
+            // Let a failed load return to the offer before waiting for input.
+            await import('../../views/account/AccountReauthDialog.vue')
+            if (!current()) throw error
+            const proof = await new Promise<ReauthBody | null>(resolve => {
+              resolveProof = resolve
+              prompt.value = { codeOnly: staff, needsCode: methods.two_step }
+            })
+            if (!current() || !proof) throw error
+            return save(proof)
           })
           if (!current()) return
           // Some sessions return a single-use continuation for the handoff.
@@ -99,7 +143,7 @@ export default defineComponent({
       }
       if (current()) emit('done')
     }
-    return { busy, failed, added, choose }
+    return { busy, failed, added, choose, prompt, respond }
   }
 })
 </script>
