@@ -60,6 +60,7 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { enterPress, type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue } from 'vue-property-decorator'
@@ -83,6 +84,10 @@ export default class StopMenu extends Vue {
   @Prop({ type: Boolean, default: false }) readonly point!: boolean
 
   open = false
+
+  created () {
+    closeOnStop(() => this.open, () => { this.open = false })
+  }
 
   /** The menu opens beside its button, not over it: the stop is never under the press that opened it (KAN-13215). */
   readonly BESIDE = BESIDE_DOTS_PX

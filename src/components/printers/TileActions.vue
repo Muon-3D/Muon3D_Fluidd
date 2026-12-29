@@ -98,6 +98,7 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { enterPress } from '@/directives/stop-press'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
@@ -132,6 +133,10 @@ export default class TileActions extends Vue {
   opened: OpeningPress = null
 
   open = false
+
+  created () {
+    closeOnStop(() => this.open, () => { this.open = false })
+  }
 
   /**
    * With the stop in it the menu stands beside the three dots, never over them (KAN-13215): short of room below it

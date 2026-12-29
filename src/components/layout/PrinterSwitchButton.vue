@@ -128,8 +128,8 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { Component, Mixins, Prop } from 'vue-property-decorator'
-import { EventBus } from '@/eventBus'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { printModeLabel } from '@/services/control/print-mode'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
@@ -161,16 +161,8 @@ export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
   open = false
 
   created () {
-    EventBus.bus.$on('header-stop-sent', this.closeOnStop)
+    closeOnStop(() => this.open, () => { this.open = false })
     fetchSwitcher().catch(() => {}) // asked again when it opens
-  }
-
-  closeOnStop () {
-    this.open = false
-  }
-
-  beforeDestroy () {
-    EventBus.bus.$off('header-stop-sent', this.closeOnStop)
   }
 
   get foreignRecord () {

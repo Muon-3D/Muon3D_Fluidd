@@ -305,15 +305,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   /** The printer open as the button goes down, whatever page is shown by the time the click comes. */
   aimStop () {
     const target = openPrinter(this.$store)
-    return Object.assign(() => {
-      try {
-        return emergencyStop(this, target)
-      } finally {
-        // Leave the verdict clear even on immediate failure. Closing a layer
-        // must never change the result seen by the press directive.
-        try { EventBus.bus.$emit('header-stop-sent') } catch {}
-      }
-    }, { printer: target?.name })
+    return Object.assign(() => emergencyStop(this, target), { printer: target?.name })
   }
 
   created () {

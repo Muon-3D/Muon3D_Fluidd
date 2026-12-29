@@ -1,4 +1,4 @@
-import { EventBus } from '@/eventBus'
+import { noteStopPressed } from '@/services/print-start/interrupt'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import Vue, { nextTick } from 'vue'
@@ -65,14 +65,18 @@ afterEach(() => {
 })
 
 describe.each([false, true])('the printer button (phone %s)', phone => {
-  it('closes the switcher on a header stop and stops listening on teardown', async () => {
+  it('closes the switcher after any local stop and stops listening on teardown', async () => {
     const { w } = button(phone, at('hazel'))
     await w.setData({ open: true })
-    EventBus.bus.$emit('header-stop-sent')
+    noteStopPressed()
+    expect(w.vm.$data.open).toBe(true)
+    await Promise.resolve()
     expect(w.vm.$data.open).toBe(false)
     w.destroy()
     w.vm.$data.open = true
-    EventBus.bus.$emit('header-stop-sent')
+    noteStopPressed()
+    expect(w.vm.$data.open).toBe(true)
+    await Promise.resolve()
     expect(w.vm.$data.open).toBe(true)
   })
 

@@ -1,4 +1,5 @@
-import { EventBus } from '@/eventBus'
+import { closeOnStop } from '../close-on-stop'
+import { noteStopPressed } from '@/services/print-start/interrupt'
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import HeaderStop from '../HeaderStop.vue'
@@ -10,7 +11,7 @@ import barSource from '../AppBar.vue?raw'
 import appSource from '@/App.vue?raw'
 import { readFileSync } from 'node:fs'
 import * as stopping from '@/services/control/emergency-stop'
-import { nextTick } from 'vue'
+import { effectScope, nextTick } from 'vue'
 
 const frameSource = readFileSync('src/scss/muon3d-frame.scss', 'utf8')
 
@@ -92,22 +93,31 @@ const ALL = { name: 'Home', path: '/', params: {} }
 
 describe('the top bar', () => {
   it('sends before closing layers and preserves the result even if closing throws', async () => {
-    const send = vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+    const send = vi.spyOn(stopping, 'emergencyStop').mockImplementation(() => {
+      noteStopPressed()
+      return Promise.resolve('stopped')
+    })
     vi.spyOn(stopping, 'openPrinter').mockReturnValue(null)
     const w = bar()
-    const close = vi.spyOn(EventBus.bus, '$emit').mockImplementation(() => { throw new Error('close failed') })
+    const close = vi.fn(() => { throw new Error('close failed') })
+    const scope = effectScope()
+    scope.run(() => closeOnStop(() => true, close))
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const press = w.findComponent(HeaderStop).props('aim')()
       expect(close).not.toHaveBeenCalled()
       const result = press()
       expect(send).toHaveBeenCalledOnce()
-      expect(close).toHaveBeenCalledWith('header-stop-sent')
-      expect(send.mock.invocationCallOrder[0]).toBeLessThan(close.mock.invocationCallOrder[0])
+      expect(close).not.toHaveBeenCalled()
       await expect(result).resolves.toBe('stopped')
-      send.mockImplementationOnce(() => { throw new Error('send failed') })
+      expect(send.mock.invocationCallOrder[0]).toBeLessThan(close.mock.invocationCallOrder[0])
+      send.mockImplementationOnce(() => { noteStopPressed(); throw new Error('send failed') })
       expect(press).toThrow('send failed')
+      await Promise.resolve()
       expect(close).toHaveBeenCalledTimes(2)
+      expect(report).toHaveBeenCalledTimes(2)
     } finally {
+      scope.stop()
       vi.restoreAllMocks()
       w.destroy()
     }
