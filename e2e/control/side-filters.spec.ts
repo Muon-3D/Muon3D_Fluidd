@@ -20,6 +20,8 @@ test('the printer toolbar holds its place across counts, text sizes and locales'
   const measurements = []
   for (const width of [1024, 1023, 320]) {
     await page.setViewportSize({ width, height: 800 })
+    // The pictures on the cards are sized from script, a frame or two after the window changes.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     const report = await page.evaluate(async ({ width, locales }) => {
       const by = (id: string) => document.querySelector<HTMLElement>(`[data-tid="${id}"]`)!
       const rect = (id: string) => by(id).getBoundingClientRect()

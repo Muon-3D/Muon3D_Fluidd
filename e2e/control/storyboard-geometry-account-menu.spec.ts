@@ -25,6 +25,8 @@ const CARD_OUT = { x: 6, y: 6, w: 308, h: 178, bannerH: 64, text: { x: 18, y: 78
 // Both frames: the Theme row and pill, the rows and Settings (offsets from the first group's top).
 const THEME = { rowH: 46, rowOffset: 4, pill: { x: 166, y: 5, w: 144, h: 30 } }
 const ROW_H = 32
+// The Library row has two lines (its name and what is there) and is the first row below the card (KAN-14841).
+const LIBRARY_ROW_H = 44
 const ALL_STAFF_TIDS = ['account-admin', 'account-fleet', 'account-observability'] as const
 
 type Box = { x: number, y: number, w: number, h: number }
@@ -110,7 +112,8 @@ async function checkThemeAndGroups (page: Page, menu: Locator, groupsTop: number
   const items = menu.locator('.mh-rows .mh-row')
   const count = await items.count()
   expect(count).toBeGreaterThan(2)
-  for (let i = 0; i < count; i++) near((await rel(menu, items.nth(i))).h, ROW_H, `row ${i} height`)
+  await expect(items.first()).toHaveAttribute('data-tid', 'account-library')
+  for (let i = 0; i < count; i++) near((await rel(menu, items.nth(i))).h, i ? ROW_H : LIBRARY_ROW_H, `row ${i} height`)
   const iconXs = new Set<number>()
   for (let i = 0; i < count; i++) iconXs.add(Math.round((await rel(menu, items.nth(i).locator('svg').first())).x))
   expect([...iconXs], 'row icons share one left edge').toHaveLength(1)
@@ -192,6 +195,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
     const name = await rel(menu, card.getByTestId('account-card-name'))
     const email = await rel(menu, card.getByTestId('account-card-email'))
     await expect(card.getByTestId('account-open')).toBeHidden()
+    const library = await rel(menu, menu.getByTestId('account-library'))
     const manage = await rel(menu, menu.getByTestId('account-profile'))
     near(name.x, CARD_IN.name.x, 'name left')
     near(name.y, CARD_IN.name.y, 'name top')
@@ -199,7 +203,9 @@ test.describe('2.9 the avatar menu, signed in', () => {
     near(email.x, CARD_IN.email.x, 'email left')
     near(email.y, CARD_IN.email.y, 'email top')
     near(manage.x, CARD_IN.manage.x, 'Manage left')
-    near(manage.y, CARD_IN.manage.y, 'Manage top')
+    near(library.y, CARD_IN.manage.y, 'Library top')
+    near(library.h, LIBRARY_ROW_H, 'Library height')
+    near(manage.y, CARD_IN.manage.y + LIBRARY_ROW_H, 'Manage top')
     near(manage.h, CARD_IN.manage.h, 'Manage height')
     // Exact alignment: name and email share a left edge, the first link's icon lines up with the picture, and the picture sits over the banner edge.
     expect(email.x, 'name and email share a left edge').toBeCloseTo(name.x, 0)
