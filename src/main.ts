@@ -172,7 +172,7 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
 function bootControl () {
   const session = startSession()
   // Only read local records here. Keep publication and connections behind the same session and appInit gates.
-  const savedPrinters = Promise.resolve().then(startFirstRead).catch(() => ({ status: 'slow' as const }))
+  const savedPrinters = startFirstRead()
   session.known.then(() => startApp(session.checked, savedPrinters))
 }
 
@@ -204,7 +204,7 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
             // An address that named one of them was waiting for it.
             const wanted = router.currentRoute?.params?.printer
             if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
-          }, undefined, savedPrinters)
+          }, undefined, savedPrinters())
         }
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)
