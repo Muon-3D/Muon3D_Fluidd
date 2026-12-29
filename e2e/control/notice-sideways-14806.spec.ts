@@ -129,6 +129,43 @@ for (const [width, height] of sizes) {
   })
 }
 
+test.describe('short screen with a notice', () => {
+  test.use({ viewport: { width: 568, height: 208 } })
+
+  test('search stays put as typing adds and removes the stop row', async ({ page, open }) => {
+    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    printer.state.dropOn['printer.emergency_stop'] = true
+    await page.route('**/printer/emergency_stop*', route => route.abort())
+    await open('/wifi')
+    const stop = headerStop(page)
+    await stop.tap()
+    const retry = page.getByTestId('stop-try-again')
+    await expect(retry).toBeVisible()
+    await page.keyboard.press('Control+k')
+    const bar = page.getByTestId('command-bar')
+    const input = bar.locator('input')
+    const row = page.getByTestId('command-estop')
+    await expect(input).toBeFocused()
+    await expect(row).toHaveCount(0)
+    await input.evaluate(async el => {
+      await document.fonts.ready
+      await Promise.all(el.closest('.v-dialog')!.getAnimations().map(a => a.finished))
+    })
+    const before = await bar.boundingBox()
+    for (const query of ['Emergency stop', 'Emergency stopx', 'Emergency stop']) {
+      await input.fill(query)
+      await expect(row).toHaveCount(query.endsWith('x') ? 0 : 1)
+      await whole(input, 1)
+      await whole(stop)
+      await whole(retry, 40)
+      expect(await bar.boundingBox()).toEqual(before)
+    }
+    await row.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await whole(row, 38)
+    await whole(retry, 40)
+  })
+})
+
 const longName = 'W'.repeat(40)
 
 async function namedRow (stop: Locator) {

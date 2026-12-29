@@ -1083,19 +1083,20 @@
       }
     }
 
-    // Keep the notice above ordinary layers. Only search with a stop
-    // result needs the same priority as a stop menu.
-    .muon-shell .v-dialog__content:has(.v-dialog--active.command-bar__dialog [data-tid="command-estop"]) {
+    // Reserve the strip from opening to close. A result can come and go
+    // while typing, so it must never choose the dialog's layer or position.
+    .muon-shell .v-dialog__content:has(.v-dialog--active.command-bar__dialog) {
       z-index: 10001 !important;
     }
 
     .muon-shell .printer-switch__menu,
     .muon-shell .v-dialog.printer-switch__sheet,
-    .muon-shell .v-dialog__content .v-dialog.command-bar__dialog:not(:has([data-tid="command-estop"])) {
+    .muon-shell .v-dialog__content .v-dialog.command-bar__dialog {
       top: calc(var(--notice-edge) + 56px) !important;
       max-height: calc(var(--notice-room) - 56px) !important;
     }
 
+    .muon-shell .v-dialog.command-bar__dialog .command-bar,
     .muon-shell .printer-switch__sheet .printer-switch__sheet-body {
       max-height: calc(var(--notice-room) - 56px);
     }

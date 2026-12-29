@@ -328,18 +328,23 @@ describe('KAN-14806 notice strip', () => {
     expect(style('.home-card-menu__flyout').maxHeight).toBe('var(--notice-room)')
   })
 
-  it('keeps the notice above the switcher and search unless search actually offers a stop', () => {
+  it('keeps the notice above the switcher while search reserves the strip until close', () => {
     sheet.textContent = withHas(true, false, true)
     app.insertAdjacentHTML('beforeend', `<div class="printer-switch__sheet v-dialog--active"></div>
       <div class="printer-switch__menu menuable__content__active"></div>
-      <div class="v-dialog__content"><div class="command-bar__dialog v-dialog--active"></div></div>`)
+      <div class="v-dialog__content"><div class="v-dialog command-bar__dialog v-dialog--active">
+        <div class="command-bar"></div>
+      </div></div>`)
     expect(style('.stop-notice').zIndex).toBe('')
     expect(style('.printer-switch__menu').maxHeight).toBe('calc(var(--notice-room) - 56px)')
     const search = app.querySelector('.command-bar__dialog')!
-    expect(style('.v-dialog__content').zIndex).toBe('')
-    search.innerHTML = '<button data-tid="command-estop"></button>'
-    expect(style('.v-dialog__content').zIndex).toBe('10001')
-    expect(style('.stop-notice').zIndex).toBe('')
+    for (const stop of [false, true, false]) {
+      search.querySelector('.command-bar')!.innerHTML = stop ? '<button data-tid="command-estop"></button>' : ''
+      expect(style('.v-dialog__content').zIndex).toBe('10001')
+      expect(style('.command-bar__dialog').maxHeight).toBe('calc(var(--notice-room) - 56px)')
+      expect(style('.command-bar').maxHeight).toBe('calc(var(--notice-room) - 56px)')
+      expect(style('.stop-notice').zIndex).toBe('')
+    }
     search.classList.remove('v-dialog--active')
     expect(style('.v-dialog__content').zIndex).toBe('')
   })
