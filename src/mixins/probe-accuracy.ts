@@ -3,7 +3,7 @@ import MaintenanceMixin from './maintenance'
 import type { ConsoleEntry } from '@/store/console/types'
 import { bedMiddle, parseProbeAccuracy, probeAccuracyScript, probeVerdict, type ProbeAccuracy } from '@/services/maintenance/model'
 import { meshSpan } from '@/services/control/safe-move'
-import { holdMovement } from '@/services/control/movement'
+import { CHANGED, explain, runMovement } from '@/services/control/movement'
 import { EventBus } from '@/eventBus'
 import { plateCheckNeeded } from '@/services/jobs/plate'
 
@@ -66,9 +66,15 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
       // It touches the middle of the plate ten times: the plate check first, as for a print.
       { title: 'Probe accuracy', buttonTrueText: 'Start', plateCheck: plateCheckNeeded(this.$store.state.history?.jobs) }
     )
-    if (!ok || target !== this.maintenanceTarget || !this.canCheck) return
-    if (holdMovement(this, 'home', () => this.checkAccuracy(), 'Probe accuracy')) return
-    if (this.middle[0] !== x || this.middle[1] !== y) return
+    if (!ok) return
+    const refusal = () => target !== this.maintenanceTarget || !this.canCheck || this.middle[0] !== x || this.middle[1] !== y
+      ? this.checksBlocked || CHANGED
+      : ''
+    if (refusal()) return explain(this, refusal())
+    runMovement(this, 'home', () => this.probeAt(x, y), { label: 'Probe accuracy', uncertain: true, refusal })
+  }
+
+  probeAt (x: number, y: number) {
     // Config not loaded yet counts as unreadable, as for every hand move.
     const noGo = this.noGo
     if (noGo === 'invalid') {
@@ -114,7 +120,7 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
       const trip = this.planHandMove([x, y, this.axisMin[2]])
       if (!trip.ok) return this.refuseMove(trip.reason)
       const step = trip.steps[0]
-      if (step.X === undefined || step.Y === undefined) return
+      if (step.X === undefined || step.Y === undefined) return this.refuseMove('Check the way to the middle of the bed.')
       middle = [step.X, step.Y]
     }
     this.sendGcode(probeAccuracyScript(this.allHomed, middle, lift), this.$waits.onProbeAccuracy)

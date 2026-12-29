@@ -38,7 +38,8 @@
           :data-tid="'jog-n'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
-          @click="moveBy('Y', Y_BACK * step)"
+          v-command-press
+          @click="moveBy('Y', Y_BACK * step, pressFor($event))"
         >
           <frame-icon name="chevronUp" />
         </button>
@@ -50,7 +51,8 @@
           :data-tid="'jog-w'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
-          @click="moveBy('X', -X_RIGHT * step)"
+          v-command-press
+          @click="moveBy('X', -X_RIGHT * step, pressFor($event))"
         >
           <frame-icon name="chevronLeft" />
         </button>
@@ -67,7 +69,8 @@
           :data-tid="'jog-e'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
-          @click="moveBy('X', X_RIGHT * step)"
+          v-command-press
+          @click="moveBy('X', X_RIGHT * step, pressFor($event))"
         >
           <frame-icon name="chevronRight" />
         </button>
@@ -79,7 +82,8 @@
           :data-tid="'jog-s'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
-          @click="moveBy('Y', -Y_BACK * step)"
+          v-command-press
+          @click="moveBy('Y', -Y_BACK * step, pressFor($event))"
         >
           <frame-icon name="chevronDown" />
         </button>
@@ -99,7 +103,8 @@
           :data-tid="'jog-z-up'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveZ"
-          @click="moveBy('Z', step)"
+          v-command-press
+          @click="moveBy('Z', step, pressFor($event))"
         >
           <frame-icon name="arrowUp" />
           <span>{{ zKeys.up.text }}</span>
@@ -113,7 +118,8 @@
           :data-tid="'jog-z-down'"
           :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveZ"
-          @click="moveBy('Z', -step)"
+          v-command-press
+          @click="moveBy('Z', -step, pressFor($event))"
         >
           <frame-icon name="arrowDown" />
           <span>{{ zKeys.down.text }}</span>
@@ -173,7 +179,7 @@ import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import { zKeyWords } from '@/services/control/z-keys'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import { plateCheckNeeded } from '@/services/jobs/plate'
-import { holdMovement } from '@/services/control/movement'
+import { CHANGED, explain } from '@/services/control/movement'
 import TileShell from './TileShell.vue'
 import HeadToolbar from '@/components/control/HeadToolbar.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
@@ -241,9 +247,10 @@ export default class JogTile extends Mixins(OverviewMixin) {
     if (!command || !this.controlReady || this.busy) return
     const target = this.panelTarget
     const ok = await this.$confirm('The nozzle goes to each bed screw, right above the plate.', { title: 'Bed screws and tilt', buttonTrueText: 'Start', plateCheck: plateCheckNeeded(this.$store.state.history?.jobs) })
-    if (!ok || target !== this.panelTarget || !this.controlReady || this.busy) return
-    if (this.screwsCommand !== command || holdMovement(this, 'home', () => this.adjustScrews(), 'Bed screws and tilt')) return
-    await this.sendTypedGcode(command)
+    if (!ok) return
+    const current = () => target === this.panelTarget && this.controlReady && !this.busy && this.screwsCommand === command
+    if (!current()) return explain(this, this.controlLock || this.moveLockReason || CHANGED)
+    await this.sendTypedGcode(command, { current, label: 'Bed screws and tilt' })
   }
 }
 </script>

@@ -14,7 +14,8 @@
         class="ms-1 my-1"
         :loading="hasWait($waits.onMeshCalibrate)"
         :disabled="!commandControlAvailable || printerBusy || !allHomed"
-        @click="calibrate()"
+        v-command-press
+        @click="calibrate($event)"
       >
         {{ $t('app.general.btn.calibrate') }}
       </app-btn>
@@ -70,7 +71,8 @@
 </template>
 
 <script lang="ts">
-import { holdMovement } from '@/services/control/movement'
+import { checkedCommand } from '@/services/control/checked-command'
+import { explain, IN_FLIGHT } from '@/services/control/movement'
 import { Component, Mixins, Prop, Ref } from 'vue-property-decorator'
 import '@/icons/more'
 import BedMeshChart from './BedMeshChart.vue'
@@ -205,10 +207,13 @@ export default class BedMeshCard extends Mixins(TypedCommandsMixin, ToolheadMixi
     }
   }
 
-  calibrate () {
-    if (!this.allHomed || this.hasWait(this.$waits.onMeshCalibrate)) return
-    if (holdMovement(this, 'home', () => this.calibrate(), String(this.$t('app.general.btn.calibrate')))) return
-    this.sendGcode('BED_MESH_CALIBRATE', this.$waits.onMeshCalibrate)
+  calibrate (event?: Event) {
+    const current = () => this.allHomed && !this.hasWait(this.$waits.onMeshCalibrate)
+    if (!current()) return explain(this, this.allHomed ? IN_FLIGHT : 'Home the printer first.')
+    checkedCommand(this, 'BED_MESH_CALIBRATE', {
+      event, current, label: String(this.$t('app.general.btn.calibrate')),
+      send: line => this.sendGcode(line, this.$waits.onMeshCalibrate)
+    })
   }
 
   get matrix () {

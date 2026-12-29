@@ -1,4 +1,5 @@
-import { holdMovement } from '@/services/control/movement'
+import { checkedCommand } from '@/services/control/checked-command'
+import { CHANGED, explain } from '@/services/control/movement'
 import { Component, Mixins } from 'vue-property-decorator'
 import ControlMixin from './control'
 import DevGuardMixin from './dev-guard'
@@ -190,16 +191,24 @@ export default class MaintenanceMixin extends Mixins(ControlMixin, DevGuardMixin
   }
 
   async runCheck (row: CheckRow) {
-    if (!row.gcode || this.checksBlocked) return
+    const code = row.gcode
+    if (!code || this.checksBlocked) return explain(this, this.checksBlocked || CHANGED)
     const target = this.maintenanceTarget
     // Levelling and first layer height drive the nozzle onto the plate: the plate check first, as for a print.
     const plateCheck = touchesPlate(row.id) && plateCheckNeeded(this.$store.state.history?.jobs)
     const ok = await this.$confirm(row.confirm, { title: row.title, buttonTrueText: 'Start', plateCheck })
-    // Asked again: a print may have started from elsewhere while the question was open.
-    if (!ok || target !== this.maintenanceTarget || this.checksBlocked || this.checks.find(c => c.id === row.id)?.gcode !== row.gcode) return
-    if (holdMovement(this, 'home', () => this.runCheck(row), row.title)) return
-    running.check = { id: row.id, printer: activeSlug(), target, startedAt: Date.now(), before: this.evidence, homeFirst: /(^|\n)G28\b/.test(row.gcode) }
-    this.sendGcode(row.gcode, row.wait)
+    if (!ok) return
+    const current = () => target === this.maintenanceTarget && !this.checksBlocked && this.checks.find(c => c.id === row.id)?.gcode === code
+    if (!current()) return explain(this, this.checksBlocked || CHANGED)
+    checkedCommand(this, code, {
+      label: row.title, current,
+      send: line => {
+        if (line.includes(code.split('\n').at(-1)!)) {
+          running.check = { id: row.id, printer: activeSlug(), target, startedAt: Date.now(), before: this.evidence, homeFirst: /(^|\n)G28\b/.test(line) }
+        }
+        this.sendGcode(line, row.wait)
+      }
+    })
   }
 
   /** Records the running check once Klipper has its result. */
