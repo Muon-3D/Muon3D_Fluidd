@@ -199,3 +199,34 @@ it('KAN-14760: after the wait a late route stays off a different page', async ()
   expect(connect).not.toHaveBeenCalled()
   expect(printerPagesState.notOpened?.line).toBe('Other')
 })
+
+// KAN-14760: a saved secure name can stop resolving before the current list arrives.
+it('KAN-14760: a replacement secure name for the same open printer wins after the saved one fails', async () => {
+  const old = 'bbbbbbbbbbbbbbbbbbbb.muonlan.net'
+  const named = { ...saved, apiUrl: 'https://' + old, socketUrl: 'wss://' + old + '/websocket' }
+  store.replaceState({ ...store.state, config: { ...store.state.config, instances: [named] } })
+  route.params.printer = slugForInstance(named)
+  const answer = slow()
+  connect.mockResolvedValueOnce({ ok: false, why: 'unreachable' })
+  const opening = openPrinterAt(route.params.printer)
+  await paint()
+  expect(await opening).toBe(false)
+  expect(connect).toHaveBeenCalledWith(expect.objectContaining({ name: old }))
+  answer({ printers: [{ ...row, access: 'open' }] })
+  await tick()
+  expect(connect).toHaveBeenLastCalledWith(expect.objectContaining({ name: secure, printerId: id }))
+  expect(printerPagesState.notOpened).toBeNull()
+  expect(direct).not.toHaveBeenCalled()
+})
+
+// The browser can have WebTransport while the list has no private address it can use.
+it('KAN-14760: unusable WebTransport is explained at once without promising another answer', async () => {
+  vi.mocked(cloudApi.nearby).mockResolvedValue({ printers: [{ ...wt, local_addrs: [] }] })
+  const opening = openPrinterAt(slug)
+  await paint()
+  expect(await opening).toBe(false)
+  expect(printerPagesState.notOpened?.line).toContain('no usable local address')
+  expect(printerPagesState.notOpened?.line).toContain('network')
+  expect(connect).not.toHaveBeenCalled()
+  expect(direct).not.toHaveBeenCalled()
+})

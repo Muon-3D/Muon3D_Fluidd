@@ -178,3 +178,9 @@ describe('readings from before the connection dropped', () => {
     }
   })
 })
+
+// A queue restored from before the version was known must not bypass the refusal.
+it('KAN-14760: an affected installed version cannot start a queued update', () => {
+  expect(afterPrintDue(Q, 'complete', { ...READY, current_version: '20261224000000-aaaaaaa' }, 2000)).toBe('drop')
+  expect(afterPrintDue(Q, 'complete', { ...READY, current_version: null }, 2000)).toBe('install')
+})

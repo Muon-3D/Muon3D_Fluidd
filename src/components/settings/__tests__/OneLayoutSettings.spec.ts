@@ -551,3 +551,34 @@ describe('Settings in one layout', () => {
     wrapper.destroy()
   })
 })
+
+// KAN-14760: the running image determines whether the printer will refuse the install.
+it('KAN-14760: only the affected running version replaces install and restart with recovery instructions', async () => {
+  const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer', component: 'muonos', version: '2', printerState: 'standby' })
+  const current = '20261224123000-abcdef0'
+  const status = Vue.observable({ current_version: current as string | null, target_version: '2', update_available: true, stage: { state: 'staged', version: '2', slot_fingerprint: { sha256: 'test' } } })
+  const wrapper = softwareInstall(state, vi.fn(), status)
+  const vm = wrapper.vm as any
+  vm.autoInstall = true
+  await wrapper.vm.$nextTick()
+  expect(wrapper.text()).toContain('USB stick')
+  expect(wrapper.text()).toContain(current)
+  expect(wrapper.text()).toContain('help')
+  expect(vm.restartReady).toBe(false)
+  expect(wrapper.find('[data-tid="software-restart"]').exists()).toBe(false)
+  vm.autoInstall = false
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('[data-tid="software-install"]').exists()).toBe(false)
+  expect(vm.canInstall).toBe(false)
+  expect(vm.canAskInstall).toBe(false)
+  await vm.install()
+  expect(vm.$confirm).not.toHaveBeenCalled()
+  for (const version of [null, '20261224', '20261224999999-abcdef0', '20261223123000-abcdef0', '20261225123000-abcdef0']) {
+    status.current_version = version
+    status.target_version = current
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).not.toContain('USB stick')
+    expect(vm.canInstall).toBe(true)
+  }
+  wrapper.destroy()
+})

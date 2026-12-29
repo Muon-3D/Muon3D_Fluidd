@@ -1,0 +1,48 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { discoveryState, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
+import { findNewPrinters } from '../find'
+
+const id = 'ab'.repeat(32)
+const other = 'cd'.repeat(32)
+const row = (printerId: string, letter: string): CloudNearbyPrinter => ({
+  printerId, name: 'M1', model: 'M1', linked: false, localAddrs: [], secureName: letter.repeat(20) + '.muonlan.net'
+})
+const fresh = row(id, 'a')
+const saved = row(other, 'b')
+const reply = (endpoint_id: string, setup: string) => new Response(JSON.stringify({ result: { endpoint_id, setup } }))
+afterEach(() => {
+  discoveryState.cloud = []
+  vi.unstubAllGlobals()
+})
+
+// A setup link is public. Sharing a name or an address must never be enough.
+it('KAN-14760: a public setup link checks each secure identity and takes just the new printer', async () => {
+  discoveryState.cloud = [saved, fresh]
+  const read = vi.fn(async (url: string) => url.includes(fresh.secureName!) ? reply(id, 'new') : reply(other, 'complete'))
+  vi.stubGlobal('fetch', read)
+  expect(await findNewPrinters('')).toMatchObject([{ id, origin: 'https://' + fresh.secureName }])
+  expect(read).toHaveBeenCalledWith('https://' + fresh.secureName + '/server/muon/identity', expect.objectContaining({ credentials: 'omit', redirect: 'error' }))
+  read.mockClear()
+  expect(await findNewPrinters(id.slice(0, 16))).toMatchObject([{ id }])
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(await findNewPrinters('invalid')).toEqual([])
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
+it('KAN-14760: setup rejects another endpoint even with the same prefix and never probes a locked or foreign name', async () => {
+  discoveryState.cloud = [fresh, { ...saved, access: 'locked' }, { ...saved, secureName: 'other.invalid' }]
+  const read = vi.fn(async () => reply(id.slice(0, 16) + other.slice(16), 'new'))
+  vi.stubGlobal('fetch', read)
+  expect(await findNewPrinters('')).toEqual([])
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
+it('KAN-14760: a second new printer leaves the choice open and a changed identity loses its setup action', async () => {
+  discoveryState.cloud = [fresh, saved]
+  vi.stubGlobal('fetch', async (url: string) => reply(url.includes(fresh.secureName!) ? id : other, 'in_progress'))
+  expect(await findNewPrinters('')).toHaveLength(2)
+  expect(discoveryState.cloud[0].setup).toBe('in_progress')
+  vi.stubGlobal('fetch', async () => reply(other, 'complete'))
+  expect(await findNewPrinters(id)).toEqual([])
+  expect(discoveryState.cloud[0].setup).toBeUndefined()
+})

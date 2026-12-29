@@ -210,3 +210,13 @@ describe('the Add printer sheet', () => {
     expect(idle.emitted('rescan')).toHaveLength(1)
   })
 })
+
+// A LAN discovery is ready for setup even with no Bluetooth advertisement.
+it('KAN-14760: the network card names its setup action and keeps the selected row', async () => {
+  const tile = found({ state: 'new', entry: { row: { action: 'set-up', cloudId: 'ab'.repeat(32) } } })
+  const w = shallowMount(FoundList, { propsData: { tiles: [tile], cards: true, actionsFor: () => [] } })
+  const button = w.find('[data-tid="found-set-up"]')
+  expect(button.text()).toBe('Set up')
+  await button.trigger('click')
+  expect(w.emitted('action')![0]).toEqual([tile, 'set-up'])
+})

@@ -198,3 +198,14 @@ describe('a printer held over Bluetooth (KAN-5974)', () => {
     expect(rows({ nearby: [sighting] })[0].meta).toBe('nearby')
   })
 })
+
+// An unlinked printer can be completely set up. Only its own identity can say it is new.
+it('KAN-14760: only the new printer has setup on a mixed network', () => {
+  const fresh = { ...lan('New', undefined, WALNUT), setup: 'new' }
+  const done = { ...lan('Saved', 'saved.local', BOXWOOD), setup: 'complete' }
+  const listed = { printerId: WALNUT, name: fresh.name, linked: false, model: 'M1', localAddrs: [] }
+  expect(rows({ found: [fresh, done] }).map(r => r.action)).toEqual(['set-up', 'open'])
+  expect(rows({ found: [fresh, done], cloud: [listed] }).map(r => r.action)).toEqual(['set-up', 'open'])
+  expect(rows({ found: [fresh], cloud: [{ ...listed, linked: true }] })[0].action).toBe('open')
+  expect(rows({ found: [{ ...fresh, endpointId: null }] })[0].action).toBe('open')
+})
