@@ -17,8 +17,9 @@ test.use({ serviceWorkers: 'block' })
 
 const STATUS = {
   state: 'idle',
-  current_version: '20261030120000-aaaaaaa',
-  target_version: '20261106120000-bbbbbbb',
+  // KAN-14835: use fixed builds to exercise the normal update flow.
+  current_version: '20261225120000-aaaaaaa',
+  target_version: '20261228120000-bbbbbbb',
   update_available: true,
   last_checked: new Date().toISOString(),
   release_notes: 'Smoother Edit mode and a fix for the filament panel.',

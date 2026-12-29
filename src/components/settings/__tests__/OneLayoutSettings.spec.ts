@@ -509,6 +509,8 @@ describe('Settings in one layout', () => {
     const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: BOXWOOD_STAGED.target_version as string, printerState: 'standby' })
     const confirm = vi.fn().mockResolvedValue(true)
     const wrapper = softwareInstall(state, confirm, BOXWOOD_STAGED as never)
+    // KAN-14835: this older fixture must pass the build warning before the staging checks.
+    await wrapper.find('[data-tid="software-try-anyway"]').trigger('click')
 
     await (wrapper.vm as any).install()
 
@@ -523,14 +525,18 @@ describe('Settings in one layout', () => {
     const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: BOXWOOD_STAGED.target_version as string, printerState: 'standby' })
     const proven = { ...BOXWOOD_STAGED, stage: { ...BOXWOOD_STAGED.stage, slot_fingerprint: { 'system-b': 'sha512-256:abc' } } }
     const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), proven as never)
+    // KAN-14835: this older fixture must pass the build warning before the staging checks.
+    await wrapper.find('[data-tid="software-try-anyway"]').trigger('click')
     await (wrapper.vm as any).install()
     expect(update).toHaveBeenCalledOnce()
     wrapper.destroy()
   })
 
-  it('shows the staged update as "Update ready to install", not "Checking the update"', () => {
+  it('shows the staged update as "Update ready to install", not "Checking the update"', async () => {
     const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: BOXWOOD_STAGED.target_version as string, printerState: 'standby' })
     const wrapper = softwareInstall(state, vi.fn(), BOXWOOD_STAGED as never)
+    // KAN-14835: this older fixture must pass the build warning before the staging checks.
+    await wrapper.find('[data-tid="software-try-anyway"]').trigger('click')
     expect((wrapper.vm as any).chip).toEqual({ text: 'Update ready to install', tone: 'warn' })
     wrapper.destroy()
   })
