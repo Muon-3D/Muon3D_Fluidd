@@ -193,7 +193,7 @@ test('a permission refusal never moves the chosen route', async ({ page, isMobil
   if (!isMobile) await expect(page.getByText('Via Bluetooth', { exact: true }).first()).toBeVisible()
 })
 
-test('plain Connect goes cloud before Bluetooth, fails over to Bluetooth, and returns to cloud, then to the local network', async ({ page, account }) => {
+test('plain Connect goes cloud before Bluetooth, fails over to Bluetooth, and returns to cloud, then to the local network', async ({ page, account, browserName }) => {
   // The product's own waits (15 s of silence, 30 s off the relay) and two page reloads: more than the default 90 s on a slow runner.
   test.setTimeout(240_000)
   await page.goto('/')
@@ -226,7 +226,16 @@ test('plain Connect goes cloud before Bluetooth, fails over to Bluetooth, and re
   await expect.poll(() => lastRoute(page), { timeout: BACK_TO_CLOUD_MS }).toBe('cloud')
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
 
-  // The printer answers on this network: auto moves to it.
+  // KAN-14567: only Chromium can prove LAN beside a working relay.
   await reachOnLan(page)
+  if (browserName !== 'chromium') {
+    const before = await routeCounts(page)
+    await page.waitForTimeout(5000)
+    expect(await where(page)).toMatchObject({ socketOpen: true, mode: 'auto', activeCloud: ROUTE_PRINTER.id })
+    expect((await routeCounts(page)).sessionEvents).toEqual(before.sessionEvents)
+    await page.getByTestId('printer-page-menu-button').click()
+    await page.locator('.v-list-item').getByText('Connect locally', { exact: true }).click()
+    await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ mode: 'lan', activeCloud: null, socketOpen: true })
+  }
   await expect.poll(async () => (await where(page)).apiUrl, { timeout: REOPEN_MS }).toBe(`http://localhost:${MOCK_PORT}`)
 })
