@@ -49,7 +49,8 @@ async function hit (target: Locator) {
     const y = r.top + r.height / 2
     const top = document.elementFromPoint(x, y)
     return {
-      x, y,
+      x,
+      y,
       inside: r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height &&
         r.left >= view.offsetLeft && r.right <= view.offsetLeft + view.width,
       received: el.contains(top),
@@ -299,7 +300,8 @@ for (const signedIn of [false, true]) {
       await probe(page, menu)
       await page.keyboard.press('Control+Shift+E')
       await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
-      await expect(menu).toBeHidden()
+      // A closing menu drops its active class before it has faded, so ask for the layer itself.
+      await expect(page.locator('.v-menu__content:visible')).toHaveCount(0)
       await expect(page.locator('.stop-notice__strip b')).toHaveText('Stopped')
       await restored(page)
     })
@@ -749,8 +751,19 @@ test.describe('short verdict at 150% text', () => {
     for (const [state, expected] of noticeCases) {
       await test.step(JSON.stringify(state), async () => {
         await changeNotice(page, {
-          printerName: 'M'.repeat(40), why: null, noWay: false, silentOther: false, offline: false, trying: false,
-          nothingSent: false, savedThere: false, learnedStopped: null, newIdentity: false, newKnown: false, setUpAfresh: false, ...state
+          printerName: 'M'.repeat(40),
+          why: null,
+          noWay: false,
+          silentOther: false,
+          offline: false,
+          trying: false,
+          nothingSent: false,
+          savedThere: false,
+          learnedStopped: null,
+          newIdentity: false,
+          newKnown: false,
+          setUpAfresh: false,
+          ...state
         })
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
         const verdict = strip.locator('b')
@@ -820,70 +833,78 @@ test.describe('after the press', () => {
   })
 })
 
-for (const reserved of [false, true]) test.describe(`opening a pinned card with room ${reserved}`, () => {
-  test.use({ viewport: { width: 320, height: 360 }, hasTouch: true })
+for (const reserved of [false, true]) {
+  test.describe(`opening a pinned card with room ${reserved}`, () => {
+    test.use({ viewport: { width: 320, height: 360 }, hasTouch: true })
 
-  test('no row under the opening finger from landing through 600 ms after the first frame', async ({ page }) => {
-    const { sent, printer } = await threeNearby(page, 'cards')
-    const dots = page.locator('.hcard__more:visible').first()
-    if (reserved) await notice(page)
-    await dots.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
-    if (reserved) await page.evaluate(() => window.scrollBy({ top: -40, behavior: 'instant' }))
-    await settle(page)
-    await hit(dots)
-    const point = await dots.evaluate(el => {
-      const r = el.getBoundingClientRect()
-      const x = r.left + r.width / 2
-      const y = r.top + r.height / 2
-      const frames: { ms: number, under: boolean, right: number, top: number }[] = []
-      el.addEventListener('touchstart', e => {
-        const sample = () => {
-          const pin = document.querySelector('.home-card-menu[data-pinned]')
-          const ms = performance.now() - e.timeStamp
-          if (pin) {
-            const box = pin.getBoundingClientRect()
-            const under = !!document.elementFromPoint(x, y)?.closest('.home-card-menu') ||
+    test('no row under the opening finger from landing through 600 ms after the first frame', async ({ page }) => {
+      const { sent, printer } = await threeNearby(page, 'cards')
+      const dots = page.locator('.hcard__more:visible').first()
+      if (reserved) await notice(page)
+      await dots.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      // The notice lies over the scrolled page, so the dots must be below its edge to be pressed at all.
+      if (reserved) {
+        await dots.evaluate(el => {
+          const edge = document.querySelector('.stop-notice')!.getBoundingClientRect().bottom
+          window.scrollBy({ top: el.getBoundingClientRect().top - edge - 8, behavior: 'instant' })
+        })
+      }
+      await settle(page)
+      await hit(dots)
+      const point = await dots.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        const x = r.left + r.width / 2
+        const y = r.top + r.height / 2
+        const frames: { ms: number, under: boolean, right: number, top: number }[] = []
+        el.addEventListener('touchstart', e => {
+          const sample = () => {
+            const pin = document.querySelector('.home-card-menu[data-pinned]')
+            const ms = performance.now() - e.timeStamp
+            if (pin) {
+              const box = pin.getBoundingClientRect()
+              const under = !!document.elementFromPoint(x, y)?.closest('.home-card-menu') ||
               [...pin.querySelectorAll('button')].some(row => {
                 const b = row.getBoundingClientRect()
                 return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom
               })
-            frames.push({ ms, under, right: box.right, top: box.top })
+              frames.push({ ms, under, right: box.right, top: box.top })
+            }
+            if (frames.length && ms - frames[0].ms >= 600) return
+            requestAnimationFrame(sample)
           }
-          if (frames.length && ms - frames[0].ms >= 600) return
           requestAnimationFrame(sample)
-        }
-        requestAnimationFrame(sample)
-      }, { once: true, passive: true })
-      Object.assign(window, { pinFrames: frames })
-      return { x, y, left: r.left }
+        }, { once: true, passive: true })
+        Object.assign(window, { pinFrames: frames })
+        return { x, y, left: r.left }
+      })
+      const cdp = await page.context().newCDPSession(page)
+      // With another finger already down, the opener takes the press at landing.
+      const rest = { id: 1, x: 2, y: 358 }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [rest] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [rest, { id: 2, x: point.x, y: point.y }] })
+      const pin = page.locator('.home-card-menu[data-pinned]')
+      await expect(pin.locator('[data-action="estop"]')).toBeVisible()
+      await page.waitForFunction(() => {
+        const frames = (window as any).pinFrames
+        return frames.length && frames[frames.length - 1].ms - frames[0].ms >= 600
+      })
+      const frames: { ms: number, under: boolean, right: number, top: number }[] = await page.evaluate(() => (window as any).pinFrames)
+      await test.info().attach('landing to first pinned frame and next 600 ms', { body: JSON.stringify(frames), contentType: 'application/json' })
+      const pinned = await pin.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--pin-top')))
+      if (reserved) expect(pinned).toBeLessThan(frames[0].top)
+      else expect(frames[0].top).toBeCloseTo(pinned, 1)
+      expect(frames.every(f => !f.under && f.right < point.left && f.top >= (reserved ? 112 : 72))).toBe(true)
+      expect(new Set(frames.map(f => f.top)).size).toBe(1)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [rest] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.waitForTimeout(600)
+      expect(sent).toHaveLength(0)
+      expect(printer.called('printer.emergency_stop')).toHaveLength(0)
+      await expect(page.getByTestId('stop-notice')).toHaveCount(reserved ? 1 : 0)
+      await probe(page, pin, reserved)
     })
-    const cdp = await page.context().newCDPSession(page)
-    // With another finger already down, the opener takes the press at landing.
-    const rest = { id: 1, x: 2, y: 358 }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [rest] })
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [rest, { id: 2, x: point.x, y: point.y }] })
-    const pin = page.locator('.home-card-menu[data-pinned]')
-    await expect(pin.locator('[data-action="estop"]')).toBeVisible()
-    await page.waitForFunction(() => {
-      const frames = (window as any).pinFrames
-      return frames.length && frames[frames.length - 1].ms - frames[0].ms >= 600
-    })
-    const frames: { ms: number, under: boolean, right: number, top: number }[] = await page.evaluate(() => (window as any).pinFrames)
-    await test.info().attach('landing to first pinned frame and next 600 ms', { body: JSON.stringify(frames), contentType: 'application/json' })
-    const pinned = await pin.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--pin-top')))
-    if (reserved) expect(pinned).toBeLessThan(frames[0].top)
-    else expect(frames[0].top).toBeCloseTo(pinned, 1)
-    expect(frames.every(f => !f.under && f.right < point.left && f.top >= (reserved ? 112 : 72))).toBe(true)
-    expect(new Set(frames.map(f => f.top)).size).toBe(1)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [rest] })
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await page.waitForTimeout(600)
-    expect(sent).toHaveLength(0)
-    expect(printer.called('printer.emergency_stop')).toHaveLength(0)
-    await expect(page.getByTestId('stop-notice')).toHaveCount(reserved ? 1 : 0)
-    await probe(page, pin, reserved)
   })
-})
+}
 
 for (const [width, press] of [[320, 'shortcut'], [320, 'header'], [1280, 'header']] as const) {
   for (const layer of ['search', 'switcher']) {

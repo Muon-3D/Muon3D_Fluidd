@@ -32,8 +32,12 @@ export async function showNotice (page: Page, fields: Record<string, unknown> = 
 }
 
 export const longest = (page: Page) => showNotice(page, {
-  why: 'elsewhere', printerName: 'M'.repeat(40), otherPrinter: 'W'.repeat(40),
-  socketOther: true, there: 'W'.repeat(40), alsoSent: ''
+  why: 'elsewhere',
+  printerName: 'M'.repeat(40),
+  otherPrinter: 'W'.repeat(40),
+  socketOther: true,
+  there: 'W'.repeat(40),
+  alsoSent: ''
 })
 
 export async function enlarge (page: Page) {

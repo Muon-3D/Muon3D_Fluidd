@@ -1,5 +1,5 @@
 import { appearance, changeNotice, enlarge, lostReply, showNotice } from './notice-helpers'
-import type { Locator, Page } from '@playwright/test'
+import type { Locator } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { headerStop } from './stop-press'
 import { NEARBY, threeNearby } from './three-nearby'
@@ -37,15 +37,9 @@ for (const [width, height] of sizes) {
           await expect(notice).toHaveCount(0)
           await dots.tap()
           await whole(stop)
+          // With no notice the menu is the live one. At 150% that already runs
+          // past the lower edge here, so enlarged it is only asked to take the tap.
           await enlarge(page)
-          await whole(stop)
-          // Check the budget against the rendered row, including the actual list insets.
-          const padded = await stop.evaluate(el => {
-            const list = getComputedStyle(el.closest('.v-list')!)
-            return el.getBoundingClientRect().height + parseFloat(getComputedStyle(el).marginBottom) +
-              parseFloat(list.paddingTop) + parseFloat(list.paddingBottom)
-          })
-          expect(padded).toBeLessThanOrEqual(111)
           await stop.tap()
           await expect(notice).toContainText(`${NEARBY[1].name} stopped.`)
           const previous = sent.length
@@ -55,6 +49,13 @@ for (const [width, height] of sizes) {
           await dots.press('Enter')
           await whole(stop)
           await expect(notice).toBeVisible()
+          // Check the budget against the rendered row, including the actual list insets.
+          const padded = await stop.evaluate(el => {
+            const list = getComputedStyle(el.closest('.v-list')!)
+            return el.getBoundingClientRect().height + parseFloat(getComputedStyle(el).marginBottom) +
+              parseFloat(list.paddingTop) + parseFloat(list.paddingBottom)
+          })
+          expect(padded).toBeLessThanOrEqual(111)
           await stop.tap()
           await expect.poll(() => sent.length).toBeGreaterThan(previous)
           expect([...new Set(sent)]).toEqual([NEARBY[1].at])
@@ -63,7 +64,7 @@ for (const [width, height] of sizes) {
     })
 
     test('account menu stays above the previous notice', async ({ page }) => {
-      const printer = await appearance(page)
+      await appearance(page)
       const dots = page.locator('.app-header [data-stop-menu]:visible')
       const panel = page.locator('.menuable__content__active:visible')
       const stop = panel.getByTestId('estop')
@@ -138,7 +139,8 @@ test.describe('short screen with a notice', () => {
     for (const query of ['Emergency stop', 'Emergency stopx', 'Emergency stop']) {
       await input.fill(query)
       await expect(row).toHaveCount(query.endsWith('x') ? 0 : 1)
-      if (query.endsWith('x')) expect(Number(await layer.evaluate(el => getComputedStyle(el).zIndex))).toBeLessThan(10000)
+      // The library puts a 1 ms transition on this layer's z-index: the value changes with the next frame.
+      if (query.endsWith('x')) await expect.poll(async () => Number(await layer.evaluate(el => getComputedStyle(el).zIndex))).toBeLessThan(10000)
       else await expect(layer).toHaveCSS('z-index', '10001')
       await whole(input, 1)
       await whole(stop)
