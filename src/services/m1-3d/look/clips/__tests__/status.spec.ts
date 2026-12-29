@@ -217,3 +217,9 @@ it('shows a removed plate without an unknown sensor or a bed glow', () => {
     expect(frame.look.lights.glass).toBeUndefined()
   }
 })
+
+it('does not announce that a hot plate has cooled just because it was removed', () => {
+  const p = player(temps(24, 0, 70))
+  p.set(temps(24, 0, -25), 100)
+  expect(p.words).toBe('The build plate is off.')
+})

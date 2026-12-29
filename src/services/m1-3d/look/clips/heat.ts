@@ -52,12 +52,14 @@ export const heat: Clip<HeatState, Levels> = {
     look.edge = look.edge.map(v => v * (1 - 0.45 * bedDoubt)) as V3
   },
   word: s => !known(s) ? 'unknown' : s.heating ? 'heating' : s.cooling ? 'cooling' : s.head || s.bed ? 'hot' : 'cold',
-  say: (now, was) => {
+  say: (now, was, machine) => {
     if (now.cooling) return ''
     if (now.heating) return was.heating ? '' : 'Heating up.'
     // Nothing is said about what isn't known, nor that it has cooled if nobody saw it hot just before.
     if (!known(now) || !known(was)) return ''
     const hot = !!now.head || !!now.bed
+    // A removed plate no longer reports its heat. Leave the removal announcement in place.
+    if (machine.plate === 'off') return ''
     if (was.heating) return hot ? 'Heated.' : ''
     return !hot && (was.head || was.bed) ? 'The toolhead and the plate have cooled.' : ''
   }
