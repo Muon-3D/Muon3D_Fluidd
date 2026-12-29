@@ -481,3 +481,10 @@ describe('a saved card on Home', () => {
     expect(c.connectOverBluetooth.mock.invocationCallOrder[0]).toBeLessThan(c.$router.push.mock.invocationCallOrder[0])
   })
 })
+
+// KAN-14760: a new printer on Wi-Fi has no Bluetooth device for the old handler to open.
+it('KAN-14760: a network setup action takes only the selected identity to the finder', () => {
+  const push = vi.fn(async () => {})
+  methods.openFoundEntry.call({ $router: { push } }, { row: { action: 'set-up', cloudId: FERRET } })
+  expect(push).toHaveBeenCalledWith({ path: '/setup/find', query: { p: FERRET } })
+})

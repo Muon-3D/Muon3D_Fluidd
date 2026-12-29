@@ -8,6 +8,7 @@ import { PRINTER_PAGE_PATHS } from './printerPagePaths'
 import { handleStaleChunk } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
+import { CONSOLE_ORIGINS } from '@/services/muon-cloud/api'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { carriedQueryAndHash, withQueryAndHash } from '@/services/account/redirect-suffix'
 import { ADMIN_URL, accountPageUrl, accountsEmailLinkUrl } from '@/services/account/links'
@@ -551,10 +552,22 @@ const routes: Array<RouteConfig> = [
     // loads, and printer-independent, so it renders before any socket.
     path: '/setup',
     name: 'setup',
-    component: () => import('@/views/Setup.vue'),
+    component: () => CONSOLE_ORIGINS.includes(location.origin)
+      ? import('@/views/SetupFind.vue')
+      : import('@/views/Setup.vue'),
     meta: {
       printerIndependent: true
     }
+  },
+  {
+    path: '/setup/find',
+    name: 'setup-find',
+    component: () => import('@/views/SetupFind.vue'),
+    meta: { printerIndependent: true }
+  },
+  {
+    path: '/new',
+    redirect: '/setup'
   },
   {
     // The start of set-up for a printer that is not set up yet (KAN-9303,

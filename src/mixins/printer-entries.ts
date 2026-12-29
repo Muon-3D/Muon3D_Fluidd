@@ -1696,12 +1696,18 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // connects, elsewhere it says the printer isn't here and offers the routes that are.
         return this.connectLocal(e, false, false)
       }
-      case 'set-up':
+      case 'set-up': {
+        const id = row.lan?.endpointId ?? row.cloudId
+        if (id && !row.checkFirst && (!row.nearby || row.lan?.setup || e.beside?.setup)) {
+          this.$router.push({ path: '/setup/find', query: { p: id } }).catch(() => undefined)
+          return
+        }
         if (!row.nearby) return
         this.setupForConnect = connect
         this.setupPrinter = row.nearby
         this.setupDialog = true
         return
+      }
       case 'nearby-info':
         // Set up, and not on this network or an account: still this browser's to pair with over Bluetooth, signed in or not.
         if (row.nearby?.endpointId) return this.pairNearby(e)

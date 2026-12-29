@@ -1,0 +1,46 @@
+import Vue from 'vue'
+import { discoveryState, isOwnHotspot, localNetworkPermission, setupIdentity, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
+import { lnaSupported, plainUrl } from '@/services/muon-cloud/ways-in'
+import { isPrivateAddress } from '@/services/muon-cloud/private-address'
+import { printerName } from '@/services/secure-origin'
+
+export interface SetupTarget {
+  id: string
+  name: string
+  origin: string
+}
+
+/** KAN-14760: the QR prefix narrows the search. Only the full id and setup state from the same reply qualify. */
+export async function findNewPrinters (prefix: string, signal?: AbortSignal): Promise<SetupTarget[]> {
+  if (prefix && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/i.test(prefix)) return []
+  const list = discoveryState.cloud
+  const candidates = list.filter(p => !p.linked && p.access !== 'locked' && p.access !== 'yours' &&
+    /^[a-f0-9]{64}$/i.test(p.printerId) && p.printerId.toLowerCase().startsWith(prefix.toLowerCase()))
+  const checked = await Promise.all(candidates.map(async p => {
+    const id = p.printerId.toLowerCase()
+    const secure = printerName(p.secureName)
+    const address = p.localAddrs.find(a => isPrivateAddress(a) && !isOwnHotspot(a))
+    const origin = secure ? 'https://' + secure : address && lnaSupported() ? plainUrl(address) : null
+    if (!origin || signal?.aborted) return null
+    const identity = await setupIdentity(origin, signal)
+    if (signal?.aborted || list !== discoveryState.cloud || !list.includes(p)) return null
+    const setup = identity?.setup
+    if (typeof identity?.endpoint_id !== 'string' || identity.endpoint_id.toLowerCase() !== id || (setup !== 'new' && setup !== 'in_progress')) {
+      if (p.setup) Vue.delete(p, 'setup')
+      return null
+    }
+    Vue.set(p, 'setup', setup)
+    return { id, name: p.name, origin }
+  }))
+  return checked.filter((target): target is SetupTarget => target !== null)
+}
+
+// Home must never raise a local permission prompt or scan the network to classify a card.
+const checked = new WeakSet<CloudNearbyPrinter[]>()
+export async function checkNewPrinters () {
+  const list = discoveryState.cloud
+  if (!list.length || checked.has(list) || document.hidden || location.protocol !== 'https:') return
+  if (await localNetworkPermission() !== 'granted' || list !== discoveryState.cloud || checked.has(list)) return
+  checked.add(list)
+  await findNewPrinters('')
+}

@@ -75,6 +75,8 @@ export interface LanLinkStatus {
 
 /** A printer the Muon3D service sees behind this browser's public address. */
 export interface CloudNearbyPrinter {
+  /** Only from a matching printer identity, never inferred from account membership. */
+  setup?: string;
   access?: 'open' | 'locked' | 'yours';
   printerId: string;
   name: string;
@@ -92,6 +94,7 @@ export interface CloudNearbyPrinter {
 }
 
 export interface LanPrinter {
+  setup?: string;
   /** Identity for matching a LAN reply when older firmware omits the endpoint ID. */
   serial?: string;
   /** Duration of this search up to the first answer, never a later health refresh. */
@@ -643,6 +646,13 @@ export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal): Prom
   }
 }
 
+/** A setup look uses the same slots and deadlines as every other identity read. */
+export async function setupIdentity (origin: string, signal?: AbortSignal): Promise<{ endpoint_id?: unknown, setup?: unknown } | null> {
+  const ask = await untilAsk(new URL(origin).hostname, { signal, patience: PROBE_TIMEOUT_MS })
+  if (!ask) return null
+  return getJson(`${origin}/server/muon/identity`, ask, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }, PROBE_TIMEOUT_MS, signal).catch(() => null)
+}
+
 /** Asks one address whether it is a Muon3D printer. */
 export async function probe (at: Ask | string, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<LanPrinter | null> {
   const ask = typeof at === 'string' ? await untilAsk(at, { signal, patience: PROBE_TIMEOUT_MS }) : at
@@ -674,7 +684,7 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
   if (signal?.aborted) return null
   if (health) noteReading(endpointId, health.status?.state, health.checkedAt)
   const entry = identity.entry === 'open' ? 'open' as const : undefined
-  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), health: health ?? undefined }
+  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), ...(typeof identity.setup === 'string' ? { setup: identity.setup } : {}), health: health ?? undefined }
 }
 
 /**

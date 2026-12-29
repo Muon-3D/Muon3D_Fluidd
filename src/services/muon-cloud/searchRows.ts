@@ -144,6 +144,20 @@ export function searchRows (sources: SearchSources): SearchRow[] {
     rows.push(cloudRow(c.printerId, c.name, nearbyHost(c.localAddrs), stillLinked(c.printerId, c.linked), isMine(c.printerId), c.printerId))
   }
 
+  // KAN-14760: "unlinked" alone says nothing about setup. A name-only join is not an identity.
+  for (const row of rows) {
+    const id = row.lan?.endpointId ?? row.cloudId
+    if (!id || row.linked || isMine(id) || row.lan?.link.phase === 'linked') continue
+    const listed = cloud.find(c => c.printerId === id)
+    if (listed?.access === 'locked' || (row.cloudId && row.cloudId !== id)) continue
+    const setup = row.lan?.endpointId ? row.lan.setup ?? listed?.setup : listed?.setup
+    if (setup === 'new' || setup === 'in_progress') {
+      row.action = 'set-up'
+      row.canLink = false
+      row.meta = row.status = 'not set up yet'
+    }
+  }
+
   for (const p of nearby) {
     // Already listed from this network: say it is nearby too.
     const same = rows.find(r =>

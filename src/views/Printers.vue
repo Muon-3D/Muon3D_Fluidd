@@ -491,6 +491,7 @@ import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { sessionStamp } from '@/services/muon-cloud/api'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
+import { checkNewPrinters } from '@/services/muon-setup/find'
 import { abortSweep, discoverPrinters, discoveryState, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
@@ -930,6 +931,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       href: this.$router.resolve(card.path).href,
       menuContext: this.homeCards?.cardMenuContext(this, card, busy)
     }
+  }
+
+  get nearbyList () {
+    return discoveryState.cloud
+  }
+
+  @Watch('nearbyList', { immediate: true })
+  onNearbyList () {
+    checkNewPrinters().catch(() => {})
   }
 
   @Watch('page.found', { immediate: true })

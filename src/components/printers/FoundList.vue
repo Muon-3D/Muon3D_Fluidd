@@ -336,6 +336,7 @@ export default class FoundList extends Vue {
   /** An action with no id when the printer offers nothing to do. */
   primary (tile: PrinterTile): CardAction {
     if (tile.entry.row?.action === 'set-up' && tile.entry.row.checkFirst) return { id: 'set-up', label: 'Connect over Bluetooth', icon: '$bluetooth' }
+    if (tile.state === 'new' && (tile.entry.row?.cloudId || tile.entry.row?.lan?.endpointId)) return { id: 'set-up', label: 'Set up', icon: '' }
     if (tile.state === 'new') return { id: 'set-up', label: this.cards ? 'Set up Wi-Fi' : 'Set it up', icon: '' }
     if (tile.entry.row?.action === 'nearby-info') {
       // Set up already: this browser can pair with it over Bluetooth, signed in or not.
