@@ -57,7 +57,7 @@ export default class SetupOwnWifi extends Vue {
 <style lang="scss" scoped>
 .setup-own-wifi {
   &__steps {
-    margin: 0 0 12px;
+    margin: 12px 0;
     padding-left: 20px;
     font-size: var(--m3d-text-sm);
     color: var(--m3d-text);

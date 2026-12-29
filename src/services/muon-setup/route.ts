@@ -133,7 +133,8 @@ export async function resolveSetupRoute (id: string, signal?: AbortSignal, sourc
 
   const heard = bluetoothPrinterFor(id, sources)
   if (heard) return { kind: 'bluetooth', printer: heard }
-  if ((sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null }
+  // On another printer's page the chooser is no better guess than saying whose page it is.
+  if (hosted && (sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null }
   if (lan) return { kind: 'lan', origin: lan.origin, suffix: lan.suffix }
   return here ?? { kind: 'none' }
 }

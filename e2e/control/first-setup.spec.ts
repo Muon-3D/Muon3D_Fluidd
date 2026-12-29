@@ -11,6 +11,11 @@ import { PRESETS, usePrinter } from './printer'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
 
+/** Pictures for a review: only with SHOT_DIR. */
+const shot = async (page: Page, name: string) => {
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}-${test.info().project.name}.png` })
+}
+
 const title = (page: Page) => page.locator('.setup-step h1')
 
 /** No refused request is shown as something that went wrong. */
@@ -67,6 +72,7 @@ test.describe('over the printer\'s hotspot', () => {
     await expect(page.getByRole('heading', { name: 'Set up your M1' })).toBeVisible()
     await expect(page.getByTestId('new-printer-connection')).toContainText('Connected on this network')
     await noComplaint(page)
+    await shot(page, '1-start')
     await stopWorks(page, printer)
     // The page has claimed nothing yet: whoever presses Start sets it up.
     expect(printer.posts).toEqual([])
@@ -77,9 +83,10 @@ test.describe('over the printer\'s hotspot', () => {
     await page.goto(`${HOTSPOT}/`)
     await ready(page)
     await page.getByTestId('new-printer-not-now').click()
-    const cards = page.locator('.hcard, .nearby-card, .row')
+    const cards = page.locator('[data-tid^="printer-tile-"], .nearby-card')
     await expect(cards).toHaveCount(1)
     await expect(cards.first()).toContainText('Not set up yet')
+    await shot(page, '6-its-card')
     // Also after a while: its refusals do not come up here, and the list stays where the person went.
     await page.waitForTimeout(4000)
     await noComplaint(page)
@@ -110,11 +117,13 @@ test.describe('over the printer\'s hotspot', () => {
     await expect(title(page)).toHaveText("Press Mallow's knob once")
     expect(printer.doc.state).toBe('complete')
     await expect(page.getByTestId('setup-press-waiting')).toBeVisible()
+    await shot(page, '4-press-the-knob')
     await expect(page.getByTestId('new-printer-open')).toHaveCount(0)
     await stopWorks(page, printer)
     await noComplaint(page)
     printer.press()
     await expect(title(page)).toHaveText('Mallow is set up')
+    await shot(page, '5-set-up')
     await page.getByTestId('new-printer-open').click()
     await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 60_000 })
     // Its ordinary page, with what the printer says now.
@@ -170,6 +179,7 @@ test.describe('over the printer\'s hotspot', () => {
     await ready(page)
     await page.getByTestId('setup-start').click()
     await expect(page.getByTestId('setup-gate-ask')).toContainText(/\d+ s left/)
+    await shot(page, '7-asked-at-the-printer')
     printer.wait(61)
     await expect(page.getByTestId('setup-gate-no_answer')).toContainText('Nobody answered at Mallow')
     await expect(page.getByTestId('setup-gate-again')).toBeDisabled()
@@ -207,6 +217,7 @@ test.describe('from Control on the web', () => {
     // What this page asks about is what stands on the printer's screen.
     expect(printer.onScreen).toMatch(/^.{8}$/)
     expect((await question.getAttribute('aria-label'))!.replace(/\s/g, '')).toBe(printer.onScreen)
+    await shot(page, '2-characters')
     await stopWorks(page, printer)
     expect(printer.doc.state).toBe('new')
     await sheet.getByTestId('ble-sas-match').click()
@@ -226,6 +237,7 @@ test.describe('from Control on the web', () => {
     await page.getByTestId('found-set-up').click()
     await page.getByTestId('ble-sas-dark').click()
     await expect(page.getByTestId('setup-ble-hotspot')).toContainText('Muon-mallow-8a7f')
+    await shot(page, '3-dark-screen')
     await expect(page.getByTestId('setup-own-wifi-open')).toHaveAttribute('href', `${HOTSPOT}/setup`)
     await expect.poll(() => printer.doc.driver).toBeNull()
     expect(printer.ask({ who: 'the same laptop on its Wi-Fi', method: 'POST', path: `${SETUP}/driver`, args: { kind: 'phone', client_id: 'x', app_setup: 1 } }).body.ok).toBe(true)

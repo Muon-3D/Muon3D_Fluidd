@@ -131,6 +131,7 @@
     <div
       v-if="variant === 'card'"
       class="tile__qa"
+      :class="{ 'tile__qa--always': tile.state === 'new' }"
       data-tid="card-quick-actions"
     >
       <!-- A new printer has one thing to do with it. -->
@@ -760,6 +761,7 @@ export default class PrinterTileCard extends Vue {
       opacity: 1;
     }
 
+    .tile__qa--always,
     &:hover .tile__qa,
     &:focus-within .tile__qa {
       opacity: 1;

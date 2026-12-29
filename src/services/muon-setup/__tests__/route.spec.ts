@@ -96,7 +96,7 @@ describe('where set-up reaches the printer', () => {
     const here = { hosted: () => false }
     const fetchImpl = async (url: string) => answer(url.startsWith('http://192.168.1.20') ? '367a' : '8987')
     expect(await resolveSetupRoute('367a', undefined, sources({ ...here, cloud: () => [cloud('Boxwood · 367A')], fetchImpl }))).toEqual({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '367a' })
-    expect(await resolveSetupRoute('367a', undefined, sources({ ...here, fetchImpl }))).toEqual({ kind: 'origin', suffix: '8987' })
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...here, fetchImpl, bluetoothSupported: () => true }))).toEqual({ kind: 'origin', suffix: '8987' })
   })
 
   it('hosted: a LAN printer that answers as another printer is not used', async () => {
