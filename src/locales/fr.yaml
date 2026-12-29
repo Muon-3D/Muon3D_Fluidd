@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Vérification"
+    silent: "Inaccessible d’ici"
+    blocked: "Accès local bloqué"
+    permission: "Autorisation requise"
+    unsupported: "Vérification impossible avec ce navigateur"
+    unsaved: "Imprimantes non enregistrées"
+    title: "{name} est inaccessible d’ici."
+    hotspot: "L’imprimante utilise peut-être un partage de connexion auquel cet appareil n’est pas connecté."
+    help: "Connectez cet appareil au même réseau Wi-Fi que l’imprimante. Ou choisissez le Wi-Fi de cet appareil sur l’écran de l’imprimante. Ou associez l’imprimante à votre compte pour y accéder de partout."
   home_card_menu:
     open: "Open"
     start: "Start a print…"

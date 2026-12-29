@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Wird geprüft"
+    silent: "Von hier nicht erreichbar"
+    blocked: "Lokaler Zugriff blockiert"
+    permission: "Erlaubnis erforderlich"
+    unsupported: "Browser kann Zugriff nicht prüfen"
+    unsaved: "Nicht gespeicherte Drucker"
+    title: "{name} ist von hier aus nicht erreichbar."
+    hotspot: "Der Drucker ist möglicherweise mit einem Hotspot verbunden, den dieses Gerät nicht nutzt."
+    help: "Verbinde dieses Gerät mit demselben WLAN wie den Drucker. Oder wähle auf dem Druckerdisplay das WLAN dieses Geräts aus. Oder verknüpfe den Drucker mit deinem Konto, um ihn von überall aus zu öffnen."
   home_card_menu:
     open: "Open"
     start: "Start a print…"

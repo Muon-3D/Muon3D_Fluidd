@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "確認中"
+    silent: "ここから接続できません"
+    blocked: "ローカルアクセスがブロックされています"
+    permission: "許可が必要です"
+    unsupported: "このブラウザーでは確認できません"
+    unsaved: "未保存のプリンター"
+    title: "ここから {name} に接続できません。"
+    hotspot: "プリンターが、この端末では使用していないアクセスポイントに接続している可能性があります。"
+    help: "この端末をプリンターと同じ Wi-Fi に接続してください。または、プリンターの画面でこの端末の Wi-Fi を選択してください。プリンターをアカウントにリンクすると、どこからでも開けます。"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

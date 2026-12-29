@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "A verificar"
+    silent: "Inacessível daqui"
+    blocked: "Acesso local bloqueado"
+    permission: "É necessária permissão"
+    unsupported: "Este navegador não consegue verificar"
+    unsaved: "Impressoras não guardadas"
+    title: "Não é possível aceder a {name} daqui."
+    hotspot: "A impressora pode estar ligada a um hotspot que este dispositivo não está a utilizar."
+    help: "Ligue este dispositivo à mesma rede Wi-Fi que a impressora. Ou escolha a rede Wi-Fi deste dispositivo no ecrã da impressora. Ou associe a impressora à sua conta para aceder a partir de qualquer lugar."
   home_card_menu:
     open: "Open"
     start: "Start a print…"

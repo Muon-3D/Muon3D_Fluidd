@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Kontroleer tans"
+    silent: "Nie van hier af bereikbaar nie"
+    blocked: "Plaaslike toegang geblokkeer"
+    permission: "Toestemming nodig"
+    unsupported: "Dié blaaier kan nie kyk nie"
+    unsaved: "Ongestoorde drukkers"
+    title: "{name} kan nie van hier af bereik word nie."
+    hotspot: "Die drukker is dalk aan ’n warmkol gekoppel waarby dié toestel nie aangesluit het nie."
+    help: "Koppel dié toestel aan dieselfde Wi-Fi as die drukker. Of kies dié toestel se Wi-Fi op die drukker se skerm. Of koppel die drukker aan jou rekening om dit van enige plek af oop te maak."
   home_card_menu:
     open: "Open"
     start: "Start a print…"

@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Controleren"
+    silent: "Vanaf hier niet bereikbaar"
+    blocked: "Lokale toegang geblokkeerd"
+    permission: "Toestemming nodig"
+    unsupported: "Deze browser kan dit niet controleren"
+    unsaved: "Niet-opgeslagen printers"
+    title: "{name} is vanaf hier niet bereikbaar."
+    hotspot: "De printer is mogelijk verbonden met een hotspot die dit apparaat niet gebruikt."
+    help: "Verbind dit apparaat met dezelfde wifi als de printer. Of kies op het scherm van de printer de wifi van dit apparaat. Of koppel de printer aan je account om hem overal te openen."
   home_card_menu:
     open: "Open"
     start: "Start a print…"

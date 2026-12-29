@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Sprawdzanie"
+    silent: "Stąd niedostępna"
+    blocked: "Dostęp lokalny zablokowany"
+    permission: "Potrzebna zgoda"
+    unsupported: "Przeglądarka nie może sprawdzić"
+    unsaved: "Niezapisane drukarki"
+    title: "Drukarka {name} jest stąd niedostępna."
+    hotspot: "Drukarka może być połączona z hotspotem, z którego to urządzenie nie korzysta."
+    help: "Połącz to urządzenie z tą samą siecią Wi-Fi co drukarka. Lub wybierz sieć Wi-Fi tego urządzenia na ekranie drukarki. Możesz też połączyć drukarkę z kontem, aby otwierać ją z dowolnego miejsca."
   home_card_menu:
     open: "Open"
     start: "Start a print…"

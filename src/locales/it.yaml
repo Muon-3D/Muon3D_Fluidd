@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Verifica in corso"
+    silent: "Non raggiungibile da qui"
+    blocked: "Accesso locale bloccato"
+    permission: "Serve il permesso"
+    unsupported: "Il browser non può verificare"
+    unsaved: "Stampanti non salvate"
+    title: "{name} non è raggiungibile da qui."
+    hotspot: "La stampante potrebbe essere collegata a un hotspot a cui questo dispositivo non è connesso."
+    help: "Collega questo dispositivo alla stessa rete Wi-Fi della stampante. Oppure scegli la rete Wi-Fi di questo dispositivo sullo schermo della stampante. Oppure associa la stampante al tuo account per aprirla ovunque."
   home_card_menu:
     open: "Open"
     start: "Start a print…"

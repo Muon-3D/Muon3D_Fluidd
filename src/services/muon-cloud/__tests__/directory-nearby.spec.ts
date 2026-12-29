@@ -165,3 +165,24 @@ it('KAN-14831: a Bluetooth session or status read beats a listing, without inven
   const status = { [BOXWOOD]: { reachable: true, state: 'printing', updatedAt: NOW } } as DirectorySources['status']
   expect(listing({ status }).found[0].state).toBe('printing')
 })
+
+// KAN-14831: being unable to ask can outlast a permission dialog.
+it('KAN-14831: a blocked prompt wins over an unfinished local check', () => {
+  try {
+    noteHere(BOXWOOD, 'asking')
+    expect(listing({ lanAccess: 'denied' }).found[0].label).toBe('Local access blocked')
+  } finally { forgetTries() }
+})
+
+// KAN-14831: all supported languages need the same permission distinctions and name placeholder.
+it('KAN-14831: all 21 languages carry the listing and opening words', () => {
+  const locales = import.meta.glob<{ default: { app: { listing: Record<string, string> } } }>('../../../locales/*.yaml', { eager: true })
+  expect(Object.keys(locales)).toHaveLength(21)
+  for (const locale of Object.values(locales)) {
+    const words = locale.default.app.listing
+    expect(Object.keys(words).sort()).toEqual(['blocked', 'checking', 'help', 'hotspot', 'permission', 'silent', 'title', 'unsaved', 'unsupported'])
+    expect(words.title.match(/\{name\}/g)).toHaveLength(1)
+    expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(9)
+    expect(Object.values(words).join(' ')).not.toMatch(/\d+\.\d+\./)
+  }
+})

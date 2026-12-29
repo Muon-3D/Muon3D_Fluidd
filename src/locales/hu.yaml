@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Ellenőrzés"
+    silent: "Innen nem érhető el"
+    blocked: "Helyi hozzáférés tiltva"
+    permission: "Engedély szükséges"
+    unsupported: "A böngésző nem tudja ellenőrizni"
+    unsaved: "Nem mentett nyomtatók"
+    title: "{name} innen nem érhető el."
+    hotspot: "Lehet, hogy a nyomtató olyan hotspothoz csatlakozik, amelyhez ez az eszköz nem."
+    help: "Csatlakoztassa ezt az eszközt a nyomtató Wi-Fi-hálózatához. Vagy a nyomtató képernyőjén válassza ki ennek az eszköznek a Wi-Fi-hálózatát. Vagy kapcsolja a nyomtatót a fiókjához, hogy bárhonnan elérhesse."
   home_card_menu:
     open: "Open"
     start: "Start a print…"

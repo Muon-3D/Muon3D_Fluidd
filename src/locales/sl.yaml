@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Preverjanje"
+    silent: "Od tu ni dosegljiv"
+    blocked: "Lokalni dostop blokiran"
+    permission: "Potrebno je dovoljenje"
+    unsupported: "Brskalnik ne more preveriti"
+    unsaved: "Neshranjeni tiskalniki"
+    title: "Tiskalnik {name} od tu ni dosegljiv."
+    hotspot: "Tiskalnik je morda povezan z dostopno točko, ki je ta naprava ne uporablja."
+    help: "To napravo povežite z istim omrežjem Wi-Fi kot tiskalnik. Ali pa na zaslonu tiskalnika izberite omrežje Wi-Fi te naprave. Tiskalnik lahko tudi povežete z računom in ga odprete od koder koli."
   home_card_menu:
     open: "Open"
     start: "Start a print…"
