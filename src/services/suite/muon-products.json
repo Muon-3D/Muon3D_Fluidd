@@ -1,5 +1,4 @@
 {
-  "about": "The product menu at the top left of every Muon3D site: one list, the same file in every repository. Change it in Muon3D_Fluidd (src/services/suite/muon-products.json) first, then copy it. address null = not live yet.",
   "heading": "Muon3D",
   "products": [
     { "id": "control", "name": "Control", "description": "Your printers", "address": "https://control.muon3d.com/",

@@ -1,5 +1,6 @@
 // The suite header. Sites own sessions, navigation and their middle tools. All
 // visible chrome, order, behaviour and focus management live here.
+// One list, the same file in every repository: change it here first, then copy the release. An address of null isn't live yet.
 import list from './muon-products.json' with { type: 'json' }
 import menu from './staff-products.json' with { type: 'json' }
 import type { Mode } from './theme'
