@@ -1,6 +1,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import { describeLibraryError, type CommunityCollection, type PublicPublication } from '@/services/library/api'
 import { libraryClient } from '@/services/library/store'
+import { libraryLinkQuery } from '@/services/library/slice-link'
 import { LIBRARY_URL, safePicture } from '@/services/library/discover'
 import { colourList, loadPublication, minutesText, publicationPrint, type PublicationPrint, type ShelfCard } from '@/services/library/shelves'
 import { colourName, savedMaterialColour, savedMaterialName } from '@/services/control/model'
@@ -255,10 +256,9 @@ export default class LibraryPublicationMixin extends Vue {
     ]
   }
 
-  /** Slice it: the slicer in this tab (/slice), opened with this print. */
+  /** Slice: the slicer in this tab (/slice), opened with this public model. */
   get sliceTo () {
-    const version = this.publication?.version
-    return { path: '/slice', query: { library: this.publication?.id || this.card.id, ...(version ? { version: String(version) } : {}) } }
+    return { path: '/slice', query: libraryLinkQuery({ kind: 'public', id: this.publication?.id || this.card.id, version: this.publication?.version }) }
   }
 
   go () {

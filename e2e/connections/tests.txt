@@ -299,6 +299,7 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: br
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: one full second of recovery earns a fresh wait even if it ends before the next look
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: retries keep the backoff and search at the first loss and every 30 seconds
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14549: when every look catches a brief retry, the cloud waits for a close and still takes over
+src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: KAN-14566: only the test clock ticks the banner and teardown retires it
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a live local session (no account session) reads as lan and is left alone
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a move is dropped when another open begins while the name is asked (KAN-9748)
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: a real drop (the socket gone and not coming back) is recovered within 30 s

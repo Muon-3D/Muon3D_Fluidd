@@ -35,7 +35,7 @@ vi.mock('@/services/muon-cloud/state', async () => {
 })
 vi.mock('@/services/muon-cloud/discovery', async () => {
   const { default: Vue } = await import('vue')
-  return { discoveryState: Vue.observable({ cloud: [], found: [], cloudChecked: true }), lanAddresses: (): string[] => [], refreshCloudNearby: async () => {}, lanFetch: vi.fn(), localNetworkPermission: async () => 'unknown', isOwnHotspot: () => false }
+  return { discoveryState: Vue.observable({ cloud: [], found: [], cloudChecked: true, cloudFailed: false, cloudAt: 1 }), lanAddresses: (): string[] => [], refreshCloudNearby: async () => {}, lanFetch: vi.fn(), localNetworkPermission: async () => 'unknown', isOwnHotspot: () => false }
 })
 vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: m.open }))
 vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: async () => ({ verdict: 'unknown' }), compareIdentity: () => ({ verdict: 'unknown' }) }))
@@ -63,6 +63,8 @@ beforeEach(() => {
   forgetAddresses()
   discoveryState.cloud = []
   discoveryState.cloudChecked = true
+  discoveryState.cloudFailed = false
+  discoveryState.cloudAt = 1
   cloudState.account = null
   cloudState.ready = true
   storeToken(null)
@@ -86,7 +88,11 @@ describe('whether it is a fact that nothing from this page can reach a printer',
     ['a held connection', () => { m.held.mockReturnValue(new Promise(() => {})) }],
     ['Bluetooth chosen', () => { m.wants.mockReturnValue(true) }],
     ['Bluetooth held', () => { m.background.mockReturnValue(true) }],
-    ['the list of this network not read yet', () => { discoveryState.cloudChecked = false }]
+    ['the list of this network not read yet', () => { discoveryState.cloudChecked = false }],
+    // KAN-14760: asked, and no answer to go by. A read that failed says nothing about the ways a printer has.
+    ['the list of this network asked for, but the read failed', () => { discoveryState.cloudFailed = true; discoveryState.cloudAt = 0 }],
+    ['one half of that read failed, the other came', () => { discoveryState.cloudFailed = true }],
+    ['the network changed, the new list not read yet', () => { discoveryState.cloudAt = 0 }]
   ])('%s: in doubt', (_, set) => {
     set()
     expect(noWay()).toBe(false)

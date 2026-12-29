@@ -591,7 +591,7 @@ import { loadPublication, loadRelated, minutesText, publicationPrint, type Shelf
 import { browse, dimensionFit } from '@/services/library/catalogue'
 import { libraryClient } from '@/services/library/store'
 import { cloudState } from '@/services/muon-cloud/state'
-import { configuredSlicerLinkBase } from '@/services/slicer-bridge/slicerUrl'
+import { libraryLinkQuery } from '@/services/library/slice-link'
 import { LibraryError, type ModelContext } from '@/services/library/api'
 import { recordRecent } from '@/services/library/recents'
 
@@ -814,8 +814,9 @@ export default class LibraryPrintPage extends Mixins(LibraryPublicationMixin) {
   }
 
   get sliceLink (): string {
-    const file = this.publication?.files.find(f => f.role === 'project' || ['3mf', 'stl'].includes(f.format))
-    return `${configuredSlicerLinkBase()}?library=${encodeURIComponent(this.publication?.id || this.card.id)}&version=${this.publication?.version || 1}${file ? `&file=${encodeURIComponent(file.id)}` : ''}`
+    const file = this.publication?.files.find(f => ['project', 'model'].includes(f.role) && ['3mf', 'stl', 'obj'].includes(f.format))
+    const query = libraryLinkQuery({ kind: 'public', id: this.publication?.id || this.card.id, version: this.publication?.version, file: file?.id })
+    return `/slice?${new URLSearchParams(query)}`
   }
 
   get remixLink (): string {

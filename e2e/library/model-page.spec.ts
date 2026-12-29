@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures'
+import { serveDestination } from './slicer-fixture'
 import { serveConsoleHere } from '../fakes/console'
 import { serveCatalogue } from './catalogue-fixture'
 
@@ -8,12 +9,14 @@ test('project-only models have a primary Slice and print handoff', async ({ page
   await open(`/library?view=discover&print=${p.id}`)
   const slice = page.getByTestId('library-print-slice')
   await expect(slice).toBeVisible()
-  await expect(slice).toHaveAttribute('href', /https:\/\/slicer\.muon3d\.com\/\?library=/)
-  await page.context().route('https://slicer.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Slice handoff</h1>' }))
+  await expect(slice).toHaveAttribute('href', `/slice?publication=${p.id}&version=1`)
+  await serveDestination(page.context(), p.id)
   const popup = page.waitForEvent('popup')
   await slice.click()
   const target = await popup
-  await expect(target.getByRole('heading', { name: 'Slice handoff' })).toBeVisible()
+  await expect(target).toHaveURL(url => url.origin === new URL(page.url()).origin && /\/slice$/.test(url.pathname))
+  await expect(target.frameLocator('iframe[title="Muon3D Slicer"]').locator('#received')).toHaveText('Clip.3mf PK project')
+  await expect(target).not.toHaveURL(/publication=/)
   await target.close()
 })
 

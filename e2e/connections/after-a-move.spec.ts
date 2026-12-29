@@ -88,6 +88,19 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   dropAtOnce = true
   await page.getByTestId('connection-prefer-auto').click()
   // KAN-14549: let Auto make the move. While the cloud is still loading the click itself can open a visible LAN.
+  // KAN-14566: observe the deliberate upgrade and the return dial in the page.
+  // Other engines lose the relay on purpose below.
+  const probe = retry && browserName === 'chromium' && await page.evaluateHandle(async id => {
+    const choice = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'route-choice.ts'].join('/'))
+    const opens = await import(/* @vite-ignore */ ['', 'src', 'services', 'printer-pages', 'generation.ts'].join('/'))
+    const before = choice.relayLostAt(id)
+    const countdowns: boolean[] = []
+    const off = opens.onOpenStarted(() => { countdowns.push(choice.autoRetry.current !== null) })
+    return () => {
+      off()
+      return { countdowns, relayUnchanged: choice.relayLostAt(id) === before, retryCleared: choice.autoRetry.current === null }
+    }
+  }, ROUTE_PRINTER.id)
   if (browserName !== 'chromium') {
     // KAN-14567: Auto can only make this move once the working way drops.
     // Keep the relay down through retries until LAN opens the page above.
@@ -107,6 +120,7 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   } else if (retry) await reachOnLan(page)
   await expect.poll(() => dropped, { timeout: 45_000 }).toBe(true)
   await reachOnLan(page, false)
+  return probe
 }
 
 test('KAN-13917: a drop just after Auto moves to the local network is said at once', async ({ page, account, browserName }) => {
@@ -124,7 +138,7 @@ test('KAN-13917: a drop just after Auto moves to the local network is said at on
 
 test('KAN-14549: Auto reaches the cloud when the local socket keeps opening and dropping', async ({ page, account, browserName }) => {
   let retries = 0
-  await dropAfterMove(page, account, browserName, socket => {
+  const probe = await dropAfterMove(page, account, browserName, socket => {
     // The first request proves the browser saw an open. Let the client schedule its own next try.
     let opened = false
     socket.onMessage(() => {
@@ -138,4 +152,11 @@ test('KAN-14549: Auto reaches the cloud when the local socket keeps opening and 
   await expect.poll(() => where(page), { timeout: 20_000 }).toMatchObject({
     mode: 'auto', activeCloud: ROUTE_PRINTER.id, socketOpen: true, carrying: false
   })
+  if (probe) {
+    const observed = await probe.evaluate(read => read())
+    expect(observed.relayUnchanged).toBe(true)
+    expect(observed.countdowns.length).toBeGreaterThanOrEqual(2)
+    expect(observed.countdowns).not.toContain(true)
+    expect(observed.retryCleared).toBe(true)
+  }
 })

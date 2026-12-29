@@ -12,6 +12,7 @@
  * service's own route and `needs_auth` says to send the assertion.
  */
 
+import { limitedBytes } from './bytes'
 import { MODELS_URL, isUnderBase, modelsResourceUrl } from './transport'
 export { MODELS_URL, MODELS_AUDIENCE } from './transport'
 
@@ -55,6 +56,8 @@ export interface LibraryItem {
   setups?: ItemSetup[];
   project_file_id?: string | null;
   thumbnail_file_id?: string | null;
+  /** The editable design kept beside the project (Muon3D Design's). */
+  cad_source_file_id?: string | null;
   printed_count?: number;
   last_printed_at?: string | null;
   last_printer_name?: string | null;
@@ -99,6 +102,7 @@ export interface ModelContext {
 
 /** The live, immutable version exposed by `GET /v1/public/publications/:id`. */
 export interface PublicPublication {
+  share_id?: string;
   title: string;
   version: number;
   files: VersionFile[];
@@ -406,7 +410,7 @@ export function createLibraryClient (options: LibraryClientOptions) {
   }
 
   async function request<T> (method: string, path: string, body?: unknown): Promise<T> {
-    const init: RequestInit = { method }
+    const init: RequestInit = { method, redirect: 'error', referrerPolicy: 'no-referrer' }
     if (body !== undefined) {
       init.headers = { 'content-type': 'application/json' }
       init.body = JSON.stringify(body)
@@ -471,7 +475,7 @@ export function createLibraryClient (options: LibraryClientOptions) {
     /** Your order: every save in it, in the new order (the service checks it is the same set). */
     reorderCollection: (id: string, saveIds: string[]) =>
       request<null>('POST', `/v1/community/collections/${encodeURIComponent(id)}/reorder`, { save_ids: saveIds }),
-    createPrint: (body: VersionBody & { name: string }) => request<Created>('POST', '/v1/prints', body),
+    createPrint: (body: VersionBody & { name: string, /** The item it was made from. */ source_item?: string }) => request<Created>('POST', '/v1/prints', body),
     createVersion: (id: string, body: VersionBody) => request<Created>('POST', `${item(id)}/versions`, body),
     complete: (id: string, version: number) =>
       request<{ item?: LibraryItem, version?: Version }>('POST', `${item(id)}/versions/${version}/complete`),
@@ -484,23 +488,31 @@ export function createLibraryClient (options: LibraryClientOptions) {
       return context
     },
     /** The raw bytes of a shared file: `POST /v1/shares/:id/files/:file` takes `{key?}` and answers the bytes, or a JSON refusal. */
-    async shareFile (id: string, fileId: string, key?: string): Promise<Uint8Array> {
+    async shareFile (id: string, fileId: string, key?: string, limit?: number): Promise<Uint8Array> {
       const response = await authorised(`${base()}/v1/shares/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
         body: JSON.stringify(key === undefined ? {} : { key })
       })
       if (!response.ok) {
+        if (limit !== undefined) {
+          response.body?.cancel().catch(() => {})
+          throw libraryErrorFrom(response.status, null)
+        }
         let data: unknown = null
         try { data = await response.json() } catch { /* nothing readable */ }
         throw libraryErrorFrom(response.status, data)
       }
-      return new Uint8Array(await response.arrayBuffer())
+      return limit === undefined ? new Uint8Array(await response.arrayBuffer()) : limitedBytes(response, limit)
     },
     restore: (id: string, version: number) => request<{ item: LibraryItem, version: Version }>('POST', `${item(id)}/versions/${version}/restore`),
     rename: (id: string, name: string) => request<LibraryItem>('PATCH', item(id), { name }),
     remove: (id: string) => request<LibraryItem>('DELETE', item(id)),
     copy: (id: string, name: string) => request<{ item: LibraryItem, version: Version }>('POST', `${item(id)}/copy`, { name }),
+    /** The single file of an unversioned upload. */
+    contentUrl: (id: string) => request<Transfer>('GET', `${item(id)}/content-url`),
     fileUrl: (id: string, fileId: string) => request<Transfer>('GET', `${item(id)}/files/${encodeURIComponent(fileId)}/content-url`),
     thumbnailUrl: (id: string) => request<Transfer>('GET', `${item(id)}/thumbnail-url`),
     printed: (id: string, event: PrintedEvent) =>
@@ -529,26 +541,31 @@ export function createLibraryClient (options: LibraryClientOptions) {
     },
 
     /** GETs a file where the Transfer says, with the assertion only when the URL is the service's own. */
-    async get (transfer: Transfer): Promise<Uint8Array> {
+    async get (transfer: Transfer, limit?: number): Promise<Uint8Array> {
       let response: Response
       const url = resolve(transfer)
+      const init: RequestInit = limit === undefined ? { method: 'GET' } : { method: 'GET', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' }
       if (transfer.needs_auth) {
-        response = await authorised(url, { method: 'GET' })
+        response = await authorised(url, init)
       } else {
         try {
-          response = await http(url, { method: 'GET' })
+          response = await http(url, init)
         } catch {
           throw new LibraryError('offline', 'The file could not be fetched.')
         }
       }
       if (!response.ok) {
+        if (limit !== undefined) {
+          response.body?.cancel().catch(() => {})
+          throw libraryErrorFrom(response.status, null)
+        }
         let data: unknown = null
         try {
           data = await response.json()
         } catch { /* a bucket's XML, or nothing */ }
         throw libraryErrorFrom(response.status, data)
       }
-      return new Uint8Array(await response.arrayBuffer())
+      return limit === undefined ? new Uint8Array(await response.arrayBuffer()) : limitedBytes(response, limit)
     }
   }
 }
