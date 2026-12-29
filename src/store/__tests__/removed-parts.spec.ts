@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import store from '@/store'
 import { shallowMount } from '@vue/test-utils'
 import FileSystemFilterMenu from '@/components/widgets/filesystem/FileSystemFilterMenu.vue'
 
@@ -22,4 +23,16 @@ it('passes over a stored file filter that is no longer offered', () => {
   expect(errors).not.toHaveBeenCalled()
   errors.mockRestore()
   wrapper.destroy()
+})
+
+it('loads stored settings and printer status that name removed parts', async () => {
+  const errors = vi.spyOn(console, 'error')
+  const general = { showRelativeHumidity: false, toolheadControlStyle: 'circle', showBedScrewsAdjustDialogAutomatically: false, defaultToolheadZSpeed: 7 }
+  await store.dispatch('config/initUiSettings', { general })
+  expect(store.state.config.uiSettings.general.defaultToolheadZSpeed).toBe(7)
+  store.commit('printer/setSocketNotify', { key: 'screws_tilt_adjust', payload: { error: false } })
+  store.commit('printer/setSocketNotify', { key: 'bed_screws', payload: { is_active: false } })
+  expect(errors).not.toHaveBeenCalled()
+  errors.mockRestore()
+  store.commit('printer/setReset')
 })

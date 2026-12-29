@@ -171,10 +171,6 @@ export const actions: ActionTree<PrinterState, RootState> = {
     if (active && payload.status) ConnectTiming.firstStatus(active, bluetoothCarrying(active))
     const status = payload.status
 
-    if ('screws_tilt_adjust' in status) {
-      status.screws_tilt_adjust = {}
-    }
-
     if ('toolhead' in status) {
       if ('max_accel_to_decel' in status.toolhead) {
         status.toolhead.minimum_cruise_ratio = null
