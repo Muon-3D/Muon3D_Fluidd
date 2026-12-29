@@ -16,6 +16,7 @@ import { localSession } from './local-session'
 import { noteAnotherThere, noteSeen } from '@/services/control/connection-proof'
 import { stopRunning } from '@/services/control/stop-running'
 import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
+import { browserEndpoint, IrohPrinter } from './iroh'
 import { cloudRouteOpen } from './endpoint-hooks'
 import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
@@ -31,7 +32,7 @@ import { forgetAddress, rememberAddresses } from './known-addresses'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { followGrantedRole, forgetGrantedRole, grantedRoleFor, type FollowedRights } from '@/services/muon-ble/granted-role'
 import { carriedByBluetooth } from '@/services/muon-ble/carried'
-import { bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothDropped, bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { askFirstState } from '@/services/muon-ble/first-state'
 import { openingFailed, openUntilShown, settled, whileHeard } from '@/services/muon-ble/opening'
 import { askOwnName } from '@/services/muon-ble/own-name'
@@ -296,22 +297,42 @@ async function holdRememberedBluetooth (printerId: string) {
   useBluetoothFor(printerId, device.device)
 }
 
-/**
- * Resolves once the printer answers over `transport`; a refusal is an answer too. Asked twice, as a page's own load does:
- * the first dial can fail on a path that then works.
- */
-async function answersOver (transport: PrinterTransport, over: () => boolean): Promise<void> {
+/** A managed session is keyed to the requested printer. Reject a contradictory id
+ * if it also reports one in server.info. Auto needs a usable Moonraker answer. */
+async function checkInfo (response: Response, printerId: string) {
+  if (!response.ok) throw new Error('Printer did not accept server.info')
+  const { result, error } = await response.json()
+  if (error || typeof result?.klippy_state !== 'string' ||
+      ('endpoint_id' in result && compareIdentity(result, [printerId]).verdict !== 'match')) throw new Error('Unexpected server.info answer')
+}
+
+/** A failed dial gets another try. For a person opening a printer, a refusal
+ * still counts as an answer so that the page can show the reason. */
+async function answersOver (transport: PrinterTransport, over: () => boolean, automaticId?: string): Promise<void> {
   const ask = async () => {
     try {
-      await transport.fetch('/server/info')
+      return await transport.fetch('/server/info')
     } catch (error) {
-      if (!requestRefused(error) && !policyRefusal(error)) throw error
+      if (automaticId || (!requestRefused(error) && !policyRefusal(error))) throw error
     }
   }
-  await ask().catch(error => {
-    if (over()) throw error
+  const response = await ask().catch(error => {
+    if (over() || requestRefused(error) || policyRefusal(error)) throw error
     return ask()
   })
+  if (automaticId && response) await checkInfo(response, automaticId)
+}
+
+/** The shared transport would just ask the pinned radio. Keep this dial
+ * private, on the endpoint the console registered, with no rebind or unpin. */
+async function dialRelayTrial (printerId: string, relayUrl: string, over: () => boolean) {
+  const endpoint = await browserEndpoint(relayUrl)
+  if (over()) throw new SwitchSuperseded()
+  const session = await endpoint.connect(printerId, 'cloud')
+  // Older bindings can ignore the explicit route and answer on Bluetooth.
+  const ready = () => 'currentPath' in session && typeof session.currentPath === 'function' &&
+    session.currentPath() === 'cloud' && compareIdentity({ endpoint_id: session.printerId() }, [printerId]).verdict === 'match'
+  return { ready, transport: new IrohPrinter(session, { radio: false }) }
 }
 
 /**
@@ -344,16 +365,28 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
   })
   // Set inside `open`, so typed here rather than narrowed to null.
   let transport = null as PrinterTransport | null
+  let trial: Awaited<ReturnType<typeof dialRelayTrial>> | undefined
   let mineRights: ReturnType<typeof followRights> | null = null
   const open = async () => {
     try {
       if (!o.move) await holdRememberedBluetooth(printerId)
-      // KAN-14567: a live radio owns the shared transport. Keep its pin, requests and
-      // sockets until the console admits this printer and the final check still passes.
       if (o.fromRadio) {
         if (!cloudRouteOpen(printerId)) throw new SwitchSuperseded()
-        await requestAccess(printerId)
+        const grant = await requestAccess(printerId)
         if (superseded() || !o.mayTakeOver?.()) throw new SwitchSuperseded()
+        if (!bluetoothDropped(printerId)) {
+          if (grant.printer_id !== printerId || !grant.relay_url ||
+              (cloudState.config && grant.relay_url !== cloudState.config.relay_url)) throw new Error('Unexpected relay grant')
+          const dialled = await dialRelayTrial(printerId, grant.relay_url, superseded)
+          // An uncancellable dial can resolve after the activation's finally.
+          if (superseded()) {
+            dialled.transport.close()
+            throw new SwitchSuperseded()
+          }
+          trial = dialled
+          if (!trial.ready()) throw new Error('Unverified relay')
+          await checkInfo(await trial.transport.fetch('/server/info', { signal: o.move?.signal }), printerId)
+        }
       }
       const overBluetooth = !o.fromRadio && wantsBluetoothFor(printerId)
       /** A step of an open over Bluetooth, for whoever reads the trace. */
@@ -368,7 +401,8 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       if (candidate && overBluetooth) {
         // A printer that has just started keeps this waiting until it knows whether it is open (KAN-12957).
         activationState.checking = printerId
-        await step('its first answer', heardOnly(candidate.fetch('/server/info')))
+        const response = await step('its first answer', heardOnly(candidate.fetch('/server/info')))
+        if (o.move) await checkInfo(response, printerId)
         if (superseded()) throw new SwitchSuperseded()
         activationState.checking = null
         askFirstState(printerId, path => candidate.fetch(path))
@@ -379,7 +413,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
         if (superseded()) throw new SwitchSuperseded()
         if (!o.move) mineRights = followRights(printerId, candidate)
       } else if (candidate && o.answerFirst) {
-        await answersOver(candidate, superseded)
+        await answersOver(candidate, superseded, o.move ? printerId : undefined)
       }
       if (superseded()) throw new SwitchSuperseded()
       await oneAtATime(mine, async () => {
@@ -390,13 +424,17 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
           if (!await stopsOver(() => !superseded())) throw superseded() ? new SwitchSuperseded() : settled(new Error(STOP_STILL_SENT))
           if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
         }
+        if (o.fromRadio) {
+          if (trial ? !trial.ready() : !bluetoothDropped(printerId)) throw new Error('Relay not proven')
+          if (!cloudRouteOpen(printerId) || stopRunning() || superseded() || !o.mayTakeOver?.()) throw new SwitchSuperseded()
+        }
         if (o.move) {
           o.move.taken = true
-          endRights(printerId)
           if (o.fromRadio) {
             leaveBluetoothRoute(printerId)
             dropCloudConnection(printerId)
           }
+          endRights(printerId)
           if (candidate && overBluetooth) mineRights = followRights(printerId, candidate)
         }
         if (o.answerFirst || o.move) forgetLocalUnlessHeld()
@@ -480,7 +518,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
           reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId), activationState.checking === printerId && bluetoothLinkUp(printerId)))
         }
         timer = setTimeout(() => {
-          if (!wantsBluetoothFor(printerId)) return giveUp()
+          if (o.fromRadio || !wantsBluetoothFor(printerId)) return giveUp()
           timer = setTimeout(giveUp, BLUETOOTH_OPEN_TIMEOUT_MS - REMOTE_OPEN_TIMEOUT_MS)
         }, REMOTE_OPEN_TIMEOUT_MS)
       })
@@ -495,6 +533,15 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
         setActiveCloudPrinter(null)
         return releaseCurrent(printerId)
       }, left).catch(() => {})
+    }
+    // Failed side trials earn the usual Auto wait without putting a refusal
+    // or a Bluetooth error on the still working page. Retire even a late dial.
+    if (o.fromRadio && o.move && !o.move.taken && !superseded() && !(error instanceof SwitchSuperseded)) {
+      if (error instanceof RemoteOpenTimeout) {
+        activationState.switching = null
+        ++generation
+      }
+      throw new Error('Relay trial failed')
     }
     if (!superseded() && !(error instanceof SwitchSuperseded)) {
       if (!o.move || o.move.taken) endRights(printerId)
@@ -532,6 +579,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
     }
     throw error
   } finally {
+    trial?.transport.close()
     if (cancel) o.move?.signal.removeEventListener('abort', cancel)
     clearTimeout(timer)
     if (!superseded()) {
