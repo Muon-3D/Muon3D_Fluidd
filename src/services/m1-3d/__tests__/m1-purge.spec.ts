@@ -1,5 +1,6 @@
 import { LiveSync, MAX_TRACE, PlateTrace } from '../live-sync'
 import { motionPathFrom, type Vec3 } from '../motion'
+import { SPOOL } from '../look/rig'
 import { FITTED } from '../look/clips/examples'
 import { plainLook } from '../look/clips/look'
 
@@ -49,7 +50,7 @@ function drive (sync: LiveSync, z: number) {
 describe('M1 start code', () => {
   it.each([0.9, 1.05])('keeps all four ribbons in order and at their own cross sections at Z %s', z => {
     const sync = start()
-    const { at } = drive(sync, z)
+    const { at, used } = drive(sync, z)
     const { positions: p, count, sizes } = sync.trace
     expect(sync.clips.last?.purging).toBe(true)
     let last = -1
@@ -66,7 +67,9 @@ describe('M1 start code', () => {
         expect(sizes[i * 2 + 1]).toBeCloseTo(0.9)
       }
     }
+    expect(sync.frame(at).reel).toBeCloseTo(used / SPOOL.wound, 1)
     sync.observe({ at, live: [199, 6.8, 7], target: [199, 6.8, 7], extruderVelocity: 0, velocity: 0, filePosition: 0, speedFactor: 1 })
+    expect(sync.frame(at).reeling).toBe(false)
     expect(sync.trace.count).toBe(count)
   })
 
@@ -75,6 +78,70 @@ describe('M1 start code', () => {
     for (let i = 0; i <= MAX_TRACE + 1; i++) trace.add([i, 0, 0.9], 1, i < MAX_TRACE / 2 ? 1.6 : 1, 0.9)
     expect(trace.sizes[0]).toBe(1)
     expect(trace.sizes[trace.count * 2 - 1]).toBeCloseTo(0.9)
+  })
+
+  it.each(['preparing', 'printing'] as const)('interpolates the count only while feeding during %s, even with no sensor', activity => {
+    const sync = start(activity)
+    sync.setMachine({ ...FITTED, activity, filament: 'unsensed' }, 0)
+    const report = (at: number, rate: number) => sync.observe({ at, live: [190, 0.9, 0.9], target: [139, 0.9, 0.9], velocity: 5.55, extruderVelocity: rate, speedFactor: 1, filePosition: 0 })
+    expect(sync.frame(200).reeling).toBe(false)
+    report(250, 4)
+    sync.setUsed(1)
+    const a = sync.frame(250)
+    const b = sync.frame(350)
+    expect(b.reeling).toBe(true)
+    expect(b.reel).toBeGreaterThan(a.reel)
+    expect(b.reel).toBeLessThan(1 / SPOOL.wound)
+    expect(sync.clips.frame(350, plainLook()).look).toMatchObject({ strand: 1, strandDoubt: false, hoseFilled: 1 })
+    report(500, 0)
+    const resting = sync.frame(500)
+    expect(resting.reeling).toBe(false)
+    expect(sync.frame(800).reel).toBe(resting.reel)
+    sync.clips.reducedMotion = true
+    report(1000, 4)
+    sync.setUsed(4)
+    expect(sync.frame(1100)).toMatchObject({ reeling: false, reel: resting.reel })
+  })
+
+  it('stops mid-pass even with a newer count and motion report', () => {
+    const sync = start('printing')
+    const report = (at: number) => sync.observe({ at, live: [199 - at / 200, 0.9, 0.9], target: [139, 0.9, 0.9], velocity: 5, extruderVelocity: 3, speedFactor: 1, filePosition: 0 })
+    report(250)
+    sync.setUsed(1)
+    sync.frame(250)
+    const before = sync.frame(350)
+    sync.setMachine({ ...FITTED, activity: 'stopped' }, 350)
+    report(500)
+    sync.setUsed(2)
+    expect(sync.frame(550)).toMatchObject({ reel: before.reel, moving: false, reeling: false, nib: null, pose: before.pose })
+    expect(sync.trace.count).toBe(0)
+  })
+
+  it('finishes a counter increment, then rests through unchanged readings and a reset', () => {
+    const sync = start()
+    sync.setUsed(1)
+    sync.frame(250)
+    const end = sync.frame(500)
+    expect(end.reel).toBeCloseTo(1 / SPOOL.wound, 6)
+    expect(end.reeling).toBe(false)
+    sync.setUsed(0)
+    expect(sync.frame(750).reel).toBe(end.reel)
+    sync.setUsed(null)
+    expect(sync.frame(1000)).toMatchObject({ reeling: false, reel: end.reel })
+  })
+
+  it('does not override a run-out or spin through a pause or lost connection', () => {
+    const sync = start()
+    sync.clips.forget()
+    sync.setMachine({ ...FITTED, filament: 'empty', activity: 'printing', runOut: true }, 0)
+    sync.setUsed(1)
+    expect(sync.frame(250).reeling).toBe(false)
+    expect(sync.clips.frame(350, plainLook()).look.strand).toBe(0)
+    for (const activity of ['paused', 'offline'] as const) {
+      sync.setMachine({ ...FITTED, activity, heard: activity !== 'offline' }, 400)
+      sync.setUsed(2)
+      expect(sync.frame(500)).toMatchObject({ reel: 0, reeling: false })
+    }
   })
 
   it('aims at the glass above the back runs and returns', () => {

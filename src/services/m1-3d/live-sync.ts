@@ -158,6 +158,7 @@ export class LiveSync {
   private said: MachineState | null = null
   private looseAt = -Infinity
   private corner = false
+  private feeding = false
   partGone = false
   private plate: MachineState['plate'] = 'unknown'
   private path: MotionPath | null = null
@@ -211,7 +212,7 @@ export class LiveSync {
     if (plate === 'on' || plate === 'off') this.plate = plate
     this.setInk(machine, now)
     this.said = { ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0), change: this.changed(machine) }
-    this.clips.set({ ...this.said, purgeCorner: this.corner, purging: this.purging(now) }, now)
+    this.clips.set({ ...this.said, extruding: this.feeding, purgeCorner: this.corner, purging: this.purging(now) }, now)
     // Stopped, or nobody hears it: nothing goes on that was only ordered.
     if (this.clips.halted || !machine.heard) {
       this.ordered = null
@@ -230,7 +231,7 @@ export class LiveSync {
   /** That begins and ends with what is laid, not with a report of the machine's state. */
   private tellPurge (now: number): void {
     const is = this.purging(now)
-    if (this.said && is !== !!this.clips.last?.purging) this.clips.set({ ...this.said, purgeCorner: this.corner, purging: is }, now)
+    if (this.said && (is !== !!this.clips.last?.purging || this.feeding !== !!this.clips.last?.extruding)) this.clips.set({ ...this.said, extruding: this.feeding, purgeCorner: this.corner, purging: is }, now)
   }
 
   /** What is to be shown when the record of the loaded filament changes. The sensor may have told its part before that. */
@@ -313,6 +314,7 @@ export class LiveSync {
 
   /** A report from the printer: correct the head, and lay filament where no file draws it. */
   observe (report: MotionReport) {
+    if (this.clips.halted) return
     this.homing.observe(report.live, report.velocity, report.at)
     const before = this.shown
     this.predictor.observe(report)
@@ -352,7 +354,8 @@ export class LiveSync {
 
   frame (now: number): SyncFrame {
     const last = this.predictor.last
-    const predicted = last && (now - last.at < STALE_MS || this.agrees(last.live)) ? this.predictor.at(now) : null
+    const held = this.clips.halted
+    const predicted = last && !held && (now - last.at < STALE_MS || this.agrees(last.live)) ? this.predictor.at(now) : null
     let position: Vec3 | null = null
     let settling = false
     const slid = this.tuning.step(now, this.clips.reducedMotion)
@@ -379,6 +382,7 @@ export class LiveSync {
       ]
       settling = length(this.offset) * k > 0.02
     }
+    if (held) position = last && last.extruderVelocity > 0 ? this.shown : last?.live ?? null
     this.shown = position
     const pose = this.pose
     const shown: ModelPose = {
@@ -388,7 +392,6 @@ export class LiveSync {
       z: pose.z === null ? null : position ? position[2] : pose.z
     }
 
-    this.tellPurge(now)
     this.homing.reducedMotion = this.clips.reducedMotion
     const homing = this.homing.frame(shown, now, position)
 
@@ -413,8 +416,14 @@ export class LiveSync {
       if (this.placeDone !== null) printDone = this.placeDone
     }
     const told = this.clips.last
-    const reeling = told?.activity === 'printing' && told.heard && !this.clips.reducedMotion
-    const reel = this.reel.turn(reeling, this.used, false, now)
+    const active = !held && !!told?.heard && !told.runOut && (told.activity === 'printing' || told.activity === 'preparing')
+    const recent = last && now - last.at < 600 ? last : null
+    const pushing = !!recent && recent.extruderVelocity > 0.05
+    // A travel or retraction cancels any turn in progress. Without reports, only the counter can start a turn.
+    const allowed = active && (recent ? pushing : this.used !== null)
+    const reel = this.reel.turn(allowed, this.used, this.clips.reducedMotion, now)
+    this.feeding = active && (pushing || reel.moving)
+    this.tellPurge(now)
     const tip = this.trace.tip
     if (!nib && tip && predicted && !predicted.place && predicted.extruding && position) {
       nib = [tip, position]
@@ -429,11 +438,11 @@ export class LiveSync {
       nib,
       nibLoose,
       exact: this.sliding,
-      moving: !!ordered || this.tuning.moving || !!predicted?.moving || settling || homing.moving || reel.moving,
+      moving: !held && (!!ordered || this.tuning.moving || !!predicted?.moving || settling || homing.moving || reel.moving),
       partGone: this.partGone,
       inks: this.inks,
       reel: reel.angle,
-      reeling
+      reeling: reel.moving
     }
   }
 }

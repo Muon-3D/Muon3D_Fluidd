@@ -420,6 +420,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     if (heat !== glowTo || warmth !== warmTo) moving = true
 
     // -- what is live, then what the clips lay on it
+    sync.clips.reducedMotion = !moves
     const f = sync.frame(now)
     const plateHeats = !!told?.heard && bed !== 'unknown' && warming(bed.now, bed.target)
     const nozzleHeats = !!told?.heard && nozzle !== 'unknown' && warming(nozzle.now, nozzle.target)
@@ -439,7 +440,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       look.edge = edgeLight(warmth, plateHeats, breathing, day)
     }
     heatInto(plateHeats && moves ? breath(now) : 0.5)
-    sync.clips.reducedMotion = !moves
     const played = sync.clips.frame(now, look)
     clips = played.clips
     if (played.moving) moving = true
