@@ -14,8 +14,7 @@
         aria-expanded="false"
         @pointerdown.left="request(0)"
         @click="request(0)"
-        @keydown.down.prevent="request(0)"
-        @keydown.up.prevent="request(-1)"
+        @keydown="onKey"
       >
         <span class="suite__lockup">
           <span class="suite__mark">MUON3D</span>
@@ -79,6 +78,13 @@ export default defineComponent({
       window.addEventListener('blur', cancel, { signal: listeners.signal })
     }
 
+    // Like the loaded button, act on keydown. Space could be released on a different element.
+    function onKey (event: KeyboardEvent) {
+      if (!['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
+      event.preventDefault()
+      if (!event.repeat) request(event.key === 'ArrowUp' ? -1 : 0)
+    }
+
     function ready (open: (index: number) => void, trigger: HTMLButtonElement) {
       loading.value = false
       const focused = document.activeElement === button.value
@@ -93,7 +99,7 @@ export default defineComponent({
     }
 
     onBeforeUnmount(() => pending?.cancel())
-    return { loading, button, request, ready }
+    return { loading, button, request, onKey, ready }
   }
 })
 </script>

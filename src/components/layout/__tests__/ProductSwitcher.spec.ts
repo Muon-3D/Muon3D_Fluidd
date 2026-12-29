@@ -81,11 +81,14 @@ describe('the product button while its file is loading', () => {
     expect(button.attributes('aria-expanded')).toBe('false')
   })
 
-  it('opens on the last item for ArrowUp', async () => {
+  it.each(['Enter', ' ', 'ArrowDown', 'ArrowUp'])('handles %j on keydown even when the file arrives before keyup', async key => {
     const { bar, early, ready } = loading()
-    await early.trigger('keydown', { key: 'ArrowUp' })
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    early.element.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
     await ready()
-    expect(document.activeElement).toBe(bar.get('[data-tid=suite-item-store]').element)
+    const item = key === 'ArrowUp' ? 'store' : 'control'
+    expect(document.activeElement).toBe(bar.get(`[data-tid=suite-item-${item}]`).element)
   })
 
   it('keeps keyboard focus without opening on Tab to the trigger', async () => {
