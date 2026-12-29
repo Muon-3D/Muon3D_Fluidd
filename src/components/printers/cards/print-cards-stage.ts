@@ -105,7 +105,7 @@ export function mountStage (root: HTMLElement, host: StageHost): Stage {
     const rects = links.map(link => link.getBoundingClientRect())
     const labels = captions.map(label => label.getBoundingClientRect())
     if (!box.width || !rects[0].width) return
-    // film.js speaks of the storyboard's screen widths: the deck and its two 24 px margins.
+    // film.js speaks of whole screen widths: the deck and its two 24 px margins.
     const device = box.width + 48
     const ratio = Math.min(window.devicePixelRatio || 1, 2)
     const sizes = [box.width, box.height, ratio]
