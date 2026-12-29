@@ -30,6 +30,8 @@ header[data-muon-bar] {
 header[data-muon-bar] > .suite-switcher { flex-shrink:0 }
 .mh-account { margin-left:auto; flex:none; min-width:40px; justify-content:flex-end }
 .mh-slot:empty { pointer-events:none }
+.mh-account { column-gap:inherit }
+.mh-account:empty { min-width:92px }
 .mh-slot *,.mh-rows * { box-sizing:border-box }
 .mh-slot svg,.mh-rows svg { width:19px; height:19px; flex:none; overflow:hidden }
 :is(.mh-slot,.mh-rows) :is(button,a) {
@@ -58,7 +60,8 @@ header[data-muon-bar] > .suite-switcher { flex-shrink:0 }
 .mh-slot .suite:is(:hover,:focus-visible,[aria-expanded=true]) .suite__chevron { opacity:.8 }
 @media (hover:none) { .mh-slot .suite__chevron { opacity:.6 } }
 .mh-slot [aria-expanded=true] .suite__chevron { transform:rotate(180deg) }
-.mh-account .mh-open { display:grid; place-items:center; justify-content:center; width:40px; height:40px; border-radius:50% }
+.mh-account :is(.mh-open,.mh-library) { display:grid; place-items:center; justify-content:center; width:40px; height:40px; border-radius:50% }
+.mh-library[aria-current] { color:var(--mh-accent) }
 .mh-open[aria-expanded=true] { box-shadow:inset 0 0 0 2px var(--mh-accent) }
 .mh-face {
   display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:50%; overflow:hidden;
@@ -88,7 +91,7 @@ header[data-muon-bar] > .suite-switcher { flex-shrink:0 }
 }
 .mh-row>svg { color:var(--mh-quiet) }
 .mh-row>svg:last-child { width:15px; height:15px; margin-left:auto }
-.mh-row[aria-current=page] { background:color-mix(in srgb,var(--mh-accent) 9%,transparent) }
+:is(.mh-row,.mh-library)[aria-current=page] { background:color-mix(in srgb,var(--mh-accent) 9%,transparent) }
 .suite-menu .mh-row { padding:9px 10px }
 .suite-menu .suite-menu__tile {
   display:grid; place-items:center; flex:none; overflow:hidden; contain:paint;
@@ -151,3 +154,5 @@ header[data-muon-bar] > .suite-switcher { flex-shrink:0 }
   .mh-slot .mh-in { padding-inline:9px }
   .suite__rule { margin:0 4px }
 }
+@media (max-width:599px) { .mh-account:empty { min-width:84px } }
+@media (max-width:389px) { .mh-account .mh-library { display:none } .mh-account:empty { min-width:40px } }

@@ -114,6 +114,16 @@ starting. Run the checks and commit the changed files together. Serve the
 release's `img/muon/v1` directory together with its HTML. These paths are
 unhashed and should revalidate on a fresh visit.
 
+## Your library in the bar
+
+A signed-in person has a small link to the Library directly left of the account
+circle (KAN-14887). Signed out it is absent. The shared header hides it below
+390 px. Control's own bar shows it only where it takes no room from the
+emergency stop, the printer switcher, the search or the product name
+(`src/components/muon-cloud/fit-in-bar.ts`); otherwise the account menu's
+Library row is the way. A phone's printer page has neither an account button
+nor the link.
+
 ## Browser comparison
 
 Open `/header-comparison.html` on the development server. The page draws

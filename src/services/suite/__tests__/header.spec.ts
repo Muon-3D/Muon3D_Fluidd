@@ -523,3 +523,44 @@ it('keeps signed-in commands out of a guest menu after sign-out', () => {
   press('Escape')
   expect(document.activeElement).toBe(by('topbar-more'))
 })
+
+it.each(sites)('puts an ordinary link to your library directly left of the account circle in %s', product => {
+  draw({ product })
+  const link = by('header-my-library') as HTMLAnchorElement
+  expect(link.tagName).toBe('A')
+  expect(link.getAttribute('href')).toBe('https://library.muon3d.com/')
+  expect(link.getAttribute('aria-label')).toMatch(/^Your library/)
+  expect(link.title).toBe('Your library')
+  expect(link.tabIndex).toBe(0)
+  expect(link.nextElementSibling).toBe(by('account'))
+  expect(link.querySelector('svg')).not.toBeNull()
+  expect(link.getAttribute('aria-current')).toBe(product === 'library' ? 'page' : null)
+  expect(link.getAttribute('target')).toBe('_blank')
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  by('account').click()
+  expect(by('account-library')).not.toBeNull()
+  link.addEventListener('click', event => event.preventDefault())
+  link.click()
+  expect(by('account-menu')).toBeNull()
+})
+
+it('holds the library place until the session is known, and leaves no gap when signed out', () => {
+  const css = readFileSync('public/img/muon/v1/header.css', 'utf8')
+  // Nothing drawn yet: the empty slot alone holds both places, 40 + the bar's gap + 40.
+  expect(css).toContain('.mh-account:empty { min-width:92px }')
+  expect(css).toContain('.mh-account:empty { min-width:84px }')
+  const { header } = draw({ person: undefined, signIn: vi.fn() })
+  const slot = document.querySelector('.mh-account')!
+  expect(slot.matches(':empty')).toBe(true)
+  header.update({ person })
+  expect(Array.from(slot.children, child => child.className)).toEqual(['mh-library', 'mh-open'])
+  header.update({ person: null })
+  expect(by('header-my-library')).toBeNull()
+  expect(slot.matches(':empty')).toBe(false)
+  header.update({ person })
+  expect(by('header-my-library').nextElementSibling).toBe(by('account'))
+})
+
+it('leaves the library link to the account menu on a phone too narrow for it', () => {
+  expect(readFileSync('public/img/muon/v1/header.css', 'utf8')).toContain('@media (max-width:389px) { .mh-account .mh-library { display:none }')
+})

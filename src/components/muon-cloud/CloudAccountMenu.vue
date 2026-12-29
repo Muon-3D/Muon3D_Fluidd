@@ -1,8 +1,37 @@
 <template>
   <div class="muon-account">
+    <!-- The way to your library, left of the account (KAN-14887): held while a kept session is still being checked. -->
+    <a
+      v-if="account"
+      ref="library"
+      :href="libraryUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="app-header__icon muon-account__library"
+      title="Your library"
+      aria-label="Your library, opens in a new tab"
+      data-tid="header-my-library"
+    ><svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+      aria-hidden="true"
+    ><path :d="libraryIcon" /></svg></a>
+    <template v-else-if="checkingSession">
+      <span
+        ref="library"
+        class="muon-account__hold muon-account__library"
+      />
+      <span class="muon-account__hold" />
+    </template>
     <!-- No Muon3D service reachable (a printer's hotspot has no internet): its sign-in could only fail. -->
     <app-btn
-      v-if="!account && !printerUser && cloudReachable"
+      v-if="!account && !printerUser && cloudReachable && !checkingSession"
       small
       outlined
       class="muon-account__sign-in"
@@ -112,6 +141,29 @@
               small
             />Sign in to Muon3D
           </button>
+          <a
+            v-if="account"
+            :href="libraryUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="acct-menu__item"
+            role="menuitem"
+            data-tid="account-library"
+            @click="menu = false"
+          >
+            <svg
+              class="frame-icon"
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              aria-hidden="true"
+            ><path :d="libraryIcon" /></svg>Library
+          </a>
           <div class="acct-menu__rule" />
           <account-menu-theme />
           <button
@@ -333,6 +385,8 @@ import { accountState, loadApprovals } from '@/services/account/state'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { accountsHostAccountUrl } from '@/services/account/links'
+import { sessionStamp } from '@/services/muon-cloud/api'
+import list from '@/services/suite/muon-products.json'
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
 import type { InstanceConfig } from '@/store/config/types'
 import { entryAt } from '@/store/config/entry-at'
@@ -342,6 +396,7 @@ import { printerNameParts } from '@/util/printer-name'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { initialsOf } from '@/services/account/model'
+import { keepWhereItFits } from './fit-in-bar'
 import { EventBus } from '@/eventBus'
 import { opened } from '@/components/layout/late'
 import AccountMenuSections from './AccountMenuSections.vue'
@@ -420,6 +475,14 @@ export default class CloudAccountMenu extends Vue {
   /** Not the console's page: passkeys, its cookie and the Library's CORS don't reach here. */
   get printerPage (): boolean {
     return !consoleServesPage()
+  }
+
+  readonly libraryUrl = list.library.address
+  readonly libraryIcon = list.library.icon
+
+  /** A session is kept here and not yet answered for: who is signed in isn't known. */
+  get checkingSession (): boolean {
+    return !cloudState.ready && !this.account && !this.printerUser && !!sessionStamp()
   }
 
   get accountsAccountUrl (): string {
@@ -516,8 +579,29 @@ export default class CloudAccountMenu extends Vue {
     if (!this.account) this.stopWatching = watchCloudReachable()
   }
 
+  /** The library link, or the place held for it, shown only where the bar has room. */
+  private fitted: HTMLElement | undefined
+  private stopFitting: (() => void) | undefined
+
+  fitLibrary () {
+    const link = this.$refs.library as HTMLElement | undefined
+    if (link === this.fitted) return
+    this.stopFitting?.()
+    this.fitted = link
+    this.stopFitting = link && keepWhereItFits(link)
+  }
+
+  mounted () {
+    this.fitLibrary()
+  }
+
+  updated () {
+    this.fitLibrary()
+  }
+
   beforeDestroy () {
     this.stopWatching?.()
+    this.stopFitting?.()
   }
 
   /** Another account or none: nothing of the last photo stays. */
@@ -571,6 +655,28 @@ export default class CloudAccountMenu extends Vue {
   .muon-account {
     display: flex;
     align-items: center;
+    column-gap: inherit;
+  }
+
+  .muon-account__hold {
+    flex: none;
+    width: 40px;
+    height: 40px;
+  }
+
+  // Muted as its neighbours are, not a link's colour.
+  .muon-account a.muon-account__library {
+    color: var(--m3d-text-muted);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--m3d-text);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--m3d-accent);
+      outline-offset: -2px;
+    }
   }
 
   .muon-account__avatar {

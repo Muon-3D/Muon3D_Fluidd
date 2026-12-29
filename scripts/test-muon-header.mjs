@@ -37,7 +37,8 @@ test('the whole shared header, including both icon variants, stays below 12 kB g
   assert.ok(bytes < 12000)
 })
 
-test('the bundled React entry with the same assets also fits in 12 kB gzip', () => {
+// 12,300 since KAN-14887: it stood at 11,985 of 12,000 before the library link.
+test('the bundled React entry with the same assets also fits in 12.3 kB gzip', () => {
   const compiled = buildSync({
     stdin: {
       contents: readFileSync(join(root, 'scripts/templates/suite-react.tsx'), 'utf8'),
@@ -48,7 +49,7 @@ test('the bundled React entry with the same assets also fits in 12 kB gzip', () 
   const assets = files.filter(file => file.startsWith('public/')).map(file => readFileSync(join(root, file)))
   const bytes = [compiled, ...assets].reduce((n, file) => n + gzipSync(file).byteLength, 0)
   console.log('React header gzip bytes', bytes)
-  assert.ok(bytes < 12000)
+  assert.ok(bytes < 12300)
 })
 
 test('a changed member of a release or a second icon declaration fails the site check', t => {

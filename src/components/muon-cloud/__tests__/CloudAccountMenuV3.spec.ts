@@ -12,9 +12,11 @@ import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 nothingAnswers()
 
 const cloud = vi.hoisted(() => ({ state: null as any }))
+const session = vi.hoisted(() => ({ stamp: null as string | null }))
+vi.mock('@/services/muon-cloud/api', async real => ({ ...await real<object>(), sessionStamp: () => session.stamp }))
 vi.mock('@/services/muon-cloud/state', async () => {
   const V = (await import('vue')).default
-  cloud.state = V.observable({ account: null, printers: [], activePrinterId: null })
+  cloud.state = V.observable({ ready: true, account: null, printers: [], activePrinterId: null })
   return { cloudState: cloud.state }
 })
 vi.mock('@/services/muon-cloud/centralLogin', () => ({ centralLoginEnabled: () => true, consoleServesPage: () => true }))
@@ -233,6 +235,46 @@ describe('the Theme pill', () => {
     await w.find('[data-tid="account-settings"]').trigger('click')
     await w.find('[data-tid="menu-theme-light"]').trigger('click')
     expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'light' })
+    w.destroy()
+  })
+})
+
+describe('your library in the bar (KAN-14887)', () => {
+  const link = (w: ReturnType<typeof open>) => w.find('[data-tid="header-my-library"]')
+
+  it('is a link directly left of the account circle when signed in', () => {
+    signIn()
+    const w = open()
+    expect(link(w).element.tagName).toBe('A')
+    expect(link(w).attributes()).toMatchObject({
+      href: 'https://library.muon3d.com/', target: '_blank', rel: 'noopener noreferrer', title: 'Your library', 'aria-label': 'Your library, opens in a new tab'
+    })
+    const order = w.element.innerHTML
+    expect(order.indexOf('data-tid="header-my-library"')).toBeLessThan(order.indexOf('data-tid="account"'))
+    expect(w.find('[data-tid="account-library"]').exists()).toBe(true)
+    w.destroy()
+  })
+
+  it('is not there signed out, and leaves no placeholder', () => {
+    cloud.state.ready = true
+    const w = open()
+    expect(link(w).exists()).toBe(false)
+    expect(w.find('.muon-account__hold').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('holds its place while a stored session is still being checked', async () => {
+    cloud.state.ready = false
+    session.stamp = 'stored'
+    const w = open()
+    expect(w.findAll('.muon-account__hold')).toHaveLength(2)
+    expect(w.find('[data-tid="topbar-sign-in"]').exists()).toBe(false)
+    signIn()
+    cloud.state.ready = true
+    await Vue.nextTick()
+    expect(w.find('.muon-account__hold').exists()).toBe(false)
+    expect(link(w).exists()).toBe(true)
+    session.stamp = null
     w.destroy()
   })
 })

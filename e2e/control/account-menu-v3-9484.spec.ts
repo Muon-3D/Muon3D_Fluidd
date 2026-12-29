@@ -154,7 +154,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
     const menu = page.locator('.acct-menu')
     await expect(menu.getByTestId('account-sign-out')).toHaveText(/^\s*Sign out\s*$/)
     await expect(menu.getByTestId('account-forget-device')).toContainText('Sign out and forget this device')
-    await expect(page.getByTestId('account-library')).toHaveCount(0)
+    await expect(page.getByTestId('account-library')).toHaveCount(1)
   })
 
   test('Appearance and the open account menu show the same theme choice', async ({ page }) => {

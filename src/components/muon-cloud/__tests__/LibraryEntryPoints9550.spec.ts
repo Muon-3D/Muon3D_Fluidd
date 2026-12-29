@@ -31,7 +31,8 @@ describe('no link to the embedded Library', () => {
       stubs: { 'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' }, 'router-link': { template: '<a><slot /></a>' }, 'frame-icon': true }
     })
     expect(w.text()).not.toContain('Your Library')
-    expect(w.html()).not.toContain('/library')
+    // Control's own page, not the Library's site, which the bar and the menu do link to (KAN-14887).
+    expect(w.html()).not.toContain('href="/library')
     w.destroy()
   })
 

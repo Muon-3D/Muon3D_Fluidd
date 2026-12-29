@@ -701,6 +701,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       width: 36px;
       height: 36px;
     }
+
+    // Your library and the place held for it are the other icons' size (KAN-14887).
+    :deep(.muon-account__library),
+    :deep(.muon-account__hold) {
+      width: 36px;
+      height: 36px;
+    }
   }
 
   .app-header--suite.app-header--phone {

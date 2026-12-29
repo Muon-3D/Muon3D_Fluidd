@@ -195,6 +195,28 @@ export function themeRow (o: Pick<HeaderOptions, 'theme' | 'choose'>, inMenu = f
   return { line, set }
 }
 
+// Beside the account: an address on another site opens in its own tab, as the menu's row does.
+function libraryLink (o: HeaderOptions, press: Action) {
+  const label = 'Your library'
+  const link = el('a', 'mh-library', icon(library.icon))
+  link.dataset.tid = 'header-my-library'
+  link.href = library.address
+  link.title = label
+  link.setAttribute('aria-label', label)
+  if (o.product === 'library') link.setAttribute('aria-current', 'page')
+  function beside () {
+    away(link, label)
+    link.lastChild!.remove()
+    link.rel = 'noopener noreferrer'
+  }
+  if (link.origin !== location.origin) beside()
+  link.onclick = () => {
+    if (!link.target && o.keep?.()) beside()
+    press()
+  }
+  return link
+}
+
 type Close = (back?: boolean) => void
 
 /** The middle of the same menu also fits a host that owns its opener and session controls. */
@@ -488,7 +510,7 @@ export function mountHeader (start: HTMLElement | null, end: HTMLElement | null,
     }
 
     function render () {
-      const next = JSON.stringify(products ? [o.product, o.staff, o.links, o.productNote, o.newTab, Object.keys(o.routes || {}), !!o.scan, panel && o.keep?.()] : [o.person ?? String(o.person), !!o.signIn, o.signingIn, typeof o.settings, o.settings, typeof o.shortcuts, o.shortcuts, o.shortcutKey, !!o.signOut, o.links, o.share?.waiting])
+      const next = JSON.stringify(products ? [o.product, o.staff, o.links, o.productNote, o.newTab, Object.keys(o.routes || {}), !!o.scan, panel && o.keep?.()] : [o.product, o.person ?? String(o.person), !!o.signIn, o.signingIn, typeof o.settings, o.settings, typeof o.shortcuts, o.shortcuts, o.shortcutKey, !!o.signOut, o.links, o.share?.waiting])
       if (signature === next) return
       signature = next
       const focused = host.contains(document.activeElement)
@@ -546,6 +568,7 @@ export function mountHeader (start: HTMLElement | null, end: HTMLElement | null,
           open(e.key === 'ArrowDown' ? 0 : -1)
         }
       }
+      if (!products && o.person) host.append(libraryLink(o, () => close(false)))
       host.append(opener)
       if (focused) opener.focus()
     }
