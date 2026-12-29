@@ -17,13 +17,14 @@
     <template #after>
       <span class="zo__step">
         <button
+          v-command-press
           type="button"
           class="zo__round"
           aria-label="Lower the nozzle"
           data-tid="zoffset-down"
           :disabled="!canStep || !!refusal(-step)"
           :title="refusal(-step) || undefined"
-          @click="nudge(-step)"
+          @click="nudge(-step, $event)"
         >
           <frame-icon
             name="minus"
@@ -31,12 +32,13 @@
           />
         </button>
         <button
+          v-command-press
           type="button"
           class="zo__round"
           aria-label="Raise the nozzle"
           data-tid="zoffset-up"
           :disabled="!canStep"
-          @click="nudge(step)"
+          @click="nudge(step, $event)"
         >
           <frame-icon
             name="plus"
@@ -110,9 +112,9 @@ export default class ZOffsetTile extends Mixins(OverviewMixin) {
     return zNudgeRefusal({ x: Number(p[0]), y: Number(p[1]), z: Number(p[2]) }, by, this.noGo, meshSpan(this.$store.state.printer.printer.bed_mesh), this.isHomed('XY'))
   }
 
-  nudge (by: number) {
+  nudge (by: number, event?: Event) {
     if (!this.canStep || this.refusal(by)) return
-    this.adjustZ(by)
+    this.adjustZ(by, this.pressFor(event), () => this.refusal(by))
   }
 
   get commands (): Record<string, unknown> {

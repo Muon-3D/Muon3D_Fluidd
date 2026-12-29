@@ -14,13 +14,14 @@
     <div class="zoff__nudges">
       <button
         v-for="n in nudges"
+        v-command-press
         :key="n"
         type="button"
         class="cbtn"
         :aria-label="n < 0 ? `Nozzle ${Math.abs(n)} mm closer` : `Nozzle ${n} mm further`"
         :data-tid="`zoffset-${n}`"
         :disabled="!canStep || !!refusal(n)"
-        @click="nudge(n)"
+        @click="nudge(n, $event)"
       >
         {{ signed(n, 2) }}
       </button>
@@ -95,9 +96,9 @@ export default class ControlZOffset extends Mixins(ControlMixin) {
     return this.refusal(Math.min(...this.nudges))
   }
 
-  nudge (by: number) {
+  nudge (by: number, event?: Event) {
     if (!this.canStep || this.refusal(by)) return
-    this.adjustZ(by)
+    this.adjustZ(by, this.pressFor(event), () => this.refusal(by))
   }
 
   get lockReason (): string {

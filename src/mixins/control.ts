@@ -93,7 +93,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
 
   readonly pressFor = pressFor
 
-  adjustZ (by: number, expired = pressExpired()) {
+  adjustZ (by: number, expired = pressExpired(), checkPlace = () => '') {
     const command = zAdjustCommand(by, true)
     if (!command) return
     const refusal = () => this.controlLock || (!this.isHomed('Z') ? 'Home Z first.' : '') ||
@@ -105,7 +105,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     // control. Only an idle adjustment starts a new hand move.
     if (this.printLocked) return send()
     runMovement(this, 'home_z', send, {
-      label: 'app.fitted.move', expired, refusal: () => refusal() || (by < 0 ? this.handMoveWait() : '')
+      label: 'app.fitted.move', expired, refusal: () => refusal() || (by < 0 ? this.handMoveWait() : '') || checkPlace()
     })
   }
 
