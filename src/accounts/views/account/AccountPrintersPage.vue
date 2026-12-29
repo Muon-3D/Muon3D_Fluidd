@@ -557,7 +557,7 @@ export default defineComponent({
     const ready = computed(() => page.printersLoaded.value)
     // Keep the reference time of a list response stable across sorting and filtering.
     const reportedRows = computed(() => page.printers.value.map(printer => {
-      const row = formatPrinterRow(printer, now.value)
+      const row = formatPrinterRow(printer, now())
       if (!row.hasJobState) {
         row.pill = 'unknown'
         row.subLine = row.shareLine

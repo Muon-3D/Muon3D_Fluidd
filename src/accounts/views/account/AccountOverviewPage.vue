@@ -726,7 +726,7 @@ export default defineComponent({
     const printersReady = computed(() => page.printersLoaded.value)
     const meReady = computed(() => Boolean(page.me.value))
 
-    const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p, now.value))))
+    const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p, now()))))
     const visibleRows = computed(() => allRows.value.slice(0, 5))
 
     const footerMeta = computed(() => {

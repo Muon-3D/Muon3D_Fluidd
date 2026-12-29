@@ -208,8 +208,8 @@ describe('accounts.muon3d.com Account pages', () => {
     const printers = ref<AccountPrinter[]>(Array.from({ length: 12 }, (_, i) => ({
       id: String(i), name: 'Printer ' + i, last_used_at: 100 - i, last_route: 'ble'
     })))
-    printers.value[11].job = { state: 'printing', filename: 'Clips.gcode', progress: 0.42 }
-    printers.value[10].job = { state: 'paused', filename: 'Case.gcode', progress: 0.6 }
+    printers.value[11].job = { read_at: Date.now() / 1000, state: 'printing', filename: 'Clips.gcode', progress: 0.42 }
+    printers.value[10].job = { read_at: Date.now() / 1000, state: 'paused', filename: 'Case.gcode', progress: 0.6 }
     const w = mountInShell(AccountOverviewPage, createMockContext({ printers }))
     await settled(fetch)
     const rows = w.findAll('[data-tid="overview-printer-row"]')
@@ -264,7 +264,7 @@ describe('accounts.muon3d.com Account pages', () => {
   it('Overview counts down the printing estimate, holds paused time and stops on removal', async () => {
     stubFetch()
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
-    const job = { state: 'printing', progress: 0.5, print_duration: 3610 }
+    const job = { read_at: Date.now() / 1000, state: 'printing', progress: 0.5, print_duration: 3610 }
     const printers = ref<AccountPrinter[]>([
       { id: 'a', name: 'Printer A', job },
       { id: 'b', name: 'Printer B', job: { ...job, state: 'paused' } }
@@ -276,7 +276,7 @@ describe('accounts.muon3d.com Account pages', () => {
       expect(times()).toEqual(['1:00:10 left', '1:00:10 left'])
       await vi.advanceTimersByTimeAsync(11000)
       expect(times()).toEqual(['0:59:59 left', '1:00:10 left'])
-      printers.value = [{ id: 'a', name: 'Printer A', job: { ...job, print_duration: 2 } }]
+      printers.value = [{ id: 'a', name: 'Printer A', job: { ...job, read_at: Date.now() / 1000, print_duration: 2 } }]
       await w.vm.$nextTick()
       expect(times()).toEqual(['0:00:02 left'])
       await vi.advanceTimersByTimeAsync(3000)
