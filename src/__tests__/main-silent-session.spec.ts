@@ -18,6 +18,7 @@ const boot = vi.hoisted(() => ({
 vi.mock('vue', () => ({
   default: class {
     static config = {}
+    static observable<T> (value: T) { return value }
     static directive () {}
     static component () {}
     static use () {}
@@ -102,4 +103,50 @@ it('comes up at once at a printer\'s own address too, its emergency stop include
   await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'), { timeout: 1000 })
   expect(boot.install).toHaveBeenCalledOnce()
   window.history.replaceState(null, '', '/')
+})
+
+it('installs the stop guard before init and gives up explicitly if the host remains unknown', async () => {
+  const startup = { pending: () => true, mount: vi.fn(() => true), giveUp: vi.fn() }
+  window.muonStartup = startup
+  boot.appInit.mockRejectedValueOnce(new Error('Host configuration unavailable'))
+  try {
+    await import('@/main')
+    const { leavePageAfterStops } = await import('@/services/control/leave-page')
+    expect(window.muonStartup.leave).toBe(leavePageAfterStops)
+    await vi.waitFor(() => expect(startup.giveUp).toHaveBeenCalledOnce())
+    expect(startup.mount).not.toHaveBeenCalled()
+    expect(boot.mount).not.toHaveBeenCalled()
+  } finally {
+    delete window.muonStartup
+  }
+})
+
+it('never mounts when the session arrives after the watchdog expired', async () => {
+  let known!: () => void
+  boot.start.mockImplementationOnce(() => new Promise<void>(resolve => { known = resolve }))
+  let waiting = true
+  window.muonStartup = { pending: () => waiting, mount: () => waiting, giveUp: vi.fn() }
+  try {
+    await import('@/main')
+    waiting = false
+    known()
+    await boot.start.mock.results[0].value
+    await vi.dynamicImportSettled()
+    expect(boot.appInit).not.toHaveBeenCalled()
+    expect(boot.mount).not.toHaveBeenCalled()
+  } finally {
+    delete window.muonStartup
+  }
+})
+
+it('ignores an entry delivered after the deadline', async () => {
+  window.muonStartup = { pending: () => false, mount: () => false, giveUp: vi.fn() }
+  try {
+    await import('@/start')
+    await vi.dynamicImportSettled()
+    expect(boot.start).not.toHaveBeenCalled()
+    expect(boot.mount).not.toHaveBeenCalled()
+  } finally {
+    delete window.muonStartup
+  }
 })
