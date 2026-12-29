@@ -66,10 +66,14 @@ interface HeaterStore {
   getters: Record<string, unknown>;
 }
 
+export const isHeaterKey = (key: string) => /^(extruder\d*|heater_bed|heater_generic .+)$/.test(key)
+
 export function liveHeater (store: HeaterStore, key: string, sample?: HeaterSample | null): HeaterTile {
-  const printer = store.state.printer.printer
+  const printer = store.state.printer?.printer
+  if (!printer) return heaterTile(null, null)
   const socket = store.state.socket
-  const stale = printer.readingsStale || socket?.stalled || socket?.open === false ||
+  const stale = printer.readingsStale || !!printer.pendingHeaterFields?.[key] || socket?.stalled || socket?.open === false ||
+    store.getters['socket/getApiConnected'] === false ||
     store.getters['socket/getConnectionState'] === false || store.getters['printer/getKlippyConnected'] === false ||
     store.getters['printer/getKlippyReady'] === false
   const missing = key === 'heater_bed' ? printer.bed_removal_detector?.bedRemoved : key === 'extruder' && printer['mcu toolhead']?.non_critical_disconnected

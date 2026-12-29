@@ -391,3 +391,17 @@ describe.each(['hotend', 'bed'] as const)('%s residual heat', kind => {
     w.destroy()
   })
 })
+
+it('does not select the Off preset while cooling or display a missing target as zero', async () => {
+  const store = tileStore()
+  const h = store.getters['printer/getHeaters'][0]
+  h.target = 0
+  const w = mountHeater(store, 'hotend')
+  await w.find('[data-tid="tile-door"]').trigger('click')
+  expect(w.find('[data-tid="heater-off"]').classes()).not.toContain('hp__preset--on')
+  h.target = null
+  await Vue.nextTick()
+  expect((w.find('input[aria-label="Hotend target"]').element as HTMLInputElement).value).toBe('')
+  expect(w.find('[data-tid="tile-state"]').text()).toBe('Unknown')
+  w.destroy()
+})

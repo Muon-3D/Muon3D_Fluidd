@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { heaterHistory } from '@/services/heater'
+import { heaterHistory, isHeaterKey } from '@/services/heater'
 import type { MutationTree } from 'vuex'
 import type { PrinterState } from './types'
 import { defaultState } from './state'
@@ -20,8 +20,15 @@ export const mutations: MutationTree<PrinterState> = {
    */
   setReadingsStale (state, stale: boolean) {
     Vue.set(state.printer, 'readingsStale', stale)
-    if (!stale) {
-      for (const key of state.printer.heaters?.available_heaters ?? []) heaterHistory(state.printer).read(key, state.printer[key])
+    // A subscription merges into retained objects. Wait for BOTH fields, even if
+    // the new value is identical to the old one, before calling a heater live.
+    if (stale) {
+      const keys = Object.keys(state.printer).filter(isHeaterKey)
+      Vue.set(state.printer, 'pendingHeaterFields', Object.fromEntries(keys.map(key => [key, ['temperature', 'target']])))
+    } else {
+      for (const key of Object.keys(state.printer).filter(isHeaterKey)) {
+        if (!state.printer.pendingHeaterFields?.[key]) heaterHistory(state.printer).read(key, state.printer[key])
+      }
     }
   },
 
@@ -72,8 +79,17 @@ export const mutations: MutationTree<PrinterState> = {
         })
       }
       // Keep the warning across page changes, even when no heater view is mounted.
-      if (!state.printer.readingsStale && /^(extruder\d*|heater_bed|heater_generic .+)$/.test(payload.key)) {
-        heaterHistory(state.printer).read(payload.key, state.printer[payload.key])
+      if (isHeaterKey(payload.key)) {
+        const pending: string[] | undefined = state.printer.pendingHeaterFields?.[payload.key]
+        if (pending) {
+          const missing = pending.filter(field => !(field in payload.payload))
+          if (missing.length) {
+            Vue.set(state.printer.pendingHeaterFields, payload.key, missing)
+            return
+          }
+          Vue.delete(state.printer.pendingHeaterFields, payload.key)
+        }
+        if (!state.printer.readingsStale) heaterHistory(state.printer).read(payload.key, state.printer[payload.key])
       }
     } else {
       // I don't think this'd get called.

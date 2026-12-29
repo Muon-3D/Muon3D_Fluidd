@@ -42,3 +42,19 @@ describe('heater observations', () => {
     }
   })
 })
+
+it('does not revive a retained reading on a reconnect that omits that sensor', () => {
+  const state = { printer: { heaters: { available_heaters: ['extruder'] }, extruder: { temperature: 21, target: 0 } } }
+  const store = { state: { printer: state }, getters: {} }
+  mutations.setReadingsStale(state, true)
+  mutations.setSocketNotify(state, { key: 'extruder', payload: { target: 0 } })
+  mutations.setReadingsStale(state, false)
+  expect(liveHeater(store, 'extruder')).toMatchObject({ status: 'unknown', temperature: null, old: 21 })
+  mutations.setSocketNotify(state, { key: 'extruder', payload: { temperature: 21 } })
+  expect(liveHeater(store, 'extruder').status).toBe('off')
+})
+
+it('does not show cached heat as live when the API is disconnected', () => {
+  const state = { printer: { printer: { heater_bed: { temperature: 39, target: 0 } } } }
+  expect(liveHeater({ state, getters: { 'socket/getApiConnected': false } }, 'heater_bed')).toMatchObject({ status: 'unknown', temperature: null, old: 39 })
+})

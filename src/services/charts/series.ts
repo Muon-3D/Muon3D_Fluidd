@@ -1,3 +1,4 @@
+import { isHeaterKey } from '@/services/heater'
 /**
  * Which lines the temperature graph can draw, found the way Fluidd finds them:
  * from the objects Klipper reports (printer.objects.list, subscribed in full).
@@ -131,7 +132,7 @@ export function discoverSeries (printer: Record<string, any>): SeriesDef[] {
   const base = { axis: 0 as const, scale: 1, unit: '°C' as const, kind: 'temp' as const, field: 'temperature' as const }
 
   const heaters = keys
-    .filter(k => /^(extruder\d*|heater_bed|heater_generic .+)$/.test(k) && printer[k] && typeof printer[k] === 'object' && ('temperature' in printer[k] || 'target' in printer[k]))
+    .filter(k => isHeaterKey(k) && printer[k] && typeof printer[k] === 'object' && ('temperature' in printer[k] || 'target' in printer[k]))
     .sort((a, b) => {
       const rank = (k: string) => k === 'extruder' ? 0 : k === 'heater_bed' ? 1 : k.startsWith('extruder') ? 2 : 3
       return rank(a) - rank(b) || numericSuffix(a) - numericSuffix(b) || a.localeCompare(b)
