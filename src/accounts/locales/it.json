@@ -1,0 +1,10 @@
+{
+  "authenticator": "Inserisci il codice dell’app di autenticazione",
+  "recovery": "Inserisci un codice di recupero",
+  "passkey": "Accedi con una passkey",
+  "help": "Hai perso i codici? Chiedi aiuto",
+  "address": "Controlla l’indirizzo o accedi per continuare.",
+  "signIn": "Accedi di nuovo per continuare.",
+  "retry": "Controlla le impostazioni e riprova.",
+  "wait": "Attendi qualche minuto e riprova."
+}

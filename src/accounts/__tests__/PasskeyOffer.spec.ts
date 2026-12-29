@@ -71,7 +71,7 @@ it('waits on the fingerprint screen and hands off once after Not now with the su
 it('also offers after the password and authenticator code, never before the second factor', async () => {
   const { page, state } = await passwordPage({ twoStep: true })
   try {
-    expect(page.get('h1').text()).toBe('Enter your code')
+    expect(page.get('h1').text()).toBe('Enter your authenticator code')
     expect(state.seen).not.toContain('GET /v1/me/passkey-prompt')
     page.findComponent({ name: 'CodeBoxes' }).vm.$emit('complete', '123456')
     await settle()

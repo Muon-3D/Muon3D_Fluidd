@@ -1,0 +1,10 @@
+{
+  "authenticator": "Voer jou verifikasieprogram se kode in",
+  "recovery": "Voer ’n herstelkode in",
+  "passkey": "Meld eerder met ’n toegangsleutel aan",
+  "help": "Kodes verloor? Kry hulp",
+  "address": "Gaan die adres na of meld aan om voort te gaan.",
+  "signIn": "Meld weer aan om voort te gaan.",
+  "retry": "Gaan jou instellings na en probeer weer.",
+  "wait": "Wag ’n paar minute en probeer weer."
+}

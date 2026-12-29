@@ -1,0 +1,10 @@
+{
+  "authenticator": "Enter your authenticator code",
+  "recovery": "Enter a recovery code",
+  "passkey": "Sign in with a passkey instead",
+  "help": "Lost your codes? Get Help",
+  "address": "Check the address or sign in to continue.",
+  "signIn": "Sign in again to continue.",
+  "retry": "Check your settings and try again.",
+  "wait": "Wait a few minutes and try again."
+}

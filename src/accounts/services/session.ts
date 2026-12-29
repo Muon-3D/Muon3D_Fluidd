@@ -162,6 +162,10 @@ export function createMfaAttempt (receivedAt: number) {
       return await apiFetch<SignInSession>('/v1/auth/mfa', { method: 'POST', body: { mfa_token: mfaToken, code } })
     } catch (error) {
       if (error instanceof ApiProblem && error.status === 401) {
+        if (error.detail === 'too many wrong codes; sign in again') return { reason: 'too_many_codes' }
+        if (['that sign-in has expired; sign in again', 'your account security changed; sign in again', 'that account no longer exists'].includes(error.detail)) {
+          return { reason: 'took_long' }
+        }
         if (++wrongCodes >= MFA_MAX_TRIES) return { reason: 'too_many_codes' }
         if (Date.now() - receivedAt >= MFA_TOKEN_LIFETIME_S * 1000) return { reason: 'took_long' }
       }

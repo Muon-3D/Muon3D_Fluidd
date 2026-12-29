@@ -98,7 +98,7 @@ function signUpCases () {
     await field(page, 'Password').fill('a long enough phrase')
     await page.getByRole('checkbox').check()
     await button(page, 'Create account').click()
-    await expect(page.getByText("There's already an account with this email.")).toBeVisible()
+    await expect(page.getByText("Check the address or sign in to continue.")).toBeVisible()
     await expect(page.getByRole('link', { name: 'Sign in instead' })).toHaveAttribute('href', '/signin?client=fluidd')
   })
 

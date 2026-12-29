@@ -1,0 +1,10 @@
+{
+  "authenticator": "Zadejte kód z ověřovací aplikace",
+  "recovery": "Zadejte kód pro obnovení",
+  "passkey": "Přihlásit se přístupovým klíčem",
+  "help": "Ztratili jste kódy? Nápověda",
+  "address": "Zkontrolujte adresu nebo se přihlaste.",
+  "signIn": "Pokračujte opětovným přihlášením.",
+  "retry": "Zkontrolujte nastavení a zkuste to znovu.",
+  "wait": "Počkejte několik minut a zkuste to znovu."
+}

@@ -32,7 +32,7 @@
         type="text"
         inputmode="numeric"
         pattern="[0-9]*"
-        maxlength="1"
+        :maxlength="index === 0 ? 6 : 1"
         :autocomplete="index === 0 ? 'one-time-code' : 'off'"
         :aria-label="'Digit ' + (index + 1) + ' of 6'"
         :aria-invalid="error ? 'true' : undefined"
@@ -137,6 +137,7 @@ export default defineComponent({
       }
       if (box.value.length >= LENGTH && index === 0) {
         this.fillDigits(0, box.value)
+        box.value = this.digits[0]
         return
       }
       const digit = box.value.slice(-1)

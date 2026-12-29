@@ -1,0 +1,10 @@
+{
+  "authenticator": "Vnesite kodo iz aplikacije za preverjanje pristnosti",
+  "recovery": "Vnesite obnovitveno kodo",
+  "passkey": "Prijava s ključem za dostop",
+  "help": "Ste izgubili kode? Pomoč",
+  "address": "Preverite naslov ali se prijavite za nadaljevanje.",
+  "signIn": "Za nadaljevanje se znova prijavite.",
+  "retry": "Preverite nastavitve in poskusite znova.",
+  "wait": "Počakajte nekaj minut in poskusite znova."
+}

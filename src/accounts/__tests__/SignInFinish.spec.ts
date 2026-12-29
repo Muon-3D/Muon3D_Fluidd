@@ -140,7 +140,7 @@ it('shows the code step when two-step is on and returns to sign-in on a timeout'
     ? problem(403, 'mfa_required', { mfa_required: true, mfa_token: 'fixture-mfa', masked_email: 't•••@example.test' })
     : signedIn(path))
   try {
-    await vi.waitFor(() => expect(wrapper.find('h1').text()).toBe('Enter your code'))
+    await vi.waitFor(() => expect(wrapper.find('h1').text()).toBe('Enter your authenticator code'))
     expect(wrapper.text()).toContain('t•••@example.test')
     expect(wrapper.text()).not.toContain('Signing you in')
     expect(replace).not.toHaveBeenCalled()

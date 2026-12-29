@@ -1,0 +1,10 @@
+{
+  "authenticator": "Doğrulama uygulamasındaki kodu girin",
+  "recovery": "Kurtarma kodunu girin",
+  "passkey": "Geçiş anahtarıyla oturum açın",
+  "help": "Kodlarınızı mı kaybettiniz? Yardım alın",
+  "address": "Devam etmek için adresi kontrol edin veya oturum açın.",
+  "signIn": "Devam etmek için yeniden oturum açın.",
+  "retry": "Ayarlarınızı kontrol edip tekrar deneyin.",
+  "wait": "Birkaç dakika bekleyip tekrar deneyin."
+}

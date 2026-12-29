@@ -41,7 +41,7 @@ async function twoStep (page: Page) {
   const state = await open(page, '', state => { state.accounts[0].twoStep = true })
   await chooseEmail(page)
   await submitPassword(page)
-  await expect(title(page, 'Enter your code')).toBeVisible()
+  await expect(title(page, 'Enter your authenticator code')).toBeVisible()
   return state
 }
 
@@ -606,7 +606,7 @@ function signInCases () {
     await button(page, 'Back to sign-in').click()
     await chooseEmail(page)
     await submitPassword(page)
-    await expect(page).toHaveTitle('Enter your code · MUON3D')
+    await expect(page).toHaveTitle('Enter your authenticator code · MUON3D')
     await button(page, 'Use a recovery code').click()
     await expect(page).toHaveTitle('Enter a recovery code · MUON3D')
   })
@@ -626,7 +626,7 @@ function signInCases () {
     await chooseEmail(page)
     expect(await assertNoSecrets(page)).toBe(true)
     await submitPassword(page)
-    await expect(title(page, 'Enter your code')).toBeVisible()
+    await expect(title(page, 'Enter your authenticator code')).toBeVisible()
     expect(await assertNoSecrets(page)).toBe(true)
     await paste(page, '123456')
     await expect.poll(() => state.handoffs.length).toBe(1)
@@ -709,8 +709,8 @@ function signInCases () {
     await expect(button(page, 'Back')).toBeVisible()
 
     await button(page, 'Back').click()
-    await expect(title(page, 'Enter your code')).toBeVisible()
-    await expect(title(page, 'Enter your code')).toBeFocused()
+    await expect(title(page, 'Enter your authenticator code')).toBeVisible()
+    await expect(title(page, 'Enter your authenticator code')).toBeFocused()
     expect(page.url()).toBe(startUrl)
     expect(await assertNoSecrets(page)).toBe(true)
 
@@ -773,7 +773,7 @@ function signInCases () {
 
     await chooseEmail(page)
     await submitPassword(page)
-    await expect(title(page, 'Enter your code')).toBeVisible()
+    await expect(title(page, 'Enter your authenticator code')).toBeVisible()
     const firstDigit = digit(page, 1)
     const secondDigit = digit(page, 2)
     await firstDigit.click()
@@ -802,7 +802,7 @@ function signInCases () {
     await button(page, 'Back').click()
     await expect(title(page, 'Enter your password')).toBeVisible()
     await submitPassword(page)
-    await expect(title(page, 'Enter your code')).toBeVisible()
+    await expect(title(page, 'Enter your authenticator code')).toBeVisible()
     await expect(page.getByText(/layer/i)).toHaveCount(0)
 
     await button(page, 'Use a recovery code').click()

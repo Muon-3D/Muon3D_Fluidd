@@ -64,6 +64,7 @@
         :origin="challenge.method"
         :email="email"
         :approval="challenge.approval"
+        :can-start-passkey="hasWebAuthn && !staff"
         :client="clientId === 'fluidd' ? 'Control' : clientName"
         @scene="challenge.scene = $event"
         @passkey="startPasskeyInstead(fadeOutAndGo)"

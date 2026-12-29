@@ -104,7 +104,7 @@ it('puts a 409 on the email field with a Sign in instead link', async () => {
   await fill(wrapper, { name: 'Jack', email: 'jack@example.com', password: 'a long enough one', agree: true })
   await wrapper.find('form').trigger('submit')
   await flush()
-  expect(wrapper.text()).toContain("There's already an account with this email.")
+  expect(wrapper.text()).toContain("Check the address or sign in to continue.")
   expect(wrapper.get('.signup-taken').text()).toBe('Sign in instead')
   expect(wrapper.text().match(/Sign in instead/g)).toHaveLength(1)
   wrapper.destroy()

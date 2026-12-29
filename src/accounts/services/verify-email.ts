@@ -1,7 +1,6 @@
 /**
  * Confirming an address from the mailed link on the accounts site (KAN-9663). Same console endpoint Control's
- * /account/verify-email uses. The token is taken out of the address bar at once. VerifyEmail keeps it in this tab's
- * sessionStorage so a reload works, and removes it once it is used or refused, or the page is left.
+ * /account/verify-email uses. The token is taken out of the address bar at once. VerifyEmail keeps it in memory for retries.
  */
 import { ApiProblem, apiFetch } from './api'
 

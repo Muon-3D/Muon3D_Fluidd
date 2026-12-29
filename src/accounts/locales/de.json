@@ -1,0 +1,10 @@
+{
+  "authenticator": "Code aus der Authenticator-App eingeben",
+  "recovery": "Wiederherstellungscode eingeben",
+  "passkey": "Stattdessen mit Passkey anmelden",
+  "help": "Codes verloren? Hilfe erhalten",
+  "address": "Prüfe die Adresse oder melde dich an, um fortzufahren.",
+  "signIn": "Melde dich erneut an, um fortzufahren.",
+  "retry": "Prüfe deine Einstellungen und versuche es erneut.",
+  "wait": "Warte einige Minuten und versuche es erneut."
+}

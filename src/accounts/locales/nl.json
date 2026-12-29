@@ -1,0 +1,10 @@
+{
+  "authenticator": "Voer de code uit je verificatie-app in",
+  "recovery": "Voer een herstelcode in",
+  "passkey": "Inloggen met een toegangssleutel",
+  "help": "Codes kwijt? Vraag hulp",
+  "address": "Controleer het adres of log in om door te gaan.",
+  "signIn": "Log opnieuw in om door te gaan.",
+  "retry": "Controleer je instellingen en probeer het opnieuw.",
+  "wait": "Wacht een paar minuten en probeer het opnieuw."
+}

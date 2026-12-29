@@ -1,0 +1,10 @@
+{
+  "authenticator": "Írd be a hitelesítő alkalmazás kódját",
+  "recovery": "Írj be egy helyreállítási kódot",
+  "passkey": "Bejelentkezés hozzáférési kulccsal",
+  "help": "Elvesztek a kódok? Segítség",
+  "address": "Ellenőrizd a címet, vagy jelentkezz be a folytatáshoz.",
+  "signIn": "A folytatáshoz jelentkezz be újra.",
+  "retry": "Ellenőrizd a beállításokat, és próbáld újra.",
+  "wait": "Várj néhány percet, és próbáld újra."
+}

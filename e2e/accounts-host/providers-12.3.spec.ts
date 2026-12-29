@@ -107,7 +107,7 @@ test.describe('12.3 provider sign-in', () => {
   test('12.3 finish answering 403 mfa shows the code step', async ({ page }) => {
     const state = await install(page, state => { state.finishTickets[ticket].twoStep = true })
     await page.goto(`/signin/finish?return=${encodeURIComponent(target)}#t=${ticket}&provider=google`)
-    await expect(title(page, 'Enter your code')).toBeVisible()
+    await expect(title(page, 'Enter your authenticator code')).toBeVisible()
     await expect(page.getByText('t•••@example.test')).toBeVisible()
     expect(page.url()).not.toContain(ticket)
     await paste(page, '123456')
@@ -164,7 +164,7 @@ test.describe('12.3 provider sign-in', () => {
   test('12.3 two-step timeout from the provider return goes back to sign-in with the alert', async ({ page }) => {
     const state = await install(page, state => { state.finishTickets[ticket].twoStep = true })
     await page.goto(`/signin/finish#t=${ticket}&provider=google`)
-    await expect(title(page, 'Enter your code')).toBeVisible()
+    await expect(title(page, 'Enter your authenticator code')).toBeVisible()
     // Six minutes pass before the code is typed.
     await page.evaluate(() => {
       const real = Date.now
