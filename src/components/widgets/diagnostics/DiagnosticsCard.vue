@@ -1,42 +1,10 @@
 <template>
-  <!-- Bare: the chart alone, for a page that draws its own panel round it. -->
+  <!-- The chart alone: the page draws its own panel round it. -->
   <app-chart
-    v-if="bare"
     :data="chartData"
     :height="`${config.height}px`"
     :options="options"
   />
-  <collapsable-card
-    v-else
-    :title="config.title"
-    :icon="`$${config.icon}`"
-    draggable
-    :layout-path="`diagnostics.${config.id}`"
-  >
-    <template #menu>
-      <app-btn-collapse-group>
-        <app-btn
-          small
-          @click="$emit('edit', config)"
-        >
-          <v-icon
-            small
-            left
-          >
-            $edit
-          </v-icon>
-          {{ $t('app.general.title.edit_chart') }}
-        </app-btn>
-      </app-btn-collapse-group>
-    </template>
-
-    <app-chart
-      class="mt-2"
-      :data="chartData"
-      :height="`${config.height}px`"
-      :options="options"
-    />
-  </collapsable-card>
 </template>
 
 <script lang="ts">
@@ -44,15 +12,11 @@ import { Component, Prop, Mixins } from 'vue-property-decorator'
 import type { DiagnosticsCardConfig } from '@/store/diagnostics/types'
 import type { EChartsOption } from 'echarts'
 import BrowserMixin from '@/mixins/browser'
-import '@/icons/more'
 
 @Component({})
 export default class DiagnosticsCard extends Mixins(BrowserMixin) {
   @Prop({ type: Object, required: true })
   readonly config!: DiagnosticsCardConfig
-
-  @Prop({ type: Boolean })
-  readonly bare?: boolean
 
   /** Seconds back the chart shows; unset, all the printer keeps. */
   @Prop({ type: Number, default: 0 })

@@ -105,7 +105,6 @@
             <diagnostics-card
               :config="chart"
               :window="range"
-              bare
             />
             <p
               v-if="waiting"

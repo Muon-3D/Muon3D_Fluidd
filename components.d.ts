@@ -12,7 +12,6 @@ declare module 'vue' {
     AppBar: typeof import('./src/components/layout/AppBar.vue')['default']
     AppBtn: typeof import('./src/components/ui/AppBtn.vue')['default']
     AppBtnCollapse: typeof import('./src/components/ui/AppBtnCollapse.vue')['default']
-    AppBtnCollapseGroup: typeof import('./src/components/ui/AppBtnCollapseGroup.vue')['default']
     AppBtnGroup: typeof import('./src/components/ui/AppBtnGroup.vue')['default']
     AppBtnToolheadMove: typeof import('./src/components/ui/AppBtnToolheadMove.vue')['default']
     AppChart: typeof import('./src/components/ui/AppChart.vue')['default']
