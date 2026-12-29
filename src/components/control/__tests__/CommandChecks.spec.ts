@@ -1,0 +1,397 @@
+import Vue from 'vue'
+import { mount, shallowMount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Console from '@/views/Console.vue'
+import ConsoleWidget from '@/components/widgets/console/Console.vue'
+import CommandBar from '@/components/layout/CommandBar.vue'
+import Prompt from '@/components/common/ActionCommandPromptDialog.vue'
+import ControlMacros from '../ControlMacros.vue'
+import SetupPartsDialog from '@/components/setup/SetupPartsDialog.vue'
+import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
+import { clearPending, partsGate } from '@/services/setup-anim/gate'
+import { httpClientActions } from '@/api/httpClientActions'
+import { fresh } from '@/services/print-start/__tests__/fresh'
+import { EventBus } from '@/eventBus'
+import { panelStore, panelStubs, waits } from './panel-fixture'
+
+const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn(), serverFilesListRoot: vi.fn() }))
+vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
+vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { ready: true, printers: [], account: null, activePrinterId: null } }))
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'mock', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/' }))
+vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Printer' }))
+vi.mock('@/services/slicer-bridge/slicerUrl', () => ({ slicerPresence: { state: 'absent' } }))
+vi.mock('@/services/dev-mode/state', () => ({ knowDevMode: vi.fn(), showsErrorDetail: () => false }))
+
+let store: ReturnType<typeof panelStore>
+let status: any
+const mounted: { destroy: () => void }[] = []
+const sent = () => socket.printerGcodeScript.mock.calls.map(c => c[0] as string)
+const tick = () => vi.advanceTimersByTimeAsync(0)
+const stubs = {
+  ...panelStubs,
+  'dynamic-scroller': { template: '<div />', methods: { scrollToBottom () {} } },
+  'v-dialog': { props: ['value'], template: '<div v-if="value"><slot /></div>' }
+}
+
+function show (component: any, full = false, computed = {}) {
+  const w = (full ? mount : shallowMount)(component, {
+    computed: { isMobileViewport: () => false, sectionContext: () => ({ foreign: false }), ...computed },
+    stubs,
+    mocks: {
+      $store: store, $waits: waits, $route: { params: { printer: 'mock' }, fullPath: '/control', meta: {} },
+      $vuetify: { breakpoint: {} }, $t: (k: string) => k, $filters: {}, $confirm: vi.fn().mockResolvedValue(true)
+    }
+  } as any)
+  mounted.push(w)
+  return w
+}
+
+function define (name: string, gcode: string) {
+  Vue.set(status.configfile.settings, 'gcode_macro ' + name.toLowerCase(), { gcode })
+  store.getters['macros/getMacros'].push({ name: name.toLowerCase(), visible: true })
+}
+
+function state (now: string) {
+  store.getters['printer/getPrinterState'] = now
+  Vue.set(status, 'print_stats', { state: now === 'ready' || now === 'busy' ? 'standby' : now })
+  Vue.set(status, 'idle_timeout', { state: now === 'ready' ? 'Ready' : 'Printing' })
+}
+
+function prompt (command: string, text = 'Go', checking = false) {
+  const button = { text, command }
+  store.state.console.promptDialog = { open: true, items: [{ ...button, type: 'button' }], footerButtons: [button] }
+  return show(Prompt, true, checking ? { commandControlAvailable: () => false, noControlReason: () => CHECKING_RIGHTS } : {})
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  vi.spyOn(EventBus, '$emit')
+  store = panelStore()
+  status = store.state.printer.printer
+  state('ready')
+  store.state.config.uiSettings.general.enableKeyboardShortcuts = true
+  Object.assign(store.getters, {
+    'config/getDisplayName': 'Printer', 'console/getConsoleEntries': [], 'console/getAllKnownCommands': {},
+    'macros/getVisibleMacros': [{ id: 'main', name: null, macros: store.getters['macros/getMacros'] }], 'files/getRootFiles': () => []
+  })
+})
+
+afterEach(() => {
+  mounted.splice(0).forEach(w => w.destroy())
+  clearPending()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+  vi.useRealTimers()
+})
+
+const lacksPlate = () => Vue.set(status, 'm1_machine', { missing: { home_z: ['plate_absent'], home_xy: [], print: ['plate_absent'] } })
+
+describe('M1 mixed scripts', () => {
+  const script = 'G28 X Y\nPAUSE\nG1 Z10\nCANCEL_PRINT\nTURN_OFF_HEATERS\nM107'
+  const immediate = ['PAUSE', 'CANCEL_PRINT', 'TURN_OFF_HEATERS', 'M107']
+  it.each(['chip', 'typed', 'widget', 'palette', 'prompt'])('%s sends just the urgent lines immediately and explains the rest', async entry => {
+    state('printing')
+    const w = entry === 'prompt' ? prompt(script) : show(entry === 'palette' ? CommandBar : entry === 'widget' ? ConsoleWidget : Console)
+    const vm = w.vm as any
+    if (entry === 'chip') {
+      const chip = { command: script, send: true }
+      expect(vm.chipOff(chip)).toBe(false)
+      vm.tapQuick(chip)
+    } else if (entry === 'typed') {
+      vm.command = script
+      vm.send()
+    } else if (entry === 'palette') {
+      vm.query = '> ' + script
+      vm.runAt(0)
+    } else if (entry === 'widget') {
+      store.state.console.consoleCommand = script
+      vm.sendCommand(script)
+    } else vm.handleClick(vm.dialog.items[0])
+    expect(sent()).toEqual(immediate)
+    await tick()
+    expect(vm.commandRefusal).toContain('The rest was not sent.')
+    expect(vm.commandRefusal).toMatch(/printing|print is running/i)
+    expect(sent()).toEqual(immediate)
+    expect(partsGate.pending).toBeNull()
+  })
+
+  it.each(['M25', 'M524', 'M104 S0', 'M109 S0', 'M140 S0', 'M190 S0', 'M141 S0', 'M191 S0', 'M106 S0', 'M107', 'SET_PART_FAN SPEED=0', 'SET_FAN_SPEED FAN=part SPEED=0', 'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0', 'M104 S{0}', 'M106.1 S0', 'TURN_OFF_HEATERS', 'CANCEL_PRINT', 'PAUSE'])('does not hold the outer macro that calls %s', off => {
+    state('printing')
+    lacksPlate()
+    define('PARK', 'G1 X10\nINNER')
+    define('INNER', 'PARK\n{% if needed %} ' + off + ' {% endif %}')
+    const panel = show(ControlMacros).vm as any
+    const macro = panel.offeredMacros.find((m: any) => m.name === 'PARK')
+    expect(macro?.disabledWhilePrinting).toBe(false)
+    panel.run(macro)
+    expect(sent()).toEqual(['PARK'])
+    expect(partsGate.pending).toBeNull()
+  })
+
+  it('sends off once, then sends only the remainder on a new press', async () => {
+    lacksPlate()
+    const w = show(SetupPartsDialog, true)
+    const vm = show(Console).vm as any
+    const read = vi.spyOn(httpClientActions, 'get')
+    vm.command = 'G91\nM140 S0\nG1 Z5\nG90'
+    vm.send()
+    expect(sent()).toEqual(['M140 S0'])
+    expect(read).not.toHaveBeenCalled()
+    status.m1_machine.missing.home_z = []
+    await tick()
+    expect(sent()).toEqual(['M140 S0'])
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: status.m1_machine })
+    read.mockResolvedValue(answer as never)
+    const go = w.find('[data-tid="parts-go"]')
+    await go.trigger('pointerdown')
+    await Promise.all([go.trigger('click'), go.trigger('click')])
+    await tick()
+    expect(read).toHaveBeenCalledOnce()
+    expect(sent()).toEqual(['M140 S0', 'G91\nG1 Z5\nG90'])
+  })
+
+  it('runs off even when another line fails the sensor preflight', async () => {
+    const vm = show(Console).vm as any
+    await vm.sendNow('SET_FILAMENT_SENSOR SENSOR=loader ENABLE=0\nM107')
+    expect(sent()).toEqual(['M107'])
+    expect(vm.commandRefusal).toContain('The rest was not sent.')
+    expect(vm.commandRefusal).toMatch(/sensor/i)
+  })
+
+  it.each(['M112', 'M 112'])('leaves %s alone on the immediate stop path', command => {
+    const vm = show(Console).vm as any
+    lacksPlate()
+    vm.sendNow('PAUSE\nG28\n' + command + '\nM107')
+    expect(socket.printerEmergencyStop).toHaveBeenCalledOnce()
+    expect(sent()).toEqual([])
+    expect(partsGate.pending).toBeNull()
+  })
+})
+
+describe('M2 pending rights', () => {
+  it.each(['PAUSE', 'CANCEL_PRINT', 'TURN_OFF_HEATERS', 'M140 S0', 'M107', 'SET_FAN_SPEED FAN=part SPEED=0', 'SECURE_PARK'])('keeps both kinds of %s button working', async command => {
+    define('SECURE_PARK', 'G28\nPAUSE')
+    state('printing')
+    const w = prompt(command, 'Go', true)
+    expect(w.text()).toContain(CHECKING_RIGHTS)
+    for (const kind of ['item', 'button']) {
+      const button = w.find('[data-tid="printer-prompt-' + kind + '-0"]')
+      expect(button.attributes('disabled')).toBeUndefined()
+      await button.trigger('click')
+    }
+    expect(sent()).toEqual([command, command])
+    expect(partsGate.pending).toBeNull()
+  })
+
+  it('only lets the off line through a mixed button while checking rights', async () => {
+    const w = prompt('G28\nM107\nM104 S200', 'Cool', true)
+    await w.find('[data-tid="printer-prompt-item-0"]').trigger('click')
+    expect(sent()).toEqual(['M107'])
+    expect(w.text()).toContain('The rest was not sent.')
+  })
+
+  it.each(['M104 S200', 'M106 S128', 'G28', 'RESPOND MSG="M107"', 'M104 S0 S230'])('does not allow %s without control', async command => {
+    const w = prompt(command, 'Go', true)
+    expect(w.find('[data-tid="printer-prompt-item-0"]').attributes('disabled')).toBeDefined()
+    const vm = w.vm as any
+    vm.handleClick(vm.dialog.items[0])
+    expect(sent()).toEqual([])
+  })
+})
+
+describe('M4 prompt cancellations', () => {
+  it.each([
+    ['ready', 'CANCEL_AND_CLOSE'], ['printing', 'CANCEL_AND_CLOSE'], ['busy', '_CANCEL_CALIBRATE_PROBE'], ['busy', 'FINISH_STEP']
+  ])('sends Cancel when %s via %s', async (activity, command) => {
+    state(activity)
+    lacksPlate()
+    define('CANCEL_AND_CLOSE', 'CANCEL_PRINT\nRESPOND TYPE=command MSG="action:prompt_end"')
+    define('CANCEL_PRINT', 'CANCEL_PRINT_BASE\nRESPOND MSG="BED_MESH_CALIBRATE"')
+    define('_CANCEL_CALIBRATE_PROBE', '_CLOSE_CALIBRATE_PROBE\n_STOW_IF_IDLE')
+    define('_STOW_IF_IDLE', '{% if idle %} Z_PARK {% endif %}')
+    define('Z_PARK', 'G0 Z140')
+    define('FINISH_STEP', 'Z_PARK')
+    const w = prompt(command, 'CANCEL')
+    await w.find('[data-tid="printer-prompt-button-0"]').trigger('click')
+    expect(sent()).toEqual([command])
+    expect(partsGate.pending).toBeNull()
+  })
+
+  it.each(['RESPOND MSG="G28"', 'M117 Please run BED_MESH_CALIBRATE', 'M118 G1 X10', '{% set reason = "G28" %}', '{action_respond_info("PRINT_START")}', '; G28', '# PAUSE'])('reads no moves in %s', async body => {
+    state('printing')
+    define('MESSAGE', body)
+    const vm = show(Console).vm as any
+    await vm.sendNow('MESSAGE')
+    expect(sent()).toEqual(['MESSAGE'])
+  })
+
+  it.each(['RESPOND MSG="PAUSE"', 'M117 M107', '# CANCEL_PRINT', '{% set name = "TURN_OFF_HEATERS" %}', 'SET_GCODE_VARIABLE MACRO=PAUSE VARIABLE=message VALUE="M107"', 'M104 S200', 'M106 S255'])('reads no urgent action in %s beside a move', async body => {
+    state('printing')
+    define('STEP', body + '\nG1 Z10')
+    await (show(Console).vm as any).sendNow('STEP')
+    expect(sent()).toEqual([])
+  })
+})
+
+describe('M5 paused', () => {
+  it.each(['FILAMENT_LOAD', 'FILAMENT_UNLOAD', 'LOAD_FILAMENT', 'UNLOAD_FILAMENT', 'M701', 'M702', 'M600', 'FILAMENT_CHANGE'])('allows %s and still refuses Home', async name => {
+    state('paused')
+    lacksPlate()
+    define(name, 'Z_PARK')
+    define('Z_PARK', 'G0 Z140')
+    const vm = show(Console).vm as any
+    await vm.sendNow(name)
+    await vm.sendNow('G28')
+    expect(sent()).toEqual([name])
+    expect(vm.commandRefusal).toMatch(/paused/i)
+    expect(partsGate.pending).toBeNull()
+  })
+
+  it.each(['_DO_UNLOAD_M600', 'FILAMENT_INSERT_FULL_PURGE_GATE', 'NEXT_STEP'])('lets the printer offer %s during a pause', async command => {
+    state('paused')
+    lacksPlate()
+    define(command, 'Z_PARK')
+    define('Z_PARK', 'G0 Z140')
+    const w = prompt(command)
+    await w.find('[data-tid="printer-prompt-item-0"]').trigger('click')
+    expect(sent()).toEqual([command])
+    expect(partsGate.pending).toBeNull()
+  })
+})
+
+describe('common check', () => {
+  it.each(['G28', 'N10 G1Z20', 'G1 Z-10', 'G1X1Z2', 'G91\nG1 Z1\nG90'])('checks typed %s even without a macro', code => {
+    lacksPlate()
+    const vm = show(Console).vm as any
+    vm.command = 'M105\n' + code
+    vm.send()
+    expect(sent()).toEqual([])
+    expect(partsGate.pending?.action).toBe('home')
+  })
+
+  it.each(['widget', 'palette', 'palette macro'])('offers the same question from the %s', entry => {
+    lacksPlate()
+    define('TOUCH', 'G1 Z1')
+    const vm = show(entry === 'widget' ? ConsoleWidget : CommandBar).vm as any
+    if (entry === 'widget') {
+      store.state.console.consoleCommand = 'G1 Z1'
+      vm.sendCommand('G1 Z1')
+    } else if (entry === 'palette') {
+      vm.query = '>G1 Z1'
+      vm.runAt(0)
+    } else {
+      vm.macroCommands.find((c: any) => c.id === 'macro-touch').run()
+    }
+    expect(sent()).toEqual([])
+    expect(partsGate.pending?.action).toBe('home')
+  })
+
+  it.each([
+    'G1 {params.X}', 'G1 X{params.X}', 'FORCE_MOVE STEPPER=stepper_x DISTANCE=10', 'MANUAL_STEPPER STEPPER=drive MOVE=10',
+    'SHAPER_CALIBRATE', 'BED_MESH_CALIBRATE', 'PROBE_CALIBRATE', 'PID_CALIBRATE HEATER=extruder TARGET=200',
+    'TEST_RESONANCES', 'G29', 'Z_ENDSTOP_CALIBRATE', 'OTHER_PYTHON_COMMAND', 'G{code} X1', '{cmd}', 'G1 X1\n{cmd}'
+  ])('asks about uncertain %s only when a part is missing', async code => {
+    lacksPlate()
+    define('CHOICE', code)
+    define('WRAPPER', 'CHOICE')
+    const w = show(SetupPartsDialog, true)
+    const vm = show(Console).vm as any
+    vm.command = 'WRAPPER'
+    vm.send()
+    await tick()
+    expect(sent()).toEqual([])
+    expect(partsGate.pending).toMatchObject({ uncertain: true, label: 'Wrapper' })
+    expect(w.find('[data-tid="parts-question"]').text()).toBe('app.fitted.uncertain')
+    expect(w.find('[data-tid="parts-go"]').exists()).toBe(false)
+    await w.find('[data-tid="parts-later"]').trigger('click')
+    status.m1_machine.missing.home_z = []
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: status.m1_machine })
+    const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(answer as never)
+    vm.send()
+    await tick()
+    expect(partsGate.pending).toBeNull()
+    expect(read).toHaveBeenCalledOnce()
+    expect(sent()).toEqual(['WRAPPER'])
+  })
+
+  it.each(['chip', 'macro', 'prompt', 'typed'])('counts the %s parts press from pointer down through the read', async source => {
+    lacksPlate()
+    const w = show(SetupPartsDialog, true)
+    define('TOUCH', 'G1 Z1')
+    if (source === 'prompt') {
+      const p = prompt('TOUCH')
+      await p.find('[data-tid="printer-prompt-item-0"]').trigger('click')
+    } else if (source === 'macro') {
+      const panel = show(ControlMacros).vm as any
+      panel.run(panel.arrangedMacros[0])
+    } else {
+      const vm = show(Console).vm as any
+      if (source === 'typed') { vm.command = 'TOUCH'; vm.send() } else vm.sendNow('TOUCH')
+    }
+    expect(partsGate.pending).toBeTruthy()
+    status.m1_machine.missing.home_z = []
+    await tick()
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: status.m1_machine })
+    let finish!: () => void
+    const http = new Promise(resolve => { finish = () => resolve(answer) })
+    vi.spyOn(httpClientActions, 'get').mockReturnValue(http as never)
+    const go = w.find('[data-tid="parts-go"]')
+    await go.trigger('pointerdown')
+    vi.advanceTimersByTime(2100)
+    await go.trigger('click')
+    vi.advanceTimersByTime(901)
+    finish()
+    await tick()
+    expect(sent()).toEqual([])
+    expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/too long|expired/i), expect.anything())
+  })
+
+  it.each(['chip', 'prompt'])('never adds another three seconds after a %s start press', async source => {
+    lacksPlate()
+    const w = show(SetupPartsDialog, true)
+    const command = 'SDCARD_PRINT_FILE FILENAME=test.gcode'
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: status.m1_machine })
+    let finish!: () => void
+    const http = new Promise(resolve => { finish = () => resolve(answer) })
+    const read = vi.spyOn(httpClientActions, 'get').mockReturnValue(http as never)
+    if (source === 'chip') (show(Console).vm as any).sendNow(command)
+    else await prompt(command).find('[data-tid="printer-prompt-button-0"]').trigger('click')
+    expect(read).not.toHaveBeenCalled()
+    status.m1_machine.missing.print = []
+    await tick()
+    const go = w.find('[data-tid="parts-go"]')
+    await go.trigger('pointerdown')
+    vi.advanceTimersByTime(2100)
+    await go.trigger('click')
+    await tick()
+    expect(read).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(901)
+    finish()
+    await tick()
+    expect(sent()).toEqual([])
+  })
+})
+
+it.each(['chip', 'prompt', 'macro'])('counts the initial %s press even without a question', async source => {
+  define('CENTER', 'G1 X5')
+  const prepare = () => {
+    if (source === 'chip') return show(Console).find('[data-tid="console-quick-G28"]')
+    if (source === 'prompt') return prompt('CENTER').find('[data-tid="printer-prompt-item-0"]')
+    return show(ControlMacros, true).find('[data-tid="macro-CENTER"]')
+  }
+  const button = prepare()
+  expect(button.exists()).toBe(true)
+  await button.trigger('pointerdown')
+  vi.advanceTimersByTime(3001)
+  await button.trigger('click')
+  await tick()
+  expect(sent()).toEqual([])
+  await button.trigger('pointerdown')
+  await button.trigger('click')
+  expect(sent()).toEqual([source === 'chip' ? 'G28' : 'CENTER'])
+})
