@@ -650,6 +650,8 @@ relay carries the page.
 - KAN-14760 “KAN-14835: a dropped name and a %s answer on the open page” requires the grace after each of the three answers, and the return of the local socket in it.
 - KAN-14760 “KAN-14835: an outstanding name probe on the relay does not hold the trial up” replaces “KAN-14835: no parallel trial during an outstanding name probe on the relay”.
 - KAN-14760 takes out “KAN-14835: the deferred pinned route is tried once when the relay cannot carry the printer”. The pinned address is tried beside the name again, before the relay, by the tests above it in `wt-open-paths.spec.ts`.
+- KAN-14760 “KAN-14835: keeps the last job in filters and dates it on every row when %s” takes a printer that is called Offline out of Online again, as KAN-12453 wants it. It stays under Printing and among the running prints.
+- KAN-14760 “a permission refusal never moves the chosen route” waits for the page's own first look at the update status before it counts the refusals. The numbers it expects stay.
 - KAN-14831 “KAN-13413: a printer that can't be reached here is said to be that, with Bluetooth and no "Connect anyway"” expects “Maple can't be reached from here.” The service lists the printer behind the same internet connection. That does not put it on this network, and the words come only after a real try. Its other expectations and its time limit stay.
 
 ## KAN-14760 · Listing checks and the last printer reading
