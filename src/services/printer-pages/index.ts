@@ -642,11 +642,21 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
     stop()
     const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
     if (!isCurrent() || isActiveSlug(slug) || printerOnNow() !== before || switchBusy()) return
+    const standing = printerPagesState.notOpened
+    const mayTakeOver = () => isCurrent() && printerOnNow() === before && !switchBusy()
     beginOpen()
-    openOverSecureName(id, label, isCurrent, { mayTakeOver: () => isCurrent() && !switchBusy() })
+    openOverSecureName(id, label, isCurrent, { mayTakeOver })
       // Held on "Connect locally": it stays on this network and says so, never moved onto Muon3D by a late list.
       .then(opened => opened === 'refused' ? (heldLocal(id) ? (isCurrent() ? stayedLocal(label, slug) : false) : openViaAccount(id, isCurrent)) : opened)
-      .then(opened => { if (opened === true && isCurrent()) tookOff(true) })
+      .then(opened => {
+        if (opened === true && isCurrent()) tookOff(true)
+        else if (opened === false && mayTakeOver() && standing && standing === printerPagesState.notOpened &&
+          !standing.plain && besideSecureName(id) && secureNameOnlyBrowser() && unlinkedId(id)) {
+          // The late name was tried. Don't leave the old "hasn't answered yet" message on screen.
+          standing.line = printerPagesState.reason = noWayHereLine(label)
+          standing.muonLocal = asksMuonLocal(id)
+        }
+      })
       .catch(error => {
         if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
       })

@@ -303,3 +303,20 @@ it('KAN-14760: an older background list cannot erase a newer route', async () =>
   expect(discoveryState.cloud[0]?.secureName).toBe(secure)
   expect(connect).toHaveBeenCalledOnce()
 })
+
+// A late route can fail too. A pending service explanation is then out of date.
+it('KAN-14760: a failed late secure name replaces the waiting explanation', async () => {
+  const answer = slow()
+  connect.mockResolvedValueOnce({ ok: false, why: 'unreachable' })
+  const opening = openPrinterAt(slug)
+  await paint()
+  await vi.advanceTimersByTimeAsync(NEARBY_WAIT_MS)
+  expect(await opening).toBe(false)
+  answer({ printers: [row] })
+  await tick()
+  expect(connect).toHaveBeenCalledOnce()
+  expect(printerPagesState.notOpened?.line).toContain("secure address isn't answering")
+  expect(printerPagesState.notOpened?.line).toContain('Try again')
+  expect(printerPagesState.notOpened?.muonLocal).toBe(true)
+  expect(direct).not.toHaveBeenCalled()
+})
