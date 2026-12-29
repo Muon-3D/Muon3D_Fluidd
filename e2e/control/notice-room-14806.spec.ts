@@ -480,6 +480,35 @@ for (const width of [390, 1280]) {
   }
 }
 
+/** Six saved printers, three nearby and one printing, with a message and the notice over the page. */
+async function crowded (page: Page, account: { printers: unknown[] }, view: string, width: number, height: number) {
+  account.printers = Array.from({ length: 6 }, (_, i) => ({
+    id: String(i + 1).repeat(8), name: `M1 ${i + 1}`, online: i % 2 === 0, model: 'M1', state: 'idle', role: i % 3 === 2 ? 'viewer' : undefined
+  }))
+  await page.route('**/v1/printers/*/access', route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, json: {} }))
+  const { printer } = await threeNearby(page, view)
+  await page.setViewportSize({ width, height })
+  await printer.offline()
+  await page.evaluate(async () => {
+    const { EventBus } = await import(/* @vite-ignore */ ['', 'src', 'eventBus.ts'].join('/'))
+    EventBus.$emit('The file could not be read. Try again, or choose another one from this computer.', { type: 'warning', timeout: 0 })
+  })
+  await notice(page)
+  await expect(page.locator('.m3-toast').first()).toBeVisible()
+}
+
+/** Whether an open menu keeps under the notice, and how many three dots it lies over. */
+const against = (row: Locator) => row.evaluate(el => {
+  const menu = el.closest('.v-menu__content')!.getBoundingClientRect()
+  const edge = document.querySelector('.stop-notice')!.getBoundingClientRect().bottom
+  const collisions = [...document.querySelectorAll('.printer-more')].filter(other => {
+    const r = other.getBoundingClientRect()
+    return Math.min(r.right, menu.right) > Math.max(r.left, menu.left) &&
+      Math.min(r.bottom, menu.bottom) > Math.max(r.top, menu.top)
+  })
+  return { clear: menu.top >= edge + 8, collisions: collisions.length }
+})
+
 test.describe('neighbouring printers', () => {
   test.use({ signedIn: true })
 
@@ -487,19 +516,7 @@ test.describe('neighbouring printers', () => {
     ['cards', 320, 568], ['cards', 390, 844], ['cards', 1280, 420], ['cards', 1440, 900], ['list', 1440, 900]
   ] as const) {
     test(`${view} ${width}x${height} leaves every neighbour clear below the notice`, async ({ page, account, hasTouch }) => {
-      account.printers = Array.from({ length: 6 }, (_, i) => ({
-        id: String(i + 1).repeat(8), name: `M1 ${i + 1}`, online: i % 2 === 0, model: 'M1', state: 'idle', role: i % 3 === 2 ? 'viewer' : undefined
-      }))
-      await page.route('**/v1/printers/*/access', route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, json: {} }))
-      const { printer } = await threeNearby(page, view)
-      await page.setViewportSize({ width, height })
-      await printer.offline()
-      await page.evaluate(async () => {
-        const { EventBus } = await import(/* @vite-ignore */ ['', 'src', 'eventBus.ts'].join('/'))
-        EventBus.$emit('The file could not be read. Try again, or choose another one from this computer.', { type: 'warning', timeout: 0 })
-      })
-      await notice(page)
-      await expect(page.locator('.m3-toast').first()).toBeVisible()
+      await crowded(page, account, view, width, height)
       const banner = page.getByTestId('stop-notice')
       if (width < 600) {
         const bounds = (await banner.boundingBox())!
@@ -534,16 +551,7 @@ test.describe('neighbouring printers', () => {
           const before = await row.boundingBox()
           await page.waitForTimeout(600)
           expect(await row.boundingBox()).toEqual(before)
-          expect(await row.evaluate(el => {
-            const menu = el.closest('.v-menu__content')!.getBoundingClientRect()
-            const edge = document.querySelector('.stop-notice')!.getBoundingClientRect().bottom
-            const collisions = [...document.querySelectorAll('.printer-more')].filter(other => {
-              const r = other.getBoundingClientRect()
-              return Math.min(r.right, menu.right) > Math.max(r.left, menu.left) &&
-                Math.min(r.bottom, menu.bottom) > Math.max(r.top, menu.top)
-            })
-            return { clear: menu.top >= edge + 8, collisions: collisions.length }
-          })).toEqual({ clear: true, collisions: 0 })
+          expect(await against(row)).toEqual({ clear: true, collisions: 0 })
           reached.add(label)
           await page.keyboard.press('Escape')
           await expect(row).toBeHidden()
@@ -554,6 +562,26 @@ test.describe('neighbouring printers', () => {
       expect(reached.size).toBe(count)
     })
   }
+
+  // The walk above opens each menu only where its scroll steps happen to leave the page, and a font's few pixels decide
+  // where another printer's dots stand then. Here those of the Printing now card are put at one height after another.
+  test('cards 1280x420 keeps a menu off another printer\'s dots at every height they can stand', async ({ page, account }) => {
+    await crowded(page, account, 'cards', 1280, 420)
+    const other = page.getByRole('button', { name: 'Printing options for Boxwood' })
+    const mine = page.getByRole('button', { name: 'More actions for M1 3' })
+    const row = page.locator('.menuable__content__active:visible [data-action="estop"]')
+    const at = await other.evaluate(el => el.getBoundingClientRect().top + window.scrollY)
+    for (let top = 150; top <= 222; top += 8) {
+      await page.evaluate(y => window.scrollTo({ top: y, behavior: 'instant' }), at - top)
+      await settle(page)
+      await mine.click()
+      await expect(row).toBeVisible()
+      await short(page, printerMenu(page), row, mine, other)
+      expect.soft(await against(row), `the other dots at ${top}`).toEqual({ clear: true, collisions: 0 })
+      await page.keyboard.press('Escape')
+      await expect(row).toBeHidden()
+    }
+  })
 })
 
 // Both ends of the words must take the hit, even when a longer sibling
