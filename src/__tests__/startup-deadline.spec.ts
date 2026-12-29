@@ -33,7 +33,7 @@ function load (options: { href?: string, blocked?: boolean, slowWorker?: boolean
   const history = { replaceState: (_: unknown, title: string, url: string) => { location.href = new URL(url, location.href).href } }
   const page = Object.assign(new EventTarget(), {
     location, history, __muonHostConfig: options.config, sessionStorage: options.blocked ? undefined : sessionStorage
-  }) as unknown as Window
+  }) as unknown as Window & { muonAssetRecovery: () => false | Promise<boolean> }
   const worker = options.slowWorker ? { getRegistrations: () => new Promise(() => {}) } : undefined
   const html = (startup() as any).transformIndexHtml.handler('<head><link rel="stylesheet" crossorigin href="/style.css"></head><body></body>', {}) as string
   const script = html.match(/<script>([\s\S]*)<\/script>/)![1].replace('import(ENTRY)', 'entry')
@@ -105,6 +105,65 @@ it('offers retry after a second loss even beyond the storage window', async () =
   await tick(limit)
   expect(second.failed()).toBe(true)
   expect(second.location.reload).not.toHaveBeenCalled()
+})
+
+it.each(['second loss', 'init failure', 'press'])('rejects late router recovery after %s, even after the stamp expires', async reason => {
+  const p = load({ href: reason === 'second loss' ? new URL('?_r=1', window.location.href).href : undefined })
+  if (reason === 'init failure') p.page.muonStartup!.giveUp()
+  if (reason === 'press') p.doc.body.dispatchEvent(new Event('pointerdown'))
+  await tick(limit * 2)
+  expect(p.failed()).toBe(true)
+  // Late main registers the router before throwing. Vite reports the import
+  // error there before the entry's catch calls muonStartFailed.
+  const recovery = p.page.muonAssetRecovery()
+  p.page.muonStartFailed!()
+  await tick(limit)
+  expect(p.location.reload).not.toHaveBeenCalled()
+  expect(recovery).toBe(false)
+  expect(p.failed()).toBe(true)
+})
+
+it('keeps the tab retry spent through clean URLs and manual attempts until handoff', async () => {
+  const first = load()
+  await tick(limit)
+  expect(first.location.reload).toHaveBeenCalledOnce()
+  const second = load({ href: first.location.href })
+  expect(second.location.href).toBe(window.location.href)
+  await tick(limit * 2)
+  expect(second.failed()).toBe(true)
+  const retry = load({ href: second.location.href })
+  await tick(limit)
+  expect(retry.location.reload).not.toHaveBeenCalled()
+  expect(retry.failed()).toBe(true)
+  expect(retry.page.muonStartup!.mount()).toBe(false)
+  const success = load()
+  expect(success.page.muonStartup!.mount()).toBe(true)
+  const next = load()
+  await tick(limit)
+  expect(next.location.reload).toHaveBeenCalledOnce()
+})
+
+it('reserves recovery for the loader before handoff', async () => {
+  const p = load()
+  expect(p.page.muonAssetRecovery()).toBe(false)
+  expect(p.page.muonStartup!.pending()).toBe(true)
+  await tick(limit)
+  expect(p.location.reload).toHaveBeenCalledOnce()
+})
+
+it('enables router recovery at handoff and retains its 60 s cooldown', async () => {
+  const first = load()
+  await tick(limit)
+  const second = load({ href: first.location.href })
+  expect(second.page.muonStartup!.mount()).toBe(true)
+  expect(second.page.muonAssetRecovery()).toBe(false)
+  await tick(limit)
+  await expect(second.page.muonAssetRecovery()).resolves.toBe(true)
+  expect(second.location.reload).toHaveBeenCalledOnce()
+  const third = load()
+  await tick(limit * 2)
+  expect(third.location.reload).not.toHaveBeenCalled()
+  expect(third.failed()).toBe(true)
 })
 
 it('disarms at handoff even with the loader still visible', async () => {
