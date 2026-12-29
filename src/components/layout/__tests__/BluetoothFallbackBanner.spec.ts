@@ -449,6 +449,24 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     }
   })
 
+  // KAN-14835: a hanging opening probe belongs to this name already.
+  // Starting a parallel move can outlive a request to refresh the address.
+  it('KAN-14835: no parallel trial during an outstanding name probe on the relay', async () => {
+    const { noteNameTry, forgetTries } = await import('@/services/muon-cloud/secure-tries')
+    const { vm } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    const name = 'abcdefghijklmnopqrst.muonlan.net'
+    vm.localRouteFor = () => ({ kind: 'secure', name })
+    try {
+      noteNameTry(EID, new Promise(() => {}), name)
+      await seconds(8)
+      expect(probe).not.toHaveBeenCalled()
+      expect(inPlace).not.toHaveBeenCalled()
+      noteNameTry(EID, Promise.resolve('reached'), name)
+      await seconds(6)
+      expect(inPlace).toHaveBeenCalledTimes(1)
+    } finally { forgetTries() }
+  })
+
   // KAN-14835: a working relay must keep carrying the job, including while paused.
   it.each(['printing', 'paused'])('KAN-14835: Auto defers a live upgrade while %s', async state => {
     setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
