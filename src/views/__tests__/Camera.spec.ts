@@ -282,6 +282,7 @@ describe('Camera full screen', () => {
   it('allows another attempt after refusal and follows browser history exit', async () => {
     enter.mockRejectedValueOnce(new Error())
     await wrapper.get(toggle).trigger('click')
+    await wrapper.vm.$nextTick()
     await wrapper.get(toggle).trigger('click')
     expect(enter).toHaveBeenCalledTimes(2)
     expect(wrapper.get(toggle).text()).toBe('Exit full screen')

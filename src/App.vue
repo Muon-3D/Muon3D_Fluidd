@@ -11,7 +11,10 @@
     }"
     :style="showRail ? { '--muon-rail-width': `${railWidth}px` } : undefined"
   >
-    <app-rail v-if="showRail" />
+    <app-rail
+      v-if="showRail"
+      :inert="coveredByCamera ? '' : undefined"
+    />
 
     <app-bar v-if="!managedConsoleRoute" />
 
@@ -26,7 +29,10 @@
 
     <stop-notice />
 
-    <app-tab-bar v-if="showTabBar" />
+    <app-tab-bar
+      v-if="showTabBar"
+      :inert="coveredByCamera ? '' : undefined"
+    />
 
     <v-main
       class="muon-main"
@@ -50,6 +56,7 @@
         <deletion-banner v-if="deletionPending" />
         <app-page-title
           v-if="showPageHeader"
+          :inert="coveredByCamera ? '' : undefined"
           :class="{ 'muon-stale': connection.stale }"
         />
 
@@ -133,7 +140,10 @@
     </v-main>
 
     <!-- Not under a full page (Slice): the app reaches the bottom edge; every other page keeps the licences. -->
-    <app-footer v-if="!managedConsoleRoute && !foreignPrinterRoute && !fullPage" />
+    <app-footer
+      v-if="!managedConsoleRoute && !foreignPrinterRoute && !fullPage"
+      :inert="coveredByCamera ? '' : undefined"
+    />
 
     <app-drag-overlay
       v-if="!managedConsoleRoute"
@@ -197,6 +207,7 @@ import { onlyWhileOpen, openConnectionKey } from '@/services/updates/watched-pri
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
 import { printerNameParts, shownPrinterName } from '@/util/printer-name'
+import { cameraPage } from '@/services/camera/page-state'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
@@ -277,6 +288,10 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
   }
 })
 export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, BrowserMixin) {
+  get coveredByCamera () {
+    return cameraPage.full && this.$route.name === 'Camera'
+  }
+
   get deletionPending (): boolean {
     return deletionState.deleteAfter !== null
   }
