@@ -1,6 +1,6 @@
+import { appearance } from './notice-helpers'
 import type { Locator, Page } from '@playwright/test'
-import { expect, ready, test } from '../fixtures'
-import { PRESETS, usePrinter } from './printer'
+import { expect, test } from '../fixtures'
 import { NEARBY, threeNearby } from './three-nearby'
 
 test.use({ serviceWorkers: 'block' })
@@ -28,11 +28,14 @@ async function doubleTap (page: Page, opener: Locator, row: Locator, sent: () =>
   expect(sent()).toBe(0)
   expect(posts).toBe(0)
   expect(open, 'the first tap opened the stop menu').toBe(true)
+  await expect(page.locator('.muon-shell[data-notice-room]')).toHaveCount(0)
   await expect(page.getByTestId('stop-notice')).toHaveCount(0)
   // A deliberate tap must still reach the mock printer.
   await expect(row).toBeVisible()
   await row.tap()
   await expect.poll(sent).toBeGreaterThan(0)
+  await expect(row).toBeHidden()
+  await expect(page.locator('.muon-shell[data-notice-room] .stop-notice')).toBeVisible()
 }
 
 for (const [width, height] of [[568, 160], [320, 223], [390, 844]]) {
@@ -62,10 +65,7 @@ for (const [width, height] of [[568, 160], [320, 223], [390, 844]]) {
       test.describe(signedIn ? 'bar menu' : 'account button', () => {
         test.use({ signedIn })
         test('two quick taps send no stop', async ({ page }) => {
-          const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-          printer.state.answers['printer.emergency_stop'] = 'ok'
-          await page.goto('/settings/appearance')
-          await ready(page)
+          const printer = await appearance(page)
           const opener = page.locator('.app-header [data-stop-menu]:visible')
           const row = page.locator(signedIn ? '.stop-menu__stop:visible' : '.acct-menu__stop:visible')
           await expect(opener).toBeVisible()

@@ -3,7 +3,8 @@
  * a stop together. The header with its stop, the notice's own buttons and the
  * way out of full screen are each whole, and none lies over another.
  */
-import type { Locator, Page } from '@playwright/test'
+import { longest } from './notice-helpers'
+import type { Locator } from '@playwright/test'
 import { expect, ready, test, PRINTER } from '../fixtures'
 import { PRESETS, usePrinter } from './printer'
 import { headerStop } from './stop-press'
@@ -28,24 +29,6 @@ const CHAMBER = {
   aspect_ratio: '16:9',
   source: 'database',
   extra_data: {}
-}
-
-async function longest (page: Page) {
-  await page.evaluate(async () => {
-    const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
-    // The longest there is: two printers, both with names of 40 characters.
-    Object.assign(stopState, {
-      phase: 'failed',
-      why: 'elsewhere',
-      trying: false,
-      printerName: 'M'.repeat(40),
-      otherPrinter: 'W'.repeat(40),
-      socketOther: true,
-      there: 'W'.repeat(40),
-      alsoSent: ''
-    })
-  })
-  await expect(page.getByTestId('stop-try-again')).toBeVisible()
 }
 
 /** The whole target is on the screen and gets the press at its middle and near both ends. */
@@ -73,6 +56,7 @@ for (const [width, height] of [[1280, 420], [390, 844]]) {
       await expect.poll(() => page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true)
       await whole(headerStop(page), 44)
 
+      await expect(page.locator('.muon-shell[data-notice-room]')).toHaveCount(0)
       await longest(page)
       await whole(headerStop(page), 44)
       await whole(page.getByTestId('stop-try-again'))
