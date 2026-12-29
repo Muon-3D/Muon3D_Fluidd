@@ -361,3 +361,18 @@ describe('the emergency stop', () => {
     await opening
   })
 })
+
+// KAN-14835: the listing may be right about a pinned local transport even if
+// it was wrong about cloud access. Do not lose that secure way on the second leg.
+it('KAN-14835: the deferred pinned route is tried once when the relay cannot carry the printer', async () => {
+  cloudState.printers = [{ id: 'p1', online: true } as never]
+  const first = await open()
+  expect(first).toMatchObject({ ok: false, why: 'slow' })
+  expect(world.dialled).toHaveLength(0)
+  if (first.ok || first.why !== 'slow') throw new Error('Expected a pending name')
+  const second = await connectInPlace({ name: NAME, printerId: 'p1', label: 'M1', probe: first.probe })
+  expect(second).toEqual({ ok: true })
+  expect(world.dialled).toHaveLength(1)
+  expect(opened.lan).toHaveBeenCalledTimes(1)
+  expect(world.sockets).toEqual([])
+})

@@ -1931,3 +1931,25 @@ it('KAN-14835: a silent stop socket reconnects without a trial during proof', as
   expect(sessions.map(s => s.way)).toEqual(['cloud', 'cloud'])
   expect(wires.filter(w => w.way === 'lan' && w.at > 6000)).toHaveLength(0)
 })
+
+// KAN-14835: on a live page a printer can move under an open secure socket.
+// Only a relay read after that loss justifies skipping the normal reconnect grace.
+it.each(['relay', 'old', 'bluetooth'])('KAN-14835: a dropped name and a %s answer on the open page', async evidence => {
+  const { sessions, client } = await play({ drops: [], via: 'secure' })
+  await advance(2000)
+  const previous = cloudState.status[EID]
+  try {
+    client.connection?.close()
+    await advance(1)
+    cloudState.status[EID] = {
+      reachable: true,
+      via: evidence === 'bluetooth' ? 'bluetooth' : 'relay',
+      updatedAt: Date.now() - (evidence === 'old' ? 2000 : 0)
+    }
+    await advance(1000)
+    expect(sessions.map(s => s.way)).toEqual(evidence === 'relay' ? ['lan', 'cloud'] : ['lan'])
+  } finally {
+    if (previous) cloudState.status[EID] = previous
+    else delete cloudState.status[EID]
+  }
+})
