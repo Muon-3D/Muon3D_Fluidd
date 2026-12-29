@@ -5,6 +5,7 @@ e2e/connections/ask-the-printer.spec.ts :: KAN-14152: a printer that keeps no li
 e2e/connections/ask-the-printer.spec.ts :: KAN-14152: an empty list is said as what it is, and a press goes through the whole network
 e2e/connections/auto-settles-14567.spec.ts :: KAN-14567: another open releases a pending LAN proof in the same turn
 e2e/connections/auto-settles-14567.spec.ts :: KAN-14567: repeated local drops never end a working cloud session in Auto
+e2e/connections/auto-settles-14567.spec.ts :: KAN-14567: the stop closes a half-open LAN trial and reaches the same host on its own socket
 e2e/connections/back-elsewhere.spec.ts :: KAN-14142: a printer that comes back at another address is found by its name and opened there
 e2e/connections/closed.spec.ts :: no address outside this computer is reached, by a request or a WebSocket: refused at once
 e2e/connections/free-connection.spec.ts :: KAN-14142: a press in the middle of a search reaches the printer in time, over the open connection and when it needs a new one
@@ -359,13 +360,16 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: secure LA
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: stop at once on every bound way during ${phase}
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14566: the printer is switched off and back on
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${badSocket} socket cannot earn a handover or hang the next probe
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${change} during the unbound relay read
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${change} frees the hosted ${phase} without waiting for its answer
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${change} while Bluetooth still owns the page and its grant is pending
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${fault} relay leaves the radio open and earns the cloud wait
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${via ?? 'direct'} losing the probe leaves the original cloud session and the mode alone
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${via ?? 'direct'} refuses another printer before sending anything on its socket
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${via ?? 'direct'} waits for two answers on one live socket, then releases its probe
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${why} at the final identity check leaves cloud up
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: ${work} during the ${to} grant keeps the recovered page
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: %s ${to} answer cannot replace recovered LAN
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: %s during a silent radio answer clears the silence watch
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: Connect on local network on the hosted dropped sheet supersedes Auto
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: LAN answers but keeps dropping, cloud stays up
@@ -381,6 +385,7 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a hosted 
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a late cloud %s after a newer decision
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a local trial cancelled by a new open leaves no new wait
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a pause after the ${to} grant keeps the LAN socket that recovered
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a person choosing cloud skips the Auto proof
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a press on a different row during the trial frees both rows when it finishes
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a proven cloud or a different printer does not forgive LAN, and vice versa
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: a stop also goes at once while the moved-to page awaits its own socket
@@ -396,6 +401,7 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: both ways
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: bounded spread at every step, even after the ten minute ceiling
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: changing ${change} during a cloud dial cannot inherit its late failure
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: choosing ${way} again during its own reconnect starts immediately
+src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: cloud recovery during Bluetooth preparation keeps its shared transport
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: destruction during the last pinned identity read releases the trial and its activation
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: during ${via} proof the stop uses every bound way and never the trial
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14567: healthy LAN can replace a repeatedly dropping cloud
