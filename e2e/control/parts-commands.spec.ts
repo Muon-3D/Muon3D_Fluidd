@@ -112,15 +112,39 @@ for (const width of [390, 1280]) {
       await expect(dialog(page)).toBeHidden()
     })
 
-    test('M3 Home on an image without the lists keeps the live path', async ({ page, open }) => {
-      const printer = await usePrinter(page, { ...PRESETS.idleHomed(), m1_machine: null }, { ticks: false })
+    for (const m1_machine of [null, { activity: 'idle', missing: { print: [] } }]) {
+      test('M3 Home keeps the live path with ' + (m1_machine ? 'only the print field' : 'no machine object'), async ({ page, open }) => {
+        const printer = await usePrinter(page, { ...PRESETS.idleHomed(), m1_machine }, { ticks: false })
+        const reads = await usePartsReads(page, printer)
+        await open('/control')
+        const before = reads.count
+        await page.getByTestId('home-all').click()
+        await expect.poll(() => printer.gcode).toEqual(['G28'])
+        expect(reads.count).toBe(before)
+        await expect(dialog(page)).toBeHidden()
+      })
+    }
+
+    test('M7 a held Enter cannot retry a refused move when the printer becomes idle', async ({ page, open }) => {
+      const printer = await usePrinter(page, status('printing'), { ticks: false })
       const reads = await usePartsReads(page, printer)
-      await open('/control')
+      await open('/console')
+      await page.getByTestId('console-input').fill('G28')
       const before = reads.count
-      await page.getByTestId('home-all').click()
-      await expect.poll(() => printer.gcode).toEqual(['G28'])
+      await page.keyboard.down('Control')
+      await page.keyboard.down('Enter')
+      await expect(alert(page)).toContainText(/print is running/i)
+      printer.report(status())
+      await frames(page)
+      await page.keyboard.down('Enter')
+      await expect(alert(page)).toContainText('Press again.')
+      await page.keyboard.up('Enter')
+      expect(printer.gcode).toEqual([])
       expect(reads.count).toBe(before)
-      await expect(dialog(page)).toBeHidden()
+      await page.keyboard.press('Enter')
+      await page.keyboard.up('Control')
+      await expect.poll(() => printer.gcode).toEqual(['G28'])
+      expect(reads.count).toBe(before + 1)
     })
 
     test('M7 probe the question and a failed final read without moving', async ({ page, open }, info) => {
