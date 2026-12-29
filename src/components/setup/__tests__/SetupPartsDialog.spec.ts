@@ -210,3 +210,43 @@ it.each(['plate', 'age'])('checks %s throughout the read after the new press', a
   expect((await result).kind).toBe('held')
   expect(s.start).not.toHaveBeenCalled()
 })
+
+it.each([{}, { missing: {} }, { missing: { home_xy: [] } }])('M3 accepts an older selected printer with %j', async machine => {
+  const s = show(true)
+  s.status.m1_machine = machine
+  const answer = fresh()
+  Object.assign(answer.data.result.status, { m1_machine: machine })
+  const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(answer as never)
+  expect((await guardedStart({ key: 'test', start: s.start })).kind).toBe('sent')
+  expect(read).toHaveBeenCalledTimes(2)
+  expect(s.start).toHaveBeenCalledOnce()
+  expect(partsGate.pending).toBeNull()
+})
+
+it('M6 allows the new start press when only printer checks remain', async () => {
+  const s = show(true)
+  const answer = fresh()
+  const machine = { missing: { print: ['filament_absent', 'bed_power_starting'] }, ready: { print: false } }
+  Object.assign(answer.data.result.status, { m1_machine: machine })
+  vi.spyOn(httpClientActions, 'get').mockResolvedValue(answer as never)
+  const result = guardedStart({ key: 'test', start: s.start })
+  await Vue.nextTick()
+  expect(partsGate.pending?.action).toBe('print')
+  s.status.m1_machine = machine
+  await Vue.nextTick()
+  expect(s.button().exists()).toBe(true)
+  expect(s.start).not.toHaveBeenCalled()
+  await s.press()
+  expect((await result).kind).toBe('sent')
+  expect(s.start).toHaveBeenCalledOnce()
+})
+
+it('has the movement warning in all languages beside the existing actions', () => {
+  const locales = import.meta.glob<{ app: { fitted: Record<string, string> } }>('../../../locales/*.yaml', { eager: true, import: 'default' })
+  expect(Object.keys(locales)).toHaveLength(21)
+  for (const [file, { app }] of Object.entries(locales)) {
+    expect(app.fitted.uncertain, file).toMatch(/Control/)
+    expect(app.fitted.later, file).toBeTruthy()
+    if (file.endsWith('/en.yaml')) expect(app.fitted.uncertain).toBe("Control can't tell whether this moves the printer.")
+  }
+})
