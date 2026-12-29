@@ -1049,7 +1049,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const status = cloudState.status[key]
     const entry = !route && seen?.route === 'lan' && available.cloud && !failed && status?.reachable &&
       status.via === 'relay' && status.updatedAt > (seen.lostAt ?? seen.at) && now - status.updatedAt < 30000
-      ? this.entryFor(id) : null
+      ? this.entryFor(id)
+      : null
     const local = entry && this.localRouteFor(entry)
     const relayNow = local?.kind === 'secure' && this.$store.state.config.apiUrl === 'https://' + local.name
     if (relayNow) {
@@ -1082,9 +1083,11 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.pendingMove = { id: key, to, since: now }
     }
     const retry = failed && to !== failed ? 0 : this.moveNotBefore[key] ?? 0
-    const until = relayNow && to === 'cloud' ? retry : this.pendingMove
-      ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, retry, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
-      : grace
+    const until = relayNow && to === 'cloud'
+      ? retry
+      : this.pendingMove
+        ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, retry, upgrade ? 0 : grace, here ? this.hereSince + RECONNECT_HERE_MS : 0)
+        : grace
     if (lost && (!to || now < until)) {
       // A close between looks can leave a fraction of a second. Show grace to the nearest second,
       // keeping one on screen until it actually expires. Never round the deadline itself.
