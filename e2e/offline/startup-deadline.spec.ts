@@ -149,32 +149,88 @@ for (const asset of ['entry', 'main', 'style']) {
   })
 }
 
-for (const loss of ['storage off', 'second loss']) {
-  test(`${loss} leaves a choice even when main finally arrives`, async ({ page, site }) => {
+async function expectLateHandoff (page: Page, site: Site, documents: number) {
+  await expect(page.getByTestId('header-stop')).toBeVisible()
+  await expect(page.locator('#muon-loader, .muon-stuck')).toHaveCount(0)
+  await page.clock.fastForward(120_001)
+  await expect(page.locator('.v-application')).toHaveCount(1)
+  await expect(page.getByTestId('header-stop')).toBeVisible()
+  await expect(page.locator('#muon-loader, .muon-stuck')).toHaveCount(0)
+  expect(site.documents).toBe(documents)
+}
+
+for (const loss of ['storage off', 'second loss', 'press', 'offline indication']) {
+  test(`${loss} offers retry until late main takes over`, async ({ page, site }) => {
     site.hold = 'main'
     site.repeat = true
     await observeHints(page)
     if (loss === 'storage off') await page.addInitScript(() => Object.defineProperty(window, 'sessionStorage', { get () { throw Error('disabled') } }))
     await page.clock.install()
     await page.goto(site.url, { waitUntil: 'commit' })
-    const attempts = loss === 'storage off' ? 1 : 2
+    const attempts = loss === 'second loss' ? 2 : 1
     for (let i = 1; i <= attempts; i++) {
       await expect.poll(() => site.documents).toBe(i)
       await waitForFiles(page, site, ['main'])
+      if (loss === 'press') await page.keyboard.press('Shift')
+      if (loss === 'offline indication') {
+        // Keep the held response deliverable, as with an offline cache hit.
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'onLine', { value: false })
+          window.dispatchEvent(new Event('offline'))
+        })
+        await expect(page.locator('.muon-stuck__offline')).toBeVisible()
+      }
       await page.clock.fastForward(120_001)
     }
     await expect(page.locator('#muon-loader')).toHaveClass(/muon-loader--failed/)
+    await expect(page.getByRole('link', { name: 'Load again' })).toBeVisible()
+    await expect(page.locator('.v-application')).toHaveCount(0)
     const arrived = page.waitForResponse(response => /\/assets\/main-.*\.js$/.test(response.url()))
     site.release()
     await (await arrived).finished()
-    // The response can finish before late main runs and rejects its import.
     await page.waitForFunction(() => !!window.muonStartup?.leave)
-    await page.clock.fastForward(120_001)
-    await expect(page.getByRole('link', { name: 'Load again' })).toBeVisible()
-    await expect(page.locator('.v-application')).toHaveCount(0)
-    expect(site.documents).toBe(attempts)
+    await expectLateHandoff(page, site, attempts)
   })
 }
+
+for (const held of ['entry', 'style']) {
+  test(`a late ${held} still gates main after a press`, async ({ page, site }) => {
+    site.hold = held
+    await observeHints(page)
+    await page.clock.install()
+    await page.goto(site.url, { waitUntil: 'commit' })
+    await waitForFiles(page, site, [held])
+    await page.keyboard.press('Shift')
+    await page.clock.fastForward(61_000)
+    await expect(page.locator('#muon-loader')).toHaveClass(/muon-loader--failed/)
+    await expect(page.locator('.v-application')).toHaveCount(0)
+    expect(await page.evaluate(() => !!window.muonStartup?.leave)).toBe(false)
+    site.release()
+    await expectLateHandoff(page, site, 1)
+  })
+}
+
+test('late main wins during worker refresh before navigation', async ({ page, site }) => {
+  site.hold = 'main'
+  await observeHints(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.serviceWorker, 'getRegistrations', {
+      value: () => new Promise(() => {})
+    })
+  })
+  await page.clock.install()
+  await page.goto(site.url, { waitUntil: 'commit' })
+  await waitForFiles(page, site, ['main'])
+  // Hold the worker deadline still while real bytes reach the entry.
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 61_000)))
+  expect(await page.evaluate(() => sessionStorage.getItem('muon.assetReload'))).toBeTruthy()
+  site.release()
+  await expect.poll(() => page.evaluate(() => !!window.muonStartup?.leave)).toBe(true)
+  await page.clock.fastForward(3000)
+  await page.clock.resume()
+  await expectLateHandoff(page, site, 1)
+  expect(await page.evaluate(() => sessionStorage.getItem('muon.startupReload'))).toBeNull()
+})
 
 test('cold load on a slow link records paint, transfer and time to the header stop', async ({ site, page }, info) => {
   const client = await page.context().newCDPSession(page)
