@@ -45,6 +45,14 @@ describe('System restart rows', () => {
     expect(needsCooling(null)).toBe(false)
   })
 
+  it('describes residual heat at 50 °C without promising a shutdown delay', () => {
+    expect(shutdownHeatLine(50)).toBe('Hotend is 50 °C and cooling.')
+    expect(needsCooling(50)).toBe(false)
+    expect(shutdownHeatLine(49.9)).toContain('49.9 °C: safe to shut down')
+    expect(shutdownHeatLine(50.1)).toContain('50.1 °C: the fan cools it')
+    expect(needsCooling(50.1)).toBe(true)
+  })
+
   it('has no Stop for Moonraker, nor for Muon link while away', () => {
     expect(canStopService('moonraker', false)).toBe(false)
     expect(canStopService('muon-link', false)).toBe(true)
