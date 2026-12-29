@@ -272,3 +272,148 @@ test.describe('menu position', () => {
     await hit(row)
   })
 })
+
+test.describe('a finger already down', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 }, reducedMotion: 'reduce' })
+
+  async function hold (page: Page, target: Locator) {
+    await settle(page)
+    await hit(target)
+    const cdp = await page.context().newCDPSession(page)
+    const box = (await target.boundingBox())!
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    return () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+
+  for (const control of ['ordinary command', 'Close']) {
+    test(`lifting on ${control} after arrival presses neither place`, async ({ page, open }) => {
+      const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      await open('/wifi')
+      await page.keyboard.press('Control+k')
+      const bar = page.getByTestId('command-bar')
+      const close = bar.getByRole('button', { name: 'Close' })
+      const ordinary = control === 'ordinary command'
+      await bar.locator('input').fill(ordinary ? 'theme: light' : 'Emergency stop')
+      const button = ordinary ? page.getByTestId('command-theme-light') : close
+      await expect(button).toBeVisible()
+      await page.evaluate(() => {
+        const events: string[] = []
+        Object.assign(window, { noticeEvents: events })
+        for (const type of ['mousedown', 'click']) {
+          window.addEventListener(type, () => events.push(type), true)
+        }
+      })
+      const up = await hold(page, button)
+      const arrival = await page.evaluate(async () => {
+        const { stopState } = await import(/* @vite-ignore */ ['', 'src', 'services/control/emergency-stop.ts'].join('/'))
+        Object.assign(stopState, { phase: 'failed', printerName: 'M1', why: 'unconfirmed', trying: false })
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        if (!document.querySelector('.stop-notice')) throw new Error('No notice before lift')
+        return performance.now()
+      })
+      await up()
+      expect(await page.evaluate(() => performance.now()) - arrival).toBeLessThan(600)
+      await page.waitForTimeout(600)
+      expect(await page.evaluate(() => (window as any).noticeEvents)).toEqual([])
+      expect(printer.called('printer.emergency_stop')).toHaveLength(0)
+      await check(page, headerStop(page), close, ordinary ? button : page.getByTestId('command-estop'))
+      await close.tap()
+      await expect(bar).toBeHidden()
+    })
+  }
+
+  test('the stop row sends at landing, before the notice and lift can take the row away', async ({ page, open }) => {
+    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    printer.state.answers['printer.emergency_stop'] = 'ok'
+    await open('/wifi')
+    await page.keyboard.press('Control+k')
+    await page.getByTestId('command-bar').locator('input').fill('Emergency stop')
+    const row = page.getByTestId('command-estop')
+    await expect(row).toBeVisible()
+    expect(printer.called('printer.emergency_stop')).toHaveLength(0)
+    const up = await hold(page, row)
+    await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+    await expect(page.getByTestId('stop-notice')).toBeVisible()
+    await up()
+    await page.waitForTimeout(600)
+    expect(printer.called('printer.emergency_stop')).toHaveLength(1)
+    await hit(headerStop(page))
+  })
+})
+
+test.describe('neighbouring printers', () => {
+  test.use({ signedIn: true })
+
+  for (const [view, width, height] of [
+    ['cards', 320, 568], ['cards', 390, 844], ['cards', 1280, 420], ['cards', 1440, 900], ['list', 1440, 900]
+  ] as const) {
+    test(`${view} ${width}x${height} leaves every neighbour clear below the notice`, async ({ page, account, hasTouch }) => {
+      account.printers = Array.from({ length: 6 }, (_, i) => ({
+        id: String(i + 1).repeat(8), name: `M1 ${i + 1}`, online: i % 2 === 0, model: 'M1', state: 'idle', role: i % 3 === 2 ? 'viewer' : 'owner'
+      }))
+      await page.route('**/v1/printers/*/access', route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, json: {} }))
+      const { printer } = await threeNearby(page, view)
+      await page.setViewportSize({ width, height })
+      await printer.offline()
+      await page.evaluate(async () => {
+        const { EventBus } = await import(/* @vite-ignore */ ['', 'src', 'eventBus.ts'].join('/'))
+        EventBus.$emit('The file could not be read. Try again, or choose another one from this computer.', { type: 'warning', timeout: 0 })
+      })
+      await notice(page)
+      await expect(page.locator('.m3-toast').first()).toBeVisible()
+      const banner = page.getByTestId('stop-notice')
+      if (width < 600) {
+        const bounds = (await banner.boundingBox())!
+        expect(bounds.x).toBe(12)
+        expect(bounds.width).toBe(width - 24)
+      }
+      const dots = page.locator('.printer-more:visible')
+      const row = page.locator('.menuable__content__active:visible [data-action="estop"]')
+      const reached = new Set<string>()
+      const count = await dots.count()
+      expect(count).toBeGreaterThan(3)
+      for (let step = 0; step <= 60 && reached.size < count; step++) {
+        const last = await page.evaluate(y => {
+          window.scrollTo({ top: y, behavior: 'instant' })
+          return y >= document.documentElement.scrollHeight - innerHeight
+        }, step * height / 5)
+        await settle(page)
+        for (const button of await dots.all()) {
+          const label = await button.getAttribute('aria-label')
+          if (!label || reached.has(label)) continue
+          const point = await button.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            const x = r.x + r.width / 2
+            const y = r.y + r.height / 2
+            return r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+          })
+          if (!point) continue
+          if (hasTouch) await page.touchscreen.tap(point.x, point.y)
+          else await page.mouse.click(point.x, point.y)
+          await expect(row).toBeVisible()
+          await check(page, row, button)
+          const before = await row.boundingBox()
+          await page.waitForTimeout(600)
+          expect(await row.boundingBox()).toEqual(before)
+          expect(await row.evaluate(el => {
+            const menu = el.closest('.v-menu__content')!.getBoundingClientRect()
+            const edge = document.querySelector('.stop-notice')!.getBoundingClientRect().bottom
+            const collisions = [...document.querySelectorAll('.printer-more')].filter(other => {
+              const r = other.getBoundingClientRect()
+              return Math.min(r.right, menu.right) > Math.max(r.left, menu.left) &&
+                Math.min(r.bottom, menu.bottom) > Math.max(r.top, menu.top)
+            })
+            return { clear: menu.top >= edge + 8, collisions: collisions.length }
+          })).toEqual({ clear: true, collisions: 0 })
+          reached.add(label)
+          await page.keyboard.press('Escape')
+          await expect(row).toBeHidden()
+          await settle(page)
+        }
+        if (last) break
+      }
+      expect(reached.size).toBe(count)
+    })
+  }
+})
