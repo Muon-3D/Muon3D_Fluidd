@@ -129,8 +129,8 @@ export function runMovement (vm: MovementClient, action: PartsAction, send: Send
   if (reason || expired()) return refuse(reason || LATE_MOVE)
   if (!missingFor(status(), action).length) return check(expired)
   return new Promise<boolean>(resolve => {
-    needParts(status(), action, late => resolve(check(late)), options.label, () => {
-      resolve(mark === interruptMark() && options.refuse ? options.refuse('The move was not confirmed.') : false)
+    needParts(status(), action, late => resolve(check(late)), options.label, reason => {
+      resolve(mark === interruptMark() && (reason || options.refuse) ? refuse(reason || 'The move was not confirmed.') : false)
     }, options.uncertain)
   })
 }

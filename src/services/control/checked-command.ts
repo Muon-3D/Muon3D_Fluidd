@@ -147,8 +147,8 @@ export async function checkedCommand (vm: CommandClient, script: string, options
   if (starts && !atWork(status(), vm.printerState) && missingFor(status(), 'print').length) {
     if (expired()) return refuse(LATE_MOVE)
     return new Promise(resolve => {
-      needParts(status(), 'print', late => resolve(send(late)), '', () => {
-        resolve(mark === interruptMark() && urgent.length ? refuse('The start was not confirmed.') : false)
+      needParts(status(), 'print', late => resolve(send(late)), '', reason => {
+        resolve(mark === interruptMark() && (reason || urgent.length) ? refuse(reason || 'The start was not confirmed.') : false)
       })
     })
   }

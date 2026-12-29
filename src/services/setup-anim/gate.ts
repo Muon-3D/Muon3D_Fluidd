@@ -13,7 +13,7 @@ export interface PendingParts {
   required: string[]
   current: () => boolean
   proceed: (expired: () => boolean) => void
-  cancel?: () => void
+  cancel?: (reason?: string) => void
 }
 
 export const partsGate = Vue.observable({ pending: null as PendingParts | null })
@@ -24,7 +24,7 @@ export function lastPress () {
   try { return localStorage.getItem(PRESS_KEY) } catch { return null }
 }
 
-export function needParts (status: unknown, action: PartsAction, proceed: PendingParts['proceed'], label = '', cancel?: () => void, uncertain = false): boolean {
+export function needParts (status: unknown, action: PartsAction, proceed: PendingParts['proceed'], label = '', cancel?: PendingParts['cancel'], uncertain = false): boolean {
   if (!missingFor(status, action).length) return false
   clearPending()
   const mark = interruptMark()
@@ -38,11 +38,11 @@ export function needParts (status: unknown, action: PartsAction, proceed: Pendin
   return true
 }
 
-export function clearPending (): void {
+export function clearPending (reason?: string): void {
   const pending = partsGate.pending
   clearTimeout(timer)
   partsGate.pending = null
-  pending?.cancel?.()
+  pending?.cancel?.(reason)
 }
 
 /** Consume the exact question before calling back, even if another click is already queued. */

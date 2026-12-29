@@ -108,6 +108,7 @@ import { watch } from 'vue'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
+import { explain, LATE_MOVE } from '@/services/control/movement'
 import { drawSetup, SETUP_MESSAGES, SETUP_THEMES, type SetupStep } from '@/services/setup-anim/setup-anim'
 import { gateMissing, missingFor } from '@/services/setup-anim/parts'
 import { atWork, partsReady, partsRefusal, pressExpired, reportedParts, setupPage } from '@/services/setup-anim/readiness'
@@ -177,7 +178,10 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
         generation = this.generation
         late = expired
         resolve(true)
-      }, String(this.$t(queue ? 'app.fitted.queue' : 'app.fitted.print')), () => resolve(false))
+      }, String(this.$t(queue ? 'app.fitted.queue' : 'app.fitted.print')), reason => {
+        if (reason) explain(this, reason)
+        resolve(false)
+      })
     })
     return { current, wait, required }
   }
@@ -209,7 +213,11 @@ export default class SetupPartsDialog extends Mixins(TypedCommandsMixin) {
     // Assistive activation can arrive without a pointer or keyboard event.
     const accessible = event.detail === 0 && performance.now() - this.readyAt >= 500
     if (!pending || !this.ready || (pressed !== pending && !accessible)) return
-    if (pressed === pending && this.expired()) return clearPending()
+    if (pressed === pending && this.expired()) {
+      clearPending(LATE_MOVE)
+      if (!pending.cancel) explain(this, LATE_MOVE)
+      return
+    }
     if (!pressed) this.expired = pressExpired()
     answerParts(pending, this.expired)
   }
