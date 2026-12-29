@@ -392,7 +392,7 @@ test.describe('System', () => {
     const printer = await system(page, { extruder: { temperature: 62, target: 0 } })
     await open('/system')
     await page.getByTestId('system-shutdown').click()
-    await expect(dialog(page)).toContainText('Hotend is 62 °C: the fan cools it to 50 °C first')
+    await expect(dialog(page)).toContainText('Hotend is 62 °C: the fan cools it below 50 °C first')
     await ok(page)
     const run = page.getByTestId('system-run-shutdown')
     await expect(run).toHaveAttribute('data-phase', 'cooling')

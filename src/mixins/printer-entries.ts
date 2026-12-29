@@ -8,6 +8,7 @@ import StateMixin from './state'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from '@/services/muon-cloud/state'
 import { addressesOfNetwork, plainWays, rememberAddresses } from '@/services/muon-cloud/known-addresses'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { formatScanNetwork } from '@/services/muon-cloud/scan-network'
 import { deletionState } from '@/services/muon-cloud/deletion'
 import { foundOpenFor } from '@/services/muon-cloud/found-open'
 import {
@@ -537,7 +538,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** Where it is looking, and how far it is: a network where nobody answers takes many minutes (KAN-14142). */
   get scanNetwork () {
     const { network, asked, toAsk } = discoveryState
-    return network && toAsk ? `${network} (${asked} of ${toAsk} addresses asked)` : network
+    return formatScanNetwork(network, asked, toAsk)
   }
 
   /** The row to show as connecting: the one a run is on, else the one a local connect holds. */
