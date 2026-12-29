@@ -428,10 +428,10 @@ import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { pageHead, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords, type PageHead } from '@/services/muon-cloud/why-not-secure'
 import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
-import { hotspotPossible, listingLimit, listingText } from '@/services/muon-cloud/listing'
+import { hotspotPossible, listingLimit, listingText, type LocalAccess } from '@/services/muon-cloud/listing'
 import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
 import { PAGE_AFTER_MS } from '@/services/muon-cloud/secure-tries'
-import { discoveryState } from '@/services/muon-cloud/discovery'
+import { discoveryState, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { openPrinter, type StopTarget } from '@/services/control/emergency-stop'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
 
@@ -480,9 +480,19 @@ export default class PrinterOpening extends Vue {
     return target ? null : listed ? { id: listed.id, name: listed.name } : { id: null, name: this.slug }
   }
 
+  // A direct link can arrive before Home has queried the permission. Reading it never raises a prompt.
+  linkAccess: LocalAccess = null
+
+  @Watch('listingHelp', { immediate: true })
+  async checkLinkAccess () {
+    if (this.listingHelp && discoveryState.lanAccess == null && this.linkAccess === null) {
+      this.linkAccess = await localNetworkPermission()
+    }
+  }
+
   // Unsaved only. Keep the existing routing, retry, permission and consent decisions independent of this text.
   get listingHelp (): { title: string, line: string } | null {
-    if (this.noNetwork || this.plain?.reach === 'yes' || printerOnPage(this.slug)) return null
+    if ((activationState.error && !this.plain) || this.noNetwork || this.plain?.reach === 'yes' || printerOnPage(this.slug)) return null
     const listed = unsavedFor(this.slug)
     if (!listed) return null
     const id = listed.id.toLowerCase()
@@ -490,8 +500,8 @@ export default class PrinterOpening extends Vue {
     if (!row || row.linked || row.access === 'locked' || row.access === 'yours' ||
         discoveryState.found.some(p => p.endpointId?.toLowerCase() === id) ||
         hasLiveLocalEvidence({ active: null, beside: row }) || bluetoothLinkUp(id) || cloudState.status[id]?.reachable) return null
-    const limit = listingLimit(id, discoveryState.lanAccess)
-    const title = limit ?? listingText('title', listed.name.split(/\s*·\s*/)[0])
+    const access = discoveryState.lanAccess ?? this.linkAccess
+    const title = listingLimit(id, access) ?? (access === null ? listingText('checking') : listingText('title', listed.name.split(/\s*·\s*/)[0]))
     const hint = hotspotPossible(row.localAddrs) ? listingText('hotspot') : ''
     return { title, line: [hint, listingText('help')].filter(Boolean).join(' ') }
   }

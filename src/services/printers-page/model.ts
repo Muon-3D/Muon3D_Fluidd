@@ -304,7 +304,7 @@ function statusJob (s: PrinterStatus | undefined): TileJob | null {
  * service's, while it reaches the printer; else the one this network gave.
  */
 function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): PrinterStatus | undefined {
-  if (e.health === 'unconfirmed' || e.beside?.access === 'locked') return undefined
+  if (e.health === 'unconfirmed' || (e.section === 'found' && e.beside?.access === 'locked')) return undefined
   const cloud = e.cloud ? status[e.cloud.id] : e.beside && status[e.beside.printerId]
   const lan = e.lan?.health?.status
   return cloud?.reachable ? cloud : lan ?? cloud
