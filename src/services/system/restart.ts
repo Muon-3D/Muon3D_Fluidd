@@ -5,7 +5,7 @@
  */
 import { currentAccount } from '@/services/muon-cloud/account-events'
 import Vue from 'vue'
-import { HOT_C } from '@/services/updates/policy'
+import { HOT_C } from '@/services/heat-limit'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 
 export type RestartRowId = 'klipper' | 'boards' | 'computer' | 'shutdown'
@@ -83,8 +83,10 @@ export function runningLine (eta: number): string {
 /** The hotend's line in the Shut down confirm (open question 1, recommended answer). */
 export function shutdownHeatLine (temp: number | null): string {
   if (temp === null || !Number.isFinite(temp)) return ''
-  const t = Math.round(temp)
-  if (temp <= HOT_C) return `Hotend is ${t} °C: safe to shut down.`
+  // Keep the display warning inclusive without promising a wait at the shutdown limit.
+  if (temp === HOT_C) return `Hotend is ${HOT_C} °C and cooling.`
+  const t = Math.round(temp) === HOT_C ? temp : Math.round(temp)
+  if (temp < HOT_C) return `Hotend is ${t} °C: safe to shut down.`
   return `Hotend is ${t} °C: the fan cools it to ${HOT_C} °C first, then it shuts down, so heat doesn't creep up the heatsink.`
 }
 
