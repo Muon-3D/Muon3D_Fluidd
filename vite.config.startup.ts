@@ -21,7 +21,7 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  * and, through window.muonAssetRecovery, by the router's chunk-error handlers; tests evaluate this same text.
  *
  * One guarded recovery: refresh the service workers (short timeout), then reload on a cache-busting `_r` query
- * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab (it expires by itself, nothing clears it sooner); if
+ * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab (only a cancelled attempt gives its stamp back); if
  * storage is unusable, or in dev, nothing reloads, so it can never loop. muonAssetRecovery returns false at once
  * when it will not reload, else a promise (true once the reload has been issued).
  *
@@ -31,8 +31,15 @@ import type { OutputBundle, OutputChunk } from 'rollup'
 export const assetRecoverySource = `
 var MUON_ASSET_KEY = 'muon.assetReload'
 var MUON_ASSET_WINDOW_MS = 60000
+/* A download or Stay can leave this page here after beforeunload. A page in the back-forward cache waits for pageshow. */
+var muonLeavingUntil = 0
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('beforeunload', function () { muonLeavingUntil = Date.now() + 5000 })
+  window.addEventListener('pagehide', function () { muonLeavingUntil = Infinity })
+  window.addEventListener('pageshow', function (e) { if (e.persisted) muonLeavingUntil = 0 })
+}
 function muonAssetRecovery (env) {
-  if (env.dev) return false
+  if (env.dev || Date.now() < muonLeavingUntil) return false
   var now = env.now()
   try {
     var storage = env.getStorage()
@@ -59,6 +66,10 @@ function muonAssetRecovery (env) {
     var gone = false
     var go = function () {
       try {
+        if (Date.now() < muonLeavingUntil) {
+          if (storage.getItem(MUON_ASSET_KEY) === String(now)) storage.removeItem(MUON_ASSET_KEY)
+          return
+        }
         /* It may have waited: the 60 s count from the reload. */
         env.getStorage().setItem(MUON_ASSET_KEY, String(env.now()))
         var url = new URL(env.location.href)
