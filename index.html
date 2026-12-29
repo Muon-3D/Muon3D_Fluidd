@@ -25,9 +25,16 @@
            init.ts takes the answer; if this failed it asks again itself. */
         try {
           if (!/^\/(?:setup|sign-in|type)(?:\/|$)/.test(window.location.pathname)) {
-            window.__muonHostConfig = fetch('%BASE_URL%config.json')
-              .then(function (r) { return r.ok ? r.json() : null })
-              .catch(function () { return null })
+            /* Same 8 s as init.ts, starting here and including the body. */
+            var controller = new AbortController()
+            var timer
+            window.__muonHostConfig = Promise.race([
+              fetch('%BASE_URL%config.json', { signal: controller.signal })
+                .then(function (r) { return r.ok ? r.json() : null }),
+              new Promise(function (resolve) {
+                timer = setTimeout(function () { resolve(null); controller.abort() }, 8000)
+              })
+            ]).catch(function () { return null }).finally(function () { clearTimeout(timer) })
           }
         } catch (e) {}
         /* A head start to the printer and the console. Never on /setup or
