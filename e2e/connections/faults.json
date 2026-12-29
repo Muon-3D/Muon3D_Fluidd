@@ -926,6 +926,10 @@
       {
         "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
         "title": "KAN-14760: while the secure name hangs the page names the attempt and a next step immediately"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a late ${way} gets its own check while the saved name is still silent"
       }
     ]
   },

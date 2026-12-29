@@ -2422,6 +2422,7 @@ src/services/printer-pages/__tests__/printer-pages.spec.ts :: waits for the old 
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a failed late secure name replaces the waiting explanation
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a failed nearby read explains the service failure and proves no absence
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a hidden name on a signed-out saved page falls through to the listed pins for this id
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a late ${way} gets its own check while the saved name is still silent
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a replacement arriving during a saved name probe is not lost
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a replacement secure name for the same open printer wins after the saved one fails
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: a slow list leaves the page usable and corrects its words when finally empty
