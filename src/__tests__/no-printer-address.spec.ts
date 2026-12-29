@@ -51,7 +51,7 @@ function files (dir: string): string[] {
 
 const matching = (pattern: RegExp) => files(SRC)
   .filter(file => readFileSync(file, 'utf8').split('\n').some(line => !/^\s*(\*|\/\/|<!--)/.test(line) && pattern.test(line)))
-  .map(file => relative(SRC, file))
+  .map(file => relative(SRC, file).replace(/\\/g, '/'))
   .sort()
 
 describe('no way to one printer’s own address (KAN-14059)', () => {

@@ -10,13 +10,15 @@ import { closed } from '../../../e2e/closed'
 
 type Use = { proxy?: { server: string, bypass?: string } }
 const E2E = resolve(__dirname, '../../../e2e')
+/** Every file under e2e, with "/" on Windows too. */
+const everyFile = () => (readdirSync(E2E, { recursive: true }) as string[]).map(name => name.replace(/\\/g, '/'))
 const read = (name: string) => readFileSync(resolve(E2E, name), 'utf8')
 /** Where a file gives a browser a proxy, by a value or by a variable of that name. */
 const PROXY = /\bproxy\s*(?::\s*([^\n]*)|[,}])/g
 const configs = readdirSync(E2E).filter(name => /^playwright.*\.config\.ts$/.test(name))
 
 /** Every file of the browser tests that starts a browser by hand. */
-const launching = (readdirSync(E2E, { recursive: true }) as string[])
+const launching = everyFile()
   .filter(name => /\.(?:ts|mjs)$/.test(name) && /\b(?:chromium|webkit|firefox)\.launch(?:PersistentContext)?\(/.test(readFileSync(resolve(E2E, name), 'utf8')))
 
 it('a browser started by hand has the proxy too', () => {
@@ -42,7 +44,7 @@ describe('the configs of the browser tests', () => {
  * rules keep them on this computer. Copied into a file without those rules, the same line opens the network there.
  */
 describe('a proxy of its own', () => {
-  const others = (readdirSync(E2E, { recursive: true }) as string[]).flatMap(name => /\.(?:ts|mjs)$/.test(name)
+  const others = everyFile().flatMap(name => /\.(?:ts|mjs)$/.test(name)
     ? [...read(name).matchAll(PROXY)].filter(([, value]) => !value?.startsWith('closed(')).map(() => name)
     : [])
 
@@ -65,7 +67,7 @@ describe('a proxy of its own', () => {
 })
 
 describe('a test that lets addresses past the proxy', () => {
-  const naming = (readdirSync(E2E, { recursive: true }) as string[])
+  const naming = everyFile()
     .filter(name => name.endsWith('.ts') && name !== 'closed.ts' && /\bclosed\(\s*[^)\s]/.test(readFileSync(resolve(E2E, name), 'utf8')))
 
   it('is looked at', () => { expect(naming).toContain('connections/stop-own-connection.spec.ts') })

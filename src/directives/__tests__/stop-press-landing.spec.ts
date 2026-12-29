@@ -92,7 +92,7 @@ describe('a stop that a finger lands on and the mouse presses', () => {
 
 /** Every tag of the app's templates that has `directive`. */
 function tagsWith (directive: string): Array<{ file: string, tag: string }> {
-  const files = (readdirSync('src', { recursive: true }) as string[]).filter(name => name.endsWith('.vue'))
+  const files = (readdirSync('src', { recursive: true }) as string[]).map(name => name.replace(/\\/g, '/')).filter(name => name.endsWith('.vue'))
   return files.flatMap(file => {
     const template = readFileSync(`src/${file}`, 'utf8').split('<script')[0]
     // A tag's attributes may hold a ">" of their own, inside quotes.
