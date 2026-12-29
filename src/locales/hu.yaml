@@ -66,7 +66,6 @@ app:
         klipper_backup_files: Klipper biztonsági fájlok szűrése
         moonraker_backup_files: Moonraker biztonsági fájlok szűrése
         rolled_log_files: A gördített naplófájlok szűrése
-        crowsnest_backup_files: Crowsnest biztonsági mentési fájlok szűrése
     label:
       dir_name: Könyvtár neve
       file_name: Fájlnév
@@ -87,7 +86,6 @@ app:
       command_palette: Parancs paletta
       duplicate_dir: Duplikált könyvtár
       duplicate_file: Duplikált fájl
-      go_to_file: Menj a fájlhoz
       rename_dir: Könyvtár átnevezése
       rename_file: Fájl átnevezése
       upload_file: Fájl feltöltése
@@ -99,18 +97,8 @@ app:
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
-      moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
-      crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: Folyamat követése
-      show_current_layer: Aktuális réteg megjelenítése
-      show_extrusions: Extrudálások megjelenítése
-      show_moves: Mozgások megjelenítése
-      show_next_layer: Következő réteg megjelenítése
-      show_parts: Részek mutatása
-      show_previous_layer: Előző réteg megjelenítése
-      show_retractions: Visszahúzások megjelenítése
     msg:
       confirm: >-
         A fájl "%{filename}" mérete %{size}, megterhelheti a rendszert.
@@ -138,7 +126,6 @@ app:
       extrude: Extrudálás
       filter: Szűrő
       forgot_password: Elfelejtetted a jelszavad?
-      go_to_file: Menj a fájlhoz
       login: Belépés
       logout: Kijelentkezés
       multiply: Többszöröz
@@ -163,7 +150,6 @@ app:
       select_columns: Oszlopok kijelölése
       send: Küldés
       set_color: Szín beállítása
-      thumbnail_size: Miniatűr méret
       upload: Feltöltés
       upload_files: Fájlok feltöltése
       upload_folder: Mappa feltöltése
@@ -173,7 +159,7 @@ app:
       copy: Másolás
     error:
       app_setup_link: >-
-        A Fluidd telepítési követelményeit <a target="_blank" href="%{url}">itt
+        A Control telepítési követelményeit <a target="_blank" href="%{url}">itt
         találod.</a>
       app_warnings_found: '%{appName} figyelmeztetés található.'
       components_config: >-
@@ -264,7 +250,6 @@ app:
       sqv: Négyzet saroksebesség
       stepper_enabled: Léptető engedélyezve
       synced_extruder: Szinkronizált extruder
-      thumbnail_size: Miniatűr mérete
       total: Eltelt
       total_filament: Összes felhasznált szál
       total_filament_avg: Átl. nyomtatásonként
@@ -300,16 +285,16 @@ app:
       bed_screws_adjust: >-
         Kattints a <b>Adjusted</b> ha jelentős csavar módosításra van szükség
         ellenkező esetben kattints a <b>Accept</b> gombra a folytatáshoz.
-      offline_ready: Fluidd készen áll az offline munkavégzésre.
+      offline_ready: Control készen áll az offline munkavégzésre.
       needs_refresh: Új tartalom érhető el, frissítéshez kattints az <b>Újratöltés</b>
         gombra.
       pending_configuration_sections_deleted: A következő szakaszok törlésre vannak
         jelölve
       rolledover_logs: >-
         A következő alkalmazási naplók átkerültek: %{applications}
-      fluidd_settings_backup_failed: Nem sikerült a Fluidd beállítások mentése!
-      fluidd_settings_restore_failed: Nem sikerült visszaállítani a Fluidd beállításokat!
-      not_valid_fluidd_backup_file: Nem érvényes Fluidd visszaállító fájl!
+      fluidd_settings_backup_failed: Nem sikerült a Control beállítások mentése!
+      fluidd_settings_restore_failed: Nem sikerült visszaállítani a Control beállításokat!
+      not_valid_fluidd_backup_file: Nem érvényes Control visszaállító fájl!
     simple_form:
       error:
         arrayofnums: Csak számok
@@ -545,7 +530,7 @@ app:
     label:
       updates_available: Frissítések állnak rendelkezésre
       old_component_version: A(z) %{name} régi verzióját használod, amely nem támogatja
-        a Fluidd összes funkcióját.<br>Frissítsd a(z) %{name} terméket legalább %{version}
+        a Control összes funkcióját.<br>Frissítsd a(z) %{name} terméket legalább %{version}
         értékre.
     status:
       finished: A frissítések befejeződtek

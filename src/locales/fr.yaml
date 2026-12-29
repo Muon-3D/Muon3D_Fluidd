@@ -68,7 +68,6 @@ app:
         moonraker_backup_files: Filtrer les fichiers de sauvegarde Moonraker
         klipper_backup_files: Filtrer les fichiers de sauvegardes Klipper
         rolled_log_files: Filtrer les fichiers log rotatifs
-        crowsnest_backup_files: Filtrer les fichiers de sauvegarde de Crowsnest
         hidden_files_folders: Filtrer les fichiers et dossiers cachés
     label:
       dir_name: Nom du dossier
@@ -88,7 +87,6 @@ app:
       devices: Périphériques
       duplicate_dir: Répertoire des doublons
       duplicate_file: Fichier Dupliqués
-      go_to_file: Aller au fichier
       command_palette: Palette de commandes
     tooltip:
       low_on_space: Espace disque limité
@@ -96,10 +94,8 @@ app:
         logs.
       items_count: élément {count} | éléments {count}
     url:
-      moonraker_telegram_bot_config: https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
     overlay:
       drag_files_enqueue: <strong>Glisser</strong> les fichiers ici pour les mettre
         en file d'attente
@@ -107,14 +103,6 @@ app:
         ici pour les télécharger
   gcode:
     label:
-      follow_progress: Suivre la progression
-      show_extrusions: Afficher les extrusions
-      show_moves: Afficher les déplacements
-      show_next_layer: Afficher la couche suivante
-      show_previous_layer: Afficher la couche précédente
-      show_retractions: Aficher les rétractations
-      show_current_layer: Afficher la couche actuelle
-      show_parts: Afficher les pièces
     msg:
       confirm: >-
         Le fichier "%{filename}" est de %{size}, ce qui peut être coûteux en ressources
@@ -166,18 +154,16 @@ app:
       adjusted: Ajusté
       forgot_password: Vous avez oublié votre mot de passe ?
       logout: Déconnexion
-      thumbnail_size: Taille des vignettes
       upload_files: Téléversement de fichiers
       duplicate: Duplicata
       multiply: Multiplier
       abort: Abandonner
       accept: Accepter
-      go_to_file: Aller au fichier
       refresh_metadata: Actualiser les métadonnées
       upload_folder: Téléversement du dossier
     error:
       app_setup_link: >-
-        Les instructions d'installation de Fluidd sont disponibles <a target="_blank"
+        Les instructions d'installation de Control sont disponibles <a target="_blank"
         href="%{url}">ici</a>
       app_warnings_found: '%{appName} avertissements .'
       components_config: >-
@@ -285,7 +271,6 @@ app:
       manage_accounts: Gérer les comptes
       user_managed_source: Utilisateur géré par %{source} authentification
       pressure_advance: Avance de pression
-      thumbnail_size: Taille de la vignette
       file_time: Fichier
       bars: Barres
       cross: Croiser
@@ -306,10 +291,10 @@ app:
       needs_refresh: Nouveau contenu disponible, veuillez cliquer sur le bouton <b>Recharger</b>
         pour mettre à jour.
       rolledover_logs: "Les journaux d'application suivants ont été transférés : %{applications}"
-      offline_ready: Fluidd est maintenant prêt à travailler hors ligne.
-      fluidd_settings_restore_failed: Échec de la restauration des paramètres Fluidd !
-      not_valid_fluidd_backup_file: Fichier de sauvegarde Fluidd non valide !
-      fluidd_settings_backup_failed: Échec de la sauvegarde des paramètres Fluidd !
+      offline_ready: Control est maintenant prêt à travailler hors ligne.
+      fluidd_settings_restore_failed: Échec de la restauration des paramètres Control !
+      not_valid_fluidd_backup_file: Fichier de sauvegarde Control non valide !
+      fluidd_settings_backup_failed: Échec de la sauvegarde des paramètres Control !
     simple_form:
       error:
         arrayofnums: Nombres uniquement
@@ -531,7 +516,7 @@ app:
     label:
       updates_available: Mises à jour disponibles
       old_component_version: Vous utilisez une ancienne version de %{name} qui ne
-        prend pas en charge toutes les fonctionnalités de Fluidd.<br>Mettre à jour
+        prend pas en charge toutes les fonctionnalités de Control.<br>Mettre à jour
         %{name} vers au moins %{version}.
     status:
       finished: Mises à jour terminées

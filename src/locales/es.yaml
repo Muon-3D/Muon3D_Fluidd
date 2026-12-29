@@ -69,7 +69,6 @@ app:
         klipper_backup_files: Filtar archivos de backup de Klipper
         rolled_log_files: Filtrar archivos de log rotados
         moonraker_backup_files: Filtrar archivos de backup de Moonraker
-        crowsnest_backup_files: Filtrar archivos de backup de Crowsnest
     label:
       dir_name: Nombre de la carpeta
       file_name: Nombre del archivo
@@ -88,30 +87,19 @@ app:
       devices: Dispositivos
       command_palette: Paleta de comandos
       duplicate_dir: Directorio duplicado
-      go_to_file: Ir al archivo
       duplicate_file: Archivo duplicado
     tooltip:
       low_on_space: Espacio en disco limitado
       root_disabled: '{root} root no esta disponible. Por favor chequear los registros.'
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
       moonraker_config: https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}
-      moonraker_telegram_bot_config: https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
     overlay:
       drag_files_enqueue: <strong>Arrastrar</strong> archivos aqui para encolar
       drag_files_folders_upload: <strong>Arrastrar</strong> archivos y carpetas aqui
         para subir
   gcode:
     label:
-      follow_progress: Seguir el progreso
-      show_current_layer: Mostrar capa actual
-      show_extrusions: Mostrar extrusiones
-      show_moves: Mostrar movimientos
-      show_next_layer: Mostrar capa siguiente
-      show_previous_layer: Mostrar capa anterior
-      show_retractions: Mostrar retracciones
-      show_parts: Mostrar partes
     msg:
       confirm: >-
         El archivo "%{filename}" pesa %{size}. Esto podría usar muchos recursos
@@ -158,7 +146,6 @@ app:
       delete: Eliminar
       create_zip_archive: Crear archivo ZIP
       duplicate: Duplicado
-      go_to_file: Ir al archivo
       multiply: Multiplicar
       reload: Recargar
       copied: Copiado
@@ -169,7 +156,7 @@ app:
       filter: Filtro
     error:
       app_setup_link: >-
-        Las instrucciones de instalación de Fluidd están disponibles <a
+        Las instrucciones de instalación de Control están disponibles <a
         target="_blank" href="%{url}">aquí.</a>
       app_warnings_found: '%{appName} advertencias encontradas.'
       components_config: >-
@@ -267,7 +254,6 @@ app:
       upload_and_print: Subir e imprimir
       stepper_enabled: Stepper habilitado
       unknown: Desconocido
-      thumbnail_size: Tamaño de la miniatura
       file_time: Archivo
     msg:
       bed_screws_adjust: >-

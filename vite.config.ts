@@ -107,8 +107,7 @@ export default defineConfig(async ({ command, mode }) => {
       includeAssets: [
         '**/*.svg',
         '**/*.png',
-        '**/*.ico',
-        'editor.theme.json'
+        '**/*.ico'
       ],
       injectManifest: {
         globPatterns: [

@@ -68,7 +68,6 @@ app:
         klipper_backup_files: Filtrar cópias de segurança do Klipper
         moonraker_backup_files: Filtrar ficheiros de cópia de segurança do Moonraker
         rolled_log_files: Filtrar ficheiros de registo antigos
-        crowsnest_backup_files: Filtrar ficheiros de cópia de segurança do Crowsnest
     label:
       dir_name: Nome diretório
       file_name: Nome ficheiro
@@ -91,7 +90,6 @@ app:
       rename_file: Renomear ficheiro
       upload_file: Carregando ficheiro | Carregando ficheiros
       duplicate_dir: Duplicar directório
-      go_to_file: Ir para ficheiro
       duplicate_file: Duplicar ficheiro
       devices: Dispositivos
     tooltip:
@@ -100,10 +98,8 @@ app:
         ficheiros de registo.
       items_count: '{count} item | {count} itens'
     url:
-      moonraker_telegram_bot_config: https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
       moonraker_config: https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   general:
     btn:
       add: Adicionar
@@ -141,7 +137,6 @@ app:
       set_color: Escolher Cor
       logout: Terminar sessão
       upload_folder: Carregar Pasta
-      go_to_file: Ir para ficheiro
       upload_files: Carregar Ficheiros
       adjusted: Ajustado
       forgot_password: Esqueceu-se da sua palavra passe?
@@ -154,7 +149,6 @@ app:
       login: Iniciar Sessão
       filter: Filtrar
       refresh_metadata: Actualizar Metadados
-      thumbnail_size: Tamanho da miniatura
       select_columns: Seleccionar colunas
       abort: Abortar
       multiply: Multiplicar
@@ -162,7 +156,7 @@ app:
       copied: Copiado
     error:
       app_setup_link: >-
-        Os requisitos de configuração do Fluidd podem ser encontrados <a
+        Os requisitos de configuração do Control podem ser encontrados <a
         target="_blank" href="%{url}"> aqui. </a>
       app_warnings_found: '%{appName} avisos encontrados.'
       components_config: >-
@@ -249,7 +243,6 @@ app:
       current_password: Password Atual
       edit_filter: Editar Filtro
       edit_user: Editar utilizador
-      thumbnail_size: Tamanho da Miniatura
       user_managed_source: Utilizador gerido pela autenticação %{source}
       screw_name: Nome do parafuso
       stepper_enabled: Motor Ligado
@@ -350,14 +343,6 @@ app:
       updating: A atualizar...
   gcode:
     label:
-      show_previous_layer: Mostrar camada anterior
-      show_extrusions: Apresentar extrusões
-      show_retractions: Mostrar retracções
-      follow_progress: Seguir progresso
-      show_moves: Mostrar movimentos
-      show_current_layer: Apresentar camada actual
-      show_next_layer: Mostrar camada seguinte
-      show_parts: Mostrar partes
     msg:
       confirm: O ficheiro "%{filename}" tem %{size}, o que pode ser bastante intensivo
         para o seu sistema. Tem a certeza?

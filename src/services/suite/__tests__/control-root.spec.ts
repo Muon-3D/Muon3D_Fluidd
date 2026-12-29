@@ -12,7 +12,7 @@ vi.mock('@/App.vue', async () => {
     default: Vue.extend({
       data () { return { dark: true, printing: false, progress: 42, slicer: false } },
       metaInfo () { return (this as any).slicer ? { link: [] } : { title: 'Boxwood · Overview', titleTemplate: 'Control · %s' } },
-      computed: { pageIcon: () => ['legacy'], pageMeta: () => [{ name: 'theme-color', content: 'accent' }], title: () => 'Control', printInProgressIconDataUrl () { return (this as any).printing ? 'data:' : undefined } },
+      computed: { title: () => 'Control', showsPrintProgress () { return (this as any).printing } },
       watch: { dark: { immediate: true, handler: 'onThemeDark' } },
       mounted,
       methods: { onThemeDark: oldWriter },
@@ -26,12 +26,11 @@ it('keeps the application root and all other metadata, leaving the icon to the h
   expect(root.element.tagName).toBe('MAIN')
   expect(root.text()).toBe('Control')
   expect(mounted).toHaveBeenCalledOnce()
-  expect(root.vm).toHaveProperty('pageIcon', [])
   root.destroy()
   expect(readFileSync('src/main.ts', 'utf8')).toContain('h(controlRoot)')
 })
 
-it('says the progress of a print first in the tab, as the icon used to show it, and nothing without one', async () => {
+it('says the progress of a print first in the tab, and nothing without one', async () => {
   const root = mount(controlRoot as any)
   const meta = () => (controlRoot as any).metaInfo.call(root.vm)
   expect(meta()).toEqual({ title: 'Boxwood · Overview', titleTemplate: 'Control · %s' })
@@ -51,22 +50,9 @@ it('serves the same loading mark and offline icon without a legacy tab icon', ()
   expect(doc.querySelector('head script')?.getAttribute('src')).toBe('/img/muon/v1/muon3d.theme.js')
 })
 
-it('restores the shared browser tint after the host clears startup metadata', () => {
-  const tint = document.createElement('meta')
-  tint.name = 'theme-color'
-  tint.content = '#141414'
-  document.head.append(tint)
-  window.muonTheme = { tint, mode: 'dark', resolved: 'dark', chosen: false, set: vi.fn(), subscribe: () => () => {} }
-  mounted.mockImplementationOnce(() => tint.remove())
-  const root = mount(controlRoot)
-  try {
-    expect(tint.isConnected).toBe(true)
-    expect(root.vm).toHaveProperty('pageMeta', [])
-  } finally {
-    root.destroy()
-    tint.remove()
-    delete window.muonTheme
-  }
+it('leaves the tab icon and the browser colour to the head script alone', () => {
+  const app = readFileSync('src/App.vue', 'utf8')
+  expect(app).not.toMatch(/theme-color|rel: 'icon'|rel\*='icon'|data:image\/svg/)
 })
 
 it('puts real startup progress inside the one shared loading mark', () => {

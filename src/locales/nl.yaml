@@ -69,7 +69,6 @@ app:
         klipper_backup_files: Filter Klipper backup bestanden
         hidden_files_folders: Filter verborgen bestanden en mappen
         moonraker_backup_files: Filter Moonraker backup bestanden
-        crowsnest_backup_files: Filter Crowsnest backup bestanden
     label:
       dir_name: Mapnaam
       file_name: Bestandsnaam
@@ -85,7 +84,6 @@ app:
       rename_dir: Map hernoemen
       rename_file: Bestand hernoemen
       upload_file: Upload bestand | Bestanden uploaden
-      go_to_file: Ga naar bestand
       command_palette: Command Palette
       duplicate_file: Dupliceer Bestand
       duplicate_dir: Dupliceer Directory
@@ -98,20 +96,10 @@ app:
       drag_files_folders_upload: <strong>Sleep</strong> bestanden en mappen hierheen
         voor upload
     url:
-      moonraker_telegram_bot_config: https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
       moonraker_config: https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
     label:
-      follow_progress: Volg voortgang
-      show_extrusions: Toon extrusies
-      show_moves: Toon bewegingen
-      show_next_layer: Toon volgende laag
-      show_previous_layer: Toon vorige laag
-      show_retractions: Toon terugtrekpunten
-      show_current_layer: Toon huidige laag
-      show_parts: Toon onderdelen
     msg:
       confirm: >-
         Het bestand "% {filename}" is% {size}, dit kan resource-intensief zijn
@@ -157,7 +145,6 @@ app:
       delete: Verwijder
       logout: Uitloggen
       upload_folder: Upload Map
-      go_to_file: Ga naar bestand
       upload_files: Bestanden Uploaden
       adjusted: Bijgesteld
       forgot_password: Wachtwoord vergeten?
@@ -168,13 +155,12 @@ app:
       login: Inloggen
       filter: Filter
       refresh_metadata: Ververs Metadata
-      thumbnail_size: Thumbnail grootte
       select_columns: Selecteer kolommen
       abort: Afbreken
       multiply: Vermenigvuldig
     error:
       app_setup_link: >-
-        Fluidd opstart vereisten kan je <a target="_blank" href="%{url}">hier</a>
+        Control opstart vereisten kan je <a target="_blank" href="%{url}">hier</a>
         vinden.
       app_warnings_found: '%{appName} waarschuwingen gevonden.'
       components_config: >-
@@ -249,7 +235,6 @@ app:
       slicer: Slicer
       all: Alle
       edit_category: Wijzig categorie
-      thumbnail_size: Thumbnail Grootte
       upload_and_print: Uploaden en Printen
       file_time: Bestand
       pause_at_layer_number: Pauzeer bij laag nummer
@@ -286,7 +271,7 @@ app:
     msg:
       password_changed: Wachtwoord aangepast
       wrong_password: Oeps! Er is iets fout gegaan, klopt je wachtwoord wel?
-      offline_ready: Fluidd is nu klaar om offline te werken.
+      offline_ready: Control is nu klaar om offline te werken.
       bed_screws_adjust: Klik <b>Aangepast</b> als een significante aanpassing nodig
         is voor de huidige schroef; anders, klik <b>Accepteer</b> om door te gaan.
       pending_configuration_sections_deleted: De volgende secties zijn gemarkeerd

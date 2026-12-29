@@ -157,12 +157,10 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
-import { progressFavicon } from '@/util/progress-favicon'
 import { EventBus } from '@/eventBus'
 import StateMixin from '@/mixins/state'
 import FilesMixin from '@/mixins/files'
 import BrowserMixin from '@/mixins/browser'
-import type { LinkPropertyHref, MetaPropertyName } from 'vue-meta'
 import type { FlashMessage } from '@/types'
 import { getFilesFromDataTransfer, hasFilesInDataTransfer } from './util/file-system-entry'
 import type { ThemeConfig } from '@/store/config/types'
@@ -250,9 +248,7 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
     return {
       // Let the slicer own its file title. Other standalone pages can
       // supply a translated title and still share the product prefix.
-      ...(this.sliceRoute ? {} : { title: this.pageTitle, titleTemplate: 'Control · %s' }),
-      link: this.pageIcon,
-      meta: this.pageMeta
+      ...(this.sliceRoute ? {} : { title: this.pageTitle, titleTemplate: 'Control · %s' })
     }
   },
   components: {
@@ -405,14 +401,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   get theme (): ThemeConfig {
     return this.$store.state.config.uiSettings.theme as ThemeConfig
-  }
-
-  get primaryColor (): string {
-    return this.$vuetify.theme.currentTheme.primary?.toString() ?? ''
-  }
-
-  get primaryOffsetColor (): string {
-    return this.$vuetify.theme.currentTheme['primary-offset']?.toString() ?? ''
   }
 
   // Our app is in a loading state when the socket isn't quite ready, or
@@ -916,45 +904,10 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return [printer, page].filter(Boolean).join(' · ')
   }
 
-  get pageIcon (): LinkPropertyHref[] {
-    if (this.managedConsoleRoute) return []
-
-    const iconDataUrl = this.printInProgressIconDataUrl || this.defaultIconDataUrl
-
-    return [
-      {
-        rel: 'icon',
-        type: 'image/svg+xml',
-        sizes: '32x32',
-        href: iconDataUrl
-      },
-      {
-        rel: 'icon',
-        type: 'image/svg+xml',
-        sizes: '16x16',
-        href: iconDataUrl
-      }
-    ]
-  }
-
-  get pageMeta (): MetaPropertyName[] {
-    return [
-      {
-        name: 'theme-color',
-        content: this.primaryColor
-      }
-    ]
-  }
-
-  get printInProgressIconDataUrl () {
-    // The tab's icon never shows one printer's progress on another's page (KAN-13817).
-    if (this.printerPrinting && !pageWaitsFor(this.$route)) return progressFavicon(this.progress, this.primaryColor)
-  }
-
-  get defaultIconDataUrl () {
-    const logoWithColor = `<svg width="56" height="56" viewBox="0 0 56 56" xmlns="http://www.w3.org/2000/svg"><g><path fill="${this.primaryOffsetColor}" d="m 14.853368,33.756571 11.61619,9.661168 c 0.130777,0.111917 0.271485,0.207659 0.419213,0.286738 v 0 l 0.0018,9.59e-4 0.04421,0.02288 0.01682,0.0084 0.03004,0.01466 0.02772,0.01301 0.02085,0.0096 0.03643,0.01614 0.0112,0.0048 c 0.261834,0.111457 0.538454,0.172946 0.816165,0.185089 v 0 l 0.0094,4.66e-4 0.04421,0.0014 0.01743,3.11e-4 0.03579,1.57e-4 0.03113,-1.57e-4 0.01976,-3.11e-4 0.04638,-0.0016 0.0066,-1.57e-4 c 0.278332,-0.01219 0.555886,-0.07379 0.818498,-0.185864 v 0 l 0.0076,-0.0031 0.04141,-0.01836 0.01581,-0.0072 0.03019,-0.01433 0.03192,-0.01548 0.01367,-0.0071 0.04375,-0.02273 0.0048,-0.0023 c 0.147428,-0.07893 0.287828,-0.174502 0.418278,-0.28627 v 0 L 40.390591,34.385713 46.037415,38.112852 27.999766,56 9.242502,37.397936 Z m 0.408314,-14.451202 11.425655,7.349201 c 0.406292,0.266969 0.859439,0.40053 1.312586,0.400687 0.452679,0 0.90536,-0.133247 1.311963,-0.400064 v 0 l 11.426278,-7.349045 8.736349,4.462197 -21.47459,17.859067 -21.47459,-17.86031 z M 27.999923,0 52.420045,8.9925786 27.999923,24.698769 3.579955,8.9913323 Z" /><path fill="${this.primaryColor}" d="m 28,0 -0.134766,0.05078125 h 0.150391 V 24.689453 L 52.419922,8.9921875 Z m 12.738281,19.306641 -11.425781,7.347656 -0.05859,0.03906 c -0.386465,0.238992 -0.812514,0.358329 -1.238281,0.361329 v 14.558595 l 21.45898,-17.845703 z m -0.347656,15.080078 -10.859375,9.03125 c -0.13045,0.111767 -0.270596,0.206206 -0.417969,0.285156 l -0.0059,0.002 -0.04297,0.02344 -0.01367,0.0078 -0.0332,0.01563 -0.0293,0.01367 -0.01563,0.0078 -0.04102,0.01758 -0.0078,0.0039 c -0.26261,0.112075 -0.540027,0.173357 -0.818359,0.185547 h -0.0078 l -0.04492,0.002 h -0.02148 -0.01563 V 55.984375 L 46.037109,38.113281 Z" /></g></svg>`
-
-    return `data:image/svg+xml;base64,${btoa(logoWithColor)}`
+  /** A print in a background tab is still seen: its progress stands in the tab's title (control-root.ts). */
+  get showsPrintProgress (): boolean {
+    // The tab never shows one printer's progress on another's page (KAN-13817).
+    return this.printerPrinting && !pageWaitsFor(this.$route)
   }
 
   get customStyleSheet () {
@@ -1119,23 +1072,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       this.$set(this.flashMessageState, 'action', payload?.action)
       this.flashMessageState.open = true
     })
-
-    const legacyElementsSelectors = [
-      "link[rel*='icon'][type='image/png']",
-      "meta[name='theme-color']"
-    ]
-
-    for (const legacyElementsSelector of legacyElementsSelectors) {
-      const legacyElements = document.querySelectorAll(legacyElementsSelector)
-
-      legacyElements.forEach(item => {
-        const parentElement = item.parentElement
-
-        if (parentElement) {
-          parentElement.removeChild(item)
-        }
-      })
-    }
   }
 
   beforeDestroy () {

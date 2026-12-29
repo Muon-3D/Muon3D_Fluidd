@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import type { GetterTree } from 'vuex'
 import type { RootState } from '../types'
-import type { PrinterState, Heater, Fan, Led, OutputPin, Sensor, RunoutSensor, KnownExtruder, MCU, Endstop, Probe, ExtruderStepper, Extruder, ExtruderConfig, ProbeName, Stepper, BedSize, GcodeCommands, TimeEstimates } from './types'
+import type { PrinterState, Heater, Fan, Led, OutputPin, Sensor, RunoutSensor, MCU, Endstop, Probe, Extruder, ExtruderConfig, ProbeName, Stepper, BedSize, GcodeCommands, TimeEstimates } from './types'
 import { get } from 'lodash-es'
 import getKlipperType from '@/util/get-klipper-type'
 import i18n from '@/plugins/i18n'
@@ -312,28 +312,6 @@ export const getters: GetterTree<PrinterState, RootState> = {
     return state.printer.extruder
   },
 
-  getHasMultipleExtruders: (state) => {
-    return (
-      state.printer.extruder &&
-      state.printer.extruder1
-    )
-  },
-
-  /**
- * Return known extruders, giving them a friendly name.
- */
-  getExtruders: (state) => {
-    const extruderCount = Object.keys(state.printer)
-      .filter(key => /^extruder\d{0,2}$/.exec(key))
-      .length
-
-    return [...Array(extruderCount).keys()]
-      .map((index): KnownExtruder => ({
-        key: `extruder${index === 0 ? '' : index}`,
-        name: extruderCount === 1 ? 'Extruder' : `Extruder ${index}`
-      }))
-  },
-
   // Return the current extruder along with its configuration.
   getActiveExtruder: (state, getters) => {
     const name = state.printer.toolhead.extruder || 'extruder'
@@ -361,13 +339,6 @@ export const getters: GetterTree<PrinterState, RootState> = {
     }
 
     return extruder
-  },
-
-  getExtruderSteppers: (state, getters): ExtruderStepper[] => {
-    const steppers = getters.getSteppers as Stepper[]
-
-    return steppers
-      .filter((stepper): stepper is ExtruderStepper => stepper.key.startsWith('extruder_stepper '))
   },
 
   getSteppers: (state, getters): Stepper[] => {
@@ -641,7 +612,6 @@ export const getters: GetterTree<PrinterState, RootState> = {
 
         let output: Fan | Led | OutputPin = {
           ...state.printer[pin],
-          ...getters.getExtraSensorData(config?.sensor_type?.toLowerCase(), name),
           config: { ...config },
           name,
           prettyName,
@@ -710,7 +680,6 @@ export const getters: GetterTree<PrinterState, RootState> = {
 
           groups[name] = {
             ...state.printer[item],
-            ...getters.getExtraSensorData(config?.sensor_type?.toLowerCase(), name),
             config: { ...config },
             minTemp: config?.min_temp ?? null,
             maxTemp: config?.max_temp ?? null,
@@ -727,30 +696,6 @@ export const getters: GetterTree<PrinterState, RootState> = {
 
     return Object.values(sensors)
       .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
-  },
-
-  getExtraSensorData: (state) => (sensorType: string, name: string) => {
-    const supportedSensors = [
-      'aht10',
-      'bme280',
-      'htu21d',
-      'nevermoresensor',
-      'sht3x'
-    ]
-
-    if (supportedSensors.includes(sensorType)) {
-      const sensor = state.printer[`${sensorType} ${name}`]
-
-      if (sensor) {
-        const { pressure, humidity, gas } = sensor
-
-        return {
-          pressure,
-          humidity,
-          gas
-        }
-      }
-    }
   },
 
   /**

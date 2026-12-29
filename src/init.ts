@@ -431,19 +431,15 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
     const promises = roots.map(async (root) => {
       const value = root.name ? data[root.name] : data
 
-      if (root.migrate_only) {
-        if (value) store.dispatch(root.dispatch, value)
-      } else {
-        if (!value) {
-          try {
-            await httpClientActions.serverDatabaseItemPost(NAMESPACE, root.name, {})
-          } catch (e) {
-            consola.debug('Error creating database item', e)
-          }
+      if (!value) {
+        try {
+          await httpClientActions.serverDatabaseItemPost(NAMESPACE, root.name, {})
+        } catch (e) {
+          consola.debug('Error creating database item', e)
         }
-
-        await store.dispatch(root.dispatch, value || {})
       }
+
+      await store.dispatch(root.dispatch, value || {})
     })
 
     await Promise.all(promises)

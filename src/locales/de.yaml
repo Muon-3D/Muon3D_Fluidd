@@ -70,7 +70,6 @@ app:
         rolled_log_files: Alte Logdateien ausblenden
         hidden_files_folders: Versteckte Dateien und Ordner ausblenden
         moonraker_backup_files: Moonraker Backup-Dateien ausblenden
-        crowsnest_backup_files: Crowsnest-Backupdateien ausblenden
     label:
       dir_name: Ordnername
       file_name: Dateiname
@@ -95,7 +94,6 @@ app:
       upload_file: Datei hochladen | Dateien hochladen
       duplicate_dir: Doppelter Ordner
       duplicate_file: Doppelte Datei
-      go_to_file: Zur Datei gehen
       devices: Geräte
     tooltip:
       low_on_space: Wenig Speicherplatz auf der Festplatte
@@ -104,19 +102,8 @@ app:
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
-      moonraker_telegram_bot_config: >-
-        https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
     label:
-      follow_progress: Fortschritt folgen
-      show_extrusions: Extrusionen zeigen
-      show_moves: Bewegungen zeigen
-      show_next_layer: Nächste Schicht zeigen
-      show_previous_layer: Vorherige Schicht zeigen
-      show_retractions: Retracten zeigen
-      show_current_layer: Aktuelle Schicht anzeigen
-      show_parts: Teile anzeigen
     msg:
       confirm: >-
         Die Datei "%{filename}" ist %{size} groß, dies kann sehr
@@ -164,10 +151,8 @@ app:
       save_config_and_restart: Konfiguration speichern und neu starten
       add_to_queue: Zur Warteschlange hinzufügen
       filter: Filtern
-      go_to_file: Zur Datei gehen
       refresh_metadata: Metadaten aktualisieren
       reload: Aktualisieren
-      thumbnail_size: Vorschaugröße
       upload_files: Dateien hochladen
       upload_folder: Ordner hochladen
       create_zip_archive: ZIP-Archiv erstellen
@@ -179,7 +164,7 @@ app:
       copy: Kopieren
     error:
       app_setup_link: >-
-        Die Anforderungen für die Einrichtung von Fluidd finden Sie <a
+        Die Anforderungen für die Einrichtung von Control finden Sie <a
         target="_blank" href="%{url}">hier.</a>
       app_warnings_found: '%{appName}-Warnungen gefunden.'
       components_config: >-
@@ -286,7 +271,6 @@ app:
       command: Befehl
       default: Standard
       pause_at_next_layer: Pausieren bei nächster Schicht
-      thumbnail_size: Vorschaugröße
       upload_and_print: Hochladen und drucken
       version_sort: Versions-Sortierung
       all: Alle
@@ -309,13 +293,13 @@ app:
         Klicken Sie andernfalls auf <b>Akzeptieren</b>, um fortzufahren.
       needs_refresh: Neue Inhalte verfügbar, bitte klicken Sie den <b>Aktualisieren</b>-Button
         um zu aktualisieren.
-      offline_ready: Fluidd ist jetzt bereit, offline zu arbeiten.
+      offline_ready: Control ist jetzt bereit, offline zu arbeiten.
       pending_configuration_sections_deleted: Die folgenden Sektionen sind zur Löschung
         markiert
       rolledover_logs: 'Die folgenden Applikations-Protokolle wurden erneuert: %{applications}'
-      fluidd_settings_backup_failed: Konnte kein Backup der Fluidd-Einstellungen erstellen!
-      not_valid_fluidd_backup_file: Keine gültige Fluidd-Backupdatei!
-      fluidd_settings_restore_failed: Konnte das Backup der Fluidd-Einstellungen nicht
+      fluidd_settings_backup_failed: Konnte kein Backup der Control-Einstellungen erstellen!
+      not_valid_fluidd_backup_file: Keine gültige Control-Backupdatei!
+      fluidd_settings_restore_failed: Konnte das Backup der Control-Einstellungen nicht
         wiederherstellen!
     simple_form:
       error:
@@ -538,7 +522,7 @@ app:
     label:
       updates_available: Updates sind verfügbar
       old_component_version: Sie verwenden eine veraltete Version von %{name}, welche
-        nicht alle Features von Fluidd unterstützt.<b>Aktualisieren Sie %{name} auf
+        nicht alle Features von Control unterstützt.<b>Aktualisieren Sie %{name} auf
         mindestens %{version}.
     status:
       finished: Aktualisierung abgeschlossen

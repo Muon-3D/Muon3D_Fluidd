@@ -74,12 +74,6 @@ app:
       root_disabled: '{root} kořenový adresář není dostupný. Prosím zkontrolujte logy.'
   gcode:
     label:
-      follow_progress: Sledovat průběh tisku
-      show_extrusions: Zobrazit extruzi
-      show_moves: Zobrazit pohyby
-      show_next_layer: Následující vrstva
-      show_previous_layer: Předchozí vrstva
-      show_retractions: Zobrazit retrakce
     msg:
       confirm: >-
         Soubor "%{filename}" má %{size}, může být dost náročný na prostředky
@@ -117,7 +111,7 @@ app:
       view: Zobrazení
     error:
       app_setup_link: >-
-        Požadavky pro nastavení Fluidd naleznete <a target="_blank"
+        Požadavky pro nastavení Control naleznete <a target="_blank"
         href="%{url}">zde.</a>
       app_warnings_found: '%{appName} varování nalezena.'
       components_config: >-

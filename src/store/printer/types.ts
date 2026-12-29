@@ -6,11 +6,6 @@ export interface Printer {
   [key: string]: any;
 }
 
-export interface KnownExtruder {
-  name: string;
-  key: string;
-}
-
 export interface Extruder {
   config: ExtruderConfig
   temperature: number;
@@ -28,18 +23,6 @@ export interface ExtruderConfig {
   min_extrude_temp: number;
   max_extrude_only_distance: number;
   max_extrude_only_velocity: number;
-  pressure_advance?: number;
-  pressure_advance_smooth_time?: number;
-}
-
-export interface ExtruderStepper extends StepperType<ExtruderStepperConfig> {
-  motion_queue?: string | null;
-  pressure_advance?: number;
-  smooth_time?: number;
-}
-
-export interface ExtruderStepperConfig {
-  extruder?: string;
   pressure_advance?: number;
   pressure_advance_smooth_time?: number;
 }
@@ -133,9 +116,6 @@ export interface Sensor {
   color?: string;
   type: string;
   temperature: number;
-  pressure?: number;
-  humidity?: number;
-  gas?: number;
   target?: number;
   measured_min_temp?: number;
   measured_max_temp?: number;

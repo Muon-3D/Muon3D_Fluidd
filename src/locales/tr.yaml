@@ -61,7 +61,6 @@ app:
   file_system:
     filters:
       label:
-        crowsnest_backup_files: Crowsnest yedek dosyalarını filtrele
         print_start_time: Yazdırılanları filtrele
         hidden_files_folders: Gizli dosya ve klasörleri filtrele
         klipper_backup_files: Klipper yedek dosyalarını filtrele
@@ -88,7 +87,6 @@ app:
       devices: Aygıtlar
       duplicate_dir: Dizini Çoğalt
       duplicate_file: Dosyayı Çoğalt
-      go_to_file: Dosyaya git
       rename_dir: Dizini Yeniden Adlandır
       rename_file: Dosyayı Yeniden Adlandır
       upload_file: Dosya Yükleniyor | Dosyalar Yükleniyor
@@ -99,18 +97,8 @@ app:
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
-      moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
-      crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: İlerlemeyi takip et
-      show_current_layer: Geçerli katmanı göster
-      show_extrusions: Ekstrüzyonları göster
-      show_moves: Hareketleri göster
-      show_next_layer: Sonraki katmanı göster
-      show_parts: Parçaları göster
-      show_previous_layer: Önceki katmanı göster
-      show_retractions: Geri çekilmeleri göster
     msg:
       confirm: >-
         "%{filename}" dosyası %{size} büyüklüğünde,
@@ -140,7 +128,6 @@ app:
       extrude: Ekstrüzyon
       filter: Filtrele
       forgot_password: Parolanızı mı unuttunuz?
-      go_to_file: Dosyaya git
       login: Giriş yap
       logout: Çıkış yap
       multiply: Çoğalt
@@ -165,7 +152,6 @@ app:
       select_columns: Sütunları Seç
       send: Gönder
       set_color: Renk Ayarla
-      thumbnail_size: Küçük Resim Boyutu
       upload: Yükle
       upload_files: Dosyaları Yükle
       upload_folder: Klasörü Yükle
@@ -173,7 +159,7 @@ app:
       view: Görüntüle
     error:
       app_setup_link: >-
-        Fluidd kurulum gereksinimlerini <a target="_blank"
+        Control kurulum gereksinimlerini <a target="_blank"
         href="%{url}">buradan</a> bulabilirsiniz.
       app_warnings_found: '%{appName} uyarıları bulundu.'
       components_config: >-
@@ -265,7 +251,6 @@ app:
       sqv: Köşe Hızı
       stepper_enabled: Step Motor Etkin
       synced_extruder: Senkronize Ekstruder
-      thumbnail_size: Önizleme Boyutu
       total: Toplam
       total_filament: Kullanılan toplam filament
       total_filament_avg: Ortalama her baskı için
@@ -302,15 +287,15 @@ app:
       bed_screws_adjust: >-
         Mevcut vida için önemli bir ayarlama gerekiyorsa <b>Düzenlendi</b>'yi tıklayın;
         aksi halde devam etmek için <b>Kabul Et</b>'i tıklayın.
-      offline_ready: Fluidd artık çevrimdışı olarak kullanıma hazır.
+      offline_ready: Control artık çevrimdışı olarak kullanıma hazır.
       needs_refresh: Yeni içerik mevcut, lütfen güncellemek için <b>Yenile</b> düğmesine
         tıklayın.
       pending_configuration_sections_deleted: Aşağıdaki bölümler silinmek üzere işaretlendi
       rolledover_logs: >-
         Aşağıdaki uygulama günlükleri katlanmıştır: %{applications}
-      fluidd_settings_backup_failed: Fluidd ayarlarını yedekleme başarısız oldu!
-      fluidd_settings_restore_failed: Fluidd ayarlarını geri yükleme başarısız oldu!
-      not_valid_fluidd_backup_file: Geçerli bir Fluidd yedek dosyası değil!
+      fluidd_settings_backup_failed: Control ayarlarını yedekleme başarısız oldu!
+      fluidd_settings_restore_failed: Control ayarlarını geri yükleme başarısız oldu!
+      not_valid_fluidd_backup_file: Geçerli bir Control yedek dosyası değil!
     simple_form:
       error:
         arrayofnums: Sadece rakamlar

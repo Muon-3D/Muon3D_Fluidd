@@ -15,7 +15,7 @@ const config: DiagnosticsCardConfig = {
 
 function xMin (window: number | undefined, latest: number): number {
   const wrapper = shallowMount(DiagnosticsCard, {
-    propsData: { config, bare: true, ...(window === undefined ? {} : { window }) },
+    propsData: { config, ...(window === undefined ? {} : { window }) },
     mocks: {
       $store: {
         state: { config: { uiSettings: { theme: { isDark: true } } }, charts: { diagnostics: [] } },

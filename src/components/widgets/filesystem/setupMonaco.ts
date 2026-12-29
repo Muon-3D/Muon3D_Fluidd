@@ -16,13 +16,11 @@ type ReduceState<T> = {
   result: T[]
 }
 
-type CodeLensSupportedService = 'klipper' | 'moonraker' | 'moonraker-telegram-bot' | 'crowsnest'
+type CodeLensSupportedService = 'klipper' | 'moonraker'
 
 const isCodeLensSupportedService = (service: string) : service is CodeLensSupportedService => [
   'klipper',
-  'moonraker',
-  'moonraker-telegram-bot',
-  'crowsnest'
+  'moonraker'
 ].includes(service)
 
 const getDocsSection = (service: CodeLensSupportedService, sectionName: string) => {

@@ -63,7 +63,6 @@ app:
   file_system:
     filters:
       label:
-        crowsnest_backup_files: Скрыть файлы резервных копий Crowsnest
         print_start_time: Скрыть напечатанное
         hidden_files_folders: Скрыть скрытые файлы и папки
         klipper_backup_files: Скрыть файлы резервных копий Klipper
@@ -91,7 +90,6 @@ app:
       devices: Устройства
       duplicate_dir: Создать копию папки
       duplicate_file: Создать копию файла
-      go_to_file: Перейти к файлу
       rename_dir: Переименовать папку
       rename_file: Переименовать файл
       upload_file: Отправка файла | Отправка файлов
@@ -102,18 +100,8 @@ app:
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
-      moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
-      crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: Отслеживать печати
-      show_current_layer: Текущий слой
-      show_extrusions: Экструдер
-      show_moves: Путь перемещения
-      show_next_layer: Следующий слой
-      show_parts: Показать границы модели
-      show_previous_layer: Предыдущий слой
-      show_retractions: Откаты
     msg:
       confirm: >-
         Файл "%{filename}" имеет размер %{size}, что может быть ресурсоёмкой задачей
@@ -143,7 +131,6 @@ app:
       extrude: Выдавить
       filter: Фильтр
       forgot_password: Забыли пароль?
-      go_to_file: Перейти к файлу
       login: Вход
       logout: Выйти
       multiply: Размножить
@@ -168,7 +155,6 @@ app:
       select_columns: Выбор столбцов
       send: Отправить
       set_color: Выбрать цвет
-      thumbnail_size: Размер миниатюр
       upload: Загрузить
       upload_files: Загрузить файлы
       upload_folder: Загрузить папку
@@ -176,7 +162,7 @@ app:
       view: Вид
     error:
       app_setup_link: >-
-        Требования для установки Fluidd можно посмотреть <a target="_blank"
+        Требования для установки Control можно посмотреть <a target="_blank"
         href="%{url}">здесь.</a>
       app_warnings_found: 'Найдены предупреждения %{appName}.'
       components_config: >-
@@ -268,7 +254,6 @@ app:
       sqv: Скорость на прямых углах
       stepper_enabled: Шаговый двигатель включён
       synced_extruder: Синхронизированный экструдер
-      thumbnail_size: Размер миниатюр
       total: Всего
       total_filament: Всего использовано прутка
       total_filament_avg: Средний расход на одну печать
@@ -305,14 +290,14 @@ app:
         к следующему винту. Если требуется значительная корректировка винта (более
         1/8 оборота), нажмите <b>«Скорректировать»</b> - будет запланирован дополнительный
         цикл регулировки.
-      offline_ready: Теперь Fluidd готов к работе в автономном режиме.
+      offline_ready: Теперь Control готов к работе в автономном режиме.
       needs_refresh: Доступен новый контент. Для обновления нажмите кнопку <b>Перезагрузить</b>.
       pending_configuration_sections_deleted: Следующие разделы помечены для удаления
       rolledover_logs: >-
         Файлы журналов следующих приложений были перезаписаны: %{applications}
-      not_valid_fluidd_backup_file: Неверный файл резервной копии Fluidd!
-      fluidd_settings_backup_failed: Не удалось создать резервную копию настроек Fluidd!
-      fluidd_settings_restore_failed: Не удалось восстановить настройки Fluidd!
+      not_valid_fluidd_backup_file: Неверный файл резервной копии Control!
+      fluidd_settings_backup_failed: Не удалось создать резервную копию настроек Control!
+      fluidd_settings_restore_failed: Не удалось восстановить настройки Control!
     simple_form:
       error:
         arrayofnums: Только цифры
@@ -546,7 +531,7 @@ app:
       updates_available: Доступны обновления
       old_component_version: >-
         Вы используете старую версию %{name}, которая не поддерживает все функции
-        Fluidd.<br>Обновите %{name} как минимум до версии %{version}.
+        Control.<br>Обновите %{name} как минимум до версии %{version}.
     status:
       finished: Обновление завершено
       updating: Обновление...

@@ -23,7 +23,6 @@
           :layer="shownLayer"
           :progress="following ? undefined : moveEnd"
           :disabled="false"
-          bare
           @cancelObject="cancelObject"
         />
         <template v-if="loaded">

@@ -73,11 +73,6 @@ export const getters: GetterTree<ServerState, RootState> = {
     // First, see if can find an exact match.
     let item = configMap.find(o => o.filename?.toLowerCase() === filename.toLowerCase())
 
-    // ...now, try prefixes.
-    if (!item) {
-      item = configMap.find(o => o.prefix && filename.toLowerCase().startsWith(o.prefix.toLowerCase()))
-    }
-
     // Finally, try suffixes.
     if (!item) {
       item = configMap.find(o => o.suffix && filename.endsWith(o.suffix.toLowerCase()))

@@ -60,7 +60,6 @@ app:
   file_system:
     filters:
       label:
-        crowsnest_backup_files: Filtriraj Crownestove varnostne kopije
         print_start_time: Filtriraj natisnjeno
         hidden_files_folders: Fitriraj skrite mape in datoteke
         klipper_backup_files: Filtriraj Klipperjeve varnostne kopije
@@ -86,7 +85,6 @@ app:
       devices: Naprave
       duplicate_dir: Podvoji mapo
       duplicate_file: Podvoji datoteko
-      go_to_file: Pojdi v datoteko
       rename_dir: Preimenuj mapo
       rename_file: Preimenuj datoteko
       upload_file: Nalaganje datoteke | Nalaganje datotek
@@ -97,18 +95,8 @@ app:
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
-      moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
-      crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
     label:
-      follow_progress: Sledi napredku
-      show_current_layer: Prikaži trenutno plast
-      show_extrusions: Prikaži iztiske
-      show_moves: Prikaži pomike
-      show_next_layer: Prikaži naslednjo plast
-      show_parts: Prikaži kose
-      show_previous_layer: Prikaži prejšnjo plast
-      show_retractions: Prikaži umike
     msg:
       confirm: >-
         Datoteka "%{filename}" je velika %{size}. To lahko povzroči dodatno obremenitev
@@ -138,7 +126,6 @@ app:
       extrude: Iztisni
       filter: Filter
       forgot_password: Ste pozabili geslo?
-      go_to_file: Pojdi v datoteko
       login: Prijava
       logout: Odjava
       multiply: Podvoji
@@ -163,7 +150,6 @@ app:
       select_columns: Izberi stolpce
       send: Pošlji
       set_color: Nastavi barvo
-      thumbnail_size: Velikost sličice
       upload: Naloži
       upload_files: Naloži datoteke
       upload_folder: Naloži mape
@@ -171,7 +157,7 @@ app:
       view: Pogled
     error:
       app_setup_link: >-
-        Zahteve za namestitve Fluidda lahko najdete <a target="_blank"
+        Zahteve za namestitve Control lahko najdete <a target="_blank"
         href="%{url}">tukaj.</a>
       app_warnings_found: 'Aplikacija %{appName} je zaznala opozorila.'
       components_config: >-
@@ -263,7 +249,6 @@ app:
       sqv: Hitrost v vogalu
       stepper_enabled: Motor omogočen
       synced_extruder: Sinhroniziran ekstruder
-      thumbnail_size: Velikost sličice
       total: Skupno
       total_filament: Skupno porabljenega filamenta
       total_filament_avg: Povp. dolžina na tisk
@@ -298,14 +283,14 @@ app:
       wrong_password: Ups, nekaj se je zalomilo. Ali ste vnesi pravilno geslo?
       bed_screws_adjust: >-
         Pritisnite <b>Prilagojeno</b>, če je potrebna velika prilagoditev. V nasprotnem primeru pritisnite <b>Sprejmi</b> za nadaljevanje.
-      offline_ready: Fluidd je pripravljen za delo brez povezave.
+      offline_ready: Control je pripravljen za delo brez povezave.
       needs_refresh: Nova vsebina je na voljo. Prosimo, pritisnite na gumb <b>Ponovno naloži</b>, da ponovno naložite stran.
       pending_configuration_sections_deleted: Sledeči odseki so izbrani za izbris
       rolledover_logs: >-
         Sledeči dnevniki aplikacij so bili zaviti: %{applications}
-      not_valid_fluidd_backup_file: Neveljavna datoteka varnostne kopije Fluidd!
-      fluidd_settings_backup_failed: Varnostno kopiranje nastavitev Fluidd ni uspelo!
-      fluidd_settings_restore_failed: Obnovitev nastavitev Fluidd ni uspela!
+      not_valid_fluidd_backup_file: Neveljavna datoteka varnostne kopije Control!
+      fluidd_settings_backup_failed: Varnostno kopiranje nastavitev Control ni uspelo!
+      fluidd_settings_restore_failed: Obnovitev nastavitev Control ni uspela!
     simple_form:
       error:
         arrayofnums: Samo številke
@@ -529,7 +514,7 @@ app:
     label:
       updates_available: Posodobitve so na voljo
       old_component_version: >-
-        Uporabljate staro različico %{name}, ki ne podpira vseh funkcij programa Fluidd.<br>Posodobite %{name} na vsaj %{version}.
+        Uporabljate staro različico %{name}, ki ne podpira vseh funkcij programa Control.<br>Posodobite %{name} na vsaj %{version}.
     status:
       finished: Posodobitve končane
       updating: Posodabljam...

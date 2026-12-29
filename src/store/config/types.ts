@@ -94,13 +94,8 @@ export interface GeneralConfig {
   defaultToolheadMoveLength: number;
   defaultToolheadXYSpeed: number;
   defaultToolheadZSpeed: number;
-  toolheadControlStyle: ToolheadControlStyle;
-  toolheadMoveDistances: number[];
   toolheadXYMoveDistances: number[];
   toolheadZMoveDistances: number[];
-  toolheadCircleXYMoveDistances: number[];
-  toolheadCircleZMoveDistances: number[];
-  toolheadCircleXYHomingEnabled: boolean;
   useGcodeCoords: boolean;
   zAdjustDistances: number[];
   enableVersionNotifications: boolean;
@@ -111,10 +106,6 @@ export interface GeneralConfig {
   timeFormat: string;
   enableKeyboardShortcuts: boolean;
   textSortOrder: TextSortOrder;
-  showRateOfChange: boolean;
-  showRelativeHumidity: boolean;
-  showBarometricPressure: boolean;
-  showGasResistance: boolean;
   showSaveConfigAndRestart: boolean;
   showUploadAndPrint: boolean;
   flipConsoleLayout: boolean;
@@ -123,10 +114,7 @@ export interface GeneralConfig {
   cameraOrder: string[];
   topNavPowerToggle: null | string;
   showManualProbeDialogAutomatically: boolean;
-  showBedScrewsAdjustDialogAutomatically: boolean;
-  showScrewsTiltAdjustDialogAutomatically: boolean;
   forceMoveToggleWarning: boolean;
-  printInProgressLayout: PrintInProgressLayout;
   printProgressCalculation: PrintProgressCalculation[];
   printEtaCalculation: PrintEtaCalculation[];
   enableDiagnostics: boolean;
@@ -142,13 +130,9 @@ export interface GeneralConfig {
   quickCommands: string[] | null;
 }
 
-export type ToolheadControlStyle = 'cross' | 'bars' | 'circle'
-
 export type TextSortOrder = 'default' | 'numeric-prefix' | 'version'
 
 export type CameraFullscreenAction = 'embed' | 'rawstream';
-
-export type PrintInProgressLayout = 'default' | 'compact'
 
 export type ColorPickerValueRange = 'absolute' | 'percentage'
 

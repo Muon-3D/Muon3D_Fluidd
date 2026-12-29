@@ -243,77 +243,6 @@
         />
       </g>
     </svg>
-    <div
-      v-if="file && !bare"
-      class="preview-options"
-      @mousedown.stop=""
-      @mouseup="keepFocus"
-      @dblclick.stop=""
-      @touchstart="panzoom?.pause()"
-      @touchend="panzoom?.resume()"
-    >
-      <gcode-preview-button
-        name="followProgress"
-        icon="$play"
-        :tooltip="$t('app.gcode.label.follow_progress')"
-      />
-
-      <gcode-preview-button
-        name="showPreviousLayer"
-        icon="$previousLayer"
-        :tooltip="$t('app.gcode.label.show_previous_layer')"
-      />
-
-      <gcode-preview-button
-        name="showCurrentLayer"
-        icon="$currentLayer"
-        :tooltip="$t('app.gcode.label.show_current_layer')"
-      />
-
-      <gcode-preview-button
-        name="showNextLayer"
-        icon="$nextLayer"
-        :tooltip="$t('app.gcode.label.show_next_layer')"
-      />
-
-      <gcode-preview-button
-        name="showMoves"
-        icon="$moves"
-        :tooltip="$t('app.gcode.label.show_moves')"
-      />
-
-      <gcode-preview-button
-        name="showExtrusions"
-        icon="$extrusions"
-        :tooltip="$t('app.gcode.label.show_extrusions')"
-      />
-
-      <gcode-preview-button
-        name="showRetractions"
-        icon="$retractions"
-        :tooltip="$t('app.gcode.label.show_retractions')"
-      />
-
-      <gcode-preview-button
-        name="showParts"
-        icon="$parts"
-        :tooltip="$t('app.gcode.label.show_parts')"
-      />
-
-      <v-btn
-        icon
-        small
-        @click="autoZoom = !autoZoom"
-      >
-        <v-icon>{{ autoZoom ? '$magnifyMinus' : '$magnifyPlus' }}</v-icon>
-      </v-btn>
-    </div>
-    <div
-      v-if="file && !bare"
-      class="preview-name"
-    >
-      {{ file.filename }}
-    </div>
   </app-focusable-container>
 </template>
 
@@ -327,7 +256,6 @@ import type { BBox, Layer, LayerNr, LayerPaths } from '@/store/gcodePreview/type
 import type { GcodePreviewConfig } from '@/store/config/types'
 import AppFocusableContainer from '@/components/ui/AppFocusableContainer.vue'
 import ExcludeObjects from '@/components/widgets/exclude-objects/ExcludeObjects.vue'
-import GcodePreviewButton from './GcodePreviewButton.vue'
 import type { AppFile } from '@/store/files/types'
 import type { BedSize } from '@/store/printer/types'
 import { gcodeShapeRendering, modelAnimates } from '@/services/m1-3d/render-options'
@@ -335,8 +263,7 @@ import { modelSettings } from '@/services/m1-3d/device-settings'
 
 @Component({
   components: {
-    ExcludeObjects,
-    GcodePreviewButton
+    ExcludeObjects
   }
 })
 export default class GcodePreview extends Mixins(StateMixin, BrowserMixin) {
@@ -348,10 +275,6 @@ export default class GcodePreview extends Mixins(StateMixin, BrowserMixin) {
 
   @Prop({ type: Number, default: 0 })
   readonly layer!: LayerNr
-
-  /** Without the toolbar and file name over the drawing, for a panel that has its own. */
-  @Prop({ type: Boolean })
-  readonly bare?: boolean
 
   @Ref('container')
   readonly container!: AppFocusableContainer
@@ -408,16 +331,6 @@ export default class GcodePreview extends Mixins(StateMixin, BrowserMixin) {
 
   get autoZoom () {
     return this.getUiSetting('autoZoom')
-  }
-
-  set autoZoom (value: boolean) {
-    this.$store.dispatch('config/saveByPath', {
-      path: 'uiSettings.gcodePreview.autoZoom',
-      value,
-      server: true
-    })
-
-    this.reset()
   }
 
   get shapeRendering () {
@@ -578,10 +491,6 @@ export default class GcodePreview extends Mixins(StateMixin, BrowserMixin) {
     return this.$store.getters['gcodePreview/getPartPaths'] as string[]
   }
 
-  get file (): AppFile | undefined {
-    return this.$store.getters['gcodePreview/getFile'] as AppFile | undefined
-  }
-
   get bounds (): BBox {
     return this.$store.getters['gcodePreview/getBounds'] as BBox
   }
@@ -631,12 +540,6 @@ export default class GcodePreview extends Mixins(StateMixin, BrowserMixin) {
     this.panzoom?.zoomAbs(0, 0, 1)
   }
 
-  keepFocus () {
-    if (!this.isMobileViewport) {
-      this.container.focus()
-    }
-  }
-
   getViewerOption (name: string) {
     return this.$store.getters['gcodePreview/getViewerOption'](name)
   }
@@ -648,30 +551,6 @@ export default class GcodePreview extends Mixins(StateMixin, BrowserMixin) {
 </script>
 
 <style lang="scss" scoped>
-  .preview-options,
-  .preview-name {
-    position: absolute;
-    padding: 2px 6px;
-    background: rgba(0, 0, 0, 0.75);
-    font-weight: 100;
-  }
-
-  .preview-options {
-    top: 0;
-    border-bottom-right-radius: 4px;
-  }
-  .preview-name {
-    bottom: 0;
-    border-top-right-radius: 4px;
-  }
-
-  .theme--light {
-    .preview-options,
-    .preview-name {
-      background: rgba(255, 255, 255, 0.75);
-    }
-  }
-
   :deep(.v-input__slot) {
     overflow: hidden;
     max-height: calc(100vh - 380px);

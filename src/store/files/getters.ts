@@ -114,7 +114,6 @@ export const getters: GetterTree<FilesState, RootState> = {
           readonly: false,
           accepts: ['.gcode', '.g', '.gc', '.gco', '.ufp', '.nc'],
           canView,
-          canConfigure: true,
           filterTypes: ['hidden_files', 'print_start_time']
         }
       case 'config':
@@ -123,15 +122,13 @@ export const getters: GetterTree<FilesState, RootState> = {
           readonly: false,
           accepts: ['.conf', '.cfg', '.md', '.css', '.jpg', '.jpeg', '.png', '.gif'],
           canView,
-          canConfigure: false,
-          filterTypes: ['hidden_files', 'klipper_backup_files', 'moonraker_backup_files', 'crowsnest_backup_files']
+          filterTypes: ['hidden_files', 'klipper_backup_files', 'moonraker_backup_files']
         }
       case 'config_examples':
         return {
           readonly: true,
           accepts: [],
           canView,
-          canConfigure: false,
           filterTypes: ['hidden_files']
         }
       case 'docs':
@@ -139,7 +136,6 @@ export const getters: GetterTree<FilesState, RootState> = {
           readonly: true,
           accepts: [],
           canView,
-          canConfigure: false,
           filterTypes: ['hidden_files']
         }
       case 'logs':
@@ -147,7 +143,6 @@ export const getters: GetterTree<FilesState, RootState> = {
           readonly: true,
           accepts: [],
           canView,
-          canConfigure: false,
           filterTypes: ['hidden_files', 'rolled_log_files']
         }
       case 'timelapse':
@@ -155,7 +150,6 @@ export const getters: GetterTree<FilesState, RootState> = {
           readonly: false,
           accepts: [],
           canView,
-          canConfigure: false,
           filterTypes: ['hidden_files']
         }
       default:
@@ -163,7 +157,6 @@ export const getters: GetterTree<FilesState, RootState> = {
           readonly: true,
           accepts: [],
           canView: [],
-          canConfigure: false,
           filterTypes: ['hidden_files']
         }
     }

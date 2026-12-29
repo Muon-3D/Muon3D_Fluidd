@@ -21,7 +21,7 @@ it('plots the diagnostics card data with the SVG renderer, area fill, pointer an
   const axes = [{ enabled: true, showLegend: true, unit: '%', metrics: [{ name: 'Load', collector: 'load', style }] }]
   const charts = Vue.observable({ diagnostics: [{ date: 1000, load: 20 }, { date: 2000, load: 30 }] })
   const wrapper = mount(DiagnosticsCard, {
-    propsData: { bare: true, config: { axes, height: 180 } },
+    propsData: { config: { axes, height: 180 } },
     mocks: {
       $vuetify: { breakpoint: { mobile: true }, theme: { currentTheme: { primary: '#123456' } } },
       $store: { state: { charts, config: { uiSettings: { theme: { isDark: false } } } }, getters: { 'charts/getChartRetention': 60 } },

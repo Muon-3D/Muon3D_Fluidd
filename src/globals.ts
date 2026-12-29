@@ -49,9 +49,6 @@ export const Globals = Object.freeze({
   CONSOLE_COMMAND_HISTORY: 20,
   CHART_HISTORY_RETENTION: 1200,
   JOB_HISTORY_LOAD: 50,
-  KLIPPY_DISCONNECTED_REDIRECT: '/configuration',
-  LOCAL_CARDSTATE_STORAGE_KEY: 'cardState', // collapsed or not
-  LOCAL_CARDLAYOUT_STORAGE_KEY: 'cardLayout2', // Specific layout / enabled / disabled
   LOCAL_INSTANCES_STORAGE_KEY: 'appInstances',
   KLIPPER_MIN_VERSION: 'v0.11.0-257',
   MOONRAKER_MIN_VERSION: 'v0.8.0-309',
@@ -63,7 +60,6 @@ export const Globals = Object.freeze({
         macros: { name: 'macros', dispatch: 'macros/initMacros' },
         console: { name: 'console', dispatch: 'console/initConsole' },
         charts: { name: 'charts', dispatch: 'charts/initCharts' },
-        cameras: { name: 'cameras', dispatch: 'webcams/initLegacyCameras', migrate_only: true },
         webcams: { name: 'webcams', dispatch: 'webcams/initWebcams' },
         layout: { name: 'layout', dispatch: 'layout/initLayout' }
       }
@@ -91,22 +87,12 @@ export const Globals = Object.freeze({
   // Ordered by weight.
   CONFIG_SERVICE_MAP: [
     { filename: 'moonraker.conf', service: 'moonraker', link: 'https://moonraker.readthedocs.io/en/latest/configuration/' },
-    { filename: 'webcam.txt', service: 'webcamd' },
-    { filename: 'crowsnest.conf', service: 'crowsnest', link: 'https://crowsnest.mainsail.xyz/configuration/sample-config' },
-    { filename: 'klipperscreen.conf', service: 'KlipperScreen', link: 'https://klipperscreen.readthedocs.io/en/latest/' },
-    { filename: 'sonar.conf', service: 'sonar', link: 'https://github.com/mainsail-crew/sonar' },
-    { filename: 'mooncord-webcam.json', service: 'webcamd', link: 'https://github.com/eliteSchwein/mooncord' },
-    { prefix: 'mooncord', service: 'MoonCord', link: 'https://github.com/eliteSchwein/mooncord' },
-    { filename: 'telegram.conf', service: 'moonraker-telegram-bot', link: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config' },
     { suffix: '.cfg', service: 'klipper', link: '{klipperDomain}/Config_Reference.html' }
   ],
   SUPPORTED_SERVICES: {
     klipper: {
       klipper: {
         domain: 'https://www.klipper3d.org'
-      },
-      'danger-klipper': {
-        domain: 'https://dangerklipper.io'
       }
     }
   },
@@ -125,7 +111,7 @@ export const Globals = Object.freeze({
   DOCS_MOONRAKER_COMPONENTS: 'https://muon3d.com/docs',
   DOCS_AUTH_LOST_PASSWORD: 'https://muon3d.com/docs',
   DOCS_AUTH: 'https://muon3d.com/docs',
-  GITHUB_REPO: 'https://github.com/fluidd-core/fluidd'
+  GITHUB_REPO: 'https://github.com/Muon-3D/Muon3D_Fluidd'
 })
 
 /**
@@ -154,10 +140,6 @@ export const Waits = Object.freeze({
   onHomeX: 'onHomeX',
   onHomeY: 'onHomeY',
   onHomeZ: 'onHomeZ',
-  onQGL: 'onQGL',
-  onZTilt: 'onZTilt',
-  onBedTiltCalibrate: 'onBedTiltCalibrate',
-  onDeltaCalibrate: 'onDeltaCalibrate',
   onPrintPause: 'onPrintPause',
   onPrintCancel: 'onPrintCancel',
   onPrintResume: 'onPrintResume',
@@ -186,7 +168,6 @@ export const Waits = Object.freeze({
   onSetRetractSpeed: 'onSetRetractSpeed',
   onSetUnretractSpeed: 'onSetUnretractSpeed',
   onSetUnretractExtraLength: 'onSetUnretractExtraLength',
-  onExtruderChange: 'onExtruderChange',
   onLoadLanguage: 'onLoadLanguage',
   onFileSystem: 'onFileSystem',
   onJobQueue: 'onJobQueue',
@@ -198,7 +179,6 @@ export const Waits = Object.freeze({
   onQueryEndstops: 'onQueryEndstops',
   onQueryProbe: 'onQueryProbe',
   onVersionRefresh: 'onVersionRefresh',
-  onSyncExtruder: 'onSyncExtruder',
   onStepperEnable: 'onStepperEnable',
   onMachinePeripheralsUsb: 'onMachinePeripheralsUsb',
   onMachinePeripheralsSerial: 'onMachinePeripheralsSerial',

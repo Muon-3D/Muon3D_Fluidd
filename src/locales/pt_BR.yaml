@@ -63,14 +63,12 @@ app:
       duplicate_dir: Duplicar diretório
       add_file: Adicionar arquivo
       duplicate_file: Duplicar arquivo
-      go_to_file: Ir para arquivo
       rename_file: Renomear arquivo
       upload_file: Carregando arquivo | Carregando arquivos
     filters:
       label:
         klipper_backup_files: Filtrar cópias de segurança do Klipper
         hidden_files_folders: Filtrar arquivos e pastas escondidas
-        crowsnest_backup_files: Filtrar arquivos de cópia de segurança do Crowsnest
         print_start_time: Filtrar já impressos
         moonraker_backup_files: Filtrar arquivos de cópia de segurança do Moonraker
         rolled_log_files: Filtrar arquivos de registo antigos
@@ -82,8 +80,6 @@ app:
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}
-      moonraker_telegram_bot_config: https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
     msg:
       not_found: Não foram encontrados arquivos
       processing: Processando
@@ -94,14 +90,6 @@ app:
         à fila
   gcode:
     label:
-      show_next_layer: Mostrar camada seguinte
-      show_parts: Mostrar partes
-      show_current_layer: Apresentar camada atual
-      show_retractions: Mostrar retrações
-      follow_progress: Seguir progresso
-      show_extrusions: Apresentar extrusões
-      show_moves: Mostrar movimentos
-      show_previous_layer: Mostrar camada anterior
     msg:
       confirm: O arquivo "%{filename}" tem %{size}, o que pode consumir bastante recurso
         para o seu sistema. Tem a certeza?
@@ -124,7 +112,6 @@ app:
       filter: Filtrar
       extrude: Extrudar
       forgot_password: Esqueceu sua senha?
-      go_to_file: Ir para arquivo
       remove: Remover
       remove_all: Remover todos
       rename: Renomear
@@ -148,7 +135,6 @@ app:
       restart_service_klipper: Reiniciar Klipper
       send: Enviar
       set_color: Escolher Cor
-      thumbnail_size: Tamanho da miniatura
       upload: Envio
       upload_folder: Carregar Pasta
       view: Ver
@@ -163,7 +149,7 @@ app:
       print: Imprimir
     error:
       app_warnings_found: '%{appName} avisos encontrados.'
-      app_setup_link: Os requisitos de configuração do Fluidd podem ser encontrados
+      app_setup_link: Os requisitos de configuração do Control podem ser encontrados
         <a target="_blank" href="%{url}"> aqui. </a>
       components_config: A configuração do plugin Moonraker pode ser encontrada <a
         target="_blank" href="%{url}"> aqui. </a>
@@ -267,7 +253,6 @@ app:
       velocity: Velocidade
       version_sort: Ordenar por versão
       visible: Visível
-      thumbnail_size: Tamanho da Miniatura
       auth_source: Fonte de Autenticação
       total: Total
       turn_device_on: Ligar %{device}
@@ -282,15 +267,15 @@ app:
     msg:
       password_changed: Senha trocada
       wrong_password: Oops, algo errado! Sua senha esta correta?
-      offline_ready: Fluidd está pronto para trabalhar offline.
+      offline_ready: Control está pronto para trabalhar offline.
       needs_refresh: Novo conteúdo disponível, clique no botão <b>Recarregar</b> para
         atualizar.
       pending_configuration_sections_deleted: As seguintes seções estão marcadas para
         exclusão
       rolledover_logs: 'Os seguintes logs de aplicativos foram transferidos: %{applications}'
-      not_valid_fluidd_backup_file: Não é um arquivo de backup válido do Fluidd!
-      fluidd_settings_backup_failed: Falha ao fazer backup das configurações do Fluidd!
-      fluidd_settings_restore_failed: Falha ao restaurar as configurações do Fluidd!
+      not_valid_fluidd_backup_file: Não é um arquivo de backup válido do Control!
+      fluidd_settings_backup_failed: Falha ao fazer backup das configurações do Control!
+      fluidd_settings_restore_failed: Falha ao restaurar as configurações do Control!
       bed_screws_adjust: Clique em <b>Ajustado</b> se for necessário um ajuste significativo
         no parafuso atual; caso contrário, clique em <b>Aceitar</b> para continuar.
     simple_form:

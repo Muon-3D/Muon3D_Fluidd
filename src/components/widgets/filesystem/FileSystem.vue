@@ -11,34 +11,22 @@
     @drop.prevent="handleDrop"
   >
     <file-system-toolbar
-      v-if="tile || selected.length <= 0"
-      :tile="tile"
       :roots="availableRoots"
       :root="currentRoot"
-      :name="name"
       :search.sync="search"
-      :path="visiblePath"
       :crumbs="crumbs"
       :disabled="disabled"
       :loading="filesLoading"
-      :headers="headers"
-      @root-change="handleRootChange"
       @crumb="handleCrumb"
       @refresh="refreshPath(currentPath)"
       @add-file="handleAddFileDialog"
       @add-dir="handleAddDirDialog"
       @upload="handleUpload"
       @filter="handleFilter"
-      @go-to-file="handleGoToFileDialog"
-    >
-      <template #extra-actions>
-        <slot name="extra-actions" />
-      </template>
-    </file-system-toolbar>
+    />
 
     <file-system-bulk-actions
       v-if="selected.length > 0"
-      :tile="tile"
       :root="currentRoot"
       :path="visiblePath"
       :count="selected.length"
@@ -143,13 +131,6 @@
       @remove="handleRemove"
       @download="handleDownload"
     />
-
-    <file-system-go-to-file-dialog
-      v-if="goToFileDialogOpen"
-      v-model="goToFileDialogOpen"
-      :root="currentRoot"
-      @path-change="loadFiles"
-    />
   </v-card>
 </template>
 
@@ -170,7 +151,6 @@ import FileSystemContextMenu from './FileSystemContextMenu.vue'
 import FileEditorDialog from './FileEditorDialog.vue'
 import FileNameDialog from './FileNameDialog.vue'
 import FileSystemUploadDialog from './FileSystemUploadDialog.vue'
-import FileSystemGoToFileDialog from './FileSystemGoToFileDialog.vue'
 import FilePreviewDialog from './FilePreviewDialog.vue'
 import type { AppTableHeader, FileWithPath } from '@/types'
 import { getFilesFromDataTransfer, hasFilesInDataTransfer } from '@/util/file-system-entry'
@@ -199,7 +179,6 @@ import { scopedPath } from '@/router/printerPagePaths'
     FileEditorDialog,
     FileNameDialog,
     FileSystemUploadDialog,
-    FileSystemGoToFileDialog,
     FilePreviewDialog
   }
 })
@@ -295,8 +274,6 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
     type: ''
   }
 
-  goToFileDialogOpen = false
-
   /** Ends the wait for a preview's picture. */
   stopPreviewWait: (() => void) | null = null
 
@@ -363,7 +340,7 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
     ]
 
     // If this is a gcode root, then metadata is available, including potentially history data.
-    // Print time, filament and layer height lead; the rest are a click away in the column picker.
+    // Print time, filament and layer height lead; a column a person once chose to show or hide stays so.
     if (this.currentRoot === 'gcodes') {
       const more = false
       headers = [
@@ -491,12 +468,6 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
               file.filename.match(/\.\d{4}-\d{2}-\d{2}(_\d{2}-\d{2}-\d{2})?$/) ||
               file.filename.match(/\.log\.\d+$/)
             )) {
-              return false
-            }
-            break
-
-          case 'crowsnest_backup_files':
-            if (file.type === 'file' && file.filename.match(/^crowsnest\.conf\.\d{4}-\d{2}-\d{2}-\d{4}$/)) {
               return false
             }
             break
@@ -766,11 +737,6 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
       value: '',
       handler: this.handleAddDir
     }
-  }
-
-  handleGoToFileDialog () {
-    if (this.disabled) return
-    this.goToFileDialogOpen = true
   }
 
   async handleFileOpenDialog (file: AppFile, mode: 'edit' | 'view' | undefined = undefined, line = 0, at?: { path: string, root: string, readonly: boolean }) {

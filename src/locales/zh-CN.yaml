@@ -75,7 +75,6 @@ app:
       command_palette: 命令面板
       duplicate_dir: 重复目录
       duplicate_file: 重复文件
-      go_to_file: 转到文件
       rename_dir: 重命名目录
       rename_file: 重命名文件
       upload_file: 上传文件
@@ -85,17 +84,8 @@ app:
     url:
       klipper_config: '%{klipperDomain}/zh/Config_Reference.html#%{hash}'
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
-      moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
   gcode:
     label:
-      follow_progress: 跟随打印进度
-      show_current_layer: 显示当前层
-      show_extrusions: 显示已打印部分
-      show_moves: 显示移动走线
-      show_next_layer: 显示下一层
-      show_parts: 显示零件
-      show_previous_layer: 显示上一层
-      show_retractions: 显示回抽
     msg:
       confirm: '文件 "%{filename}" 大小为 %{size}，这可能会导致系统短暂失去响应，是否确认？'
   general:
@@ -121,7 +111,6 @@ app:
       extrude: 挤出
       filter: 过滤
       forgot_password: 忘记密码？
-      go_to_file: 转到文件
       login: 登录
       logout: 退出
       pause: 暂停
@@ -143,14 +132,13 @@ app:
       select_columns: 选择列
       send: 发送
       set_color: 设置颜色
-      thumbnail_size: 缩略图尺寸
       upload: 上传
       upload_files: 上传文件
       upload_folder: 上传文件夹
       upload_print: 上传并打印
       view: 查看
     error:
-      app_setup_link: '如需查看 Fluidd 详细配置规则，请点击<a target="_blank" href="%{url}">此处</a>。'
+      app_setup_link: '如需查看 Control 详细配置规则，请点击<a target="_blank" href="%{url}">此处</a>。'
       app_warnings_found: '%{appName} 出现警告'
       components_config: '如需查看 Moonraker 详细配置规则，请点击<a target="_blank" href="%{url}">此处</a>。'
       failed_components: Moonraker 插件启用失败，请检查您的日志，更新您的配置并重新启动 Moonraker。
@@ -229,7 +217,6 @@ app:
       sqv: 转角速度
       stepper_enabled: 步进器已启用
       synced_extruder: 同步挤出机
-      thumbnail_size: 缩略图大小
       total: 已用时间
       total_filament: 总消耗耗材
       total_filament_avg: 平均消耗耗材
@@ -260,7 +247,7 @@ app:
       password_changed: 密码已更改
       wrong_password: 密码错误
       bed_screws_adjust: 如果需要对当前螺钉进行重大调整，请单击<b>调整</b>；否则，请单击<b>接受</b>继续。
-      offline_ready: Fluidd 现在可以离线工作了。
+      offline_ready: Control 现在可以离线工作了。
       needs_refresh: 有新内容可用，请单击 <b>重新加载</b> 按钮进行更新。
       pending_configuration_sections_deleted: 以下部分标记为删除
       rolledover_logs: 以下应用程序日志已被回滚：%｛applications｝

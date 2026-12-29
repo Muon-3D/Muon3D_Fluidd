@@ -1,6 +1,5 @@
 <template>
   <div
-    v-if="tile"
     class="fs-tools"
     data-tid="files-tools"
   >
@@ -100,183 +99,6 @@
       </template>
     </nav>
   </div>
-  <v-toolbar
-    v-else
-    dense
-  >
-    <v-toolbar-title class="d-none d-sm-block">
-      <nav
-        class="file-path file-crumbs"
-        aria-label="Folder"
-        data-tid="files-crumbs"
-      >
-        <template v-for="(crumb, index) in crumbs || []">
-          <span
-            v-if="index > 0"
-            :key="`${crumb.path}-sep`"
-            class="file-crumbs__sep"
-            aria-hidden="true"
-          >/</span>
-          <button
-            :key="crumb.path"
-            type="button"
-            class="file-crumbs__crumb"
-            :disabled="disabled || index === (crumbs || []).length - 1"
-            @click="$emit('crumb', crumb)"
-          >
-            {{ crumb.label }}
-          </button>
-        </template>
-      </nav>
-    </v-toolbar-title>
-
-    <v-spacer />
-
-    <slot name="extra-actions" />
-
-    <v-tooltip
-      v-if="lowOnSpace && !loading"
-      bottom
-    >
-      <template #activator="{ on, attrs }">
-        <v-btn
-          v-bind="attrs"
-          fab
-          text
-          small
-          color="warning"
-          v-on="on"
-        >
-          <v-icon color="warning">
-            $error
-          </v-icon>
-        </v-btn>
-      </template>
-      <slot>
-        <span>{{ $t('app.file_system.tooltip.low_on_space') }}</span>
-      </slot>
-    </v-tooltip>
-
-    <v-tooltip
-      v-if="disabled && !loading"
-      bottom
-    >
-      <template #activator="{ on, attrs }">
-        <v-btn
-          v-bind="attrs"
-          fab
-          text
-          small
-          color="error"
-          v-on="on"
-        >
-          <v-icon color="error">
-            $warning
-          </v-icon>
-        </v-btn>
-      </template>
-      <slot>
-        <span>{{ $t('app.file_system.tooltip.root_disabled', { root }) }}</span>
-      </slot>
-    </v-tooltip>
-
-    <app-thumbnail-size
-      v-if="['gcodes', 'timelapse'].includes(root)"
-      v-model="thumbnailSize"
-    />
-
-    <app-column-picker
-      v-if="headers && canConfigure"
-      :key-name="`${root}_${name}`"
-      :headers="headers"
-    />
-
-    <div>
-      <v-tooltip bottom>
-        <template #activator="{ on, attrs }">
-          <v-btn
-            v-bind="attrs"
-            :disabled="disabled"
-            fab
-            small
-            text
-            @click="$emit('go-to-file')"
-            v-on="on"
-          >
-            <v-icon>$magnify</v-icon>
-          </v-btn>
-        </template>
-        <span>{{ $t('app.general.btn.go_to_file') }}</span>
-      </v-tooltip>
-    </div>
-
-    <file-system-filter-menu
-      v-if="hasFilterTypes"
-      :root="root"
-      :disabled="disabled"
-      @change="$emit('filter', $event)"
-    />
-
-    <file-system-add-menu
-      v-if="!readonly"
-      :root="root"
-      :disabled="disabled"
-      @add-file="$emit('add-file')"
-      @add-dir="$emit('add-dir')"
-      @upload="handleUpload"
-    />
-
-    <div>
-      <v-tooltip bottom>
-        <template #activator="{ on, attrs }">
-          <v-btn
-            v-bind="attrs"
-            :disabled="disabled"
-            fab
-            small
-            text
-            @click="$emit('refresh')"
-            v-on="on"
-          >
-            <v-icon>$refresh</v-icon>
-          </v-btn>
-        </template>
-        <span>{{ $t('app.general.btn.refresh') }}</span>
-      </v-tooltip>
-    </div>
-
-    <div
-      style="max-width: 160px;"
-      class="ml-1"
-    >
-      <v-text-field
-        v-model="searchModel"
-        :disabled="disabled"
-        outlined
-        dense
-        single-line
-        hide-details
-        append-icon="$magnify"
-        placeholder="Filter files"
-        aria-label="Filter files"
-      />
-    </div>
-
-    <template
-      v-if="roots && roots.length > 1"
-      #extension
-    >
-      <v-tabs show-arrows>
-        <v-tab
-          v-for="(root, index) in roots"
-          :key="index"
-          @change="$emit('root-change', root)"
-        >
-          {{ root }}
-        </v-tab>
-      </v-tabs>
-    </template>
-  </v-toolbar>
 </template>
 
 <script lang="ts">
@@ -285,7 +107,6 @@ import '@/icons/more'
 import StatesMixin from '@/mixins/state'
 import FileSystemAddMenu from './FileSystemAddMenu.vue'
 import FileSystemFilterMenu from './FileSystemFilterMenu.vue'
-import type { AppTableHeader } from '@/types'
 import type { RootProperties } from '@/store/files/types'
 import type { Crumb } from '@/services/files/manager'
 
@@ -300,20 +121,9 @@ export default class FileSystemToolbar extends Mixins(StatesMixin) {
   @Prop({ type: String, required: true })
   readonly root!: string
 
-  @Prop({ type: String, required: true })
-  readonly name!: string
-
-  // Can be a list of roots, or a single root.
+  // Not drawn here: the tile's header lists the roots. FileSystem asking for them picks its first one.
   @Prop({ type: Array<string> })
   readonly roots?: string[]
-
-  // Currently defined list of headers.
-  @Prop({ type: Array<AppTableHeader> })
-  readonly headers?: AppTableHeader[]
-
-  // The current path
-  @Prop({ type: String })
-  readonly path!: string
 
   // The folders from the root down to the current path.
   @Prop({ type: Array<Crumb> })
@@ -327,20 +137,11 @@ export default class FileSystemToolbar extends Mixins(StatesMixin) {
   @Prop({ type: Boolean })
   readonly loading?: boolean
 
-  // The v3 tile's own layout: filter, add, refresh, then the folder, with
-  // the roots left to the tile's header.
-  @Prop({ type: Boolean })
-  readonly tile?: boolean
-
   @PropSync('search', { type: String, default: '' })
     searchModel!: string
 
   get readonly () {
     return this.rootProperties.readonly
-  }
-
-  get canConfigure () {
-    return this.rootProperties.canConfigure
   }
 
   get hasFilterTypes () {
@@ -355,18 +156,6 @@ export default class FileSystemToolbar extends Mixins(StatesMixin) {
   // Properties of the current root.
   get rootProperties (): RootProperties {
     return this.$store.getters['files/getRootProperties'](this.root) as RootProperties
-  }
-
-  get thumbnailSize () {
-    return this.$store.state.config.uiSettings.general.thumbnailSize
-  }
-
-  set thumbnailSize (value: number) {
-    this.$store.dispatch('config/saveByPath', {
-      path: 'uiSettings.general.thumbnailSize',
-      value,
-      server: true
-    })
   }
 
   handleUpload (files: FileList | File[], print: boolean) {
