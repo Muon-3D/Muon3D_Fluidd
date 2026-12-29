@@ -247,3 +247,107 @@ test('offline: the page says the printer is unreachable and keeps the last view'
   await expect(page.getByTestId('camera-tile')).toBeVisible()
   await page.context().setOffline(false)
 })
+
+test.describe('KAN-12882 camera full screen', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  // A fixed layer can have a box even when the browser is showing only another element.
+  async function onTop (page: Page, tid: string) {
+    const item = page.getByTestId(tid)
+    await expect(item).toBeInViewport({ ratio: 0.99 })
+    await expect.poll(() => item.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      return !!document.fullscreenElement?.contains(el) && el.contains(hit) && !el.closest('[inert]')
+    })).toBe(true)
+  }
+
+  async function expand (page: Page) {
+    await page.getByTestId('camera-stage-fullscreen').click()
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true)
+    await expect.poll(() => page.getByTestId('camera-stage').evaluate(el => {
+      const box = el.getBoundingClientRect()
+      const bar = document.querySelector('.app-header')!.getBoundingClientRect()
+      return Math.abs(box.top - bar.bottom) <= 1 && box.width >= innerWidth - 1 && box.bottom >= innerHeight - 1
+    })).toBe(true)
+    await onTop(page, 'camera-stage-snapshot')
+    await onTop(page, 'camera-stage-fullscreen')
+    if (await page.getByTestId('camera-lights').count()) await onTop(page, 'camera-lights')
+    await onTop(page, 'header-stop')
+    const stop = page.getByTestId('header-stop')
+    await expect(stop).toHaveCount(1)
+    expect(await stop.evaluate(el => {
+      const { width, height } = el.getBoundingClientRect()
+      return Math.min(width, height)
+    })).toBeGreaterThanOrEqual(44)
+    return stop
+  }
+
+  for (const mode of ['light', 'dark']) {
+    test(`one press and Escape in ${mode}`, async ({ page, open, isMobile }) => {
+      await page.addInitScript(mode => localStorage.setItem('muon3d.appearance', JSON.stringify({ mode })), mode)
+      const printer = await withCameras(page, [CHAMBER])
+      printer.state.answers['printer.emergency_stop'] = 'ok'
+      await open('/camera')
+      await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${mode}`))
+      const original = page.locator('.app-header').getByTestId('header-stop')
+      await expect(original).toHaveAccessibleName(/^Emergency stop .+/)
+      const label = await original.getAttribute('aria-label')
+      const stop = await expand(page)
+      await expect(stop).toHaveAccessibleName(label!)
+      // Only the already open socket answers. Count one delivery independently of parallel routes.
+      printer.state.offline = true
+      await page.route('**/printer/emergency_stop', route => route.abort('connectionrefused'))
+      if (isMobile) await stop.tap()
+      else await stop.click()
+      await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+      await expect(page.getByTestId('stop-notice')).toContainText('stopped.')
+      await onTop(page, 'stop-notice')
+      await onTop(page, 'header-stop')
+      await page.keyboard.press('Escape')
+      await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true)
+      await expect(page.getByTestId('camera-stage-fullscreen')).toHaveText('Full screen')
+      await expect(original).toBeVisible()
+      expect(printer.called('printer.emergency_stop')).toHaveLength(1)
+    })
+  }
+
+  test('the picture still fits and the header stays live when the connection drops', async ({ page, open }) => {
+    const printer = await withCameras(page, [CHAMBER])
+    await open('/camera')
+    await expand(page)
+    await printer.offline()
+    await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
+    await expect.poll(() => page.getByTestId('camera-stage').evaluate(el => {
+      const box = el.getBoundingClientRect()
+      return box.width >= innerWidth - 1 && Math.abs(box.bottom - innerHeight) <= 1
+    })).toBe(true)
+    await onTop(page, 'header-stop')
+    await page.keyboard.press('Escape')
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true)
+  })
+
+  test('the notice and Try again stay in the picture', async ({ page, open }) => {
+    const printer = await withCameras(page, [CHAMBER])
+    printer.state.dropOn['printer.emergency_stop'] = true
+    await page.route('**/printer/emergency_stop', route => route.abort('connectionrefused'))
+    await open('/camera')
+    const stop = await expand(page)
+    // Decline new sockets while the page's socket stays open.
+    printer.state.offline = true
+    await stop.click()
+    const notice = page.getByTestId('stop-notice')
+    await expect(notice).toContainText('Still trying.')
+    await onTop(page, 'stop-notice')
+    await expect(notice).toContainText('will not be sent later')
+    await onTop(page, 'stop-try-again')
+    await onTop(page, 'header-stop')
+    expect(printer.called('printer.emergency_stop')).toHaveLength(1)
+    printer.state.dropOn['printer.emergency_stop'] = false
+    printer.state.answers['printer.emergency_stop'] = 'ok'
+    await notice.getByRole('button', { name: 'Try again' }).click()
+    await expect(notice).toContainText('stopped.')
+    await onTop(page, 'stop-notice')
+    expect(printer.called('printer.emergency_stop')).toHaveLength(2)
+  })
+})
