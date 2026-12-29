@@ -386,3 +386,16 @@ it.each(['age', 'interrupt', 'cancel'])('drops a release queued behind a script 
   if (reason === 'age') expect(s.vm.dragRefusal).toMatch(/too long/i)
   s.wrapper.destroy()
 })
+
+it.each(['release', 'live'])('counts the initial pointer time in %s mode', mode => {
+  const s = show({ mode })
+  const pad = s.pad.vm as any
+  const event = { pointerId: 3, pointerType: 'mouse', button: 0, clientX: 100, clientY: 80 }
+  pad.onDown(event)
+  s.pad.vm.$emit('pick', { x: 110, y: 100 })
+  vi.advanceTimersByTime(3001)
+  if (mode === 'release') pad.onUp(event)
+  else s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+  expect(sent()).toEqual([])
+  s.wrapper.destroy()
+})
