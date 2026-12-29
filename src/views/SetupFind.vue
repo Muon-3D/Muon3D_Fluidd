@@ -26,7 +26,7 @@
       Looking for new printers on this network…
     </p>
     <template v-else-if="choices.length">
-      <p v-if="choices.length > 1">
+      <p v-if="!plainChoice">
         Which printer do you want to set up?
       </p>
       <p v-else>
@@ -39,7 +39,7 @@
         class="lib-btn"
         @click="choose(printer)"
       >
-        {{ choices.length > 1 ? printer.name : 'Continue without encryption' }}
+        {{ plainChoice ? 'Continue without encryption' : 'Set up' }} {{ printer.name }} · {{ printer.id.slice(-4).toUpperCase() }}
       </button>
     </template>
     <template v-else>
@@ -75,6 +75,10 @@ export default class SetupFind extends Vue {
   client: SetupClient | null = null
   private lookup: AbortController | null = null
 
+  get plainChoice () {
+    return this.choices.length === 1 && this.choices[0].origin.startsWith('http:')
+  }
+
   get finding () {
     return this.$route.name === 'setup-find'
   }
@@ -93,14 +97,14 @@ export default class SetupFind extends Vue {
       if (p !== undefined && (!p || typeof p !== 'string')) return
       const found = await findNewPrinters(p ?? '', lookup.signal, id)
       if (lookup.signal.aborted) return
-      if (found.length === 1 && found[0].origin.startsWith('https:')) this.begin(found[0])
-      else this.choices = found
+      this.choices = found
     } finally {
       if (!lookup.signal.aborted) this.looking = false
     }
   }
 
   async choose (target: SetupTarget) {
+    if (!this.choices.includes(target)) return
     if (this.choices.length > 1 && target.origin.startsWith('http:')) {
       this.choices = [target]
       return
@@ -111,7 +115,7 @@ export default class SetupFind extends Vue {
     const [current] = await findNewPrinters(target.id, signal)
     if (signal?.aborted) return
     this.looking = false
-    if (current?.origin === target.origin) this.begin(current)
+    if (current?.id === target.id && current.origin === target.origin && current.name === target.name) this.begin(current)
   }
 
   begin (target: SetupTarget) {
