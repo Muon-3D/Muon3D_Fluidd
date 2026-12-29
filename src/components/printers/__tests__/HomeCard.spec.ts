@@ -414,3 +414,26 @@ it('KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and ke
   expect(card.text()).not.toMatch(/Offline|Nearby|Ready|Idle/)
   card.destroy()
 })
+
+// KAN-14835: the read has aged even when someone opens the printer.
+it.each(['printing', 'paused', 'ready'] as const)('KAN-14835: keeps old %s readings and controls together', async state => {
+  const printer = { ...tile(state), stale: true, label: '2 min. ago', heaterLines: ['Old 200°', 'Old 60°'] }
+  const card = mountCard(printer)
+  expect(card.text()).toContain('2 min. ago')
+  expect(card.text()).toContain('Old 200°')
+  expect(card.text()).toContain('Old 60°')
+  const model = homeCardActions.homeCardModel(printer, true, true, false, false)
+  const context = homeCardActions.cardMenuContext({ actionsFor: () => [] } as never, model, true)
+  for (const menu of [model.menuContext, context]) {
+    const rows = homeCardMenuRows(menu)
+    expect(rows[0].id).toBe('estop')
+    if (state === 'ready') expect(rows.some(row => row.id === 'start' && !row.disabled)).toBe(false)
+    else {
+      expect(rows.map(row => row.id).slice(3, 5)).toEqual([state === 'paused' ? 'resume' : 'pause', 'stop'])
+      expect(rows.map(row => row.id)).not.toContain('start')
+    }
+  }
+  const openCardEntry = vi.fn()
+  await homeCardActions.activate({ openCardEntry } as never, printer, { id: 'start' })
+  expect(openCardEntry).not.toHaveBeenCalled()
+})

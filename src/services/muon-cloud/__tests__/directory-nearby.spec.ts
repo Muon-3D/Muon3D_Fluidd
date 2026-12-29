@@ -263,3 +263,36 @@ it('KAN-14835: all 21 languages explain the update warning and offer a retry', (
     expect(words.usb).toContain('USB')
   }
 })
+
+// KAN-14835: losing freshness changes the age, never the kind of job.
+it.each(['printing', 'paused', 'idle', 'error'])('KAN-14835: keeps the dated %s reading at the relay boundary', state => {
+  const tile = (age: number, activeCloudId: string | null) => listing({
+    account: [owned(BOXWOOD, true)], activeCloudId,
+    status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt: NOW - age, state, filename: 'part.gcode', progress: 0.43, extruder: { temperature: 200, target: 205 }, bed: { temperature: 60, target: 60 } } }
+  }).groups[0].tiles[0]
+  const word = state === 'idle' ? 'Idle' : state === 'error' ? 'Error' : state === 'paused' ? 'Paused 43%' : 'Printing 43%'
+  for (const active of [null, BOXWOOD]) {
+    expect(matchesStatusFilter(tile(29999, active), 'online')).toBe(true)
+    for (const age of [30000, 120000]) {
+      const item = tile(age, active)
+      expect(item.state).toBe(state === 'idle' ? 'ready' : state)
+      expect(cardStatePill(item)).toEqual({ label: word + (age === 30000 ? ', 30 sec. ago' : ', 2 min. ago'), tone: 'off' })
+      expect(rowDetail(item, false)).toBe(cardStatePill(item).label)
+      expect(item.temps).toMatchObject({ nozzle: 200, bed: 60 })
+      if (state === 'printing' || state === 'paused') expect(item.job).toMatchObject({ progress: 43, file: 'part.gcode' })
+      expect(matchesStatusFilter(item, 'online')).toBe(false)
+    }
+  }
+})
+
+it('KAN-14835: each language names the four last states with a place for age', () => {
+  const locales = import.meta.glob<{ default: { app: { last_state: Record<string, string> } } }>('../../../locales/*.yaml', { eager: true })
+  expect(Object.keys(locales)).toHaveLength(21)
+  for (const locale of Object.values(locales)) {
+    const words = locale.default.app.last_state
+    expect(Object.keys(words).sort()).toEqual(['error', 'paused', 'printing', 'ready', 'reading'])
+    expect(words.reading.match(/\{age\}/g)).toHaveLength(1)
+    expect(words.reading.match(/\{state\}/g)).toHaveLength(1)
+    expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(5)
+  }
+})

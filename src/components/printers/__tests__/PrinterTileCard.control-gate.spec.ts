@@ -41,3 +41,14 @@ describe('the flag-off tile card Pause/Resume is an allow-list (KAN-10019)', () 
     expect(primary(w).text()).toBe(label)
   })
 })
+
+// KAN-14835: only a current idle state can offer Start.
+it.each(['connecting', 'reconnecting', 'here', 'unconfirmed', 'nearby', 'locked', 'offline', 'unreachable', 'error', 'new'])('KAN-14835: no Start action when %s', state => {
+  expect(primary(mount(state, undefined)).exists()).toBe(false)
+})
+
+it('KAN-14835: no quick Start for an aged idle reading', async () => {
+  const card = mount('ready', undefined)
+  await card.setProps({ tile: { name: 'M1', state: 'ready', stale: true, entry: {} } })
+  expect(primary(card).exists()).toBe(false)
+})
