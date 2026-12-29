@@ -1,4 +1,14 @@
 app:
+  listing:
+    checking: "Checking"
+    silent: "Not reachable from here"
+    blocked: "Local access blocked"
+    permission: "Permission needed"
+    unsupported: "This browser can't check"
+    unsaved: "Unsaved printers"
+    title: "{name} can't be reached from here."
+    hotspot: "It may be connected to a hotspot that this device hasn't joined."
+    help: "Connect this device to the same Wi-Fi as the printer. Or choose this device's Wi-Fi on the printer's screen. Or link the printer to your account to open it from anywhere."
   home_card_menu:
     open: "Open"
     start: "Start a print…"
@@ -39,9 +49,8 @@ app:
       copy_image: Copy bed mesh image
   connect:
     weak: >-
-      {name} is on this network but answers slowly, or this network keeps devices
-      apart. If its Wi-Fi signal is weak, move it nearer the router, then try
-      again.
+      Perhaps {name} answers slowly, or this network keeps devices apart.
+      Check that both devices are on the same Wi-Fi and try again.
     other_ways_unknown: >-
       Check that it's on and on the same network as this device, and that its
       address is right.

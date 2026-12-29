@@ -1,7 +1,6 @@
 /**
  * KAN-12454, KAN-12455: "On this network" comes only from live evidence, and a card never says it and Offline together.
- * Live evidence: this page's LAN probe, an open local session, a secure name reached lately, or the service's
- * same-network list while it is recent. Anything else, or anything old, is not "here".
+ * Live evidence: this page's LAN probe, an open local session, a secure name reached lately, or an identity reply on a current listing. Anything else, or anything old, is not "here".
  */
 import { describe, expect, it, vi } from 'vitest'
 import { printerDirectory, type DirectorySources } from '../directory'
@@ -92,7 +91,9 @@ describe('live local evidence', () => {
 
 describe('On this network, from the service list (KAN-12455)', () => {
   it('shows it while the list is recent', () => {
-    expect(only(page({ cloudNearby: [beside] }))).toMatchObject({ state: 'here', label: 'On this network' })
+    // KAN-14831: even a fresh listing needs this browser's own answer.
+    expect(only(page({ cloudNearby: [beside] })).state).toBe('connecting')
+    expect(only(page({ cloudNearby: [{ ...beside, identityCheck: 'answered' }] }))).toMatchObject({ state: 'here', label: 'On this network' })
   })
 
   it('clears it once the list is older than its lifetime: moved off the LAN, nothing refreshed', () => {
@@ -108,7 +109,8 @@ describe('On this network, from the service list (KAN-12455)', () => {
 
   it('comes back when the list is read again', () => {
     expect(only(page({ cloudNearby: [beside] }, true, CLOUD_NEARBY_TTL_MS)).state).not.toBe('here')
-    expect(only(page({ cloudNearby: [beside] }, true, 0)).state).toBe('here')
+    expect(only(page({ cloudNearby: [beside] }, true, 0)).state).toBe('connecting')
+    expect(only(page({ cloudNearby: [{ ...beside, identityCheck: 'answered' }] }, true, 0)).state).toBe('here')
   })
 
   it('does not list a printer from a stale list as found nearby, as after a reload', () => {

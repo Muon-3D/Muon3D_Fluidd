@@ -3,7 +3,12 @@
  * never "Offline": it is Nearby, and Bluetooth opens it.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { printerDirectory, type DirectorySources } from '../directory'
+import { buildStatusStrip, cardStatePill, matchesStatusFilter, rowDetail } from '@/services/printers-page/grid'
+import { printersPage } from '@/services/printers-page/model'
+import { buildConnectionFacts } from '../connection-facts'
+import { forgetTries, noteHere, noteLanTry } from '../secure-tries'
+
+import { hasReachableRoute, printerDirectory, type DirectorySources } from '../directory'
 import type { CloudPrinter } from '../api'
 import type { InstanceConfig } from '@/store/config/types'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -115,12 +120,6 @@ describe('a printer heard over Bluetooth is not offline (KAN-2528)', () => {
 })
 
 // KAN-14831: sharing a public connection gives routes to try, not a reply.
-import { buildStatusStrip, cardStatePill, matchesStatusFilter, rowDetail } from '@/services/printers-page/grid'
-import { printersPage } from '@/services/printers-page/model'
-import { buildConnectionFacts } from '../connection-facts'
-import { hasReachableRoute } from '../directory'
-import { forgetTries, noteHere, noteLanTry } from '../secure-tries'
-
 const listed = { printerId: BOXWOOD, name: 'M1', model: 'M1', linked: false, localAddrs: [new URL(saved(BOXWOOD).apiUrl).host] }
 const listing = (over: Partial<DirectorySources> = {}) => printersPage({
   directory: directory({ cloudNearby: [listed], ...over }), status: over.status ?? {}, signedIn: false, groups: [], activeJob: null, now: NOW

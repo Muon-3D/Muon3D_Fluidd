@@ -1,3 +1,4 @@
+import { listingText } from '@/services/muon-cloud/listing'
 import { shortDuration } from '@/util/short-duration'
 import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
 import type { PrintersPage, PrinterTile, TileJob, TileTone } from './model'
@@ -46,6 +47,7 @@ export function answeredLabel (ms?: number): string {
 }
 
 export function rowDetail (tile: PrinterTile, busy: boolean): string {
+  if (tile.state === 'unconfirmed') return busy ? listingText('checking') : tile.label
   if (busy) return 'Connecting…'
   if (tile.state === 'printing') return tile.label === 'Printing' ? 'Printing' : `Printing · ${tile.label}`
   return tile.state === 'ready' && tile.detail ? `Ready · ${tile.detail}` : tile.detail
@@ -71,7 +73,7 @@ export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
 
 /** Keep the strip and card in sync when the browser loses its cloud connection: the same rule as the card (local-presence.ts, KAN-12454). */
 export function isCardOffline ({ state, entry }: PrinterTile, browserOnline: boolean): boolean {
-  return state === 'offline' || offlineForBrowser(entry, browserOnline)
+  return state === 'offline' || (state !== 'unconfirmed' && offlineForBrowser(entry, browserOnline))
 }
 
 /**
@@ -140,6 +142,7 @@ export function matchesStatusFilter (
   browserOnline = true
 ): boolean {
   if (filter === 'all') return true
+  if (tile.state === 'unconfirmed' || (tile.entry.beside?.access === 'locked' && !tile.entry.stopOnly)) return false
   if (isCardOffline(tile, browserOnline)) return filter === 'offline'
   switch (filter) {
     // A pending connection alone doesn't confirm a live printer; one on this network is there, read yet or not.

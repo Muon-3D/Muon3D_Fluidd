@@ -36,6 +36,7 @@ export function pickable (tile: PrinterTile, intent: PickIntent = 'print'): Pick
         : { ok: false, reason: 'Paused: choose Queue' }
     case 'error':
     case 'offline':
+    case 'unconfirmed':
     case 'unreachable':
       return { ok: false, reason: tile.label }
     case 'connecting':

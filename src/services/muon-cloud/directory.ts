@@ -36,6 +36,7 @@ import {
 import { inAccountList, searchRows } from './searchRows'
 import { consolePresence } from './presence'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
+import { listingAnswered, listingLabel, listingText } from './listing'
 import { freshNearby } from './local-presence'
 import { faultSummary } from '@/services/machine-faults/faults'
 
@@ -129,7 +130,7 @@ export function hasReachableRoute (printer: { endpointId?: string | null, apiUrl
     id && l.endpointId ? l.endpointId === id : !!printer.apiUrl && lanAddresses(l).includes(hostOf(printer.apiUrl))) ||
     (secureName && knownReachable(secureName, src.now)) ||
     (id && (src.status[id]?.reachable || src.account.some(p => p.id === id && p.online) ||
-      src.cloudNearby.some(p => p.printerId === id) || src.viaBluetooth?.(id) ||
+      src.cloudNearby.some(p => p.printerId.toLowerCase() === id.toLowerCase() && listingAnswered(p)) || src.viaBluetooth?.(id) ||
       src.nearby.some(p => isPrinter(p, id) && heardRecently(p, src.now)))))
 }
 
@@ -186,6 +187,7 @@ function fromLanHealth (h: LanHealth | undefined): PrinterHealth {
 
 export function healthLabel (h: PrinterHealth): string {
   switch (h) {
+    case 'unconfirmed': return listingText('silent')
     case 'online': return 'Online'
     case 'printing': return 'Printing'
     case 'paused': return 'Paused'
@@ -270,8 +272,8 @@ function namedOnly (s: InstanceConfig): string {
 
 /**
  * KAN-5975: "Connecting" is the state of a printer nothing has answered for yet. A printer this page already
- * recognises on this network has an answer: its probe's own reading (found here), or at least that it is there
- * (the service finds it beside this browser). Without this a printer whose socket never opened (it wants a sign-in,
+ * recognises on this network has an answer from a local route.
+ * Without this a printer whose socket never opened (it wants a sign-in,
  * or the open stalled) or whose status read never came stayed grey "Connecting" beside a green probe.
  */
 function settled (health: PrinterHealth, detail: string, lan: LanPrinter | undefined, beside: boolean): { health: PrinterHealth, detail: string } {
@@ -302,11 +304,11 @@ export function printerDirectory (input: DirectorySources): Directory {
     return !!activeLocal && s.apiUrl === activeLocal && !(liveId && mine && mine !== liveId)
   }
 
-  // The service says who shares this browser's network. On a page that cannot probe addresses it is the only
-  // proof there is, and it holds before any session is open (KAN-2487).
+  // A recent listing carries candidate addresses, even where no local route has answered.
   const besideBrowser = (endpointId: string | null) => {
-    const name = secureNameOf(src.account.find(p => p.id === endpointId))
-    return !!endpointId && (src.cloudNearby.some(c => c.printerId.toLowerCase() === endpointId.toLowerCase()) || (!!name && knownReachable(name, now)))
+    const row = besideFor(endpointId)
+    const name = secureNameOf(src.account.find(p => p.id === endpointId)) ?? secureNameOf({ secure_name: row?.secureName })
+    return !!endpointId && ((!!row && listingAnswered(row)) || (!!name && knownReachable(name, now)))
   }
 
   const besideFor = (endpointId: string | null | undefined) => {
@@ -425,7 +427,6 @@ export function printerDirectory (input: DirectorySources): Directory {
       health = fromLanHealth(lan.health)
       detail = lanDetail(lan)
     } else if (besideBrowser(endpointId)) {
-      // The service finds it beside this browser, though this page cannot probe it: it is on this network, not lost.
       health = 'available'
       detail = 'On this network'
     } else if (heard(nearby)) {
@@ -524,6 +525,25 @@ export function printerDirectory (input: DirectorySources): Directory {
     const id = e.cloud?.id ?? e.endpointId
     const carrying = !!id && !!src.viaBluetooth?.(id)
     if (carrying) e.route = 'bluetooth'
+    // KAN-14831: keep every opening and stop target intact, including a locked printer's private routes.
+    if (id && e.beside && !e.lan && !e.active && e.beside.access !== 'locked' && !e.cloud?.online) {
+      const status = src.status[id]
+      if (status?.reachable || carrying) {
+        e.health = status?.reachable ? cloudHealth(true, status) : 'online'
+        e.detail = status?.reachable ? cloudDetail(true, status) : 'Connected · Bluetooth'
+      } else if (besideBrowser(id)) {
+        e.health = 'available'
+        e.detail = 'On this network'
+      } else if (heard(e.nearby)) {
+        e.health = 'nearby'
+        e.detail = NEARBY_DETAIL
+      } else {
+        e.health = 'unconfirmed'
+        e.detail = listingLabel(e.beside, src.lanAccess)
+        if (e.row) e.row.meta = e.detail
+      }
+      continue
+    }
     if (e.health !== 'offline' && !(carrying && e.health === 'searching')) continue
     // Without a key and with no printer at its address that it can be: what answers there is another one (KAN-13412).
     if (!id && !e.lan) continue
@@ -544,7 +564,7 @@ export function printerDirectory (input: DirectorySources): Directory {
   // has asked for it everywhere the service knows it to be, and nothing answered, it isn't called that any more.
   for (const e of [...cloud, ...local, ...found]) {
     const id = e.cloud?.id ?? e.endpointId
-    if (id && !e.active && !e.lan && !e.cloud?.online && e.route !== 'bluetooth' && src.elsewhere?.(id)) e.elsewhere = true
+    if (id && !e.active && !e.lan && !e.cloud?.online && !src.status[id]?.reachable && !besideBrowser(id) && e.route !== 'bluetooth' && src.elsewhere?.(id)) e.elsewhere = true
   }
 
   // By its key, whatever its card says of it: the locked, the ones only heard over Bluetooth, and the open one too.

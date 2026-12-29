@@ -23,7 +23,7 @@ import type { SearchRow } from './searchRows'
  *   in the last 30 s, so it is here and Bluetooth can open it (KAN-2528).
  */
 export type PrinterHealth =
-  'online' | 'printing' | 'paused' | 'connecting' | 'reconnecting' | 'searching' | 'offline' | 'error' | 'locked' | 'available' | 'nearby'
+  'online' | 'printing' | 'paused' | 'connecting' | 'reconnecting' | 'searching' | 'offline' | 'error' | 'locked' | 'available' | 'nearby' | 'unconfirmed'
 
 export type DirectorySection = 'cloud' | 'local' | 'found' | 'foreign'
 

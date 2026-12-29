@@ -117,3 +117,8 @@ describe('the other ways, by browser (KAN-14059)', () => {
     expect(weakLine('Ferret')).toContain('answers slowly, or this network keeps devices apart')
   })
 })
+
+// KAN-14831: timeouts do not locate the printer.
+it('KAN-14831: a late reply never proves this network', () => {
+  expect(weakLine('M1')).not.toContain('is on this network')
+})

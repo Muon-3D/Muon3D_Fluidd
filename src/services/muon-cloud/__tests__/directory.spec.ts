@@ -341,7 +341,11 @@ describe('health', () => {
         account: [owned(BOXWOOD, 'Sloe')],
         cloudNearby: [nearbyCloud(BOXWOOD, 'Sloe', true, ['192.168.137.88'])]
       })
-      expect(d.cloud[0]).toMatchObject({ health: 'available', detail: 'On this network' })
+      // KAN-14831: the listing alone cannot establish this network.
+      expect(d.cloud[0].health).toBe('connecting')
+      expect(d.cloud[0].detail).not.toContain('on this network')
+      const answered = directory({ account: [owned(BOXWOOD, 'Sloe')], cloudNearby: [{ ...d.cloud[0].beside!, identityCheck: 'answered' }] })
+      expect(answered.cloud[0]).toMatchObject({ health: 'available', detail: 'On this network' })
     })
 
     it('still says Connecting for a printer nothing has answered for', () => {
@@ -427,7 +431,7 @@ describe('one printer is one row, however many sources report it (KAN-5989)', ()
       cloudNearby: [nearbyCloud(OTTER, 'Otter · 4B2C', false, ['192.168.1.5'])]
     })
     expect(rows(d)).toHaveLength(1)
-    expect(d.local[0]).toMatchObject({ endpointId: OTTER, health: 'available', detail: 'On this network' })
+    expect(d.local[0]).toMatchObject({ endpointId: OTTER, health: 'unconfirmed', detail: 'Not reachable from here' })
   })
 
   it('the same printer saved twice with no id, then offline, stays one row', () => {

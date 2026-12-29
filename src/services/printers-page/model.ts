@@ -9,7 +9,7 @@ import type { ForeignStatus } from '@/services/foreign-printers/types'
 import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
 
 /** What a printer is doing, in the words the page uses. */
-export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'offline' | 'nearby' | 'here' | 'new'
+export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'unconfirmed' | 'offline' | 'nearby' | 'here' | 'new'
 
 /** The colour a state is shown in: teal running, green ready, amber needs you, red fault, grey off, blue new. */
 export type TileTone = 'run' | 'ok' | 'warn' | 'err' | 'off' | 'info'
@@ -212,7 +212,7 @@ function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolea
 
 function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>, online = true): { state: TileState, stalled: boolean } {
   const state = baseState(e, status)
-  if (e.foreign) return { state, stalled: false }
+  if (e.foreign || state === 'unconfirmed') return { state, stalled: false }
   // No network here: what the service last said (on this network, ready, printing) cannot be checked, so it is not shown.
   if (offlineForBrowser(e, online, now)) return { state: 'offline', stalled: false }
   // On this network, but its own status read failed: not reachable from this browser, not still reading.
@@ -230,6 +230,7 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     const state = e.foreign.status?.state ?? 'connecting'
     return state === 'idle' ? 'ready' : state === 'offline' ? 'offline' : state
   }
+  if (e.health === 'unconfirmed') return 'unconfirmed'
   if (e.elsewhere) return 'unreachable'
   if (e.section === 'found' && e.row?.action === 'set-up') return e.row.checkFirst ? 'nearby' : 'new'
   // Online at the service, but this browser could not reach it: the way in
@@ -247,9 +248,8 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     case 'offline': return 'offline'
     case 'nearby': return 'nearby'
     case 'reconnecting': return 'reconnecting'
-    // A printer the service puts beside this browser, not read yet, is on this network, not still connecting. One with
-    // no sign of being here (an account printer online at the service only) keeps waiting, and ends in Not reachable.
-    case 'available': return e.section === 'found' ? 'ready' : e.detail.startsWith('On this network') ? 'here' : 'connecting'
+    // A matching identity alone says nothing about a job or readiness.
+    case 'available': return e.section === 'found' && !e.beside ? 'ready' : e.detail.startsWith('On this network') ? 'here' : 'connecting'
     default: return 'connecting'
   }
 }
@@ -263,6 +263,7 @@ const TONES: Record<TileState, TileTone> = {
   connecting: 'off',
   reconnecting: 'warn',
   unreachable: 'off',
+  unconfirmed: 'off',
   offline: 'off',
   nearby: 'info',
   here: 'off',
@@ -301,7 +302,7 @@ function statusJob (s: PrinterStatus | undefined): TileJob | null {
  * service's, while it reaches the printer; else the one this network gave.
  */
 function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): PrinterStatus | undefined {
-  const cloud = e.cloud ? status[e.cloud.id] : undefined
+  const cloud = e.cloud ? status[e.cloud.id] : e.beside && status[e.beside.printerId]
   const lan = e.lan?.health?.status
   return cloud?.reachable ? cloud : lan ?? cloud
 }
@@ -360,6 +361,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   switch (state) {
     case 'printing': label = job?.progress != null ? `${job.progress}%` : 'Printing'; break
     case 'paused': label = 'Paused'; break
+    case 'unconfirmed': label = e.detail; break
     case 'ready': label = 'Ready'; break
     case 'error': label = 'Error'; break
     case 'locked': label = 'Wants access'; break
@@ -372,7 +374,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     default: label = 'Connecting'
   }
   let detail: string
-  if ((state === 'printing' || state === 'paused') && job?.file) {
+  if (state === 'unconfirmed') {
+    detail = e.detail
+  } else if ((state === 'printing' || state === 'paused') && job?.file) {
     detail = jobName(job.file) ?? e.detail
   } else if (state === 'ready') {
     const relayUp = !!(e.cloud && src.status[e.cloud.id]?.reachable)
@@ -515,7 +519,7 @@ export function printersPage (src: PageSources): PrintersPage {
       ready: count(t => t.state === 'ready'),
       needsYou: count(t => needsYou(t.state)),
       offline: count(t => t.state === 'offline'),
-      found: found.filter(t => !t.entry.elsewhere).length
+      found: found.filter(t => !t.entry.elsewhere && t.state !== 'unconfirmed' && (!t.entry.beside || !!t.entry.lan || t.state === 'here' || t.state === 'new')).length
     },
     welcome: !allKnown.length && !found.length && !src.signedIn
   }

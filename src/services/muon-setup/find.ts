@@ -32,14 +32,19 @@ export async function findNewPrinters (prefix: string, signal?: AbortSignal, suf
     const address = p.localAddrs.find(a => isPrivateAddress(a) && !isOwnHotspot(a))
     const origin = secure ? 'https://' + secure : address && (location.protocol === 'http:' || lnaSupported()) ? plainUrl(address) : null
     if (!origin || signal?.aborted) return null
-    const identity = await setupIdentity(origin, signal)
+    Vue.set(p, 'identityCheck', 'checking')
+    const identity = await setupIdentity(origin, signal).finally(() => {
+      if (signal?.aborted && p.identityCheck === 'checking') Vue.delete(p, 'identityCheck')
+    })
     if (signal?.aborted || list !== discoveryState.cloud || (!local.includes(p) && !list.includes(p))) return null
+    const matched = typeof identity?.endpoint_id === 'string' && identity.endpoint_id.toLowerCase() === id
+    Vue.set(p, 'identityCheck', matched ? 'answered' : 'silent')
     const setup = identity?.setup
-    if (typeof identity?.endpoint_id !== 'string' || identity.endpoint_id.toLowerCase() !== id || (setup !== 'new' && setup !== 'in_progress')) {
+    if (!matched || (setup !== 'new' && setup !== 'in_progress')) {
       if (p.setup) Vue.delete(p, 'setup')
       return null
     }
-    if (suffix && (typeof identity.suffix !== 'string' || identity.suffix.toLowerCase() !== suffix.toLowerCase())) return null
+    if (suffix && (typeof identity?.suffix !== 'string' || identity.suffix.toLowerCase() !== suffix.toLowerCase())) return null
     Vue.set(p, 'setup', setup)
     return { id, name: p.name, origin }
   }))
@@ -53,7 +58,10 @@ const checked = new WeakSet<CloudNearbyPrinter[]>()
 export async function checkNewPrinters (saved: string[]) {
   const list = discoveryState.cloud
   if (!list.length || checked.has(list) || document.hidden || location.protocol !== 'https:') return
-  if (await localNetworkPermission() !== 'granted' || list !== discoveryState.cloud || checked.has(list)) return
+  const access = await localNetworkPermission()
+  if (list !== discoveryState.cloud || checked.has(list)) return
+  discoveryState.lanAccess = access
+  if (access !== 'granted') return
   checked.add(list)
   await findNewPrinters('', undefined, '', saved)
 }
