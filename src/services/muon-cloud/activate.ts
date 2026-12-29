@@ -376,7 +376,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
         if (superseded() || !o.mayTakeOver?.()) throw new SwitchSuperseded()
         if (!bluetoothDropped(printerId)) {
           if (grant.printer_id !== printerId || !grant.relay_url ||
-              (cloudState.config && grant.relay_url !== cloudState.config.relay_url)) throw new Error('Unexpected relay grant')
+              grant.relay_url !== cloudState.config?.relay_url) throw new Error('Unexpected relay grant')
           const dialled = await dialRelayTrial(printerId, grant.relay_url, superseded)
           // An uncancellable dial can resolve after the activation's finally.
           if (superseded()) {
