@@ -135,7 +135,14 @@ async function namedRow (stop: Locator) {
   await expect(stop).toHaveAccessibleName(`Emergency stop, ${longName}`)
   await whole(stop)
   await expect.poll(() => stop.evaluate(el => {
-    const menu = el.closest('.v-menu__content')!.getBoundingClientRect()
+    const menu = el.closest<HTMLElement>('.home-card-menu[data-pinned]') ?? el.closest<HTMLElement>('.v-menu__content')!
+    const box = menu.getBoundingClientRect()
+    const left = menu.style.getPropertyValue('--pin-left') || menu.style.left
+    const pin = menu.style.getPropertyValue('--pin-width')
+    const size = getComputedStyle(menu)
+    const originalWidth = pin
+      ? Math.abs(box.width - parseFloat(pin)) < 1
+      : size.minWidth === menu.style.minWidth && (!menu.style.maxWidth || size.maxWidth === menu.style.maxWidth)
     const row = el.getBoundingClientRect()
     const icon = el.querySelector('.stop-octagon')!.getBoundingClientRect()
     const label = el.querySelector('.home-card-menu__label, .menu-estop__title, .stop-menu__title, .acct-menu__title')!
@@ -151,15 +158,15 @@ async function namedRow (stop: Locator) {
       [r.left + 1, r.right - 1].every(x => hit(x, r.top + r.height / 2))
     const lines = [...range.getClientRects()]
     return {
-      wide: Math.abs(menu.left - 8) < 1 && Math.abs(menu.right - document.documentElement.clientWidth + 8) < 1,
+      placed: Math.abs(box.left - parseFloat(left)) < 1 && originalWidth,
       edges: [row.left + 6, row.right - 6].every(x => [row.top + 6, row.bottom - 6].every(y => hit(x, y))),
       icon: clear(icon),
       action: lines.length > 0 && lines.every(r => clear(r) && r.bottom <= label.getBoundingClientRect().bottom + 1),
-      clamped: getComputedStyle(label).webkitLineClamp === String([222, 230].includes(innerHeight) ? 5 : 3),
+      clamped: getComputedStyle(label).webkitLineClamp === '3',
       enlarged: getComputedStyle(label).fontSize === '21px',
       noSideClip: label.scrollWidth <= label.clientWidth + 1
     }
-  })).toEqual({ wide: true, edges: true, icon: true, action: true, clamped: true, enlarged: true, noSideClip: true })
+  })).toEqual({ placed: true, edges: true, icon: true, action: true, clamped: true, enlarged: true, noSideClip: true })
 }
 
 for (const [width, height] of [[320, 222], [320, 223], [568, 160], [600, 230], [600, 231]]) {
@@ -174,10 +181,15 @@ for (const [width, height] of [[320, 222], [320, 223], [568, 160], [600, 230], [
           const { sent } = await threeNearby(page, view, nearby)
           await enlarge(page)
           const dots = page.locator(`.printer-more[aria-label$=" ${longName}"]:visible`).first()
-          await dots.tap()
           const row = page.getByTestId(view === 'cards' ? 'card-menu-estop' : 'menu-estop')
+          // Only a pointer opening pins a card beside its dots. Compare like openings.
+          await dots.press('Enter')
           await namedRow(row)
           const before = await row.boundingBox()
+          await page.keyboard.press('Escape')
+          await expect(row).toBeHidden()
+          await dots.tap()
+          await namedRow(row)
           await row.tap()
           await expect.poll(() => sent.length).toBeGreaterThan(0)
           expect([...new Set(sent)]).toEqual([nearby[1].at])
