@@ -1471,3 +1471,79 @@ describe('KAN-14567: the last check belongs to activation', () => {
     expect(config.apiUrl).toBe(MANAGED_API_URL)
   })
 })
+
+describe('KAN-14567: interrupted Bluetooth retries', () => {
+  it('KAN-14567: leaving during a silent radio answer clears the silence watch', async () => {
+    const { vm, component } = await play({ start: 'cloud', drops: [] })
+    const gate = barrier()
+    const borrow = vi.mocked(borrowCloudPrinter).getMockImplementation()!
+    vi.mocked(borrowCloudPrinter).mockImplementationOnce(async id => ({
+      ...await borrow(id),
+      fetch: async () => { await gate.wait; return new Response('{}') }
+    }))
+    bluetooth.useBluetoothFor(EID, fakePrinter().device)
+    chooseRouteMode(EID, 'ble')
+    await Vue.nextTick()
+    const start = vi.spyOn(globalThis, 'setInterval')
+    const clear = vi.spyOn(globalThis, 'clearInterval')
+    try {
+      vm.tryBluetoothAgain(EID, true)
+      await advance(100)
+      const watch = start.mock.calls.findIndex(call => call[1] === 250)
+      expect(watch).toBeGreaterThanOrEqual(0)
+      component.destroy()
+      await advance(0)
+      expect(clear).toHaveBeenCalledWith(start.mock.results[watch].value)
+      expect(activationState.switching).toBeNull()
+    } finally {
+      gate.release()
+      await advance(0)
+    }
+  })
+
+  it('KAN-14567: another page ends the wait between Bluetooth retries', async () => {
+    const { vm } = await play({ start: 'cloud', drops: [] })
+    bluetooth.useBluetoothFor(EID, fakePrinter().device)
+    chooseRouteMode(EID, 'ble')
+    await Vue.nextTick()
+    vm.mayRemake = () => true
+    const call = vi.spyOn(vm, 'connectCloud').mockResolvedValue(false)
+    bluetooth.noteBluetoothDropped(EID, 'lost')
+    await advance(100)
+    expect(call).toHaveBeenCalledOnce()
+    expect(vm.remaking).not.toBeNull()
+    noteAllPrinters()
+    await advance(0)
+    expect(vm.remaking).toBeNull()
+    await advance(8000)
+    expect(call).toHaveBeenCalledOnce()
+  })
+
+  it('KAN-14567: Connect on local network on the hosted dropped sheet supersedes Auto', async () => {
+    const { vm, client, sessions } = await play({ start: 'cloud', drops: [], via: 'secure', advertised: true })
+    vm.availability = () => ({ lan: true, cloud: false, ble: false })
+    bluetooth.useBluetoothFor(EID, fakePrinter().device)
+    bluetooth.noteBluetoothDropped(EID, 'lost')
+    client.connection?.close()
+    client.releaseTransportSocket()
+    const gate = barrier()
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(original).mockImplementationOnce(async () => {
+      await gate.wait
+      return new Response('{}')
+    }))
+    try {
+      await advance(4500)
+      expect(vm.droppedSheet?.choices[0].id).toBe('lan')
+      expect(vm.busyKey).toBe(EID)
+      const opening = vm.choose('lan')
+      await advance(0)
+      expect(routeMode(EID)).toBe('lan')
+      expect(sessions.at(-1)).toMatchObject({ way: 'lan', at: 4500 })
+      await opening
+    } finally {
+      gate.release()
+      await advance(0)
+    }
+  })
+})

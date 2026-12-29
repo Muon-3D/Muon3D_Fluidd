@@ -358,7 +358,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       const overBluetooth = !o.fromRadio && wantsBluetoothFor(printerId)
       /** A step of an open over Bluetooth, for whoever reads the trace. */
       const step = <T>(what: string, work: Promise<T>): Promise<T> => overBluetooth ? bluetoothTimed(what, work) : work
-      const heardOnly = <T>(work: Promise<T>): Promise<T> => overBluetooth ? whileHeard(printerId, work) : work
+      const heardOnly = <T>(work: Promise<T>): Promise<T> => overBluetooth ? whileHeard(printerId, work, o.move?.signal) : work
       // The printer Fluidd is on stays usable while the grant comes.
       const candidate = transport = o.fromRadio ? null : await borrowCloudPrinter(printerId)
       if (superseded() || (o.move && !o.mayTakeOver?.())) throw new SwitchSuperseded()

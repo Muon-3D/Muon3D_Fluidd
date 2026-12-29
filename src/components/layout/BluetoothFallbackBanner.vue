@@ -371,6 +371,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** The printer whose lost link is being made again, and what it is called. */
   remaking: { id: string, name: string } | null = null
+  cancelRemake: (() => void) | null = null
 
   get remakingSheet (): { name: string, line: string } | null {
     return this.remaking && {
@@ -401,7 +402,11 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const mine = this.remaking = { id, name }
     try {
       for (const wait of REMAKE_AFTER_MS) {
-        if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+        // KAN-14567: the wait belongs to this page, just like the open on either side.
+        if (wait && !await new Promise<boolean>(resolve => {
+          const timer = setTimeout(() => { this.cancelRemake = null; resolve(true) }, wait)
+          this.cancelRemake = () => { clearTimeout(timer); this.cancelRemake = null; resolve(false) }
+        })) return
         // A stop pressed as the link was lost may be going out over the connection a new one would replace.
         if (stopRunning() && !await stopsOver(() => !!bluetoothDropped(id))) return
         const e = this.entryFor(id)
@@ -725,6 +730,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** A press clears this printer's waits, including a trial which must not later put one back. */
   tryAgain (key: string) {
+    if (this.remaking?.id.toLowerCase() === key) this.cancelRemake?.()
     if (this.moving?.key === key) this.moving.cancel?.()
     if (this.failedDial?.key === key) this.failedDial = null
     if (this.trial?.key === key) this.trial = null
@@ -743,6 +749,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** The network is back: every backoff starts again, and the next look may try at once. */
   resetBackoff () {
+    this.cancelRemake?.()
     this.moving?.cancel?.()
     this.failedDial = null
     this.recentDrops = null
@@ -1113,7 +1120,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   mounted () {
     this.autoTimer = setInterval(() => this.autoTick(), AUTO_LOOK_MS)
-    this.stopOpenWatch = onOpenStarted(() => this.moving?.cancel(), true)
+    this.stopOpenWatch = onOpenStarted(() => {
+      this.cancelRemake?.()
+      this.moving?.cancel()
+    }, true)
     this.stopRetryWatch = onTryAgain(this.tryAgain)
     this.stopNetworkWatch = onNetworkBack(() => {
       if (this.moving?.controller.taken) return
@@ -1126,6 +1136,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   beforeDestroy () {
+    this.cancelRemake?.()
     this.moving?.cancel?.()
     autoRetry.current = null
     autoAwaiting.on = false
