@@ -2194,6 +2194,7 @@ src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: passes the url, hashes and 
 src/services/muon-cloud/__tests__/wt-wasm.spec.ts :: rejects "wt: unsupported" without the build
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: Home checks only unsaved candidates, once per list and only with permission
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a locally discovered setup card rechecks its private address without a service row
+src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a network change while another identity is pending discards the whole setup choice
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a public setup link checks each secure identity and takes just the new printer
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: a second new printer leaves the choice open and a changed identity loses its setup action
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: setup rejects another endpoint even with the same prefix and never probes a locked or foreign name

@@ -43,6 +43,8 @@ export async function findNewPrinters (prefix: string, signal?: AbortSignal, suf
     Vue.set(p, 'setup', setup)
     return { id, name: p.name, origin }
   }))
+  // Another identity may have kept us waiting through a network or account change.
+  if (signal?.aborted || list !== discoveryState.cloud) return []
   return checked.filter((target): target is SetupTarget => target !== null)
 }
 

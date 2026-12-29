@@ -1022,6 +1022,10 @@
       {
         "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
         "title": "KAN-14760: Home checks only unsaved candidates, once per list and only with permission"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: a network change while another identity is pending discards the whole setup choice"
       }
     ]
   }
