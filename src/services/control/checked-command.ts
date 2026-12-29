@@ -137,23 +137,30 @@ export async function checkedCommand (vm: CommandClient, script: string, options
   }
 
   const move = moves.find(m => m.action === 'home') ?? moves[0]
+  let sent: boolean
   if (move?.action) {
     const action = starts ? (move.action === 'home_xy' ? 'print_xy' : 'print_home') : move.action
-    return runMovement(vm, action, send, {
+    sent = await runMovement(vm, action, send, {
       label: starts ? '' : options.label || macroTitle(move.name) || 'app.fitted.move',
       uncertain: moves.some(m => m.uncertain),
       expired,
       refusal: ready,
       refuse
     })
-  }
-  if (starts && !atWork(status(), vm.printerState) && missingFor(status(), 'print').length) {
+  } else if (starts && !atWork(status(), vm.printerState) && missingFor(status(), 'print').length) {
     if (expired()) return refuse(LATE_MOVE)
-    return new Promise(resolve => {
+    sent = await new Promise<boolean>(resolve => {
       needParts(status(), 'print', late => resolve(send(late)), '', reason => {
         resolve(mark === interruptMark() && (reason || urgent.length) ? refuse(reason || 'The start was not confirmed.') : false)
       })
     })
+  } else {
+    sent = await send(expired)
   }
-  return send(expired)
+  // A separate interrupt retires the wait. Explain a partial send only on
+  // the original line, without a toast or replacing the newer action's words.
+  if (!sent && urgent.length && mark !== interruptMark() && !vm.commandRefusal && current()) {
+    vm.commandRefusal = 'The rest was not sent. A stop, pause or cancellation interrupted it.'
+  }
+  return sent
 }
