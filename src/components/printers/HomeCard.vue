@@ -261,10 +261,11 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     Object.assign(facts, none)
     Object.assign(connectionFacts, none)
   }
+  const print = tile.state === 'printing' || tile.state === 'paused' ? tile.state : undefined
+  const current = offline ? 'offline' : print ?? (canStart(tile) ? 'idle' : 'offline')
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
-    state: noAccess ? 'offline' : tile.lastPrint ?? (offline ? 'offline'
-      : tile.state === 'printing' || tile.state === 'paused' ? tile.state : canStart(tile) ? 'idle' : 'offline'),
+    state: noAccess ? 'offline' : tile.lastPrint ?? current,
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
     hasConnection: true,

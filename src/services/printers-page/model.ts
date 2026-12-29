@@ -155,6 +155,7 @@ export class ConnectingWatch {
   beginPage () {
     this.relayDue = null
   }
+
   /** The keys read since the last sweep. */
   private touched = new Set<string>()
 
@@ -413,7 +414,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   if (relay && !invalid && age < 30000) src.connecting?.watchRelay(last.updatedAt + 30000)
   const lastPrint = last?.lastContactAt && !last.reachable && !e.lan && !e.route && e.active !== 'local' &&
     (state === 'offline' || state === 'reconnecting' || state === 'unreachable') &&
-    (last.state === 'printing' || last.state === 'paused') ? last.state : undefined
+    (last.state === 'printing' || last.state === 'paused')
+    ? last.state
+    : undefined
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
   const startBlocked = state === 'ready' && e.active !== 'local' && !foreign &&
