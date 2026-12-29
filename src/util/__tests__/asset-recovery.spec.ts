@@ -97,4 +97,29 @@ describe('asset recovery', () => {
     expect(location.href).toBe('https://app.muon3d.com/boxwood/jobs?tab=a#frag')
     expect(api.muonStripCacheBust(env)).toBe(false)
   })
+
+  it.each([
+    'https://app.muon3d.com/account?return=%2Fash%2Ffiles%3Fdir%3Da%20b#top',
+    'https://app.muon3d.com/account/privacy?export=exp_Ab-1_x%2By%3D',
+    'https://app.muon3d.com/jobs?a=1+2&flag&b=%7E',
+    'https://app.muon3d.com/jobs?my_r=5&x_r=6',
+    'https://app.muon3d.com/jobs'
+  ])('KAN-14243: the reload and the strip leave every other character of the address alone: %s', async href => {
+    const { env, location } = makeEnv()
+    location.href = href
+    await api.muonAssetRecovery(env)
+    const [path, hash = ''] = href.split('#')
+    expect(location.href).toBe(`${path}${path.includes('?') ? '&' : '?'}_r=1000000${hash && `#${hash}`}`)
+    expect(api.muonStripCacheBust(env)).toBe(true)
+    expect(location.href).toBe(href)
+  })
+
+  it('KAN-14243: an old mark is replaced, wherever it stands', async () => {
+    for (const [from, to] of [['?_r=1&x=a%20b', '?x=a%20b&_r=1000000'], ['?x=1&_r=2&y=3', '?x=1&y=3&_r=1000000'], ['?_r=9', '?_r=1000000']]) {
+      const { env, location } = makeEnv()
+      location.href = 'https://app.muon3d.com/jobs' + from
+      await api.muonAssetRecovery(env)
+      expect(location.href).toBe('https://app.muon3d.com/jobs' + to)
+    }
+  })
 })
