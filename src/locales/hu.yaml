@@ -13,6 +13,7 @@ app:
     moved: "Lehet, hogy a nyomtató másik Wi-Fi-hálózatra váltott."
     restartIdle: "Csak akkor kapcsold ki, majd be, ha még mindig tétlen."
     internet: "Az interneten elérhető, ezen a hálózaton nem"
+    unchecked: "Még nincs ellenőrizve"
     checking: "Ellenőrzés"
     silent: "Innen nem érhető el"
     blocked: "Helyi hozzáférés tiltva"

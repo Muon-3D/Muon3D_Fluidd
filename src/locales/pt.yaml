@@ -13,6 +13,7 @@ app:
     moved: "A impressora pode ter mudado de rede Wi-Fi."
     restartIdle: "Desligue-a e volte a ligá-la apenas se ainda estiver inativa."
     internet: "Online pela Internet, fora desta rede"
+    unchecked: "Ainda não verificado"
     checking: "A verificar"
     silent: "Inacessível daqui"
     blocked: "Acesso local bloqueado"

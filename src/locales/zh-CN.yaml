@@ -13,6 +13,7 @@ app:
     moved: "打印机可能更换了 Wi-Fi。"
     restartIdle: "仅当打印机仍处于空闲状态时，才可关机后再开机。"
     internet: "通过互联网在线，不在此网络中"
+    unchecked: "尚未检查"
     checking: "正在检查"
     silent: "从这里无法连接"
     blocked: "本地访问被阻止"

@@ -13,6 +13,7 @@ app:
     moved: "Die drukker het dalk van Wi-Fi verander."
     restartIdle: "Skakel dit net af en weer aan as dit steeds ledig is."
     internet: "Aanlyn via die internet, nie op hierdie netwerk nie"
+    unchecked: "Nog nie nagegaan nie"
     checking: "Kontroleer tans"
     silent: "Nie van hier af bereikbaar nie"
     blocked: "Plaaslike toegang geblokkeer"

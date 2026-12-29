@@ -5,7 +5,7 @@ import { triesOf } from './secure-tries'
 
 export type LocalAccess = PermissionState | 'unknown' | null
 
-export function listingText (key: 'moved' | 'restartIdle' | 'internet' | 'checking' | 'silent' | 'blocked' | 'permission' | 'unsupported' | 'unsaved' | 'hotspot' | 'help' | 'title', name = ''): string {
+export function listingText (key: 'moved' | 'restartIdle' | 'internet' | 'unchecked' | 'checking' | 'silent' | 'blocked' | 'permission' | 'unsupported' | 'unsaved' | 'hotspot' | 'help' | 'title', name = ''): string {
   return i18n.t(`app.listing.${key}`, { name }).toString()
 }
 
@@ -34,7 +34,7 @@ export function listingLabel (row: CloudNearbyPrinter, access?: LocalAccess): st
   const { here, lan, name } = triesOf(row.printerId)
   if (access === 'denied' || name === 'blocked') return listingText('blocked')
   if (row.identityCheck === 'checking' || name === 'asking' || lan === 'asking' || here === 'asking') return listingText('checking')
-  return listingLimit(row.printerId, access) ?? listingText(listingFailed(row) ? 'silent' : 'checking')
+  return listingLimit(row.printerId, access) ?? listingText(listingFailed(row) ? 'silent' : 'unchecked')
 }
 
 /** These ranges are also ordinary LANs. Neither silence nor another printer answering proves a different network. */

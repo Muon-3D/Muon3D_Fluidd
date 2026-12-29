@@ -13,6 +13,7 @@ app:
     moved: "It may have changed its Wi-Fi."
     restartIdle: "Switch it off and on again only if it is still idle."
     internet: "Online through the internet, not on this network"
+    unchecked: "Not checked yet"
     checking: "Checking"
     silent: "Not reachable from here"
     blocked: "Local access blocked"

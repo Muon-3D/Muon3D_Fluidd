@@ -13,6 +13,7 @@ app:
     moved: "La stampante potrebbe aver cambiato rete Wi-Fi."
     restartIdle: "Spegnila e riaccendila solo se è ancora inattiva."
     internet: "Online via Internet, fuori da questa rete"
+    unchecked: "Non ancora verificata"
     checking: "Verifica in corso"
     silent: "Non raggiungibile da qui"
     blocked: "Accesso locale bloccato"

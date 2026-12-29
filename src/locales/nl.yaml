@@ -13,6 +13,7 @@ app:
     moved: "De printer is mogelijk van wifinetwerk veranderd."
     restartIdle: "Zet de printer alleen uit en weer aan als die nog steeds inactief is."
     internet: "Online via internet, buiten dit netwerk"
+    unchecked: "Nog niet gecontroleerd"
     checking: "Controleren"
     silent: "Vanaf hier niet bereikbaar"
     blocked: "Lokale toegang geblokkeerd"

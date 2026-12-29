@@ -13,6 +13,7 @@ app:
     moved: "Tiskárna možná změnila síť Wi-Fi."
     restartIdle: "Vypněte ji a znovu zapněte, jen pokud je stále nečinná."
     internet: "Online přes internet, mimo tuto síť"
+    unchecked: "Zatím neověřeno"
     checking: "Ověřování"
     silent: "Odtud nedostupná"
     blocked: "Místní přístup blokován"

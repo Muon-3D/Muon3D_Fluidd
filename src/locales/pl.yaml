@@ -13,6 +13,7 @@ app:
     moved: "Drukarka mogła zmienić sieć Wi-Fi."
     restartIdle: "Wyłącz ją i włącz ponownie tylko wtedy, gdy nadal jest bezczynna."
     internet: "Online przez internet, poza tą siecią"
+    unchecked: "Jeszcze nie sprawdzono"
     checking: "Sprawdzanie"
     silent: "Stąd niedostępna"
     blocked: "Dostęp lokalny zablokowany"

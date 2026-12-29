@@ -428,7 +428,7 @@ import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { pageHead, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords, type PageHead } from '@/services/muon-cloud/why-not-secure'
 import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
-import { hotspotPossible, listingFailed, listingLimit, listingText, type LocalAccess } from '@/services/muon-cloud/listing'
+import { hotspotPossible, listingFailed, listingLabel, listingLimit, listingText, type LocalAccess } from '@/services/muon-cloud/listing'
 import { CLOUD_NEARBY_TTL_MS, hasLiveLocalEvidence, presenceClock } from '@/services/muon-cloud/local-presence'
 import { PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
 import { discoveryState, localNetworkPermission } from '@/services/muon-cloud/discovery'
@@ -528,7 +528,7 @@ export default class PrinterOpening extends Vue {
     }
     if (!listed) return null
     const failed = this.plain?.reach === 'no' || listingFailed(row)
-    const title = listingLimit(id, access) ?? (access === null || !failed ? listingText('checking') : listingText('title', listed.name.split(/\s*·\s*/)[0]))
+    const title = listingLimit(id, access) ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
     const hint = hotspotPossible(row.localAddrs) ? listingText('hotspot') : ''
     return { title, line: [hint, listingText('help')].filter(Boolean).join(' ') }
   }

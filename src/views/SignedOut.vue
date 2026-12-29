@@ -268,18 +268,19 @@ export default class SignedOut extends Vue {
       const offered = new Set('WebTransport' in window ? printers.filter(p => parseWt(p.wt)).map(p => p.printer_id) : [])
       if (offered.size) refreshCloudNearby().catch(() => {})
       this.nearby = printers
-        .map(p => ({ id: p.printer_id, name: p.name, host: nearbyHost(p.local_addrs ?? []) ?? '', status: listingText('checking'), secureName: secureNameOf(p) }))
+        .map(p => ({ id: p.printer_id, name: p.name, host: nearbyHost(p.local_addrs ?? []) ?? '', status: listingText('unchecked'), secureName: secureNameOf(p) }))
       // The service supplies candidates. This page hasn't read their status over HTTPS.
       if (pageIsSecure()) {
         const access = await localNetworkPermission()
-        for (const printer of this.nearby) printer.status = listingLimit(printer.id, access) ?? listingText('checking')
+        for (const printer of this.nearby) printer.status = listingLimit(printer.id, access) ?? listingText('unchecked')
         return
       }
       await Promise.all(this.nearby.map(async printer => {
         if (!printer.host) {
-          printer.status = listingText('checking')
+          printer.status = listingText('unchecked')
           return
         }
+        printer.status = listingText('checking')
         const health = await printerHealth(`http://${printer.host}`)
         printer.status = printerStatusWord(health?.state ?? null)
       }))

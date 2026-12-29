@@ -13,6 +13,7 @@ app:
     moved: "打印機可能已更換 Wi-Fi。"
     restartIdle: "僅在打印機仍處於閒置狀態時，才可關機再開機。"
     internet: "透過互聯網連線，不在此網絡中"
+    unchecked: "尚未檢查"
     checking: "正在檢查"
     silent: "從這裏無法連線"
     blocked: "本機存取被封鎖"

@@ -13,6 +13,7 @@ app:
     moved: "Yazıcı Wi-Fi ağını değiştirmiş olabilir."
     restartIdle: "Yalnızca hâlâ boştaysa kapatıp tekrar açın."
     internet: "İnternet üzerinden çevrimiçi, bu ağda değil"
+    unchecked: "Henüz kontrol edilmedi"
     checking: "Kontrol ediliyor"
     silent: "Buradan erişilemiyor"
     blocked: "Yerel erişim engellendi"

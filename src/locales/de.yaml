@@ -13,6 +13,7 @@ app:
     moved: "Der Drucker hat möglicherweise das WLAN gewechselt."
     restartIdle: "Schalte ihn nur aus und wieder ein, wenn er noch im Leerlauf ist."
     internet: "Über das Internet online, nicht in diesem Netzwerk"
+    unchecked: "Noch nicht geprüft"
     checking: "Wird geprüft"
     silent: "Von hier nicht erreichbar"
     blocked: "Lokaler Zugriff blockiert"

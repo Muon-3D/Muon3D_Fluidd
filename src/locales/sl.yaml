@@ -13,6 +13,7 @@ app:
     moved: "Tiskalnik je morda zamenjal omrežje Wi-Fi."
     restartIdle: "Izklopite in znova vklopite tiskalnik le, če še vedno miruje."
     internet: "Povezan prek interneta, zunaj tega omrežja"
+    unchecked: "Še ni preverjeno"
     checking: "Preverjanje"
     silent: "Od tu ni dosegljiv"
     blocked: "Lokalni dostop blokiran"
