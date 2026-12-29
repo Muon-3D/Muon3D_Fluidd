@@ -45,7 +45,7 @@ function selector (path = '/', uploads: Array<{ complete: boolean, cancelled: bo
   return { wrapper, push, trigger, row, key, qr, route }
 }
 
-// The phone app has no address yet, so the list hides it: the code's behaviour is tried against a list that has one.
+// Also exercise a deployment where the phone app has no address.
 vi.mock('@/services/suite/muon-products.json', async importOriginal => {
   const real = (await importOriginal<{ default: { products: Array<{ id: string, address: string | null }> } }>()).default
   const products = real.products.map(p => p.id === 'app' ? { ...p, get address () { return state.app ? 'https://muon3d.com/app' : null } } : p)
@@ -69,7 +69,7 @@ afterEach(async () => {
 describe('SuiteSelector', () => {
   const internet = 'These need the internet.'
 
-  it('shows a single offline line only in the printer menu and keeps Library separate through recovery', async () => {
+  it('shows a single offline line only in the printer menu and keeps Discover separate through recovery', async () => {
     const { wrapper, trigger, row, key, push } = selector('/printer', [], false)
     try {
       window.dispatchEvent(new Event('offline'))
@@ -80,14 +80,14 @@ describe('SuiteSelector', () => {
       window.dispatchEvent(new Event('online'))
       await Vue.nextTick()
       expect(wrapper.text()).not.toContain(internet)
-      expect(document.activeElement).toBe(row('library').element)
+      expect(document.activeElement).toBe(row('discover').element)
       window.dispatchEvent(new Event('offline'))
       await Vue.nextTick()
       expect(wrapper.get('[role=menu]').text()).toContain(internet)
-      const library = row('library')
-      library.element.addEventListener('click', e => e.preventDefault(), { once: true })
-      await library.trigger('click')
-      expect(library.attributes('target')).toBe('_blank')
+      const discover = row('discover')
+      discover.element.addEventListener('click', e => e.preventDefault(), { once: true })
+      await discover.trigger('click')
+      expect(discover.attributes('target')).toBe('_blank')
       expect(push).not.toHaveBeenCalled()
       expect(wrapper.text()).not.toContain(internet)
     } finally {
@@ -131,7 +131,7 @@ describe('SuiteSelector', () => {
       noteCloudUnreachable()
       await trigger.trigger('click')
       expect(wrapper.text()).not.toContain(internet)
-      expect(row('library').attributes('target')).toBeUndefined()
+      expect(row('discover').attributes('target')).toBeUndefined()
       expect(changed).not.toHaveBeenCalled()
     } finally {
       unwatch()
@@ -144,10 +144,10 @@ describe('SuiteSelector', () => {
   it('keeps printer-served Control open for every product and staff link even when idle', async () => {
     const { wrapper, trigger, row, push } = selector('/printer/slice', [], false)
     await trigger.trigger('click')
-    expect(row('library').attributes('target')).toBe('_blank')
+    expect(row('discover').attributes('target')).toBe('_blank')
     signIn('admin')
     await Vue.nextTick()
-    for (const id of ['library', 'design', 'slicer', 'store', 'fleet', 'admin', 'observability']) {
+    for (const id of ['discover', 'design', 'slicer', 'store', 'fleet', 'admin', 'observability']) {
       const link = row(id)
       expect(link.element.tagName, id).toBe('A')
       expect(link.attributes(), id).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' })
@@ -159,7 +159,7 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
-  it('offers Library and Slicer as native links reachable by keyboard even within Slice', async () => {
+  it('offers Discover and Slicer as native links reachable by keyboard even within Slice', async () => {
     const { wrapper, trigger, row, key, push } = selector('/slice')
     await trigger.trigger('click')
     expect(row('control').attributes('aria-current')).toBe('page')
@@ -169,10 +169,10 @@ describe('SuiteSelector', () => {
     expect(row('slicer').attributes('target')).toBeUndefined()
     expect(document.activeElement).toBe(row('control').element)
     await key('ArrowDown')
-    const library = row('library')
-    expect(document.activeElement).toBe(library.element)
-    expect(library.attributes()).toMatchObject({ href: 'https://library.muon3d.com/', 'aria-label': 'Library Models to print' })
-    expect(library.attributes('target')).toBeUndefined()
+    const discover = row('discover')
+    expect(document.activeElement).toBe(discover.element)
+    expect(discover.attributes()).toMatchObject({ href: 'https://library.muon3d.com/discover', 'aria-label': 'Discover Models to print' })
+    expect(discover.attributes('target')).toBeUndefined()
     await key('ArrowDown')
     expect(document.activeElement).toBe(row('design').element)
     await key('ArrowDown')
@@ -230,7 +230,7 @@ describe('SuiteSelector', () => {
     await trigger.trigger('click')
     const rows = () => wrapper.findAll('[role="menuitem"]').wrappers
     const seen = (row: ReturnType<typeof rows>[number]) => row.text().replace(/\s+/g, ' ')
-    expect(rows().map(seen)).toContain('Library Models to print')
+    expect(rows().map(seen)).toContain('Discover Models to print')
     expect(rows().map(row => row.attributes('aria-label'))).toEqual(rows().map(seen))
     // Said once: the explanation is in the name, so it is no description as well.
     expect(wrapper.find('[role="menu"] [aria-describedby]').exists()).toBe(false)
@@ -248,10 +248,10 @@ describe('SuiteSelector', () => {
   })
 
   it('opens a new tab, and says why, while leaving would lose an upload, a Bluetooth connection or an unconfirmed stop', async () => {
-    const newTab = { target: '_blank', rel: 'noopener', 'aria-label': 'Library Models to print, opens in a new tab' }
+    const newTab = { target: '_blank', rel: 'noopener', 'aria-label': 'Discover Models to print, opens in a new tab' }
     const busy = selector('/', [{ complete: false, cancelled: false }])
     await busy.trigger.trigger('click')
-    expect(busy.row('library').attributes()).toMatchObject(newTab)
+    expect(busy.row('discover').attributes()).toMatchObject(newTab)
     expect(busy.row('slicer').attributes()).toMatchObject({
       href: 'https://slicer.muon3d.com/',
       target: '_blank',
@@ -264,24 +264,24 @@ describe('SuiteSelector', () => {
     const { wrapper, trigger, row } = selector('/', [{ complete: true, cancelled: false }, { complete: false, cancelled: true }])
     await trigger.trigger('click')
     const note = () => wrapper.find('[data-tid="suite-menu-note"]')
-    expect(row('library').attributes('target')).toBeUndefined()
+    expect(row('discover').attributes('target')).toBeUndefined()
     expect(note().exists()).toBe(false)
     // It changes under an open menu too.
     radio.link!.up = true
     await Vue.nextTick()
-    expect(row('library').attributes()).toMatchObject(newTab)
+    expect(row('discover').attributes()).toMatchObject(newTab)
     expect(note().text()).toContain('Bluetooth')
     for (const phase of ['sending', 'failed'] as const) {
       stopState.phase = phase
       await Vue.nextTick()
-      expect(row('library').attributes(), phase).toMatchObject(newTab)
+      expect(row('discover').attributes(), phase).toMatchObject(newTab)
       // The stop comes first, whatever else is under way.
       expect(note().text(), phase).toContain('emergency stop')
     }
     stopState.phase = 'idle'
     radio.link!.up = false
     await Vue.nextTick()
-    expect(row('library').attributes('target')).toBeUndefined()
+    expect(row('discover').attributes('target')).toBeUndefined()
     wrapper.destroy()
   })
 
@@ -294,7 +294,7 @@ describe('SuiteSelector', () => {
   ])('opens a new tab at the click when %s', async (_, begin) => {
     const { wrapper, trigger, row } = selector()
     await trigger.trigger('click')
-    const link = row('library').element
+    const link = row('discover').element
     expect(link.getAttribute('target')).toBeNull()
     begin()
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -306,14 +306,14 @@ describe('SuiteSelector', () => {
   it('leaves no way to follow a row without a click: it cannot be dragged to another place', async () => {
     const { wrapper, trigger, row } = selector()
     await trigger.trigger('click')
-    expect(row('library').attributes('draggable')).toBe('false')
+    expect(row('discover').attributes('draggable')).toBe('false')
     wrapper.destroy()
   })
 
   it('follows the link in this tab at a click with nothing to lose', async () => {
     const { wrapper, trigger, row } = selector()
     await trigger.trigger('click')
-    const link = row('library').element
+    const link = row('discover').element
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     expect(link.getAttribute('target')).toBeNull()
     wrapper.destroy()
@@ -350,7 +350,7 @@ describe('SuiteSelector', () => {
     const { wrapper, trigger, row, key, push } = selector()
     await trigger.trigger('click')
     const ids = () => wrapper.findAll('[role="menuitem"]').wrappers.map(w => w.element.getAttribute('data-tid')?.slice('suite-item-'.length))
-    const regular = ['control', 'library', 'design', 'slicer', 'store']
+    const regular = ['control', 'discover', 'design', 'slicer', 'store']
     expect(ids()).toEqual(regular)
     signIn('admin')
     await Vue.nextTick()

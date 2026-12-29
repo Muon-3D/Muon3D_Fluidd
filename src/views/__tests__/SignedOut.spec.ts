@@ -45,8 +45,8 @@ describe('nearby printer state after signing out', () => {
     expect(w.get('[aria-label="Muon3D home"]').text()).toBe('Back to Control')
     expect(header.find('[data-tid=account]').exists()).toBe(false)
     await header.get('[data-tid=suite-selector]').trigger('click')
-    expect(header.findAll('[role=menuitem]').length).toBe(5)
-    expect(header.get('[data-tid=suite-item-library]').attributes('target')).toBe('_blank')
+    expect(header.findAll('[role=menuitem]').length).toBe(6)
+    expect(header.get('[data-tid=suite-item-discover]').attributes('target')).toBe('_blank')
     expect(header.get('[data-tid=suite-item-slicer]').attributes()).toMatchObject({
       href: 'https://slicer.muon3d.com/', target: '_blank', rel: 'noopener noreferrer'
     })

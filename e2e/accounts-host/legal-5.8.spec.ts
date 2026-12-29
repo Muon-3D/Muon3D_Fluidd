@@ -94,7 +94,7 @@ test('public documents offer the Account switcher, sign-in and the sign-up retur
   await page.evaluate(() => document.fonts.ready)
   expect(await bar.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
   await selector.click()
-  await expect(bar.getByRole('menuitem')).toHaveCount(5)
+  await expect(bar.getByRole('menuitem')).toHaveCount(6)
   await page.keyboard.press('Escape')
   await signIn.click()
   await expect(page).toHaveURL(/\/signin$/)

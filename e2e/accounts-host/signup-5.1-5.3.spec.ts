@@ -121,7 +121,7 @@ function signUpCases () {
     await expect(page.getByRole('link', { name: /Add a printer/ })).toHaveAttribute('href', 'https://control.muon3d.com/')
     await expect(page.locator('.welcome-qr svg')).toBeVisible()
     await expect(page.getByText('Your MUON3D account is ready.')).toBeVisible()
-    await expect(page.getByRole('link', { name: /Browse the Library/ })).toHaveAttribute('href', 'https://library.muon3d.com')
+    await expect(page.getByRole('link', { name: /Discover models/ })).toHaveAttribute('href', 'https://library.muon3d.com/discover')
     await button(page, 'Continue to Muon3D Control').click()
     await expect.poll(() => state.handoffs.length).toBe(1)
     expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe('/account')
