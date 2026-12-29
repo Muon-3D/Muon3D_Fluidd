@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Sin datos"
-    off: "Apagado"
+    noPlate: "Sin placa"
+    hot: "Caliente"
+    chamber: "Cámara"
+    "off": "Apagado"
     heating: "Calentando"
     cooling: "Enfriando"
     holding: "En objetivo"

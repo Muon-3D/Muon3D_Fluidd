@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Sem dados"
-    off: "Desligado"
+    noPlate: "Sem placa"
+    hot: "Quente"
+    chamber: "Câmara"
+    "off": "Desligado"
     heating: "A aquecer"
     cooling: "A arrefecer"
     holding: "No alvo"

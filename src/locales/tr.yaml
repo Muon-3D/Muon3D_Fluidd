@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Bilinmiyor"
-    off: "Kapalı"
+    noPlate: "Plaka yok"
+    hot: "Sıcak"
+    chamber: "Hazne"
+    "off": "Kapalı"
     heating: "Isınıyor"
     cooling: "Soğuyor"
     holding: "Hedefte"

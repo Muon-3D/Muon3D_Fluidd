@@ -1,3 +1,5 @@
+import { HOT_C as HEATER_HOT_WARN_C } from './heat-limit'
+
 /** Display only. Firmware, extrusion, update and shutdown limits are separate. */
 export interface HeaterSample {
   temperature?: number | null;
@@ -8,13 +10,13 @@ export interface HeaterSample {
 export interface HeaterTile {
   temperature: number | null;
   target: number | null;
-  status: 'unknown' | 'off' | 'heating' | 'cooling' | 'at temperature';
+  status: 'unknown' | 'off' | 'heating' | 'cooling' | 'at temperature' | 'hot' | 'noPlate';
   progress: number;
   /** A retained value is never the current temperature. */
   old?: number;
 }
 
-export const HEATER_HOT_WARN_C = 50
+export { HEATER_HOT_WARN_C }
 export const HEATER_DEADBAND_C = 2
 /** During a print allow for the fan or a layer change (KAN-2499). */
 export const HEATER_PRINTING_DEADBAND_C = 8
@@ -27,7 +29,7 @@ export function heaterTile (temperature: HeaterSample['temperature'], target: He
     return { temperature: null, target: !stale && finite(target) && target >= 0 ? target : null, status: 'unknown', progress: 0, old: stale && finite(temperature) ? temperature : undefined }
   }
   if (target === 0) {
-    const hot = temperature > HEATER_HOT_WARN_C - (wasHot ? HEATER_DEADBAND_C : 0)
+    const hot = temperature >= HEATER_HOT_WARN_C || (wasHot && temperature > HEATER_HOT_WARN_C - HEATER_DEADBAND_C)
     return { temperature, target, status: hot ? 'cooling' : 'off', progress: 0 }
   }
   const progress = Math.min(1, Math.max(0, (temperature - ambient) / Math.max(1, target - ambient)))
@@ -42,8 +44,11 @@ export class HeaterHistory {
   read (key: string, sample: HeaterSample | null | undefined, printing = false, stale = false): HeaterTile {
     const r = heaterTile(sample?.temperature, sample?.target, undefined, printing, this.hot.has(key), stale || sample?.stale)
     if (r.status !== 'unknown') {
-      if (r.target === 0 && r.status === 'cooling') this.hot.add(key)
-      else this.hot.delete(key)
+      if (r.target === 0 && r.status === 'cooling') {
+        this.hot.add(key)
+        // A passive chamber can still be warming from the bed.
+        if (/chamber/i.test(key)) return { ...r, status: 'hot' }
+      } else this.hot.delete(key)
     }
     return r
   }
@@ -81,7 +86,7 @@ export function liveHeater (store: HeaterStore, key: string, sample?: HeaterSamp
 }
 
 const labels = {
-  unknown: 'Unknown', off: 'Off', heating: 'Heating', cooling: 'Cooling', holding: 'At temperature', old: 'Old', nozzle: 'Nozzle', bed: 'Bed'
+  noPlate: 'No plate', hot: 'Hot', chamber: 'Chamber', unknown: 'Unknown', off: 'Off', heating: 'Heating', cooling: 'Cooling', holding: 'At temperature', old: 'Old', nozzle: 'Nozzle', bed: 'Bed'
 }
 
 export type Translator = { $i18n?: { t: (key: string) => unknown } }
@@ -93,6 +98,7 @@ export function heaterWord (vm: Translator, word: keyof typeof labels): string {
 /** The same text for visible values, legend buttons and accessible descriptions. */
 export function heaterText (vm: Translator, r: HeaterTile, decimals = 1) {
   const label = heaterWord(vm, r.status === 'at temperature' ? 'holding' : r.status)
+  if (r.status === 'noPlate') return { label, value: '—', state: label, old: '', text: label, withTarget: label }
   const value = r.temperature === null ? '—' : `${r.temperature.toFixed(decimals)}°`
   const old = r.old === undefined ? '' : `${heaterWord(vm, 'old')} ${r.old.toFixed(decimals)}°`
   const state = old ? `${label} · ${old}` : label

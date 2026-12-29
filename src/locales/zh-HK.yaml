@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "未知"
-    off: "關閉"
+    noPlate: "沒有打印板"
+    hot: "高溫"
+    chamber: "腔室"
+    "off": "關閉"
     heating: "加熱中"
     cooling: "冷卻中"
     holding: "已達目標"

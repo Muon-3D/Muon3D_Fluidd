@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Неизвестно"
-    off: "Выкл."
+    noPlate: "Нет пластины"
+    hot: "Горячо"
+    chamber: "Камера"
+    "off": "Выкл."
     heating: "Нагрев"
     cooling: "Остывает"
     holding: "Цель достигнута"

@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Brak danych"
-    off: "Wył."
+    noPlate: "Brak płyty"
+    hot: "Gorące"
+    chamber: "Komora"
+    "off": "Wył."
     heating: "Grzanie"
     cooling: "Stygnie"
     holding: "U celu"

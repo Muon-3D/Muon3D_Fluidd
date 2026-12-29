@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Neznano"
-    off: "Izklop"
+    noPlate: "Brez plošče"
+    hot: "Vroče"
+    chamber: "Komora"
+    "off": "Izklop"
     heating: "Segreva"
     cooling: "Ohlaja se"
     holding: "Na cilju"

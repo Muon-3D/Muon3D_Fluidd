@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Ismeretlen"
-    off: "Ki"
+    noPlate: "Nincs lap"
+    hot: "Forró"
+    chamber: "Kamra"
+    "off": "Ki"
     heating: "Fűtés"
     cooling: "Hűl"
     holding: "Célhőfokon"

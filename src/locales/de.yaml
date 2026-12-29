@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Unbekannt"
-    off: "Aus"
+    noPlate: "Keine Platte"
+    hot: "Heiß"
+    chamber: "Bauraum"
+    "off": "Aus"
     heating: "Heizt"
     cooling: "Kühlt ab"
     holding: "Soll erreicht"

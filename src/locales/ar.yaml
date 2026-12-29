@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "غير معروف"
-    off: "متوقف"
+    noPlate: "لا توجد لوحة"
+    hot: "ساخن"
+    chamber: "الحجرة"
+    "off": "متوقف"
     heating: "تسخين"
     cooling: "تبريد"
     holding: "بلغ الهدف"

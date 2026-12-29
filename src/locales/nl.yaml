@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Onbekend"
-    off: "Uit"
+    noPlate: "Geen plaat"
+    hot: "Heet"
+    chamber: "Kamer"
+    "off": "Uit"
     heating: "Verwarmt"
     cooling: "Koelt af"
     holding: "Op temperatuur"

@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Inconnue"
-    off: "Arrêt"
+    noPlate: "Sans plateau"
+    hot: "Chaud"
+    chamber: "Enceinte"
+    "off": "Arrêt"
     heating: "Chauffe"
     cooling: "Refroidit"
     holding: "À température"

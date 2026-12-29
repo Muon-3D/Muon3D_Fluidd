@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Sconosciuta"
-    off: "Spento"
+    noPlate: "Piastra assente"
+    hot: "Caldo"
+    chamber: "Camera"
+    "off": "Spento"
     heating: "Riscalda"
     cooling: "Si raffredda"
     holding: "A temperatura"

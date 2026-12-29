@@ -1,7 +1,10 @@
 app:
   heater_state:
     unknown: "Neznámá"
-    off: "Vypnuto"
+    noPlate: "Bez podložky"
+    hot: "Horké"
+    chamber: "Komora"
+    "off": "Vypnuto"
     heating: "Ohřev"
     cooling: "Chladne"
     holding: "Na teplotě"
