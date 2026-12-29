@@ -1,10 +1,12 @@
 import { clearPlace } from '@/util/clear-place'
+import { HANDS_OFF_MS, layer, noticePress, stops } from './notice-press'
 
-const HANDS_OFF_MS = 600
 // A 40px action row and at least 40px of text, plus padding and gap.
 const MIN_HEIGHT = 96
+// A line of the scrollable title above the same actions.
+const COMPACT_HEIGHT = 80
 const dots = '.printer-more, [data-stop-menu], [data-tid="printer-page-menu-button"]'
-const layer = '.v-dialog__content, .v-menu__content, .home-card-menu'
+
 const menus = '[data-pinned], .menu-with-stop'
 const parts = `.app-header, ${menus}, ${dots}`
 
@@ -90,6 +92,7 @@ export function noticeRoom () {
   const root = document.documentElement
   const view = window.visualViewport
   let notice: HTMLElement | null = null
+  const press = noticePress()
   const down = new Set<number>()
   const pressed = new Set<Element>()
   let until = 0
@@ -151,20 +154,28 @@ export function noticeRoom () {
     // the first frame too, without waiting to show or announce the notice.
     const targets = [...pressed].filter(el => el.isConnected && el.closest(layer))
     if (held && targets.length) {
-      const keep = [...targets, ...document.querySelectorAll('[data-action="estop"], [data-tid="estop"], [data-tid="command-estop"], .command-bar__close')]
-        .map(el => el.getBoundingClientRect()).filter(r => r.height)
-      for (const h of [height, MIN_HEIGHT]) {
-        const free = clearPlace({ left, right: left + width, height: h }, { top, bottom }, keep)
+      const protectedRows = Array.from(document.querySelectorAll(`${stops}, .command-bar__close, ${menus}`))
+      const keep = protectedRows.map(el => el.getBoundingClientRect()).filter(r => r.height)
+      const all = [...keep, ...targets.map(el => el.getBoundingClientRect())]
+      const place = (height: number, rows: DOMRect[]) =>
+        clearPlace({ left, right: left + width, height }, { top, bottom }, rows)
+      // First keep every landing free, then let harmless rows give way.
+      // With no gap even for one line, move the layer below the compact notice.
+      for (const [h, rows] of [[height, all], [MIN_HEIGHT, all], [MIN_HEIGHT, keep], [COMPACT_HEIGHT, keep]] as const) {
+        height = h
+        const free = place(h, rows)
         if (free === null) continue
         pending = true
         y = free
-        height = h
         break
       }
     }
 
+    const arriving = !notice.style.height
     Object.assign(notice.style, { left: left + 'px', width: width + 'px', top: y + 'px', height: height + 'px' })
-    const edge = Math.ceil(notice.getBoundingClientRect().bottom)
+    const bounds = notice.getBoundingClientRect()
+    if (arriving) press.arrive(bounds)
+    const edge = Math.ceil(bounds.bottom)
     root.style.setProperty('--notice-edge', edge + 'px')
     root.style.setProperty('--notice-bottom', bottom + 'px')
     if (!pending) root.classList.add('has-notice')
@@ -173,7 +184,10 @@ export function noticeRoom () {
 
   // Listen even while idle, so a landing just before the first render counts.
   function release (event?: PointerEvent) {
-    if (event) down.delete(event.pointerId)
+    if (event) {
+      press.lift(event, pending)
+      down.delete(event.pointerId)
+    }
     if (down.size || Date.now() < until) return
     pressed.clear()
     if (!pending) return
@@ -182,6 +196,7 @@ export function noticeRoom () {
   }
 
   function land (event: PointerEvent) {
+    press.land(event)
     down.add(event.pointerId)
     if (event.target instanceof Element) {
       pressed.add(event.target.closest('button, [role="menuitem"], [role="option"]') ?? event.target)
@@ -192,6 +207,7 @@ export function noticeRoom () {
   }
 
   function blur () {
+    press.reset()
     down.clear()
     release()
   }
@@ -202,11 +218,13 @@ export function noticeRoom () {
   window.addEventListener('pointercancel', release, options)
   window.addEventListener('blur', blur)
 
-  const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
-    // A detached list menu can still be display:none when it joins the page.
-    if (entries?.some(entry => entry.target.matches(menus))) fitMenus()
-    measure()
-  })
+  const size = typeof ResizeObserver === 'undefined'
+    ? null
+    : new ResizeObserver(entries => {
+        // A detached list menu can still be display:none when it joins the page.
+        if (entries?.some(entry => entry.target.matches(menus))) fitMenus()
+        measure()
+      })
   function observe () {
     if (!notice) return
     size?.disconnect()
@@ -245,6 +263,7 @@ export function noticeRoom () {
   return {
     show,
     destroy () {
+      press.destroy()
       show(null)
       window.clearTimeout(timer)
       window.removeEventListener('pointerdown', land, options)
