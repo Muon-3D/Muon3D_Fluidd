@@ -55,6 +55,14 @@
       ]
     },
     {
+      "file": "connections/stop-after-refusal.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "connections/stop-late-permission.spec.ts",
       "browsers": [
         "chromium",

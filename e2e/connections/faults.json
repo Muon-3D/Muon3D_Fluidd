@@ -276,6 +276,10 @@
         "title": "KAN-12897 keeps the refusal when the browser grants permission after the 403"
       },
       {
+        "file": "e2e/connections/stop-after-refusal.spec.ts",
+        "title": "KAN-12897 shows a late answer and then who took the stop after a refusal"
+      },
+      {
         "file": "e2e/connections/stop-late-permission.spec.ts",
         "title": "KAN-12897 keeps the visible refusal after a late browser grant"
       }

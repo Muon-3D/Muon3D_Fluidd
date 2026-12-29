@@ -18,6 +18,7 @@ e2e/connections/free-connection.spec.ts :: KAN-14142: two tabs that ask in the s
 e2e/connections/no-own-address.spec.ts :: KAN-14059: a press on its card that fails leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the printer’s page that could not open it leads to no address of the printer’s own
 e2e/connections/no-own-address.spec.ts :: KAN-14059: the signed-out page that could not open it leads to no address of the printer’s own
+e2e/connections/stop-after-refusal.spec.ts :: KAN-12897 shows a late answer and then who took the stop after a refusal
 e2e/connections/stop-late-permission.spec.ts :: KAN-12897 keeps the visible refusal after a late browser grant
 e2e/connections/stop-own-connection.spec.ts :: KAN-14154: on a page over http a press reaches the printer and is confirmed, though no request is answered and the page has lost its connection
 e2e/connections/stop-own-connection.spec.ts :: KAN-14154: on the hosted page a press reaches the printer at its secure name and is confirmed, though no request is answered and the page has lost its connection
