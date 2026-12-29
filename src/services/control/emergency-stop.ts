@@ -1960,8 +1960,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       if (attempt.open) usedAWay()
       // From here on "nothing was sent" is not true any more: the words are those for a stop on its way.
       deniedThere = false
-      // A live way can send again after a refusal. Permission reported after the answer is not another send.
-      if (!attempt.came || attempt.stopped) attempt.refused = false
+      // A way that sends again after a refusal waits for an answer again.
+      attempt.refused = false
       sayAlso()
       reword()
     }
