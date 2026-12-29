@@ -5,7 +5,7 @@
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { WebSocketServer } from 'ws'
+import NodeSocket, { WebSocketServer } from 'ws'
 import { headerStop } from '../control/stop-press'
 import type { Page } from '@playwright/test'
 import { test, expect, goToAllPrinters, ready } from '../fixtures'
@@ -134,8 +134,8 @@ test('KAN-14567: the stop closes a half-open LAN trial and reaches the same host
       socket.resume()
       return
     }
-    sockets.handleUpgrade(req, socket, head, client => {
-      client.on('message', data => {
+    sockets.handleUpgrade(req, socket, head, (client: NodeSocket) => {
+      client.on('message', (data: Buffer) => {
         const { method, id } = JSON.parse(String(data))
         if (method === 'printer.emergency_stop') received = Date.now()
         client.send(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'server.muon.identity' ? identity : 'ok' }))
@@ -205,7 +205,7 @@ test('KAN-14567: the stop closes a half-open LAN trial and reaches the same host
     }
   } finally {
     trial?.destroy()
-    for (const client of sockets.clients) client.terminate()
+    for (const client of sockets.clients ?? []) client.terminate()
     sockets.close()
     server.close()
     server.closeAllConnections()
