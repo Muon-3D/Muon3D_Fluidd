@@ -9,7 +9,7 @@ import ControlMacros from '../ControlMacros.vue'
 import SetupPartsDialog from '@/components/setup/SetupPartsDialog.vue'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { clearPending, partsGate } from '@/services/setup-anim/gate'
-import { headStatus, releaseHandMove } from '@/services/control/safe-move'
+import { headStatus, releaseHandMove, scriptsInFlight } from '@/services/control/safe-move'
 import { clearHeld } from '@/services/control/hand-queue'
 import { httpClientActions } from '@/api/httpClientActions'
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
@@ -92,6 +92,7 @@ afterEach(() => {
   mounted.splice(0).forEach(w => w.destroy())
   clearHeld()
   releaseHandMove()
+  scriptsInFlight.count = 0
   clearPending()
   vi.restoreAllMocks()
   vi.clearAllMocks()
@@ -559,4 +560,86 @@ it.each([['toolhead', 'm1-pad-home'], ['toolhead', 'm1-pad-e'], ['plate', 'm1-ho
   await tick()
   expect(sent()).toEqual([])
   expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/too long/i), expect.anything())
+})
+
+describe('movement in the same submission as a start', () => {
+  const job = 'SDCARD_PRINT_FILE FILENAME=sample.gcode'
+  const script = 'G28\n' + job
+  const machine = () => ({ missing: { home_z: [] as string[], home_xy: [] as string[], print: ['filament_absent'] } })
+  const reply = (m = machine(), state = 'standby') => {
+    const answer = fresh(state, state === 'paused')
+    Object.assign(answer.data.result.status, { m1_machine: m })
+    return answer
+  }
+
+  it('uses the same final status and queue check for the entire remainder', async () => {
+    Vue.set(status, 'm1_machine', machine())
+    show(SetupPartsDialog, true)
+    const vm = show(Console).vm as any
+    const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(reply() as never)
+    vm.command = 'M107\n' + script
+    await vm.send()
+    expect(sent()).toEqual(['M107', script])
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks once about the union of the print and move parts', async () => {
+    const m = machine()
+    m.missing.home_xy = ['column_absent']
+    m.missing.print = ['plate_absent']
+    Vue.set(status, 'm1_machine', m)
+    const w = show(SetupPartsDialog, true)
+    const vm = show(Console).vm as any
+    const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(reply() as never)
+    vm.command = 'G28 X Y\n' + job
+    const pending = vm.send()
+    await tick()
+    expect(w.find('[data-tid="setup-parts-item-spine"]').exists()).toBe(true)
+    expect(w.find('[data-tid="setup-parts-item-plate"]').exists()).toBe(true)
+    m.missing.home_xy = []
+    await tick()
+    expect(w.find('[data-tid="parts-go"]').exists()).toBe(false)
+    m.missing.print = ['filament_absent']
+    await tick()
+    expect(read).not.toHaveBeenCalled()
+    const go = w.find('[data-tid="parts-go"]')
+    await go.trigger('pointerdown')
+    await go.trigger('click')
+    await pending
+    expect(sent()).toEqual(['G28 X Y\n' + job])
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['load cell', 'lost key', 'paused', 'other script', 'new plate', 'other tab'])('holds all movement on %s in the final start check', async reason => {
+    const m = machine()
+    Vue.set(status, 'm1_machine', m)
+    show(SetupPartsDialog, true)
+    const vm = show(Console).vm as any
+    const latest = machine()
+    if (reason === 'load cell') latest.missing.home_z = ['load_cell_fault']
+    if (reason === 'lost key') Reflect.deleteProperty(latest.missing, 'home_z')
+    const answer = reply(latest, reason === 'paused' ? 'paused' : 'standby')
+    let finish!: () => void
+    const queue = new Promise(resolve => { finish = () => resolve(answer) })
+    let queueRequested = false
+    // If a second status read follows a separate move read, the second
+    // answer must not be able to undo the checks on the first one.
+    vi.spyOn(httpClientActions, 'get').mockImplementation(((url: string) => {
+      if (url.includes('job_queue')) { queueRequested = true; return queue }
+      return Promise.resolve(queueRequested ? answer : reply())
+    }) as never)
+    vm.command = 'M107\n' + (reason === 'paused' ? 'G28\nM24' : script)
+    const sending = vm.send()
+    await tick()
+    expect(queueRequested).toBe(true)
+    if (reason === 'new plate') { m.missing.home_z = ['plate_absent']; m.missing.home_z = [] }
+    if (reason === 'other tab') window.dispatchEvent(new StorageEvent('storage', { key: 'parts-press' }))
+    if (reason === 'other script') scriptsInFlight.count++
+    finish()
+    await sending
+    expect(sent()).toEqual(['M107'])
+    expect(vm.commandRefusal).toContain('The rest was not sent.')
+    if (reason === 'load cell') expect(vm.commandRefusal).toMatch(/load cell/i)
+    if (reason === 'paused') expect(vm.commandRefusal).toMatch(/paused/i)
+  })
 })
