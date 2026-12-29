@@ -1,6 +1,6 @@
 import { networkState } from '@/services/connection/network'
-import { cloudUnreachable } from '@/services/muon-cloud/outage'
+import { recentCloudMiss } from '@/services/muon-cloud/outage'
 
 export function productNote (printerServed: boolean) {
-  return printerServed && (!networkState.online || cloudUnreachable()) ? 'These need the internet.' : undefined
+  return printerServed && (!networkState.online || recentCloudMiss()) ? 'These need the internet.' : undefined
 }

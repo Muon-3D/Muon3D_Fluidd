@@ -1,8 +1,8 @@
-import Vue from 'vue'
+import Vue, { watch } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { cloudState } from '@/services/muon-cloud/state'
-import { noteCloudReached, noteCloudUnreachable } from '@/services/muon-cloud/outage'
+import { cloudUnreachable, noteCloudReached, noteCloudUnreachable } from '@/services/muon-cloud/outage'
 import { stopMarks, stopState } from '@/services/control/emergency-stop'
 import { running } from '@/services/control/stop-running'
 import { countedSend } from '@/services/print-many/sends-running'
@@ -123,13 +123,18 @@ describe('SuiteSelector', () => {
 
   it('leaves hosted Control unchanged even offline with no cloud answer', async () => {
     const { wrapper, trigger, row } = selector()
+    // Existing connection banners read this on demand. Menu updates must not wake them.
+    const changed = vi.fn()
+    const unwatch = watch(cloudUnreachable, changed)
     try {
       window.dispatchEvent(new Event('offline'))
       noteCloudUnreachable()
       await trigger.trigger('click')
       expect(wrapper.text()).not.toContain(internet)
       expect(row('library').attributes('target')).toBeUndefined()
+      expect(changed).not.toHaveBeenCalled()
     } finally {
+      unwatch()
       wrapper.destroy()
       noteCloudReached()
       window.dispatchEvent(new Event('online'))

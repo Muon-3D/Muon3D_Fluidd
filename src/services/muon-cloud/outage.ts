@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 
 /**
  * Whether the Muon3D service is out of reach right now, so a Bluetooth open
@@ -8,26 +8,47 @@ import { ref } from 'vue'
  * (a real outage, a captive network). Any answer from the service clears it.
  */
 const OUTAGE_MEMORY_MS = 60_000
-const failedAt = ref(0)
+let failedAt = 0
+
+function remainingMs () {
+  return failedAt ? failedAt + OUTAGE_MEMORY_MS - Date.now() : 0
+}
+
+// Only the product menu subscribes. Connection and retry decisions still
+// read the clock on demand, without acquiring a new reactive dependency.
+let recentMiss: Ref<boolean> | undefined
 let expiry: ReturnType<typeof setTimeout> | undefined
 
-export function noteCloudUnreachable () {
-  failedAt.value = Date.now()
-  // Refresh an open menu even if there is no further request. Readers still
-  // check the clock in case the browser suspended the timer.
+function refreshMiss () {
+  if (!recentMiss) return
   clearTimeout(expiry)
-  expiry = setTimeout(noteCloudReached, OUTAGE_MEMORY_MS)
+  const remaining = remainingMs()
+  recentMiss.value = remaining > 0
+  if (remaining > 0) expiry = setTimeout(refreshMiss, remaining)
+}
+
+export function recentCloudMiss (): boolean {
+  if (!recentMiss) {
+    recentMiss = ref(false)
+    refreshMiss()
+  }
+  return recentMiss.value
+}
+
+export function noteCloudUnreachable () {
+  failedAt = Date.now()
+  refreshMiss()
 }
 
 export function noteCloudReached () {
-  clearTimeout(expiry)
-  expiry = undefined
-  failedAt.value = 0
+  if (!failedAt) return
+  failedAt = 0
+  refreshMiss()
 }
 
 export function cloudUnreachable (): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
-  return failedAt.value > 0 && Date.now() - failedAt.value < OUTAGE_MEMORY_MS
+  return remainingMs() > 0
 }
 
 /** For tests. */
