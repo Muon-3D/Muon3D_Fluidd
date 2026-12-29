@@ -206,6 +206,27 @@ describe('M1Live when the live view stops (KAN-13957)', () => {
     wrapper.destroy()
   })
 
+  it('disables the transition between the picture and canvas with animations off', () => {
+    const wrapper = shallowMount(M1Live, {
+      mocks,
+      computed: { dark: () => true, viewerSettings: () => ({ animate: false }) }
+    })
+    expect(wrapper.classes()).toContain('m1-live--still')
+    wrapper.destroy()
+  })
+
+  it.each(['stopped', 'offline'] as const)('labels the still picture as non-live when %s overrides a print', activity => {
+    const wrapper = shallowMount(M1Live, {
+      mocks,
+      propsData: { state: 'printing' },
+      computed: { dark: () => true, machine: () => ({ heard: true, activity }) }
+    })
+    expect(wrapper.vm.stillState).toBe('offline')
+    expect(wrapper.get('[data-tid="m1-still-status"]').text()).toBe(activity === 'stopped' ? 'Stopped · not live' : 'Not live')
+    expect(wrapper.emitted('old')?.at(-1)).toEqual([true])
+    wrapper.destroy()
+  })
+
   it('never says "Ready", nor a temperature, for a printer that has not reported', async () => {
     // The line is open, but nothing has come over it yet.
     const $store = { ...mocks.$store, state: { ...mocks.$store.state, socket: { open: true, acceptingNotifications: false } } }
