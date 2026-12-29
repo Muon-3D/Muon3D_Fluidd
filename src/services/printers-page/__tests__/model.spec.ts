@@ -647,3 +647,22 @@ it('counts a grouped offline printer once and preserves its last successful LAN 
   expect(page.offline).toHaveLength(0)
   expect(page.groups[0].tiles[0].lastContactAt).toBe(20)
 })
+
+it('keeps unrounded heat history separate per printer and sensor, including across a lost poll', () => {
+  const history = new Map()
+  const read = (key: string, temperature: number, age = 0, reachable = true) => {
+    const input = sources({
+      directory: { cloud: [cloudEntry(key, key)], local: [], found: [] },
+      status: { [key]: { reachable, updatedAt: 100000 - age, extruder: { temperature, target: 0 }, bed: { temperature: 49, target: 0 } } },
+      now: 100000
+    })
+    return printersPage({ ...input, heaterHistory: history }).groups[0].tiles[0].heaterLines
+  }
+  expect(read('a', 50.1)).toEqual(['Nozzle 50° Cooling', 'Bed 49° Off'])
+  expect(read('b', 49)?.[0]).toBe('Nozzle 49° Off')
+  expect(read('a', 49, 0, false)?.[0]).toBe('Nozzle — Unknown · Old 49°')
+  expect(read('a', 49)?.[0]).toBe('Nozzle 49° Cooling')
+  expect(read('a', 48)?.[0]).toBe('Nozzle 48° Off')
+  expect(read('a', 23, 61000)?.[0]).toBe('Nozzle — Unknown · Old 23°')
+  expect(read('a', NaN)?.[0]).toBe('Nozzle — Unknown')
+})

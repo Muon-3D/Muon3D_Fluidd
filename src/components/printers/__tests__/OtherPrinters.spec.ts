@@ -58,3 +58,11 @@ describe('the other-brand printers list, with the real menu', () => {
     expect(wrapper.emitted('open')).toBeUndefined()
   })
 })
+
+it('gives the other printer row visible and accessible heater text', () => {
+  document.body.innerHTML = '<div data-app></div>'
+  const heaterLines = ['Nozzle 55° Cooling']
+  wrapper = mount(OtherPrinters, { vuetify: new Vuetify(), propsData: { tiles: [Object.assign({}, tile, { heaterLines })] }, stubs: { 'frame-icon': true } })
+  expect(wrapper.text()).toContain(heaterLines[0])
+  expect(wrapper.find('article').attributes('aria-label')).toContain(heaterLines[0])
+})

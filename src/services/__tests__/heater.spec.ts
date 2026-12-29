@@ -35,7 +35,7 @@ describe('heater observations', () => {
     const r = new HeaterHistory().read('bed', { temperature: 51, target: 0 })
     expect(heaterText({ $i18n: { t: key => key } }, r).label).toBe('app.heater_state.cooling')
     for (const file of readdirSync('src/locales').filter(f => f.endsWith('.yaml'))) {
-      const section = readFileSync(`src/locales/${file}`, 'utf8').split('  heater_state:\n')[1]?.split(/\n  \S/)[0]
+      const section = readFileSync(`src/locales/${file}`, 'utf8').split('  heater_state:\n')[1]?.split(/\n {2}\S/)[0]
       for (const key of ['unknown', 'old', 'cooling', 'heating', 'holding', 'off', 'nozzle', 'bed']) {
         expect(section, file).toMatch(new RegExp(`    ${key}: ".+"`))
       }

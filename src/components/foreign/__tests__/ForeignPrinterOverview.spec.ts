@@ -142,3 +142,17 @@ describe('ForeignPrinterOverview', () => {
     wrapper.destroy()
   })
 })
+
+it('labels residual heat on other printers and marks offline temperatures old', async () => {
+  const localVue = createLocalVue()
+  localVue.use(VueRouter)
+  const router = new VueRouter({ mode: 'abstract', routes: [{ path: '/:printer', component: ForeignPrinterOverview }] })
+  await router.push(`/${foreignSlug(record)}`)
+  foreignRegistry.records.push(record)
+  for (const [state, expected] of [['idle', '55° Cooling'], ['offline', '— Unknown · Old 55°']]) {
+    live.liveForeign.status = { [record.id]: { state, timeLeft: null, progress: null, temps: [{ id: 'nozzle', actual: 55, target: 0 }] } }
+    const w = shallowMount(ForeignPrinterOverview, { localVue, router })
+    expect(w.text()).toContain(expected)
+    w.destroy()
+  }
+})

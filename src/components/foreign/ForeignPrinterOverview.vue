@@ -36,7 +36,7 @@
           v-for="reading in status.temps"
           :key="reading.id"
         >
-          {{ temperatureName(reading.id) }} {{ Math.round(reading.actual) }}° / {{ reading.target === null ? '—' : `${Math.round(reading.target)}°` }}
+          {{ temperatureName(reading.id) }} {{ temperatureText(reading) }}
         </span>
       </div>
       <div class="foreign-actions">
@@ -89,6 +89,7 @@
 </template>
 
 <script lang="ts">
+import { heaterHistory, heaterText } from '@/services/heater'
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import { EventBus } from '@/eventBus'
@@ -118,6 +119,13 @@ export default class ForeignPrinterOverview extends Mixins(StateMixin) {
 
   stateLabel (state: ForeignStatus['state']) {
     return FOREIGN_STATE_LABELS[state]
+  }
+
+  temperatureText (reading: ForeignTemp) {
+    const status = this.status
+    const r = heaterHistory(this.record!).read(reading.id, { temperature: reading.actual, target: reading.target },
+      status.state === 'printing', status.state === 'offline' || status.state === 'connecting')
+    return heaterText(this, r, 0).withTarget
   }
 
   temperatureName (id: ForeignTemp['id']) {

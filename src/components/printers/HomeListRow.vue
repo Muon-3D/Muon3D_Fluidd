@@ -43,6 +43,11 @@
           />{{ routeDetail }}</span>
         </span>
       </a>
+      <span
+        v-for="line in heaterLines"
+        :key="line"
+        class="hrow__phone-heat"
+      >{{ line }}</span>
     </td>
     <td class="hrow__state">
       <tone-pill :tone="pill.tone">
@@ -101,13 +106,9 @@
     </td>
     <td class="hrow__heat">
       <span
-        v-for="heater in heaters"
-        :key="heater.label"
-        :title="`${heater.label}: ${heater.temperature} °C`"
-        role="img"
-        :aria-label="`${heater.label}: ${heater.temperature} °C`"
-        :style="{ '--hrow-heat': heater.fraction }"
-      />
+        v-for="line in heaterLines"
+        :key="line"
+      >{{ line }}</span>
     </td>
     <td class="hrow__bench">
       {{ tile.groupName || '' }}
@@ -164,13 +165,7 @@ export default class HomeListRow extends HomeCard {
     return this.offline || this.noAccess ? this.baseDetail : rowDetail(this.tile, this.busy)
   }
 
-  get heaters () {
-    return [
-      { label: 'Nozzle', temperature: this.tile.temps?.nozzle, max: 300 },
-      { label: 'Plate', temperature: this.tile.temps?.bed, max: 120 }
-    ].filter(heater => heater.temperature != null)
-      .map(heater => ({ ...heater, fraction: Math.min(1, Math.max(0, heater.temperature! / heater.max)) }))
-  }
+  get heaterLines () { return this.noAccess ? [] : this.tile.heaterLines ?? [] }
 
   /** A click anywhere on the row opens the printer, except on what has its own job. */
   onRowClick (event: MouseEvent) {
@@ -240,16 +235,15 @@ export default class HomeListRow extends HomeCard {
     background: linear-gradient(90deg, var(--m3d-accent) calc(var(--hrow-progress) * 100%), var(--m3d-accent-soft) 0);
   }
 
-  .hrow__heat {
-    span {
-      display: block;
-      width: 96px;
-      height: 3px;
-      margin: 3px 0;
-      border-radius: var(--m3d-radius-pill);
-      background: linear-gradient(90deg, var(--m3d-accent) calc(var(--hrow-heat) * 100%), var(--m3d-accent-soft) 0);
-    }
+  .hrow__heat span, .hrow__phone-heat {
+    display: block;
+    max-width: 96px;
+    font-size: 11px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
+
+  @media (min-width: 700px) { .hrow__phone-heat { display: none; } }
 
   .hrow__bench {
     color: var(--m3d-text-muted);

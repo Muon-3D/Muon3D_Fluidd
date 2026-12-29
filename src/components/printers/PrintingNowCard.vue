@@ -266,8 +266,7 @@ export default class PrintingNowCard extends Vue {
     if (material?.name || material?.colour) {
       chips.push([material.name, material.colour ? colourName(material.colour) : ''].filter(Boolean).join(' · '))
     }
-    if (this.job?.nozzle != null) chips.push(`Nozzle ${this.job.nozzle}°`)
-    if (this.job?.bed != null) chips.push(`Bed ${this.job.bed}°`)
+    chips.push(...this.tile.heaterLines ?? [])
     return chips
   }
 }
