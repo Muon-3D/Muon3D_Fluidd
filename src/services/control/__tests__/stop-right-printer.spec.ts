@@ -3771,6 +3771,28 @@ describe('another printer answers at its address for a while, during one press',
     else expect(w.httpSends - before).toBeGreaterThanOrEqual(tries)
   })
 
+  it('another page is confirmed there under the name it is saved under: this press sends nothing more there, also once Hazel answers', async () => {
+    account('oak')
+    w.deaf = true
+    pressed()
+    await run(500)
+    // Saved without an id under the very name the printer there gives: the answer of its open connection confirms it.
+    w.config.instances.push({ ...saved(null, HAZEL, true), name: 'oak' })
+    w.config.apiUrl = HAZEL
+    w.socketOf = 'oak'
+    socket.connection = { readyState: 1 }
+    await askWhoTheSocketIs(HAZEL)
+    press()
+    await run(500)
+    expect(stopState.phase).toBe('stopped')
+    const before = w.httpSends
+    w.deaf = false
+    w.at[HAZEL] = 'hazel'
+    await run(3000)
+    expect(w.stops).not.toContain('hazel')
+    expect(w.httpSends - before).toBe(0)
+  })
+
   it('this printer named at its address once the press is over: noted nowhere', async () => {
     forgetAddresses()
     w.held.add('hazel')

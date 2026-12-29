@@ -310,6 +310,10 @@ None at the moment.
 
 Newest first.
 
+- KAN-14730, `stop-own-word.spec.ts`, "\"not this printer\": a retry whose question takes its time looks again before it
+  sends, and another printer named there meanwhile gets nothing" expected one send. It is now "\"not this printer\": a retry
+  whose question takes its time still sends that one try, though another printer is named there meanwhile", with two sends:
+  as the live release, nothing is looked at again between the answer and the send; no try after that one.
 - `stop-right-printer.spec.ts`, "another press is confirmed by another printer's id at its address: this press sends
   nothing more there, also once Hazel answers" expected no send to Hazel. The page's press is not confirmed there (two names
   that differ), and the live release sends to Hazel. It is now "another page's connection is pressed at the same address,

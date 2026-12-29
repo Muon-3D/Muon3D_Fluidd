@@ -1081,7 +1081,7 @@ describe('a send still on its way out, and holds looked at again', () => {
     expect(ended).toEqual([])
   })
 
-  it('"not this printer": a retry whose question takes its time looks again before it sends, and another printer named there meanwhile gets nothing', async () => {
+  it('"not this printer": a retry whose question takes its time still sends that one try, though another printer is named there meanwhile', async () => {
     let sends = 0
     const first: StopWay = {
       address: HERE,
@@ -1092,6 +1092,7 @@ describe('a send still on its way out, and holds looked at again', () => {
     answers = [[20, NOBODY], [1500, NOBODY]]
     press({ id: null, notSame: ['oak'] })
     await run(CANCEL_AFTER_MS)
-    expect(sends).toBe(1)
+    // As the live release: nothing is looked at again between the question's answer and the send. No try after that one.
+    expect(sends).toBe(2)
   })
 })

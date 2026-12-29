@@ -345,6 +345,29 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     expect(sends).toBe(2)
   })
 
+  it('the question before a retry answers "nobody" after a printer saved nowhere took the stop there: that try still goes, once', async () => {
+    vi.useFakeTimers()
+    const apiUrl = 'http://192.168.1.20'
+    let sends = 0
+    const plain: StopWay = { address: apiUrl, send: () => { sends += 1; return later(10, 'lost' as const) } }
+    // Another way to the same address: whoever is there says who it is and takes the stop while that question runs.
+    const other: StopWay = {
+      address: apiUrl,
+      line: true,
+      send: async (_signal, report) => {
+        await later(900, null)
+        report?.another?.(apiUrl, { id: 'birch', name: 'Birch' })
+        return 'lost'
+      }
+    }
+    useStopRoutes({ ...routes(false), whoIsAt: () => later(500, { who: 'unknown' as const }), ways: () => [plain, other] })
+    const outcome = sendStop(target({ id: null, apiUrl, name: 'Garage', notSame: ['elm'] }))
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS + 500)
+    await outcome
+    dismissStop()
+    expect(sends).toBe(2)
+  })
+
   it('its own late "Stopped" is said all the same', () => {
     expect(agreedWords({ phase: 'stopped', printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, noWay: true })?.title).toBe('Hazel stopped.')
   })

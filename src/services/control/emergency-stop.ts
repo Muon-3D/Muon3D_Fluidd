@@ -2326,12 +2326,6 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           }
           if ((done && !tried()) || (key && finished(key))) return ended()
           if (key && !stillHolds(key)) return rest(key)
-          // The question took its time: what may have come meanwhile is looked at again, right before the send.
-          if (late?.stopped) return ended()
-          if (!first && (goneFromThere() || refusedThere)) {
-            if (asksOn) continue
-            return ended()
-          }
         }
         // Never more than a few waiting at once, and the next try never waits: it takes the place of the oldest that has
         // left, which is ended. That one got no answer; what it answers later is judged by nothing. One still on its way
