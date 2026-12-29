@@ -132,7 +132,7 @@ export function relayLostAt (printerId: string | null | undefined): number | und
  * is later. With no failure, the list is believed.
  */
 export function relayTrusted (lostAt: number | undefined, listSentAt: number, now: number): boolean {
-  if (lostAt === undefined) return true
+  if (lostAt === undefined || lostAt > now) return true
   return listSentAt > lostAt && now - lostAt >= RELAY_HOLD_MS
 }
 
@@ -158,6 +158,10 @@ export class AutoRouteWaits {
 
   waiting (id: string, way: Route, now: number): boolean {
     return now < (this.waits.get(way + ':' + key(id))?.until ?? 0)
+  }
+
+  shift (gap: number) {
+    for (const wait of this.waits.values()) wait.until += gap
   }
 
   clear (id: string, way?: Route) {

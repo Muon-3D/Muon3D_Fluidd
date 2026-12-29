@@ -1284,7 +1284,8 @@ describe('KAN-14566 and KAN-14567: choosing a working way', () => {
       }
       vi.setSystemTime(now - 3600_000)
       await advance(33_000)
-      expect(vm.trial).toBeNull()
+      if (phase === 'recovery') expect(vm.trial?.to).toBe('cloud')
+      else expect(vm.trial).toBeNull()
       expect(vm.awaitingLive[EID]).toBeUndefined()
       if (phase === 'recovery') expect(vm.currentRoute(EID)).toBe('cloud')
     })

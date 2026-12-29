@@ -797,6 +797,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       case 'connect-auto': {
         const printerId = idOf(e)
         if (printerId) {
+          retryAuto(printerId)
           chooseRouteMode(printerId, 'auto')
           clearRelayChoice(printerId)
         }
@@ -857,6 +858,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (!id) return
     chooseRouteMode(id, mode)
     if (mode === 'auto') {
+      retryAuto(id)
       clearRelayChoice(id)
       return
     }

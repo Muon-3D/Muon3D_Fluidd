@@ -269,6 +269,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.clearHeld()
     if (choice === 'auto') {
       // Auto takes it from here: the best route there is, after its usual settle.
+      retryAuto(sheet.id)
       chooseRouteMode(sheet.id, 'auto')
       this.autoSeen = sheet.id
       return
@@ -654,6 +655,27 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   noticeClockGap (now: number) {
     const gap = now - this.lastTickAt
     if (this.lastTickAt && (gap < 0 || gap >= AUTO_DROP_GRACE_MS)) {
+      // KAN-14566: keep the remaining waits, not deadlines on a clock now in the future.
+      if (gap < 0) {
+        this.routeWaits.shift(gap)
+        for (const waits of [this.moveNotBefore, this.retryNotBefore]) {
+          for (const key of Object.keys(waits)) waits[key] += gap
+        }
+        for (const waiting of Object.values(this.awaitingLive)) {
+          waiting.at += gap
+          if (waiting.before) waiting.before += gap
+        }
+        if (this.trial) {
+          this.trial.since += gap
+          if (this.trial.before) this.trial.before += gap
+        }
+        if (this.moving?.liveAt) this.moving.liveAt += gap
+        if (this.openedAt) this.openedAt += gap
+        if (this.heldDownSince) this.heldDownSince += gap
+        if (this.lastDiscover) this.lastDiscover += gap
+        if (this.lastLive?.lostAt) this.lastLive.lostAt += gap
+        this.lastReturn = 0
+      }
       this.recentDrops = null
       this.pendingMove = null
       // A timer deferred during a brief open belongs to the old clock too.
@@ -911,8 +933,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         this.recentDrops = null
         this.routeWaits.clear(key, route)
       }
-      if (route === 'lan') {
-        this.cloudAfterDrops = null
+      if (route === 'lan') this.cloudAfterDrops = null
+      if (route === 'lan' || (route === 'cloud' && this.pendingMove?.to === 'ble')) {
         if (this.recentDrops?.route === route && this.recentDrops.key === key) {
           // KAN-14566: let an available fallback settle across retries, never dial it over a live socket.
           if (this.pendingMove && !this.availability(id)[this.pendingMove.to]) this.pendingMove = null
@@ -922,7 +944,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const seen = this.lastLive?.id.toLowerCase() === key ? this.lastLive : null
     const drops = this.recentDrops?.key === key && this.recentDrops.route === seen?.route ? this.recentDrops : null
-    const grace = seen && !(drops?.route === 'lan' && drops.failing) && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
+    const grace = seen && !drops?.failing && seen.brief !== 'repeated' ? seen.at + AUTO_DROP_GRACE_MS : 0
     const current = route ?? (seen && now < grace ? seen.route : null)
     // This is what tells the page where its printer is now, and that it is gone: at once after a loss, then every 30 s. While
     // the printer is away the search asks for that one and the saved ones; nothing else may be left to wait there.
@@ -933,10 +955,11 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const awaited = this.awaited(route)
     const available = this.availability(id)
-    // The page still retries its own lost way under the existing grace and short recovery cap (KAN-9446).
-    // A different way that failed must wait, even after an intervening successful move.
-    for (const way of AUTO_ORDER) {
-      if (way !== seen?.route && this.routeWaits.waiting(key, way, now)) available[way] = false
+    // KAN-14567: a long upgrade wait protects a working page only. Recovery keeps its short cap.
+    if (route) {
+      for (const way of AUTO_ORDER) {
+        if (way !== route && this.routeWaits.waiting(key, way, now)) available[way] = false
+      }
     }
     if (!route && !this.heardSince(id)) available.lan = false
     // A name may stay listed even though its socket never opened. A different, eligible way
@@ -944,6 +967,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const failed = !route && this.failedDial?.key === key ? this.failedDial.to : null
     if (failed && AUTO_ORDER.some(way => way !== failed && available[way])) available[failed] = false
     const repeated = drops?.route === 'lan' && (drops.times.length === REPEATED_DROPS || seen?.brief === 'repeated')
+    // KAN-14566: repeated relay losses must give the radio a turn even with a fresh online list.
+    const failingCloud = drops?.route === 'cloud' && drops.failing && available.ble
+    if (failingCloud) available.cloud = false
     if (repeated && (available.cloud || available.ble)) available.lan = false
     // Heard where the page is still trying: its own reconnecting is enough there, and keeps what is on the page. It tries at
     // once, and gets a moment before another way is taken; opening the printer anew at that address is none.
@@ -986,6 +1012,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (!e) return
     // A local session the person started may never have had an automatic move to judge.
     if (repeated && to !== 'lan' && !this.routeWaits.waiting(key, 'lan', now)) this.routeWaits.failed(key, 'lan', now)
+    if (failingCloud && to === 'ble' && !this.routeWaits.waiting(key, 'cloud', now)) this.routeWaits.failed(key, 'cloud', now)
     const before = this.moveNotBefore[key]
     // Held until it ends; a failure replaces this with the longer wait.
     const hold = now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, route)
