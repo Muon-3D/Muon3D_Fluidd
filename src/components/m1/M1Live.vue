@@ -826,6 +826,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   @Watch('filamentUsed', { immediate: true })
   onFilamentUsed (used: number | null) {
     this.sync().setUsed(used)
+    this.viewer?.wake()
   }
 
   /** A new print clears what the last one left on the plate; a resume doesn't. */

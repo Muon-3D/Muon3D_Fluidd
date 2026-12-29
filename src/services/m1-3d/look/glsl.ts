@@ -422,34 +422,37 @@ void main(){
  */
 export const pathV = `${HEAD}
 layout(location=0) in vec3 a;layout(location=1) in vec3 b;layout(location=2) in float far;
+layout(location=3) in vec2 dimensions;out float vHalf;
 uniform mat4 uView,uAt;uniform vec3 uLook,uBead;uniform float uFat,uFlip;out vec3 vP,vD,vW;out vec2 vS;out float vFar,vZ;
 void main(){
   int corner=gl_VertexID&3;bool end=corner>1;float s=(corner&1)==0?-1.:1.;
+  vec2 halfSize=dimensions.y>0.?dimensions*.5:uBead.xy;
+  vHalf=halfSize.y;
   // z is the nozzle's height for this line; the bead's middle is half a layer above it.
-  vec3 A=vec3(a.x-100.,-a.z+uBead.y,a.y-90.),B=vec3(b.x-100.,-b.z+uBead.y,b.y-90.);
+  vec3 A=vec3(a.x-100.,-a.z+halfSize.y,a.y-90.),B=vec3(b.x-100.,-b.z+halfSize.y,b.y-90.);
   vec3 d=B-A;float l=length(d);d=l>1e-4?d/l:vec3(1,0,0);
   A=(uAt*vec4(A,1.)).xyz;B=(uAt*vec4(B,1.)).xyz;d=mat3(uAt)*d;
   vec3 v=normalize(uLook-(A+B)*.5),side=cross(d,v);float k=length(side);side=k>1e-3?side/k:vec3(0,1,0);
-  float r=max(length(vec2(side.y*uBead.y,sqrt(max(1.-side.y*side.y,0.))*uBead.x)),uFat);
-  vP=(end?B+d*uBead.x*.7:A-d*uBead.x*.7)+side*r*s;vD=side*s;
+  float r=max(length(vec2(side.y*halfSize.y,sqrt(max(1.-side.y*side.y,0.))*halfSize.x)),uFat);
+  vP=(end?B+d*halfSize.x*.7:A-d*halfSize.x*.7)+side*r*s;vD=side*s;
   vec3 w=cross(d,vec3(0,1,0));w=length(w)>.05?normalize(w):v;if(dot(w,v)<0.)w=-w;
   // The first layer, seen from above through the glass, faces up.
-  if(a.z<=uBead.y*2.+.02&&v.y>.12)w=normalize(mix(w,vec3(0,1,0),.9));
-  vW=w;vS=vec2(s,uBead.y*2./max(r*2.,1e-3));vFar=far-(end?0.:l);vZ=b.z;
+  if(a.z<=halfSize.y*2.+.02&&v.y>.12)w=normalize(mix(w,vec3(0,1,0),.9));
+  vW=w;vS=vec2(s,halfSize.y*2./max(r*2.,1e-3));vFar=far-(end?0.:l);vZ=b.z;
   vec4 q=vec4(vP,1.);if(uFlip>0.)q.y=-314.-q.y;gl_Position=uView*q;
 }`
 export const pathF = (light: string) => `${HEAD}${light}
-in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uNow,uHigh,uFresh,uLit,uFat,uSeen,uNear;uniform vec3 uInk,uBead;
+in vec3 vP,vD,vW;in vec2 vS;in float vFar,vZ;out vec4 o;uniform float uNow,uHigh,uFresh,uLit,uFat,uSeen,uNear;uniform vec3 uInk;in float vHalf;
 void main(){
   // Over the satin glass once more: what touches it from below stays clear, what hangs further from it is lost in it.
   float near=uNear>0.?exp(-vZ/uNear):1.;if(near<.04)discard;
   if(uSeen<1.&&ign(gl_FragCoord.xy)>=uSeen)discard;
   vec3 v=normalize(uEye-vP),w=normalize(vW),n;float s=clamp(vS.x,-1.,1.);
   // Beads while they are wider than a pixel, a smooth wall when they are not.
-  float amp=1.-smoothstep(.20,.50,uFat/uBead.y);
+  float amp=1.-smoothstep(.20,.50,uFat/vHalf);
   n=normalize(w*sqrt(max(1.-s*s*.92,.05))+normalize(vD*sign(s+1e-6))*s*.95*amp);
   // Finer than a pixel the layers would only flicker: then as many of them make one ridge as it takes to be seen.
-  float every=max(ceil(uFat*5.6/(uBead.y*2.)),1.)*uBead.y*2.,g=fract(vZ/every-.25)-.5,far=(1.-amp)*(1.-abs(w.y));
+  float every=max(ceil(uFat*5.6/(vHalf*2.)),1.)*vHalf*2.,g=fract(vZ/every-.25)-.5,far=(1.-amp)*(1.-abs(w.y));
   n=normalize(n+vec3(0,1,0)*g*1.15*far);
   if(dot(n,v)<0.)n=normalize(n-v*dot(n,v)*1.02);
   float bead=mix(1.,1.-.62*pow(abs(s),3.),amp)*(1.-.50*pow(abs(g*2.),3.)*far);

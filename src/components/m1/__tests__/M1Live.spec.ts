@@ -155,6 +155,15 @@ describe('M1Live when the live view stops (KAN-13957)', () => {
   }
   const live = (w: { attributes: () => Record<string, string> }) => w.attributes()['data-live']
 
+  it('wakes for filament used even between head reports', async () => {
+    const wrapper = await shown()
+    const wake = (made[0] as Made & { wake: ReturnType<typeof vi.fn> }).wake
+    wake.mockClear()
+    wrapper.vm.onFilamentUsed(10)
+    expect(wake).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
   it('shows the still picture while whoever draws is silent, and the live one with its next frame', async () => {
     const wrapper = await shown()
     expect(live(wrapper)).toBe('on')

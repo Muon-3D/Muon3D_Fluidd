@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 Muon 3D Technologies Limited. First made for Muon3D's website, and given here under this project's licence.
 import * as G from './glsl'
+import { stripSizes } from '../start-strip'
 import { boundsOf, camera, type Camera, type Shot } from './camera'
 import { bodyOf, fallOf, poseAt, type Track } from './fall'
 import { piecesOf } from './pieces'
@@ -41,6 +42,9 @@ export interface Frame {
   done: number;
   fresh: number;
   nib: [V3, V3] | null;
+  /** It is in no file, as a purge line. */
+  nibLoose: boolean;
+  nibSize?: [number, number];
   /** How much shows of the head with its rail: less while the camera looks at the screen under it. */
   head: number;
   /** How far each run of the belt has gone since the picture before (belts.ts beltRuns), mm. */
@@ -62,7 +66,7 @@ export interface Frame {
 type Values = Record<string, number | ArrayLike<number>>
 type Program = (values: Values) => void
 interface Mesh { draw: (from?: number, count?: number) => void, fill: (verts: ArrayBufferView, index?: Uint32Array) => void }
-interface Path { set: (positions: Float32Array) => void, draw: (from: number, to: number) => void, far: (n: number) => number, readonly count: number, bead: V3 }
+interface Path { set: (positions: Float32Array, sizes?: Float32Array) => void, draw: (from: number, to: number) => void, far: (n: number) => number, readonly count: number, bead: V3 }
 interface Programs { body: Program, hose: Program, thing: Program, room: Program, path: Program, glass: Program }
 
 /** So many times as long as drawing the turning spool took, it is left as it is: it never takes more than a small share of the time. */
@@ -301,6 +305,8 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const pb = gl.createBuffer()
     const fb = gl.createBuffer()
     const ib = gl.createBuffer()
+    let dimensions: WebGLBuffer | null = null
+    let sized = 0
     let indexed = 0
     let count = 0
     let long = new Float32Array(0)
@@ -308,7 +314,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       bead: [0.24, 0.1, 0] as V3,
       get count () { return count },
       far: (n: number) => n > 0 ? long[Math.min(n, count) - 1] ?? 0 : 0,
-      set (p: Float32Array) {
+      set (p: Float32Array, sizes?: Float32Array) {
         count = p.length / 6
         long = new Float32Array(count)
         let sum = 0
@@ -344,6 +350,14 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
           gl.bindBuffer(gl.ARRAY_BUFFER, fb)
           gl.bufferData(gl.ARRAY_BUFFER, long, gl.STATIC_DRAW)
         }
+        sized = sizes ? sizes.length / 2 : 0
+        if (sizes) {
+          dimensions ??= gl.createBuffer()
+          gl.bindBuffer(gl.ARRAY_BUFFER, dimensions)
+          // Same pair for each of a software quad’s corners, or one pair per instance.
+          const data = spread ? Float32Array.from({ length: sized * 8 }, (_, k) => sizes[(k >> 3) * 2 + k % 2]) : sizes
+          gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
+        }
         // Half a layer: the commonest step up in the file.
         const steps = new Map<number, number>()
         let z = 0
@@ -357,9 +371,20 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
         self.bead = [Math.max(0.22, h * 1.1), h, 0]
       },
       draw (from: number, to: number) {
+        // A file can start with individually sized purge lines. Its part keeps the normal layer estimate.
+        if (from < sized && to > sized) {
+          self.draw(from, sized)
+          from = sized
+        }
         const n = Math.min(to, count) - from
         if (n <= 0) return
         gl.bindVertexArray(vao)
+        if (dimensions && from < sized) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, dimensions)
+          gl.enableVertexAttribArray(3)
+          gl.vertexAttribPointer(3, 2, F, false, 8, spread ? 0 : from * 8)
+          gl.vertexAttribDivisor(3, spread ? 0 : 1)
+        } else if (dimensions) gl.disableVertexAttribArray(3)
         gl.bindBuffer(gl.ARRAY_BUFFER, pb)
         if (spread) {
           for (const i of [0, 1, 2]) {
@@ -802,8 +827,9 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
       drawLines(s, loose, 0, loose.count, g.path)
     }
     if (live && s.f.nib) {
+      const size = s.f.nibSize
+      nib.bead = size?.[1] ? [size[0] / 2, size[1] / 2, 0] : print.count && !s.f.nibLoose ? print.bead : loose.bead
       g.path({ ...value(nib, last), uNow: nib.far(1), uFresh: s.f.fresh * dark })
-      nib.bead = print.count ? print.bead : loose.bead
       nib.draw(0, 1)
     }
   }
@@ -895,7 +921,7 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     const on = (x: number, y: number, down: number) => at(s.under, [x - GLASS.x, -down, y - GLASS.z])
     const hot = () => {
       if (f.fresh > 0.01 && f.look.partSeen > 0.01) {
-        const of = f.nib && !print.count ? loose : print
+        const of = f.nib && (f.nibLoose || !print.count) ? loose : print
         const to = of === print ? f.done : loose.count
         if (to > 0) {
           halo({ ...s.lights, ...pathValues(s, of, s.cam.eye, 3.4), uNow: of.far(to), uFresh: f.fresh * (f.day ? 1 : BY_NIGHT) })
@@ -1326,14 +1352,14 @@ export async function createEngine (gl: WebGL2RenderingContext, { quality, model
     setPrint (positions: Float32Array | null) {
       const p = positions ?? new Float32Array(0)
       printLines = p
-      print.set(p)
+      print.set(p, stripSizes(p))
       heights = new Float32Array(p.length / 6)
       for (let i = 0; i < heights.length; i++) heights[i] = p[i * 6 + 5]
       setScreen(said)
     },
-    setLoose: (positions: Float32Array) => {
+    setLoose: (positions: Float32Array, sizes: Float32Array) => {
       looseLines = positions
-      loose.set(positions)
+      loose.set(positions, sizes)
     },
     setNib (n: [V3, V3] | null) {
       nib.set(n ? new Float32Array([...n[0], ...n[1]]) : new Float32Array(0))

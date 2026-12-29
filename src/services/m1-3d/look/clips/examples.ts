@@ -14,7 +14,7 @@ export interface Example {
   before?: Partial<MachineState>;
   steps: ReadonlyArray<{ at: number, set: Partial<MachineState> }>;
   /** Where the head and the plate are meanwhile, printer millimetres: the axes are the printer's, never a clip's. */
-  axes?: ReadonlyArray<{ at: number, x?: number, y?: number, z?: number, ms?: number }>;
+  axes?: ReadonlyArray<{ at: number, x?: number, y?: number, z?: number, ms?: number, e?: number }>;
   /** A part hangs from the glass: this share of the preview's print. */
   printed?: number;
   /** What hangs there is several things that haven't met yet. */
@@ -23,9 +23,37 @@ export interface Example {
   grows?: number;
   /** It is being printed: the head goes along its lines, as reports from a printer would have it. */
   prints?: boolean;
+  /** Before that it draws its purge line, until so many ms; meanwhile the head is where `axes` say. */
+  purges?: number;
   /** What a real M1's status lights show meanwhile (status-lights.ts). None: the printer says nothing about them. */
   lights?: Lights;
 }
+
+/** Desktop M1 start code. Absolute axes, relative filament in mm, feed in mm/min, played at 5x. */
+function cornerPurge () {
+  const axes: Array<NonNullable<Example['axes']>[number]> = [
+    { at: 0, x: 160, y: 30, z: 7 },
+    { at: 200, x: 199, y: 0.9, ms: 400 },
+    { at: 600, z: 0.9, ms: 300 }
+  ]
+  let at = 900
+  const run = (distance: number, end: { x: number } | { y: number }, e: number, feed = 333) => {
+    const ms = distance * 12000 / feed
+    axes.push({ at, ...end, ms, e })
+    at += ms
+  }
+  run(60, { x: 139 }, 35.92)
+  run(1.6, { y: 2.5 }, 0.96)
+  run(60, { x: 199 }, 35.92)
+  run(2.3, { y: 4.8 }, 0.86)
+  // The test lanes use the mean feed of filament over the small steps.
+  for (let x = 198; x >= 136; x--) run(1, { x }, 0.30)
+  run(2, { y: 6.8 }, 0)
+  for (let x = 137; x <= 199; x++) run(1, { x }, 0.37, 600)
+  axes.push({ at, z: 7, ms: 220 })
+  return { axes, purges: at + 220 }
+}
+const corner = cornerPurge()
 
 /** Where an M1 finds the ends of its axes, as its configuration says. */
 export const M1_ENDS: HomingEnds = { x: { at: 200, up: true, speed: 60 }, y: { at: 180, up: true, speed: 60 }, z: { at: 0, up: false, speed: 10 } }
@@ -162,6 +190,31 @@ export const EXAMPLES: readonly Example[] = [
     axes: [{ at: 0, x: 100, y: 100, z: 20 }],
     lights: READY
   },
+  {
+    name: 'purge',
+    title: 'The M1 purge at the back corner, then the print',
+    before: { ...PRINTING, activity: 'preparing', fan: 0 },
+    steps: [{ at: corner.purges, set: { activity: 'printing' } }],
+    ...corner,
+    printed: 0,
+    prints: true,
+    lights: printed(0)
+  },
+  {
+    name: 'purge-lane',
+    title: 'The browser slicer’s purge lane beside the print',
+    before: { ...PRINTING, fan: 0 },
+    steps: [],
+    // The M1's own: slowly to begin with, along the lane, 2 mm towards the print, and half of the way back.
+    axes: [
+      { at: 0, x: 66, y: 142, z: 12 }, { at: 200, x: 70, y: 150, ms: 400 }, { at: 700, z: 0.15, ms: 300 }, { at: 1100, x: 74, ms: 800, e: 3.2 }, { at: 1900, x: 130, ms: 4200, e: 16.8 },
+      { at: 6100, y: 148, ms: 150, e: 0.6 }, { at: 6250, x: 100, ms: 3000, e: 3.3 }, { at: 9250, z: 3, ms: 200 }
+    ],
+    printed: 0,
+    prints: true,
+    purges: 9450,
+    lights: printed(0)
+  },
   { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true, lights: printed(30) },
   { name: 'plate', title: 'The plate comes off and goes back', steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }], lights: [...READY, ...flash(300, 'ready'), ...flash(3000, 'ready')] },
   { name: 'plate-with-print', title: 'A finished print is taken off with the plate, and the plate goes back without it', before: { part: 'unsensed' }, steps: [{ at: 300, set: { plate: 'off' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4, lights: [{ at: 0, look: 'complete' }, ...flash(300, 'ready'), ...flash(3200, 'ready')] },
@@ -218,8 +271,8 @@ export function axesAt (e: Example, at: number): { x: number, y: number, z: numb
   const MOVE_MS = 380
   for (const s of e.axes ?? []) {
     if (s.at > at) break
-    const k = s.at === 0 ? 1 : Math.min(1, (at - s.at) / (s.ms ?? MOVE_MS))
-    for (const a of ['x', 'y', 'z'] as const) if (s[a] !== undefined) now[a] += (s[a]! - now[a]) * k
+    const k = s.at === 0 || at >= s.at + (s.ms ?? MOVE_MS) ? 1 : (at - s.at) / (s.ms ?? MOVE_MS)
+    for (const a of ['x', 'y', 'z'] as const) if (s[a] !== undefined) now[a] = k === 1 ? s[a]! : now[a] + (s[a]! - now[a]) * k
   }
   return now
 }

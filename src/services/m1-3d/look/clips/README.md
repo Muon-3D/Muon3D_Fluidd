@@ -75,6 +75,13 @@ Something that goes on while a state lasts, like a turning fan, is `loop: (state
   until it is done, and glide on to the place that is then reported. The ends, directions and speeds are the printer's own settings
   (`configfile.settings`), and the axis is the one seen moving to its end (the M1 takes Y before X); without them nothing moves. Given up: it stays where it is drawn. A stop
   freezes it. Meanwhile the page says of neither where it is. `__tests__/homing-glide.spec.ts` plays an M1's real reports through it.
+- **While the resonance is tuned** (`resonance.ts`) the head is drawn at its place and trembles round it, larger and slower than it really does: the
+  real way is under a tenth of a millimetre. It follows the frequency the printer writes and ends with it (`../../tuning-run.ts`).
+- **A move sent from this page** (`../../ordered-move.ts`) is drawn from the order on; the reports then say how far behind it the printer is. Only the
+  reports count again once the printer stops elsewhere, goes another way, doesn't begin, or is stopped.
+- **The purge line** follows the desktop start moves in the file or the live extrusion reports (`../../live-sync.ts`). The camera
+  in `purge.ts` looks towards the back corner for the desktop M1 profile and towards the lane for the browser slicer.
+  The preview plays these as `purge` and `purge-lane`.
 - **What is off lies beside the machine** (`plate.ts`, `connector.ts`; where: `../rig.ts`): the plate at its front right, turned over with the print on
   the glass if there is one, the hose with both its connectors at its left. The printer only reports the toolhead's end of the hose; the other is shown
   off with it. All of it stays in the picture, on a phone too (`../framing.ts`). They stay there while the printer says they are off, also on a page that opens then. The

@@ -8,6 +8,7 @@ import { CLIPS } from './look/clips'
 import { changeOf } from './look/clips/colour'
 import type { Axis, MachineState } from './look/clips/state'
 import { HomingGlide, type HomingEnds } from './homing-glide'
+import { onStrip, stripSize } from './start-strip'
 import { Reel } from './reel'
 
 /**
@@ -41,18 +42,30 @@ const length = (a: Vec3) => Math.hypot(a[0], a[1], a[2])
  */
 export class PlateTrace {
   readonly positions = new Float32Array(MAX_TRACE * 6)
+  /** Width and height in mm per segment. Zero keeps the renderer’s normal layer estimate. */
+  readonly sizes = new Float32Array(MAX_TRACE * 2)
+  tipSize: [number, number] = [0, 0]
   count = 0
   /** Bumped when lines already drawn change (cleared, or the oldest dropped), so a view loads them all again. */
   version = 0
   private last: Vec3 | null = null
+  /** Filament laid and way gone with it, mm³ and mm: the thickness of these lines. A purge line is several times as thick as a print's. */
+  private laid = 0
+  private way = 0
+
+  /** How much there is of them, mm² across; 0: not told. */
+  get area (): number {
+    return this.way > 0 ? this.laid / this.way : 0
+  }
 
   /** Where the line being laid ends, or null between lines. */
   get tip (): Vec3 | null {
     return this.last
   }
 
-  /** Lays filament from the last point to `p`. */
-  add (p: Vec3) {
+  /** Lays filament from the last point to `p`: so many mm² of it across, if that is told. */
+  add (p: Vec3, area = 0, width = 0, height = 0) {
+    this.tipSize = [width, height]
     const last = this.last
     if (!last) {
       this.last = [...p]
@@ -62,12 +75,19 @@ export class PlateTrace {
     if (this.count >= MAX_TRACE) {
       const keep = MAX_TRACE >> 1
       this.positions.copyWithin(0, (this.count - keep) * 6, this.count * 6)
+      this.sizes.copyWithin(0, (this.count - keep) * 2, this.count * 2)
       this.count = keep
       this.version++
     }
     this.positions.set([last[0], last[1], last[2], p[0], p[1], p[2]], this.count * 6)
+    this.sizes.set(this.tipSize, this.count * 2)
     this.count++
     this.last = [...p]
+    if (area > 0) {
+      const far = length(sub(p, last))
+      this.laid += area * far
+      this.way += far
+    }
   }
 
   /** The head stopped laying filament: the next point starts a new line. */
@@ -76,11 +96,16 @@ export class PlateTrace {
   }
 
   clear () {
-    this.count = 0
+    this.count = this.laid = this.way = 0
     this.last = null
     this.version++
   }
 }
+
+/** Nothing laid for so long: the purge line is done, ms. */
+const PURGING_MS = 900
+/** What there is of a filament of 1.75 mm across, mm². */
+const FILAMENT_MM2 = Math.PI * (1.75 / 2) ** 2
 
 /** What to draw this frame. */
 export interface SyncFrame {
@@ -93,6 +118,9 @@ export interface SyncFrame {
   printDone: number;
   /** The line being laid right now, from where it began to the nozzle, or null. */
   nib: [Vec3, Vec3] | null;
+  /** That line is in no file. */
+  nibLoose: boolean;
+  nibSize?: [number, number];
   /** It is known to the moment where the head is: nothing may lag behind that. */
   exact: boolean;
   /** Still moving: draw again soon. */
@@ -128,6 +156,11 @@ export class LiveSync {
   private recorded: MachineState | null = null
   private change: MachineState['change'] = undefined
   private outSince = false
+  /** The machine as it was told last, and when a purge was last seen. */
+  private said: MachineState | null = null
+  private purgeAt = -Infinity
+  private corner = false
+  private feeding = false
   partGone = false
   private plate: MachineState['plate'] = 'unknown'
   private path: MotionPath | null = null
@@ -180,7 +213,8 @@ export class LiveSync {
     if (this.plate === 'off' && plate === 'on' && machine.part !== 'growing') this.partGone = true
     if (plate === 'on' || plate === 'off') this.plate = plate
     this.setInk(machine, now)
-    this.clips.set({ ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0), change: this.changed(machine) }, now)
+    this.said = { ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0), change: this.changed(machine) }
+    this.clips.set({ ...this.said, extruding: this.feeding, purgeCorner: this.corner, purging: this.purging(now) }, now)
     // Stopped, or nobody hears it: nothing goes on that was only ordered.
     if (this.clips.halted || !machine.heard) {
       this.ordered = null
@@ -188,6 +222,21 @@ export class LiveSync {
     } else this.tuning.set(machine.shaking, this.shown, now)
     // The same end of a stop for the axes: the printer's own word.
     this.homing.freeze(this.clips.halted || !machine.heard)
+  }
+
+  /** At the start of a known job, either off the file or along its desktop start strip. */
+  private purging (now: number): boolean {
+    const doing = this.said?.activity
+    return (doing === 'printing' || doing === 'preparing') && !!this.path && (this.placeDone === null || this.corner) && now - this.purgeAt < PURGING_MS
+  }
+
+  /** That begins and ends with what is laid, not with a report of the machine's state. */
+  private tellFlow (now: number): void {
+    const purging = this.purging(now)
+    const last = this.clips.last
+    if (this.said && (purging !== !!last?.purging || this.feeding !== !!last?.extruding || this.corner !== !!last?.purgeCorner)) {
+      this.clips.set({ ...this.said, extruding: this.feeding, purgeCorner: this.corner, purging }, now)
+    }
   }
 
   /** What is to be shown when the record of the loaded filament changes. The sensor may have told its part before that. */
@@ -259,6 +308,9 @@ export class LiveSync {
   /** A new print puts a part back on the plate. */
   newPrint (): void {
     this.partGone = false
+    this.purgeAt = -Infinity
+    this.placeDone = null
+    this.corner = this.feeding = false
     this.inks = []
   }
 
@@ -268,6 +320,7 @@ export class LiveSync {
 
   /** A report from the printer: correct the head, and lay filament where no file draws it. */
   observe (report: MotionReport) {
+    if (this.clips.halted) return
     this.homing.observe(report.live, report.velocity, report.at)
     const before = this.shown
     this.predictor.observe(report)
@@ -279,8 +332,28 @@ export class LiveSync {
       this.offset = length(off) < SNAP_MM ? off : [0, 0, 0]
       this.offsetAt = report.at
     }
-    if (this.homed() && report.extruderVelocity > 0.05 && !now?.place) this.trace.add(report.live)
-    else this.trace.lift()
+    // Before a print whose file is known has begun, only what is laid on the glass stays: filament pushed out higher up hangs in the air and is wiped off.
+    const [x, y, z] = report.live
+    const starting = !!this.path && this.placeDone === null
+    // Only the M1 start strip gets the extra mesh allowance. The glass, not the corrected Z, is its reference.
+    const corner = this.placeDone === null && onStrip(x, y, z)
+    if (now?.place && now.place.i <= (this.path?.purgeEnd ?? -1) && report.extruderVelocity > 0.05 && onStrip(x, y, z)) {
+      this.corner = true
+      this.purgeAt = report.at
+    }
+    const onGlass = z < 1 || corner
+    if (this.homed() && report.extruderVelocity > 0.05 && !now?.place && (!starting || onGlass)) {
+      const area = report.velocity > 1 ? FILAMENT_MM2 * report.extruderVelocity / report.velocity : 0
+      const height = corner ? 0.9 : starting ? Math.min(0.6, Math.max(0.06, z)) : 0
+      // The test lanes have a nominal 1 mm footprint even at the lower of their two flow rates.
+      const width = height ? Math.min(2.4, Math.max(corner ? 1 : 0.44, area / height)) : 0
+      this.trace.add(corner ? [x, y, height] : report.live, area, width, height)
+      if (onGlass) {
+        this.purgeAt = report.at
+        this.corner = corner
+      }
+    } else this.trace.lift()
+    this.tellFlow(report.at)
   }
 
   /** Whether the last report agrees with where the printer says it is, on the axes it knows. */
@@ -291,7 +364,8 @@ export class LiveSync {
 
   frame (now: number): SyncFrame {
     const last = this.predictor.last
-    const predicted = last && (now - last.at < STALE_MS || this.agrees(last.live)) ? this.predictor.at(now) : null
+    const held = this.clips.halted
+    const predicted = last && !held && (now - last.at < STALE_MS || this.agrees(last.live)) ? this.predictor.at(now) : null
     let position: Vec3 | null = null
     let settling = false
     const slid = this.tuning.step(now, this.clips.reducedMotion)
@@ -318,6 +392,7 @@ export class LiveSync {
       ]
       settling = length(this.offset) * k > 0.02
     }
+    if (held) position = last && last.extruderVelocity > 0 ? this.shown : last?.live ?? null
     this.shown = position
     const pose = this.pose
     const shown: ModelPose = {
@@ -331,6 +406,8 @@ export class LiveSync {
     const homing = this.homing.frame(shown, now, position)
 
     let nib: [Vec3, Vec3] | null = null
+    let nibLoose = false
+    let nibSize: SyncFrame['nibSize']
     let printDone = this.fileDone
     if (this.path) {
       const place = predicted?.place
@@ -340,6 +417,7 @@ export class LiveSync {
           this.placeDone = drawn.segments
           this.placedAt = now
           if (drawn.partial > 0) {
+            if (place.i <= (this.path.purgeEnd ?? -1)) nibSize = stripSize(this.path.y[place.i])
             const z = this.path.z[place.i]
             const from = pointAt(this.path, { i: place.i, f: 0 })
             const to = pointAt(this.path, place)
@@ -350,10 +428,20 @@ export class LiveSync {
       if (this.placeDone !== null) printDone = this.placeDone
     }
     const told = this.clips.last
-    const reeling = told?.activity === 'printing' && told.heard && !this.clips.reducedMotion
-    const reel = this.reel.turn(reeling, this.used, false, now)
+    const active = !held && !!told?.heard && !told.runOut && (told.activity === 'printing' || told.activity === 'preparing')
+    const recent = last && now - last.at < 600 ? last : null
+    const pushing = !!recent && recent.extruderVelocity > 0.05
+    // A travel or retraction cancels any turn in progress. Without reports, only the counter can start a turn.
+    const allowed = active && (recent ? pushing : this.used !== null)
+    const reel = this.reel.turn(allowed, this.used, this.clips.reducedMotion, now)
+    this.feeding = active && (pushing || reel.moving)
+    this.tellFlow(now)
     const tip = this.trace.tip
-    if (!nib && tip && predicted && !predicted.place && predicted.extruding && position) nib = [tip, position]
+    if (!nib && tip && predicted && !predicted.place && predicted.extruding && position) {
+      nib = [tip, this.corner ? [position[0], position[1], tip[2]] : position]
+      nibLoose = true
+      nibSize = this.trace.tipSize
+    }
 
     return {
       pose: shown,
@@ -361,12 +449,14 @@ export class LiveSync {
       guided: homing.guided,
       printDone,
       nib,
+      nibLoose,
+      nibSize,
       exact: this.sliding,
-      moving: !!ordered || this.tuning.moving || !!predicted?.moving || settling || homing.moving || reel.moving,
+      moving: !held && (!!ordered || this.tuning.moving || !!predicted?.moving || settling || homing.moving || reel.moving),
       partGone: this.partGone,
       inks: this.inks,
       reel: reel.angle,
-      reeling
+      reeling: reel.moving
     }
   }
 }
