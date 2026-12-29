@@ -33,13 +33,14 @@ const i18n = new VueI18n({
 i18n.setLocaleMessage('en', messages)
 
 const loading = new Map<Locale, Promise<void>>()
-let requested = startingLocale
+let requested = 0
+let applied = 0
 
 export const loadLocaleMessagesAsync = async (locale: Locale) => {
   try {
     const installed = i18n.availableLocales.includes(locale)
     if (!installed && !Object.prototype.hasOwnProperty.call(I18nLocales, locale)) return i18n.locale
-    requested = locale
+    const request = ++requested
     if (!installed) {
       // Startup and restored settings can ask for the same locale together.
       let ready = loading.get(locale)
@@ -51,8 +52,11 @@ export const loadLocaleMessagesAsync = async (locale: Locale) => {
       }
       await ready
     }
-    // A delayed browser default must not override the saved choice.
-    if (requested === locale && i18n.locale !== locale) i18n.locale = locale
+    // Only a successful selection supersedes an earlier download.
+    if (request > applied) {
+      applied = request
+      if (i18n.locale !== locale) i18n.locale = locale
+    }
     return i18n.locale
   } catch {
     return i18n.locale

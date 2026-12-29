@@ -76,3 +76,31 @@ it('retries a failed language download on the next selection', async () => {
     vi.doUnmock('@/dynamicImports')
   }
 })
+
+it.each(['first', 'last'])('uses the latest successful language when the newer download fails %s', async order => {
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en'])
+  let resolve!: (messages: object) => void
+  let reject!: (error: Error) => void
+  const de = () => new Promise<object>(done => { resolve = done })
+  const fr = () => new Promise<object>((_done, fail) => { reject = fail })
+  vi.doMock('@/dynamicImports', () => ({ I18nLocales: { de, fr } }))
+  try {
+    const { default: i18n, loadLocaleMessagesAsync } = await import('../i18n')
+    const earlier = loadLocaleMessagesAsync('de')
+    const later = loadLocaleMessagesAsync('fr')
+    if (order === 'first') {
+      reject(new Error('offline'))
+      await later
+      resolve({ test: 'ok' })
+    } else {
+      resolve({ test: 'ok' })
+      await earlier
+      reject(new Error('offline'))
+    }
+    await Promise.all([earlier, later])
+    expect(i18n.locale).toBe('de')
+    expect(i18n.t('test')).toBe('ok')
+  } finally {
+    vi.doUnmock('@/dynamicImports')
+  }
+})
