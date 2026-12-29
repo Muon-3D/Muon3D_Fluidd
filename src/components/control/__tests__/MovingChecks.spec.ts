@@ -206,6 +206,22 @@ describe('M3 and M7 Home and moves', () => {
     expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/check|read/i), expect.anything())
   })
 
+  it.each([
+    { pause_resume: 'paused' },
+    { idle_timeout: { state: 1 } },
+    { idle_timeout: 'Printing' },
+    { m1_machine: { ...machine(), ready: { home_z: 'false' } } },
+    { m1_machine: { ...machine(), activity: 1 } }
+  ])('M7 refuses an unreadable final status %j with a reason', async fields => {
+    Vue.set(store.state.printer.printer, 'm1_machine', machine())
+    const answer = reply()
+    Object.assign(answer.data.result.status, fields)
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue(answer as never)
+    await mount(ControlMacros).home()
+    expect(send).not.toHaveBeenCalled()
+    expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/read|check/i), expect.anything())
+  })
+
   it.each(['busy', 'paused', 'part', 'missing key', 'malformed', 'lost', 'stop', 'page', 'switch', 'flight', 'late', 'timeout', 'destroyed'])('M7 drops a Home on %s during a read', async reason => {
     const m = machine()
     Vue.set(store.state.printer.printer, 'm1_machine', m)

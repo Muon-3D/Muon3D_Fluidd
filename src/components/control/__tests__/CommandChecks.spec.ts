@@ -10,6 +10,7 @@ import SetupPartsDialog from '@/components/setup/SetupPartsDialog.vue'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { clearPending, partsGate } from '@/services/setup-anim/gate'
 import { httpClientActions } from '@/api/httpClientActions'
+import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { fresh } from '@/services/print-start/__tests__/fresh'
 import { EventBus } from '@/eventBus'
 import { panelStore, panelStubs, waits } from './panel-fixture'
@@ -179,6 +180,16 @@ describe('M1 mixed scripts', () => {
 })
 
 describe('M2 pending rights', () => {
+  it('keeps a positive fan request locked even with the disconnected toolhead fallback', async () => {
+    define('M106', '{% if toolhead.non_critical_disconnected %}\nM106.1 S0\n{% else %}\nM106.1 {rawparams}\n{% endif %}')
+    const button = prompt('M106 S128', 'Fan on', true).find('[data-tid="printer-prompt-item-0"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(sent()).toEqual([])
+    await prompt('M106 S0', 'Off', true).find('[data-tid="printer-prompt-item-0"]').trigger('click')
+    expect(sent()).toEqual(['M106 S0'])
+  })
+
   it.each(['PAUSE', 'CANCEL_PRINT', 'TURN_OFF_HEATERS', 'M140 S0', 'M107', 'SET_FAN_SPEED FAN=part SPEED=0', 'SECURE_PARK'])('keeps both kinds of %s button working', async command => {
     define('SECURE_PARK', 'G28\nPAUSE')
     state('printing')
@@ -210,6 +221,35 @@ describe('M2 pending rights', () => {
 })
 
 describe('M4 prompt cancellations', () => {
+  it.each(['CANCEL_AND_CLOSE', '_CANCEL_CALIBRATE_PROBE', 'DISMISS', 'HOLD_JOB'])('also retires a pending move on %s', async alias => {
+    Vue.set(status, 'm1_machine', { missing: { home_z: [], home_xy: [] } })
+    define('DISMISS', 'Z_PARK')
+    define('HOLD_JOB', 'G1 Z5\nWAIT_HERE')
+    define('WAIT_HERE', 'PAUSE')
+    const w = prompt(alias, alias === 'DISMISS' ? 'Cancel' : 'Go')
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine: status.m1_machine })
+    let finish!: () => void
+    const read = new Promise(resolve => { finish = () => resolve(answer) })
+    const get = vi.spyOn(httpClientActions, 'get').mockReturnValue(read as never)
+    const vm = show(Console).vm as any
+    vm.sendNow('G28')
+    expect(get).toHaveBeenCalledOnce()
+    await w.find('[data-tid="printer-prompt-button-0"]').trigger('click')
+    expect(sent()).toEqual([alias])
+    finish()
+    await tick()
+    expect(sent()).toEqual([alias])
+  })
+
+  it('does not let a held chip send a move after an intervening interruption', async () => {
+    const chip = show(Console).find('[data-tid="console-quick-G28"]')
+    await chip.trigger('pointerdown')
+    notePrintInterrupted()
+    await chip.trigger('click')
+    expect(sent()).toEqual([])
+  })
+
   it.each([
     ['ready', 'CANCEL_AND_CLOSE'], ['printing', 'CANCEL_AND_CLOSE'], ['busy', '_CANCEL_CALIBRATE_PROBE'], ['busy', 'FINISH_STEP']
   ])('sends Cancel when %s via %s', async (activity, command) => {
@@ -244,6 +284,24 @@ describe('M4 prompt cancellations', () => {
 })
 
 describe('M5 paused', () => {
+  it('does not mistake arming a sensor in a moving macro for changing filament', async () => {
+    state('paused')
+    define('PARK', 'SET_FILAMENT_SENSOR SENSOR=loader ENABLE=1\nG28')
+    const vm = show(Console).vm as any
+    await vm.sendNow('PARK')
+    expect(sent()).toEqual([])
+    expect(vm.commandRefusal).toMatch(/paused/i)
+  })
+
+  it('keeps a direct Home refused even inside a paused script', async () => {
+    state('paused')
+    const w = prompt('G28\nM107')
+    await w.find('[data-tid="printer-prompt-item-0"]').trigger('click')
+    expect(sent()).toEqual(['M107'])
+    expect(w.text()).toContain('The rest was not sent.')
+    expect(w.text()).toMatch(/paused/i)
+  })
+
   it.each(['FILAMENT_LOAD', 'FILAMENT_UNLOAD', 'LOAD_FILAMENT', 'UNLOAD_FILAMENT', 'M701', 'M702', 'M600', 'FILAMENT_CHANGE'])('allows %s and still refuses Home', async name => {
     state('paused')
     lacksPlate()
@@ -459,4 +517,21 @@ describe('macro buttons and command lifetime', () => {
     ;(w.vm as any).handleClick(button)
     expect(sent()).toEqual([])
   })
+})
+
+it('passes the original press through the command bar Home action', async () => {
+  const { default: HomeCommand } = await import('../HomeCommand')
+  show(HomeCommand)
+  const bar = show(CommandBar, true)
+  const vm = bar.vm as any
+  vm.open = true
+  vm.query = 'home'
+  await tick()
+  const button = bar.find('[data-tid="command-home"]')
+  expect(button.exists()).toBe(true)
+  await button.trigger('pointerdown')
+  vi.advanceTimersByTime(3001)
+  await button.trigger('click')
+  expect(sent()).toEqual([])
+  expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/too long/i), expect.anything())
 })
