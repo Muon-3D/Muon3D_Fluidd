@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { resolve, sep, extname } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { expect, test as base } from '@playwright/test'
+import { expect, test as base, type Page } from '@playwright/test'
 import { MOCK_PORT } from '../ports'
 import { PRINTER } from '../fixtures'
 
@@ -20,6 +20,7 @@ const types: Record<string, string> = {
 
 interface Site {
   url: string
+  targets: Record<string, string>
   documents: number
   configs: number
   hold: string
@@ -36,7 +37,7 @@ const test = base.extend<{ site: Site }>({
       style: /var CSS = \["([^"]+)"/.exec(html)![1]
     }
     const held: (() => void)[] = []
-    const site = { url: '', hold: '', repeat: false, documents: 0, configs: 0, release: () => held.splice(0).forEach(send => send()) }
+    const site = { url: '', targets, hold: '', repeat: false, documents: 0, configs: 0, release: () => held.splice(0).forEach(send => send()) }
     const server = createServer((req, res) => {
       const path = req.url!.split('?')[0]
       const document = path === PRINTER
@@ -82,6 +83,35 @@ const test = base.extend<{ site: Site }>({
 
 test.use({ serviceWorkers: 'block' })
 
+// The fake clock returns an empty Resource Timing list. Observe the same real
+// link loads as the watchdog, including those that beat the inline bootstrap.
+type ObservedWindow = typeof window & { loadedHints: WeakSet<HTMLLinkElement> }
+
+async function observeHints (page: Page) {
+  await page.addInitScript(() => {
+    const loadedHints = new WeakSet<HTMLLinkElement>()
+    Object.assign(window, { loadedHints })
+    document.addEventListener('load', event => {
+      if (event.target instanceof HTMLLinkElement) loadedHints.add(event.target)
+    }, true)
+  })
+}
+
+// fastForward moves overdue timers to the end of the jump. A real completion
+// during that jump could otherwise give the watchdog a fresh minute there.
+async function waitForFiles (page: Page, site: Site, held: string[]) {
+  await page.waitForFunction(() => window.muonStartup?.pending())
+  await expect.poll(() => page.evaluate(() => {
+    const hints = document.head.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"], link[rel="preload"]')
+    return Array.from(hints)
+      .filter(link => !(window as ObservedWindow).loadedHints.has(link))
+      .map(link => new URL(link.href).pathname)
+      .sort()
+  })).toEqual(held.map(key => site.targets[key]).sort())
+  await page.evaluate(async () => { await window.__muonHostConfig })
+  if (!held.includes('style')) await page.evaluate(() => window.muonAppMayStart)
+}
+
 for (const part of ['headers', 'body']) {
   test(`config with stalled ${part} uses one fallback in the same document`, async ({ page, site }) => {
     site.hold = part
@@ -106,9 +136,10 @@ test('a stalled fallback asks for a press without mounting', async ({ site, page
 for (const asset of ['entry', 'main', 'style']) {
   test(`one held ${asset} reloads once and hands off`, async ({ site, page }) => {
     site.hold = asset
+    await observeHints(page)
     await page.clock.install()
     await page.goto(site.url, { waitUntil: 'commit' })
-    await page.waitForFunction(() => window.muonStartup?.pending())
+    await waitForFiles(page, site, [asset])
     await page.clock.fastForward(120_001)
     await expect(page.getByTestId('header-stop')).toBeVisible()
     await expect(page.locator('#muon-loader')).toHaveCount(0)
@@ -122,19 +153,22 @@ for (const loss of ['storage off', 'second loss']) {
   test(`${loss} leaves a choice even when main finally arrives`, async ({ page, site }) => {
     site.hold = 'main'
     site.repeat = true
+    await observeHints(page)
     if (loss === 'storage off') await page.addInitScript(() => Object.defineProperty(window, 'sessionStorage', { get () { throw Error('disabled') } }))
     await page.clock.install()
     await page.goto(site.url, { waitUntil: 'commit' })
     const attempts = loss === 'storage off' ? 1 : 2
     for (let i = 1; i <= attempts; i++) {
       await expect.poll(() => site.documents).toBe(i)
-      await page.waitForFunction(() => window.muonStartup?.pending())
+      await waitForFiles(page, site, ['main'])
       await page.clock.fastForward(120_001)
     }
     await expect(page.locator('#muon-loader')).toHaveClass(/muon-loader--failed/)
     const arrived = page.waitForResponse(response => /\/assets\/main-.*\.js$/.test(response.url()))
     site.release()
     await (await arrived).finished()
+    // The response can finish before late main runs and rejects its import.
+    await page.waitForFunction(() => !!window.muonStartup?.leave)
     await page.clock.fastForward(120_001)
     await expect(page.getByRole('link', { name: 'Load again' })).toBeVisible()
     await expect(page.locator('.v-application')).toHaveCount(0)
@@ -166,10 +200,9 @@ test('cold load on a slow link records paint, transfer and time to the header st
 
 test('successive real files keep a single startup alive past two minutes', async ({ site, page }) => {
   site.hold = 'main'
+  await observeHints(page)
   await page.clock.install()
-  const html = readFileSync(resolve(dist, 'index.html'), 'utf8')
-  const entry = /var ENTRY = "([^"]+)"/.exec(html)![1]
-  const style = /var CSS = \["([^"]+)"/.exec(html)![1]
+  const { entry, style } = site.targets
   const hold = async (path: string) => {
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
@@ -182,15 +215,15 @@ test('successive real files keep a single startup alive past two minutes', async
   const releaseEntry = await hold(entry)
   const releaseStyle = await hold(style)
   await page.goto(site.url, { waitUntil: 'commit' })
-  await page.waitForFunction(() => window.muonStartup?.pending())
+  await waitForFiles(page, site, ['entry', 'style', 'main'])
   await page.clock.fastForward(45_000)
   const arrived = page.waitForResponse(response => new URL(response.url()).pathname === entry)
   releaseEntry()
   await (await arrived).finished()
-  await page.waitForFunction(path => performance.getEntriesByName(new URL(path, location.href).href).length > 0, entry)
+  await waitForFiles(page, site, ['style', 'main'])
   await page.clock.fastForward(45_000)
   releaseStyle()
-  await page.evaluate(() => window.muonAppMayStart)
+  await waitForFiles(page, site, ['main'])
   await page.clock.fastForward(45_000)
   expect(await page.evaluate(() => window.muonStartup?.pending())).toBe(true)
   site.release()
