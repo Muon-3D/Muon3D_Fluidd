@@ -11,12 +11,14 @@ import { confirmedAccountId, currentAccount, rotateConfirmed } from './account-e
 import { clearDeletion, deletionRevision, observeDeletion } from './deletion'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import type { MeOrgMembership, PrinterAccessNetwork, PrinterOrgFields } from '@/services/org/types'
+import type { CloudAccount } from './cloud-account'
 import { accountsOrigin, accountsSignInEnabled, e2eOrigin } from './accounts'
 import { noSessionAnswered, noteNoSession } from './session-answer'
 import { announceToOtherTabs, cookieMode, cookieSignedIn, isStamp, markCookieSignedIn, markCookieSignedOut, sessionGeneration, setCookieMode, STAMP_PREFIX } from './session'
 import { rememberRelayUrl } from './relay'
 import { noteCloudReached, noteCloudUnreachable } from './outage'
 export { deletionState } from './deletion'
+export type { CloudAccount } from './cloud-account'
 
 export const TOKEN_KEY = 'muon.cloud.token'
 /** Only a central-login session (`WEB-12`) has one; it refreshes at `/token`. */
@@ -32,19 +34,6 @@ export const PRINTER_CLIENT_ID = 'printer-local'
 /** The `client_id` this page sends to the console: one choice, used by every call. */
 export function clientId (location: Pick<Location, 'protocol' | 'hostname'> | undefined = globalThis.location): string {
   return location && isPrinterSecureOrigin(location) ? PRINTER_CLIENT_ID : CLIENT_ID
-}
-
-export interface CloudAccount {
-  id: string;
-  email: string;
-  name: string;
-  created_at: number;
-  deletion?: { requested_at: number, delete_after: number } | null;
-  /**
-   * Muon staff (KAN-5207): `"admin"` or `"moderator"`, `null` or absent for everyone else and for a console that does
-   * not send it yet. Read from `GET /v1/me`'s `staff_role`. Only a convenience gate: the console enforces.
-   */
-  staff_role?: string | null;
 }
 
 // A factory reset and a panel unlink both end the link. Older consoles omit these notes.

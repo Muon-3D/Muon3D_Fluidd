@@ -34,7 +34,7 @@ async function hostedPage (page: Page) {
 async function look (page: Page, hosted: boolean) {
   return page.evaluate(hosted => {
     const probe = document.createElement('i')
-    probe.style.color = 'var(--m3d-text)'
+    probe.style.color = hosted ? 'var(--mh-ink)' : 'var(--m3d-text)'
     const header = document.querySelector('.app-header') as HTMLElement
     header.appendChild(probe)
     const text = getComputedStyle(probe).color
@@ -124,13 +124,19 @@ for (const origin of ['printer-served', 'hosted'] as const) {
 
       if (hosted) {
         test('MUON3D and Control use the suite lock-up', async ({ page, isMobile }) => {
-          const { product } = await look(page, true)
+          const { wordmark, product } = await look(page, true)
           await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s+Control/)
           await expect(page.getByTestId('header-brand')).toHaveCount(0)
           // On a phone (390 px, signed out) only one fits: CONTROL stands alone (KAN-13411).
           await expect(page.locator('.suite__product')).toBeVisible()
           await expect(page.locator('.suite__mark')).toBeVisible({ visible: !isMobile })
-          expect(product.size).toBe(isMobile ? '13px' : '16px')
+          expect(product.size).toBe(isMobile ? '13px' : '18px')
+          if (!isMobile) {
+            expect(product.size).toBe(wordmark.size)
+            expect(product.family).toBe(wordmark.family)
+            expect(product.height).toBe(wordmark.height)
+            expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
+          }
         })
       } else {
         test('MUON3D and Control share a baseline', async ({ page, isMobile }) => {
@@ -141,8 +147,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
             await expect(page.getByTestId('header-wordmark')).toBeHidden()
           } else {
             await expect(page.getByTestId('header-product')).toHaveText('Control')
-            // KAN-9443: CONTROL is a little smaller than MUON3D, in the same face, on the same baseline; 16 px as in the
-            // hosted lock-up, with its line between them (KAN-13411).
+            // The printer's own toolbar keeps its existing dimensions.
             expect(product.size).toBe('16px')
             await expect(page.locator('.app-header__brand-rule')).toBeVisible()
             expect(product.family).toBe(wordmark.family)

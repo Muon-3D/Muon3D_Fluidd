@@ -5,93 +5,10 @@
       class="acct-skip"
     >Skip to content</a>
 
-    <header class="acct-topbar">
-      <AccountProducts :role="state.me.value?.staff_role || ''" />
-
-      <div class="acct-topbar__right">
-        <AButton
-          variant="ghost"
-          size="sm"
-          :href="helpUrl"
-          external
-          data-tid="account-top-help"
-        >
-          Help
-        </AButton>
-
-        <AMenu
-          label="Account menu"
-          :width="280"
-        >
-          <template #trigger="{ open }">
-            <button
-              type="button"
-              class="acct-avbtn"
-              :class="{ 'acct-avbtn--open': open }"
-              :aria-label="`Account menu for ${accountName || 'your account'}`"
-              aria-haspopup="menu"
-              :aria-expanded="open ? 'true' : 'false'"
-              data-tid="account-avatar-menu"
-            >
-              <img
-                v-if="avatarUrl"
-                :src="avatarUrl"
-                alt=""
-                class="acct-avbtn__photo"
-              >
-              <span v-else>{{ initial }}</span>
-            </button>
-          </template>
-          <template #default="{ close }">
-            <div class="acct-avmenu__head">
-              <div class="acct-avmenu__name">
-                {{ accountName || 'Your account' }}
-              </div>
-              <div class="acct-avmenu__email">
-                {{ accountEmail }}
-              </div>
-            </div>
-            <a
-              :href="controlUrl + '/'"
-              class="acct-avmenu__item"
-              role="menuitem"
-              data-tid="account-open-control"
-              @click="close"
-            >
-              <span>Open Muon3D Control</span>
-              <AIcon
-                name="external-link"
-                :size="14"
-              />
-            </a>
-            <div class="acct-avmenu__theme">
-              <span class="acct-avmenu__label">Theme</span>
-              <ASegmented
-                :value="themeMode"
-                :options="themeOptions"
-                label="Theme"
-                data-tid="account-theme-seg"
-                @input="onThemeChange"
-              />
-            </div>
-            <div class="acct-avmenu__sep" />
-            <button
-              type="button"
-              class="acct-avmenu__item acct-avmenu__item--danger"
-              role="menuitem"
-              data-tid="account-sign-out"
-              @click="onSignOut(close)"
-            >
-              <AIcon
-                name="log-out"
-                :size="15"
-              />
-              <span>Sign out</span>
-            </button>
-          </template>
-        </AMenu>
-      </div>
-    </header>
+    <site-header
+      class="acct-topbar"
+      :options="options"
+    />
 
     <div class="acct-body">
       <nav
@@ -244,20 +161,18 @@
 <script lang="ts">
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router/composables'
-import { applyTheme, readTheme, type ThemeMode } from '../../theme'
-import { CONTROL_URL, HELP_URL } from '../../services/links'
+import { staffProducts, type HeaderOptions } from '@/services/suite/header'
+import { HELP_URL } from '../../services/links'
 import { signOut } from '../../services/session'
 import { accountsApi, ApiProblem, isUnauthorized } from '../../services/account-api'
-import { fullDateText, initialsOf } from '../../services/account-models'
+import { fullDateText } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import AErrorCard from '../../ui/AErrorCard.vue'
 import AIcon from '../../ui/AIcon.vue'
-import AMenu from '../../ui/AMenu.vue'
-import ASegmented from '../../ui/ASegmented.vue'
 import AToast from '../../ui/AToast.vue'
 import { showToast } from '../../ui/toast'
 import ProfileImages from './ProfileImages.vue'
-import AccountProducts from './AccountProducts.vue'
+import SiteHeader from '@/components/layout/SiteHeader.vue'
 import AccountBand from './AccountBand.vue'
 import AccountReauthDialog from './AccountReauthDialog.vue'
 import { ACCOUNT_NAV_ITEMS } from './nav'
@@ -265,27 +180,19 @@ import { provideAccountPage } from './page-state'
 
 export default defineComponent({
   name: 'AccountShell',
-  components: { AButton, AErrorCard, AIcon, AMenu, ASegmented, AToast, ProfileImages, AccountProducts, AccountBand, AccountReauthDialog },
+  components: { AButton, AErrorCard, AIcon, AToast, SiteHeader, ProfileImages, AccountBand, AccountReauthDialog },
   setup () {
     const state = provideAccountPage()
     const imageKind = ref<'picture' | 'banner' | null>(null)
     const route = useRoute()
     const phoneNav = ref<HTMLElement>()
-    const themeMode = ref<ThemeMode>(readTheme())
     const cancellingDeletion = ref(false)
-
-    const themeOptions = [
-      { value: 'light', label: 'Light' },
-      { value: 'dark', label: 'Dark' },
-      { value: 'auto', label: 'Auto' }
-    ]
 
     const accountName = computed(() => state.me.value?.account.name || '')
     const accountEmail = computed(() => state.me.value?.account.email || '')
     const avatarUrl = computed(() => state.me.value?.account.images?.picture || state.me.value?.account.avatar_url || '')
     const createdAt = computed(() => state.me.value?.account.created_at || 0)
     const printerCount = computed(() => (state.printersLoaded.value ? state.printers.value.length : undefined))
-    const initial = computed(() => initialsOf(accountName.value, accountEmail.value))
 
     const deletionDate = computed(() => {
       const del = state.me.value?.account.deletion
@@ -320,21 +227,22 @@ export default defineComponent({
       document.title = `${label} · Muon3D account`
     }
 
-    function onThemeChange (mode: string) {
-      if (mode !== 'light' && mode !== 'dark' && mode !== 'auto') return
-      themeMode.value = mode
-      try {
-        window.localStorage.setItem('muon3d.theme', mode)
-      } catch {
-        // Ignore storage errors.
+    const options = computed<HeaderOptions>(() => {
+      const me = signedOut.value ? null : state.me.value
+      return {
+        product: 'account',
+        links: { account: '/account' },
+        person: me
+          ? { name: accountName.value, email: accountEmail.value, picture: avatarUrl.value }
+          : signedOut.value ? null : undefined,
+        staff: !me || me.account.staff_suspended || me.account.deletion
+          ? []
+          : staffProducts(me.staff_roles, me.staff_role === undefined ? me.account.staff_role : me.staff_role),
+        settings: '/account/profile',
+        signIn,
+        signOut: () => signOut()
       }
-      applyTheme(mode)
-    }
-
-    async function onSignOut (close: () => void) {
-      close()
-      await signOut()
-    }
+    })
 
     async function keepAccount () {
       cancellingDeletion.value = true
@@ -385,15 +293,12 @@ export default defineComponent({
       phoneNav,
       navItems: ACCOUNT_NAV_ITEMS,
       helpUrl: HELP_URL,
-      controlUrl: CONTROL_URL,
-      themeMode,
-      themeOptions,
+      options,
       accountName,
       accountEmail,
       avatarUrl,
       createdAt,
       printerCount,
-      initial,
       deletionDate,
       cancellingDeletion,
       errorCode,
@@ -401,8 +306,6 @@ export default defineComponent({
       signedOut,
       signIn,
       isCurrent,
-      onThemeChange,
-      onSignOut,
       keepAccount
     }
   }
@@ -438,127 +341,23 @@ export default defineComponent({
   position: sticky;
   top: 0;
   z-index: 20;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 64px;
-  padding: 0 20px;
-  background: var(--m3d-bg);
-  border-bottom: 1px solid var(--m3d-border);
-}
-
-.acct-topbar__right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.acct-avbtn {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--m3d-surface-2);
-  color: var(--m3d-text);
-  font: 600 14px / 1 var(--m3d-font-sans);
-  cursor: pointer;
-  box-shadow: inset 0 0 0 1px var(--m3d-border-strong);
-}
-
-.acct-avbtn--open {
-  box-shadow: 0 0 0 2px var(--m3d-accent);
-}
-
-.acct-avbtn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--m3d-bg), 0 0 0 5px var(--m3d-focus-ring);
-}
-
-.acct-avbtn__photo {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.acct-avmenu__head {
-  padding: 8px 10px;
-}
-
-.acct-avmenu__name {
-  font: 600 15px / 1.3 var(--m3d-font-sans);
-}
-
-.acct-avmenu__email {
-  color: var(--m3d-text-muted);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.acct-avmenu__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--m3d-text);
-  font: 500 14px / 1 var(--m3d-font-sans);
-  text-decoration: none;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-
-.acct-avmenu__item:hover {
-  background: var(--m3d-hover);
-}
-
-.acct-avmenu__item--danger {
-  justify-content: flex-start;
-  color: var(--m3d-danger);
-}
-
-.acct-avmenu__theme {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-}
-
-.acct-avmenu__label {
-  color: var(--m3d-text-muted);
-  font: 600 12px / 1 var(--m3d-font-sans);
-}
-
-.acct-avmenu__sep {
-  height: 1px;
-  margin: 4px 4px;
-  background: var(--m3d-border);
 }
 
 .acct-body {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
-  min-height: calc(100vh - 64px);
+  min-height: calc(100vh - var(--mh-height));
 }
 
 .acct-rail {
   position: sticky;
-  top: 64px;
+  top: var(--mh-height);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 4px;
   width: 248px;
-  height: calc(100vh - 64px);
+  height: calc(100vh - var(--mh-height));
   overflow-y: auto;
   padding: 24px 12px 16px;
   background: var(--m3d-bg);
@@ -662,14 +461,9 @@ export default defineComponent({
 }
 
 @media (max-width: 899px) {
-  .acct-topbar {
-    height: 56px;
-    padding: 0 16px;
-  }
-
   .acct-body {
     grid-template-columns: minmax(0, 1fr);
-    min-height: calc(100vh - 56px);
+    min-height: calc(100vh - var(--mh-height));
   }
 
   .acct-rail {
@@ -678,7 +472,7 @@ export default defineComponent({
 
   .acct-phone-nav {
     position: sticky;
-    top: 56px;
+    top: var(--mh-height);
     z-index: 10;
     display: flex;
     gap: 8px;

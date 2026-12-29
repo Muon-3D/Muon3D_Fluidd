@@ -1,4 +1,4 @@
-import { computed, inject, onBeforeUnmount, provide, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, inject, onBeforeUnmount, provide, ref, set, type ComputedRef, type Ref } from 'vue'
 import {
   accountsApi,
   ApiProblem,
@@ -100,7 +100,7 @@ export function provideAccountPage (): AccountPageState {
       }
       const initial = current.account.images
       accountsApi.images().then(images => {
-        if (me.value === current && current.account.images === initial) current.account.images = images
+        if (me.value === current && current.account.images === initial) set(current.account, 'images', images)
       }).catch(() => { /* An older console has no custom images. */ })
       firstLoadError.value = null
     } catch (err) {

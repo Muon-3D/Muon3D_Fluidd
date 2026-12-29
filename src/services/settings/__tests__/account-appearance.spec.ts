@@ -35,3 +35,16 @@ it('keeps edits made during load, validates the response and patches only the ch
   expect(accountRequest).toHaveBeenLastCalledWith('PATCH', '/v1/me/ui-preferences', { mode: 'auto' }, { token: 'fixture-session' })
   expect(localStorage.getItem('muon3d.appearance')).toBeNull()
 })
+
+it('only offers an explicit signed-in preference for first-use migration', async () => {
+  const theme = new AccountAppearance()
+  vi.mocked(accountRequest).mockResolvedValueOnce({ color: '#abcdef' }).mockResolvedValueOnce({ mode: 'light' })
+  await theme.switchTo('a', vi.fn())
+  expect(theme.accountMode).toBeUndefined()
+  const read = theme.switchTo('b', vi.fn())
+  expect(theme.accountMode).toBeUndefined()
+  await read
+  expect(theme.accountMode).toBe('light')
+  await theme.switchTo(null, vi.fn())
+  expect(theme.accountMode).toBeUndefined()
+})

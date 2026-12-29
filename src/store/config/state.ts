@@ -1,7 +1,7 @@
 import type { ConfigState } from './types'
 import { Globals } from '@/globals'
 import { DEFAULT_UI_STYLE } from '@/util/ui-style'
-import { rememberedDark } from '@/services/startup/loader'
+import { controlDark } from '@/services/suite/control-dark'
 import { defaultConsoleConfig } from '@/services/console/settings'
 import { defaultMaterials } from './default-materials'
 
@@ -82,9 +82,9 @@ export const defaultState = (): ConfigState => {
         quickCommands: null
       },
       theme: {
-        isDark: rememberedDark(),
+        isDark: controlDark(),
         logo: {
-          src: 'logo_fluidd.svg'
+          src: 'img/muon/v1/dark.svg'
         },
         color: '#80D6D1',
         backgroundLogo: false,

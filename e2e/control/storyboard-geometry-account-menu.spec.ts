@@ -1,6 +1,6 @@
 /**
  * Storyboard alignment train 1 (I-1036, I-1038): the account menu against frames 2.8 (the ⋯ menu, signed out) and
- * 2.9 (the avatar menu, signed in), measured at 1440 and 390. Settings now contains the theme controls.
+ * 2.9 (the avatar menu, signed in), measured at 1440 and 390. The signed-in menu now puts My account above Theme.
  *
  * The numbers are the storyboard's own, read from its frames (CSS px, relative to the menu's outer box):
  * the menu is 320 wide with 14 px corners and 6 px padding; the header card is 308 wide with a 64 px banner;
@@ -19,7 +19,7 @@ const TOL = 2
 // Frame 2.8 and 2.9: the menu.
 const MENU = { width: 320, radius: 14, padding: 6 }
 // Frame 2.9: the signed-in header card (card at 6,6; coordinates are menu-relative).
-const CARD_IN = { x: 6, y: 6, w: 308, h: 151.3, bannerH: 64, avatar: { x: 18, y: 52, size: 52 }, name: { x: 80, y: 82, h: 18 }, email: { x: 80, y: 102 }, manage: { x: 18, y: 127.1, h: 18.1 }, groupsTop: 161.3 }
+const CARD_IN = { x: 6, y: 6, w: 308, h: 121.3, bannerH: 64, avatar: { x: 18, y: 52, size: 52 }, name: { x: 80, y: 82, h: 18 }, email: { x: 80, y: 102 }, manage: { x: 6, y: 135.3, h: 32 }, groupsTop: 131.3 }
 // Frame 2.8: the signed-out header card.
 const CARD_OUT = { x: 6, y: 6, w: 308, h: 178, bannerH: 64, text: { x: 18, y: 78, h: 54 }, button: { y: 140, h: 32, w: 136, xs: [18, 166] }, groupsTop: 188 }
 // Both frames: the Theme row and pill, the rows and Settings (offsets from the first group's top).
@@ -92,26 +92,27 @@ async function checkBanner (page: Page, card: Locator, menu: Locator, bannerH: n
 
 async function checkThemeAndGroups (page: Page, menu: Locator, groupsTop: number) {
   const settings = menu.getByTestId('account-settings')
-  const first = await rel(menu, menu.locator('.ams .acct-menu__item').first())
+  const first = await rel(menu, menu.locator('.mh-rows .mh-row').first())
   near(first.y, groupsTop + THEME.rowOffset, 'first row top')
-  await settings.click()
-  const settingsBox = await rel(menu, settings)
+  const signed = await menu.getByTestId('account-profile').isVisible()
+  if (!signed) await settings.click()
+  const previous = await rel(menu, signed ? menu.locator('.mh-rows hr').first() : settings)
   const row = menu.getByTestId('menu-theme').first()
   const r = await rel(menu, row)
-  near(r.y, settingsBox.y + settingsBox.h, 'theme row below Settings')
+  near(r.y, previous.y + previous.h + (signed ? 5 : 0), 'theme follows the account links or the guest Settings row')
   near(r.h, THEME.rowH, 'theme row height')
-  const pill = await rel(menu, menu.locator('.ams__pill').first())
+  const pill = await rel(menu, menu.locator('.mh-choices').first())
   near(pill.x, THEME.pill.x, 'theme pill left')
   near(pill.y, r.y + THEME.pill.y, 'theme pill top')
   near(pill.w, THEME.pill.w, 'theme pill width')
   near(pill.h, THEME.pill.h, 'theme pill height')
 
-  const items = menu.locator('.ams .acct-menu__item')
+  const items = menu.locator('.mh-rows .mh-row')
   const count = await items.count()
   expect(count).toBeGreaterThan(2)
   for (let i = 0; i < count; i++) near((await rel(menu, items.nth(i))).h, ROW_H, `row ${i} height`)
   const iconXs = new Set<number>()
-  for (let i = 0; i < count; i++) iconXs.add(Math.round((await rel(menu, items.nth(i).locator('.frame-icon').first())).x))
+  for (let i = 0; i < count; i++) iconXs.add(Math.round((await rel(menu, items.nth(i).locator('svg').first())).x))
   expect([...iconXs], 'row icons share one left edge').toHaveLength(1)
 }
 
@@ -172,7 +173,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await serveConsoleHere(page, account, new URL(baseURL!).origin)
   })
 
-  test('the header card: banner scene, picture, name, email and Manage', async ({ page }) => {
+  test('the header card: banner scene, picture, name, email and My account', async ({ page }) => {
     await openSignedIn(page)
     const menu = await checkMenuShell(page)
     const card = page.getByTestId('account-card')
@@ -190,7 +191,8 @@ test.describe('2.9 the avatar menu, signed in', () => {
     near(avatar.h, CARD_IN.avatar.size, 'picture height')
     const name = await rel(menu, card.getByTestId('account-card-name'))
     const email = await rel(menu, card.getByTestId('account-card-email'))
-    const manage = await rel(menu, card.getByTestId('account-open'))
+    await expect(card.getByTestId('account-open')).toBeHidden()
+    const manage = await rel(menu, menu.getByTestId('account-profile'))
     near(name.x, CARD_IN.name.x, 'name left')
     near(name.y, CARD_IN.name.y, 'name top')
     near(name.h, CARD_IN.name.h, 'name line height')
@@ -199,9 +201,10 @@ test.describe('2.9 the avatar menu, signed in', () => {
     near(manage.x, CARD_IN.manage.x, 'Manage left')
     near(manage.y, CARD_IN.manage.y, 'Manage top')
     near(manage.h, CARD_IN.manage.h, 'Manage height')
-    // Exact alignment: name and email share a left edge, Manage lines up with the picture, and the picture sits over the banner edge.
+    // Exact alignment: name and email share a left edge, the first link's icon lines up with the picture, and the picture sits over the banner edge.
     expect(email.x, 'name and email share a left edge').toBeCloseTo(name.x, 0)
-    expect(manage.x, 'Manage lines up with the picture').toBeCloseTo(avatar.x, 0)
+    const glyph = await rel(menu, menu.getByTestId('account-profile').locator('svg').first())
+    expect(glyph.x, 'My account lines up with the picture').toBeCloseTo(avatar.x, 0)
     expect(avatar.y, 'the picture overlaps the banner').toBeLessThan(c.y + CARD_IN.bannerH)
     expect(name.y, 'name above email above Manage').toBeLessThan(email.y)
     expect(email.y).toBeLessThan(manage.y)

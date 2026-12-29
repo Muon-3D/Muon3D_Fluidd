@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import { brotliCompressSync } from 'node:zlib'
+import { addPageAssets } from './accounts-page-assets.mjs'
 
 const dist = new URL('../dist-accounts/', import.meta.url)
 const ceilings = { initialJs: 120 * 1024, initialCss: 30 * 1024, lazyChunk: 40 * 1024 }
@@ -74,6 +75,7 @@ function check ([option, budgetPath, ...extra]) {
     for (const imported of chunk.imports ?? []) visitStaticImports(imported)
   }
   visitStaticImports(entryKey)
+  addPageAssets(readFileSync(new URL('index.html', dist), 'utf8'), initialJs, initialCss)
 
   const normalizeJs = normalizeJsForBudget(manifest, release)
   const brotliBytes = file => brotliCompressSync(readFileSync(new URL(file, dist))).length

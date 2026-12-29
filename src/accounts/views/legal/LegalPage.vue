@@ -5,35 +5,21 @@
     class="legal"
     data-tid="legal-page"
   >
-    <header class="legal__bar">
-      <a
-        class="legal__wordmark"
-        :href="homeUrl"
-        aria-label="MUON3D home"
-        data-tid="legal-wordmark"
-      >MUON3D</a>
-      <span
-        class="legal__rule"
-        aria-hidden="true"
-      />
-      <span class="legal__section">Legal</span>
-      <span class="legal__spacer" />
-      <a
-        class="legal__help"
-        :href="helpUrl"
-        target="_blank"
-        rel="noopener"
-      >Help ↗</a>
-      <button
+    <public-account-header>
+      <div
         v-if="fromSignup"
-        type="button"
-        class="legal__back"
-        data-tid="legal-back"
-        @click="backToSignUp"
+        class="mh-tools"
       >
-        ← Back to sign up
-      </button>
-    </header>
+        <button
+          type="button"
+          class="legal__back"
+          data-tid="legal-back"
+          @click="backToSignUp"
+        >
+          ← Back to sign up
+        </button>
+      </div>
+    </public-account-header>
 
     <div class="legal__body">
       <nav
@@ -53,6 +39,16 @@
         >
           {{ names[id] }}
         </router-link>
+        <a
+          class="legal__link"
+          :href="homeUrl"
+        >MUON3D home</a>
+        <a
+          class="legal__link"
+          :href="helpUrl"
+          target="_blank"
+          rel="noopener"
+        >Help ↗</a>
         <template v-if="doc">
           <h2 class="legal__group">
             On this page
@@ -157,6 +153,7 @@
 
 <script lang="ts">
 import { defineComponent } from 'vue'
+import PublicAccountHeader from '../../components/PublicAccountHeader.vue'
 import NotFound from '../NotFound.vue'
 import InlineAlert from '../../components/InlineAlert.vue'
 import { HELP_URL, HOME_URL } from '../../services/links'
@@ -178,7 +175,7 @@ export function dateText (iso: string): string {
  */
 export default defineComponent({
   name: 'LegalPage',
-  components: { NotFound, InlineAlert },
+  components: { PublicAccountHeader, NotFound, InlineAlert },
   data () {
     return {
       doc: null as LegalDoc | null,
@@ -254,29 +251,6 @@ export default defineComponent({
   color: var(--m3d-text);
 }
 
-.legal__bar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 56px;
-  padding: 0 32px;
-  border-bottom: 1px solid var(--m3d-border);
-}
-
-.legal__wordmark {
-  color: var(--m3d-text);
-  font: 18px / 20px var(--m3d-font-display);
-  letter-spacing: 0;
-  text-decoration: none;
-}
-
-.legal__rule {
-  width: 1px;
-  height: 20px;
-  background: var(--m3d-border-strong);
-}
-
-.legal__section,
 .legal__eyebrow,
 .legal__meta {
   color: var(--m3d-text-muted);
@@ -285,16 +259,6 @@ export default defineComponent({
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
-}
-
-.legal__spacer {
-  flex: 1 1 auto;
-}
-
-.legal__help {
-  color: var(--m3d-text-muted);
-  font-size: 13px;
-  text-decoration: none;
 }
 
 .legal__back {
@@ -406,14 +370,6 @@ export default defineComponent({
 }
 
 @media (max-width: 767px) {
-  .legal__bar {
-    padding: 0 16px;
-  }
-
-  .legal__help {
-    display: none;
-  }
-
   .legal__body {
     grid-template-columns: minmax(0, 1fr);
   }

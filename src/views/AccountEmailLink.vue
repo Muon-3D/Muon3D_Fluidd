@@ -3,16 +3,14 @@
     class="acct-solo"
     data-tid="email-link-page"
   >
-    <header class="acct-solo__top">
+    <main class="acct-solo__main">
       <router-link
         to="/"
+        class="acct-link"
         aria-label="Muon3D home"
       >
-        <span class="muon-wordmark">MUON3D</span>
+        Back to Control
       </router-link>
-    </header>
-
-    <main class="acct-solo__main">
       <div class="acct-solo__box lib-surface eml">
         <!-- The printer's plain-HTTP address: the link is finished on the console (KAN-2192). -->
         <template v-if="!sessionAllowed">
