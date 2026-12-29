@@ -5,7 +5,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
 import { tmpdir } from 'node:os'
@@ -91,7 +91,9 @@ async function network () {
   }
   // A certificate for this run alone.
   const dir = mkdtempSync(join(tmpdir(), 'stop-own-'))
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=e2e.test', '-keyout', join(dir, 'k'), '-out', join(dir, 'c')], { stdio: 'ignore' })
+  // With settings of its own: the openssl found first may point to a settings file that is not there (seen on Windows).
+  writeFileSync(join(dir, 'cnf'), '[req]\ndistinguished_name = dn\n[dn]\n')
+  execFileSync('openssl', ['req', '-config', join(dir, 'cnf'), '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=e2e.test', '-keyout', join(dir, 'k'), '-out', join(dir, 'c')], { stdio: 'ignore' })
   const tls = { key: readFileSync(join(dir, 'k')), cert: readFileSync(join(dir, 'c')) }
   rmSync(dir, { recursive: true })
 
