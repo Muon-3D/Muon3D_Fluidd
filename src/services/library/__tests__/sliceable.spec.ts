@@ -158,7 +158,9 @@ describe('untrusted links and listings', () => {
 
   const link = { id: 'pub', version: 1, file: null }
   const listing = (file = {}, share_id = 'shared') => new Response(JSON.stringify({
-    title: 'Clip', version: 1, share_id,
+    title: 'Clip',
+    version: 1,
+    share_id,
     files: [{ id: 'f', role: 'model', format: 'obj', size_bytes: STL.length, ...file }]
   }))
 
@@ -201,7 +203,8 @@ describe('untrusted links and listings', () => {
     const client = {
       item: async () => ({ id: 'i', state: 'ready', name: 'Clip', version: 3, origin: 'design' }),
       versions: async () => ({ versions: [{ number: 1, state: 'ready', files: [{ role: 'cover' }, file] }] }),
-      fileUrl: vi.fn(), get: vi.fn(async () => STL)
+      fileUrl: vi.fn(),
+      get: vi.fn(async () => STL)
     }
     const open = () => ownSliceable(client as unknown as LibraryClient, 'i', 1)
     expect(await open()).toMatchObject({ name: 'Clip.3mf', bytes: STL })
@@ -210,4 +213,25 @@ describe('untrusted links and listings', () => {
     await expect(open()).rejects.toThrow('too large')
     expect(client.fileUrl).toHaveBeenCalledTimes(1)
   })
+})
+
+it.each([true, false])('limits authenticated and storage transfers before buffering (authenticated = %s)', async needs_auth => {
+  const { createLibraryClient } = await import('../api')
+  const response = new Response(STL, { headers: { 'content-length': '400' } })
+  const read = vi.spyOn(response.body!, 'getReader')
+  const http = vi.fn().mockResolvedValueOnce(response)
+  const client = createLibraryClient({ fetch: http, assertion: { get: vi.fn().mockResolvedValue('fixture'), drop: vi.fn() } })
+  await expect(client.get({ url: '/v1/files/content', method: 'GET', needs_auth, expires_at: '' }, 100)).rejects.toThrow('too large')
+  expect(read).not.toHaveBeenCalled()
+  expect(http.mock.calls[0][1]).toMatchObject({ redirect: 'error', referrerPolicy: 'no-referrer', credentials: 'omit' })
+})
+
+it('uses a bounded viewer request when the publication requires an account', async () => {
+  const viewer = {
+    publicPublication: async () => ({ title: 'Part', version: 1, share_id: 'shared', files: [{ id: 'mesh', role: 'model', format: 'stl', size_bytes: STL.length }] }),
+    shareFile: vi.fn(async () => STL)
+  }
+  const model = await publicSliceable({ id: 'p', version: 1, file: null }, undefined, viewer as unknown as LibraryClient)
+  expect(viewer.shareFile).toHaveBeenCalledWith('shared', 'mesh', undefined, STL.length)
+  expect(model).toMatchObject({ name: 'Part.stl', bytes: STL })
 })
