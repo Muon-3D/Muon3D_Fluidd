@@ -1,4 +1,3 @@
-import { listingText } from '@/services/muon-cloud/listing'
 import { shortDuration } from '@/util/short-duration'
 import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
 import type { PrintersPage, PrinterTile, TileJob, TileTone } from './model'
@@ -48,7 +47,7 @@ export function answeredLabel (ms?: number): string {
 
 export function rowDetail (tile: PrinterTile, busy: boolean): string {
   if (tile.stale) return tile.label
-  if (tile.state === 'unconfirmed') return busy ? listingText('checking') : tile.label
+  if (tile.state === 'unconfirmed') return tile.label
   if (busy) return 'Connecting…'
   if (tile.state === 'printing') return tile.label === 'Printing' ? 'Printing' : `Printing · ${tile.label}`
   return tile.state === 'ready' && tile.detail ? `Ready · ${tile.detail}` : tile.detail

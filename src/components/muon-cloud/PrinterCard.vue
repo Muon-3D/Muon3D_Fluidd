@@ -102,7 +102,6 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import { listingText } from '@/services/muon-cloud/listing'
 import { healthLabel, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { printerNameParts, type PrinterNameParts } from '@/util/printer-name'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
@@ -140,7 +139,7 @@ export default class PrinterCard extends Vue {
   }
 
   get statusDetail () {
-    return this.busy && this.entry.health === 'unconfirmed' ? listingText('checking') : this.entry.detail
+    return this.entry.detail
   }
 
   get statusTitle () {
