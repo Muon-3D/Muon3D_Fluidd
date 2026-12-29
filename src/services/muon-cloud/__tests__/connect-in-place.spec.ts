@@ -359,3 +359,30 @@ describe('moveSavedTo (KAN-9478)', () => {
     expect(dispatch).not.toHaveBeenCalled()
   })
 })
+
+// KAN-14835: a vanished address can consume both probes and the pinned fallback.
+it('KAN-14835: an online Auto route starts without a head start for a silent name', async () => {
+  vi.useFakeTimers()
+  try {
+    const pending = vi.fn(() => new Promise<Response>(() => {}))
+    vi.stubGlobal('fetch', pending)
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    const opened = openOnNetwork({ name: NAME, label: 'M1', printerId: 'p1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(pending).toHaveBeenCalledOnce()
+    expect(activate.cloud).toHaveBeenCalledTimes(1)
+    expect(activate.cloud).toHaveBeenCalledWith('p1')
+    expect(await opened).toMatchObject({ opened: true, line: null })
+  } finally { vi.useRealTimers() }
+})
+
+// KAN-14835: only the signed-in console receives the request. No network data goes with it.
+it('KAN-14835: the address check is a bodyless POST scoped to one printer', async () => {
+  const { cloudApi } = await import('../api')
+  const send = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ result: 'asked' }))
+  vi.stubGlobal('fetch', send)
+  expect(await cloudApi.addressCheck('p/1')).toEqual({ result: 'asked' })
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send.mock.calls[0][0]).toMatch(/\/v1\/printers\/p%2F1\/address-check$/)
+  expect(send.mock.calls[0][1]).toMatchObject({ method: 'POST', body: undefined })
+})

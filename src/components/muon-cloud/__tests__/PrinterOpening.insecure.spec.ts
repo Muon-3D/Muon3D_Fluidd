@@ -404,3 +404,36 @@ it('KAN-14831: a fresh link checks browser access without asking to connect', as
     activationState.error = null
   }
 })
+
+// KAN-14835: an old list, a refusal or an unanswered permission question cannot establish a move.
+it('KAN-14835: power cycling is suggested only for a fresh unlinked listing with a failed name', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  discoveryState.lanAccess = 'granted'
+  page.target = null as never
+  page.state.notOpened = null
+  const w = show()
+  const words = "It has changed its Wi-Fi. Switch it off and on again, then it's found here."
+  try {
+    for (const reach of ['answered', 'blocked', 'unreachable', 'late'] as const) {
+      await name(reach)
+      expect(w.text().includes(words)).toBe(['unreachable', 'late'].includes(reach))
+    }
+    discoveryState.lanAccess = 'denied'
+    await Vue.nextTick()
+    expect(w.text()).not.toContain(words)
+    discoveryState.lanAccess = 'granted'
+    discoveryState.cloudAt -= 100000
+    await Vue.nextTick()
+    expect(w.text()).not.toContain(words)
+    discoveryState.cloudAt = Date.now()
+    cloudState.printers = [{ id: ID } as never]
+    await Vue.nextTick()
+    expect(w.text()).not.toContain(words)
+  } finally {
+    w.destroy()
+    page.target = before
+    cloudState.printers = []
+    discoveryState.lanAccess = access
+  }
+})

@@ -181,6 +181,15 @@ describe('readings from before the connection dropped', () => {
 
 // A queue restored from before the version was known must not bypass the refusal.
 it('KAN-14760: an affected installed version cannot start a queued update', () => {
-  expect(afterPrintDue(Q, 'complete', { ...READY, current_version: '20261224000000-aaaaaaa' }, 2000)).toBe('drop')
+  // KAN-14835: the installed timestamp decides, even within the day of the fix.
+  for (const current_version of ['20261222154140-fcf0151', '20261223123000-abcdef0', '20261224000000-aaaaaaa', '20261224012019-abcdef0']) {
+    expect(afterPrintDue(Q, 'complete', { ...READY, current_version }, 2000)).toBe('drop')
+  }
   expect(afterPrintDue(Q, 'complete', { ...READY, current_version: null }, 2000)).toBe('install')
+})
+
+// KAN-14835: the first fixed build must be allowed through with a matching queue.
+it('KAN-14835: the fixed build can install after a print', () => {
+  const from = '20261224012020-9eab958'
+  expect(afterPrintDue({ ...Q, from }, 'complete', { ...READY, current_version: from }, 2000)).toBe('install')
 })

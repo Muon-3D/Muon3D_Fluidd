@@ -180,9 +180,9 @@ it('KAN-14831: all 21 languages carry the listing and opening words', () => {
   expect(Object.keys(locales)).toHaveLength(21)
   for (const locale of Object.values(locales)) {
     const words = locale.default.app.listing
-    expect(Object.keys(words).sort()).toEqual(['blocked', 'checking', 'help', 'hotspot', 'permission', 'silent', 'title', 'unsaved', 'unsupported'])
+    expect(Object.keys(words).sort()).toEqual(['blocked', 'checking', 'help', 'hotspot', 'internet', 'moved', 'permission', 'silent', 'title', 'unsaved', 'unsupported'])
     expect(words.title.match(/\{name\}/g)).toHaveLength(1)
-    expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(9)
+    expect(new Set(Object.values(words).map(word => word.trim())).size).toBe(11)
     expect(Object.values(words).join(' ')).not.toMatch(/\d+\.\d+\./)
   }
 })
@@ -216,4 +216,21 @@ it('KAN-14831: live account readings take precedence over a locked discovery rec
   expect(matchesStatusFilter(active, 'printing')).toBe(true)
   // A second printer gets its job from the status read instead of the active socket.
   expect(listing(sources).groups[0].tiles[0]).toMatchObject({ state: 'printing', job: { progress: 42 } })
+})
+
+// KAN-14835: even an online service record does not make a stale or failed read a live route.
+it('KAN-14835: only a recent relay answer counts as online through the internet', async () => {
+  const { noteNameTry } = await import('../secure-tries')
+  const account = [owned(BOXWOOD, true)]
+  const tile = (reachable: boolean, updatedAt: number) => listing({
+    account, status: { [BOXWOOD]: { reachable, updatedAt, via: 'relay' } }
+  }).groups[0].tiles[0]
+  try {
+    noteNameTry(BOXWOOD, Promise.resolve('late'))
+    await Promise.resolve()
+    expect(tile(true, NOW).detail).toBe('Online through the internet, not on this network')
+    expect(matchesStatusFilter(tile(true, NOW), 'online')).toBe(true)
+    expect(matchesStatusFilter(tile(false, NOW), 'online')).toBe(false)
+    expect(matchesStatusFilter(tile(true, NOW - 90000), 'online')).toBe(false)
+  } finally { forgetTries() }
 })

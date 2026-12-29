@@ -91,17 +91,21 @@ for (const affected of [true, false]) {
       installs.push(route.request().method())
       return route.abort()
     })
-    const build = '20261224123000-abcdef0'
+    // KAN-14835: verify the flashed build and its first fixed successor.
+    const build = affected ? '20261222154140-fcf0151' : '20261224012020-9eab958'
     await page.route('**/server/aux/update/status', route => route.fulfill({ json: {
-      state: 'idle', current_version: affected ? build : null, target_version: '2', update_available: true
+      state: 'idle', current_version: build, target_version: '2', update_available: true
     } }))
     await open('/settings#versions')
     if (affected) {
       const note = page.getByTestId('software-recovery')
       await expect(note).toContainText(build)
+      await expect(note).toContainText('may')
       await expect(note).toContainText(/USB stick.*help/)
       await expect(page.getByTestId('software-install')).toHaveCount(0)
       await expect(page.getByTestId('software-restart')).toHaveCount(0)
+      await page.getByTestId('software-try-anyway').click()
+      await expect(page.getByTestId('software-install')).toBeVisible()
     } else {
       await expect(page.getByTestId('software-install')).toBeVisible()
       await expect(page.getByTestId('software-recovery')).toHaveCount(0)

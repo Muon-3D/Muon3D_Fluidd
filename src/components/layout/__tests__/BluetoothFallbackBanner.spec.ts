@@ -413,6 +413,54 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     expect(connectCloud).not.toHaveBeenCalled()
   })
 
+  // KAN-14835: neither a service flag nor another printer's failure permits a check.
+  it('KAN-14835: wait for this relay and this name, then stay on the relay throughout DNS expiry', async () => {
+    const { cloudApi } = await import('@/services/muon-cloud/api')
+    const { noteNameTry, forgetTries } = await import('@/services/muon-cloud/secure-tries')
+    const name = 'abcdefghijklmnopqrst.muonlan.net'
+    const send = vi.spyOn(cloudApi, 'addressCheck').mockResolvedValue({ result: 'asked' })
+    const { vm } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    vm.localRouteFor = () => ({ kind: 'secure', name })
+    cloudState.printers.push({ ...ON_ACCOUNT, secure_name: name })
+    cloudState.account = { id: 'a' } as never
+    try {
+      noteNameTry(EID, Promise.resolve('unreachable'), name)
+      await seconds(1)
+      expect(send).not.toHaveBeenCalled()
+      Object.assign(store.state.socket, { ready: true })
+      noteNameTry(EID, Promise.resolve('blocked'), name)
+      noteNameTry(OTHER, Promise.resolve('late'), name)
+      await seconds(1)
+      expect(send).not.toHaveBeenCalled()
+      noteNameTry(EID, Promise.resolve('late'), name)
+      await seconds(1)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith(EID)
+      await seconds(59)
+      expect(probe).not.toHaveBeenCalled()
+      expect(inPlace).not.toHaveBeenCalled()
+      await seconds(6)
+      expect(inPlace).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledTimes(1)
+    } finally {
+      forgetTries()
+      send.mockRestore()
+      Reflect.deleteProperty(store.state.socket, 'ready')
+    }
+  })
+
+  // KAN-14835: a working relay must keep carrying the job, including while paused.
+  it.each(['printing', 'paused'])('KAN-14835: Auto defers a live upgrade while %s', async state => {
+    setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    Object.assign(store.state.printer.printer, { print_stats: { state } })
+    try {
+      await seconds(12)
+      expect(inPlace).not.toHaveBeenCalled()
+    } finally { Reflect.deleteProperty(store.state.printer.printer, 'print_stats') }
+    await seconds(6)
+    expect(inPlace).toHaveBeenCalledTimes(1)
+  })
+
   it('a relay session with the secure name reachable moves to the LAN exactly once, in place, never over the cloud', async () => {
     const { vm, connectCloud } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
     inPlace.mockImplementation(async () => {

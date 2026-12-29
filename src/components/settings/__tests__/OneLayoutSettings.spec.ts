@@ -555,13 +555,15 @@ describe('Settings in one layout', () => {
 // KAN-14760: the running image determines whether the printer will refuse the install.
 it('KAN-14760: only the affected running version replaces install and restart with recovery instructions', async () => {
   const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer', component: 'muonos', version: '2', printerState: 'standby' })
-  const current = '20261224123000-abcdef0'
+  const current = '20261222154140-fcf0151'
   const status = Vue.observable({ current_version: current as string | null, target_version: '2', update_available: true, stage: { state: 'staged', version: '2', slot_fingerprint: { sha256: 'test' } } })
   const wrapper = softwareInstall(state, vi.fn(), status)
   const vm = wrapper.vm as any
   vm.autoInstall = true
   await wrapper.vm.$nextTick()
   expect(wrapper.text()).toContain('USB stick')
+  // KAN-14835: a previously updated printer may accept the same update.
+  expect(wrapper.text()).toContain('may')
   expect(wrapper.text()).toContain(current)
   expect(wrapper.text()).toContain('help')
   expect(vm.restartReady).toBe(false)
@@ -573,7 +575,16 @@ it('KAN-14760: only the affected running version replaces install and restart wi
   expect(vm.canAskInstall).toBe(false)
   await vm.install()
   expect(vm.$confirm).not.toHaveBeenCalled()
-  for (const version of [null, '20261224', '20261224999999-abcdef0', '20261223123000-abcdef0', '20261225123000-abcdef0']) {
+  const retry = wrapper.find('[data-tid="software-try-anyway"]')
+  expect(retry.text()).toBe('Try anyway')
+  await retry.trigger('click')
+  expect(vm.canInstall).toBe(true)
+  expect(wrapper.find('[data-tid="software-install"]').exists()).toBe(true)
+  expect(vm.$httpClient.post).not.toHaveBeenCalled()
+  state.target = 'other'
+  await wrapper.vm.$nextTick()
+  expect(vm.canInstall).toBe(false)
+  for (const version of [null, '20261224', '20261224999999-abcdef0', '20261224012020-9eab958', '20261224123000-abcdef0', '20260230120000-abcdef0', '20261225123000-abcdef0']) {
     status.current_version = version
     status.target_version = current
     await wrapper.vm.$nextTick()
@@ -592,7 +603,7 @@ it('KAN-14760: a late version closes the install question and removes contradict
   vm.autoInstall = false
   vm.openInstall()
   expect(vm.installDialog).toBe(true)
-  status.current_version = '20261224123000-abcdef0'
+  status.current_version = '20261222154140-fcf0151'
   await wrapper.vm.$nextTick()
   expect(vm.installDialog).toBe(false)
   expect(vm.autoText).not.toContain('Install them here')
