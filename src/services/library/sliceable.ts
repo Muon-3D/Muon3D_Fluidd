@@ -11,7 +11,7 @@
 import { LIMITS } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import { SLICER_MODEL_EXTENSIONS } from '@/services/slicer-bridge/model-files'
 import { LibraryError, MODELS_URL, type LibraryClient, type LibraryItem, type PublicPublication, type VersionFile } from './api'
-import { gunzip, limitedBytes, sha256Hex, SizeExceeded } from './bytes'
+import { gunzip, limitedBytes, sha256Hex, SizeExceeded, toHex } from './bytes'
 import { cleanName } from './save'
 import { loadPublication } from './shelves'
 import { validId } from './slice-link'
@@ -46,8 +46,22 @@ function checkSize (facts: StoredFacts) {
   if (facts.size_bytes > LIMITS.uploadBytes) throw new LibraryError('too_large', 'This file is too large for the slicer.')
 }
 
+// On a printer served over HTTP there may be no Web Crypto. Yield between
+// chunks instead of hashing an entire large model on the page in one turn.
+async function modelChecksum (bytes: Uint8Array): Promise<string> {
+  const chunk = 512 * 1024
+  if (globalThis.crypto?.subtle || bytes.length <= chunk) return sha256Hex(bytes)
+  const { sha256 } = await import('@noble/hashes/sha2')
+  const hash = sha256.create()
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    if (offset) await new Promise(resolve => setTimeout(resolve, 0))
+    hash.update(bytes.subarray(offset, offset + chunk))
+  }
+  return toHex(hash.digest())
+}
+
 async function checked (stored: Uint8Array, facts: StoredFacts): Promise<Uint8Array> {
-  if (stored.byteLength !== facts.size_bytes || (facts.sha256 && await sha256Hex(stored) !== facts.sha256.toLowerCase())) {
+  if (stored.byteLength !== facts.size_bytes || (facts.sha256 && await modelChecksum(stored) !== facts.sha256.toLowerCase())) {
     throw new LibraryError('corrupt_file', 'The file from the Library arrived damaged.')
   }
   return facts.encoding === 'gzip' ? gunzip(stored, LIMITS.uploadBytes) : stored

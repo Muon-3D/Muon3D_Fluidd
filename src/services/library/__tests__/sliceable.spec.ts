@@ -235,3 +235,24 @@ it('uses a bounded viewer request when the publication requires an account', asy
   expect(viewer.shareFile).toHaveBeenCalledWith('shared', 'mesh', undefined, STL.length)
   expect(model).toMatchObject({ name: 'Part.stl', bytes: STL })
 })
+
+it('lets the page handle input during a large model checksum without Web Crypto', async () => {
+  const bytes = new Uint8Array(2 * 1024 * 1024 + 1)
+  const sha256 = await sha256Hex(bytes)
+  const client = {
+    item: async () => ({ id: 'i', state: 'ready', name: 'Clip', format: 'stl', sha256, size_bytes: bytes.length }),
+    contentUrl: vi.fn(),
+    get: async () => bytes
+  }
+  vi.stubGlobal('crypto', {})
+  let turn = false
+  const timer = setTimeout(() => { turn = true }, 0)
+  try {
+    const result = await ownSliceable(client as unknown as LibraryClient, 'i', null)
+    expect(result.kind === 'file' && result.bytes === bytes).toBe(true)
+    expect(turn).toBe(true)
+  } finally {
+    clearTimeout(timer)
+    vi.unstubAllGlobals()
+  }
+})
