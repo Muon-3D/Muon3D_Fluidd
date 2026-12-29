@@ -68,7 +68,6 @@ app:
         klipper_backup_files: Filtrar cópias de segurança do Klipper
         moonraker_backup_files: Filtrar ficheiros de cópia de segurança do Moonraker
         rolled_log_files: Filtrar ficheiros de registo antigos
-        crowsnest_backup_files: Filtrar ficheiros de cópia de segurança do Crowsnest
     label:
       dir_name: Nome diretório
       file_name: Nome ficheiro
@@ -99,10 +98,8 @@ app:
         ficheiros de registo.
       items_count: '{count} item | {count} itens'
     url:
-      moonraker_telegram_bot_config: https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
       moonraker_config: https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   general:
     btn:
       add: Adicionar

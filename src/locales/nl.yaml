@@ -69,7 +69,6 @@ app:
         klipper_backup_files: Filter Klipper backup bestanden
         hidden_files_folders: Filter verborgen bestanden en mappen
         moonraker_backup_files: Filter Moonraker backup bestanden
-        crowsnest_backup_files: Filter Crowsnest backup bestanden
     label:
       dir_name: Mapnaam
       file_name: Bestandsnaam
@@ -97,10 +96,8 @@ app:
       drag_files_folders_upload: <strong>Sleep</strong> bestanden en mappen hierheen
         voor upload
     url:
-      moonraker_telegram_bot_config: https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
       moonraker_config: https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
     label:
     msg:

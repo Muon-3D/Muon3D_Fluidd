@@ -70,7 +70,6 @@ app:
         rolled_log_files: Alte Logdateien ausblenden
         hidden_files_folders: Versteckte Dateien und Ordner ausblenden
         moonraker_backup_files: Moonraker Backup-Dateien ausblenden
-        crowsnest_backup_files: Crowsnest-Backupdateien ausblenden
     label:
       dir_name: Ordnername
       file_name: Dateiname
@@ -103,9 +102,6 @@ app:
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
-      moonraker_telegram_bot_config: >-
-        https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
     label:
     msg:

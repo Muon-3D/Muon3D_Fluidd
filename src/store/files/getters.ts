@@ -122,7 +122,7 @@ export const getters: GetterTree<FilesState, RootState> = {
           readonly: false,
           accepts: ['.conf', '.cfg', '.md', '.css', '.jpg', '.jpeg', '.png', '.gif'],
           canView,
-          filterTypes: ['hidden_files', 'klipper_backup_files', 'moonraker_backup_files', 'crowsnest_backup_files']
+          filterTypes: ['hidden_files', 'klipper_backup_files', 'moonraker_backup_files']
         }
       case 'config_examples':
         return {

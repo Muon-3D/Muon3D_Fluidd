@@ -92,10 +92,8 @@ app:
       drag_files_enqueue: 파일을 여기로 <strong>드래그</strong>하여 대기열에 넣습니다
       drag_files_folders_upload: 업로드할 파일과 폴더를 여기로 <strong>끌어다</strong> 놓습니다
     url:
-      moonraker_telegram_bot_config: https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
       moonraker_config: https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
-      crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
     label:
     msg:

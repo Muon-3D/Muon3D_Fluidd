@@ -59,7 +59,6 @@ app:
       label:
         print_start_time: Відфільтрувати надруковане
         klipper_backup_files: Відфільтрувати резервні копії klipperа
-        crowsnest_backup_files: Фільтр файлів резервних копій Crowsnest
     label:
       dir_name: Імʼя каталогу
       file_name: Імʼя файлу
@@ -87,7 +86,6 @@ app:
     url:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
-      moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
   gcode:
     label:
     msg:
