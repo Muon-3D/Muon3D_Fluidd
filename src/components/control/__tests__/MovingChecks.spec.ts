@@ -3,7 +3,12 @@ import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ControlMacros from '../ControlMacros.vue'
 import { getters } from '@/store/macros/getters'
-import { headStatus } from '@/services/control/safe-move'
+import { httpClientActions } from '@/api/httpClientActions'
+import { fresh } from '@/services/print-start/__tests__/fresh'
+import { notePrintInterrupted } from '@/services/print-start/interrupt'
+import { clearHeld } from '@/services/control/hand-queue'
+import { EventBus } from '@/eventBus'
+import { headStatus, releaseHandMove, scriptsInFlight } from '@/services/control/safe-move'
 import BedMeshCard from '@/components/widgets/bedmesh/BedMeshCard.vue'
 import { clearPending, partsGate } from '@/services/setup-anim/gate'
 import { panelStore, panelStubs, waits } from './panel-fixture'
@@ -135,4 +140,121 @@ it('reserves print starters for the checked print path', () => {
   expect(panel.arrangedMacros.map((m: { name: string }) => m.name)).not.toContain('CUSTOM')
   panel.run({ name: 'CUSTOM', params: [] })
   expect(send).not.toHaveBeenCalled()
+})
+
+describe('M3 and M7 Home and moves', () => {
+  const machine = () => ({ activity: 'idle', missing: { home_xy: [] as string[], home_z: [] as string[] } })
+  function reply (m1_machine: unknown = machine()) {
+    const answer = fresh()
+    Object.assign(answer.data.result.status, { m1_machine })
+    return answer
+  }
+  const tick = () => vi.advanceTimersByTimeAsync(0)
+  const actions: Array<[string, (vm: any) => void]> = [
+    ['Home', vm => vm.home()],
+    ['Home XY', vm => vm.home('XY')],
+    ['Home Z', vm => vm.home('Z')],
+    ['jog', vm => vm.moveBy('X', 1)],
+    ['diagonal', vm => vm.moveByXY(1, 2)],
+    ['Go to', vm => vm.moveTo({ Z: 14 })],
+    ['idle Z', vm => vm.adjustZ(0.1)],
+    ['macro', vm => vm.run(vm.arrangedMacros.find((m: any) => m.name === 'CENTER'))]
+  ]
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    headStatus.fresh = true
+    Vue.set(store.state.printer.printer.gcode_move, 'gcode_position', [100, 87, 12.4])
+    vi.spyOn(EventBus, '$emit')
+  })
+  afterEach(() => {
+    scriptsInFlight.count = 0
+    releaseHandMove()
+    clearHeld()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it.each(actions)('M3 keeps live %s if the printer only reports print', (name, act) => {
+    Vue.set(store.state.printer.printer, 'm1_machine', { missing: { print: ['filament_absent'] } })
+    const read = vi.spyOn(httpClientActions, 'get')
+    act(mount(ControlMacros))
+    expect(send).toHaveBeenCalledOnce()
+    expect(read).not.toHaveBeenCalled()
+    expect(partsGate.pending).toBeNull()
+  })
+
+  it.each(actions)('M7 reads before %s and sends once', async (name, act) => {
+    Vue.set(store.state.printer.printer, 'm1_machine', machine())
+    const read = vi.spyOn(httpClientActions, 'get').mockResolvedValue(reply() as never)
+    act(mount(ControlMacros))
+    expect(send).not.toHaveBeenCalled()
+    expect(read).toHaveBeenCalledWith(expect.stringContaining('m1_machine=missing'), expect.objectContaining({ timeout: 3000 }))
+    await tick()
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it.each(actions)('M7 explains a failed %s read', async (name, act) => {
+    Vue.set(store.state.printer.printer, 'm1_machine', machine())
+    vi.spyOn(httpClientActions, 'get').mockRejectedValue(new Error('offline'))
+    act(mount(ControlMacros))
+    await tick()
+    expect(send).not.toHaveBeenCalled()
+    expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/check|read/i), expect.anything())
+  })
+
+  it.each(['busy', 'paused', 'part', 'missing key', 'malformed', 'lost', 'stop', 'page', 'switch', 'flight', 'late', 'timeout', 'destroyed'])('M7 drops a Home on %s during a read', async reason => {
+    const m = machine()
+    Vue.set(store.state.printer.printer, 'm1_machine', m)
+    const panel = mount(ControlMacros)
+    const next = machine()
+    let finish!: () => void
+    const answer = new Promise(resolve => { finish = () => resolve(reply(next)) })
+    vi.spyOn(httpClientActions, 'get').mockReturnValue(answer as never)
+    panel.home()
+    if (reason === 'busy' || reason === 'paused') next.activity = reason
+    if (reason === 'part') next.missing.home_z = ['plate_absent']
+    if (reason === 'missing key') Reflect.deleteProperty(next.missing, 'home_z')
+    if (reason === 'malformed') Object.assign(next.missing, { home_xy: 'unknown' })
+    if (reason === 'lost') store.getters['socket/getConnectionState'] = false
+    if (reason === 'stop') notePrintInterrupted()
+    if (reason === 'page') panel.$route.fullPath = '/elsewhere'
+    if (reason === 'switch') store.state.config.apiUrl = 'changed'
+    if (reason === 'flight') scriptsInFlight.count = 1
+    if (reason === 'late') vi.setSystemTime(Date.now() + 3001)
+    if (reason === 'timeout') await vi.advanceTimersByTimeAsync(3001)
+    if (reason === 'destroyed') panel.$destroy()
+    finish()
+    await tick()
+    scriptsInFlight.count = 0
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(send).not.toHaveBeenCalled()
+    if (reason === 'flight') expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(/finish|in flight/i), expect.anything())
+  })
+
+  it.each([['load_cell_fault', /load cell/i], ['column_reading', /checking|reading/i], ['plate_unknown', /checking|reading/i]] as const)('names %s instead of swallowing Home', (code, why) => {
+    lacks([code], [])
+    mount(ControlMacros).home()
+    expect(send).not.toHaveBeenCalled()
+    expect(EventBus.$emit).toHaveBeenCalledWith(expect.stringMatching(why), expect.anything())
+  })
+
+  it('leaves the layer nudge to the printer while printing', () => {
+    lacks(['column_reading'], [])
+    store.getters['printer/getPrinterState'] = 'printing'
+    mount(ControlMacros).adjustZ(-0.01)
+    expect(send.mock.calls.map(c => c[0])).toEqual(['SET_GCODE_OFFSET Z_ADJUST=-0.01 MOVE=1'])
+    expect(partsGate.pending).toBeNull()
+  })
+})
+
+it.each(['printing', 'busy', 'loading', 'parts'])('keeps dashboard macros visible with %s and guards the send instead', condition => {
+  if (condition === 'parts') lacks(['plate_absent'], ['toolhead_disconnected'])
+  else store.getters['printer/getPrinterState'] = condition
+  const categories = (getters.getVisibleMacros as any)({ categories: [] }, { getMacrosByCategory: () => store.getters['macros/getMacros'] }, store.state, store.getters)
+  expect(categories[0].macros.map((m: any) => m.name)).toEqual(['center', 'clean_nozzle', 'led_mode'])
+  const vm = mount(ControlMacros)
+  vm.run(vm.arrangedMacros.find((m: any) => m.name === 'CENTER'))
+  expect(send).not.toHaveBeenCalled()
+  if (condition === 'parts') expect(partsGate.pending?.action).toBe('home_xy')
 })

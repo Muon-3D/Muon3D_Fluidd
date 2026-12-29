@@ -1,6 +1,9 @@
 import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { httpClientActions } from '@/api/httpClientActions'
+import { fresh } from '@/services/print-start/__tests__/fresh'
+import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import ControlMove from '../ControlMove.vue'
 import ControlTrackpad from '../ControlTrackpad.vue'
 import { panelStore, panelStubs, waits } from './panel-fixture'
@@ -8,6 +11,7 @@ import { handMoveLock, headStatus, scriptsInFlight } from '@/services/control/sa
 import { TRACKPAD_MODE_KEY } from '@/services/control/trackpad-mode'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn() }))
+vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { get: vi.fn() } }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
 const bus = vi.hoisted(() => ({ $emit: vi.fn() }))
 vi.mock('@/eventBus', () => ({ EventBus: bus }))
@@ -278,5 +282,32 @@ it('does not start a live stream without the toolhead', () => {
   s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
   s.pad.vm.$emit('drag', { x: 120, y: 100 })
   expect(jogLines()).toEqual([])
+  s.wrapper.destroy()
+})
+
+it.each(['release', 'cancel', 'failed', 'missing', 'late', 'stop', 'success'])('M7 checks a live jog before its first target and honours %s during the read', async reason => {
+  const s = show()
+  const machine = { missing: { home_xy: [] } }
+  Vue.set(s.store.state.printer.printer, 'm1_machine', machine)
+  const answer = fresh()
+  Object.assign(answer.data.result.status, { m1_machine: reason === 'missing' ? { missing: { home_xy: ['column_absent'] } } : machine })
+  let finish!: () => void
+  const response = new Promise((resolve, reject) => { finish = () => reason === 'failed' ? reject(new Error('offline')) : resolve(answer) })
+  const read = vi.spyOn(httpClientActions, 'get').mockReturnValue(response as never)
+  s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+  expect(jogLines()).toEqual([])
+  expect(read).toHaveBeenCalledOnce()
+  if (reason === 'release') s.pad.vm.$emit('drag-end')
+  if (reason === 'cancel') s.vm.dragCancel()
+  if (reason === 'late') vi.setSystemTime(3001)
+  if (reason === 'stop') notePrintInterrupted()
+  finish()
+  await vi.advanceTimersByTimeAsync(0)
+  if (reason === 'success') {
+    expect(jogLines()).toHaveLength(1)
+    s.pad.vm.$emit('drag-end')
+    expect(jogLines().at(-1)).toBe('MUON_JOG STOP=1')
+    expect(read).toHaveBeenCalledOnce()
+  } else expect(jogLines()).toEqual([])
   s.wrapper.destroy()
 })

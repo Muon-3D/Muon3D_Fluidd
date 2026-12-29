@@ -150,3 +150,17 @@ it('does not step the nozzle with the build plate removed', () => {
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   wrapper.destroy()
 })
+
+it.each([{}, { missing: { print: [] } }, { missing: { home_z: ['plate_absent'] } }])('keeps the active manual probe usable between steps with %j', async machine => {
+  const { wrapper, state, getters } = show()
+  getters['printer/getPrinterState'] = 'busy'
+  Vue.set(state.printer.printer, 'm1_machine', machine)
+  await Vue.nextTick()
+  for (const selector of ['[aria-label="0.05 mm closer to the plate"]', '[data-tid="manual-probe-accept"]']) {
+    const button = wrapper.find(selector)
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+  }
+  expect(socket.printerGcodeScript.mock.calls).toEqual([['TESTZ Z=-0.05', 'probe'], ['ACCEPT', 'probe']])
+  wrapper.destroy()
+})
