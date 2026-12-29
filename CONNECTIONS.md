@@ -310,6 +310,10 @@ None at the moment.
 
 Newest first.
 
+- KAN-14730, `stop-own-word.spec.ts`, "an \"ok\" at 5.9 s whose question names a printer saved here as another at 6.5 s,
+  after the press: it is named, never \"Stopped\"" expected no name at 6.4 s. It is now "an \"ok\" at 5.9 s, the address
+  naming a printer saved here as another to a try beside it: that one is named as soon as heard, never \"Stopped\"": the
+  try sent beside the first asks who is there, and what it hears is said at once.
 - KAN-14730, `stop-own-word.spec.ts`, "\"not this printer\": a retry whose question takes its time looks again before it
   sends, and another printer named there meanwhile gets nothing" expected one send. It is now "\"not this printer\": a retry
   whose question takes its time still sends that one try, though another printer is named there meanwhile", with two sends:

@@ -3745,6 +3745,8 @@ describe('another printer answers at its address for a while, during one press',
 
   // The page's printer at the same address is saved without an id under another name than the one there gives, so its press is
   // not confirmed, and this press's way to the address stays open.
+  // `tries`: Hazel's own, in the 3 s after. 0 stands for "at most 1": with Oak named there, only the try under way may go.
+  // 2 where nobody is named: her retries at 2.1 and 3.3 s go on. 1 otherwise: the try at 2.1 s reaches her.
   it.each([
     ['names Hazel: the stop goes there', () => { w.at[HAZEL] = 'hazel' }, true, 1],
     ['names Oak: Hazel gets nothing, and at most the try under way goes', () => { w.at[HAZEL] = 'oak' }, false, 0],
@@ -3753,22 +3755,31 @@ describe('another printer answers at its address for a while, during one press',
   ])('another page\'s connection is pressed at the same address, and then the address %s', async (_, then, hazel, tries) => {
     account('oak')
     w.deaf = true
-    pressed()
+    const outcome = pressed()
     await run(500)
     w.config.instances.push(saved(null, HAZEL, true))
     w.config.apiUrl = HAZEL
     w.socketOf = 'oak'
     socket.connection = { readyState: 1 }
     await askWhoTheSocketIs(HAZEL)
+    // The page is on that address, so its own press posts through the page's client (`w.posts`): `httpSends` is Hazel's alone.
+    w.baseURL = HAZEL
+    printerTransportBinding.remote = false
     press()
     await run(500)
     const before = w.httpSends
+    const posted = w.posts.length
     w.deaf = false
     then()
     await run(3000)
     expect(w.stops.includes('hazel')).toBe(hazel)
     if (tries === 0) expect(w.httpSends - before).toBeLessThanOrEqual(1)
     else expect(w.httpSends - before).toBeGreaterThanOrEqual(tries)
+    // The page's own press, for a card without an id, goes on there as in the live release. That is meant.
+    expect(w.posts.length).toBeGreaterThan(posted)
+    if (!hazel) await expect(outcome).resolves.toBe('failed')
+    // Hazel is named there only by her own id: none of these gives it but the first.
+    if (w.at[HAZEL] !== 'hazel' || w.silent) expect(knownThere(HAZEL)).not.toBe('hazel')
   })
 
   it('another page is confirmed there under the name it is saved under: this press sends nothing more there, also once Hazel answers', async () => {

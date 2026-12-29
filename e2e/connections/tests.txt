@@ -560,6 +560,7 @@ src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes to an address t
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: goes to its listed plain address, once it says it is this printer
 src/services/control/__tests__/stop-nearby-plain.spec.ts :: is never sent to another printer that has the listed address now
 src/services/control/__tests__/stop-no-way.spec.ts :: "did NOT reach" holds only while true: a try that %s brings the ordinary words
+src/services/control/__tests__/stop-no-way.spec.ts :: %s for an id, as damaged saved data may give: noting who is there throws nothing, and the send goes
 src/services/control/__tests__/stop-no-way.spec.ts :: %s: "not confirmed yet", never "sent to", and it sends the same
 src/services/control/__tests__/stop-no-way.spec.ts :: %s: in doubt
 src/services/control/__tests__/stop-no-way.spec.ts :: a change of network forgets what was tried, and a question still open from before it writes nothing
@@ -677,7 +678,7 @@ src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is ask
 src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself: its answer names a printer saved here as another in the second asked once more, which gets no answer: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a try goes at every usual time until the press ends, never more than three open, none waits: the oldest is ended
 src/services/control/__tests__/stop-own-word.spec.ts :: a way whose every send takes 9 s to leave, in a press of 10 s: the first one still leaves, and none is ended before it has
-src/services/control/__tests__/stop-own-word.spec.ts :: an "ok" at 5.9 s whose question names a printer saved here as another at 6.5 s, after the press: it is named, never "Stopped"
+src/services/control/__tests__/stop-own-word.spec.ts :: an "ok" at 5.9 s, the address naming a printer saved here as another to a try beside it: that one is named as soon as heard, never "Stopped"
 src/services/control/__tests__/stop-own-word.spec.ts :: an address that says it is another printer gets nothing more, %s
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer from before it opened confirms nothing
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer that takes longer than a second changes nothing any more

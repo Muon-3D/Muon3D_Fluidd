@@ -467,15 +467,19 @@ describe('"Stopped" by an address\'s word: asked once more', () => {
     expect(outcome.is).toBe('failed')
   })
 
-  it('an "ok" at 5.9 s whose question names a printer saved here as another at 6.5 s, after the press: it is named, never "Stopped"', async () => {
+  it('an "ok" at 5.9 s, the address naming a printer saved here as another to a try beside it: that one is named as soon as heard, never "Stopped"', async () => {
     savedHere = [{ name: 'Hazel', apiUrl: HERE, endpointId: 'hazel' }, { name: 'Oak', apiUrl: 'http://oak.local', endpointId: 'oak' }]
     ways = [request([5900, 'stopped'])]
+    // The question beside the first send gets no name. The next try goes beside it at 2.3 s, and its own question names Oak.
     answers = [[20, NOBODY], [600, OAK]]
     press()
-    await run(6400)
-    expect(stopState).toMatchObject({ phase: 'failed', otherPrinter: null })
+    const seen = new Set<string>()
+    for (let at = 0; at < 6400; at += 100) { await run(100); seen.add(stopState.phase) }
+    expect(stopState).toMatchObject({ phase: 'failed', otherPrinter: 'Oak' })
     await run(200)
+    seen.add(stopState.phase)
     expect(stopState).toMatchObject({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Oak' })
+    expect(seen).not.toContain('stopped')
   })
 
   it('"Stopped" by another press\'s word, then this press\'s late "ok" whose answer names a printer saved here as another: that answer alone takes it back', async () => {
@@ -1082,17 +1086,33 @@ describe('a send still on its way out, and holds looked at again', () => {
   })
 
   it('"not this printer": a retry whose question takes its time still sends that one try, though another printer is named there meanwhile', async () => {
-    let sends = 0
+    const sentAt: number[] = []
     const first: StopWay = {
       address: HERE,
-      send: () => { sends += 1; return sends === 1 ? later(1500, 'lost' as const) : never() }
+      send: () => { sentAt.push(Date.now() - began); return sentAt.length === 1 ? later(1500, 'lost' as const) : never() }
     }
-    // The stop's own connection says Oak at 2 s, while the retry's question (from 1.8 s) is still open.
-    ways = [first, own(2000, 'oak')]
-    answers = [[20, NOBODY], [1500, NOBODY]]
+    // Every question after the first is answered by hand, once the other way has spoken.
+    let answer = (_: Who) => {}
+    const held = new Promise<Who>(resolve => { answer = resolve })
+    let asked = 0
+    useStopRoutes({
+      connected: () => ({ id: connectedId }),
+      pagePrinter: () => undefined,
+      knows: id => known.includes(id),
+      nameOf: id => NAMES[id] ?? null,
+      saved: () => savedHere,
+      whoIsAt: () => asked++ ? held : later(20, NOBODY),
+      // The stop's own connection says Oak at 2 s, while the retry's question (from 1.8 s) is still open.
+      ways: () => [first, own(2000, 'oak')]
+    })
     press({ id: null, notSame: ['oak'] })
-    await run(CANCEL_AFTER_MS)
+    await run(2500)
+    expect(stopState.socketOther).toBe(true)
+    expect(sentAt).toHaveLength(1)
+    answer(NOBODY)
+    await run(CANCEL_AFTER_MS - 2500)
     // As the live release: nothing is looked at again between the question's answer and the send. No try after that one.
-    expect(sends).toBe(2)
+    expect(sentAt).toHaveLength(2)
+    expect(sentAt[1]).toBeGreaterThan(2000)
   })
 })

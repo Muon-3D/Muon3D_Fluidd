@@ -12,7 +12,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { storeToken } from '@/services/muon-cloud/api'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { forgetTries, noteLanTry, noteNameTry, triesOf } from '@/services/muon-cloud/secure-tries'
-import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopAnswer, type StopReport, type StopTarget, type StopWay } from '../emergency-stop'
+import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopAnswer, type StopTarget, type StopWay } from '../emergency-stop'
 import { forgetAddresses, noteSeen } from '../connection-proof'
 import { stopRoutes } from '../stop-ways'
 import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
@@ -156,7 +156,7 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     }
   })
   const routes = (none: boolean) => ({
-    connected: () => ({}),
+    connected: () => ({ id: null }),
     pagePrinter: () => undefined,
     noWay: () => none,
     whoIsAt: async () => ({ who: 'unknown' as const }),
@@ -213,7 +213,9 @@ describe('what a press says where nothing can reach it, and what it sends', () =
   })
 
   // "Sent to" an address is said only of a send that was answered or went over an open connection.
-  async function besideAnother (apiUrl: string, heard: boolean, calls?: string) {
+  // `heard`: somebody there names itself to the try, as this card is called. `saved`: the printers kept here. With another
+  // one kept, at another address, the address is asked who is there also for this card without an id, and says "Birch".
+  async function besideAnother (apiUrl: string, heard: boolean, saved?: Array<Record<string, string>>) {
     const sent: Array<[string, number]> = []
     const start = Date.now()
     const byKey: StopWay = { send: () => new Promise<StopAnswer>(resolve => setTimeout(resolve, 50, 'stopped')) }
@@ -221,13 +223,14 @@ describe('what a press says where nothing can reach it, and what it sends', () =
       address: apiUrl,
       send: (_signal, report) => {
         report?.sent()
+        if (heard) report?.named?.(apiUrl, null, 'Garage')
         sent.push(['address', Date.now() - start])
         return new Promise<StopAnswer>(() => {})
       }
     }
-    useStopRoutes({ ...routes(false), whoIsAt: async () => ({ who: heard ? 'this' as const : 'unknown' as const, name: calls }), ways: t => [t.id ? byKey : plain] })
+    useStopRoutes({ ...routes(false), whoIsAt: async () => ({ who: 'unknown' as const, name: 'Birch' }), ways: t => [t.id ? byKey : plain] })
     const first = sendStop(target({ apiUrl }))
-    const second = sendStop(target({ id: null, apiUrl, name: 'Garage', entry: { name: 'Garage', apiUrl } }))
+    const second = sendStop(target({ id: null, apiUrl, name: 'Garage', entry: { name: 'Garage', apiUrl }, ...(saved ? { saved: () => saved } : {}) }))
     await vi.advanceTimersByTimeAsync(2500)
     const said = { why: stopState.why, title: agreedWords({ ...stopState })?.title ?? null }
     const answersAs = stopState.answersAs
@@ -275,7 +278,8 @@ describe('what a press says where nothing can reach it, and what it sends', () =
   })
 
   it('somebody who named itself at the address stays said: "<X> answers there"', async () => {
-    const named = await besideAnother('http://192.168.1.20', false, 'Birch')
+    const apiUrl = 'http://192.168.1.20'
+    const named = await besideAnother(apiUrl, false, [{ name: 'Garage', apiUrl }, { name: 'Oak', apiUrl: 'http://192.168.1.30', endpointId: 'oak' }])
     expect(named.said.why).toBe('unproven')
     expect(named.answersAs).toBe('Birch')
   })
@@ -368,6 +372,30 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     expect(sends).toBe(2)
   })
 
+  it.each([
+    ['a number', 7],
+    ['an object', {}]
+  ])('%s for an id, as damaged saved data may give: noting who is there throws nothing, and the send goes', async (_, damaged) => {
+    vi.useFakeTimers()
+    const apiUrl = 'http://one'
+    let sends = 0
+    const way: StopWay = {
+      address: apiUrl,
+      send: () => {
+        noteSeen(damaged as never, apiUrl)
+        sends += 1
+        return new Promise<StopAnswer>(() => {})
+      }
+    }
+    useStopRoutes({ ...routes(false), ways: () => [way] })
+    const outcome = sendStop(target())
+    expect(sends).toBe(1)
+    expect(() => triesOf(damaged as never)).not.toThrow()
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    await outcome
+    dismissStop()
+  })
+
   it('its own late "Stopped" is said all the same', () => {
     expect(agreedWords({ phase: 'stopped', printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, noWay: true })?.title).toBe('Hazel stopped.')
   })
@@ -382,7 +410,7 @@ describe('the line beside a stop', () => {
   it('stands where nothing can reach the printer, goes while the notice speaks of it, and goes when a way exists', async () => {
     vi.useFakeTimers()
     let none = true
-    useStopRoutes({ connected: () => ({}), pagePrinter: () => undefined, noWay: () => none, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, noWay: () => none, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
     const wrapper = mount(NoWayLine, { propsData: { target: () => target(), name: 'Hazel' } })
     expect(wrapper.text()).toBe("This browser can't reach Hazel. To stop it, use its own screen or unplug it.")
     sendStop(target())
@@ -402,7 +430,7 @@ describe('the line beside a stop', () => {
   it('in a menu its room is decided as the menu opens, and no later', async () => {
     vi.useFakeTimers()
     let none = false
-    useStopRoutes({ connected: () => ({}), pagePrinter: () => undefined, noWay: () => none, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, noWay: () => none, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
     const wrapper = mount(NoWayLine, { propsData: { target: () => target(), name: 'Hazel', open: true } })
     const room = () => wrapper.find('.stop-no-way').exists()
     none = true
@@ -422,7 +450,7 @@ describe('the line beside a stop', () => {
   it('its room stays while there is for a moment nobody the stop would be for', async () => {
     vi.useFakeTimers()
     let who: StopTarget | null = target()
-    useStopRoutes({ connected: () => ({}), pagePrinter: () => undefined, noWay: () => true, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, noWay: () => true, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
     const wrapper = mount(NoWayLine, { propsData: { target: () => who, name: 'Hazel', open: true } })
     who = null
     await vi.advanceTimersByTimeAsync(1100)
