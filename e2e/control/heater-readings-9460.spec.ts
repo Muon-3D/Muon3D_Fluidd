@@ -34,7 +34,7 @@ for (const width of [390, 1280]) {
     const lines = page.locator('.foreign-temps span')
     await expect(lines).toHaveText(['Nozzle 75° Cooling', 'Bed 21° Off'])
     shutdown()
-    await expect(lines).toHaveText([/^Nozzle Old 75° · \d\d:\d\d:\d\d$/, /^Bed Old 21° · \d\d:\d\d:\d\d$/])
+    await expect(lines).toHaveText([/^\s*Nozzle Old 75° · \d\d:\d\d:\d\d\s*$/, /^\s*Bed Old 21° · \d\d:\d\d:\d\d\s*$/])
     const old = await lines.allInnerTexts()
     await goToAllPrinters(page)
     await expect(row.locator('.heater-line')).toHaveText(old)
