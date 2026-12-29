@@ -56,7 +56,7 @@ function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone
     },
     stubs: {
       'camera-item': true,
-      'no-way-line': false,
+      NoWayLine,
       'camera-actions': true,
       'frame-icon': true,
       'camera-settings': { render: (h: any) => h('div', { attrs: { 'data-tid': 'camera-settings-stub' } }) },
@@ -288,13 +288,19 @@ describe('Camera full screen', () => {
 
   it('releases a request that completes after navigation', async () => {
     let complete!: () => void
-    enter.mockImplementationOnce(() => new Promise(resolve => {
-      complete = () => { change(root); resolve() }
-    }))
+    const request = new Promise<void>(resolve => {
+      complete = () => {
+        change(root)
+        resolve()
+      }
+    })
+    Object.defineProperty(root, 'requestFullscreen', { value: () => request })
     await wrapper.get(toggle).trigger('click')
+    expect(wrapper.get(toggle).text()).toBe('Exit full screen')
     wrapper.destroy()
     complete()
-    await Promise.resolve()
+    await request
+    expect(document.fullscreenElement).toBeNull()
     expect(leave).toHaveBeenCalledOnce()
   })
 })
