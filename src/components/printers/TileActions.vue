@@ -134,9 +134,7 @@ export default class TileActions extends Vue {
 
   open = false
 
-  created () {
-    closeOnStop(() => this.open, () => { this.open = false })
-  }
+  created () { closeOnStop(() => this.open, () => { this.open = false }) }
 
   /**
    * With the stop in it the menu stands beside the three dots, never over them (KAN-13215): short of room below it

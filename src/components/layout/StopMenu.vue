@@ -85,9 +85,7 @@ export default class StopMenu extends Vue {
 
   open = false
 
-  created () {
-    closeOnStop(() => this.open, () => { this.open = false })
-  }
+  created () { closeOnStop(() => this.open, () => { this.open = false }) }
 
   /** The menu opens beside its button, not over it: the stop is never under the press that opened it (KAN-13215). */
   readonly BESIDE = BESIDE_DOTS_PX
