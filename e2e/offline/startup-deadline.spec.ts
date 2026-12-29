@@ -163,3 +163,78 @@ test('cold load on a slow link records paint, transfer and time to the header st
   expect(site.documents).toBe(1)
   expect(data.elapsedMs).toBeLessThan(120_000)
 })
+
+test('successive real files keep a single startup alive past two minutes', async ({ site, page }) => {
+  site.hold = 'main'
+  await page.clock.install()
+  const html = readFileSync(resolve(dist, 'index.html'), 'utf8')
+  const entry = /var ENTRY = "([^"]+)"/.exec(html)![1]
+  const style = /var CSS = \["([^"]+)"/.exec(html)![1]
+  const hold = async (path: string) => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await page.route(url => url.pathname === path, async route => {
+      await gate
+      await route.continue()
+    })
+    return release
+  }
+  const releaseEntry = await hold(entry)
+  const releaseStyle = await hold(style)
+  await page.goto(site.url, { waitUntil: 'commit' })
+  await page.waitForFunction(() => window.muonStartup?.pending())
+  await page.clock.fastForward(45_000)
+  const arrived = page.waitForResponse(response => new URL(response.url()).pathname === entry)
+  releaseEntry()
+  await (await arrived).finished()
+  await page.waitForFunction(path => performance.getEntriesByName(new URL(path, location.href).href).length > 0, entry)
+  await page.clock.fastForward(45_000)
+  releaseStyle()
+  await page.evaluate(() => window.muonAppMayStart)
+  await page.clock.fastForward(45_000)
+  expect(await page.evaluate(() => window.muonStartup?.pending())).toBe(true)
+  site.release()
+  await expect(page.getByTestId('header-stop')).toBeVisible()
+  expect(site.documents).toBe(1)
+})
+
+test('pressing the guidance leaves it readable and keeps manual retry working', async ({ site, page }) => {
+  site.hold = 'main'
+  await page.clock.install()
+  await page.goto(site.url, { waitUntil: 'commit' })
+  await page.waitForFunction(() => window.muonStartup?.pending())
+  // CSS animations have their own clock. Press the first advice before the link appears.
+  await page.locator('.muon-stuck').evaluate(el => {
+    for (const animation of el.getAnimations({ subtree: true })) {
+      animation.pause()
+      animation.currentTime = 9000
+    }
+  })
+  await page.locator('.muon-stuck__early').click()
+  await page.clock.fastForward(60_001)
+  await expect(page.locator('#muon-loader')).toHaveClass(/muon-loader--failed/)
+  await expect(page.locator('.muon-stuck__late')).toBeInViewport({ ratio: 1 })
+  expect(site.documents).toBe(1)
+  await page.getByRole('link', { name: 'Load again' }).click()
+  await expect(page.getByTestId('header-stop')).toBeVisible()
+  expect(site.documents).toBe(2)
+})
+
+test('going offline retains the guidance with an explicit offline message', async ({ site, page, context }) => {
+  site.hold = 'main'
+  await page.clock.install()
+  await page.goto(site.url, { waitUntil: 'commit' })
+  await page.waitForFunction(() => window.muonStartup?.pending())
+  await context.setOffline(true)
+  const notice = page.locator('.muon-stuck__offline')
+  await expect(notice).toBeVisible()
+  await page.clock.fastForward(60_001)
+  await expect(page.locator('#muon-loader')).toHaveClass(/muon-loader--failed/)
+  await expect(notice).toContainText('offline')
+  await expect(notice).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.muon-stuck__late')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('link', { name: 'Load again' })).toBeVisible()
+  await context.setOffline(false)
+  await expect(notice).toBeHidden()
+  expect(site.documents).toBe(1)
+})
