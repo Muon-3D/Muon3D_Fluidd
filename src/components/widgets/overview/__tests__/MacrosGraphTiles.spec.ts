@@ -114,3 +114,12 @@ describe('GraphTile', () => {
     w.destroy()
   })
 })
+
+it('includes the heater state in the graph table', async () => {
+  const store = tileStore()
+  store.getters['printer/getHeaters'][1].target = 0
+  const w = mount(GraphTile, tileMount(store, { stubs: { ...tileMount(store).stubs, 'thermal-graph': true } }))
+  await w.setData({ table: true })
+  expect(w.find('[data-tid="graph-table"]').text()).toContain('Cooling')
+  w.destroy()
+})

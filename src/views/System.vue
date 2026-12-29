@@ -628,6 +628,7 @@ import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import type { Device } from '@/store/power/types'
+import { heaterText, liveHeater } from '@/services/heater'
 import type { MCU, Heater } from '@/store/printer/types'
 import type { ServiceInfo, SystemInfo } from '@/store/server/types'
 import { chartLines } from '@/services/overview/model'
@@ -1110,11 +1111,22 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return { hot: needsCooling(temp), heating: heaters.some(h => (h.target ?? 0) > 0) }
   }
 
+  /** Display only. Keep the shutdown decision and fan limits independent of the label. */
+  shutdownHeatWords (): string {
+    const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
+    const nozzle = heaters.find(h => h.name === 'extruder')
+    if (!nozzle) return RESTART_WORDS.heatersUnseen
+    const reading = liveHeater(this.$store, 'extruder', nozzle)
+    const warnings = this.heaterWarnings(heaters)
+    if (warnings && !needsCooling(reading.temperature)) return warnings
+    return [shutdownHeatLine(reading.temperature), warnings].filter(Boolean).join(' ')
+  }
+
   async shutDown () {
     // With Klipper down or the connection new, what is held is no reading.
     const temp = !this.klippyReady || this.$store.state?.printer?.printer?.readingsStale ? null : this.hotendTemp
     const unseen = this.unknownNow && this.hostWay !== 'ask'
-    const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', shutdownHeatLine(temp), unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''].filter(Boolean).join(' ')
+    const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', this.shutdownHeatWords(), unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''].filter(Boolean).join(' ')
     const shutdowns = klipperShutdowns()
     if (!(await this.ask(text, `Shut down ${this.printerName}?`, 'Shut down'))) return
     if (shutdowns !== klipperShutdowns()) return this.warn(RESTART_WORDS.hasStoppedNotOff(this.printerName))
@@ -1258,10 +1270,19 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** What the heaters are set to now, for the question about leaving. */
   heatWords (): string {
-    if (!this.heatNow()) return RESTART_WORDS.heatersUnseen
-    const set = ((this.$store.getters['printer/getHeaters'] as Array<Heater & { prettyName?: string }>) ?? []).filter(h => (h.target ?? 0) > 0)
-    if (!set.length) return RESTART_WORDS.heatersOff
-    return set.map(h => RESTART_WORDS.heaterSet(h.prettyName ?? h.name, Math.round(h.target))).join(' ')
+    const heaters = (this.$store.getters['printer/getHeaters'] as Heater[]) ?? []
+    if (!heaters.length) return RESTART_WORDS.heatersUnseen
+    return this.heaterWarnings(heaters) || (this.heatNow() ? RESTART_WORDS.heatersOff : RESTART_WORDS.heatersUnseen)
+  }
+
+  heaterWarnings (heaters: Heater[]): string {
+    return heaters.map(h => {
+      const r = liveHeater(this.$store, h.key || h.name, h)
+      const name = h.prettyName ?? h.name
+      if (r.status === 'off') return ''
+      if (r.status !== 'unknown' && r.target) return RESTART_WORDS.heaterSet(name, Math.round(r.target))
+      return `${name} ${heaterText(this, r, 0).text}.`
+    }).filter(Boolean).join(' ')
   }
 
   async onLeave (to: Route, from: Route, next: NavigationGuardNext) {

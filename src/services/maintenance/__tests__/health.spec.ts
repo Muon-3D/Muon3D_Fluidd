@@ -92,3 +92,29 @@ describe('naming and counting', () => {
     expect(healthSummary('Boxwood', healthRows(healthy()), null, now)).toBe('Boxwood is in good shape · no check run from here yet')
   })
 })
+
+it('includes residual heat in the heater sensor check and marks a stale value unknown', () => {
+  const heaters = [{ name: 'extruder', temperature: 72, target: 0 }]
+  expect(row({ ...healthy(), heaters }, 'heaters')?.sub).toContain('Cooling')
+  expect(row({ ...healthy(), heaters, socketConnected: false }, 'heaters')?.sub).toContain('— Unknown · Old 72.0°')
+})
+
+it('keeps a live limit warning visible when a different heater has an old reading', () => {
+  const heaters = [
+    { name: 'extruder', temperature: 54, reading: { temperature: null, target: null, status: 'unknown' as const, progress: 0, old: 54 } },
+    { name: 'heater_bed', temperature: 120, target: 0, maxTemp: 120 }
+  ]
+  const result = row({ ...healthy(), heaters }, 'heaters')
+  expect(result).toMatchObject({ tone: 'err', pill: 'Too hot' })
+  expect(result?.sub).toContain('Bed at its limit')
+  expect(result?.sub).toContain('Hotend — Unknown · Old 54.0°')
+})
+
+it('treats an absent plate as normal while still warning for a hot nozzle', async () => {
+  const { liveHeater } = await import('@/services/heater')
+  const printer = { heater_bed: { temperature: -25, target: 0 }, bed_removal_detector: { bedRemoved: true } }
+  const reading = liveHeater({ state: { printer: { printer } }, getters: {} }, 'heater_bed')
+  const bed = { name: 'heater_bed', temperature: -25, reading }
+  expect(row({ ...healthy(), heaters: [bed] }, 'heaters')).toMatchObject({ tone: 'ok', sub: 'Bed No plate', pill: 'OK' })
+  expect(row({ ...healthy(), heaters: [bed, { name: 'extruder', temperature: 300, maxTemp: 300 }] }, 'heaters')).toMatchObject({ tone: 'err', pill: 'Too hot' })
+})

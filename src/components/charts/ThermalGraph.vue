@@ -75,6 +75,7 @@
 </template>
 
 <script lang="ts">
+import { heaterText, liveHeater } from '@/services/heater'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { canvasAvailable, createGraph, type GraphHandle } from '@/services/charts/engine'
 import { buildGraphOption, type GraphLine } from '@/services/charts/graph-option'
@@ -283,7 +284,9 @@ export default class ThermalGraph extends Vue {
       const object = printer[def.object]
       const value = object?.[def.field]
       let text = ''
-      if (typeof value === 'number' && Number.isFinite(value)) {
+      if (def.heater) {
+        text = heaterText(this, liveHeater(this.$store, def.object)).withTarget
+      } else if (typeof value === 'number' && Number.isFinite(value)) {
         if (def.unit === '%') text = `${Math.round(value * def.scale)}%`
         else {
           text = `${value.toFixed(1)}°`

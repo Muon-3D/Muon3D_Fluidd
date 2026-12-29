@@ -75,9 +75,10 @@
             <b
               class="heat__now"
               data-tid="heat-now"
-            >{{ deg1(h.heater.temperature) }}</b>
+            >{{ h.reading.value }}</b>
             <heater-sparkline :series="h.heater.key || h.heater.name" />
           </span>
+          <span class="crow__sub">{{ h.reading.state }}</span>
           <span class="crow__sub">power {{ Math.round((h.heater.power || 0) * 100) }}%</span>
         </span>
         <button
@@ -93,7 +94,7 @@
           />
         </button>
         <number-field
-          :value="Math.round(h.heater.target)"
+          :value="h.target"
           unit="°C"
           :min="0"
           :max="h.heater.maxTemp || 300"
@@ -148,13 +149,14 @@
           @change="setHeater(otherHeater(sensor.name), $event)"
         />
         <heater-sparkline :series="sensor.key || sensor.name" />
-        <b class="crow__value heat__other-now">{{ deg1(sensor.temperature) }}</b>
+        <b class="crow__value heat__other-now">{{ otherReading(sensor) }}</b>
       </div>
     </control-task-fold>
   </control-card>
 </template>
 
 <script lang="ts">
+import { heaterText, liveHeater } from '@/services/heater'
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ControlMixin, { BED_FLOOR, NOZZLE_FLOOR } from '@/mixins/control'
 import { stepTarget } from '@/services/control/model'
@@ -172,6 +174,8 @@ interface Stepper {
   heater: Heater;
   label: string;
   floor: number;
+  reading: ReturnType<typeof heaterText>;
+  target: number | null;
 }
 
 /**
@@ -203,8 +207,12 @@ export default class ControlHeat extends Mixins(ControlMixin) {
 
   get steppers (): Stepper[] {
     const list: Stepper[] = []
-    if (this.nozzle) list.push({ heater: this.nozzle, label: 'Nozzle', floor: NOZZLE_FLOOR })
-    if (this.bed) list.push({ heater: this.bed, label: 'Bed', floor: BED_FLOOR })
+    const add = (heater: Heater, label: string, floor: number) => {
+      const r = liveHeater(this.$store, heater.key || heater.name, heater)
+      list.push({ heater, label, floor, reading: heaterText(this, r), target: r.target })
+    }
+    if (this.nozzle) add(this.nozzle, 'Nozzle', NOZZLE_FLOOR)
+    if (this.bed) add(this.bed, 'Bed', BED_FLOOR)
     return list
   }
 
@@ -216,8 +224,10 @@ export default class ControlHeat extends Mixins(ControlMixin) {
     return `${Math.round(t)}°`
   }
 
-  deg1 (t: number): string {
-    return `${(Math.round(t * 10) / 10).toFixed(1)}°`
+  otherReading (sensor: Sensor): string {
+    const heater = this.otherHeater(sensor.name)
+    if (heater) return heaterText(this, liveHeater(this.$store, heater.key || heater.name, heater)).text
+    return Number.isFinite(sensor.temperature) ? `${sensor.temperature.toFixed(1)}°` : '—'
   }
 
   get materialsLink (): string {

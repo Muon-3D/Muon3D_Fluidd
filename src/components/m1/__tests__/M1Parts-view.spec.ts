@@ -50,3 +50,9 @@ describe('the chosen top view persists across position updates', () => {
     expect(view({ selected: 'plate' }).topView).toBe(false)
   })
 })
+
+it('includes residual heat in the part labels and handles a missing sensor', () => {
+  const printer = { heater_bed: { temperature: 58, target: 0 } }
+  const facts = computed.facts.get.call({ $store: { state: { printer: { printer } }, getters: {} } })
+  expect(facts).toMatchObject({ plate: expect.stringContaining('Cooling'), toolhead: expect.stringContaining('— Unknown') })
+})

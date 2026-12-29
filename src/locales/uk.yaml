@@ -1,4 +1,16 @@
 app:
+  heater_state:
+    unknown: "Невідомо"
+    noPlate: "Немає пластини"
+    hot: "Гаряче"
+    chamber: "Камера"
+    "off": "Вимк."
+    heating: "Нагрів"
+    cooling: "Остигає"
+    holding: "Ціль досягнуто"
+    old: "Раніше"
+    nozzle: "Сопло"
+    bed: "Стіл"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

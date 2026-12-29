@@ -1,4 +1,16 @@
 app:
+  heater_state:
+    unknown: "未知"
+    noPlate: "无打印板"
+    hot: "高温"
+    chamber: "腔室"
+    "off": "关闭"
+    heating: "加热中"
+    cooling: "冷却中"
+    holding: "已达目标"
+    old: "上次"
+    nozzle: "喷嘴"
+    bed: "热床"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

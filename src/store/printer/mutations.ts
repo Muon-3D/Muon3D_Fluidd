@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { heaterHistory, isHeaterKey } from '@/services/heater'
 import type { MutationTree } from 'vuex'
 import type { PrinterState } from './types'
 import { defaultState } from './state'
@@ -19,6 +20,16 @@ export const mutations: MutationTree<PrinterState> = {
    */
   setReadingsStale (state, stale: boolean) {
     Vue.set(state.printer, 'readingsStale', stale)
+    // A subscription merges into retained objects. Wait for BOTH fields, even if
+    // the new value is identical to the old one, before calling a heater live.
+    if (stale) {
+      const keys = Object.keys(state.printer).filter(isHeaterKey)
+      Vue.set(state.printer, 'pendingHeaterFields', Object.fromEntries(keys.map(key => [key, ['temperature', 'target']])))
+    } else {
+      for (const key of Object.keys(state.printer).filter(isHeaterKey)) {
+        if (!state.printer.pendingHeaterFields?.[key]) heaterHistory(state.printer).read(key, state.printer[key])
+      }
+    }
   },
 
   setPrinterInfo (state, payload) {
@@ -69,6 +80,19 @@ export const mutations: MutationTree<PrinterState> = {
             Vue.set(state.printer[payload.key], p, snapshot ? Object.freeze({ ...value }) : value)
           }
         })
+      }
+      // Keep the warning across page changes, even when no heater view is mounted.
+      if (isHeaterKey(payload.key)) {
+        const pending: string[] | undefined = state.printer.pendingHeaterFields?.[payload.key]
+        if (pending) {
+          const missing = pending.filter(field => !(field in payload.payload))
+          if (missing.length) {
+            Vue.set(state.printer.pendingHeaterFields, payload.key, missing)
+            return
+          }
+          Vue.delete(state.printer.pendingHeaterFields, payload.key)
+        }
+        if (!state.printer.readingsStale) heaterHistory(state.printer).read(payload.key, state.printer[payload.key])
       }
     } else {
       // I don't think this'd get called.

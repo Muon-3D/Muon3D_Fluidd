@@ -170,6 +170,7 @@
 </template>
 
 <script lang="ts">
+import { heaterText, liveHeater } from '@/services/heater'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
 import M1PartOptions from './M1PartOptions.vue'
@@ -359,13 +360,13 @@ export default class M1Parts extends Mixins(ControlMixin) {
   /** One live fact per part, as the label and the button name say it. */
   get facts (): Record<PartId, string> {
     const printer = this.$store.state.printer.printer
-    const deg = (t: unknown) => typeof t === 'number' ? `${Math.round(t)} °C` : '– °C'
+    const deg = (key: string) => heaterText(this, liveHeater(this.$store, key), 0).text
     const homed = ((printer.toolhead?.homed_axes as string | undefined) ?? '').length >= 3
     const mesh = (printer.bed_mesh?.profile_name as string | undefined) ?? ''
     const material = this.loadedMaterial
     return {
-      plate: `${deg(printer.heater_bed?.temperature)} · ${mesh ? 'mesh loaded' : 'no mesh'}`,
-      toolhead: `${deg(printer.extruder?.temperature)} · ${homed ? 'homed' : 'not homed'}`,
+      plate: `${deg('heater_bed')} · ${mesh ? 'mesh loaded' : 'no mesh'}`,
+      toolhead: `${deg('extruder')} · ${homed ? 'homed' : 'not homed'}`,
       filament: material ? material.name : 'No material loaded',
       screen: "The printer's own screen"
     }

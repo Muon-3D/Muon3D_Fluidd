@@ -1,3 +1,6 @@
+import { plateState } from '@/services/plate/reading'
+import { foreignTemperature } from '@/services/foreign-printers/temperatures'
+import { HeaterHistory, heaterText, heaterWord, noPlate, type HeaterTile, type Translator } from '@/services/heater'
 import type { Directory, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { keyOf } from '@/services/muon-cloud/new-key'
 import type { PrinterStatus } from '@/services/muon-cloud/state'
@@ -33,6 +36,7 @@ export interface TileJob {
 
 /** Current heater readings for a printer, even while idle. */
 export interface TileTemps {
+  readings?: { nozzle: HeaterTile, bed: HeaterTile };
   nozzle: number | null;
   bed: number | null;
   nozzleTarget?: number | null;
@@ -56,6 +60,7 @@ export interface PrinterTile {
   job: TileJob | null;
   /** Current nozzle/plate temperatures when known (even while idle). */
   temps?: TileTemps | null;
+  heaterLines?: string[];
   /** Optional physical location / bench name when provided by the source. */
   location?: string | null;
   /** The group it is in, for the printing cards. */
@@ -93,6 +98,8 @@ export interface PrintersPage {
 }
 
 export interface PageSources {
+  heaterHistory?: Map<string, HeaterHistory>;
+  words?: Translator;
   directory: Directory;
   /** The account's groups, by cloud printer id (U6). */
   groups: Array<{ id: string, name: string, printers: string[] }>;
@@ -288,8 +295,8 @@ function statusJob (s: PrinterStatus | undefined): TileJob | null {
     secondsLeft,
     layer: s.layer ?? null,
     layers: s.totalLayers ?? null,
-    nozzle: s.extruder ? Math.round(s.extruder.temperature) : null,
-    bed: s.bed ? Math.round(s.bed.temperature) : null,
+    nozzle: Number.isFinite(s.extruder?.temperature) ? Math.round(s.extruder!.temperature) : null,
+    bed: Number.isFinite(s.bed?.temperature) ? Math.round(s.bed!.temperature) : null,
     nozzleTarget: s.extruder ? s.extruder.target : null,
     bedTarget: s.bed ? s.bed.target : null,
     material: s.material ?? null
@@ -306,17 +313,46 @@ function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): P
   return cloud?.reachable ? cloud : lan ?? cloud
 }
 
-function statusTemps (s: PrinterStatus | undefined): TileTemps | null {
-  if (!s || (!s.reachable && s.error !== 'reconnecting')) return null
-  const nozzle = s.extruder ? Math.round(s.extruder.temperature) : null
-  const bed = s.bed ? Math.round(s.bed.temperature) : null
-  if (nozzle === null && bed === null) return null
+// A polled status can outlive a connection. Match the LAN discovery freshness window.
+const HEATER_FRESH_MS = 60_000
+
+function statusTemps (s?: PrinterStatus): TileTemps | null {
+  if (!s?.extruder && !s?.bed) return null
   return {
-    nozzle,
-    bed,
-    nozzleTarget: s.extruder ? s.extruder.target : null,
-    bedTarget: s.bed ? s.bed.target : null
+    nozzle: s.extruder?.temperature ?? null,
+    bed: s.bed?.temperature ?? null,
+    nozzleTarget: s.extruder?.target ?? null,
+    bedTarget: s.bed?.target ?? null
   }
+}
+
+function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, temps: TileTemps | null, status: PrinterStatus | undefined, now: number): string[] {
+  if (!temps || state === 'locked') return []
+  const words = src.words ?? {}
+  if (e.foreign) {
+    const { record, status } = e.foreign
+    return status ? status.temps.map(t => `${heaterWord(words, t.id)} ${foreignTemperature(words, record, status, t, now)}`) : []
+  }
+  const polled = !e.active
+  const stale = ['offline', 'unreachable', 'reconnecting', 'connecting'].includes(state) ||
+    (polled && (!status?.reachable || status.state?.startsWith('klipper ') || !Number.isFinite(status.updatedAt) || now - status.updatedAt >= HEATER_FRESH_MS))
+  let history = src.heaterHistory?.get(e.key)
+  if (!history) {
+    history = new HeaterHistory()
+    src.heaterHistory?.set(e.key, history)
+  }
+  return (['nozzle', 'bed'] as const).map(id => {
+    if (polled && !stale && id === 'bed') {
+      const m1 = /\bM1\b/i.test(e.cloud?.model ?? e.beside?.model ?? '')
+      const plate = status?.plate
+      if (plate === 'off' || ((!plate || plate === 'unsensed') && plateState({}, m1, temps.bed) === 'off')) {
+        return `${heaterWord(words, id)} ${heaterText(words, noPlate()).text}`
+      }
+    }
+    const target = id === 'nozzle' ? temps.nozzleTarget : temps.bedTarget
+    const r = !stale && temps.readings ? temps.readings[id] : history.read(id, { temperature: temps[id], target }, state === 'printing', stale)
+    return `${heaterWord(words, id)} ${heaterText(words, r, 0).text}`
+  })
 }
 
 /** A file's name without its folders and extension: bracket_v2, not prints/bracket_v2.gcode. */
@@ -331,6 +367,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
+  const nozzle = foreign?.temps.find(t => t.id === 'nozzle')
+  const bed = foreign?.temps.find(t => t.id === 'bed')
+  const foreignTemps = { nozzle: nozzle?.actual ?? null, nozzleTarget: nozzle?.target ?? null, bed: bed?.actual ?? null, bedTarget: bed?.target ?? null }
   const job = foreign
     ? {
         file: foreign.file,
@@ -338,18 +377,10 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
         secondsLeft: foreign.timeLeft,
         layer: null,
         layers: null,
-        nozzle: foreign.temps.find(t => t.id === 'nozzle')?.actual ?? null,
-        bed: foreign.temps.find(t => t.id === 'bed')?.actual ?? null
+        ...foreignTemps
       }
     : e.active ? src.activeJob : statusJob(status)
-  const temps: TileTemps | null = foreign
-    ? {
-        nozzle: foreign.temps.find(t => t.id === 'nozzle')?.actual ?? null,
-        bed: foreign.temps.find(t => t.id === 'bed')?.actual ?? null
-      }
-    : e.active
-      ? (src.activeTemps ?? (job ? { nozzle: job.nozzle, bed: job.bed, nozzleTarget: job.nozzleTarget, bedTarget: job.bedTarget } : null))
-      : statusTemps(status)
+  const temps = foreign ? (foreign.temps.length ? foreignTemps : null) : e.active ? src.activeTemps ?? job : statusTemps(status)
   const parts = printerNameParts(e.name)
   const viaBluetooth = e.route === 'bluetooth'
   // A held Bluetooth route that is not carrying (not connected, or up and waiting) is still Bluetooth, never Muon3D (KAN-7832).
@@ -411,6 +442,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     remote,
     job,
     temps,
+    heaterLines: heaterLines(src, e, state, temps, status, now),
     groupName,
     stalled
   }

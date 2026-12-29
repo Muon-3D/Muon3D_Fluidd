@@ -1,4 +1,16 @@
 app:
+  heater_state:
+    unknown: "Inconnue"
+    noPlate: "Sans plateau"
+    hot: "Chaud"
+    chamber: "Enceinte"
+    "off": "Arrêt"
+    heating: "Chauffe"
+    cooling: "Refroidit"
+    holding: "À température"
+    old: "Ancienne"
+    nozzle: "Buse"
+    bed: "Plateau"
   home_card_menu:
     open: "Open"
     start: "Start a print…"
