@@ -31,10 +31,10 @@ async function hostedPage (page: Page) {
   })
 }
 
-async function look (page: Page, hosted: boolean) {
-  return page.evaluate(hosted => {
+async function look (page: Page) {
+  return page.evaluate(() => {
     const probe = document.createElement('i')
-    probe.style.color = hosted ? 'var(--mh-ink)' : 'var(--m3d-text)'
+    probe.style.color = 'var(--mh-ink)'
     const header = document.querySelector('.app-header') as HTMLElement
     header.appendChild(probe)
     const text = getComputedStyle(probe).color
@@ -48,10 +48,10 @@ async function look (page: Page, hosted: boolean) {
     }
     return {
       text,
-      wordmark: read(hosted ? '.suite__mark' : '[data-tid="header-wordmark"]'),
-      product: read(hosted ? '.suite__product' : '[data-tid="header-product"]')
+      wordmark: read('.suite__mark'),
+      product: read('.suite__product')
     }
-  }, hosted)
+  })
 }
 
 for (const origin of ['printer-served', 'hosted'] as const) {
@@ -75,7 +75,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           await page.goto('/')
         }
         await ready(page)
-        await expect(page.getByTestId(hosted ? 'suite-selector' : 'header-brand')).toBeVisible()
+        await expect(page.getByTestId('suite-selector')).toBeVisible()
         // Dark is the default; the account menu's Theme pill makes it light.
         if (theme === 'light') await chooseTheme(page, 'light')
         await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${theme}`))
@@ -85,11 +85,11 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         test(`the wordmark uses the expected colour and size with no tracking (glass ${glass ? 'on' : 'off'})`, async ({ page, isMobile }) => {
           if (!glass) await page.evaluate(() => document.documentElement.removeAttribute('data-m3d-style'))
           else await expect(page.locator('html')).toHaveAttribute('data-m3d-style', 'glass')
-          const { text, wordmark, product } = await look(page, hosted)
+          const { text, wordmark, product } = await look(page)
           if (isMobile) {
             // At 390 px, signed out, there is room for one half only: the product's name (KAN-13411).
             expect(wordmark.hidden).toBe(true)
-            expect(product.size).toBe(hosted ? '13px' : '16px')
+            expect(product.size).toBe('13px')
             expect(['normal', '0px']).toContain(product.spacing)
             return
           }
@@ -105,9 +105,9 @@ for (const origin of ['printer-served', 'hosted'] as const) {
       })
 
       test('the lock-up is centred in the bar, in line with the nav', async ({ page }) => {
-        const mid = await page.evaluate(hosted => {
+        const mid = await page.evaluate(() => {
           const centre = (el: Element | null) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.top + b.height / 2 }
-          const names = hosted ? '.suite__lockup' : '[data-tid="header-wordmark"], [data-tid="header-product"]'
+          const names = '.suite__lockup'
           const text = [...document.querySelectorAll(names)].filter(el => getComputedStyle(el).display !== 'none')
           const tops = text.map(el => el.getBoundingClientRect().top)
           const bottoms = text.map(el => el.getBoundingClientRect().bottom)
@@ -116,45 +116,28 @@ for (const origin of ['printer-served', 'hosted'] as const) {
             bar: centre(document.querySelector('.app-header .v-toolbar__content')),
             search: centre(document.querySelector('[data-tid="command-bar-open"]'))
           }
-        }, hosted)
+        })
         expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
         expect(mid.search).not.toBeNull()
         expect(Math.abs(mid.lockup - mid.search!)).toBeLessThanOrEqual(2)
       })
 
-      if (hosted) {
-        test('MUON3D and Control use the suite lock-up', async ({ page, isMobile }) => {
-          const { wordmark, product } = await look(page, true)
-          await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s+Control/)
-          await expect(page.getByTestId('header-brand')).toHaveCount(0)
-          // On a phone (390 px, signed out) only one fits: CONTROL stands alone (KAN-13411).
-          await expect(page.locator('.suite__product')).toBeVisible()
-          await expect(page.locator('.suite__mark')).toBeVisible({ visible: !isMobile })
-          expect(product.size).toBe(isMobile ? '13px' : '18px')
-          if (!isMobile) {
-            expect(product.size).toBe(wordmark.size)
-            expect(product.family).toBe(wordmark.family)
-            expect(product.height).toBe(wordmark.height)
-            expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
-          }
-        })
-      } else {
-        test('MUON3D and Control share a baseline', async ({ page, isMobile }) => {
-          const { wordmark, product } = await look(page, false)
-          if (isMobile) {
-            // No room for both beside the phone bar's icons: CONTROL stands alone there (KAN-13411).
-            await expect(page.getByTestId('header-product')).toBeVisible()
-            await expect(page.getByTestId('header-wordmark')).toBeHidden()
-          } else {
-            await expect(page.getByTestId('header-product')).toHaveText('Control')
-            // The printer's own toolbar keeps its existing dimensions.
-            expect(product.size).toBe('16px')
-            await expect(page.locator('.app-header__brand-rule')).toBeVisible()
-            expect(product.family).toBe(wordmark.family)
-            expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
-          }
-        })
-      }
+      test('MUON3D and Control use the suite lock-up', async ({ page, isMobile }) => {
+        const { wordmark, product } = await look(page)
+        await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s+Control/)
+        await expect(page.getByTestId('header-brand')).toHaveCount(0)
+        // On a phone (390 px, signed out) only one fits: CONTROL stands alone (KAN-13411).
+        await expect(page.locator('.suite__product')).toBeVisible()
+        await expect(page.locator('.suite__mark')).toBeVisible({ visible: !isMobile })
+        expect(product.size).toBe(isMobile ? '13px' : '18px')
+        if (!isMobile) {
+          await expect(page.locator('.suite__rule')).toBeVisible()
+          expect(product.size).toBe(wordmark.size)
+          expect(product.family).toBe(wordmark.family)
+          expect(product.height).toBe(wordmark.height)
+          expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
+        }
+      })
     })
   }
 }
@@ -164,7 +147,7 @@ test('the brand lock-up does not overflow the bar', async ({ page }) => {
   await page.goto('/')
   await ready(page)
   const fits = await page.evaluate(() => {
-    const shown = ['header-product', 'header-wordmark'].map(tid => document.querySelector(`[data-tid="${tid}"]`) as HTMLElement).find(el => getComputedStyle(el).display !== 'none') as HTMLElement
+    const shown = [...document.querySelectorAll<HTMLElement>('.suite__product, .suite__mark')].find(el => getComputedStyle(el).display !== 'none') as HTMLElement
     const brand = shown.getBoundingClientRect()
     const actions = (document.querySelector('.app-header__actions') as HTMLElement).getBoundingClientRect()
     return brand.right <= actions.left + 1 && document.documentElement.scrollWidth <= window.innerWidth
@@ -172,33 +155,30 @@ test('the brand lock-up does not overflow the bar', async ({ page }) => {
   expect(fits).toBe(true)
 })
 
-/** KAN-7821: the brand link's name holds its visible text (WCAG 2.5.3), and it is the current page only on `/`. */
-test('on All printers the brand link names MUON3D Control and is the current page', async ({ page }) => {
+test('on All printers the product button names both words and marks Control current in its menu', async ({ page }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await page.goto('/')
   await ready(page)
-  const brand = page.getByTestId('header-brand')
-  await expect(brand).toHaveAttribute('aria-label', 'MUON3D Control, all printers')
-  await expect(brand).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })).toBeVisible()
+  const brand = page.getByRole('banner').getByRole('button', { name: 'Muon3D Control: switch product', exact: true })
+  await expect(brand).toHaveText(/MUON3D\s+Control/)
+  await brand.click()
+  await expect(page.getByTestId('suite-item-control')).toHaveAttribute('aria-current', 'page')
 })
 
-test('on a printer the header keeps the lock-up, the brand goes to All printers and is not the current page', async ({ page }, info) => {
+test('on a printer the product button keeps the lock-up and Control goes to All printers', async ({ page }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await page.goto(PRINTER)
   await ready(page)
-  const brand = page.getByTestId('header-brand')
-  if (info.project.name === 'phone') {
-    // On a phone the printer's own page puts the printer switch where the brand sits; nothing claims to be the current page.
-    await expect(brand).toHaveCount(0)
-    await expect(page.locator('.app-header [aria-current="page"]')).toHaveCount(0)
-    return
-  }
+  const brand = page.getByTestId('suite-selector')
   await expect(brand).toBeVisible()
-  await expect(brand).toHaveAttribute('aria-label', 'MUON3D Control, all printers')
-  await expect(brand).toHaveAttribute('href', '/')
+  await expect(brand).toHaveAccessibleName('Muon3D Control: switch product')
   await expect(brand).not.toHaveAttribute('aria-current', /.*/)
-  await expect(page.getByTestId('header-wordmark')).toHaveText('MUON3D')
-  await expect(page.getByTestId('header-product')).toHaveText('Control')
+  await expect(brand.locator('.suite__mark')).toHaveText('MUON3D')
+  await expect(brand.locator('.suite__product')).toHaveText('Control')
+  await expect(page.getByTestId('printer-switch')).toBeVisible()
   await expect(page.locator('.app-header').getByText('Printers', { exact: true })).toHaveCount(0)
+  await brand.click()
+  await page.getByTestId('suite-item-control').click()
+  await expect(page).toHaveURL(new URL('/', page.url()).href)
+  await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
 })

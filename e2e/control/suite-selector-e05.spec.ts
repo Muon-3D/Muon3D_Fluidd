@@ -427,11 +427,24 @@ test.describe('signed in', () => {
 
 test.describe('printerHosted', () => {
   test.use({ printerHosted: true })
-  test('2.1 the top bar existing controls include the printer-origin brand', async ({ page }) => {
+  test('2.1 the product menu opens without internet on the printer origin', async ({ page }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await visit(page)
-    await expect(page.getByTestId('header-brand')).toBeVisible()
-    await expect(selector(page)).toHaveCount(0)
+    await expect(page.getByTestId('header-brand')).toHaveCount(0)
+    await expect(selector(page)).toBeVisible()
+    await page.context().setOffline(true)
+    try {
+      await selector(page).click()
+      await expect(menu(page)).toBeVisible()
+      await expect(menu(page).getByRole('menuitem')).toHaveCount(5)
+      await expect(page.getByTestId('suite-item-control')).toHaveAttribute('aria-current', 'page')
+      for (const id of ['library', 'design', 'slicer', 'store']) {
+        await expect(menu(page).locator(`a[data-tid="suite-item-${id}"]`)).toHaveAttribute('href', /^https:\/\//)
+      }
+      for (const id of ['fleet', 'admin', 'observability']) await expect(page.getByTestId(`suite-item-${id}`)).toHaveCount(0)
+    } finally {
+      await page.context().setOffline(false)
+    }
   })
 })
 
