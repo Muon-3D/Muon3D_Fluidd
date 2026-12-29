@@ -30,7 +30,7 @@ async function openSecurity (page: Page, account: Account) {
     verified: true,
     staff: account.staff,
     twoStep: account.twoStep !== false,
-    passkeys: account.key ? [{ id: 'AQ', name: '•', created_at: 1 }] : []
+    passkeys: account.key ? [{ id: 'AQ', name: '•', created_at: Math.floor(Date.now() / 1000) - 86400 }] : []
   }
   state.accounts = [state.signedIn]
   state.possibleProofs = account.proofs
