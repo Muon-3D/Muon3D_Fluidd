@@ -34,7 +34,7 @@ describe('KAN-14806 notice strip', () => {
     app.innerHTML = `<div class="stop-notice">
       <i class="stop-notice__icon"></i>
       <div class="stop-notice__text stop-notice__text--paired"><strong>Title</strong><span>Detail</span></div>
-      <div class="stop-notice__more" hidden><small>Use its screen or unplug</small>More</div>
+      <div class="stop-notice__more" hidden><small>Use its screen or unplug</small><span>↕ More</span></div>
       <div class="stop-notice__strip" hidden><b>Not confirmed</b><bdi>M1</bdi><small>Use its screen or unplug</small></div>
       <button data-tid="stop-try-again" class="cbtn cbtn--danger">Try again</button>
       <button data-tid="stop-not-mine"></button><button class="stop-notice__close"></button>
@@ -59,11 +59,30 @@ describe('KAN-14806 notice strip', () => {
     expect(style('.stop-notice__more').display).toBe('none')
   })
 
+  it('keeps the title and actions above the advice with only the last row shrinkable', () => {
+    const notice = style('.stop-notice')
+    expect(notice.getPropertyValue('--notice-title')).toBe('1.25em')
+    expect(notice.getPropertyValue('--notice-actions')).toBe('44px')
+    expect(notice.getPropertyValue('--notice-advice')).toBe('max(14px, 0.85em)')
+    expect(notice.minHeight).toBe('calc(var(--notice-title) + var(--notice-actions) + var(--notice-advice) + 20px)')
+    expect(notice.gridTemplateRows).toBe('var(--notice-title) var(--notice-actions) var(--notice-advice) minmax(0, 1fr)')
+    expect(style('.stop-notice__strip').gridArea).toBe('1/2/2/-1')
+    expect(style('.stop-notice__strip b').flexShrink).toBe('0')
+    expect(style('.stop-notice__strip bdi').textOverflow).toBe('ellipsis')
+    expect(style('[data-tid="stop-try-again"]').gridArea).toBe('2/1/3/3')
+    expect(style('.stop-notice__close').gridArea).toBe('2/3')
+    expect(style('.stop-notice__more').gridArea).toBe('3/1/4/-1')
+    expect(style('.stop-notice__text').gridArea).toBe('4/1/5/-1')
+    expect(style('.stop-notice__strip small').display).toBe('none')
+  })
+
   it('fits the phone notice above the menu and shows the cue only for scrolling words', () => {
     expect(style('.stop-notice').maxHeight).toContain('var(--notice-space')
-    expect(style('.stop-notice__more').display).toBe('none')
+    expect(style('.stop-notice__more').display).toBe('flex')
+    expect(style('.stop-notice__more span').display).toBe('none')
     app.querySelector('.stop-notice')!.setAttribute('data-overflow', '')
     expect(style('.stop-notice__more').display).toBe('flex')
+    expect(style('.stop-notice__more span').display).not.toBe('none')
     app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')
     expect(style('.stop-notice__more').display).toBe('none')
   })
@@ -104,6 +123,7 @@ describe('KAN-14806 notice strip', () => {
     app.querySelector('.stop-notice__strip')!.remove()
     app.querySelector('.stop-notice')!.classList.add('stop-notice--fallback')
     app.querySelector('.stop-notice__text')!.classList.remove('stop-notice__text--paired')
+    expect(style('.stop-notice__text').gridArea).toBe('1/2/2/-1')
     app.insertAdjacentHTML('beforeend', '<div class="v-dialog--active command-bar__dialog"></div>')
     expect(style('strong').whiteSpace).not.toBe('nowrap')
     expect(style('.stop-notice__text').overflowY).toBe('auto')
@@ -189,6 +209,7 @@ describe('KAN-14806 notice strip', () => {
     expect(style('.stop-notice__strip').display).toBe('flex')
     expect(style('.stop-notice__strip b').flexShrink).toBe('0')
     expect(style('.stop-notice__strip bdi').textOverflow).toBe('ellipsis')
+    expect(style('.stop-notice__strip small').display).not.toBe('none')
     expect(style('.stop-notice__strip small').whiteSpace).toBe('nowrap')
     expect(style('strong').whiteSpace).toBe('nowrap')
     expect(style('strong').textOverflow).toBe('ellipsis')
@@ -200,6 +221,12 @@ describe('KAN-14806 notice strip', () => {
     expect(style('[data-tid="stop-try-again"]').whiteSpace).toBe('normal')
     expect(style('[data-tid="stop-try-again"]').minHeight).toBe('40px')
     panel.remove()
+    expect(style('.stop-notice__strip').display).toBe('flex')
+    expect(style('.stop-notice__strip small').display).toBe('none')
+    expect(style('strong').whiteSpace).not.toBe('nowrap')
+    expect(style('.stop-notice__text').overflowY).toBe('auto')
+    expect(style('.stop-notice__close').display).not.toBe('none')
+    sheet.textContent = withHas(true)
     expect(style('.stop-notice__strip').display).toBe('none')
     expect(style('strong').whiteSpace).not.toBe('nowrap')
     expect(style('.stop-notice__text').overflowY).toBe('auto')
