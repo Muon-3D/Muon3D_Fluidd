@@ -165,6 +165,33 @@ test('with the site unreachable, a visited Control is styled and draws the M1', 
 // Opt in with E2E_OPEN_PROBE=1, the offline config, --project=phone -g 'open probe'.
 // Reuse its isolated mock and production site. Routing requests would turn off the HTTP cache.
 if (process.env.E2E_OPEN_PROBE === '1') {
+  test('open probe from a connected card to the printer and its plot', async ({ page }) => {
+    const site = await serveSite()
+    try {
+      await page.goto(site.origin, { waitUntil: 'commit' })
+      const card = page.locator('[data-tid^="home-card-open-"]').first()
+      await expect(page.locator('#muon-loader')).toHaveCount(0)
+      await card.click({ trial: true })
+      const start = await page.evaluate(() => performance.now())
+      await card.click()
+      const target = page.getByRole('textbox', { name: /Hotend target/ }).first()
+      await target.click({ trial: true })
+      const metrics = await page.evaluate(start => {
+        const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[]
+        const extra = entries.filter(entry => entry.startTime >= start &&
+          new URL(entry.name).origin === location.origin && /\.(js|css)$/.test(new URL(entry.name).pathname))
+        return { ms: performance.now() - start, files: extra.length, decoded: extra.reduce((n, r) => n + r.decodedBodySize, 0) }
+      }, start)
+      console.log(JSON.stringify({ view: 'connected', ...metrics }))
+      const plot = page.getByTestId('thermal-graph').first()
+      await plot.scrollIntoViewIfNeeded()
+      await expect(plot.locator('canvas').first()).toBeVisible()
+      await expect(plot.locator('[data-val="extruder"]').first()).toContainText('°')
+    } finally {
+      await site.off()
+    }
+  })
+
   for (const [view, route] of [['list', '/'], ['printer', PRINTER + '/']] as const) {
     test(`open probe ${view}`, async ({ context }) => {
       // The server sees the worker's requests too, even when Resource Timing reports zero transfer.
