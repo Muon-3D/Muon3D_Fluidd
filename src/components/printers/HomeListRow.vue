@@ -258,6 +258,10 @@ export default class HomeListRow extends HomeCard {
     text-transform: uppercase;
   }
 
+  // Each group has its own table widths. Keep the dots in the same column
+  // as the other lists so a menu beside them clears every neighbour.
+  .hrow__more { text-align: right; }
+
   .hrow__more :deep(button) {
     width: 32px;
     height: 32px;
@@ -286,7 +290,6 @@ export default class HomeListRow extends HomeCard {
     .hrow__job { display: none; }
     // Still read out, not drawn.
     .hrow__state :deep(.tone-pill) { gap: 0; padding: 0 6px; font-size: 0; }
-    .hrow__more { text-align: right; }
     .hrow__more :deep(.stop-mark) { display: block; padding: 2px 0; background: none; font-size: 11px; }
   }
 </style>

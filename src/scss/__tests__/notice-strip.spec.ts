@@ -154,6 +154,14 @@ describe('KAN-14806 notice strip', () => {
     check()
   })
 
+  it('aligns the list menu column at the right edge even on a wide touch screen', () => {
+    const row = readFileSync('src/components/printers/HomeListRow.vue', 'utf8')
+    const data = row.split('<style lang="scss" scoped>')[1].split('</style>')[0]
+    sheet.textContent = sass.renderSync({ data }).css.toString()
+    app.innerHTML = '<table><tr class="hrow"><td class="hrow__more"><button class="printer-more"></button></td></tr></table>'
+    expect(style('.hrow__more').textAlign).toBe('right')
+  })
+
   it('takes any extra space above a pinned card out of its scrolling panel', () => {
     app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned>
       <div class="home-card-menu__panel"></div>
