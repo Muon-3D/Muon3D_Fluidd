@@ -86,7 +86,7 @@ describe('where set-up reaches the printer', () => {
   it('hosted: Bluetooth goes first, a printer that is heard before the chooser; without Bluetooth the printer is only known on this network', async () => {
     const lan = { cloud: () => [cloud('Boxwood · 367A', { secureName: 'abcdefghijklmnopqrst.muonlan.net' })] as never, fetchImpl: vi.fn(async (url: string) => answer(url ? '367a' : '8987')) }
     expect(await resolveSetupRoute('367a', undefined, sources({ ...lan, bluetooth: () => [bt('Muon-Boxwood-367a')], bluetoothSupported: () => true }))).toMatchObject({ kind: 'bluetooth', printer: { localName: 'Muon-Boxwood-367a' } })
-    expect(await resolveSetupRoute('367a', undefined, sources({ ...lan, bluetoothSupported: () => true }))).toEqual({ kind: 'bluetooth', printer: null })
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...lan, bluetoothSupported: () => true }))).toEqual({ kind: 'bluetooth', printer: null, lan: { origin: 'https://abcdefghijklmnopqrst.muonlan.net', suffix: '367a' } })
     // It takes its set-up from no page but its own: here it can only be read.
     expect(await resolveSetupRoute('367a', undefined, sources(lan))).toEqual({ kind: 'lan', origin: 'https://abcdefghijklmnopqrst.muonlan.net', suffix: '367a' })
     for (const [url] of lan.fetchImpl.mock.calls) expect(url).toMatch(/^https?:\/\/[^/]+\/server\/muon\/identity$/)

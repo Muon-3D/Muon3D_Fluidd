@@ -14,7 +14,7 @@ const press = async (transportFetch: (path: string) => Promise<Response>) => {
   return { fetch, wrapper, said: () => wrapper.find('[data-tid="setup-estop-said"]').text() }
 }
 
-beforeEach(() => vi.useFakeTimers())
+beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { dismissStop(); vi.useRealTimers() })
 
 describe('the stop during set-up', () => {

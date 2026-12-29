@@ -189,6 +189,8 @@ describe('a new printer over Bluetooth', () => {
       stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, BluetoothPrinterRow: true },
       mocks: { $t: said }
     })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(connector).toHaveBeenCalled()
     await wrapper.find('[data-tid="setup-estop"]').trigger('click')
     await vi.advanceTimersByTimeAsync(100)
     expect(fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }))
