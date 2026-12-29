@@ -61,6 +61,17 @@ afterEach(() => {
 })
 
 describe('the Bluetooth fallback banner (KAN-1396)', () => {
+  it('KAN-14566: only the test clock ticks the banner and teardown retires it', async ({ onTestFinished }) => {
+    const { vm } = mount(BluetoothFallbackBanner)
+    const destroyed = vi.fn()
+    vm.$once('hook:destroyed', destroyed)
+    onTestFinished(() => { expect(destroyed).toHaveBeenCalledTimes(1) })
+
+    const tick = vi.spyOn(vm as any, 'autoTick')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(tick).toHaveBeenCalledTimes(1)
+  })
+
   it('says plainly that Muon3D carries the session when Bluetooth did not connect', () => {
     cloudState.activePrinterId = EID
     useBluetoothFor(EID, fakePrinter().device)
