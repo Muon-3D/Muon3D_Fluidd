@@ -924,7 +924,10 @@ new Vue().$watch(listings, listChanged, { immediate: true })
 
 /** A request from this https page to `url` never leaves it, or the printer's secure name has not answered in this session. */
 function shutFromHere (url: string, id: string): boolean {
-  // This computer itself is not shut in.
+  // This computer itself is not shut in, and nor is a page on its own origin.
+  try {
+    if (new URL(url).origin === location.origin) return false
+  } catch { /* judged by what follows */ }
   if (/^http:\/\//i.test(url)) return !/^http:\/\/(localhost|127\.[\d.]+|\[::1\])(?=[:/]|$)/i.test(url)
   try {
     return !!id && triesOf(id).name === 'unreachable' && isPrinterSecureOrigin(new URL(url))
@@ -945,6 +948,8 @@ function wtMayWork (id: string): boolean {
  */
 function noWay (target: StopTarget): boolean {
   if (location.protocol !== 'https:' || lnaSupported() || cloudState.account) return false
+  // While the stored sign-in is still being looked at, the account may yet give a way.
+  if (!cloudState.ready) return false
   // Until the list of this network has been read, the printer's secure name may not be known here.
   if (!discoveryState.cloudChecked) return false
   const key = String(target.id || target.alsoBy || '')

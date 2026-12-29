@@ -11,7 +11,7 @@ import { agreedWords } from '@/components/layout/stop-words'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { forgetTries, noteLanTry, noteNameTry, triesOf } from '@/services/muon-cloud/secure-tries'
-import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopAnswer, type StopTarget, type StopWay } from '../emergency-stop'
+import { CANCEL_AFTER_MS, dismissStop, sendStop, stopState, useStopRoutes, type StopAnswer, type StopReport, type StopTarget, type StopWay } from '../emergency-stop'
 import { forgetAddresses, noteSeen } from '../connection-proof'
 import { stopRoutes } from '../stop-ways'
 import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
@@ -30,7 +30,7 @@ vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '', instances:
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: vi.fn(), defaults: { baseURL: '', headers: { common: {} } } } }))
 vi.mock('@/services/muon-cloud/state', async () => {
   const { default: Vue } = await import('vue')
-  return { cloudState: Vue.observable({ account: null, activePrinterId: null, printers: [], config: {} }), heldConnection: m.held, accessForStop: vi.fn() }
+  return { cloudState: Vue.observable({ account: null, ready: true, activePrinterId: null, printers: [], config: {} }), heldConnection: m.held, accessForStop: vi.fn() }
 })
 vi.mock('@/services/muon-cloud/discovery', async () => {
   const { default: Vue } = await import('vue')
@@ -63,6 +63,7 @@ beforeEach(() => {
   discoveryState.cloud = []
   discoveryState.cloudChecked = true
   cloudState.account = null
+  cloudState.ready = true
   m.open.mockReturnValue(false)
   m.held.mockReturnValue(null)
   m.background.mockReturnValue(false)
@@ -77,6 +78,7 @@ describe('whether it is a fact that nothing from this page can reach a printer',
 
   it.each([
     ['signed in', () => { cloudState.account = { id: 'a' } as never }],
+    ['the sign-in still being looked at', () => { cloudState.ready = false }],
     ['Muon3D has a way for it', () => { m.open.mockReturnValue(true) }],
     ['a held connection', () => { m.held.mockReturnValue(new Promise(() => {})) }],
     ['Bluetooth chosen', () => { m.wants.mockReturnValue(true) }],
@@ -85,6 +87,10 @@ describe('whether it is a fact that nothing from this page can reach a printer',
   ])('%s: in doubt', (_, set) => {
     set()
     expect(noWay()).toBe(false)
+  })
+
+  it("the page's own origin is reached", () => {
+    expect(noWay(target({ apiUrl: location.origin }))).toBe(false)
   })
 
   it('a secure name is a way until it has not answered in this session', async () => {
@@ -220,6 +226,30 @@ describe('what a press says where nothing can reach it, and what it sends', () =
     expect(after.sent).toHaveLength(1)
   })
 
+  it.each([
+    ['is answered', 'http://one', 'error' as const],
+    ['leaves by a way with no address, with no answer', undefined, undefined]
+  ])('"did NOT reach" holds only while true: a try that %s brings the ordinary words', async (_, address, answer) => {
+    vi.useFakeTimers()
+    const later: StopWay = {
+      address,
+      send: (_signal, report) => new Promise<StopAnswer>(resolve => {
+        setTimeout(() => {
+          report?.sent()
+          if (answer) resolve(answer)
+        }, 1000)
+      })
+    }
+    useStopRoutes({ ...routes(true), ways: () => [later] })
+    const outcome = sendStop(target())
+    expect(agreedWords({ ...stopState })?.title).toBe('The stop did NOT reach Hazel.')
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(agreedWords({ ...stopState })?.title).toBe('Hazel: not confirmed yet. Still trying.')
+    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
+    await outcome
+    dismissStop()
+  })
+
   it('its own late "Stopped" is said all the same', () => {
     expect(agreedWords({ phase: 'stopped', printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, noWay: true })?.title).toBe('Hazel stopped.')
   })
@@ -246,6 +276,27 @@ describe('the line beside a stop', () => {
     expect(wrapper.text()).not.toBe('')
     none = false
     await vi.advanceTimersByTimeAsync(1100)
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.find('.stop-no-way').exists()).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('in a menu its room is decided as the menu opens, and no later', async () => {
+    vi.useFakeTimers()
+    let none = false
+    useStopRoutes({ connected: () => ({}), pagePrinter: () => undefined, noWay: () => none, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
+    const wrapper = mount(NoWayLine, { propsData: { target: () => target(), name: 'Hazel', open: true } })
+    const room = () => wrapper.find('.stop-no-way').exists()
+    none = true
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(room()).toBe(false)
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true })
+    expect(room()).toBe(true)
+    expect(wrapper.text()).not.toBe('')
+    none = false
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(room()).toBe(true)
     expect(wrapper.text()).toBe('')
     wrapper.destroy()
   })

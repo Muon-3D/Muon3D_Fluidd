@@ -1,15 +1,25 @@
 <template>
   <p
-    v-if="line"
+    v-if="stood"
     class="stop-no-way"
-    data-tid="stop-no-way"
   >
-    {{ line }}
+    <span
+      v-if="none && !noticed"
+      class="stop-no-way__words"
+      data-tid="stop-no-way"
+    >{{ words }}</span>
+    <!-- The words are gone, and their room stays: nothing under a finger moves. -->
+    <span
+      v-else
+      class="stop-no-way__words stop-no-way__held"
+      aria-hidden="true"
+      :data-words="words"
+    />
   </p>
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { noticeShowsFor, stopHasNoWay, type StopTarget } from '@/services/control/emergency-stop'
 import { noWayLine } from './stop-words'
 
@@ -18,7 +28,8 @@ const LOOK_MS = 1000
 
 /**
  * Beside a stop that nothing from this page can carry to its printer (KAN-14730): said before anyone presses it. The stop
- * stays where it is and can be pressed. Gone the moment a way exists, and while the notice says what became of a press.
+ * stays where it is and can be pressed. The words go the moment a way exists, and while the notice says what became of a
+ * press; the room they took stays. In a menu (`open` given) whether there is room is decided once, as it opens.
  */
 @Component
 export default class NoWayLine extends Vue {
@@ -27,22 +38,60 @@ export default class NoWayLine extends Vue {
 
   @Prop({ type: String, required: true }) readonly name!: string
 
+  /** Whether the menu the line is in is open; null where it is in no menu. */
+  @Prop({ default: null }) readonly open!: boolean | null
+
   looked = 0
   timer: number | null = null
 
-  get line (): string {
+  /** The room for the line is there. */
+  stood = false
+
+  get none (): boolean {
     // Reading the count makes this be worked out again at each look.
-    if (this.looked < 0) return ''
+    if (this.looked < 0) return false
     try {
       const target = this.target()
-      return target && stopHasNoWay(target) && !noticeShowsFor(target) ? noWayLine(this.name) : ''
+      return !!target && stopHasNoWay(target)
     } catch (error) {
       console.error('Emergency stop: the line beside it could not be judged', error)
-      return ''
+      return false
     }
   }
 
+  get noticed (): boolean {
+    try {
+      const target = this.target()
+      return !!target && noticeShowsFor(target)
+    } catch {
+      return false
+    }
+  }
+
+  get words (): string {
+    return noWayLine(this.name)
+  }
+
+  @Watch('none')
+  onNone (none: boolean) {
+    if (none && this.open === null) this.stood = true
+  }
+
+  /** Another printer on the same page is another line. */
+  @Watch('name')
+  onName () {
+    if (this.open === null) this.stood = this.none
+  }
+
+  @Watch('open')
+  onOpen (open: boolean) {
+    if (!open) return
+    this.looked += 1
+    this.stood = this.none
+  }
+
   created () {
+    if (this.open !== false) this.stood = this.none
     this.timer = window.setInterval(() => { this.looked += 1 }, LOOK_MS)
   }
 
@@ -61,5 +110,14 @@ export default class NoWayLine extends Vue {
     line-height: 1.4;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  .stop-no-way__words {
+    display: block;
+  }
+
+  .stop-no-way__held::after {
+    content: attr(data-words);
+    visibility: hidden;
   }
 </style>

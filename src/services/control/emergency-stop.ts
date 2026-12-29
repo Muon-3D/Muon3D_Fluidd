@@ -1769,7 +1769,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
      * For words only: it is then "not confirmed", and what is sent, and when, is the same.
      */
     const sentUnheard = () => {
-      if (unproven !== target.apiUrl) return false
+      // Somebody has said who is there: "<X> answers there" stays said with it.
+      if (unproven !== target.apiUrl || (shown === press && (stopState.answersAs || stopState.stranger))) return false
       const there = tries.filter(t => t.address === unproven)
       return there.some(t => t.left) && !there.some(t => t.came || t.open || (!/^https:/i.test(unproven) && (t.met || !!t.told)))
     }
@@ -1937,8 +1938,17 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       stopState.sentTo = sentTo()
       stopState.nothingSent = nothingLeft()
     }
+    /** A try was answered, or left over an open connection or a way found since: "did NOT reach" is not true of this press. */
+    let wayUsed = false
+    const usedAWay = () => {
+      wayUsed = true
+      if (shown !== press || !stopState.noWay) return
+      stopState.noWay = false
+      reword()
+    }
     const noteSent = (attempt: typeof tries[number]) => {
       attempt.left = true
+      if (attempt.open) usedAWay()
       // From here on "nothing was sent" is not true any more: the words are those for a stop on its way.
       deniedThere = false
       // A way that sends again after a refusal waits for an answer again.
@@ -2068,6 +2078,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         if (said) printerStopped(said.id, expiry(), press)
         if (address) noteSaid(address, said?.id, said?.name ?? (connection && socketCalled.get(connection)))
         Object.assign(attempt, { came: true })
+        usedAWay()
         const own = idText(ownId) || undefined
         // With no id, what the address said earlier may only refuse the word: it never confirms, and never holds a stop.
         const meant = own ?? firstThere(apiUrl)
@@ -2205,7 +2216,10 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       const tookHere = new Set<string>()
       /** What one send's answer comes to, by that send's own state: true where this way tries no more. */
       const judged = async (answer: StopAnswer, attempt: StopAttempt): Promise<boolean> => {
-        if (answer !== 'lost') attempt.came = true
+        if (answer !== 'lost') {
+          attempt.came = true
+          usedAWay()
+        }
         if (attempt.last && answer === 'lost') return true
         if (key && (answer === 'stopped' || answer === 'refused')) {
           // That printer's word, about itself: this one has stopped only if it is the one at the address. It is not sent again.
@@ -2339,9 +2353,11 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
         }
         const report: StopReport = {
           sent: () => {
-            // The stop's own connection says so only once it is open.
-            if (way.line) attempt.open = true
+            // The stop's own connection says so only once it is open; a held one was open already.
+            if (way.line || way.open) attempt.open = true
             noteSent(attempt)
+            // A way by the printer's key says so once it is connected. One to an address may be a way that has appeared.
+            if (!way.address || (stopState.noWay && !stopHasNoWay(pressed))) usedAWay()
           },
           needless: () => over || (done && !tried()) || !!late?.stopped || (!!key && (finished(key) || !stillHolds(key))),
           shut: () => { shut = true },
@@ -2363,6 +2379,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           },
           another: (address, said) => {
             Object.assign(attempt, { came: true, last: true })
+            usedAWay()
             judge(address, { who: 'other', ...said }, true)
           },
           doubted: twoNamed,
@@ -2374,6 +2391,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             // At another address of a kept key's printer: no word of this one, and it is tried again.
             if (key) return
             attempt.met = true
+            usedAWay()
             unproven = at
             judge(at, { who: 'unknown' })
           }
@@ -2409,7 +2427,9 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
             // the answer already asked there; nothing is asked or sent for it.
             if (pressOver()) {
               const shared = way.address ? asked.get(way.address)?.answer : undefined
-              if (came === 'stopped' && shared) lateWord(way.address!, await shared)
+              try {
+                if (came === 'stopped' && shared) lateWord(way.address!, await shared)
+              } catch (error) { console.error('Emergency stop: a late answer could not be judged', error) }
               return
             }
             try {
@@ -2502,8 +2522,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     } catch (error) {
       console.error('Emergency stop: the notice could not be updated', error)
     }
+    stopState.noWay = false
     show('sending', again, null, null, true)
-    stopState.noWay = stopHasNoWay(pressed)
     sayAlso()
 
     // The socket came back while the press was waiting: it goes there too, once a connection.
@@ -2529,6 +2549,8 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
     }
     otherWays()
     if (alone && asksFirst && shown === press) show('failed', press.target, null, verdict(), true)
+    // For words only, and so only now that the first sends have gone.
+    if (shown === press && !wayUsed && stopState.phase !== 'stopped') stopState.noWay = stopHasNoWay(pressed)
   })
 }
 

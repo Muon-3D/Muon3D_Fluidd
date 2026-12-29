@@ -258,6 +258,52 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     await expect(notice).not.toContainText(/stopped/i)
   })
 
+  // As the browser would be to the page where it has, or has not, access to the local network.
+  const reachable = (page: Page, yes: boolean) => page.evaluate(yes => {
+    if (yes) Object.defineProperty(Request.prototype, 'targetAddressSpace', { value: '', configurable: true })
+    else delete (Request.prototype as any).targetAddressSpace
+  }, yes)
+
+  for (const view of ['cards', 'list']) {
+    test(`${view}: while a menu is open no row moves, whether a way appears or is lost`, async ({ page, account }) => {
+      account.printers = []
+      await lna(page, 'unsupported', IP)
+      await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+      await page.goto(`${HOSTED}/?view=${view}`)
+      const opener = page.getByRole('button', { name: /^(More actions for|Options for) Boxwood/ }).first()
+      const menu = page.locator('.menuable__content__active')
+      const line = menu.getByTestId('stop-no-way')
+      const rows = () => menu.locator('[data-action]').evaluateAll(all => all.map(el => {
+        const box = el.getBoundingClientRect()
+        return [el.getAttribute('data-action'), box.x, box.y, box.width, box.height]
+      }))
+
+      await opener.click({ timeout: 30_000 })
+      await expect(line).toBeVisible()
+      await page.waitForTimeout(700)
+      const before = await rows()
+      expect(before.length).toBeGreaterThan(1)
+      await reachable(page, true)
+      await expect(line).toHaveCount(0)
+      expect(await rows()).toEqual(before)
+      await reachable(page, false)
+      await expect(line).toBeVisible()
+      expect(await rows()).toEqual(before)
+
+      // Opened while there is a way: the last one lost shows nothing until the next opening.
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+      await reachable(page, true)
+      await opener.click()
+      await page.waitForTimeout(700)
+      const open = await rows()
+      await reachable(page, false)
+      await page.waitForTimeout(1500)
+      await expect(line).toHaveCount(0)
+      expect(await rows()).toEqual(open)
+    })
+  }
+
   /** A saved name longer than a narrow screen; the screen shows it without its serial (KAN-14605). */
   const LONG = 'Boxwood by the far window of the long workshop'
 

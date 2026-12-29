@@ -104,6 +104,7 @@
                 v-if="row.id === 'estop' && stopTarget"
                 :target="stopTarget"
                 :name="name"
+                :open="true"
               />
               <div
                 v-if="description(row)"

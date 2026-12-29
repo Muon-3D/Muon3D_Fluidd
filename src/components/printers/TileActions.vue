@@ -61,6 +61,7 @@
         <no-way-line
           :target="stopTarget"
           :name="name"
+          :open="open"
         />
         <v-divider
           v-if="actions.length"

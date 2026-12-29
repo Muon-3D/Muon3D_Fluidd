@@ -266,6 +266,19 @@ describe('"Stopped" by an address\'s word: asked once more', () => {
     }
   })
 
+  it('a late "ok" by the answer asked with its send, the address silent when asked once more: "Stopped" stays', async () => {
+    ways = [request([3000, 'stopped'])]
+    answers = [[20, THIS], [40, NOBODY]]
+    press()
+    await run(2900)
+    expect(stopState.phase).not.toBe('stopped')
+    await run(200)
+    expect(stopState.phase).toBe('stopped')
+    await run(CANCEL_AFTER_MS)
+    expect(stopState.phase).toBe('stopped')
+    expect(askedAt.length).toBeGreaterThan(1)
+  })
+
   it('an answer that takes longer than a second changes nothing any more', async () => {
     ways = [request([10, 'stopped'])]
     answers = [[20, THIS], [1100, OAK]]

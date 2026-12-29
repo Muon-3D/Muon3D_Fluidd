@@ -168,7 +168,9 @@ printer before trusting it. This page says what holds that, and what to do when 
    Where it is a fact that nothing from this page can reach a printer (an https page with no local network access, no secure
    name or one that has not answered in this session, no cloud, Bluetooth, held or other way), the line beside its stop says so
    before a press, and a press says from the start that it did not reach it (KAN-14730, `noWay` in `stop-ways.ts`). In doubt
-   nothing is said. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
+   nothing is said. "Did NOT reach" holds only while true: once a try is answered, or leaves over an open connection or a way
+   found since, the ordinary words apply. In a menu the line's room is decided as the menu opens and kept until it closes,
+   and on a printer's page it is kept once taken: no row moves under a finger. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
    when a list shows the printer anew, or when anything answers by its id.
    A stop is said to be sent to an address only where it was answered or went over an open connection, or, at a plain
    address, somebody there named itself; otherwise it is not confirmed yet (`sentUnheard` in `emergency-stop.ts`).
@@ -309,7 +311,8 @@ Newest first.
 
 - KAN-14730: tests added only. `stop-no-way.spec.ts` (new, listed in `suite.json`) and `nearby-only-reload.spec.ts`: where
   nothing from the page can reach a printer, what stands beside its stop and what a press says, with a long name on a narrow
-  screen; and where "sent to" an address would claim more than is known, "not confirmed yet" instead; the same sends either
+  screen, with no row of an open menu moving, and the ordinary words once a try was answered or left; `stop-own-word.spec.ts`:
+  a late "ok" with the address silent when asked once more stays "Stopped"; and where "sent to" an address would claim more than is known, "not confirmed yet" instead; the same sends either
   way.
 
 - KAN-14639, `stop-table.spec.ts`, "${name}" in "so does one during which something happens, where every stop is silent",
