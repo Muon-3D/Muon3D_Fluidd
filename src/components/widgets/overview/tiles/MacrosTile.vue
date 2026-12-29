@@ -117,6 +117,7 @@
 </template>
 
 <script lang="ts">
+import { holdCommand } from '@/services/control/movement'
 import { Component, Mixins } from 'vue-property-decorator'
 import MacroRunMixin from '@/mixins/macro-run'
 import OverviewMixin from '@/mixins/overview'
@@ -190,9 +191,13 @@ export default class MacrosTile extends Mixins(MacroRunMixin, OverviewMixin) {
     return defaultQuick(this.have).filter(d => !(this.printLocked && QUICK_MOVE_IDS.has(d.id))).slice(0, this.slots.shown).map(d => {
       const macro = this.arrangedMacros.find(m => m.name === d.found)
       const send = d.gcode ?? d.found
-      const go = d.id === 'home' ? () => this.home() : macro && !d.gcode ? () => this.run(macro) : () => { this.sendTypedGcode(send) }
+      const go = d.id === 'home' ? () => this.home() : macro && !d.gcode ? () => this.run(macro) : () => this.sendDefault(send)
       return { key: d.id, title: d.title, icon: d.icon, tip: d.gcode ? `${d.title} (${d.gcode})` : d.found, disabled: !ready || (this.busy && (QUICK_BUSY_BLOCKED.has(d.id) || !!macro?.disabledWhilePrinting)), go }
     })
+  }
+
+  sendDefault (code: string) {
+    if (!holdCommand(this, code, () => this.sendDefault(code))) this.sendTypedGcode(code)
   }
 
   /** The icon for a macro: by what its name says it does, else the bolt. */

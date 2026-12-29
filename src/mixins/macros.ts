@@ -1,3 +1,4 @@
+import { macroBody, macroMoves, macroParts } from '@/services/macros/moves'
 import { Component, Vue } from 'vue-property-decorator'
 import type { Macro } from '@/store/macros/types'
 import type { ConsoleEntry } from '@/store/console/types'
@@ -68,10 +69,12 @@ export default class MacrosMixin extends Vue {
       .flatMap(m => {
         const s = stored.get(m.name)
         if (s && !s.visible) return []
+        const code = macroBody(this.$store.state.printer.printer, m.name)
+        if (macroParts(m.name, code) === 'print') return []
         return [{
           ...m,
           userGroup: s?.category?.name ?? null,
-          disabledWhilePrinting: !!s?.disabledWhilePrinting,
+          disabledWhilePrinting: !!s?.disabledWhilePrinting || macroMoves(m.name, code),
           color: s?.color ?? ''
         }]
       })

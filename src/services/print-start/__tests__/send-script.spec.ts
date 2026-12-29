@@ -34,7 +34,7 @@ function screen (more: Record<string, unknown> = {}) {
 
 /** A prompt's button: its words come from the printer. */
 const press = (command: string, state = 'ready') => {
-  const vm = screen()
+  const vm = screen({ commandControlAvailable: true, klippyReady: true, klippyConnected: true, printerState: state })
   vm.$store.getters['printer/getPrinterState'] = state
   return (ActionCommandPromptDialog as any).options.methods.handleClick.call(vm, { text: 'Go', command })
 }

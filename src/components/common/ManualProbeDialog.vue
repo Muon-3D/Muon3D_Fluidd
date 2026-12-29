@@ -122,6 +122,7 @@
 </template>
 
 <script lang="ts">
+import { partsReady } from '@/services/setup-anim/readiness'
 import { Component, Mixins, VModel, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import ToolheadMixin from '@/mixins/toolhead'
@@ -159,7 +160,7 @@ export default class ManualProbeDialog extends Mixins(TypedCommandsMixin, Toolhe
   }
 
   get canMove (): boolean {
-    return this.canStop && !this.printerPrinting && !this.printerPaused && this.printerState !== 'loading'
+    return this.canStop && !this.printerBusy && this.printerState !== 'loading' && partsReady(this.$store.state.printer.printer, 'home')
   }
 
   get offsets () {

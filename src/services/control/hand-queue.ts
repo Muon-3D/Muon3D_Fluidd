@@ -14,12 +14,14 @@
  *   next to the controls, and cleared by the next move that goes.
  */
 import Vue from 'vue'
+import { PRESS_MS, pressExpired } from '@/services/setup-anim/readiness'
+import { interruptMark } from '@/services/print-start/interrupt'
 
 /** What stands in for the toolhead's controls, on every surface, while a print runs (KAN-2606). */
 export const MOVE_OFF_WHILE_PRINTING = 'Moving the toolhead is off while printing.'
 
 /** How long a held press waits for the printer, ms. */
-export const HOLD_MS = 4000
+export const HOLD_MS = PRESS_MS
 /** How long Klipper's reason stays beside the controls when nobody presses anything, ms. */
 export const NOTICE_MS = 12000
 const POLL_MS = 100
@@ -43,12 +45,12 @@ export function noteSent () {
   clearNotice()
 }
 
-interface Held { run: () => void, ready: () => boolean, at: number, printer: string }
+interface Held { run: () => void, ready: () => boolean, expired: () => boolean, mark: number, printer: string }
 let pending: Held | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 let noticeTimer: ReturnType<typeof setTimeout> | null = null
 /** The time the press being retried was first made, so a retry inside the pump never extends its wait. */
-let retrying: number | null = null
+let retrying: Held | null = null
 
 function stopPump () {
   if (timer !== null) clearInterval(timer)
@@ -58,8 +60,8 @@ function stopPump () {
 function pump () {
   const held = pending
   if (!held) { stopPump(); return }
-  const now = Date.now()
-  if (now - held.at >= HOLD_MS) {
+  if (held.mark !== interruptMark()) return clearHeld()
+  if (held.expired()) {
     clearHeld()
     sayNotice('That press waited too long for the printer, so it was not sent. Press it again.', 'dropped')
     return
@@ -68,7 +70,7 @@ function pump () {
   pending = null
   handState.held = false
   stopPump()
-  retrying = held.at
+  retrying = held
   try { held.run() } finally { retrying = null }
 }
 
@@ -78,7 +80,7 @@ function pump () {
  */
 export function holdPress (printer: string, run: () => void, ready: () => boolean) {
   clearNotice()
-  pending = { run, ready, at: retrying ?? Date.now(), printer }
+  pending = { run, ready, expired: retrying?.expired ?? pressExpired(), mark: retrying?.mark ?? interruptMark(), printer }
   handState.held = true
   if (timer === null) timer = setInterval(pump, POLL_MS)
 }

@@ -1,3 +1,5 @@
+import { macroBody, macroMoves, macroParts } from '@/services/macros/moves'
+import { atWork, partsReady } from '@/services/setup-anim/readiness'
 import type { GetterTree } from 'vuex'
 import type { Macro, MacrosState } from './types'
 import type { RootState } from '../types'
@@ -66,7 +68,14 @@ export const getters: GetterTree<MacrosState, RootState> = {
 
   // Gets visible macros, transformed. Should include the macro's config.
   // Is only used on the dashboard. Grouped by category.
-  getVisibleMacros: (state, getters) => {
+  getVisibleMacros: (state, getters, rootState, rootGetters) => {
+    const status = rootState.printer.printer
+    const available = (macro: Macro) => {
+      const code = macroBody(status, macro.name)
+      if (!macroMoves(macro.name, code)) return true
+      const action = macroParts(macro.name, code)
+      return action !== 'print' && !atWork(status, rootGetters['printer/getPrinterState']) && (!action || partsReady(status, action))
+    }
     const defaultCategory = { id: '0', name: null }
     const categories = [...state.categories, defaultCategory]
 
@@ -74,7 +83,7 @@ export const getters: GetterTree<MacrosState, RootState> = {
       .map(({ id, name }) => ({
         id,
         name,
-        macros: getters.getMacrosByCategory(id).filter((macro: Macro) => macro.visible) as Macro[]
+        macros: getters.getMacrosByCategory(id).filter((macro: Macro) => macro.visible && available(macro)) as Macro[]
       }))
       .filter(category => category.macros.length > 0)
       .sort((a, b) => {

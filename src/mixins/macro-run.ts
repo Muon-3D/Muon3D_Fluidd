@@ -1,3 +1,4 @@
+import { holdCommand } from '@/services/control/movement'
 import { Component, Mixins } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
 import MacrosMixin, { type ShownMacro } from '@/mixins/macros'
@@ -37,6 +38,7 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
     }
     const command = this.preview
     if (!command) { this.formError = 'Enter each required value. Use one number or word without spaces, quotes or command separators.'; return }
+    if (holdCommand(this, command, () => { if (this.preview === command) this.submitMacro() })) return
     if (await this.sendTypedGcode(command)) this.selected = null
   }
 
@@ -47,7 +49,10 @@ export default class MacroRunMixin extends Mixins(ControlMixin, MacrosMixin) {
   run (macro: ShownMacro) {
     if (!this.controlReady || (macro.disabledWhilePrinting && this.busy)) return
     this.commandRefusal = ''; this.formError = ''
-    if (!macro.params.length) { this.sendTypedGcode(macro.name); return }
+    if (!macro.params.length) {
+      if (!holdCommand(this, macro.name, () => this.run(macro))) this.sendTypedGcode(macro.name)
+      return
+    }
     this.selected = macro
     this.formTarget = this.panelTarget
     this.formGcode = this.gcodeOf(macro.name)

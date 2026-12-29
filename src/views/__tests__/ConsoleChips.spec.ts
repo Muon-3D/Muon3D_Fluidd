@@ -128,3 +128,22 @@ describe('Console quick commands after Klipper shuts down (KAN-2040)', () => {
     w.destroy()
   })
 })
+
+it('checks a moving macro from the list and a stored movement chip while busy', async () => {
+  const w = show({ state: 'busy' })
+  const vm = w.vm as any
+  vm.onMacro({ name: 'CENTER', params: [] })
+  await vm.sendNow('G28')
+  expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+  w.destroy()
+})
+
+it('checks a macro with parameters from the console input', async () => {
+  const w = show({ state: 'busy' })
+  const vm = w.vm as any
+  vm.$store.state.printer.printer.configfile.settings = { 'gcode_macro test_path': { gcode: 'G1 X{params.X}' } }
+  vm.command = 'TEST_PATH X=10'
+  await vm.send()
+  expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+  w.destroy()
+})

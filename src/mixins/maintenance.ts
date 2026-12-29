@@ -1,3 +1,4 @@
+import { holdMovement } from '@/services/control/movement'
 import { Component, Mixins } from 'vue-property-decorator'
 import ControlMixin from './control'
 import DevGuardMixin from './dev-guard'
@@ -196,6 +197,7 @@ export default class MaintenanceMixin extends Mixins(ControlMixin, DevGuardMixin
     const ok = await this.$confirm(row.confirm, { title: row.title, buttonTrueText: 'Start', plateCheck })
     // Asked again: a print may have started from elsewhere while the question was open.
     if (!ok || target !== this.maintenanceTarget || this.checksBlocked || this.checks.find(c => c.id === row.id)?.gcode !== row.gcode) return
+    if (holdMovement(this, 'home', () => this.runCheck(row), row.title)) return
     running.check = { id: row.id, printer: activeSlug(), target, startedAt: Date.now(), before: this.evidence, homeFirst: /(^|\n)G28\b/.test(row.gcode) }
     this.sendGcode(row.gcode, row.wait)
   }

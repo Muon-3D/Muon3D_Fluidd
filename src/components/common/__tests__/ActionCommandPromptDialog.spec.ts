@@ -13,14 +13,18 @@ const stubs = {
 }
 
 function show (dialog: Partial<PromptDialog>, displayName = 'Boxwood · 367A') {
+  return promptFor(dialog, displayName, true)
+}
+
+function promptFor (dialog: Partial<PromptDialog>, displayName: string, control: boolean) {
   const promptDialog: PromptDialog = { open: true, title: 'Filament Load Failed', items: [], footerButtons: [], ...dialog }
   return mount(ActionCommandPromptDialog, {
     stubs,
     attachTo: document.body,
     mocks: {
       $store: {
-        state: { console: { promptDialog } },
-        getters: { 'config/getDisplayName': displayName },
+        state: { console: { promptDialog }, config: {}, printer: { printer: {} } },
+        getters: { 'config/getDisplayName': displayName, 'socket/getConnectionState': true, 'socket/getApiConnected': true, 'auth/getAuthenticated': control },
         dispatch: vi.fn()
       }
     }
@@ -71,9 +75,32 @@ describe('ActionCommandPromptDialog', () => {
     wrapper.destroy()
   })
 
+  it('somebody who may not control the printer can read it and close it here, and sends nothing', async () => {
+    const wrapper = promptFor({ items: [{ type: 'button', text: 'Load', command: 'LOAD_FILAMENT' }], footerButtons: [{ text: 'Continue', command: 'HOMING_GATE CALLBACK=G28' }] }, '', false)
+    expect(tid(wrapper, 'printer-prompt-locked').text()).toBe('Connect to a printer you can control first.')
+    for (const id of ['printer-prompt-item-0', 'printer-prompt-button-0']) {
+      expect(tid(wrapper, id).attributes('disabled')).toBeDefined()
+      ;(tid(wrapper, id).element as HTMLButtonElement).disabled = false
+      await tid(wrapper, id).trigger('click')
+    }
+    await tid(wrapper, 'm3-dlg-close').trigger('click')
+    expect(wrapper.find('.dialog').exists()).toBe(false)
+    expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
   it('has no buttons row when the macro gives none', () => {
     const wrapper = show({ footerButtons: [] })
     expect(wrapper.find('.m3-dlg__actions').exists()).toBe(false)
     wrapper.destroy()
   })
+})
+
+it('holds both kinds of movement button while busy', async () => {
+  const w = show({ items: [{ type: 'button', text: 'Home', command: 'G28' }], footerButtons: [{ text: 'Center', command: 'CENTER' }] })
+  Object.assign(w.vm.$store.getters, { 'printer/getPrinterState': 'busy', 'printer/getKlippyConnected': true, 'printer/getKlippyReady': true })
+  await tid(w, 'printer-prompt-item-0').trigger('click')
+  await tid(w, 'printer-prompt-button-0').trigger('click')
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  w.destroy()
 })

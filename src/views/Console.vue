@@ -256,6 +256,9 @@
 </template>
 
 <script lang="ts">
+import { typedIsStop } from '@/services/print-start/typed'
+import { macroBody } from '@/services/macros/moves'
+import { holdCommand } from '@/services/control/movement'
 import { Component, Mixins, Ref, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
 import FilesMixin from '@/mixins/files'
@@ -594,6 +597,7 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
 
   /** A tap on a chip goes the way a typed line does: same checks, same restart confirm. */
   async sendNow (gcode: string) {
+    if (holdCommand(this, gcode, () => this.sendNow(gcode))) return
     if (!await this.sendTypedGcode(gcode)) return
     this.$store.dispatch('console/onUpdateCommandHistory', [gcode, ...this.history].slice(0, this.prefs.historyCount))
     this.toLatest(true)
@@ -609,6 +613,8 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
 
   async send () {
     const gcode = this.command.trim()
+    if (!typedIsStop(gcode) && macroBody(this.$store.state.printer.printer, this.typedCommand) &&
+      holdCommand(this, gcode, () => { if (this.command.trim() === gcode) this.send() })) return
     if (!await this.sendTypedGcode(gcode)) return
     this.$store.dispatch('console/onUpdateCommandHistory', [gcode, ...this.history].slice(0, this.prefs.historyCount))
     this.command = ''

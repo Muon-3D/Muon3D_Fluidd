@@ -142,3 +142,11 @@ it('lets a disconnected person close the dialog locally without sending an abort
   expect(wrapper.emitted('input')?.at(-1)).toEqual([false])
   wrapper.destroy()
 })
+
+it('does not step the nozzle with the build plate removed', () => {
+  const { wrapper, state, vm } = show()
+  Vue.set(state.printer.printer, 'm1_machine', { missing: { home_z: ['plate_absent'], home_xy: [] } })
+  vm.sendTestZ('-0.1')
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  wrapper.destroy()
+})

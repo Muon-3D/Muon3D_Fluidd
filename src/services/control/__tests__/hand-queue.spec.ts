@@ -52,3 +52,17 @@ describe("Klipper's refusal", () => {
     expect(handState.notice).toBe('Move out of range')
   })
 })
+
+it.each(['age', 'cancel'])('retires a queued move after %s', async reason => {
+  const { notePrintInterrupted } = await import('@/services/print-start/interrupt')
+  vi.useFakeTimers()
+  const run = vi.fn()
+  let ready = false
+  holdPress('test', run, () => ready)
+  if (reason === 'age') vi.advanceTimersByTime(3001)
+  else notePrintInterrupted()
+  ready = true
+  vi.advanceTimersByTime(200)
+  expect(run).not.toHaveBeenCalled()
+  expect(handState.held).toBe(false)
+})

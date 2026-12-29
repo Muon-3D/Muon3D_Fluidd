@@ -181,3 +181,12 @@ it('refuses Probe accuracy when the printer declares a notch but no notch height
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   wrapper.destroy()
 })
+
+it('checks parts before recording and sending a bed mesh', async () => {
+  const { wrapper, vm, store } = show()
+  Vue.set(store.state.printer.printer, 'm1_machine', { missing: { home_z: ['plate_absent'], home_xy: [] } })
+  await vm.runCheck(vm.checks.find((r: any) => r.id === 'bedMesh'))
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(running.check).toBeNull()
+  wrapper.destroy()
+})

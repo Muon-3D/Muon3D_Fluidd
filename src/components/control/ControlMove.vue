@@ -689,6 +689,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     if (this.jogPrinter !== this.panelTarget) return 'The printer changed; that move was not sent.'
     if (!this.controlReady) return this.controlLock || 'Not connected to the printer'
     if (this.printLocked) return 'Not while printing: moving the head would ruin the print.'
+    if (!this.xyPartsReady) return 'Check the fitted parts first.'
     if (!this.liveAvailable) return this.liveReason
     if (!this.xyHomedHere) return 'Home X and Y first.'
     if (this.homing() || this.homing('Z')) return 'Wait for homing to finish.'
@@ -952,7 +953,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   /** A drag began: the head follows it, one planned move at a time (drag-follow). */
   dragStart (p: Point) {
-    if (!this.canMoveXY || !this.follower) return
+    if (!this.canMoveXY || !this.follower || !this.xyPartsReady || this.printerState === 'loading') return
     if (this.releaseOnly) { this.pick(p); return }
     this.target = { x: p.x, y: p.y }
     this.targetFor = this.panelTarget

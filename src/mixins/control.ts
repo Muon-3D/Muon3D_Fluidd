@@ -34,7 +34,8 @@ import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, 
 import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
 import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
-import { needParts } from '@/services/setup-anim/gate'
+import { holdMovement } from '@/services/control/movement'
+import { partsReady } from '@/services/setup-anim/readiness'
 import { EventBus } from '@/eventBus'
 import type { LoadedFilament } from '@/services/jobs/model'
 import { fastPercent, materialMaxFlow, peakFlow, speedChoices, type SpeedChoice } from '@/services/control/speed'
@@ -88,6 +89,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       const wait = this.handMoveWait()
       if (wait) { this.refuseMove(wait); return }
     }
+    if (!partsReady(this.$store.state.printer.printer, 'home_z')) return
     const command = zAdjustCommand(by, true)
     if (command) this.sendGcode(command, this.$waits.onZAdjust)
   }
@@ -646,6 +648,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   moveBy (axis: Axis, distance: number) {
     if (!this.controlReady || this.busy || !this.isHomed(axis) || !Number.isFinite(distance)) return
     if (![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return
+    if (holdMovement(this, axis === 'Z' ? 'home' : 'home_xy', () => { if (!this.handMoveWait()) this.moveBy(axis, distance) }, 'app.fitted.move', this.busyWithOwnMove)) return
     if (this.handMoveWait()) { this.holdMove(p => p.moveBy(axis, distance)); return }
     const i = 'XYZ'.indexOf(axis)
     const signed = this.inverted(axis) ? -distance : distance
@@ -669,6 +672,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   moveByXY (dx: number, dy: number): boolean | 'held' {
     if (!this.controlReady || this.busy || !this.isHomed('XY') || !Number.isFinite(dx) || !Number.isFinite(dy)) return false
     if (![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return false
+    if (holdMovement(this, 'home_xy', () => { if (!this.handMoveWait()) this.moveByXY(dx, dy) }, 'app.fitted.move', this.busyWithOwnMove)) return false
     if (this.handMoveWait()) { this.holdMove(p => p.moveByXY(dx, dy)); return 'held' }
     // Planned from the toolhead (commanded) position and sent as a relative
     // step, as moveBy does, so a position that lags can't swallow a step.
@@ -728,6 +732,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       if (axis === 'Z') rate = Math.min(rate, this.zSpeed)
     }
     if (!parts.length) return false
+    if (holdMovement(this, place.Z === undefined ? 'home_xy' : 'home', () => { if (!this.handMoveWait()) this.moveTo(place) }, 'app.fitted.move', this.busyWithOwnMove)) return false
     if (this.handMoveWait()) { this.holdMove(p => p.moveTo(place)); return 'held' }
     const offset = this.gcodeOffset ?? [0, 0, 0]
     const realTo = (['X', 'Y', 'Z'] as Axis[]).map((a, i) => place[a] !== undefined ? (place[a] as number) + offset[i] : Number(this.position[i])) as [number, number, number]
@@ -750,12 +755,15 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return this.$waits.onHomeAll
   }
 
+  get xyPartsReady (): boolean {
+    return partsReady(this.$store.state.printer.printer, 'home_xy')
+  }
+
   home (axes = '') {
     // Loading: it has not said yet whether a print runs or is paused.
     if (!this.controlReady || this.busy || this.printerState === 'loading') return
-    // Parts the printer says Home still needs (toolhead, spine, lever, plate): the pop-up shows them, and the homing goes ahead when they are fitted (KAN-6012).
     const action = axes === 'Z' ? 'home_z' : axes === 'XY' ? 'home_xy' : 'home'
-    if (needParts(this.$store.state.printer.printer, action, () => this.home(axes))) return
+    if (holdMovement(this, action, () => { if (!this.homeMustWait()) this.home(axes) }, '', this.busyWithOwnMove)) return
     // Home goes behind a move or script still in flight (Klipper would queue it anyway; the page says so), but needs no head position.
     if (this.homeMustWait()) { this.holdMove(p => p.home(axes), () => !this.homeMustWait()); return }
     noteSent()
