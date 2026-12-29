@@ -5,26 +5,84 @@ const HANDS_OFF_MS = 600
 const MIN_HEIGHT = 96
 const dots = '.printer-more, [data-stop-menu], [data-tid="printer-page-menu-button"]'
 const layer = '.v-dialog__content, .v-menu__content, .home-card-menu'
-const parts = `.app-header, [data-pinned], ${dots}`
+const menus = '[data-pinned], .menu-with-stop'
+const parts = `.app-header, ${menus}, ${dots}`
 
-/** Count even the rows off screen, so scrolling never moves the actions. */
-function column (start: number, end: number) {
+/** Only a row still behind the notice at the very top of the page needs a column.
+ * Use page coordinates so reading further down never shifts the notice. */
+function column (start: number, end: number, top: number, height: number) {
   const centre = (start + end) / 2
-  const spans = Array.from(document.querySelectorAll(dots))
+  const rows = Array.from(document.querySelectorAll(dots))
     .filter(el => !el.closest(`.app-header, ${layer}`))
     .map(el => el.getBoundingClientRect()).filter(r => r.width)
-    .sort((a, b) => a.left - b.left)
+  const spans = []
+  for (const row of rows) {
+    const room = Math.floor(row.top + window.scrollY - top - 8)
+    if (room >= MIN_HEIGHT) height = Math.min(height, room)
+    else if (row.bottom + window.scrollY > top) spans.push(row)
+  }
+  return { ...beside(spans, start, end, centre, 620), height }
+}
+
+function beside (spans: DOMRect[], start: number, end: number, centre: number, limit: number) {
+  spans.sort((a, b) => a.left - b.left)
   let left = start
   let width = 0
   for (const span of [...spans, { left: end + 8, right: end }]) {
     const room = Math.min(end, span.left - 8) - start
     if (room > width) {
-      width = Math.min(620, room)
+      width = Math.min(limit, room)
       left = Math.max(start, Math.min(centre - width / 2, start + room - width))
     }
     start = Math.max(start, span.right + 8)
   }
   return { left, width }
+}
+
+/** A long menu can scroll under its sticky first row. Keep its horizontal anchor
+ * and take the tallest gap below the notice, unless even the first row needs
+ * a different column. Never overwrite the pin saved by the opener. */
+function fitMenu (menu: HTMLElement, box: DOMRect, edge: number, bottom: number, dots: DOMRect[], left: number, right: number) {
+  let top = edge
+  let room = 0
+  let start = edge
+  for (const r of dots) {
+    if (r.right <= box.left || r.left >= box.right || r.bottom <= start || r.top >= bottom) continue
+    const gap = r.top - 8 - start
+    if (gap > room) {
+      top = start
+      room = gap
+    }
+    start = Math.max(start, r.bottom + 8)
+  }
+  if (bottom - start > room) {
+    top = start
+    room = bottom - start
+  }
+  if (room < MIN_HEIGHT) {
+    const across = dots.filter(r => r.bottom > edge && r.top < bottom)
+    const space = beside(across, left + 8, right - 8, box.left + box.width / 2, box.width)
+    if (space.width) {
+      menu.style.translate = (space.left - box.left) + 'px'
+      if (space.width < box.width) {
+        menu.style.setProperty('min-inline-size', '0', 'important')
+        menu.style.setProperty('max-inline-size', space.width + 'px', 'important')
+      }
+      top = edge
+      room = bottom - edge
+    }
+  }
+  menu.style.setProperty('--layer-top', top + 'px')
+  menu.style.setProperty('--layer-room', room + 'px')
+  menu.setAttribute('data-notice-layer', '')
+}
+
+function releaseMenu (menu: HTMLElement) {
+  if (!menu.hasAttribute('data-notice-layer')) return
+  menu.removeAttribute('data-notice-layer')
+  for (const property of ['--layer-top', '--layer-room', 'translate', 'min-inline-size', 'max-inline-size']) {
+    menu.style.removeProperty(property)
+  }
 }
 
 /** Fixed coordinates are relative to the layout viewport, including when the keyboard pans the page. */
@@ -39,10 +97,34 @@ export function noticeRoom () {
   let pending = false
 
   function clear () {
-    document.querySelectorAll('[data-notice-layer]').forEach(el => el.removeAttribute('data-notice-layer'))
+    document.querySelectorAll<HTMLElement>('[data-notice-layer]').forEach(releaseMenu)
     root.classList.remove('has-notice')
     root.style.removeProperty('--notice-edge')
     root.style.removeProperty('--notice-bottom')
+  }
+
+  let lastEdge = 0
+  let lastBottom = 0
+  function fitMenus () {
+    if (!notice || !root.classList.contains('has-notice')) return
+    const edge = parseFloat(root.style.getPropertyValue('--notice-edge')) + 8
+    const bottom = parseFloat(root.style.getPropertyValue('--notice-bottom'))
+    const moved = lastEdge !== edge || lastBottom !== bottom
+    lastEdge = edge
+    lastBottom = bottom
+    const left = view?.offsetLeft ?? 0
+    const right = Math.min(root.clientWidth || window.innerWidth, view ? left + view.width : Infinity)
+    const open = document.querySelectorAll<HTMLElement>(menus)
+    let buttons: DOMRect[] | undefined
+    for (const menu of open) {
+      if (!moved && menu.hasAttribute('data-notice-layer') && menu.getBoundingClientRect().width) continue
+      releaseMenu(menu)
+      const box = menu.getBoundingClientRect()
+      if (!box.width) continue
+      buttons ??= Array.from(document.querySelectorAll('.printer-more'), el => el.getBoundingClientRect())
+        .filter(r => r.width).sort((a, b) => a.top - b.top)
+      fitMenu(menu, box, edge, bottom, buttons, left, right)
+    }
   }
 
   function measure () {
@@ -58,10 +140,12 @@ export function noticeRoom () {
     const bottom = Math.min(window.innerHeight, view ? view.offsetTop + view.height : Infinity)
     const start = view?.offsetLeft ?? 0
     const end = Math.min(root.clientWidth || window.innerWidth, view ? start + view.width : Infinity)
-    const { left, width } = column(start + 12, end - 12)
     // Keep most of the window available for the next layer even with the keyboard up.
-    let height = Math.min(176, Math.max(MIN_HEIGHT, Math.floor((bottom - top) * 0.35)))
+    const limit = Math.min(176, Math.max(MIN_HEIGHT, Math.floor((bottom - top) * 0.35)))
     let y = top + 8
+    const layout = column(start + 12, end - 12, y, limit)
+    const { left, width } = layout
+    let height = layout.height
 
     // A layer already being pressed keeps its position. Use free space for
     // the first frame too, without waiting to show or announce the notice.
@@ -84,6 +168,7 @@ export function noticeRoom () {
     root.style.setProperty('--notice-edge', edge + 'px')
     root.style.setProperty('--notice-bottom', bottom + 'px')
     if (!pending) root.classList.add('has-notice')
+    fitMenus()
   }
 
   // Listen even while idle, so a landing just before the first render counts.
@@ -117,18 +202,20 @@ export function noticeRoom () {
   window.addEventListener('pointercancel', release, options)
   window.addEventListener('blur', blur)
 
-  const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+  const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
+    // A detached list menu can still be display:none when it joins the page.
+    if (entries?.some(entry => entry.target.matches(menus))) fitMenus()
+    measure()
+  })
   function observe () {
     if (!notice) return
     size?.disconnect()
     size?.observe(notice, { box: 'border-box' })
     // pinMenu reads back its position synchronously after attaching. Apply
     // the inset after both reads, before paint, so its saved position survives.
-    document.querySelectorAll(parts).forEach(el => {
-      if (el.hasAttribute('data-pinned')) el.setAttribute('data-notice-layer', '')
-      else size?.observe(el)
-    })
+    document.querySelectorAll(parts).forEach(el => size?.observe(el))
     measure()
+    fitMenus()
   }
   const changes = new MutationObserver(records => {
     if (records.some(r => [...r.addedNodes, ...r.removedNodes].some(

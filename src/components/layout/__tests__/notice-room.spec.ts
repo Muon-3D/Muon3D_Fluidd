@@ -204,3 +204,20 @@ it.each([
   await wrapper.vm.$nextTick()
   expect(menu.style.getPropertyValue('--layer-room')).toBe('')
 })
+
+it('moves beside the dots in a short view and leaves the original pin intact', async () => {
+  view.height = 330
+  bottom = 172
+  const menu = document.body.appendChild(document.createElement('div'))
+  menu.setAttribute('data-pinned', '')
+  menu.style.setProperty('--pin-left', '28px')
+  menu.getBoundingClientRect = () => new DOMRect(28, 72, 208, 240)
+  document.querySelector('.printer-more')!.getBoundingClientRect = () => new DOMRect(34, 225, 44, 44)
+  await show()
+  expect(parseFloat(menu.style.getPropertyValue('--layer-room'))).toBeGreaterThanOrEqual(96)
+  expect(28 + parseFloat(menu.style.translate)).toBeGreaterThanOrEqual(86)
+  stopState.phase = 'idle'
+  await wrapper.vm.$nextTick()
+  expect(menu.style.translate).toBe('')
+  expect(menu.style.getPropertyValue('--pin-left')).toBe('28px')
+})
