@@ -26,7 +26,7 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  * when it will not reload, else a promise (true once the reload has been issued).
  *
  * KAN-13866: `env.leave` gets the reload last of all, after the worker has had its time, so that a stop pressed meanwhile
- * counts too. The app gives it (asset-recovery.ts); the bootstrap's own `fail` has none, as no stop can run without the app.
+ * counts too. main.ts installs the same guard for bootstrap recovery as soon as app code can act.
  */
 export const assetRecoverySource = `
 var MUON_ASSET_KEY = 'muon.assetReload'
@@ -39,7 +39,10 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('pageshow', function (e) { if (e.persisted) muonLeavingUntil = 0 })
 }
 function muonAssetRecovery (env) {
-  if (env.dev || Date.now() < muonLeavingUntil) return false
+  function wanted () {
+    return Date.now() >= muonLeavingUntil && (!env.wanted || env.wanted())
+  }
+  if (env.dev || !wanted()) return false
   var now = env.now()
   try {
     var storage = env.getStorage()
@@ -66,10 +69,7 @@ function muonAssetRecovery (env) {
     var gone = false
     var go = function () {
       try {
-        if (Date.now() < muonLeavingUntil) {
-          if (storage.getItem(MUON_ASSET_KEY) === String(now)) storage.removeItem(MUON_ASSET_KEY)
-          return
-        }
+        if (!wanted()) return
         /* It may have waited: the 60 s count from the reload. */
         env.getStorage().setItem(MUON_ASSET_KEY, String(env.now()))
         var url = new URL(env.location.href)
@@ -79,7 +79,12 @@ function muonAssetRecovery (env) {
         gone = true
       } catch (e) {}
     }
-    return Promise.resolve(env.leave ? env.leave(go) : go()).then(function () { return gone })
+    return Promise.resolve(env.leave ? env.leave(go, wanted) : go()).then(function () {
+      try {
+        if (!gone && storage.getItem(MUON_ASSET_KEY) === String(now)) storage.removeItem(MUON_ASSET_KEY)
+      } catch (e) {}
+      return gone
+    })
   })
 }
 function muonStripCacheBust (env) {
@@ -102,7 +107,8 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     return { leave: leave, dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: navigator.serviceWorker, location: window.location, history: window.history, timeoutMs: 3000 }
   }
   window.muonAssetRecovery = function (leave) { return muonAssetRecovery(realEnv(leave)) }
-  muonStripCacheBust(realEnv())
+  /* A second stalled load can outlast the 60 s stamp. Remember how this document arrived. */
+  var recovered = muonStripCacheBust(realEnv())
   var ENTRY = ${JSON.stringify(entry)}
   var CSS = ${JSON.stringify(styles)}
   var PAGES = ${JSON.stringify(pages)}
@@ -128,18 +134,47 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     var l = document.getElementById('muon-loader')
     if (l) l.classList.add('muon-loader--failed')
   }
+  var root = document.getElementById('app')
+  var loader = document.getElementById('muon-loader')
+  var waiting = true
+  function ownsPage () {
+    return window.muonStartup === startup && root && root === document.getElementById('app') &&
+      loader && loader === document.getElementById('muon-loader')
+  }
+  function pending () { return !!(waiting && ownsPage()) }
+  function finish () {
+    if (!pending()) return false
+    waiting = false
+    clearTimeout(watchdog)
+    return true
+  }
+  var startup = window.muonStartup = {
+    pending: pending,
+    mount: finish,
+    giveUp: function () { if (finish()) showError() }
+  }
   function fail () {
-    var r = window.muonAssetRecovery()
-    if (r) { r.then(function (ok) { if (!ok) showError() }); return }
+    if (!finish()) return
+    if (recovered) { showError(); return }
+    var href = window.location.href
+    var env = realEnv(function (go, wanted) {
+      /* Look up the guard after the worker wait, even if main arrived late. */
+      return startup.leave ? startup.leave(go, wanted) : go()
+    })
+    env.wanted = function () { return ownsPage() && href === window.location.href }
+    var r = muonAssetRecovery(env)
+    if (r) { r.then(function (ok) { if (!ok && ownsPage()) showError() }); return }
     showError()
   }
+  /* 740 KiB gzipped takes 61 s at 100 kbit/s. Leave room for setup, parsing and app init. */
+  var watchdog = setTimeout(fail, 120000)
   var boot = function () {}
   window.muonAppMayStart = new Promise(function (resolve) { boot = resolve })
   window.muonStartFailed = fail
   import(ENTRY).catch(fail)
   var went = false
   function go () {
-    if (went) return
+    if (went || !pending()) return
     went = true
     progress(0.15)
     if (!CSS.length) { progress(0.5); boot(); return }
@@ -149,10 +184,10 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
       l.rel = 'stylesheet'
       l.crossOrigin = 'anonymous'
       var next = function () {
-        if (++done === CSS.length) { progress(0.5); boot() }
+        if (pending() && ++done === CSS.length) { progress(0.5); boot() }
       }
       l.onload = next
-      l.onerror = next
+      l.onerror = fail
       l.href = href
       document.head.appendChild(l)
     })

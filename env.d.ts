@@ -51,4 +51,11 @@ interface Window {
   muonAppMayStart?: Promise<void>
   /** Built pages only: recovers from a script that would not load, or says so on the loader. */
   muonStartFailed?: () => void
+  /** The built loader owns startup until failure or the synchronous handoff to Vue. */
+  muonStartup?: {
+    pending: () => boolean
+    mount: () => boolean
+    giveUp: () => void
+    leave?: typeof import("@/services/control/leave-page").leavePageAfterStops
+  }
 }
