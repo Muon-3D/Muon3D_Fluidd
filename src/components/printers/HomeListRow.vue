@@ -95,6 +95,7 @@
     <td class="hrow__routes">
       <route-icons
         :facts="facts"
+        :hide-offline-label="tile.state === 'unconfirmed'"
         :printer-key="tile.key"
         @connect="connectIcon"
       />

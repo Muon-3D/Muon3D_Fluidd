@@ -54,7 +54,7 @@
         />
       </div>
       <tone-pill
-        v-else-if="tile.state !== 'new' && tile.state !== 'ready'"
+        v-else-if="tile.state !== 'new' && tile.state !== 'ready' && tile.state !== 'unconfirmed'"
         :tone="tile.tone"
       >
         {{ tile.label }}
@@ -171,7 +171,7 @@
           >Connecting over Bluetooth… {{ steps(tile) }}</span>
         </div>
         <tone-pill
-          v-if="tile.state !== 'new' && tile.state !== 'ready'"
+          v-if="tile.state !== 'new' && tile.state !== 'ready' && tile.state !== 'unconfirmed'"
           :tone="tile.tone"
         >
           {{ tile.label }}
@@ -330,6 +330,7 @@ export default class FoundList extends Vue {
   }
 
   host (tile: PrinterTile): string {
+    if (tile.state === 'unconfirmed') return ''
     return tile.entry.lan?.host ?? tile.entry.host ?? ''
   }
 
@@ -369,6 +370,7 @@ export default class FoundList extends Vue {
   }
 
   about (tile: PrinterTile): string {
+    if (tile.state === 'unconfirmed') return tile.label
     if (tile.state === 'new') return 'Not set up yet. Setup takes a few minutes: Wi-Fi, a name and a test print.'
     if (namesAnotherAccount(tile.entry)) return 'Linked to another account. Use it on this network, or ask its owner to share it.'
     if (tile.state === 'locked') return 'It wants to know who you are before it lets this browser in.'

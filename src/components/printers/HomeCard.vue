@@ -64,7 +64,7 @@
           :facts="facts"
           :printer-key="tile.key"
           :hotspot-route="hotspotRoute"
-          :hide-offline-label="offline || tile.state === 'here'"
+          :hide-offline-label="offline || tile.state === 'here' || tile.state === 'unconfirmed'"
           @connect="connectIcon"
         />
       </div>
@@ -208,6 +208,7 @@ import type Printers from '@/views/Printers.vue'
 import { sessionGone } from '@/services/connection/view'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { listingText } from '@/services/muon-cloud/listing'
 import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
@@ -235,8 +236,8 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
   const facts = { ...connectionFacts }
   // Hosted Control can offer a secure LAN name even without a discovered host.
-  // That name is only evidence while a probe or the service's recent list says this browser is beside the printer.
-  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure' && (!!entry.beside || hasLiveLocalEvidence(entry))) connectionFacts.onThisNetwork = true
+  // A listing supplies a route to try, not a local answer.
+  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure' && hasLiveLocalEvidence(entry)) connectionFacts.onThisNetwork = true
   const live = liveRouteOf(entry)
   if (offline) {
     // The Connection menu reads connectionFacts: an Offline card offers no live relay or network route there either.
@@ -619,6 +620,7 @@ export default class HomeCard extends Vue {
 
   get pill (): { label: string, tone: TileTone } {
     if (this.noAccess) return { label: 'No access', tone: 'warn' }
+    if (this.busy && this.tile.state === 'unconfirmed') return { label: listingText('checking'), tone: 'off' }
     if (this.busy) return { label: 'Connecting', tone: 'run' }
     if (this.offline) return { label: 'Offline', tone: 'off' }
     if (this.tile.state === 'unreachable') return unreachablePill(this.tile, this.reportedAt)
@@ -646,6 +648,7 @@ export default class HomeCard extends Vue {
   }
 
   get baseDetail () {
+    if (this.tile.state === 'unconfirmed') return ''
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) {
       const age = formatLastSeenAge(lastSeenSeconds(this.tile))

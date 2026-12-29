@@ -126,3 +126,15 @@ describe('the line after the console ended the session (KAN-2509)', () => {
     expect(readSignedOut(at + 16 * 60 * 1000)).toBeNull()
   })
 })
+
+// KAN-14831: the hosted signed-out view also gets candidates from the public connection.
+it('KAN-14831: the signed-out list never claims local presence from an address alone', async () => {
+  vi.stubGlobal('location', { protocol: 'https:', hostname: 'control.invalid' })
+  try {
+    const w = open(true)
+    await settle()
+    expect(w.get('[data-tid="signed-out-nearby"]').text()).not.toMatch(/on this network|127\./i)
+    expect(w.get('[data-tid="nearby-status"]').text()).toBe("This browser can't check")
+    w.destroy()
+  } finally { vi.unstubAllGlobals() }
+})

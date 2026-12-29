@@ -399,3 +399,18 @@ describe('home card menu routes agree with Offline (KAN-12491)', () => {
     }
   })
 })
+
+// KAN-14831: remove both false route labels without losing the first menu action.
+it('KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and keeps its stop first', () => {
+  const printer = tile('unconfirmed')
+  Object.assign(printer, { label: 'Not reachable from here', detail: 'Not reachable from here', tone: 'off' })
+  Object.assign(printer.entry, { section: 'found', host: 'candidate', beside: { printerId: EID }, row: { action: 'open' } })
+  const model = homeCardActions.homeCardModel(printer, false, true, false, false)
+  expect(model.connectionFacts.onThisNetwork).toBe(false)
+  expect(homeCardMenuRows(model.menuContext)[0].id).toBe('estop')
+  const card = mountCard(printer)
+  expect(card.find('route-icons-stub').attributes('hideofflinelabel')).toBe('true')
+  expect(card.text()).toContain('Not reachable from here')
+  expect(card.text()).not.toMatch(/Offline|Nearby|Ready|Idle/)
+  card.destroy()
+})

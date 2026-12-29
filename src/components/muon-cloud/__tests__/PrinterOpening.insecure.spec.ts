@@ -349,7 +349,7 @@ it('KAN-14831: an unsaved page helps from the first render through silence, unti
   page.state.notOpened = null
   const w = show()
   try {
-    const help = () => said(w, 'listing-help')
+    const help = () => w.find('h2').text() + ' ' + said(w, 'listing-help')
     expect(help()).toContain("M1 can't be reached from here.")
     expect(help()).toContain('hotspot')
     expect(help()).toMatch(/same Wi-Fi.*screen.*link.*account.*anywhere/i)

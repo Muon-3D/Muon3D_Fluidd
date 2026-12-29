@@ -148,7 +148,7 @@
       data-tid="switcher-found"
     >
       <div class="muon-switcher__heading">
-        <span class="muon-switcher__caps">Found on this network</span>
+        <span class="muon-switcher__caps">{{ foundEntries.some(e => e.beside && !e.lan) ? $t('app.listing.unsaved') : 'Found on this network' }}</span>
         <span
           v-if="searching"
           class="muon-switcher__scan"

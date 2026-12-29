@@ -111,11 +111,11 @@
         <section
           v-if="nearby.length"
           class="lib-surface sgo__card"
-          aria-label="Printers on this network"
+          :aria-label="listTitle"
           data-tid="signed-out-nearby"
         >
           <span class="acct-card__title sgo__title">
-            <span class="lib-card-title">On this network</span>
+            <span class="lib-card-title">{{ listTitle }}</span>
             <span class="acct-subtle">No account needed</span>
           </span>
           <div class="acct-list">
@@ -128,7 +128,6 @@
               <span class="acct-row__label">
                 <b>{{ printer.name }}</b>
                 <span data-tid="nearby-status">{{ printer.status }}</span>
-                <span v-if="printer.host">{{ printer.host }}</span>
               </span>
               <button
                 type="button"
@@ -174,7 +173,8 @@ import PrinterThumb from '@/components/ui/PrinterThumb.vue'
 import { cloudApi } from '@/services/muon-cloud/api'
 import { cloudState } from '@/services/muon-cloud/state'
 import { centralLoginEnabled, consoleServesPage, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
-import { nearbyHost, pageIsSecure, printerHealth, refreshCloudNearby } from '@/services/muon-cloud/discovery'
+import { listingText, listingLimit } from '@/services/muon-cloud/listing'
+import { localNetworkPermission, nearbyHost, pageIsSecure, printerHealth, refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, secureNameOf } from '@/services/secure-origin/hosted'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
 import { parseWt } from '@/services/muon-cloud/wt'
@@ -256,6 +256,10 @@ export default class SignedOut extends Vue {
     }
   }
 
+  get listTitle () {
+    return listingText('unsaved')
+  }
+
   async findNearby () {
     try {
       const { printers } = await cloudApi.nearby()
@@ -264,17 +268,16 @@ export default class SignedOut extends Vue {
       const offered = new Set('WebTransport' in window ? printers.filter(p => parseWt(p.wt)).map(p => p.printer_id) : [])
       if (offered.size) refreshCloudNearby().catch(() => {})
       this.nearby = printers
-        .map(p => ({ id: p.printer_id, name: p.name, host: nearbyHost(p.local_addrs ?? []) ?? '', status: 'Checking…', secureName: secureNameOf(p) }))
-      // A printer the service lists is shown whether or not it gave an address or a secure name (KAN-5988): one with
-      // neither is on this network, reachable by Bluetooth, and says so.
-      // No http from the https site (I-134): the name stands without a status.
+        .map(p => ({ id: p.printer_id, name: p.name, host: nearbyHost(p.local_addrs ?? []) ?? '', status: listingText('checking'), secureName: secureNameOf(p) }))
+      // The service supplies candidates. This page hasn't read their status over HTTPS.
       if (pageIsSecure()) {
-        for (const printer of this.nearby) printer.status = printer.secureName || offered.has(printer.id) ? '' : 'On this network, no secure address yet'
+        const access = await localNetworkPermission()
+        for (const printer of this.nearby) printer.status = listingLimit(printer.id, access) ?? listingText('silent')
         return
       }
       await Promise.all(this.nearby.map(async printer => {
         if (!printer.host) {
-          printer.status = 'On this network'
+          printer.status = listingText('silent')
           return
         }
         const health = await printerHealth(`http://${printer.host}`)

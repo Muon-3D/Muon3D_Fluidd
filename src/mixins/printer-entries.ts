@@ -1628,7 +1628,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (!instance) {
       // The service found it beside this browser but gave no address to use
       // (only the printer's own hotspot): there is nothing to open here.
-      this.notice = `${e.name} is on this network, but Muon3D doesn't know its address here. ` +
+      this.notice = `Muon3D doesn't know the local address for ${e.name}. ` +
         'Search again, or add it by the IP address its screen shows under System.'
       return
     }
@@ -1684,6 +1684,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (!row) return
     switch (row.action) {
       case 'open': {
+        // KAN-14831: let the keyed page explain the choices while its normal background routes run.
+        if (e.health === 'unconfirmed' && e.beside && !e.beside.linked && mayTrySecureName() && this.goToItsPage(e)) return
         const way = foundOpenFor(e, cloudState.printers, !!cloudState.account)
         // KAN-9628: this network, encrypted, is before Muon3D.
         if (way.kind === 'relay' && !(e.cloud?.online && wtTargetById(way.printerId))) {

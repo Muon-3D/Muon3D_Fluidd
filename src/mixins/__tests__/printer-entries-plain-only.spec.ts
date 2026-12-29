@@ -488,3 +488,18 @@ it('KAN-14760: a network setup action takes only the selected identity to the fi
   methods.openFoundEntry.call({ $router: { push } }, { row: { action: 'set-up', cloudId: FERRET } })
   expect(push).toHaveBeenCalledWith({ path: '/setup/find', query: { p: FERRET } })
 })
+
+// KAN-14831: a card press used to wait for every local failure before reaching the printer page.
+it('KAN-14831: an unconfirmed card goes straight to its keyed page without waiting or choosing plain access', () => {
+  const c = component()
+  c.$router = { push: vi.fn(async () => {}) }
+  c.$route = { params: {} }
+  c.$emit = vi.fn()
+  c.connectLocal = vi.fn()
+  discoveryState.cloud = [beside]
+  const card = entry({ section: 'found', health: 'unconfirmed', beside, saved: [], host: beside.localAddrs[0], row: { action: 'open', cloudId: FERRET } as never })
+  c.openEntry(card)
+  expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
+  expect(c.connectLocal).not.toHaveBeenCalled()
+  expect(plainChosen(plainKey(FERRET, null))).toBe(false)
+})

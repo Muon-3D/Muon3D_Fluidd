@@ -43,7 +43,7 @@
         >
           $bluetooth
         </v-icon>
-        <span class="muon-card__detail-text">{{ entry.detail }}</span>
+        <span class="muon-card__detail-text">{{ statusDetail }}</span>
       </span>
       <span
         v-if="note"
@@ -102,6 +102,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import { listingText } from '@/services/muon-cloud/listing'
 import { healthLabel, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { printerNameParts, type PrinterNameParts } from '@/util/printer-name'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
@@ -138,7 +139,12 @@ export default class PrinterCard extends Vue {
     return this.entry.health === 'offline' && !this.entry.active
   }
 
+  get statusDetail () {
+    return this.busy && this.entry.health === 'unconfirmed' ? listingText('checking') : this.entry.detail
+  }
+
   get statusTitle () {
+    if (this.entry.health === 'unconfirmed') return this.statusDetail
     return healthLabel(this.entry.health)
   }
 
@@ -148,7 +154,7 @@ export default class PrinterCard extends Vue {
 
   get thumbState (): ThumbState {
     if (this.entry.health === 'printing' || this.entry.health === 'paused') return 'printing'
-    if (this.entry.health === 'offline') return 'offline'
+    if (this.entry.health === 'offline' || this.entry.health === 'unconfirmed') return 'offline'
     return 'idle'
   }
 }

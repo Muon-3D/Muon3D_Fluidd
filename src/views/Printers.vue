@@ -416,7 +416,7 @@
       :network="scanNetwork || ''"
       :unfinished="unfinishedSearch"
       :whole="searchesWhole"
-      :found="page.found.length"
+      :found="page.counts.found"
       @look-nearby="addSheetOpen = false; onLookNearby()"
       @rescan="rescan"
       @address="addSheetOpen = false; instanceDialogOpen = true"
@@ -1237,7 +1237,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   choicesFor (tiles: PrinterTile[]): FoundChoice[] {
     return tiles
-      .filter(t => t.entry.row?.action === 'open' && !!t.entry.host)
+      .filter(t => t.entry.row?.action === 'open' && !!t.entry.host && (!t.entry.beside || !!t.entry.lan || t.state === 'here'))
       .map(t => ({ key: t.key, name: t.name, detail: t.entry.host ?? t.detail }))
   }
 
