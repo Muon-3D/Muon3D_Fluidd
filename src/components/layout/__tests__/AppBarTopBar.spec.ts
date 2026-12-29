@@ -6,7 +6,6 @@ import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import AppBar from '../AppBar.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import barSource from '../AppBar.vue?raw'
-import selectorSource from '../SuiteSelector.vue?raw'
 import appSource from '@/App.vue?raw'
 import { readFileSync } from 'node:fs'
 import * as stopping from '@/services/control/emergency-stop'
@@ -98,6 +97,7 @@ describe('the top bar', () => {
   })
 
   it('names the product where a narrow bar has room for one half of the lock-up only: one switch decides (KAN-13411)', () => {
+    const selectorSource = readFileSync('public/img/muon/v1/header.css', 'utf8')
     expect(selectorSource).toMatch(/--suite-narrow-mark: none;\s+--suite-narrow-product: inline;/)
     // No rule of the bar hides the name by itself.
     expect(barSource).not.toMatch(/\.suite__product\) \{\s+display: none/)
@@ -126,8 +126,11 @@ describe('the top bar', () => {
   })
 
   it('has an opaque product menu that starts where the bar ends (KAN-13411)', () => {
+    const selectorSource = readFileSync('public/img/muon/v1/header.css', 'utf8')
     expect(selectorSource).toMatch(/\.suite-menu \{\s+top: 100%;/)
-    expect(selectorSource).toMatch(/background-color: var\(--m3d-raised\) !important;\s+-webkit-backdrop-filter: none;\s+backdrop-filter: none;/)
+    expect(selectorSource).toMatch(/\.mh-menu \{[^}]*background:var\(--mh-card\);/)
+    expect(selectorSource.match(/--mh-card:#[a-f0-9]{3,6};/g)).toEqual(['--mh-card:#2a2a2a;', '--mh-card:#fff;'])
+    expect(selectorSource).not.toContain('backdrop-filter')
     expect(selectorSource).toMatch(/\.suite-switcher \{[^}]*align-self: stretch;/)
   })
 

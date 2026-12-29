@@ -141,7 +141,7 @@ test.describe('account printers', () => {
     await page.getByRole('button', { name: 'Account', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Sign out', exact: true }).or(page.getByRole('menuitem', { name: 'Sign out of Muon3D on this page', exact: true })).click()
     await expect(page.getByTestId('signed-out-page')).toBeVisible()
-    await page.getByTestId('signed-out-sign-in').click()
+    await page.getByTestId('signed-out-page').getByTestId('topbar-sign-in').click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Email', { exact: true }).fill('bob@example.test')
     await dialog.getByLabel('Password', { exact: true }).fill('a valid password')

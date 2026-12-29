@@ -3,24 +3,7 @@
     class="acct-solo"
     data-tid="sign-out-page"
   >
-    <header class="acct-solo__top">
-      <router-link
-        to="/"
-        aria-label="Muon3D home"
-      >
-        <span class="muon-wordmark">MUON3D</span>
-      </router-link>
-      <button
-        type="button"
-        class="lib-btn lib-btn--ghost"
-        @click="stay"
-      >
-        <frame-icon
-          name="chevronLeft"
-          small
-        />Back to Control
-      </button>
-    </header>
+    <control-page-header :review-sign-out="review" />
 
     <main class="acct-solo__main">
       <div
@@ -36,6 +19,13 @@
         v-else
         class="acct-solo__box"
       >
+        <button
+          type="button"
+          class="acct-link"
+          @click="stay"
+        >
+          Back to Control
+        </button>
         <div class="so__who">
           <span class="acct-avatar acct-avatar--lg">{{ initials }}</span>
           <div class="so__name">
@@ -90,6 +80,7 @@
             Stay signed in
           </button>
           <button
+            ref="confirmation"
             type="button"
             class="lib-btn lib-btn--lg lib-btn--pri"
             :disabled="busy"
@@ -108,6 +99,7 @@
 </template>
 
 <script lang="ts">
+import ControlPageHeader from '@/components/layout/ControlPageHeader.vue'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { describe } from '@/services/account/state'
@@ -116,7 +108,7 @@ import { signOutNow } from '@/services/account/sign-out'
 import '@/scss/muon3d-account.scss'
 
 /** A bookmarked sign-out route. Loading a GET never ends a session. */
-@Component({})
+@Component({ components: { ControlPageHeader } })
 export default class SignOut extends Vue {
   busy = false
   error = ''
@@ -157,6 +149,11 @@ export default class SignOut extends Vue {
   stay () {
     if (window.history.length > 1) this.$router.back()
     else this.$router.replace('/').catch(() => {})
+  }
+
+  review () {
+    const button = this.$refs.confirmation as HTMLButtonElement | undefined
+    button?.focus()
   }
 
   async confirm () {

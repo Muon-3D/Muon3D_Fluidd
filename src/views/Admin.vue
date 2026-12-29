@@ -1,13 +1,6 @@
 <template>
   <div class="admin-shell">
-    <header class="admin-topbar">
-      <router-link
-        to="/"
-        class="muon-wordmark"
-      >
-        MUON3D
-      </router-link><span>Control / Staff</span>
-    </header>
+    <control-page-header />
     <main class="admin-page">
       <nav
         class="admin-nav"
@@ -257,13 +250,14 @@
 </template>
 
 <script lang="ts">
+import ControlPageHeader from '@/components/layout/ControlPageHeader.vue'
 import { Component, Vue } from 'vue-property-decorator'
 import { adminAvailable, confirmStaff, openFleet, fleetFailure, lookupAccount, readAudit, AdminError, type AdminAccount, type AuditEntry } from '@/services/admin/client'
 import { sessionStamp } from '@/services/muon-cloud/api'
 import AdminModeration from '@/components/admin/AdminModeration.vue'
 import AdminAccountActions from '@/components/admin/AdminAccountActions.vue'
 
-@Component({ components: { AdminModeration, AdminAccountActions } })
+@Component({ components: { ControlPageHeader, AdminModeration, AdminAccountActions } })
 export default class Admin extends Vue {
   sections = [{ id: 'accounts', label: 'Accounts' }, { id: 'audit', label: 'Audit log' }, { id: 'queue', label: 'Review queue' }, { id: 'reservations', label: 'Handle reservations' }]
   actor = ''
@@ -377,7 +371,6 @@ export default class Admin extends Vue {
 .admin-shell input, .admin-shell textarea, .admin-shell select { font: inherit; }
 .admin-shell button { font-family: inherit; }
 .admin-nav button { border: 0; background: transparent; cursor: pointer; }
-.admin-topbar { display: flex; align-items: center; gap: 24px; min-height: 64px; padding: 0 24px; background: var(--m3d-surface); border-bottom: 1px solid var(--m3d-border); color: var(--m3d-text-muted); } .admin-topbar a { color: var(--m3d-text); text-decoration: none; }
 .admin-page { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: calc(100vh - 64px); color: var(--m3d-text); background: var(--m3d-bg); }
 .admin-nav { display: flex; flex-direction: column; gap: 4px; padding: 24px 12px; border-right: 1px solid var(--m3d-border); }
 .admin-label { padding: 0 12px 16px; font-size: 10px; letter-spacing: .1em; color: var(--m3d-text-muted); }

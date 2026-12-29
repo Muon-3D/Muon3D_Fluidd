@@ -2,8 +2,9 @@ import { mount } from '@vue/test-utils'
 import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
+import AccountMenuTheme from '../AccountMenuTheme.vue'
+import AccountAppearance from '@/components/account/AccountAppearance.vue'
 import { beginSignOut, forgetThisDevice } from '@/services/account/sign-out'
-import { THEME_CHOICES } from '@/services/account/menu-model'
 import { closeSharingCentre, shareIntent } from '@/services/share/share-intent'
 import { nothingAnswers } from '../../../../tests/unit/nothing-answers'
 
@@ -65,10 +66,13 @@ describe('signed out menu (frame 2.8)', () => {
     const w = open()
     expect(w.find('[data-tid="menu-share"]').exists()).toBe(false)
     expect(w.find('[data-tid="account-sign-out"]').exists()).toBe(false)
+    expect(w.find('[data-tid="menu-theme"]').exists()).toBe(false)
     await w.find('[data-tid="account-settings"]').trigger('click')
+    expect(w.find('[data-tid="menu-theme"]').exists()).toBe(true)
     expect(w.find('[data-tid="account-forget-device"]').exists()).toBe(false)
     expect(w.find('[data-tid="menu-help"]').text()).toContain('Help centre')
     expect(w.find('[data-tid="account-keys"]').text()).toContain('Keyboard shortcuts')
+    expect(w.find('[data-tid="account-keys"]').text()).toContain('?')
     expect(w.html()).not.toMatch(/menu-library|menu-app|menu-remote|account-staff-group/)
     w.destroy()
   })
@@ -84,8 +88,11 @@ describe('signed in menu (frame 2.9)', () => {
   it.each([null, 'admin', 'moderator', 'staff'])('keeps the same minimal actions for role %s', async role => {
     signIn(role)
     const w = open()
-    const rows = () => w.findAll('[role="menuitem"]').wrappers.map(row => row.attributes('data-tid'))
-    expect(rows()).toEqual(['account-open', 'account-settings', 'account-sign-out'])
+    const rows = () => Array.from(w.element.querySelectorAll<HTMLElement>('[role="menuitem"]'), row => row.dataset.tid)
+    expect(rows()).toEqual(['account-open', 'account-profile', 'account-models', 'account-printers', 'menu-help', 'account-keys', 'account-settings', 'account-sign-out'])
+    expect(w.find('[data-tid="account-profile"]').text()).toBe('My account')
+    expect(w.find('[data-tid="account-models"]').attributes('href')).toBe('https://library.muon3d.com/library/all')
+    expect(w.find('[data-tid="account-printers"]').text()).toBe('My printers')
     const card = w.find('[data-tid="account-card"]')
     expect(card.text()).toContain('Sample Person')
     expect(card.text()).toContain('sample@example.test')
@@ -97,7 +104,7 @@ describe('signed in menu (frame 2.9)', () => {
     expect(settings.attributes('aria-expanded')).toBe('false')
     await settings.trigger('click')
     expect(settings.attributes('aria-expanded')).toBe('true')
-    expect(rows()).toEqual(['account-open', 'account-settings', 'menu-help', 'account-keys', 'account-forget-device', 'account-sign-out'])
+    expect(rows()).toEqual(['account-open', 'account-profile', 'account-models', 'account-printers', 'menu-help', 'account-keys', 'account-settings', 'menu-look', 'account-forget-device', 'account-sign-out'])
     expect(w.find('[data-tid="menu-theme"]').exists()).toBe(true)
     await settings.trigger('click')
     await w.find('[data-tid="account-sign-out"]').trigger('click')
@@ -120,8 +127,8 @@ describe('signed in menu (frame 2.9)', () => {
     await share().trigger('click')
     expect(shareIntent.centre).toBe(true)
     closeSharingCentre()
-    expect(w.findAll('[role="menuitem"]').wrappers.map(row => row.attributes('data-tid')))
-      .toEqual(['account-open', 'menu-share', 'account-settings', 'account-sign-out'])
+    expect(Array.from(w.element.querySelectorAll<HTMLElement>('[role="menuitem"]'), row => row.dataset.tid))
+      .toEqual(['account-open', 'account-profile', 'account-models', 'account-printers', 'menu-share', 'menu-help', 'account-keys', 'account-settings', 'account-sign-out'])
     cloud.state.printers = [{ id: 'legacy' }]
     await Vue.nextTick()
     expect(share().exists()).toBe(true)
@@ -145,10 +152,55 @@ describe('signed in menu (frame 2.9)', () => {
 })
 
 describe('the Theme pill', () => {
+  it('uses the same picker for Appearance, including an automatic setting and live updates from the menu', async () => {
+    const theme = Vue.observable({ mode: 'dark', isDark: true, color: '#80d6d1' })
+    const dispatch = vi.fn()
+    const appearance = mount(AccountAppearance, {
+      mocks: { $store: { state: { config: { uiSettings: { theme } } }, dispatch } }
+    })
+    const picker = appearance.find('[data-tid="setting-theme-mode"]')
+    expect(picker.findComponent(AccountMenuTheme).exists()).toBe(true)
+    expect(picker.findAll('[role="radiogroup"][aria-label="Theme"] [role="radio"]').wrappers.map(b => b.text()))
+      .toEqual(['Light', 'Dark', 'Auto'])
+    expect(picker.find('[data-tid="menu-theme"]').exists()).toBe(false)
+    expect(picker.find('[aria-checked=true]').text()).toBe('Dark')
+    await picker.find('[aria-checked=true]').trigger('keydown', { key: 'ArrowDown' })
+    expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'auto' })
+    theme.mode = 'light'
+    await Vue.nextTick()
+    expect(picker.findAll('[aria-checked=true]').length).toBe(1)
+    expect(picker.find('[aria-checked=true]').text()).toBe('Light')
+    expect(picker.find('[tabindex="0"]').text()).toBe('Light')
+    await appearance.find('[data-tid="accent-blue"]').trigger('click')
+    expect(dispatch).toHaveBeenLastCalledWith('config/setAppearance', { color: '#7aa7ff' })
+    appearance.destroy()
+  })
+
+  it('uses menu choices inside the printer-local menu as well', async () => {
+    const w = mount(AccountMenuTheme, {
+      mocks: { $store: { state: { config: { uiSettings: { theme: { isDark: false, mode: 'light' } } } }, dispatch } }
+    })
+    expect(w.find('[role="group"][aria-label="Theme"]').exists()).toBe(true)
+    expect(w.findAll('[role="menuitemradio"]').length).toBe(3)
+    await w.find('[aria-checked="true"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'dark' })
+    w.destroy()
+  })
+
+  it('keeps the Theme group inside the Account menu with a single active choice', () => {
+    signIn()
+    const w = open({ mode: 'light' })
+    expect(w.findAll('[role="menu"] [role="group"][aria-label="Theme"] [role="menuitemradio"]').length).toBe(3)
+    expect(w.findAll('[role="menuitemradio"][aria-checked="true"]').length).toBe(1)
+    expect(w.find('[role="menu"] [role="radiogroup"]').exists()).toBe(false)
+    w.destroy()
+  })
+
   it('has Light, Dark and Auto, and marks the saved mode', async () => {
-    expect(THEME_CHOICES.map(c => c.label)).toEqual(['Light', 'Dark', 'Auto'])
     const w = open({ mode: 'auto' })
     await w.find('[data-tid="account-settings"]').trigger('click')
+    expect(w.findAll('[role="menuitemradio"]').wrappers.map(c => c.text())).toEqual(['Light', 'Dark', 'Auto'])
+    expect(w.find('[data-tid="menu-theme-auto"]').attributes('aria-label')).toBe('As the computer')
     expect(w.find('[data-tid="menu-theme-auto"]').attributes('aria-checked')).toBe('true')
     expect(w.find('[data-tid="menu-theme-dark"]').attributes('aria-checked')).toBe('false')
     w.destroy()
@@ -157,7 +209,7 @@ describe('the Theme pill', () => {
   it('is one tab stop, and the arrow keys move the choice', async () => {
     const w = open({ mode: 'dark' })
     await w.find('[data-tid="account-settings"]').trigger('click')
-    expect(w.findAll('[role="radio"]').wrappers.map(r => r.attributes('tabindex'))).toEqual(['-1', '0', '-1'])
+    expect(w.findAll('[role="menuitemradio"]').wrappers.map(r => r.attributes('tabindex'))).toEqual(['-1', '0', '-1'])
     await w.find('[data-tid="menu-theme-dark"]').trigger('keydown', { key: 'ArrowRight' })
     expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'auto' })
     await w.find('[data-tid="menu-theme-dark"]').trigger('keydown', { key: 'ArrowLeft' })
