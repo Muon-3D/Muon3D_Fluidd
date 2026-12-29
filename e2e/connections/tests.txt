@@ -1667,6 +1667,8 @@ src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: an unco
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: identity alone stays distinct from idle, and a later list needs fresh evidence
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: live account readings take precedence over a locked discovery record
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: permission and browser limits are different from a silent printer
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: all 21 languages explain the update warning and offer a retry
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: no online claim or last job from a stale or failed relay
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14835: only a recent relay answer counts as online through the internet
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not attach an ambiguous Bluetooth name to a legacy saved printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not bring a previous account's printers back (KAN-2249)

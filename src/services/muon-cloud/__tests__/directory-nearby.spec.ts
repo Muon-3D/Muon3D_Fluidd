@@ -234,3 +234,32 @@ it('KAN-14835: only a recent relay answer counts as online through the internet'
     expect(matchesStatusFilter(tile(true, NOW - 90000), 'online')).toBe(false)
   } finally { forgetTries() }
 })
+
+// KAN-14835: a previous socket selection and job must not keep a card online after polling stops.
+it('KAN-14835: no online claim or last job from a stale or failed relay', () => {
+  const tile = (reachable: boolean) => listing({
+    account: [owned(BOXWOOD, true)],
+    activeCloudId: BOXWOOD,
+    status: { [BOXWOOD]: { reachable, via: 'relay', updatedAt: NOW - 90000, state: 'printing', filename: 'part.gcode' } }
+  }).groups[0].tiles[0]
+  for (const reachable of [true, false]) {
+    const item = tile(reachable)
+    expect(matchesStatusFilter(item, 'online')).toBe(false)
+    expect(item.detail).not.toMatch(/online|printing/i)
+    expect(item.job).toBeNull()
+  }
+})
+
+// KAN-14835: matching placeholders and separate translated controls are required for every locale.
+it('KAN-14835: all 21 languages explain the update warning and offer a retry', () => {
+  const locales = import.meta.glob<{ default: { app: { recovery: Record<string, string> } } }>('../../../locales/*.yaml', { eager: true })
+  expect(Object.keys(locales)).toHaveLength(21)
+  for (const locale of Object.values(locales)) {
+    const words = locale.default.app.recovery
+    expect(words.warning.match(/\{build\}/g)).toHaveLength(1)
+    expect(words.warning).toContain('USB')
+    expect(words.warning).toContain('Muon3D')
+    expect(words.try.trim()).toBeTruthy()
+    expect(words.usb).toContain('USB')
+  }
+})

@@ -214,10 +214,6 @@ function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolea
 
 function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>, online = true): { state: TileState, stalled: boolean } {
   const state = baseState(e, status)
-  // KAN-14835: an old relay read can outlive its socket and the console's online flag.
-  const last = e.cloud && status[e.cloud.id]
-  if (last?.via === 'relay' && last.reachable && now - last.updatedAt >= 30000 &&
-      !e.active && !e.lan && !e.route && online) return { state: 'connecting', stalled: false }
   if (e.foreign || state === 'unconfirmed') return { state, stalled: false }
   // No network here: what the service last said (on this network, ready, printing) cannot be checked, so it is not shown.
   if (offlineForBrowser(e, online, now)) return { state: 'offline', stalled: false }
@@ -338,9 +334,16 @@ export function jobName (file: string | null): string | null {
 
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
   const now = src.now ?? Date.now()
-  const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
+  // KAN-14835: a retained selection does not renew an old relay read.
+  // Keep a real local session or live Bluetooth job independent of that read.
+  const last = e.cloud && src.status[e.cloud.id]
+  const expired = last?.via === 'relay' && last.reachable && now - last.updatedAt >= 30000 &&
+    e.active !== 'local' && !e.lan && !e.route && e.cloud?.online && src.online !== false
+  const { state, stalled } = expired
+    ? { state: 'connecting' as const, stalled: false }
+    : stateOf(e, src.status, src.connecting, now, src.unread, src.online)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
-  const status = statusFor(e, src.status)
+  const status = expired ? undefined : statusFor(e, src.status)
   const job = foreign
     ? {
         file: foreign.file,
@@ -383,7 +386,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     default: label = 'Connecting'
   }
   let detail: string
-  if (state === 'unconfirmed') {
+  if (expired) {
+    detail = listingText('checking')
+  } else if (state === 'unconfirmed') {
     detail = e.detail
   } else if ((state === 'printing' || state === 'paused') && job?.file) {
     detail = jobName(job.file) ?? e.detail
@@ -403,7 +408,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   } else if (stalled) {
     detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
-    detail = "Online, but this browser can't reach it"
+    detail = listingText('silent')
   } else {
     detail = e.detail
   }
