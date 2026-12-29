@@ -3726,7 +3726,7 @@ describe('another printer answers at its address for a while, during one press',
     expect(w.stops).toContain('hazel')
   })
 
-  it('another press is confirmed by another printer\'s id at its address: this press goes on sending there, and Hazel gets it once she answers', async () => {
+  it('another press is confirmed by another printer\'s id at its address: this press sends nothing more there, also once Hazel answers', async () => {
     w.deaf = true
     pressed()
     await run(500)
@@ -3741,7 +3741,7 @@ describe('another printer answers at its address for a while, during one press',
     w.deaf = false
     w.at[HAZEL] = 'hazel'
     await run(3000)
-    expect(w.stops).toContain('hazel')
+    expect(w.stops).not.toContain('hazel')
   })
 
   it('this printer named at its address once the press is over: noted nowhere', async () => {

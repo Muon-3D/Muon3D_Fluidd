@@ -83,13 +83,16 @@ printer before trusting it. This page says what holds that, and what to do when 
      there still counts, and can take "Stopped" back (`over && onceMore !== 'open'`, in `noteSaid`, in the answer of who is
      at the address, in judging a way's answer, in `anotherAnswers` and in `askQuietly`). After it, no answer is noted
      anywhere. "The rest of its press" means up to that end.
+     One thing is still said: where "Stopped" stands and a way's answer then names another printer that took the stop
+     there, the notice names that printer beside it. Words only: nothing is held, noted or sent for it.
    - `stoppedAt` (`printerStopped`): the printers that have said, by their own word, that they stopped, for as long as the
      page is open. What goes by such a printer's key ends, in this press and in any other under way, and a later press goes
      by that key only where it was kept after that. That is a proven stop of that printer, never of another.
    - The ways of one printer share one abort: this printer's own ways (`ownWays`), and each kept key's (`keyWays`). It ends
      them all once that printer has proved its stop, or when the press expires; nothing else aborts them.
-   - `done`, a printer that has stopped (`late`, `needless`): a proven stop. A confirmation by another press ends this
-     press's ways there (`addressDone`) only where it is this printer's own id.
+   - `done`, a printer that has stopped (`late`, `needless`): a proven stop.
+   - `addressDone`: one record per address, not per printer. Any confirmed stop at the address, by another press and
+     whatever its id, ends this press's way to that address. The other ways of the press go on.
    - The kept keys' marks (`dropped`, `finished`, `heldBack`, `saidNo`): each key way's own answer, or the person's word.
    - A connection left (`leftBehind`): it named a printer saved here as another one.
    - In `stop-ways.ts`:
@@ -247,6 +250,17 @@ None at the moment.
 
 Newest first.
 
+- KAN-14631, `page-target.spec.ts`, "without a key, its address names ${named} now, and where it was there answers: %s", the
+  rows "nothing", "another with a key", "another without one" and "two others", each with silent and with locked (eight
+  cases): the stop now goes to the old address, where before nothing went. A forgotten entry without an id counts as a
+  printer saved without one, and nothing heard before the press holds back its silent or locked address. Each case also
+  holds that the notice is never "Stopped". In the table `goes.without` is now every answer but another printer's.
+- KAN-14631, `page-target.spec.ts`, "${key} a key, forgotten and %s: only if it was the last to say who it is there":
+  now named "${key} a key, forgotten and %s: ${forgotten}". Without a key (silent and locked) it reads "also where another
+  was heard there last": after another printer was noted at the address the stop still goes there, where before nothing
+  went, for the same reason. It is never "Stopped". With a key the name and what is expected are unchanged. Added
+  beside them: "without a key, forgotten: one saved here as another printer names itself at the address during the
+  press, and nothing is sent there".
 - KAN-14583, `page-target.spec.ts`, "with a key, its address names the same entry now, and where it was there answers: %s":
   for the row "another" the stop now goes to the entry's old address, where before nothing went. Only this entry is saved
   there, and the printer that answers has an id saved nowhere here: at the entry's own saved address that always gets the

@@ -1130,8 +1130,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
           prove(at)
           return press.stopped(overMuon3dSocket, by)
         }
-        // Only a proven stop of this very printer ends its ways there; another id's word does not.
-        if (!own && forMe) addressDone = true
+        addressDone = true
         if (done) return
         if (!own && (forMe || kept.some(unheard))) return holdBack(by, forMe, true, at)
         otherWays()
@@ -1642,6 +1641,14 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       stopState.newKnown = stopState.newIdentity && strangerKnown
     }
 
+    /** How the notice names another printer that answered, by what it calls itself. */
+    const calledInstead = (name: string | null) => name && stopName(name) !== (target.savedName ?? target.name) ? stopName(name) : 'another printer'
+    /** Heard after the press is over, with "Stopped" standing: another printer took the stop too. Words only. */
+    const sayTookToo = (name: string | null) => {
+      other = calledInstead(name)
+      if (shown === press) show('stopped', press.target, other, null, false, sentTo())
+    }
+
     /** Another printer took the stop at `address`: said at once, and loudly, unless the one meant has confirmed another way. */
     const someoneElse = (address: string, name: string | null, id?: string) => {
       stranger = isAfresh(id)
@@ -1650,7 +1657,7 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       strangerKnown = stranger && !!id && knownOther(id)
       const meant = target.savedName ?? target.name
       strangerIsNamesake = stranger && !strangerKnown && !!ownId && isNamesake(name)
-      other = name && stopName(name) !== meant ? stopName(name) : 'another printer'
+      other = calledInstead(name)
       elsewhere.add(address)
       if (target.id && !stranger) savedOtherAt.add(address)
       // What took the stop there was not this one: it settles nothing once a kept key's printer has stopped.
@@ -1742,8 +1749,12 @@ export function sendStop (pressed: StopTarget | null): Promise<StopOutcome> {
       reword()
       const judged = question.then(found => {
         questions.delete(question)
-        // Once the press is over, the once-more second included, what is answered is noted nowhere.
-        if (over && onceMore !== 'open') return
+        // Once the press is over, the once-more second included, what is answered is noted nowhere. A "Stopped" that stands
+        // still names another printer that took the stop there: no hold, no note for another press, and nothing is sent.
+        if (over && onceMore !== 'open') {
+          if (found.who === 'other' && done && stands()) sayTookToo(found.name)
+          return
+        }
         if (found.who === 'other' && found.id) taken?.(found.id)
         judge(address, found, true)
       })
