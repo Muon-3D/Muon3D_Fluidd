@@ -6,19 +6,7 @@
     >Skip to content</a>
 
     <header class="acct-topbar">
-      <router-link
-        to="/account"
-        class="acct-lockup"
-        aria-label="Muon3D account, overview"
-        data-tid="account-lockup"
-      >
-        <span class="acct-lockup__mark">MUON3D</span>
-        <span
-          class="acct-lockup__rule"
-          aria-hidden="true"
-        />
-        <span class="acct-lockup__prod">Account</span>
-      </router-link>
+      <AccountProducts :role="state.me.value?.staff_role || ''" />
 
       <div class="acct-topbar__right">
         <AButton
@@ -157,6 +145,8 @@
           :banner-url="state.me.value?.account.images?.banner"
           :created-at="createdAt"
           :printer-count="printerCount"
+          :editable="!!state.me.value && !state.writesDisabled.value"
+          @edit="imageKind = $event"
         />
 
         <nav
@@ -232,8 +222,14 @@
       </div>
     </div>
 
+    <ProfileImages
+      :kind="imageKind"
+      @close="imageKind = null"
+    />
     <AccountReauthDialog
       :open="state.reauth.value.open"
+      :code-only="state.reauth.value.codeOnly"
+      :recent-only="state.reauth.value.recentOnly"
       :needs-code="state.reauth.value.needsCode"
       :has-password="state.reauth.value.hasPassword"
       :has-passkey="state.reauth.value.hasPasskey"
@@ -260,6 +256,8 @@ import AMenu from '../../ui/AMenu.vue'
 import ASegmented from '../../ui/ASegmented.vue'
 import AToast from '../../ui/AToast.vue'
 import { showToast } from '../../ui/toast'
+import ProfileImages from './ProfileImages.vue'
+import AccountProducts from './AccountProducts.vue'
 import AccountBand from './AccountBand.vue'
 import AccountReauthDialog from './AccountReauthDialog.vue'
 import { ACCOUNT_NAV_ITEMS } from './nav'
@@ -267,9 +265,10 @@ import { provideAccountPage } from './page-state'
 
 export default defineComponent({
   name: 'AccountShell',
-  components: { AButton, AErrorCard, AIcon, AMenu, ASegmented, AToast, AccountBand, AccountReauthDialog },
+  components: { AButton, AErrorCard, AIcon, AMenu, ASegmented, AToast, ProfileImages, AccountProducts, AccountBand, AccountReauthDialog },
   setup () {
     const state = provideAccountPage()
+    const imageKind = ref<'picture' | 'banner' | null>(null)
     const route = useRoute()
     const phoneNav = ref<HTMLElement>()
     const themeMode = ref<ThemeMode>(readTheme())
@@ -366,11 +365,13 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      state.cancelReauth()
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
     })
 
     watch(() => route.path, async () => {
+      state.cancelReauth()
       updateTitle()
       await nextTick()
       const activeTab = phoneNav.value?.querySelector<HTMLElement>('[aria-current="page"]')
@@ -380,6 +381,7 @@ export default defineComponent({
 
     return {
       state,
+      imageKind,
       phoneNav,
       navItems: ACCOUNT_NAV_ITEMS,
       helpUrl: HELP_URL,
@@ -444,39 +446,6 @@ export default defineComponent({
   padding: 0 20px;
   background: var(--m3d-bg);
   border-bottom: 1px solid var(--m3d-border);
-}
-
-.acct-lockup {
-  display: inline-flex;
-  align-items: baseline;
-  color: var(--m3d-text);
-  text-decoration: none;
-}
-
-.acct-lockup:focus-visible {
-  outline: 3px solid var(--m3d-focus-ring);
-  outline-offset: 4px;
-  border-radius: 6px;
-}
-
-.acct-lockup__mark {
-  font: 400 18px / 1 var(--m3d-font-display);
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-
-.acct-lockup__rule {
-  display: inline-block;
-  width: 1.5px;
-  height: 14px;
-  margin: 0 10px 0 11px;
-  background: var(--m3d-text-muted);
-  opacity: 0.55;
-  vertical-align: baseline;
-}
-
-.acct-lockup__prod {
-  font: 600 19px / 1 var(--m3d-font-sans);
 }
 
 .acct-topbar__right {
@@ -696,18 +665,6 @@ export default defineComponent({
   .acct-topbar {
     height: 56px;
     padding: 0 16px;
-  }
-
-  .acct-lockup__mark {
-    font-size: 16px;
-  }
-
-  .acct-lockup__rule {
-    margin: 0 8px 0 9px;
-  }
-
-  .acct-lockup__prod {
-    font-size: 17px;
   }
 
   .acct-body {

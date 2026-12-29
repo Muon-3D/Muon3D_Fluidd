@@ -17,6 +17,8 @@ it('sign-up verify says to check spam', () => {
     stubs: ['ArtPanel', 'router-link']
   })
   expect(wrapper.text()).toContain(HINT)
+  expect(wrapper.text()).toContain('Code from your e-mail')
+  expect(wrapper.findAll('.code-boxes input').length).toBe(6)
   wrapper.destroy()
 })
 
@@ -27,5 +29,7 @@ it('the sign-in link-sent screen says to check spam', () => {
     stubs: ['ArtPanel', 'router-link']
   })
   expect(wrapper.text()).toContain(HINT)
+  expect(wrapper.text()).toContain('Code from your e-mail')
+  expect(wrapper.findAll('.code-boxes input').length).toBe(6)
   wrapper.destroy()
 })

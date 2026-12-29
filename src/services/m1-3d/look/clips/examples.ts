@@ -17,6 +17,8 @@ export interface Example {
   axes?: ReadonlyArray<{ at: number, x?: number, y?: number, z?: number, ms?: number }>;
   /** A part hangs from the glass: this share of the preview's print. */
   printed?: number;
+  /** What hangs there is several things that haven't met yet. */
+  apart?: boolean;
   /** It goes on growing by this share, over the story. */
   grows?: number;
   /** It is being printed: the head goes along its lines, as reports from a printer would have it. */
@@ -44,6 +46,7 @@ export const FITTED: Readonly<MachineState> = Object.freeze({
   homed: { x: true, y: true, z: true },
   touch: null,
   mesh: null,
+  shaking: null,
   runOut: false,
   nozzle: { now: 24, target: 0 },
   bed: { now: 23, target: 0 },
@@ -59,13 +62,40 @@ export const FITTED: Readonly<MachineState> = Object.freeze({
 const HOT = { nozzle: { now: 220, target: 220 }, bed: { now: 60, target: 60 } }
 const PRINTING: Partial<MachineState> = { ...HOT, activity: 'printing', part: 'growing', fan: 0.8 }
 
-const PLAN: Array<[number, number]> = []
-for (const y of [15, 65, 115, 165]) for (const x of [20, 73, 127, 180]) PLAN.push([x, y])
+/**
+ * Where an M1 measures the whole plate, in its order: Klipper's own generator with the M1's settings (bed_mesh.py). Four by three
+ * places row by row, back and forth; the two over the wiper are left out, and four beside it are measured on the way.
+ */
+const PLAN: Array<[number, number]> = [
+  [10, 13], [40, 15], [73, 35], [102, 35], [135, 15], [190, 13],
+  [190, 94.5], [130, 94.5], [70, 94.5], [10, 94.5],
+  [10, 176], [70, 176], [130, 176], [190, 176]
+]
 /** A plate that hangs: high at the back left, low at the front right, so that every colour is to be seen. */
 const heightAt = (x: number, y: number) => 0.17 * Math.cos(x / 62) + 0.12 * Math.cos(y / 60)
-/** Row by row, back and forth. */
-const POINTS = PLAN.map((_, i) => PLAN[(i >> 2) % 2 ? (i | 3) - (i & 3) : i]).map(([x, y]) => ({ x, y, z: heightAt(x, y) }))
-const POINT_MS = 720
+const POINTS = PLAN.map(([x, y], i) => {
+  const z = heightAt(x, y)
+  // Two touches; at one place they don't agree, so there are two more, and at another the second pair doesn't either.
+  const taps = [z + 0.006, z - 0.006]
+  if (i === 5 || i === 9) taps.unshift(z + 0.13, z - 0.01)
+  if (i === 9) taps.unshift(z - 0.02, z + 0.11)
+  return { x, y, z, taps }
+})
+/** To the next place, and from one touch to the next, as on an M1. */
+const [GO_MS, TAP_MS] = [520, 430]
+/** Every touch: when, at which place, and which it is there. */
+const TAPS = POINTS.flatMap((p, i) => p.taps.map((_, k) => ({ i, k })))
+  .map(({ i, k }, n) => ({ i, k, at: 400 + (i + 1) * GO_MS + n * TAP_MS }))
+const ALL_TAPPED = TAPS[TAPS.length - 1].at + 500
+/** What is known of a place after so many touches: the mean of the last pair, or of what there is of it. */
+const after = (p: typeof POINTS[number], n: number) => {
+  const taps = p.taps.slice(0, n)
+  const pair = taps.slice((n - 1) >> 1 << 1)
+  return { x: p.x, y: p.y, z: pair.reduce((a, b) => a + b, 0) / pair.length, taps }
+}
+/** A sweep as the printer writes it: a line for each whole frequency, two a second. */
+const sweep = (axis: 'x' | 'y', first: number, last: number, at: number) =>
+  Array.from({ length: last - first + 1 }, (_, i) => ({ at: at + i * 500, set: { shaking: { axis, hz: first + i, first } } }))
 const rainbow = (shift: number, n = 14) => Array.from({ length: n }, (_, i) => [0, 1, 2].map(k => 0.5 + 0.5 * Math.cos((i / n + shift + k / 3) * Math.PI * 2)))
 
 /** The printer's own look when it waits for something to do; most of what happens doesn't change it. */
@@ -104,19 +134,38 @@ export const EXAMPLES: readonly Example[] = [
   },
   {
     name: 'mesh',
-    title: 'Measuring the plate, point by point',
+    title: 'Measuring the plate, touch by touch',
     before: { activity: 'moving', mesh: { points: [], planned: PLAN, over: false } },
     steps: [
-      ...POINTS.map((p, i) => ({ at: 400 + i * POINT_MS, set: { touch: { ...p, no: i + 1, homing: false }, mesh: { points: POINTS.slice(0, i + 1), planned: PLAN, over: false } } })),
-      { at: 700 + POINTS.length * POINT_MS, set: { touch: null, mesh: { points: POINTS, planned: PLAN, over: true }, activity: 'idle' as const } }
+      ...TAPS.map(({ i, k, at }, n) => ({
+        at,
+        set: {
+          touch: { x: POINTS[i].x, y: POINTS[i].y, z: POINTS[i].taps[k], no: n + 1, homing: false },
+          mesh: { points: [...POINTS.slice(0, i), after(POINTS[i], k + 1)], planned: PLAN, over: false }
+        }
+      })),
+      { at: ALL_TAPPED, set: { touch: null, mesh: { points: POINTS, planned: PLAN, over: true }, activity: 'idle' as const } }
     ],
-    // Off to the next place, down onto the glass for the touch, and off it again.
-    axes: POINTS.flatMap((p, i) => [{ at: i * POINT_MS, x: p.x, y: p.y, z: 3, ms: 330 }, { at: i * POINT_MS + 330, z: 0, ms: 70 }, { at: i * POINT_MS + 470, z: 3, ms: 100 }]),
+    // Off to the next place, down onto the glass, a little off it, down again.
+    axes: TAPS.flatMap(({ i, k, at }) => [
+      ...(k ? [] : [{ at: at - GO_MS - TAP_MS + 120, x: POINTS[i].x, y: POINTS[i].y, z: 3, ms: 480 }, { at: at - 300, z: 0.4, ms: 190 }]),
+      { at: at - 80, z: 0, ms: 80 }, { at: at + 60, z: k === POINTS[i].taps.length - 1 ? 3 : 0.4, ms: 90 }
+    ]),
+    lights: READY
+  },
+  {
+    name: 'resonance',
+    title: 'Tuning the resonance: X, back to the middle, then Y',
+    before: { activity: 'moving' },
+    // The short sweep of a printer that has been tuned before, 10 Hz to each side of what was found then.
+    steps: [...sweep('x', 47, 67, 300), { at: 10_600, set: { shaking: null } }, ...sweep('y', 64, 84, 13_000), { at: 23_300, set: { shaking: null } }, { at: 24_500, set: { activity: 'idle' } }],
+    axes: [{ at: 0, x: 100, y: 100, z: 20 }],
     lights: READY
   },
   { name: 'printing', title: 'Printing, line after line', before: PRINTING, steps: [], printed: 0.3, prints: true, lights: printed(30) },
   { name: 'plate', title: 'The plate comes off and goes back', steps: [{ at: 300, set: { plate: 'off' } }, { at: 3000, set: { plate: 'on' } }], lights: [...READY, ...flash(300, 'ready'), ...flash(3000, 'ready')] },
   { name: 'plate-with-print', title: 'A finished print is taken off with the plate, and the plate goes back without it', before: { part: 'unsensed' }, steps: [{ at: 300, set: { plate: 'off' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4, lights: [{ at: 0, look: 'complete' }, ...flash(300, 'ready'), ...flash(3200, 'ready')] },
+  { name: 'plate-with-parts', title: 'A print that was stopped before its parts met: each falls by itself', before: { part: 'unsensed' }, steps: [{ at: 300, set: { plate: 'off' } }, { at: 3200, set: { plate: 'on' } }], printed: 1, apart: true, lights: [...READY, ...flash(300, 'ready'), ...flash(3200, 'ready')] },
   { name: 'plate-mid-print', title: 'The plate comes off in the middle of a print, and goes back with it', before: PRINTING, steps: [{ at: 300, set: { plate: 'off', activity: 'paused', pauseReason: 'plate_removed' } }, { at: 3200, set: { plate: 'on' } }], printed: 0.4, lights: [...printed(40), ...flash(300, 'warning'), ...flash(3200, 'warning')] },
   { name: 'plate-unknown', title: 'The printer can’t say whether the plate is on', steps: [{ at: 300, set: { plate: 'unknown' } }, { at: 3000, set: { plate: 'on' } }], lights: READY },
   { name: 'part', title: 'A finished print, until somebody says the plate is clear', before: PRINTING, steps: [{ at: 600, set: { activity: 'idle', part: 'left', fan: 0, nozzle: { now: 200, target: 0 }, bed: { now: 58, target: 0 } } }, { at: 4000, set: { part: 'none' } }], printed: 1, lights: [...printed(100), { at: 600, look: 'complete' }, { at: 4000, look: 'ready' }] },

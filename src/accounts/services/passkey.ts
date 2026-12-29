@@ -1,15 +1,21 @@
 import { usePasskey } from '@/services/account/webauthn'
-import { apiFetch } from './api'
-import type { SignInSession } from './session'
+import { ApiProblem, apiFetch } from './api'
+import { signInSessionRequest, type SignInSession } from './session'
 
-/** `staff`: the sign-in is for a staff site, and the request for the passkey says so. */
-export async function signInWithPasskey ({ staff = false, signal }: { staff?: boolean, signal?: AbortSignal } = {}): Promise<SignInSession> {
+export async function endPasskeySession (session: SignInSession) {
+  try {
+    await apiFetch('/v1/auth/sign-out', { method: 'POST', ...signInSessionRequest(session) })
+  } catch (error) {
+    if (!(error instanceof ApiProblem && error.status === 401)) throw error
+  }
+}
+
+export async function signInWithPasskey (signal: AbortSignal): Promise<SignInSession> {
   const { ceremony_id: ceremony, options } = await apiFetch<{
     ceremony_id: string
     options: { publicKey: Record<string, unknown> }
   }>('/v1/auth/passkey/options', {
     method: 'POST',
-    ...(staff ? { body: { purpose: 'staff_session' } } : {}),
     signal
   })
   const credential = await usePasskey(options.publicKey, signal)

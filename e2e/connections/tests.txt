@@ -627,6 +627,7 @@ src/services/control/__tests__/stop-own-connection.spec.ts :: to a printer that 
 src/services/control/__tests__/stop-own-connection.spec.ts :: two addresses the list has only now: one with two printers %s, and the other one's word counts
 src/services/control/__tests__/stop-own-connection.spec.ts :: where the person said so of one printer, any other one there gets it without waiting for a request
 src/services/control/__tests__/stop-own-connection.spec.ts :: with no id for it the stop goes, and its answer alone is not called stopped
+src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" by another press's word, which asks nothing once more: this press's question beside its stop names a printer saved here as another later, taken back, not confirmed
 src/services/control/__tests__/stop-own-word.spec.ts :: "Stopped" was taken back, and the other one takes the stop as well: it is not said again
 src/services/control/__tests__/stop-own-word.spec.ts :: %s before that: what was taken on it stays unproven
 src/services/control/__tests__/stop-own-word.spec.ts :: %s says nothing against it: stopped, as ever
@@ -635,7 +636,9 @@ src/services/control/__tests__/stop-own-word.spec.ts :: a printer saved here as 
 src/services/control/__tests__/stop-own-word.spec.ts :: a printer saved without an id or a name of its own: another saved printer's real name there, %s
 src/services/control/__tests__/stop-own-word.spec.ts :: a request that is sent again goes by the question asked beside it, not by the one before
 src/services/control/__tests__/stop-own-word.spec.ts :: a second way's stop is answered after "Stopped", and who is there says another printer took it: taken back
+src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself, and another real name answers after the second asked once more: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself, and another real name answers in the second asked once more: taken back
+src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself, and its answer names a printer saved here as another after the second asked once more: taken back, not confirmed
 src/services/control/__tests__/stop-own-word.spec.ts :: a stop sent again is asked about by itself: its answer names a printer saved here as another in the second asked once more, which gets no answer: taken back
 src/services/control/__tests__/stop-own-word.spec.ts :: an address that says it is another printer gets nothing more, %s
 src/services/control/__tests__/stop-own-word.spec.ts :: an answer from before it opened confirms nothing
@@ -670,6 +673,7 @@ src/services/control/__tests__/stop-own-word.spec.ts :: only the ways it had at 
 src/services/control/__tests__/stop-own-word.spec.ts :: taken back once: a notice that was closed after that does not come back
 src/services/control/__tests__/stop-own-word.spec.ts :: that printer gets nothing more then, and the address goes on being tried
 src/services/control/__tests__/stop-own-word.spec.ts :: the address calls itself by another real name, %s, before the answer: not called stopped
+src/services/control/__tests__/stop-own-word.spec.ts :: the one beside the stop names a printer saved here as another 1.5 s after "Stopped", the question once more being over: taken back, not confirmed
 src/services/control/__tests__/stop-own-word.spec.ts :: the other one took it first, and this one answers after: never "Stopped"
 src/services/control/__tests__/stop-own-word.spec.ts :: the page's own connection answers late, as the other one: not said again
 src/services/control/__tests__/stop-own-word.spec.ts :: the printer's own key proves it: said again, and it stands

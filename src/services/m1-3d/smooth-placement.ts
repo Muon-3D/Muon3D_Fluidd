@@ -9,6 +9,8 @@ export const PLACE_TAU_MS = 70
 /** One nominal frame, ms: the step the first frame after an idle stage takes. */
 const FRAME_MS = 16
 
+/** A part whose place is known to the moment is let go of this near to it, model units. */
+const NEAR = 0.06
 /** Closer than this (model units, 0 to 1 over a rail) is arrived. */
 const ARRIVED = 0.0005
 
@@ -32,8 +34,11 @@ export class PlacementSmoother {
   private first = true
   moving = false
 
-  /** The place to draw at `now` (ms), given the latest target and which axes of it are known. */
-  step (target: ModelPlacement, known: Known, now: number): ModelPlacement {
+  /**
+   * The place to draw at `now` (ms), given the latest target and which axes of it are known. `exact`: the target moves as the
+   * part itself does and is known to the moment, so once it is reached nothing lags behind it.
+   */
+  step (target: ModelPlacement, known: Known, now: number, exact = false): ModelPlacement {
     const snap = this.first
     this.first = false
     // A pause (idle stage, hidden tab, slow frame) must not turn into one big step: the first frame after idle
@@ -45,8 +50,9 @@ export class PlacementSmoother {
     for (const axis of ['headX', 'headZ', 'z'] as const) {
       if (!known[axis] || !Number.isFinite(target[axis])) continue
       const gap = target[axis] - this.shown[axis]
-      if (snap || Math.abs(gap) < ARRIVED) {
+      if (snap || Math.abs(gap) < (exact ? NEAR : ARRIVED)) {
         this.shown[axis] = target[axis]
+        if (exact) moving = true
       } else {
         this.shown[axis] += gap * k
         moving = true

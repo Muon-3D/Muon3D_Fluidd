@@ -4,6 +4,8 @@ import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { defineComponent, h, provide, ref } from 'vue'
 import AccountInvites from '../views/account/AccountInvites.vue'
+import { accountsApi } from '../services/account-api'
+import { startAccountView } from '../services/shown-account'
 import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
 
 let query: Record<string, string> = {}
@@ -31,7 +33,9 @@ function mountCard (verified = true) {
   return mount(Host as unknown as ComponentOptions<Vue>)
 }
 
-beforeEach(() => {
+let view: ReturnType<typeof startAccountView>
+beforeEach(async () => {
+  view = startAccountView()
   localStorage.setItem('muon.accounts.token', 'account-token')
   query = {}
   list = [invite]
@@ -41,12 +45,15 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     calls.push(`${method} ${url}`)
+    if (url === '/v1/me') return Response.json({ account: { id: 'a' } })
     if (method === 'GET') return new Response(JSON.stringify({ invites: list }))
     return new Response(JSON.stringify({ ok: true }), { status: answerStatus })
   }))
+  await accountsApi.me()
 })
 
 afterEach(() => {
+  view.close()
   localStorage.clear()
   vi.unstubAllGlobals()
 })
@@ -88,7 +95,7 @@ it('says why the invite from the mail is not here', async () => {
 it('shows nothing on an ordinary visit without invites', async () => {
   list = []
   const w = mountCard()
-  await shown(() => expect(calls.some(c => c.startsWith('GET'))).toBe(true))
+  await shown(() => expect(calls.includes('GET /v1/me/invites')).toBe(true))
   await flush()
   expect(w.find('[data-tid="invites"]').exists()).toBe(false)
   w.destroy()

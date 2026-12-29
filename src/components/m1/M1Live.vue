@@ -26,6 +26,7 @@
       :canvas="canvas"
       :stage-state="state"
       @select="$emit('select-part', $event)"
+      @screen="$emit('screen', $event)"
     />
     <span
       v-if="shown && oldWords"
@@ -51,12 +52,17 @@ import { Waits } from '@/globals'
 import { claimLiveView } from '@/services/m1-3d/live-slot'
 import { built, canDrawWebgl, loadViewer, newCanvas, park, prebuild, takeParked, viewerKey } from '@/services/m1-3d/parked'
 import { liveSyncFor, type LiveSync } from '@/services/m1-3d/live-sync'
-import { plateTaps, screenFrom, type LedStrip, type PlateTap, type ScreenState } from '@/services/m1-3d/live-state'
+import { screenFrom, type LedStrip, type ScreenState } from '@/services/m1-3d/live-state'
 import { homingEnds } from '@/services/m1-3d/homing-glide'
 import { motionPathFrom, type MotionPath } from '@/services/m1-3d/motion'
 import { modelPose, samePose, type ModelPose } from '@/services/m1-3d/pose'
+import { onHeadOrder } from '@/services/control/head-orders'
 import { savedMaterialName } from '@/services/control/model'
-import { machineState, type Axis, type MachineState } from '@/services/m1-3d/look/clips/state'
+import { machineState, type Axis, type MachineState, type Mesh } from '@/services/m1-3d/look/clips/state'
+import { LIST_COMES_S, meshSeen, SEEN_S } from '@/services/m1-3d/mesh-run'
+import { shakingSeen, TUNING_SILENT_S } from '@/services/m1-3d/tuning-run'
+import { tuningSettings } from '@/services/m1-3d/tuning-slide'
+import { planFrom, type MeshPlan } from '@/services/maintenance/live-probe'
 import { partColour, segmentsDone, toolpathFrom, toolpathFromGcode, type Toolpath } from '@/services/m1-3d/toolpath'
 import type { DrawnState, M1Viewer } from '@/services/m1-3d/m1-viewer'
 import { modelAnimates, modelDetail, modelGlass, type ModelDetail, type ModelGlass } from '@/services/m1-3d/render-options'
@@ -89,8 +95,6 @@ const MAX_FOLLOWED_MOVES = 2_000_000
 const COLUMN_MOVES: Record<string, string> = { 'spine:fold': 'remove', 'spine:unfold': 'fit', 'lever:open': 'unlock', 'lever:close': 'lock' }
 /** The graphics gone twice within this long: the picture stays. */
 const LOST_AGAIN_MS = 60_000
-/** Marks of the plate's touches stay this long after the printer stops touching it. */
-const TAP_LINGER_MS = 60_000
 /** A print's part stays drawn in these states too: it is still on the plate. */
 const PART_STATES = ['printing', 'paused', 'complete', 'cancelled', 'error']
 
@@ -138,6 +142,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   visible = false
   observer: IntersectionObserver | null = null
   stopReports: (() => void) | null = null
+  stopOrders: (() => void) | null = null
   reducedMotionQuery: MediaQueryList | null = null
   reducedMotionListener: ((event: MediaQueryListEvent) => void) | null = null
   /** The system's prefers-reduced-motion, the animations' default. */
@@ -165,8 +170,10 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   said = ''
 
   /** The marks on the plate, kept a while after the touching ends. */
-  tapsShown: PlateTap[] = []
-  tapsTimer = 0
+  meshPlanAt = 0
+  meshTick = 0
+  meshTimer = 0
+  shakingTimer = 0
 
   /** Set on destroy so an idle callback still owed does nothing (KAN-525). */
   gone = false
@@ -238,7 +245,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
 
   /** The machine as the printer reports it, for the clips (look/clips/state.ts). */
   get machine (): MachineState {
-    const run = this.meshRun
+    const mesh = this.meshNow
     return machineState({
       printer: this.$store.state.printer.printer,
       arrived: this.$store.state.socket.acceptingNotifications === true,
@@ -246,12 +253,58 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       ready: this.klippyReady,
       updating: this.screen.status === 'updating',
       homing: this.homingNow,
-      touches: this.probeTouches.filter(t => t.kind === 'touch').map(({ x, y, z }) => ({ x, y, z, homing: run?.progress.phase === 'homing' })),
-      mesh: run ? { points: run.points.map(({ x, y, z }) => ({ x, y, z })), planned: run.plan, over: run.progress.phase === 'finishing' } : null,
+      touches: this.probeTouches.filter(t => t.kind === 'touch').map(({ x, y, z }) => ({ x, y, z, homing: !mesh })),
+      mesh,
+      shaking: this.shakingNow,
       colour: this.loadedColour ? parseInt(this.loadedColour.slice(1), 16) : null,
       material: savedMaterialName(this.$store.state.printer.printer.save_variables?.variables),
       prompt: this.$store.state.console.promptDialog?.open ? this.$store.state.console.promptDialog.title : null
     })
+  }
+
+  /** The list of places the printer has published for its measurement. */
+  get meshPlan (): MeshPlan | null {
+    return planFrom(this.$store.state.printer.printer['gcode_macro _BED_MESH_PLAN']?.points)
+  }
+
+  @Watch('meshPlan')
+  onMeshPlan (now: MeshPlan | null, before: MeshPlan | null) {
+    if (JSON.stringify(now) !== JSON.stringify(before)) this.meshPlanAt = Date.now() / 1000
+  }
+
+  /** The bed measurement, only while it really runs (mesh-run.ts). `meshTick`: looked at again although nothing was reported. */
+  get meshNow (): Mesh | null {
+    const printer = this.$store.state.printer.printer
+    const settings = printer.configfile?.settings
+    return this.meshTick < 0
+      ? null
+      : meshSeen({
+        lines: this.$store.state.console.console,
+        plan: this.meshPlan,
+        planAt: this.meshPlanAt,
+        busy: printer.idle_timeout?.state === 'Printing',
+        asked: this.measuring,
+        apart: Number((settings?.load_cell_probe ?? settings?.probe)?.samples_tolerance) || 0.1,
+        now: Date.now() / 1000
+      })
+  }
+
+  @Watch('meshNow')
+  onMeshNow (now: Mesh | null) {
+    clearTimeout(this.meshTimer)
+    if (now) this.meshTimer = window.setTimeout(() => { this.meshTick++ }, (now.over ? SEEN_S : LIST_COMES_S) * 1000 + 300)
+  }
+
+  /** The resonance being tuned, for as long as the printer says so (tuning-run.ts). */
+  get shakingNow (): MachineState['shaking'] {
+    return this.meshTick < 0 ? null : shakingSeen(this.$store.state.console.console, this.$store.state.printer.printer.idle_timeout?.state === 'Printing', Date.now() / 1000)
+  }
+
+  @Watch('shakingNow')
+  onShakingNow (now: MachineState['shaking']) {
+    clearTimeout(this.shakingTimer)
+    if (now) this.sync().tuning.settings = tuningSettings(this.$store.state.printer.printer.configfile?.settings?.resonance_tester)
+    if (now) this.shakingTimer = window.setTimeout(() => { this.meshTick++ }, TUNING_SILENT_S * 1000 + 1300)
   }
 
   /** The axes a homing under way is about: what was asked for here; one the printer says it is in by itself may be about them all. */
@@ -312,6 +365,10 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     } else {
       this.reducedMotionQuery?.addListener?.(this.reducedMotionListener)
     }
+    this.stopOrders = onHeadOrder(order => {
+      this.sync().order(order, performance.now())
+      this.viewer?.wake()
+    })
     this.stopReports = this.$store.subscribeAction({
       after: action => {
         if (action.type === 'printer/onFastNotifyStatusUpdate' && action.payload?.key === 'motion_report') this.report()
@@ -344,6 +401,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     // A change of colour while nobody watches has no place in the print that is known.
     this.sync().unseen()
     this.stopReports?.()
+    this.stopOrders?.()
     if (this.reducedMotionListener) {
       if (this.reducedMotionQuery?.removeEventListener) {
         this.reducedMotionQuery.removeEventListener('change', this.reducedMotionListener)
@@ -355,7 +413,8 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
     this.reducedMotionListener = null
     this.observer?.disconnect()
     document.removeEventListener('visibilitychange', this.wake)
-    clearTimeout(this.tapsTimer)
+    clearTimeout(this.meshTimer)
+    clearTimeout(this.shakingTimer)
     this.stop()
   }
 
@@ -420,7 +479,6 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       this.onPrintFile()
       this.onScreen(this.screen)
       this.onLeds()
-      viewer.setTaps(this.tapsShown)
       viewer.setArriving(this.linesArriving)
     } catch (e) {
       console.warn('[m1] the live M1 could not start; showing its picture', e)
@@ -738,10 +796,17 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
       updating: bannerVisible(remembered, updateWatch.now, !!updateWatch.answered),
       homing: this.hasWait([Waits.onHomeAll, Waits.onHomeXY, Waits.onHomeX, Waits.onHomeY, Waits.onHomeZ]) || phase === 'homing',
       probing: this.measuring || phase === 'measuring',
-      progress: this.$store.getters['printer/getPrintProgress'] as number,
+      // As the panel takes it, so that both say the same: what the file's own lines report.
+      progress: (printer.display_status?.progress as number | undefined) ?? (this.$store.getters['printer/getPrintProgress'] as number),
       nozzle: printer.extruder ?? null,
       bed: printer.heater_bed ?? null,
       filename: (printer.print_stats?.filename as string | undefined) ?? '',
+      phase: printer['gcode_macro _PRINT_START_MARK']?.phase as string | undefined,
+      printed: printer.print_stats?.print_duration as number | undefined,
+      reckoned: printer.current_file?.estimated_time as number | undefined,
+      layer: this.$store.getters['printer/getPrintLayer'] as number | null,
+      layers: this.$store.getters['printer/getPrintLayers'] as number | null,
+      colour: `#${this.partColour.toString(16).padStart(6, '0')}`,
       // A printer that hasn't reported yet, or whose firmware has stopped, isn't "Ready", nor at 0°: its screen is empty.
       connected: !!this.$store.state.socket.open && (bannerVisible(remembered, updateWatch.now, !!updateWatch.answered) || (this.$store.state.socket.acceptingNotifications === true && this.klippyReady))
     })
@@ -762,25 +827,6 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
   @Watch('leds')
   onLeds () {
     this.viewer?.setLeds(...this.leds)
-  }
-
-  get liveTaps (): PlateTap[] {
-    return plateTaps(this.probeTouches)
-  }
-
-  /** Shows the touches as they come, and keeps the last for a while once they stop. */
-  @Watch('liveTaps')
-  onLiveTaps (taps: PlateTap[]) {
-    clearTimeout(this.tapsTimer)
-    if (taps.length) {
-      this.tapsShown = taps
-      this.viewer?.setTaps(taps)
-    } else if (this.tapsShown.length) {
-      this.tapsTimer = window.setTimeout(() => {
-        this.tapsShown = []
-        this.viewer?.setTaps([])
-      }, TAP_LINGER_MS)
-    }
   }
 
   get dark (): boolean {

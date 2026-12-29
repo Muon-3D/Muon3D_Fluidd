@@ -1,23 +1,29 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { accountsApi } from '../account-api'
+import { startAccountView } from '../shown-account'
 import { startVitals } from '../vitals'
 
 let stored = false
 let sent: string[]
 
-beforeEach(() => {
+let view: ReturnType<typeof startAccountView>
+beforeEach(async () => {
+  view = startAccountView()
   localStorage.setItem('muon.accounts.token', 'account-token')
   vi.stubEnv('VITE_RELEASE', '1.0.0')
   vi.stubGlobal('navigator', { sendBeacon: undefined })
   sent = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/v1/me') return Response.json({ account: { id: 'test-account' } })
     sent.push(url)
     if (init?.method === 'PUT') stored = JSON.parse(String(init.body)).auto_reports
     return new Response(JSON.stringify({ auto_reports: stored }))
   }))
+  await accountsApi.me()
 })
 
 afterEach(() => {
+  view.close()
   localStorage.clear()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
@@ -49,6 +55,7 @@ it('a choice made on another device counts here once the account has loaded', as
 it('a slow answer from before the switch does not turn the reports on again', async () => {
   let late: (response: Response) => void = () => {}
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    if (url === '/v1/me') return Response.json({ account: { id: 'test-account' } })
     sent.push(url)
     return init?.method === 'PUT'
       ? Promise.resolve(new Response(JSON.stringify({ auto_reports: false })))

@@ -1,6 +1,7 @@
 <template>
   <div
     class="auth-art"
+    :class="{ 'auth-art--broken': broken }"
     aria-hidden="true"
   >
     <img
@@ -16,7 +17,9 @@
       decoding="async"
       @error="hideBrokenStill"
     >
+    <LinkErrorLights v-if="broken && decodedUrl === stillUrl" />
     <muon-scene
+      v-else-if="!broken"
       class="art-scene"
       :family="family"
       :step="family === 'gate' ? 'show' : step"
@@ -28,6 +31,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
+import LinkErrorLights from './LinkErrorLights.vue'
 
 /** The scene families of this panel: `gate` is the workshop of the staff pages. */
 export type ArtFamily = 'signin' | 'gate'
@@ -46,6 +50,7 @@ async function loadSceneRegistration () {
 
 export default defineComponent({
   name: 'ArtPanel',
+  components: { LinkErrorLights },
   props: {
     family: {
       type: String as PropType<ArtFamily>,
@@ -63,6 +68,7 @@ export default defineComponent({
     const stills = ref<HTMLImageElement[]>([])
     const decodedUrl = ref<string>()
     const failedUrl = ref<string>()
+    const broken = computed(() => props.family === 'signin' && props.step === 'error')
     const stillUrl = computed(() => {
       const still = props.family === 'gate' ? 'miniature/gate-show' : `iso-converge/signin-${props.step}`
       return new URL(`${scenesPath}stills/${still}-${theme.value}.webp`, import.meta.url).href
@@ -97,7 +103,7 @@ export default defineComponent({
         if (cancelled || url !== stillUrl.value) return
         decodedUrl.value = decoded ? url : undefined
         if (!decoded) failedUrl.value = url
-        if (customElements.get('muon-scene')) return
+        if (broken.value || customElements.get('muon-scene')) return
 
         // Let the current still paint before requesting any scene JS.
         const frame = requestAnimationFrame(() => {
@@ -128,7 +134,7 @@ export default defineComponent({
       stopWatching?.()
     })
 
-    return { stills, stillUrls, decodedUrl }
+    return { stills, stillUrls, stillUrl, decodedUrl, broken }
   },
   methods: {
     hideBrokenStill (event: Event) {
@@ -160,6 +166,11 @@ export default defineComponent({
 .art-still {
   object-fit: cover;
   object-position: 50% 0%;
+}
+
+// The broken print and its lights share a centred crop, including in the phone band.
+.auth-art--broken .art-still {
+  object-position: center;
 }
 
 // The scene's shadow host has a background even before its first frame.

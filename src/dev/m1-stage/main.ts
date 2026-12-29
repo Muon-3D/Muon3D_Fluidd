@@ -46,6 +46,25 @@ function print (): Toolpath {
   return { positions, ends, count: n }
 }
 
+/** Four things of one print that would only have met higher up: a round foot, two posts and a flat block. */
+function parts (): Toolpath {
+  const at: number[] = []
+  const round = (x: number, y: number, r: number, corners: number, z: number, turn = 0) => {
+    for (let i = 0; i < corners; i++) {
+      const [a, b] = [i, i + 1].map(k => (k / corners) * Math.PI * 2 + turn)
+      at.push(x + r * Math.cos(a), y + r * Math.sin(a), z, x + r * Math.cos(b), y + r * Math.sin(b), z)
+    }
+  }
+  for (let z = 0.3; z <= 54; z += 0.3) {
+    if (z <= 18) for (let r = 2; r <= 20; r += z < 1.3 || z > 17 ? 0.5 : 18) round(64, 104, r, 40, z)
+    if (z <= 54) for (const x of [104, 140]) round(x, 74, 6, 24, z)
+    if (z <= 10) for (let r = 2; r <= 22; r += z < 1.3 || z > 9 ? 0.5 : 20) round(126, 118, r, 4, z, Math.PI / 4)
+  }
+  const positions = new Float32Array(at)
+  const count = positions.length / 6
+  return { positions, ends: Float64Array.from({ length: count }, (_, i) => i + 1), count }
+}
+
 // For this page only: nothing of it is kept.
 if (query.get('reduced') === '1') modelSettings.animations = false
 const sync = new LiveSync()
@@ -96,13 +115,17 @@ function tell (next: MachineState, axes: { x: number, y: number, z: number }) {
   const [nozzle, bed] = [heat(next.nozzle), heat(next.bed)]
   viewer.setScreen({
     status: next.activity === 'printing' || next.activity === 'paused' ? next.activity : next.homing !== 'none' && next.homing !== 'unknown' ? 'homing' : next.touch || (next.mesh && !next.mesh.over) ? 'probing' : next.activity === 'updating' ? 'updating' : nozzle.now !== null && nozzle.target > nozzle.now + 2 ? 'heating' : 'idle',
-    progress: 40,
+    progress: Math.round((story?.example.printed ?? 0.4) * 100),
     nozzleTemp: nozzle.now,
     nozzleTarget: nozzle.target,
     bedTemp: bed.now,
     bedTarget: bed.target,
-    jobName: 'preview',
-    connected: next.heard && next.activity !== 'offline'
+    jobName: 'lamp_shade',
+    connected: next.heard && next.activity !== 'offline',
+    step: null,
+    left: 3900,
+    layer: [27, 63],
+    colour: '#0f9a8e'
   })
   viewer.setLeds(next.leds.left, next.leds.right)
   viewer.wake()
@@ -113,8 +136,9 @@ function play (name: string) {
   if (!example) throw new Error(`no such state: ${name}; there are ${EXAMPLES.map(e => e.name).join(', ')}`)
   ;(form.elements.namedItem('play') as HTMLSelectElement).value = name
   sync.setPath(example.prints ? motion : null)
-  viewer.setPrint(example.printed ? path : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
-  sync.setFileDone(Math.round((example.printed ?? 0) * path.count))
+  const hangs = example.apart ? parts() : path
+  viewer.setPrint(example.printed ? hangs : null, typeof FITTED.colour === 'number' ? FITTED.colour : 0)
+  sync.setFileDone(Math.round((example.printed ?? 0) * hangs.count))
   sync.clips.forget()
   sync.newPrint()
   sync.unseen()
@@ -178,7 +202,7 @@ if (still) {
   // Nothing is claimed: no axis has a place, no filament a colour, and the screen is empty.
   sync.clips.set({ ...FITTED, filament: 'unsensed', connector: 'unsensed', colour: 'unknown', homed: { x: false, y: false, z: false }, nozzle: 'unknown', bed: 'unknown' }, 0)
   viewer.setPrint(null, NO_COLOUR)
-  viewer.setScreen({ status: still === 'printing' ? 'printing' : 'idle', progress: 0, nozzleTemp: 0, nozzleTarget: 0, bedTemp: 0, bedTarget: 0, jobName: '', connected: false })
+  viewer.setScreen({ status: still === 'printing' ? 'printing' : 'idle', progress: 0, nozzleTemp: 0, nozzleTarget: 0, bedTemp: 0, bedTarget: 0, jobName: '', connected: false, step: null, left: null, layer: null, colour: '' })
 } else {
   tell(machine, { x: 100, y: 90, z: 40 })
   play(query.get('play') ?? 'plate')

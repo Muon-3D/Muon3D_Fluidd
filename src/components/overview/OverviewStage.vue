@@ -9,6 +9,7 @@
       :shift="printLocked && jobThumbnail ? 0.12 : 0"
       parts
       @old="old = $event"
+      @screen="screenOpen = $event"
     />
     <span
       v-if="badge"
@@ -32,7 +33,7 @@
       >{{ chip }}</span>
     </div>
     <div
-      v-if="printLocked && jobThumbnail"
+      v-if="printLocked && jobThumbnail && !screenOpen"
       class="ov-stage__part"
     >
       <img
@@ -67,6 +68,9 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   /** What the live view shows is no longer now: it says so itself, and nothing here may call it live. */
   old = false
 
+  /** The printer's own screen lies over the stage, with a line of its own at the top: what stands on the stage would show through. */
+  screenOpen = false
+
   /** Offline while the printer isn't there, so the live M1 lets go and the picture shows. */
   get stageState (): 'offline' | 'printing' | 'idle' {
     if (!this.socketConnected || !this.klippyReady) return 'offline'
@@ -74,7 +78,7 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   }
 
   get badge (): string | null {
-    if (this.old || this.stageState === 'offline') return null
+    if (this.old || this.screenOpen || this.stageState === 'offline') return null
     if (this.printLocked) {
       if (this.printerPaused) return 'Paused'
       return this.layer && this.layers ? `Live · layer ${this.layer} of ${this.layers}` : 'Printing'
@@ -88,7 +92,7 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   }
 
   get chips (): string[] {
-    if (this.printLocked || this.old || this.stageState === 'offline') return []
+    if (this.printLocked || this.old || this.screenOpen || this.stageState === 'offline') return []
     return this.isHomed('XYZ') ? [] : ['Not homed']
   }
 }

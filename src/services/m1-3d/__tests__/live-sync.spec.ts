@@ -4,8 +4,8 @@ import { motionPathFrom, type MotionReport } from '../motion'
 import { LiveSync, MAX_TRACE, PlateTrace } from '../live-sync'
 import { FITTED } from '../look/clips/examples'
 import type { MachineState } from '../look/clips/state'
-import { HOMING_COLOUR, middleHeight, plateTaps, screenFrom, stripsLit, tapColour, type ScreenFacts } from '../live-state'
-import { parseProbeLine, type ProbeTouch } from '@/services/maintenance/live-probe'
+import { HOMING_COLOUR, middleHeight, screenFrom, stripsLit, tapColour, type ScreenFacts } from '../live-state'
+import { meshPoints, parseProbeLine, type ProbeTouch } from '@/services/maintenance/live-probe'
 
 const homed = { x: 0, y: 0, z: 0, led: false, progress: 0 }
 const report = (at: number, live: [number, number, number], more: Partial<MotionReport> = {}): MotionReport => ({
@@ -216,22 +216,14 @@ describe('touches of the plate', () => {
   ]
   const touches = lines.map((l, i) => parseProbeLine(l, 1000 + i)).filter((t): t is ProbeTouch => !!t)
 
-  it('marks each mesh point once and each place Z was homed once, newest last', () => {
-    expect(plateTaps(touches)).toEqual([
-      { x: 100, y: 90, z: 0.01, homing: true },
-      { x: 10, y: 7, z: expect.closeTo(0.11), homing: false },
-      { x: 70, y: 7, z: -0.05, homing: false }
-    ])
-  })
-
   it('colours a mark by its height against the middle of the mesh', () => {
-    const taps = plateTaps(touches)
+    const taps = meshPoints(touches).map(({ x, y, z }) => ({ x, y, z, homing: false }))
     const middle = middleHeight(taps)
     expect(middle).toBeCloseTo(0.03)
     expect(tapColour({ x: 0, y: 0, z: middle, homing: false }, middle)).toBe(0x5cc98f)
     expect(tapColour({ x: 0, y: 0, z: middle + 1, homing: false }, middle)).toBe(0xf06b61)
     expect(tapColour({ x: 0, y: 0, z: middle - 1, homing: false }, middle)).toBe(0x4a8fe0)
-    expect(tapColour(taps[0], middle)).toBe(HOMING_COLOUR)
+    expect(tapColour({ ...taps[0], homing: true }, middle)).toBe(HOMING_COLOUR)
   })
 })
 

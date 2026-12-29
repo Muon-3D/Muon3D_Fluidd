@@ -1,9 +1,27 @@
 <template>
   <div>
+    <AuthField
+      v-if="recovery"
+      :id="errorId + '-recovery'"
+      label="Recovery code"
+      autocomplete="off"
+      autocapitalize="none"
+      spellcheck="false"
+      maxlength="32"
+      :value="saved"
+      :disabled="loading"
+      :error="error"
+      @input="onRecovery"
+    />
+    <span
+      v-else-if="label"
+      class="code-boxes__label"
+    >{{ label }}</span>
     <div
+      v-if="!recovery"
       class="code-boxes"
       role="group"
-      aria-label="6-digit code"
+      :aria-label="label ? label + ', 6-digit code' : '6-digit code'"
       @paste.prevent="onPaste"
     >
       <input
@@ -27,18 +45,29 @@
       >
     </div>
     <p
-      v-if="error"
+      v-if="error && !recovery"
       :id="errorId"
       class="code-boxes__error"
       role="alert"
     >
       {{ error }}
     </p>
+    <button
+      v-if="allowRecovery"
+      class="code-boxes__switch"
+      type="button"
+      data-tid="use-recovery"
+      :disabled="loading"
+      @click="switchMethod"
+    >
+      {{ recovery ? 'Use your authenticator app instead' : 'Use a recovery code' }}
+    </button>
   </div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from 'vue'
+import AuthField from './AuthField.vue'
 
 const LENGTH = 6
 let nextErrorId = 0
@@ -49,15 +78,19 @@ function emptyDigits (): string[] {
 
 export default defineComponent({
   name: 'CodeBoxes',
+  components: { AuthField },
   props: {
+    label: { type: String, default: '' },
+    allowRecovery: Boolean,
+    autofocus: Boolean,
     error: { type: String, default: '' },
     // Increment for every rejected submission, including when the message is unchanged.
     rejectionCount: { type: Number, default: undefined },
     loading: Boolean
   },
-  emits: ['complete'],
+  emits: ['complete', 'input'],
   data () {
-    return { digits: emptyDigits(), lastComplete: '', errorId: `code-boxes-error-${++nextErrorId}` }
+    return { recovery: false, saved: '', digits: emptyDigits(), lastComplete: '', errorId: `code-boxes-error-${++nextErrorId}` }
   },
   watch: {
     error (message: string) {
@@ -67,11 +100,27 @@ export default defineComponent({
       this.reset()
     }
   },
+  mounted () {
+    if (this.autofocus) this.focusFirst()
+  },
   methods: {
+    focusFirst () {
+      this.$nextTick(() => this.$el.querySelector('input')?.focus())
+    },
+    switchMethod () {
+      this.recovery = !this.recovery
+      this.reset()
+    },
+    onRecovery (value: string) {
+      this.saved = value
+      this.$emit('input', value.trim().length <= 32 ? value.trim() : '')
+    },
     reset () {
+      this.saved = ''
+      this.$emit('input', '')
       this.digits = emptyDigits()
       this.lastComplete = ''
-      this.$nextTick(() => this.focusBox(0))
+      this.focusFirst()
     },
     focusBox (index: number) {
       const boxes = this.$refs.boxes as HTMLInputElement[]
@@ -128,12 +177,16 @@ export default defineComponent({
     },
     setDigit (index: number, digit: string) {
       this.digits.splice(index, 1, digit)
-      if (!digit) this.lastComplete = ''
+      if (!digit) {
+        this.lastComplete = ''
+        this.$emit('input', '')
+      }
     },
     complete () {
       const code = this.digits.join('')
       if (code.length === LENGTH && code !== this.lastComplete) {
         this.lastComplete = code
+        this.$emit('input', code)
         this.$emit('complete', code)
       }
     }
@@ -142,6 +195,23 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
+.code-boxes__label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--m3d-text);
+  font: 600 14px / 1.4 var(--m3d-font-sans);
+}
+
+.code-boxes__switch {
+  margin-top: 12px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--m3d-accent-text);
+  font: inherit;
+  cursor: pointer;
+}
+
 .code-boxes {
   display: flex;
   gap: 8px;
@@ -155,7 +225,7 @@ export default defineComponent({
   height: 56px;
   padding: 0;
   border: 0;
-  border-radius: var(--m3d-radius-sm);
+  border-radius: 14px;
   background: var(--m3d-fill);
   color: var(--m3d-text);
   font: 500 22px / 1 var(--m3d-font-mono);
@@ -178,12 +248,5 @@ export default defineComponent({
   margin: 8px 0 0;
   color: var(--m3d-danger);
   font: 400 13px / 18px var(--m3d-font-sans);
-}
-
-@media (width < 768px) {
-  .code-boxes__input {
-    height: 52px;
-    font-size: 21px;
-  }
 }
 </style>

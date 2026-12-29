@@ -1,8 +1,5 @@
 <template>
-  <AuthLayout
-    step="code"
-    dense
-  >
+  <AuthLayout step="code">
     <template v-if="alreadyVerified">
       <h1
         class="auth-h1"
@@ -43,6 +40,7 @@
       </p>
       <SpamHint />
       <CodeBoxes
+        label="Code from your e-mail"
         :error="codeError"
         :rejection-count="rejections"
         :loading="busy"
@@ -80,7 +78,7 @@
       </p>
       <a
         v-if="mail"
-        class="auth-button-link"
+        class="auth-mail"
         :href="mail.url"
         target="_blank"
         rel="noopener"
@@ -127,7 +125,7 @@ import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { mailAppFor } from '../services/mail-apps'
-import { getPendingSession, signInIssue, type AuthIssue } from '../services/session'
+import { getPendingSession, signInSessionRequest, signInIssue, type AuthIssue } from '../services/session'
 import { getSignupDraft, setSignupDraft, setWelcomeNotice, takeVerifyNotice } from '../services/signup'
 import { isAlreadyVerified } from '../services/verify-email'
 
@@ -213,7 +211,7 @@ export default defineComponent({
       codeError.value = ''
       issue.value = null
       try {
-        const result = await apiFetch<{ already?: boolean }>('/v1/me/email/verify-code', { method: 'POST', bearer: current.token, body: { code } })
+        const result = await apiFetch<{ already?: boolean }>('/v1/me/email/verify-code', { method: 'POST', ...signInSessionRequest(current), body: { code } })
         if (!mounted) return
         if (result?.already) setWelcomeNotice(ALREADY_COPY)
         await carryOn()
@@ -245,7 +243,7 @@ export default defineComponent({
       resent.value = false
       codeError.value = ''
       try {
-        const result = await apiFetch<{ resend_after_s?: number, already_verified?: boolean }>('/v1/me/email/verify-resend', { method: 'POST', bearer: current.token })
+        const result = await apiFetch<{ resend_after_s?: number, already_verified?: boolean }>('/v1/me/email/verify-resend', { method: 'POST', ...signInSessionRequest(current) })
         if (!mounted) return
         if (result?.already_verified) {
           alreadyVerified.value = true
@@ -295,22 +293,3 @@ export default defineComponent({
   }
 })
 </script>
-
-<style scoped>
-.auth-button-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  height: 48px;
-  border-radius: var(--m3d-radius-pill);
-  background: var(--m3d-fill);
-  color: var(--m3d-text);
-  font: 600 14px var(--m3d-font-sans);
-  text-decoration: none;
-}
-
-.auth-button-link:hover {
-  background: var(--m3d-fill-strong);
-}
-</style>

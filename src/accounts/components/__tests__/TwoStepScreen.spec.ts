@@ -55,6 +55,7 @@ it('emits done with the session', async () => {
   wrapper.findComponent(CodeBoxes).vm.$emit('complete', '123456')
   await flushPromises()
   expect(wrapper.emitted('done')).toEqual([[session]])
+  expect(wrapper.text()).toContain('Authenticator code')
   expect(wrapper.text()).toContain(session.account.email)
   expect(wrapper.find('button[aria-label^="Change email"]').exists()).toBe(true)
   wrapper.destroy()

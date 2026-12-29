@@ -6,7 +6,7 @@ export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId | 'provi
 
 export interface SignInSession {
   token: string
-  account: { name: string, email: string }
+  account: { id?: string, name: string, email: string }
 }
 
 interface PendingSession extends SignInSession {
@@ -38,8 +38,14 @@ export function getPendingSession () {
 
 /** Sign-up keeps the new session in page memory only, exactly as finishSignIn does. */
 export function keepPendingSession (session: SignInSession, method: SignInMethod) {
-  pending = { token: session.token, account: { email: session.account.email, name: session.account.name }, method }
+  const { id, email, name } = session.account
+  pending = { token: session.token, account: { id, email, name }, method }
   return pending
+}
+
+export function signInSessionRequest (session: SignInSession) {
+  const id = session.account?.id
+  return { bearer: session.token, headers: id ? { 'X-Muon-Account': id } : undefined }
 }
 
 export function updatePendingEmail (email: string) {
@@ -102,9 +108,9 @@ export async function retryHandoff (options: HandoffOptions) {
 }
 
 export async function finishSignIn (session: SignInSession, method: SignInMethod, options: FinishOptions) {
-  const current = pending = { token: session.token, account: { email: session.account.email, name: session.account.name }, method }
+  const current = keepPendingSession(session, method)
   const { token: bearer } = current
-  const profile = await apiFetch<{ email_verified?: boolean }>('/v1/me', { bearer }).catch(error => {
+  const profile = await apiFetch<{ email_verified?: boolean, account?: { id?: string } }>('/v1/me', { bearer }).catch(error => {
     if (isStaffSuspended(error) && isActive(current, options)) {
       clearPendingSession()
       throw error
@@ -112,6 +118,7 @@ export async function finishSignIn (session: SignInSession, method: SignInMethod
     return null
   })
   if (!isActive(current, options)) return 'interrupted'
+  current.account.id ??= profile?.account?.id
   if (profile?.email_verified === false) {
     options.verify()
     return 'verify'
@@ -194,7 +201,10 @@ export async function signOut (doc: Document = document): Promise<void> {
   // 1. the client's own session (bearer), 2. the browser session (the form below), 3. the tokens here. Each step
   // survives the failure of the one before it.
   try {
-    await (await import('./oauth')).endClientSession()
+    if (!await (await import('./oauth')).endClientSession()) {
+      leaving = false
+      return
+    }
   } catch { /* the chunk did not load: the tokens go in step 3 below */ }
   let form: HTMLFormElement | null = null
   try {

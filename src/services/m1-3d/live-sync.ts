@@ -1,4 +1,7 @@
 import type { ModelPose } from './pose'
+import type { HeadOrder } from '@/services/control/head-orders'
+import { OrderedMove } from './ordered-move'
+import { TuningSlide } from './tuning-slide'
 import { MotionPredictor, drawnAt, pointAt, type MotionPath, type MotionReport, type Vec3 } from './motion'
 import { ClipPlayer } from './look/clips/play'
 import { CLIPS } from './look/clips'
@@ -90,6 +93,8 @@ export interface SyncFrame {
   printDone: number;
   /** The line being laid right now, from where it began to the nozzle, or null. */
   nib: [Vec3, Vec3] | null;
+  /** It is known to the moment where the head is: nothing may lag behind that. */
+  exact: boolean;
   /** Still moving: draw again soon. */
   moving: boolean;
   /** The part was taken off the plate; stop drawing it until the next print. */
@@ -107,6 +112,10 @@ export interface Ink { from: number, colour: number }
 const FOLLOWED_MS = 2000
 
 export class LiveSync {
+  /** The toolhead's slide while the resonance is tuned. */
+  readonly tuning = new TuningSlide()
+  /** A move ordered on this page, until the printer has done it. */
+  private ordered: OrderedMove | null = null
   readonly predictor = new MotionPredictor()
   readonly trace = new PlateTrace()
   /** What the printer reports besides its axes, shown moving (look/clips). */
@@ -136,11 +145,14 @@ export class LiveSync {
   private ink: number | null = null
   private inkUnseen = false
   private shown: Vec3 | null = null
+  private sliding = false
   private offset: Vec3 = [0, 0, 0]
   private offsetAt = 0
 
   /** Where the printer says it is (toolhead.position), which axes are homed, the light. */
   setPose (pose: ModelPose) {
+    // Sent somewhere after a tuning that no report has ended: the commanded place counts again.
+    if (this.tuning.over && (pose.x !== this.pose.x || pose.y !== this.pose.y)) this.tuning.end()
     this.pose = pose
   }
 
@@ -169,6 +181,11 @@ export class LiveSync {
     if (plate === 'on' || plate === 'off') this.plate = plate
     this.setInk(machine, now)
     this.clips.set({ ...machine, laid: !this.partGone && (this.fileDone > 0 || this.trace.count > 0), change: this.changed(machine) }, now)
+    // Stopped, or nobody hears it: nothing goes on that was only ordered.
+    if (this.clips.halted || !machine.heard) {
+      this.ordered = null
+      this.tuning.end()
+    } else this.tuning.set(machine.shaking, this.shown, now)
     // The same end of a stop for the axes: the printer's own word.
     this.homing.freeze(this.clips.halted || !machine.heard)
   }
@@ -225,6 +242,20 @@ export class LiveSync {
     if (!this.inks.length && done > 0 && this.ink !== null && !this.inkUnseen) this.inks = [{ from: 0, colour: this.ink }]
   }
 
+  /** The page has sent the head somewhere (head-orders.ts); while a live drag goes on, again and again. */
+  order (order: HeadOrder, now: number): void {
+    const running = this.ordered && !this.ordered.over ? this.ordered : null
+    if (order === 'halt') {
+      running?.halt(now)
+      return
+    }
+    const told = this.clips.last
+    if (!order.length || !this.homed() || this.clips.halted || (told && !told.heard)) return
+    if (running) return running.turn(order, now)
+    const from = this.shown ?? this.predictor.last?.live
+    if (from) this.ordered = new OrderedMove(from, order, now)
+  }
+
   /** A new print puts a part back on the plate. */
   newPrint (): void {
     this.partGone = false
@@ -240,8 +271,10 @@ export class LiveSync {
     this.homing.observe(report.live, report.velocity, report.at)
     const before = this.shown
     this.predictor.observe(report)
+    this.ordered?.observe(report)
+    this.tuning.observe(report)
     const now = this.predictor.at(report.at)
-    if (before && now) {
+    if (before && now && !this.ordered) {
       const off = sub(before, now.position)
       this.offset = length(off) < SNAP_MM ? off : [0, 0, 0]
       this.offsetAt = report.at
@@ -261,7 +294,22 @@ export class LiveSync {
     const predicted = last && (now - last.at < STALE_MS || this.agrees(last.live)) ? this.predictor.at(now) : null
     let position: Vec3 | null = null
     let settling = false
-    if (predicted) {
+    const slid = this.tuning.step(now, this.clips.reducedMotion)
+    const ordered = this.ordered?.step(now) ?? null
+    if ((this.ordered && !ordered) || (this.sliding && !slid)) {
+      // From where it is drawn to where the printer says, softly.
+      this.ordered = null
+      if (predicted && this.shown) {
+        this.offset = sub(this.shown, predicted.position)
+        this.offsetAt = now
+      }
+    }
+    this.sliding = !!slid
+    if (slid) {
+      position = [...slid, this.pose.z ?? last?.live[2] ?? 0]
+    } else if (ordered) {
+      position = ordered
+    } else if (predicted) {
       const k = Math.exp(-Math.max(0, now - this.offsetAt) / SMOOTH_MS)
       position = [
         predicted.position[0] + this.offset[0] * k,
@@ -280,7 +328,7 @@ export class LiveSync {
     }
 
     this.homing.reducedMotion = this.clips.reducedMotion
-    const homing = this.homing.frame(shown, now)
+    const homing = this.homing.frame(shown, now, position)
 
     let nib: [Vec3, Vec3] | null = null
     let printDone = this.fileDone
@@ -313,7 +361,8 @@ export class LiveSync {
       guided: homing.guided,
       printDone,
       nib,
-      moving: !!predicted?.moving || settling || homing.moving || reel.moving,
+      exact: this.sliding,
+      moving: !!ordered || this.tuning.moving || !!predicted?.moving || settling || homing.moving || reel.moving,
       partGone: this.partGone,
       inks: this.inks,
       reel: reel.angle,

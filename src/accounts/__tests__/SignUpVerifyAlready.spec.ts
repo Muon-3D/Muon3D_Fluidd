@@ -18,7 +18,7 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
 beforeEach(() => {
   takeWelcomeNotice()
-  keepPendingSession({ token: 'sess', account: { email: 'a@b.co', name: 'A' } }, 'password')
+  keepPendingSession({ token: 'sess', account: { id: 'fixture-account', email: '•••@•••', name: '•' } }, 'password')
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('fetch', vi.fn(async () => respond()))
 })
@@ -36,6 +36,17 @@ function mountPage () {
   })
   return { wrapper, push }
 }
+
+it('uses the same column spacing for the verifying account and all six boxes', () => {
+  const { wrapper } = mountPage()
+  try {
+    expect(wrapper.find('.auth-form--dense').exists()).toBe(false)
+    expect(wrapper.get('h1').text()).toBe('Verify your email')
+    expect(wrapper.findAll('.code-boxes input').length).toBe(6)
+    expect(wrapper.get('.account-chip').text()).toContain('Change')
+    expect(wrapper.text()).toContain('Wrong email?')
+  } finally { wrapper.destroy() }
+})
 
 const button = (wrapper: ReturnType<typeof mountPage>['wrapper'], text: string) =>
   wrapper.findAll('button').wrappers.find(b => b.text() === text)!
@@ -73,6 +84,9 @@ it('an ordinary resend still says a new code was sent', async () => {
   respond = json(202, { ok: true, resend_after_s: 60 })
   const { wrapper } = mountPage()
   await resend(wrapper)
+  expect(fetch).toHaveBeenCalledWith('/v1/me/email/verify-resend', expect.objectContaining({
+    headers: expect.objectContaining({ 'X-Muon-Account': 'fixture-account' })
+  }))
   expect(wrapper.text()).toContain("We've sent a new code.")
   expect(wrapper.text()).not.toContain('already verified')
   wrapper.destroy()
@@ -94,6 +108,9 @@ it('a plain success carries on with no notice', async () => {
   respond = json(200, { ok: true, email_verified: true })
   const { wrapper, push } = mountPage()
   await enterCode(wrapper)
+  expect(fetch).toHaveBeenCalledWith('/v1/me/email/verify-code', expect.objectContaining({
+    headers: expect.objectContaining({ 'X-Muon-Account': 'fixture-account' })
+  }))
   expect(push).toHaveBeenCalledWith({ path: '/welcome', query: { client: 'fluidd' } })
   expect(takeWelcomeNotice()).toBe('')
   wrapper.destroy()

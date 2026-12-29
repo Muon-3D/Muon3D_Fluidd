@@ -97,6 +97,18 @@ describe('API & tokens page', () => {
     document.body.innerHTML = ''
   })
 
+  it('puts the token count beside the note with an info icon and shows the rotation arrow', async () => {
+    const w = await mountPage()
+    const card = w.get('.tok-info')
+    expect(card.classes()).toContain('a-card')
+    expect(card.classes()).not.toContain('a-card--muted')
+    expect(card.get('svg.a-icon circle').exists()).toBe(true)
+    expect(card.get('p').text()).toContain('See token changes')
+    expect(card.get(tid('tokens-count')).element.previousElementSibling?.tagName).toBe('P')
+    expect(w.get(tid('token-rotate-t1')).get('svg').findAll('path')).toHaveLength(2)
+    expect(w.get(tid('token-rotate-t1')).text()).toBe('Rotate')
+  })
+
   it('lists tokens without any secret', async () => {
     const w = await mountPage()
     const row = w.find(tid('token-row'))
@@ -106,6 +118,54 @@ describe('API & tokens page', () => {
     expect(row.text()).toContain('In 40 days')
     expect(w.find(tid('tokens-count')).text()).toBe('1 of 25 tokens.')
     expect(w.html()).not.toContain(SECRET)
+  })
+
+  it('shows the creation day, last use and expiry without disclosing more of the token', async () => {
+    const today = new Date()
+    const created = new Date(today.getFullYear(), 0, 8, 12).getTime() / 1000
+    const recent = Math.floor(Date.now() / 1000) - 240
+    api.tokens.mockResolvedValue({
+      tokens: [token({
+        created_at: created,
+        last_used_at: recent,
+        last_used_place: 'Region A',
+        last_used_client: 'Script',
+        expires_at: recent + 86400 * 5,
+        last4: 'extra-wxyz'
+      })]
+    })
+    const w = await mountPage()
+    const row = w.get(tid('token-row'))
+    expect(row.get('[data-label="Created"]').text()).toBe('8 Jan')
+    expect(row.get('[data-label="Last used"]').text()).toContain('4 min ago')
+    expect(row.get('[data-label="Last used"]').text()).toContain('Region A · Script')
+    expect(row.get('[data-label="Expires"]').text()).toContain('In 5 days')
+    expect(row.get('[data-label="Expires"] .tok-soon').exists()).toBe(true)
+    expect(row.get('[data-label="Expires"] small').text()).toMatch(/\d{1,2} [A-Za-z]+ \d{4}/)
+    expect(row.text()).toContain('Certain permissions')
+    expect(row.text()).toContain('mpat_…wxyz')
+    expect(row.html()).not.toContain('extra-')
+  })
+
+  it('shows only reported details, labels app limits and flags tokens with no expiry', async () => {
+    api.tokens.mockResolvedValue({
+      tokens: [
+        token({ apps: ['slicer'], permissions: [], scope: 'apps', last_used_at: 1234, last_used_client: 'Tool' }),
+        token({ id: 't2', scope: 'everything', expires_at: null, last_used_at: null, last_used_place: 'Region B' })
+      ]
+    })
+    const w = await mountPage()
+    const rows = w.findAll(tid('token-row'))
+    expect(rows.at(0).text()).toContain('Certain apps')
+    expect(rows.at(0).text()).toContain('Slicer')
+    expect(rows.at(0).get('[data-label="Last used"] small').text()).toBe('Tool')
+    expect(rows.at(1).text()).toContain('Everything')
+    expect(rows.at(1).get('[data-label="Expires"] .tok-soon').text()).toBe('No expiry')
+    expect(rows.at(1).get('[data-label="Last used"]').text()).toBe('Never used')
+    expect(w.text()).not.toContain('Region B')
+    expect(w.text()).not.toContain('Invalid Date')
+    expect(w.get('a[href="/account/apps"]').text()).toBe('Connected apps')
+    expect(w.get('a[href="/account"]').text()).toBe('Recent activity')
   })
 
   it('says there are none yet', async () => {
@@ -219,6 +279,25 @@ describe('API & tokens page', () => {
       w.destroy()
       expect(document.body.innerHTML).not.toContain(SECRET)
     })
+  })
+
+  it('keeps the sheet open while waiting to show the one-time result', async () => {
+    let finish!: (made: CreatedAccountToken) => void
+    api.createToken.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const w = await mountPage()
+    await startMaking(w)
+    await w.get('form').trigger('submit')
+    const cancel = w.findAll('button').wrappers.find(b => b.text().trim() === 'Cancel')!
+    expect(cancel.attributes('aria-disabled')).toBe('true')
+    await w.get('[aria-label="Close"]').trigger('click')
+    await settle()
+    expect(w.get('form').exists()).toBe(true)
+    finish({ ...token(), token: SECRET })
+    await settle()
+    expect(w.get(tid('tokens-secret')).text()).toBe(SECRET)
+    await w.get('[aria-label="Close"]').trigger('click')
+    await settle()
+    expect(w.get(tid('tokens-close-guard')).exists()).toBe(true)
   })
 
   it('revokes after a confirm, and says so', async () => {

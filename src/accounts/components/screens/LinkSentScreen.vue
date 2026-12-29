@@ -17,6 +17,7 @@
     </p>
     <SpamHint />
     <CodeBoxes
+      label="Code from your e-mail"
       :error="codeError"
       :rejection-count="rejections"
       :loading="busy || cancelled"
@@ -54,7 +55,7 @@
     <template v-if="!otherDevice">
       <a
         v-if="mail"
-        class="link-sent__mail"
+        class="auth-mail"
         :href="mail.url"
         target="_blank"
         rel="noopener"
@@ -182,7 +183,7 @@ export default defineComponent({
       polling = new AbortController()
       try {
         const state = await linkStatus(asked, polling.signal)
-        if (asked === current.value && mounted) onState(state)
+        if (asked === current.value && mounted && !stopped) onState(state)
       } catch { /* a missed poll is retried; the code still works */ }
       schedule()
     }
@@ -208,7 +209,7 @@ export default defineComponent({
       codeError.value = ''
       issue.value = null
       try {
-        const answer = await redeemCode(current.value.requestId, code)
+        const answer = await redeemCode(current.value.requestId, code, current.value.pollProof)
         if (!mounted) return
         stopPolling()
         if (answer.kind === 'mfa') emit('mfa', answer.token)
@@ -218,11 +219,13 @@ export default defineComponent({
         if (error instanceof ApiProblem && error.status === 429) {
           emit('limit', error.retryAfterS ?? 60)
         } else if (error instanceof ApiProblem && error.status === 401) {
-          if (error.code === 'magic_code_burned') {
+          if (error.code === 'code_invalid') {
+            reject("That code didn't work. Check it and try again.")
+          } else {
             reject("That code can't be used any more. Send a new one.")
             waiting.value = false
-          } else {
-            reject("That code didn't work. Check it and try again.")
+            otherDevice.value = false
+            stopPolling()
           }
         } else {
           issue.value = signInIssue(error, false)
@@ -284,22 +287,5 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: var(--auth-gap, 16px);
-}
-
-.link-sent__mail {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  height: 48px;
-  border-radius: var(--m3d-radius-pill);
-  background: var(--m3d-fill);
-  color: var(--m3d-text);
-  font: 600 14px var(--m3d-font-sans);
-  text-decoration: none;
-}
-
-.link-sent__mail:hover {
-  background: var(--m3d-fill-strong);
 }
 </style>
