@@ -1039,6 +1039,10 @@
       },
       {
         "file": "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+        "title": "KAN-14831: a fresh link checks browser access without asking to connect"
+      },
+      {
+        "file": "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
         "title": "KAN-14831: an unsaved page helps from the first render through silence, until a way answers"
       },
       {
@@ -1075,7 +1079,15 @@
       },
       {
         "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: live account readings take precedence over a locked discovery record"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
         "title": "KAN-14831: permission and browser limits are different from a silent printer"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/reachable.spec.ts",
+        "title": "KAN-14831: a listing alone does not confirm a saved route"
       },
       {
         "file": "src/services/muon-cloud/__tests__/ways-in.spec.ts",

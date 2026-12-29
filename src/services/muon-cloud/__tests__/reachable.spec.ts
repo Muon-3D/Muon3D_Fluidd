@@ -18,7 +18,8 @@ const sources = (over: Partial<DirectorySources> = {}): DirectorySources => ({ a
 describe('reachable on any route', () => {
   it.each([
     { found: [lan] },
-    { cloudNearby: [{ printerId: ID, name: 'Boxwood', model: 'M1', linked: true, localAddrs: [] }] },
+    // KAN-14831: only an answered listing belongs among the independent proofs.
+    { cloudNearby: [{ printerId: ID, name: 'Boxwood', model: 'M1', linked: true, localAddrs: [], identityCheck: 'answered' as const }] },
     { nearby: [advert] },
     { viaBluetooth: (id: string) => id === ID },
     { status: { [ID]: { reachable: true, state: 'standby', updatedAt: NOW } } },
@@ -29,6 +30,13 @@ describe('reachable on any route', () => {
     expect(hasReachableRoute({ endpointId: ID, apiUrl: API }, src)).toBe(true)
     const d = printerDirectory(src)
     expect([...d.cloud, ...d.local][0].health).not.toBe('offline')
+  })
+
+  // KAN-14831: even a saved address and a listing together cannot establish reachability.
+  it('KAN-14831: a listing alone does not confirm a saved route', () => {
+    const src = sources({ saved: [saved], cloudNearby: [{ printerId: ID, name: 'M1', model: 'M1', linked: true, localAddrs: [] }] })
+    expect(hasReachableRoute({ endpointId: ID, apiUrl: API }, src)).toBe(false)
+    expect(printerDirectory(src).local[0].health).toBe('unconfirmed')
   })
 
   it('keeps a connected Bluetooth printer Ready after its last advertisement expired', () => {

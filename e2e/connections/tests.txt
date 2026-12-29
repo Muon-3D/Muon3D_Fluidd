@@ -455,6 +455,7 @@ src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413: a browser without Bluetooth says in one sentence what to use, with no button for it
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413: a printer behind another router: what is known, and no "can be opened", no weak Wi-Fi
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-13413: what "Connect anyway" risks stands beside it with "Why?" closed; the reason opens in place
+src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14831: a fresh link checks browser access without asking to connect
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14831: an unsaved page helps from the first render through silence, until a way answers
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: a printer saved by its address alone
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: changes by itself when more is known
@@ -1651,6 +1652,7 @@ src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: a match
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: all 21 languages carry the listing and opening words
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: an unconfirmed listing is only in All and keeps its opening route
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: identity alone stays distinct from idle, and a later list needs fresh evidence
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: live account readings take precedence over a locked discovery record
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14831: permission and browser limits are different from a silent printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not attach an ambiguous Bluetooth name to a legacy saved printer
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: does not bring a previous account's printers back (KAN-2249)
@@ -1973,6 +1975,7 @@ src/services/muon-cloud/__tests__/presence-watch.spec.ts :: reads once for a bur
 src/services/muon-cloud/__tests__/presence-watch.spec.ts :: removes every listener and timer when the last page leaves
 src/services/muon-cloud/__tests__/presence-watch.spec.ts :: starts again after it was stopped
 src/services/muon-cloud/__tests__/printer-opening.spec.ts :: says Reconnecting while a recently seen cloud printer is opening, and Offline after the grace period
+src/services/muon-cloud/__tests__/reachable.spec.ts :: KAN-14831: a listing alone does not confirm a saved route
 src/services/muon-cloud/__tests__/reachable.spec.ts :: does not let a failed local socket override a fresh advertisement
 src/services/muon-cloud/__tests__/reachable.spec.ts :: does not lose live Bluetooth when console presence and a failed status read say offline
 src/services/muon-cloud/__tests__/reachable.spec.ts :: keeps a connected Bluetooth printer Ready after its last advertisement expired

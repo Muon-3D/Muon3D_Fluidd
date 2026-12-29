@@ -608,3 +608,5 @@ The following expectations now distinguish the list from a reply, with no change
 - KAN-14831 “a saved Open printer with no id and the service listing it beside this browser are one row, on this network” checks the same single joined identity and its unconfirmed state.
 - KAN-14831 “shows it while the list is recent” checks both an unanswered listing and an identity reply.
 - KAN-14831 “comes back when the list is read again” requires fresh evidence before restoring local presence.
+- KAN-14831 “offers both nearby routes and keeps discovered printers reachable” retains both actions for all three account states. Only Bluetooth has answered.
+- KAN-14831 “a saved printer the service finds beside this browser” and “recognises independent evidence” check the same local route before and after an identity reply.
