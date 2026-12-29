@@ -221,6 +221,19 @@ describe('M1 mixed scripts', () => {
     expect(sent()).toEqual([])
     expect(partsGate.pending).toBeNull()
   })
+
+  it.each(['M112', 'M 112'])('does not look up the command row or its press for a submission containing %s', command => {
+    const vm = show(CommandBar).vm as any
+    vm.query = '> PAUSE\nG28\n' + command + '\nM107'
+    const list = document.createElement('div')
+    const lookup = vi.spyOn(list, 'querySelector')
+    vm.$refs.list = list
+    vm.runAt(0)
+    expect(socket.printerEmergencyStop).toHaveBeenCalledOnce()
+    expect(sent()).toEqual([])
+    expect(lookup).not.toHaveBeenCalled()
+    expect(partsGate.pending).toBeNull()
+  })
 })
 
 describe('M2 pending rights', () => {
