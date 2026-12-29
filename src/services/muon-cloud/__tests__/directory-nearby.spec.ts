@@ -128,12 +128,12 @@ const listing = (over: Partial<DirectorySources> = {}) => printersPage({
 it('KAN-14831: an unconfirmed listing is only in All and keeps its opening route', () => {
   const page = listing()
   const [tile] = page.found
-  expect(tile.entry).toMatchObject({ health: 'unconfirmed', detail: 'Checking', host: listed.localAddrs[0], row: { action: 'open' } })
-  expect(tile).toMatchObject({ state: 'unconfirmed', tone: 'off', label: 'Checking' })
+  expect(tile.entry).toMatchObject({ health: 'unconfirmed', detail: 'Not checked yet', host: listed.localAddrs[0], row: { action: 'open' } })
+  expect(tile).toMatchObject({ state: 'unconfirmed', tone: 'off', label: 'Not checked yet' })
   expect(page.counts.found).toBe(0)
   expect(page.welcome).toBe(false)
-  expect(cardStatePill(tile)).toEqual({ label: 'Checking', tone: 'off' })
-  expect(rowDetail(tile, false)).toBe('Checking')
+  expect(cardStatePill(tile)).toEqual({ label: 'Not checked yet', tone: 'off' })
+  expect(rowDetail(tile, false)).toBe('Not checked yet')
   expect(rowDetail(tile, true)).toBe('Checking')
   expect(buildStatusStrip([tile]).items.map(i => i.label)).toEqual(['All · 1', '0 online'])
   expect(matchesStatusFilter(tile, 'finishing', new Set([tile.key]))).toBe(false)
@@ -313,9 +313,9 @@ it('KAN-14835: neither a stale idle read nor a connection without job status per
 // KAN-14831: no route attempted or no browser support is not a negative reply.
 it('KAN-14831: Only a failed check turns Checking into Not reachable from here', () => {
   try {
-    expect(listing().found[0].label).toBe('Checking')
+    expect(listing().found[0].label).toBe('Not checked yet')
     noteLanTry(BOXWOOD, 'missing')
-    expect(listing().found[0].label).toBe('Checking')
+    expect(listing().found[0].label).toBe('Not checked yet')
     noteLanTry(BOXWOOD, 'failed')
     expect(listing().found[0].label).toBe('Not reachable from here')
     noteLanTry(BOXWOOD, 'asking')
@@ -400,4 +400,39 @@ it.each(['printing', 'paused'] as const)('KAN-14835: a failed poll retains the l
   }).offline
   expect(tile).toMatchObject({ state: 'offline', lastPrint: state, job: { progress: 43 } })
   expect(cardStatePill(tile, NOW).label).toBe('Offline · last seen 3 min ago')
+})
+
+it.each(['reconnecting', 'unreachable', 'offline', 'aged'])('KAN-14835: keeps the last job in filters and dates it on every row when %s', error => {
+  const page = listing({
+    account: [owned(BOXWOOD, true)],
+    status: { [BOXWOOD]: { reachable: error === 'aged', via: 'relay', error, updatedAt: NOW - (error === 'aged' ? 120000 : 0), lastContactAt: NOW - 120000, state: 'printing', progress: 0.43 } }
+  })
+  const item = page.groups[0].tiles[0] ?? page.offline[0]
+  expect.soft(item.entry.detail).toContain('Printing 43%, 2 min. ago')
+  expect.soft(cardStatePill(item).label).toContain('Printing 43%, 2 min. ago')
+  expect.soft(matchesStatusFilter(item, 'printing')).toBe(true)
+  expect.soft(matchesStatusFilter(item, 'online')).toBe(true)
+  expect(page.printingNow).toContain(item)
+})
+
+it.each(['missing', 'throwing', 'unsupported'])('KAN-14835: keeps both cards when Intl is %s', kind => {
+  const other = 'second'
+  try {
+    const broken = class { format () { throw new RangeError() } }
+    vi.stubGlobal('Intl', kind === 'missing' ? undefined : { RelativeTimeFormat: kind === 'throwing' ? broken : undefined })
+    const page = listing({
+      account: [owned(BOXWOOD, true), owned(other, true)],
+      status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt: NOW - 120000, state: 'printing' } }
+    })
+    expect(page.groups[0].tiles).toHaveLength(2)
+    expect(page.groups[0].tiles[0].label).toContain('2 min ago')
+  } finally { vi.unstubAllGlobals() }
+})
+
+it.each([NaN, Infinity, Number.MAX_VALUE, NOW + 1, undefined])('KAN-14835: gives a plain fallback for time %s', updatedAt => {
+  const [item] = listing({
+    account: [owned(BOXWOOD, true)],
+    status: { [BOXWOOD]: { reachable: true, via: 'relay', updatedAt: updatedAt as number, state: 'paused' } }
+  }).groups[0].tiles
+  expect(item.label).toBe('Paused, time unknown')
 })

@@ -8,7 +8,7 @@ const onQuickAction = (Printers as unknown as { options: { methods: { onQuickAct
 function run (role: string | null | undefined, action: 'pause' | 'resume' | 'start', cloud = true) {
   const control = vi.fn()
   const ctx = { control, pausePrint: vi.fn(), resumePrint: vi.fn(), openEntry: vi.fn(), $router: { push: vi.fn(() => Promise.resolve()) } }
-  const tile = { state: 'ready', entry: { active: 'cloud', ...(cloud ? { cloud: { id: 'hazel', role } } : {}) } }
+  const tile = { state: action === 'resume' ? 'paused' : 'ready', entry: { active: 'cloud', ...(cloud ? { cloud: { id: 'hazel', role } } : {}) } }
   onQuickAction.call(ctx, tile, action)
   return { control, ctx }
 }
@@ -50,4 +50,12 @@ it('KAN-14835: a late Start event cannot open Jobs after the reading expires', (
   }
   expect(openEntry).not.toHaveBeenCalled()
   expect($router.push).not.toHaveBeenCalled()
+})
+
+it('KAN-14835: a pending open or a last reading cannot dispatch quick Resume', () => {
+  for (const [state, stale, openingKey] of [['paused', true, null], ['ready', false, null], ['paused', false, 'p']] as const) {
+    const control = vi.fn()
+    onQuickAction.call({ control, openingKey }, { key: 'p', state, stale, entry: { active: 'local' } }, 'resume')
+    expect(control).not.toHaveBeenCalled()
+  }
 })

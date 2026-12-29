@@ -445,3 +445,107 @@ it.each(['printing', 'paused'] as const)('KAN-14835: loss after a %s report keep
   expect(rows.map(row => row.id).slice(0, 5)).toEqual(['estop', 'separator', 'open', state === 'printing' ? 'pause' : 'resume', 'stop'])
   expect(mountCard(printer, true).text()).toContain('Last seen 3 min ago')
 })
+
+describe('KAN-14835: print commands at the card', () => {
+  async function pending (id: 'resume' | 'pause' | 'stop', inside = false) {
+    vi.useFakeTimers()
+    const state = await import('@/services/muon-cloud/state')
+    const printer = activePrintTile(id === 'resume' ? 'paused' : 'printing', 'operator')
+    printer.entry.active = null
+    const cloud = printer.entry.cloud!
+    const previous = { printers: state.cloudState.printers, status: state.cloudState.status }
+    state.cloudState.printers = [cloud]
+    const sample = { reachable: true, via: 'relay' as const, updatedAt: Date.now(), state: printer.state }
+    state.cloudState.status = { [cloud.id]: sample }
+    let release!: () => void
+    const dial = new Promise<void>(resolve => { release = resolve })
+    const sent = vi.fn()
+    const connection = vi.spyOn(state, 'cloudPrinterConnection').mockImplementation(async () => {
+      if (!inside) await dial
+      return {
+        async fetch (path, init, progress, sending) {
+          if (inside) await dial
+          init?.signal?.throwIfAborted()
+          sending?.()
+          sent(path)
+          return new Response()
+        },
+        openWebSocket: vi.fn(), close: vi.fn()
+      }
+    })
+    const view = { control: (run: () => unknown) => run(), notice: '', $confirm: async () => true }
+    const press = () => homeCardActions.activate(view as never, printer, { id })
+    const result = press()
+    await vi.advanceTimersByTimeAsync(0)
+    return {
+      result, release, sent, view, sample, press, printer,
+      end () {
+        release()
+        connection.mockRestore()
+        Object.assign(state.cloudState, previous)
+        vi.useRealTimers()
+      }
+    }
+  }
+
+  it.each([4000, 60000, 600000])('drops a Resume still waiting after %i ms, including a second expired press', async ms => {
+    const p = await pending('resume')
+    try {
+      await vi.advanceTimersByTimeAsync(3000)
+      expect.soft(p.view.notice).toMatch(/Resume was not sent/)
+      const second = p.press()
+      await vi.advanceTimersByTimeAsync(ms)
+      p.release()
+      await Promise.all([p.result, second])
+      expect(p.sent).not.toHaveBeenCalled()
+    } finally { p.end() }
+  })
+
+  it.each([false, true])('checks elapsed wall time after sleep even before the timer runs (relay dial %s)', async inside => {
+    const p = await pending('resume', inside)
+    try {
+      vi.setSystemTime(Date.now() + 4000)
+      p.release()
+      await p.result
+      expect(p.sent).not.toHaveBeenCalled()
+      expect(p.view.notice).toContain('Resume was not sent')
+    } finally { p.end() }
+  })
+
+  it.each(['expired', 'changed', 'current'])('rechecks a %s paused reading at the relay', async kind => {
+    const p = await pending('resume', true)
+    try {
+      if (kind === 'expired') p.sample.updatedAt -= 29000
+      if (kind === 'changed') p.sample.state = 'printing'
+      await vi.advanceTimersByTimeAsync(1200)
+      p.release()
+      await p.result
+      expect(p.sent).toHaveBeenCalledTimes(kind === 'current' ? 1 : 0)
+    } finally { p.end() }
+  })
+
+  it.each(['pause', 'stop'] as const)('reports a waiting and later sent %s without cancelling', async id => {
+    const p = await pending(id, true)
+    try {
+      await vi.advanceTimersByTimeAsync(2999)
+      expect(p.view.notice).toBe('')
+      await vi.advanceTimersByTimeAsync(1)
+      expect.soft(p.view.notice).toBe(`Not sent yet, ${p.printer.name} isn't answering. Look at the printer.`)
+      await vi.advanceTimersByTimeAsync(60000)
+      p.release()
+      await p.result
+      expect(p.sent).toHaveBeenCalledWith('/printer/print/' + (id === 'stop' ? 'cancel' : id))
+      expect(p.view.notice).toContain('sent to ' + p.printer.name)
+    } finally { p.end() }
+  })
+
+  it.each(['aged', 'lost', 'opening'])('disables Resume in place when %s', async kind => {
+    const printer = kind === 'lost' ? { ...tile('reconnecting'), lastPrint: 'paused' as const } : { ...tile('paused'), stale: kind === 'aged' }
+    const model = homeCardActions.homeCardModel(printer, true, true, false, false)
+    const context = homeCardActions.cardMenuContext({ actionsFor: () => [] } as never, model, kind === 'opening')
+    const rows = homeCardMenuRows(context)
+    expect(rows[0].id).toBe('estop')
+    expect(rows[3]).toMatchObject({ id: 'resume', disabled: true, hint: 'once the printer answers' })
+    expect(rows[4]).toMatchObject({ id: 'stop' })
+  })
+})

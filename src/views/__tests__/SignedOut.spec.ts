@@ -165,6 +165,6 @@ it('KAN-14831: signed out HTTPS shows Checking without trying the listing', asyn
   const w = open(true)
   try {
     await settle()
-    expect(w.get('[data-tid="nearby-status"]').text()).toBe('Checking')
+    expect(w.get('[data-tid="nearby-status"]').text()).toBe('Not checked yet')
   } finally { w.destroy(); secure.mockRestore(); permission.mockRestore() }
 })

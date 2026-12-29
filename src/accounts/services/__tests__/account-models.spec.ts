@@ -227,3 +227,11 @@ describe('account-models', () => {
     })
   })
 })
+
+it('KAN-14835: the account list dates a retained print without a live estimate', () => {
+  const now = Date.now()
+  const row = formatPrinterRow({ id: 'p', name: 'M1', online: true, job: { state: 'printing', progress: 0.43, print_duration: 90, read_at: now / 1000 - 120 } }, now)
+  expect(row.subLine).toContain('Printing 43%, 2 min. ago')
+  expect(row.pill).toBe('unknown')
+  expect(row.leftSeconds).toBeNull()
+})

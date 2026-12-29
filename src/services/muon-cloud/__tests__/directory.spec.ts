@@ -431,7 +431,7 @@ describe('one printer is one row, however many sources report it (KAN-5989)', ()
       cloudNearby: [nearbyCloud(OTTER, 'Otter · 4B2C', false, ['192.168.1.5'])]
     })
     expect(rows(d)).toHaveLength(1)
-    expect(d.local[0]).toMatchObject({ endpointId: OTTER, health: 'unconfirmed', detail: 'Checking' })
+    expect(d.local[0]).toMatchObject({ endpointId: OTTER, health: 'unconfirmed', detail: 'Not checked yet' })
   })
 
   it('the same printer saved twice with no id, then offline, stays one row', () => {
