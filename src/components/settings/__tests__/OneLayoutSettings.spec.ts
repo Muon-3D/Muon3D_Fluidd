@@ -582,3 +582,20 @@ it('KAN-14760: only the affected running version replaces install and restart wi
   }
   wrapper.destroy()
 })
+
+// The running version can arrive after the available update. An open confirmation must not outlive that answer.
+it('KAN-14760: a late version closes the install question and removes contradictory update advice', async () => {
+  const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer', component: 'muonos', version: '2', printerState: 'standby' })
+  const status = Vue.observable({ current_version: null as string | null, target_version: '2', update_available: true })
+  const wrapper = softwareInstall(state, vi.fn(), status)
+  const vm = wrapper.vm as any
+  vm.autoInstall = false
+  vm.openInstall()
+  expect(vm.installDialog).toBe(true)
+  status.current_version = '20261224123000-abcdef0'
+  await wrapper.vm.$nextTick()
+  expect(vm.installDialog).toBe(false)
+  expect(vm.autoText).not.toContain('Install them here')
+  expect(vm.chip.text).toContain('USB')
+  wrapper.destroy()
+})

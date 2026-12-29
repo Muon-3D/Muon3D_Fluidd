@@ -580,6 +580,15 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     }
   }
 
+  @Watch('recovery')
+  onRecovery (line: string) {
+    if (!line) return
+    this.installDialog = false
+    this.pending = null
+    this.clearKnob()
+    this.installRefusal = ''
+  }
+
   @Watch('active')
   onActive (active: boolean) {
     if (active) {
@@ -743,6 +752,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get autoText (): string {
+    if (this.recovery) return `Automatic updates: ${this.autoInstall ? 'On' : 'Off'}. This version needs a USB update.`
     return this.autoInstall ? AUTO_ON_TEXT : AUTO_OFF_TEXT
   }
 
