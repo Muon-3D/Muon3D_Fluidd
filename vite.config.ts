@@ -60,10 +60,18 @@ function copyScenes (): Plugin {
   }
 }
 
-const sourceAliases = [
-  { find: '@', replacement: path.resolve(__dirname, './src') },
-  { find: /^semver$/, replacement: path.resolve(__dirname, './src/util/versions.ts') }
-]
+// The shutdown listener in server/actions must stay untouched. Limit the
+// production shortcut to its two named imports. Other callers get all of semver.
+const serverVersions: Plugin = {
+  name: 'server-versions',
+  apply: 'build',
+  enforce: 'pre',
+  resolveId (id, importer) {
+    if (id === 'semver' && importer === path.resolve(__dirname, 'src/store/server/actions.ts')) {
+      return path.resolve(__dirname, 'src/util/versions.ts')
+    }
+  }
+}
 
 const MDNS_NAME = 'muon-m1-serialnumberhere.local'
 
@@ -86,6 +94,7 @@ export default defineConfig(async ({ command, mode }) => {
   return {
   plugins: [
     inlineControlHeader,
+    serverVersions,
     muonLinkWeb(),
     copyScenes(),
     VitePWA({
@@ -218,7 +227,7 @@ export default defineConfig(async ({ command, mode }) => {
 
   resolve: {
     alias: [
-      ...sourceAliases,
+      { find: '@', replacement: path.resolve(__dirname, './src') },
       // One Vue for everyone. A package that asks for it with require() is given another file than one that imports it,
       // so the main file carried the whole of Vue twice (KAN-13770).
       ...(testing ? [] : [{ find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm.js' }])

@@ -1,7 +1,7 @@
 import type { GetterTree } from 'vuex'
 import type { VersionState } from './types'
 import type { RootState } from '../types'
-import { valid, gt } from 'semver'
+import { valid, gt } from '@/util/versions'
 
 export const getters: GetterTree<VersionState, RootState> = {
   /**

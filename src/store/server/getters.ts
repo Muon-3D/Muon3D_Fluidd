@@ -2,7 +2,7 @@ import type { GetterTree } from 'vuex'
 import type { ServerInfo, ServerConfig, ServerState, SystemInfo, ServiceInfo, ServiceState } from './types'
 import type { RootState } from '../types'
 import { Globals } from '@/globals'
-import { gte, valid } from 'semver'
+import { gte, valid } from '@/util/versions'
 import { muonFromComponents } from '@/services/gates/components'
 
 export const getters: GetterTree<ServerState, RootState> = {
