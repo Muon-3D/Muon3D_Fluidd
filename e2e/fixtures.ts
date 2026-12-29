@@ -38,6 +38,7 @@ interface Fixtures {
   /** Lets go of the requests that are still held (`homeNetwork`). */
   silentHome: () => void;
   printerAddress: void;
+  lanPrintersFile: void;
   cpuThrottle: void;
   noWebgl: void;
   moduleCache: void;
