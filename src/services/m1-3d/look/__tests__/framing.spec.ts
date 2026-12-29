@@ -1,3 +1,7 @@
+import { plainLook } from '../clips/look'
+import { purge } from '../clips/purge'
+import { FITTED } from '../clips/examples'
+import { WALL_HOLE } from '../shapes'
 import { camera, fit, project } from '../camera'
 import { connectors } from '../fittings'
 import { corners, LYING } from '../framing'
@@ -12,6 +16,27 @@ describe('what the stage shows', () => {
   const ends = ([[both.head, plugAt(0, 0, 1)], [both.root, rootAt(1)]] as const).flatMap(([[from, count], m]) => Array.from(both.index.slice(from, from + count), v => at(m, Array.from(both.verts.subarray(v * 10, v * 10 + 3)) as V3)))
   const plate = [-GLASS.x, GLASS.x].flatMap(x => [-GLASS.z, GLASS.z].map(z => at(LYING, [x, 0, z])))
   const hose = (off: number) => hosePath(0, 0, 48, off).flatMap(([x, y, z]): V3[] => [[x - 10, y, z], [x + 10, y, z], [x, y, z + 10]])
+
+  it.each([...SIZES, [390, 844]])('frames the purge ends, spool edge and port at %i by %i', (w, h) => {
+    const look = plainLook()
+    purge.show({ near: 1 }, look, true, false, { ...FITTED, purgeCorner: true })
+    const watch = look.watch!
+    const all = corners({ plate: -65, spool: true, laid: false, unplugged: false, folded: false })
+    const shot = fit(all, { ...VIEW, dist: 1100, yaw: watch.yaw!, pitch: watch.pitch! }, w, h, 0.93)
+    shot.scale *= watch.closer!
+    const q = project(camera(shot, w, h), watch.at!)
+    shot.x += (w / 2 - q.x) * 0.7
+    shot.y += (h / 2 - q.y) * 0.7
+    const cam = camera(shot, w, h)
+    const points: V3[] = [[36, -70, -89], [99, -70, -83], [80, -25, -166], WALL_HOLE]
+    for (const p of points) {
+      const { x, y } = project(cam, p)
+      expect(x).toBeGreaterThan(0)
+      expect(x).toBeLessThan(w)
+      expect(y).toBeGreaterThan(0)
+      expect(y).toBeLessThan(h)
+    }
+  })
 
   it.each(SIZES)('has all of it in the picture, whatever lies beside the machine, at %i by %i', (w, h) => {
     for (const [laid, unplugged] of [[false, false], [true, false], [false, true], [true, true]]) {

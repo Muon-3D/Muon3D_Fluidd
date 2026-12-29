@@ -18,7 +18,7 @@ export const purge: Clip<boolean, { near: number }> = {
   // Between two lines of it nothing is laid for a moment: it doesn't turn back for that.
   move: (_, to) => to ? { name: 'near', ms: NEAR_MS } : { name: 'back', ms: 1400, wait: 700 },
   show: ({ near }, look, now, was, machine) => {
-    if (near > 0) look.watch ??= { amount: near, pitch: 0.84, yaw: 0.28, at: machine.purgeCorner ? OVER : LANE, closer: 2.5 }
+    if (near > 0) look.watch ??= { amount: near, pitch: 0.84, yaw: -0.75, at: machine.purgeCorner ? OVER : LANE, closer: 1.85 }
   },
   word: now => now ? 'purging' : 'none',
   say: now => now ? 'Drawing the purge line on the plate.' : ''
