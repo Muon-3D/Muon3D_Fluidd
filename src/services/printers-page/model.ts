@@ -6,7 +6,9 @@ import { entryRouteLabel } from '@/services/hotspot/model'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import type { ForeignStatus } from '@/services/foreign-printers/types'
-import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
+import { listingText } from '@/services/muon-cloud/listing'
+import { triesOf } from '@/services/muon-cloud/secure-tries'
+import { hasLiveLocalEvidence, offlineForBrowser } from '@/services/muon-cloud/local-presence'
 
 /** What a printer is doing, in the words the page uses. */
 export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'unconfirmed' | 'offline' | 'nearby' | 'here' | 'new'
@@ -212,6 +214,10 @@ function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolea
 
 function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>, online = true): { state: TileState, stalled: boolean } {
   const state = baseState(e, status)
+  // KAN-14835: an old relay read can outlive its socket and the console's online flag.
+  const last = e.cloud && status[e.cloud.id]
+  if (last?.via === 'relay' && last.reachable && now - last.updatedAt >= 30000 &&
+      !e.active && !e.lan && !e.route && online) return { state: 'connecting', stalled: false }
   if (e.foreign || state === 'unconfirmed') return { state, stalled: false }
   // No network here: what the service last said (on this network, ready, printing) cannot be checked, so it is not shown.
   if (offlineForBrowser(e, online, now)) return { state: 'offline', stalled: false }
@@ -383,7 +389,10 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail = jobName(job.file) ?? e.detail
   } else if (state === 'ready') {
     const relayUp = !!(e.cloud && src.status[e.cloud.id]?.reachable)
-    const line = viaBluetooth ? 'Via Bluetooth' : heldBluetooth ? remoteRouteLabel(heldId) : remote ? (relayUp ? 'Remote, over the cloud' : 'Not connected') : (e.active === 'local' && [e.host, ...(e.saved ?? []).map(s => s.apiUrl)].map(byAddressLabel).find(Boolean)) || entryRouteLabel(e.active, e.host)
+    const tried = e.cloud && triesOf(e.cloud.id)
+    const internet = relayUp && status?.via === 'relay' && (tried?.name === 'late' || tried?.name === 'unreachable') &&
+      !hasLiveLocalEvidence(e, now)
+    const line = internet ? listingText('internet') : viaBluetooth ? 'Via Bluetooth' : heldBluetooth ? remoteRouteLabel(heldId) : remote ? (relayUp ? 'Remote, over the cloud' : 'Not connected') : (e.active === 'local' && [e.host, ...(e.saved ?? []).map(s => s.apiUrl)].map(byAddressLabel).find(Boolean)) || entryRouteLabel(e.active, e.host)
     // A route is carrying when Bluetooth is bound, the LAN has an address, or the relay or a local socket is the one Fluidd is on.
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line

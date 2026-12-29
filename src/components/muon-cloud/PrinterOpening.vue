@@ -429,8 +429,8 @@ import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { pageHead, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords, type PageHead } from '@/services/muon-cloud/why-not-secure'
 import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
 import { hotspotPossible, listingLimit, listingText, type LocalAccess } from '@/services/muon-cloud/listing'
-import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
-import { PAGE_AFTER_MS } from '@/services/muon-cloud/secure-tries'
+import { CLOUD_NEARBY_TTL_MS, hasLiveLocalEvidence, presenceClock } from '@/services/muon-cloud/local-presence'
+import { PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
 import { discoveryState, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { openPrinter, type StopTarget } from '@/services/control/emergency-stop'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
@@ -490,17 +490,26 @@ export default class PrinterOpening extends Vue {
     }
   }
 
-  // Unsaved only. Keep the existing routing, retry, permission and consent decisions independent of this text.
+  // Saved and unsaved printers can both change network. Keep the existing routing, retry, permission and consent decisions independent of this text.
   get listingHelp (): { title: string, line: string } | null {
-    if ((activationState.error && !this.plain) || this.noNetwork || this.plain?.reach === 'yes' || printerOnPage(this.slug)) return null
-    const listed = unsavedFor(this.slug)
-    if (!listed) return null
-    const id = listed.id.toLowerCase()
+    if ((activationState.error && !this.plain) || this.noNetwork || this.plain?.reach === 'yes' || activationState.mismatch) return null
+    const listed = printerOnPage(this.slug) ? null : unsavedFor(this.slug)
+    const id = (listed?.id ?? this.wanted?.id)?.toLowerCase()
+    if (!id) return null
     const row = discoveryState.cloud.find(p => p.printerId.toLowerCase() === id)
     if (!row || row.linked || row.access === 'locked' || row.access === 'yours' ||
         discoveryState.found.some(p => p.endpointId?.toLowerCase() === id) ||
         hasLiveLocalEvidence({ active: null, beside: row }) || bluetoothLinkUp(id) || cloudState.status[id]?.reachable) return null
     const access = discoveryState.lanAccess ?? this.linkAccess
+    const tried = triesOf(id)
+    const now = presenceClock()
+    if (access === 'granted' && !discoveryState.cloudFailed && discoveryState.cloudChecked && discoveryState.cloudAt &&
+        now - discoveryState.cloudAt < CLOUD_NEARBY_TTL_MS && !cloudState.printers.some(p => p.id.toLowerCase() === id) &&
+        row.secureName && (!tried.probed || tried.probed === row.secureName) && tried.completed && now - tried.completed < CLOUD_NEARBY_TTL_MS &&
+        (tried.name === 'late' || tried.name === 'unreachable')) {
+      return { title: listingText('title', this.short), line: listingText('moved') }
+    }
+    if (!listed) return null
     const title = listingLimit(id, access) ?? (access === null ? listingText('checking') : listingText('title', listed.name.split(/\s*·\s*/)[0]))
     const hint = hotspotPossible(row.localAddrs) ? listingText('hotspot') : ''
     return { title, line: [hint, listingText('help')].filter(Boolean).join(' ') }
