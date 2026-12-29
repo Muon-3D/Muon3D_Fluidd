@@ -5,7 +5,7 @@ import { rememberPasskey } from '../../services/passkey-hint'
 import { endPasskeySession } from '../../services/passkey'
 import type { SignInSession } from '../../services/session'
 import { showToast } from '../../ui/toast'
-import { enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
+import { ceremonyOpen, enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
 import { words } from '../../services/words'
 import type { AccountPageState } from './page-state'
 
@@ -66,15 +66,13 @@ async function requestedProof (page: AccountPageState, needs: string[], entered:
   return page.withReauth(ask, words.firstCode, 'code')
 }
 
-// Which ways would the server take? Its list comes with a refusal, so this
-// sends the write with no ceremony and no proof. The server judges the proof
-// first, and with no ceremony nothing can be saved. No list: as before.
-async function askWays () {
+// The ceremony, and beside it, where this session needs a proof for adding,
+// the ways the server takes. Asking takes and spends no proof.
+async function start () {
+  const asked = Date.now()
   try {
-    await accountsApi.passkeyCreate('', { id: '', response: { clientDataJSON: '' } }, '')
-  } catch (err) {
-    if (err instanceof ApiProblem && err.status === 403 && possibleProofs(err.ext)) return err.ext
-  }
+    return { asked, answer: await accountsApi.passkeyCreateOptions() }
+  } catch { /* The steps below ask again, and report what goes wrong. */ }
 }
 
 export async function enrollPasskey (page: AccountPageState) {
@@ -86,10 +84,11 @@ export async function enrollPasskey (page: AccountPageState) {
   const firstStaffKey = hasStaffRole(me) && !me.sign_in?.passkeys
   const expired = Symbol('expired confirmation')
 
-  // Only an account that would be asked for a passkey needs the list before
-  // anything is shown. Every other account gets it with a refused save.
-  const listed = hasStaffRole(me) && me.sign_in?.passkeys ? await askWays() : undefined
+  let first = await start()
   if (!current()) return
+  const listed = first && possibleProofs(first.answer) ? first.answer : undefined
+  // A passkey is on the device before it is saved: never start over after that.
+  let created = false
 
   const register = async (body: ReauthBody) => {
     if (!current()) return
@@ -103,7 +102,14 @@ export async function enrollPasskey (page: AccountPageState) {
       const finish = async (proof: ReauthBody) => {
         if (!current()) return
         try {
-          let options = await accountsApi.passkeyCreateOptions(session?.token)
+          // The first ceremony serves once, unless it is old or asks for steps.
+          // A confirmation session that has waited is checked before a key is made.
+          const ready = first && !(session && firstStaffKey) && !requestedSteps(first.answer.needs).length &&
+            ceremonyOpen(first.answer.options.publicKey, first.asked)
+            ? first.answer
+            : undefined
+          first = undefined
+          let options = ready ?? await accountsApi.passkeyCreateOptions(session?.token)
           if (!current()) return
           const needs = requestedSteps(options.needs)
           if (needs.length) {
@@ -120,6 +126,7 @@ export async function enrollPasskey (page: AccountPageState) {
             if (requestedSteps(options.needs).length) return stopSetup()
           }
           const credential = await createPasskey(options.options.publicKey)
+          created = true
           if (!current()) return
           const name = deviceLabel()
           const save = (answer: ReauthBody) => accountsApi.passkeyCreate(options.ceremony_id, credential, name, answer, session?.token)
@@ -179,6 +186,10 @@ export async function enrollPasskey (page: AccountPageState) {
   const result = await page.withReauth(register, enrollmentReason(me, listed), 'enroll', listed)
   if (result !== expired) return result
   if (!current()) return
+  if (created) {
+    showToast({ kind: 'error', text: 'Confirmation expired. Try adding the passkey again.' })
+    return
+  }
 
   // The challenge expires sooner than the bearer. Start over once, with
   // fresh input and a new device ceremony, after releasing the old session.

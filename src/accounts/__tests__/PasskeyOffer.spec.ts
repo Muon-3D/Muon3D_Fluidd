@@ -224,6 +224,36 @@ it.each(['password', 'staff code', 'cancel', 'changed account', 'declined'])('re
   } finally { page.destroy() }
 })
 
+it('asks for the listed proof before the offer creates a passkey, then writes once', async () => {
+  const saves: Record<string, unknown>[] = []
+  const { page, button, go } = await passwordPage({
+    reply: async (path, init, state) => {
+      if (path === '/v1/me/passkeys/options') {
+        return Response.json({ ceremony_id: 'one', options: { publicKey: { challenge: 'AQ' } }, possible_proofs: ['password'] })
+      }
+      if (path === '/v1/me/passkeys') {
+        saves.push(JSON.parse(String(init?.body)))
+        return Response.json({ id: 'added' })
+      }
+      return answer(state, path, init)
+    }
+  })
+  const data = new Uint8Array([1, 2]).buffer
+  const create = vi.fn().mockResolvedValue({ id: 'added', type: 'public-key', rawId: data, response: { attestationObject: data, clientDataJSON: data } })
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } })
+  try {
+    await button('Add a passkey').trigger('click')
+    await vi.waitFor(() => expect(page.find('#acct-reauth-password').exists()).toBe(true))
+    expect(create).not.toHaveBeenCalled()
+    expect(saves).toEqual([])
+    await page.get('#acct-reauth-password').setValue('•'.repeat(12))
+    await page.get('#acct-reauth-form').trigger('submit')
+    await vi.waitFor(() => expect(go).toHaveBeenCalledOnce())
+    expect(create).toHaveBeenCalledOnce()
+    expect(saves).toEqual([expect.objectContaining({ ceremony_id: 'one', password: '•'.repeat(12) })])
+  } finally { page.destroy() }
+})
+
 it('returns to sign-in when an offer handoff has expired', async () => {
   const { page, button, go } = await passwordPage({
     reply: async (path, init, state) => path === '/v1/handoff' ? Response.json({}, { status: 401 }) : answer(state, path, init)

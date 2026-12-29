@@ -57,7 +57,7 @@ import { defineComponent, onBeforeUnmount, ref } from 'vue'
 import { createPasskey, deviceLabel } from '@/services/account/webauthn'
 import type { AccountMe, accountsApi, ReauthBody } from '../../services/account-api'
 import { ApiProblem, apiFetch } from '../../services/api'
-import { confirmationChoices, enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
+import { ceremonyOpen, confirmationChoices, enrollmentReason, hasStaffRole, possibleProofs } from '../../services/confirmation'
 import { words } from '../../services/words'
 import { rememberPasskey } from '../../services/passkey-hint'
 import { getPendingSession, signInSessionRequest } from '../../services/session'
@@ -101,6 +101,35 @@ export default defineComponent({
       respond(null)
     })
 
+    // Asks for the proof a refusal or the ceremony named. Undefined: cannot ask.
+    async function askProof (ext: Record<string, unknown>) {
+      if (!session) return
+      const request = { method: 'POST', ...signInSessionRequest(session), signal }
+      const me = await apiFetch<AccountMe>('/v1/me', { ...request, method: 'GET', cache: 'no-store' })
+      if (!current() || !session.account.id || me.account.id !== session.account.id) return
+      const methods = me.sign_in
+      const staff = hasStaffRole(me)
+      staffHelp.value = staff
+      const ways = possibleProofs(ext) ? ext : undefined
+      if (!methods || (!ways && (ext.reauth_required !== true || (!methods.passkeys && (staff ? !methods.two_step : !methods.password))))) return
+      // This sign-in has no account-page bearer. Bind both requests
+      // to the same pending session as the registration.
+      const passkeyApi: ProofApi = {
+        passkeyReauthOptions: () => apiFetch('/v1/me/reauth/passkey/options', { ...request, body: {} }),
+        passkeyReauth: (ceremony, credential) => apiFetch('/v1/me/reauth/passkey', {
+          ...request, body: { ceremony_id: ceremony, credential }
+        })
+      }
+      // Let a failed load return to the offer before waiting for input.
+      await import('../../views/account/AccountReauthDialog.vue')
+      if (!current()) return
+      return new Promise<ReauthBody | null>(resolve => {
+        resolveProof = resolve
+        const mode = ways ? 'enroll' : staff ? (methods.passkeys ? 'enroll' : 'code') : 'normal'
+        prompt.value = { ...confirmationChoices(me, mode, ways), reason: enrollmentReason(me, ways), passkeyApi }
+      })
+    }
+
     async function choose (add: boolean) {
       if (busy.value || !session || !current()) return
       busy.value = true
@@ -113,39 +142,30 @@ export default defineComponent({
         }).catch(() => undefined)
       } else {
         try {
-          const options = await apiFetch<{ ceremony_id: string, options: { publicKey: Record<string, unknown> } }>('/v1/me/passkeys/options', request)
+          const start = () => apiFetch<{ ceremony_id: string, options: { publicKey: Record<string, unknown> }, possible_proofs?: unknown }>('/v1/me/passkeys/options', request)
+          let asked = Date.now()
+          let options = await start()
           if (!current()) return
+          let first: ReauthBody = {}
+          if (possibleProofs(options)) {
+            const proof = await askProof(options)
+            if (!current() || !proof) throw new Error('Not confirmed')
+            first = proof
+            if (!ceremonyOpen(options.options.publicKey, asked)) {
+              asked = Date.now()
+              options = await start()
+              if (!current()) return
+            }
+          }
           const credential = await createPasskey(options.options.publicKey)
           if (!current()) return
           const registration = { ceremony_id: options.ceremony_id, credential, name: deviceLabel() }
           const save = (proof: ReauthBody) => apiFetch<{ handoff_continuation?: string }>('/v1/me/passkeys', {
             ...request, body: { ...registration, ...proof }
           })
-          const result = await save({}).catch(async error => {
+          const result = await save(first).catch(async error => {
             if (!current() || !(error instanceof ApiProblem) || error.status !== 403) throw error
-            const me = await apiFetch<AccountMe>('/v1/me', { ...request, method: 'GET', cache: 'no-store' })
-            if (!current() || !session.account.id || me.account.id !== session.account.id) throw error
-            const methods = me.sign_in
-            const staff = hasStaffRole(me)
-            staffHelp.value = staff
-            const ways = possibleProofs(error.ext) ? error.ext : undefined
-            if (!methods || (!ways && (error.ext.reauth_required !== true || (!methods.passkeys && (staff ? !methods.two_step : !methods.password))))) throw error
-            // This sign-in has no account-page bearer. Bind both requests
-            // to the same pending session as the registration.
-            const passkeyApi: ProofApi = {
-              passkeyReauthOptions: () => apiFetch('/v1/me/reauth/passkey/options', { ...request, body: {} }),
-              passkeyReauth: (ceremony, credential) => apiFetch('/v1/me/reauth/passkey', {
-                ...request, body: { ceremony_id: ceremony, credential }
-              })
-            }
-            // Let a failed load return to the offer before waiting for input.
-            await import('../../views/account/AccountReauthDialog.vue')
-            if (!current()) throw error
-            const proof = await new Promise<ReauthBody | null>(resolve => {
-              resolveProof = resolve
-              const mode = ways ? 'enroll' : staff ? (methods.passkeys ? 'enroll' : 'code') : 'normal'
-              prompt.value = { ...confirmationChoices(me, mode, ways), reason: enrollmentReason(me, ways), passkeyApi }
-            })
+            const proof = await askProof(error.ext)
             if (!current() || !proof) throw error
             return save(proof)
           })

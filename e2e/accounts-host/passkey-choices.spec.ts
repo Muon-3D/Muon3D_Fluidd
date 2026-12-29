@@ -69,7 +69,7 @@ async function openSecurity (page: Page, account: Account) {
   await page.locator(add).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   expect(state.seen).not.toContain('POST /v1/me/reauth/passkey/options')
-  expect(state.seen).not.toContain('POST /v1/me/passkeys/options')
+  expect(state.seen).not.toContain('POST /v1/me/passkeys')
   await expect(page.locator('html')).not.toHaveAttribute('data-key-hints', /.*/)
   await expect(page.getByText(/by email/i)).toHaveCount(0)
   return state
@@ -126,6 +126,9 @@ test('staff use a password and authenticator code where the server names them', 
     const state = await openSecurity(page, { staff: true, key: true, proofs: ['passkey', 'password_app_code', 'email_code'] })
     expect(await rows(page)).toEqual(['reauth-phone', 'reauth-passkey', 'reauth-security', 'reauth-password'])
     await expect(page.getByText(/extra permissions/)).toHaveCount(0)
+    // The ways came with the ceremony: nothing was written to learn them.
+    expect(state.seen.filter(call => call === 'POST /v1/me/passkeys/options')).toHaveLength(1)
+    expect(state.seen).not.toContain('POST /v1/me/passkeys')
     await page.locator(passwordRow).click()
     await expect(page.locator(password)).toBeFocused()
     await expect(page.getByRole('dialog')).not.toContainText(/recovery/i)
@@ -139,6 +142,8 @@ test('staff use a password and authenticator code where the server names them', 
     await expect(page.locator(saved)).toBeVisible()
     expect(state.seen).not.toContain('POST /v1/auth/sign-in')
     expect(state.seen).not.toContain('POST /v1/me/reauth/passkey/options')
+    expect(state.seen.filter(call => call === 'POST /v1/me/passkeys/options')).toHaveLength(1)
+    expect(state.seen.filter(call => call === 'POST /v1/me/passkeys')).toHaveLength(1)
   } finally { await device.remove() }
 })
 

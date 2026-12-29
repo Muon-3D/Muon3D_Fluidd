@@ -90,6 +90,11 @@ export function confirmationChoices (me: AccountMe | null, mode: ConfirmationMod
   }
 }
 
+// A creation ceremony lasts a few minutes. Leave one of them for the device and the write.
+export function ceremonyOpen (publicKey: Record<string, unknown>, asked: number) {
+  return Date.now() < asked + (Number(publicKey.timeout) || 300000) - 60000
+}
+
 export function enrollmentReason (me: AccountMe, answer?: Record<string, unknown>) {
   // With a list, the rows say what will do.
   if (hasStaffRole(me) && !possibleProofs(answer)) {

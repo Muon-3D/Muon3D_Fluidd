@@ -48,16 +48,18 @@ it.each(['security', 'overview'])('%s confirms before options and never submits 
   await page.get(overview ? '[data-tid="checkup-action"]' : add).trigger('click')
   await settle()
   expect(context.reauth.value.open).toBe(true)
-  expect(calls(options)).toHaveLength(0)
+  expect(calls(options)).toHaveLength(1)
+  expect(calls(keys).filter(call => call.method === 'POST')).toHaveLength(0)
   expect(createPasskey).not.toHaveBeenCalled()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   const post = calls(keys).filter(call => call.method === 'POST')
   expect(post).toHaveLength(1)
   expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeGreaterThan(state.seen.indexOf('POST /v1/auth/sign-in'))
-  expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeLessThan(state.seen.indexOf('POST ' + options))
+  // That one ceremony serves: no second request.
+  expect(calls(options)).toHaveLength(1)
   expect(JSON.parse(String(post[0].body))).toEqual({ ceremony_id: 'create', credential: expect.any(Object), name: 'Device' })
-  for (const init of [calls(options)[0], post[0], calls('/v1/auth/sign-out')[0]]) {
+  for (const init of [post[0], calls('/v1/auth/sign-out')[0]]) {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer fixture-confirmation')
   }
   expect(localStorage.getItem('muon.accounts.passkey.' + context.me.value!.account.id)).toBe('yes')
@@ -86,6 +88,7 @@ it('ends the temporary session on device cancellation', async () => {
   vi.mocked(createPasskey).mockRejectedValueOnce(new DOMException('', 'NotAllowedError'))
   const { page, state, context, calls, settle } = await memberPage(AccountSecurityPage, stale())
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(calls('/v1/auth/sign-out')).toHaveLength(1)
@@ -98,6 +101,7 @@ it('does not enroll for another account and still ends the temporary session', a
     if (path === '/v1/auth/mfa') return Response.json({ token: 'other', account: { id: 'different' } })
   })
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(calls('/v1/auth/sign-out')).toHaveLength(1)
@@ -110,6 +114,7 @@ it('explains a refused confirmation without replaying registration', async () =>
     if (path === keys && init.method === 'POST') return problem(403, 'console.auth.reauth_required', { title: 'HTTP 403' })
   })
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(calls(keys).filter(call => call.method === 'POST')).toHaveLength(1)
@@ -147,10 +152,11 @@ it('asks for a separate staff code before starting the first device ceremony', a
   state.signedIn!.passkeys = []
   const { context, page, settle } = await memberPage(AccountSecurityPage, state)
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(createPasskey).not.toHaveBeenCalled()
-  expect(state.seen).not.toContain('POST ' + options)
+  expect(state.seen).not.toContain('POST ' + keys)
   expect(context.reauth.value).toMatchObject({ open: true, codeOnly: true })
   expect(state.seen).not.toContain('POST ' + keys)
   context.submitReauth({ code: 'ABCD-1234' })
@@ -165,6 +171,7 @@ it.each(['cancel', 'same code', 'expired'])('leaves the device alone at the firs
   Object.assign(state.signedIn!, { staff: true, passkeys: [] })
   const { context, page, settle, calls } = await memberPage(AccountSecurityPage, state)
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(context.reauth.value.codeOnly).toBe(true)
@@ -188,17 +195,17 @@ it.each(['finish', 'cancel', 'expire again'])('renews only the expired first sta
   Object.assign(state.signedIn!, { staff: true, passkeys: [] })
   const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
   const redirect = vi.spyOn(api, 'redirectToSignIn').mockReturnValue(false)
-  const { context, page, settle, calls } = await memberPage(AccountSecurityPage, state)
+  const screen = await memberPage(AccountSecurityPage, state)
+  const { context, page, settle } = screen
+  // Leave out the first request, made on the page session before the dialog.
+  const calls = (url: string) => url === options ? screen.calls(url).slice(1) : screen.calls(url)
   const confirm = async () => {
     context.submitReauth({ password: state.signedIn!.password, code: '123456' })
     await settle()
     expect(context.reauth.value).toMatchObject({ open: true, codeOnly: true })
   }
   const submitAfterExpiry = async () => {
-    vi.mocked(createPasskey).mockImplementationOnce(async () => {
-      now.mockReturnValue(state.confirmationAt + 601000)
-      return { id: 'new', response: { attestationObject: 'test' } }
-    })
+    now.mockReturnValue(state.confirmationAt + 601000)
     context.submitReauth({ code: 'ABCD-1234' })
     await settle()
     expect(redirect).not.toHaveBeenCalled()
@@ -209,12 +216,13 @@ it.each(['finish', 'cancel', 'expire again'])('renews only the expired first sta
   }
 
   await page.get(add).trigger('click')
+  await settle()
   await confirm()
   await submitAfterExpiry()
   expect(context.reauth.value).toMatchObject({ open: true, hasPassword: true, needsCode: true, codeOnly: false })
   expect(context.reauth.value.reason).toMatch(/expired/i)
   expect(calls('/v1/auth/sign-in')).toHaveLength(1)
-  expect(createPasskey).toHaveBeenCalledOnce()
+  expect(createPasskey).not.toHaveBeenCalled()
   if (action === 'cancel') {
     context.cancelReauth()
     await settle()
@@ -225,7 +233,7 @@ it.each(['finish', 'cancel', 'expire again'])('renews only the expired first sta
 
   await confirm()
   expect(calls(options)).toHaveLength(1)
-  expect(createPasskey).toHaveBeenCalledOnce()
+  expect(createPasskey).not.toHaveBeenCalled()
   if (action === 'expire again') {
     await submitAfterExpiry()
     expect(context.reauth.value.open).toBe(false)
@@ -237,7 +245,7 @@ it.each(['finish', 'cancel', 'expire again'])('renews only the expired first sta
     expect(state.signedIn!.passkeys).toHaveLength(1)
   }
   expect(calls(options)).toHaveLength(2)
-  expect(createPasskey).toHaveBeenCalledTimes(2)
+  expect(createPasskey).toHaveBeenCalledTimes(action === 'finish' ? 1 : 0)
   expect(calls('/v1/auth/sign-out')).toHaveLength(2)
   expect(redirect).not.toHaveBeenCalled()
 })
@@ -255,6 +263,7 @@ it('keeps a staff account without either proof out of registration', async () =>
 it('does not open a device window for a bad code', async () => {
   const { context, page, state, settle } = await memberPage(AccountSecurityPage, stale())
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '000000' })
   await settle()
   expect(createPasskey).not.toHaveBeenCalled()
@@ -266,6 +275,7 @@ it('uses no second factor for a password-only confirmation', async () => {
   state.signedIn!.twoStep = false
   const { context, page, settle } = await memberPage(AccountSecurityPage, state)
   await page.get(add).trigger('click')
+  await settle()
   expect(context.reauth.value.needsCode).toBe(false)
   context.submitReauth({ password: state.signedIn!.password })
   await settle()
@@ -281,6 +291,7 @@ it('does not register if the tab signs out while the device window is open', asy
     return {}
   })
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(state.seen).not.toContain('POST ' + keys)
@@ -339,6 +350,7 @@ async function staffOptions (needs: unknown, repeated = false) {
     }
   })
   await screen.page.get(add).trigger('click')
+  await screen.settle()
   screen.context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await screen.settle()
   const submit = async (code: string) => {
@@ -346,7 +358,9 @@ async function staffOptions (needs: unknown, repeated = false) {
     await screen.settle()
   }
   const saves = () => screen.calls(keys).filter(c => c.method === 'POST').map(c => JSON.parse(String(c.body)))
-  return { ...screen, submit, saves }
+  // Leave out the first request: it goes out on the page session, to learn whether a proof is needed.
+  const calls = (url: string) => url === options ? screen.calls(url).slice(1) : screen.calls(url)
+  return { ...screen, calls, submit, saves }
 }
 
 it('uses the newest options and the same staff code at registration only when requested', async () => {
@@ -427,7 +441,7 @@ it('uses a requested passkey confirmation before asking for the final options', 
   state.signedIn!.staff = true
   let count = 0
   const { page, context, settle, calls } = await memberPage(AccountSecurityPage, state, path => {
-    if (path === options && !count++) return Response.json({ needs: ['passkey'] })
+    if (path === options && count++ < 2) return Response.json({ needs: ['passkey'] })
   })
   await page.get(add).trigger('click')
   await settle()
@@ -439,7 +453,7 @@ it('uses a requested passkey confirmation before asking for the final options', 
   await accountsApi.passkeyReauth('fixture-reauth', { id: 'key', response: { signature: 'test' } })
   context.submitReauth({})
   await settle()
-  expect(calls(options)).toHaveLength(2)
+  expect(calls(options)).toHaveLength(3)
   expect(createPasskey).toHaveBeenCalledOnce()
   expect(state.signedIn!.passkeys).toHaveLength(2)
 })
@@ -455,6 +469,7 @@ it.each(['cancel', 'finish', 'repeat', 'leave'])('requests fresh proof once when
     }
   })
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(context.reauth.value).toMatchObject({ open: true, needsCode: true, hasPassword: true })
@@ -478,9 +493,12 @@ it.each(['cancel', 'finish', 'repeat', 'leave'])('requests fresh proof once when
 it('restarts an expired temporary password confirmation without using the old device response', async () => {
   let tries = 0
   const { page, state, context, calls, settle } = await memberPage(AccountSecurityPage, stale(), path => {
-    if (path === options && ++tries === 1) return Response.json({}, { status: 401 })
+    // The first request fails, so the confirmation session asks for its own ceremony.
+    if (path === options && ++tries === 1) return Response.json({}, { status: 500 })
+    if (path === options && tries === 2) return Response.json({}, { status: 401 })
   })
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(context.reauth.value.open).toBe(true)
@@ -488,7 +506,7 @@ it('restarts an expired temporary password confirmation without using the old de
   expect(createPasskey).not.toHaveBeenCalled()
   context.cancelReauth()
   await settle()
-  expect(calls(options)).toHaveLength(1)
+  expect(calls(options)).toHaveLength(2)
 })
 
 it('finishes on the page session after confirming with an existing passkey', async () => {
@@ -500,6 +518,7 @@ it('finishes on the page session after confirming with an existing passkey', asy
     }
   })
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   expect(context.reauth.value.hasPasskey).toBe(true)
@@ -519,6 +538,7 @@ it('clears the account hint when a passkey is removed even if the session stays 
   const hint = 'muon.accounts.passkey.' + context.me.value!.account.id
   localStorage.setItem(hint, 'yes')
   await page.get('[data-tid="passkey-menu"]').trigger('click')
+  await settle()
   await page.get('.pk-opt--danger').trigger('click')
   await page.get('[role="alertdialog"] .a-btn--danger').trigger('click')
   await settle()
@@ -531,6 +551,7 @@ it('asks directly for the first staff code when there is no password on a recent
   Object.assign(state.signedIn!, { staff: true, passkeys: [], password: '' })
   const { context, page, settle } = await memberPage(AccountSecurityPage, state)
   await page.get(add).trigger('click')
+  await settle()
   expect(context.reauth.value).toMatchObject({ codeOnly: true, recentOnly: false, hasPassword: false, hasPasskey: false })
   context.submitReauth({ code: '123456' })
   await settle()
@@ -543,6 +564,7 @@ it('stops asking a passwordless account for codes once the server requires a new
   Object.assign(state.signedIn!, { staff: true, passkeys: [], password: '' })
   const { context, page, settle } = await memberPage(AccountSecurityPage, state)
   await page.get(add).trigger('click')
+  await settle()
   context.submitReauth({ code: '123456' })
   await settle()
   expect(context.reauth.value.open).toBe(false)

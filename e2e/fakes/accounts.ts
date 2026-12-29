@@ -808,6 +808,10 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/me/passkeys/options':
       state.creationPending = true
       return json(200, {
+        // Only a session that still needs a proof is told the ways.
+        ...(state.possibleProofs && !(state.lastPasskeyAt && Date.now() - Date.parse(state.lastPasskeyAt) < 600000)
+          ? { possible_proofs: state.possibleProofs, proofs_later: state.proofsLater }
+          : {}),
         ceremony_id: 'create',
         options: {
           publicKey: {

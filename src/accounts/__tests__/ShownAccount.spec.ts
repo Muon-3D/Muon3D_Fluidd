@@ -171,11 +171,13 @@ it('checks the visible account even with a separate passkey confirmation session
     return { id: 'new', response: { attestationObject: 'test' } }
   })
   await page.get('[data-tid="passkey-add"]').trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   const options = calls('/v1/me/passkeys/options')
   expect(options).toHaveLength(1)
-  expect(new Headers(options[0].headers).get('X-Muon-Account')).toBe(originalId)
+  // The page session's placeholder token is no legal header value, so read the record itself.
+  expect((options[0].headers as Record<string, string>)['X-Muon-Account']).toBe(originalId)
   expect(calls('/v1/me/passkeys').filter(call => call.method === 'POST')).toHaveLength(0)
   expect(reload).toHaveBeenCalledOnce()
   expect(state.validAccess.has('fixture-confirmation')).toBe(false)

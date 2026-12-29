@@ -299,13 +299,13 @@ forEachTheme(() => {
       await passwordStep.getByRole('button', { name: 'Continue' }).click()
       await expect(prompt.getByText('Authenticator code', { exact: true })).toBeVisible()
       await prompt.getByLabel('Digit 1 of 6').pressSequentially('123456')
-      expect(state.seen).not.toContain('POST /v1/me/passkeys/options')
+      expect(state.seen).not.toContain('POST /v1/me/passkeys')
       await prompt.getByRole('button', { name: 'Continue' }).click()
       await expect(page.locator('[data-tid="passkey-added"]')).toBeVisible()
       expect(state.signedIn!.passkeys).toHaveLength(3)
       expect(state.seen.filter(call => call === 'POST /v1/me/passkeys')).toHaveLength(1)
       expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeGreaterThan(-1)
-      expect(state.seen.indexOf('POST /v1/auth/mfa')).toBeLessThan(state.seen.indexOf('POST /v1/me/passkeys/options'))
+      expect(state.seen.filter(call => call === 'POST /v1/me/passkeys/options')).toHaveLength(1)
       await expect(page.getByText(/HTTP 403/)).toHaveCount(0)
     } finally {
       await authenticator.remove()
@@ -338,7 +338,8 @@ forEachTheme(() => {
       await first.pressSequentially('000000')
       await next.click()
       await expect(page.getByText('Use a new authenticator code or an unused recovery code and try again.', { exact: true })).toBeVisible()
-      expect(requests).toEqual([null, { code: '000000' }])
+      // First on the page session, before the dialog; then on the confirmation session.
+      expect(requests).toEqual([null, null, { code: '000000' }])
       expect(state.seen).not.toContain('POST /v1/me/passkeys')
       expect((await authenticator.cdp.send('WebAuthn.getCredentials', { authenticatorId: authenticator.authenticatorId })).credentials).toHaveLength(0)
     } finally {
@@ -365,7 +366,7 @@ forEachTheme(() => {
       await first.pressSequentially('123456')
       await next.click()
       await expect(prompt.getByText(/save your first staff passkey/i)).toBeVisible()
-      expect(state.seen).not.toContain('POST /v1/me/passkeys/options')
+      expect(state.seen).not.toContain('POST /v1/me/passkeys')
       expect((await authenticator.cdp.send('WebAuthn.getCredentials', { authenticatorId: authenticator.authenticatorId })).credentials).toHaveLength(0)
       state.confirmationAt = Date.now() - 601000
       await first.pressSequentially('123456')
