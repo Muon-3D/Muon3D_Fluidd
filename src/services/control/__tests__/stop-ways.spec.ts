@@ -542,14 +542,15 @@ describe('each press dials anew (KAN-14048)', () => {
     expect(m.postOnce).toHaveBeenCalledTimes(2)
   })
 
-  it('a key the printer does not know is dialled again only after 10 s, over all presses', async () => {
+  it('a key the printer does not know holds that way back for the rest of its press only: the next press dials it afresh', async () => {
     m.wants.mockReturnValue(true)
     m.postOnce.mockRejectedValue(refusal(0x040a))
-    await send('bt-unknown')
-    await vi.advanceTimersByTimeAsync(9999)
-    await send('bt-unknown')
+    const ways = over('bt-unknown')
+    const again = () => Promise.all(ways.map(way => way.send(signal(), undefined).catch(() => 'lost')))
+    await again()
+    await vi.advanceTimersByTimeAsync(1000)
+    await again()
     expect(m.postOnce).toHaveBeenCalledOnce()
-    await vi.advanceTimersByTimeAsync(1)
     await send('bt-unknown')
     expect(m.postOnce).toHaveBeenCalledTimes(2)
   })

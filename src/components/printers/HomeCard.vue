@@ -135,6 +135,7 @@
       :name="tile.name"
       :context="menuContext"
       :aim-stop="aimStop"
+      :stop-target="stopTarget"
       :facts="menuFacts"
       @connection-action="onConnectionAction"
       @prefer="onPreferRoute"
@@ -181,7 +182,7 @@ import RouteIcons from './RouteIcons.vue'
 import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import { forgetCardStop, pressCardStop } from '@/services/control/card-stop'
+import { cardStopTarget, forgetCardStop, pressCardStop } from '@/services/control/card-stop'
 import { placed } from '@/services/printers-page/places'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { hasLiveLocalEvidence } from '@/services/muon-cloud/local-presence'
@@ -520,6 +521,11 @@ export default class HomeCard extends Vue {
 
   mounted () {
     this.opener = this.$refs.more as HTMLButtonElement
+  }
+
+  /** Who the menu's stop is for, as a press would take it now. */
+  stopTarget () {
+    return cardStopTarget(this.tile.entry, this.tile.name, this.$store)
   }
 
   /**
