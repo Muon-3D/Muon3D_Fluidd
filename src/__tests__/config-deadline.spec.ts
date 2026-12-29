@@ -78,9 +78,7 @@ for (const source of ['preload', 'fallback']) {
     const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data })
     const result = await appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })
     expect(get).toHaveBeenCalledTimes(source === 'preload' ? 0 : 1)
-    expect(result.hostConfig.hosted).toBe('hosted' in data ? data.hosted : undefined)
-    expect(result.hostConfig.endpoints).toEqual([])
-    expect(result.hostConfig.blacklist).toEqual([])
+    expect(result.hostConfig).toStrictEqual({ ...data, endpoints: [], blacklist: [] })
     expect(store.dispatch).toHaveBeenCalledWith('init', expect.objectContaining({ hostConfig: result.hostConfig }))
   })
 }
@@ -97,8 +95,7 @@ it('retains string entries from edited lists without converting other values int
   const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data })
   const result = await appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })
   expect(get).not.toHaveBeenCalled()
-  expect(result.hostConfig.blacklist).toEqual(['excluded'])
-  expect(result.hostConfig.endpoints).toEqual([])
+  expect(result.hostConfig).toStrictEqual({ ...data, blacklist: ['excluded'], endpoints: [] })
 })
 
 it.each([
@@ -118,7 +115,7 @@ it('reports completed init steps while a later step is still waiting', async () 
   window.__muonHostConfig = Promise.resolve(config)
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
-  vi.mocked(store.dispatch).mockImplementation(async action => {
+  vi.mocked(store.dispatch).mockImplementation(async (action: unknown) => {
     if (action === 'auth/initAuth') await held
   })
   const result = appInit({ apiUrl: '', socketUrl: '' }, undefined, { isCurrent: () => false })
