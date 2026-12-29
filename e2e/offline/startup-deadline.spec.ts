@@ -40,6 +40,14 @@ const test = base.extend<{ site: Site }>({
     const site = { url: '', targets, hold: '', repeat: false, documents: 0, configs: 0, release: () => held.splice(0).forEach(send => send()) }
     const server = createServer((req, res) => {
       const path = req.url!.split('?')[0]
+      if (path === '/download') {
+        res.writeHead(200, { 'Content-Disposition': 'attachment', 'Content-Type': 'text/plain' }).end('test')
+        return
+      }
+      if (path === '/away') {
+        res.writeHead(200, { 'Content-Type': 'text/html' }).end('<title>Away</title>')
+        return
+      }
       const document = path === PRINTER
       if (document) site.documents++
       const file = resolve(dist, document ? 'index.html' : '.' + path)
@@ -158,6 +166,69 @@ async function expectLateHandoff (page: Page, site: Site, documents: number) {
   await expect(page.locator('#muon-loader, .muon-stuck')).toHaveCount(0)
   expect(site.documents).toBe(documents)
 }
+
+test('a download link leaves late main free to mount in the same document', async ({ page, site }) => {
+  site.hold = 'main'
+  await observeHints(page)
+  await page.clock.install()
+  await page.goto(site.url, { waitUntil: 'commit' })
+  await waitForFiles(page, site, ['main'])
+  const download = page.waitForEvent('download')
+  await page.evaluate(() => {
+    window.addEventListener('beforeunload', () => {
+      document.documentElement.dataset.pending = String(window.muonStartup?.pending())
+    })
+    // Only the response reveals that the navigation is a download.
+    const link = document.createElement('a')
+    link.href = '/download'
+    document.body.appendChild(link).click()
+  })
+  expect(await (await download).failure()).toBeNull()
+  await expect(page.locator('html')).toHaveAttribute('data-pending', 'true')
+  expect(await page.evaluate(() => window.muonStartup?.pending())).toBe(true)
+  site.release()
+  await expectLateHandoff(page, site, 1)
+})
+
+// Playwright disables Chromium's back-forward cache by default.
+const cacheTest = test.extend({
+  launchOptions: async ({ launchOptions }, use) => {
+    await use({ ...launchOptions, ignoreDefaultArgs: ['--disable-back-forward-cache'] })
+  }
+})
+
+cacheTest('a back-forward cache return resumes startup in the original document', async ({ page, site }) => {
+  site.hold = 'entry'
+  await observeHints(page)
+  await page.goto(site.url, { waitUntil: 'commit' })
+  await waitForFiles(page, site, ['entry'])
+  // Let the network finish so the page is cacheable. Release main on restoration.
+  await page.evaluate(() => {
+    const state = document.documentElement.dataset
+    const pending = () => String(window.muonStartup?.pending())
+    window.addEventListener('beforeunload', () => { state.leaving = pending() })
+    window.addEventListener('pagehide', () => { state.hiddenPending = pending() })
+    window.muonAppMayStart = new Promise(resolve => {
+      window.addEventListener('pageshow', event => {
+        if (!event.persisted) return
+        state.restored = pending()
+        resolve()
+      })
+    })
+  })
+  site.release()
+  await page.waitForLoadState('networkidle')
+  expect(await page.evaluate(() => window.muonStartup?.pending())).toBe(true)
+  await page.goto(new URL('/away', site.url).href)
+  await page.goBack({ waitUntil: 'commit' })
+  await expect(page.locator('html')).toHaveAttribute('data-restored', 'true')
+  await expect(page.locator('html')).toHaveAttribute('data-leaving', 'true')
+  await expect(page.locator('html')).toHaveAttribute('data-hidden-pending', 'false')
+  await expect(page.getByTestId('header-stop')).toBeVisible()
+  await expect(page.locator('.v-application')).toHaveCount(1)
+  await expect(page.locator('#muon-loader, .muon-stuck')).toHaveCount(0)
+  expect(site.documents).toBe(1)
+})
 
 for (const loss of ['storage off', 'second loss', 'press', 'offline indication']) {
   test(`${loss} offers retry until late main takes over`, async ({ page, site }) => {
