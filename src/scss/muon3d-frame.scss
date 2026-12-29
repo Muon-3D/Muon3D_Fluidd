@@ -1039,9 +1039,11 @@
   }
 
   @media (height < 320px) {
-    // A connection submenu can replace the stop, and a tile can lack one.
+    // A connection submenu can replace the stop. TileActions without an
+    // entry still sets 10001 inline but omits the menu-with-stop class.
     .muon-shell .home-card-menu[data-pinned],
-    .muon-shell .v-menu__content.menu-with-stop {
+    .muon-shell .v-menu__content.menu-with-stop,
+    .muon-shell:has(.stop-notice) > :where(.v-menu__content:has([data-action] .v-list-item__icon)) {
       z-index: 9999 !important;
     }
 

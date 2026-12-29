@@ -349,6 +349,21 @@ describe('KAN-14806 notice strip', () => {
     expect(style('.v-dialog__content').zIndex).toBe('')
   })
 
+  it('keeps detached printer actions without a menu-with-stop class below the notice', () => {
+    app.insertAdjacentHTML('beforeend', `<div class="v-menu__content menuable__content__active">
+      <div class="v-list"><div class="v-list-item" data-action="open"><div class="v-list-item__icon"></div></div></div>
+    </div>`)
+    const menu = app.querySelector('.v-menu__content')!
+    expect(getComputedStyle(menu).zIndex).toBe('')
+    sheet.textContent = withHas(true, false, true)
+    expect(getComputedStyle(menu).zIndex).toBe('9999')
+    menu.insertAdjacentHTML('afterbegin', '<button class="menu-estop" data-action="estop"></button>')
+    expect(getComputedStyle(menu).zIndex).toBe('10001')
+    menu.querySelector('.menu-estop')!.remove()
+    app.querySelector('.stop-notice')!.remove()
+    expect(getComputedStyle(menu).zIndex).toBe('')
+  })
+
   it('keeps a connection panel or a tile with no stop below the verdict', () => {
     sheet.textContent = withHas(true, false, true)
     app.insertAdjacentHTML('beforeend', `<div class="home-card-menu" data-pinned></div>

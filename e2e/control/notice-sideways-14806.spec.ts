@@ -132,15 +132,18 @@ for (const [width, height] of sizes) {
 test.describe('short screen with a notice', () => {
   test.use({ viewport: { width: 568, height: 208 } })
 
-  test('search stays put as typing adds and removes the stop row', async ({ page, open }) => {
+  test.beforeEach(async ({ page, open }) => {
     const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     printer.state.dropOn['printer.emergency_stop'] = true
     await page.route('**/printer/emergency_stop*', route => route.abort())
     await open('/wifi')
+    await headerStop(page).tap()
+    await expect(page.getByTestId('stop-try-again')).toBeVisible()
+  })
+
+  test('search stays put as typing adds and removes the stop row', async ({ page }) => {
     const stop = headerStop(page)
-    await stop.tap()
     const retry = page.getByTestId('stop-try-again')
-    await expect(retry).toBeVisible()
     await page.keyboard.press('Control+k')
     const bar = page.getByTestId('command-bar')
     const input = bar.locator('input')
@@ -163,6 +166,37 @@ test.describe('short screen with a notice', () => {
     await row.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
     await whole(row, 38)
     await whole(retry, 40)
+  })
+
+  test('notice buttons take the press over a printer menu without a stop', async ({ page }) => {
+    // Exercise TileActions with its optional entry omitted. Keep Vuetify's
+    // inline layer and put the menu across both buttons to force overlap.
+    await page.evaluate(async () => {
+      const { default: TileActions } = await import(/* @vite-ignore */ ['', 'src', 'components', 'printers', 'TileActions.vue'].join('/'))
+      const app = document.querySelector('.muon-shell')!
+      const tile = new TileActions({
+        parent: (app as any).__vue__,
+        propsData: { name: 'M1', actions: [{ id: 'connect', label: 'Connect', icon: '$lan' }] }
+      })
+      app.append(tile.$mount().$el)
+      tile.open = true
+    })
+    const menu = page.locator('.v-menu__content.menuable__content__active:has([data-action="connect"])')
+    await expect(menu).toBeVisible()
+    await expect(menu.locator('[data-action="estop"]')).toHaveCount(0)
+    await menu.evaluate(el => {
+      Object.assign((el as HTMLElement).style, { position: 'fixed', inset: '56px 0 0', maxWidth: 'none' })
+    })
+    const close = page.getByTestId('stop-close')
+    for (const button of [page.getByTestId('stop-try-again'), close]) {
+      await expect.poll(() => button.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        const hits = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return el.contains(hits[0]) && hits.some(hit => hit.matches('.v-menu__content.menuable__content__active'))
+      })).toBe(true)
+    }
+    await close.tap()
+    await expect(page.getByTestId('stop-notice')).toHaveCount(0)
   })
 })
 
