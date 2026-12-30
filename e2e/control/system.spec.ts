@@ -65,9 +65,10 @@ const klipperRow = (page: import('@playwright/test').Page, tid: string) => ({
   }
 })
 
-const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog').last()
-const ok = (page: import('@playwright/test').Page) => page.getByRole('dialog').getByTestId('confirm-ok').last().click()
-const cancel = (page: import('@playwright/test').Page) => page.getByRole('dialog').getByTestId('confirm-cancel').last().click()
+/** The question in the restart card (KAN-15200): not a dialog over the page. */
+const dialog = (page: import('@playwright/test').Page) => page.getByTestId('system-question')
+const ok = (page: import('@playwright/test').Page) => page.getByTestId('system-question-yes').click()
+const cancel = (page: import('@playwright/test').Page) => page.getByTestId('system-question-no').click()
 
 test.describe('System', () => {
   test('is tiles: Restart and Shut down with the Klipper restarts under Advanced, the host, the load, the boards, programs with a ··· menu, and the logs', async ({ page, open }) => {
@@ -140,9 +141,9 @@ test.describe('System', () => {
     await expect(page.getByTestId('system-restart')).toContainText('Not while a heater is on or still hot.')
     for (const row of ['system-restart-klipper', 'system-firmware-restart']) {
       await klipperRow(page, row).click()
-      const question = page.getByTestId('confirm').filter({ hasText: 'The printer is busy or heating.' })
+      const question = dialog(page).filter({ hasText: 'The printer is busy or heating.' })
       await expect(question).toBeVisible()
-      await question.getByTestId('confirm-cancel').click()
+      await cancel(page)
       await expect(question).toHaveCount(0)
     }
     expect(sent(printer)).toEqual([])
@@ -194,7 +195,7 @@ test.describe('System', () => {
     await runsFor(page, () => uptime)
     await open('/system')
     await page.getByTestId('system-reboot').click()
-    await expect(page.getByRole('dialog', { name: /^Restart .+\?$/ })).toBeVisible()
+    await expect(dialog(page).filter({ hasText: /Restart .+\?/ })).toBeVisible()
     await expect(dialog(page)).toContainText('1 to 2 minutes')
     await expect(dialog(page)).toContainText('switch it off and on at the printer')
     expect(sent(printer)).toEqual([])
@@ -231,13 +232,13 @@ test.describe('System', () => {
       await bar.getByRole('textbox').fill(words)
       await bar.getByText(words, { exact: true }).click()
       await expect(page).toHaveURL(/\/system$/)
-      await expect(page.getByRole('dialog', { name })).toBeVisible()
+      await expect(dialog(page).getByRole('heading', { name })).toBeVisible()
       await cancel(page)
     }
     // Opened again later, the page asks nothing by itself.
     await open('/system')
     await expect(page.getByTestId('system-reboot')).toBeEnabled()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(dialog(page)).toHaveCount(0)
     expect(sent(printer)).toEqual([])
   })
 
@@ -263,7 +264,7 @@ test.describe('System', () => {
       await runsFor(page, () => 1)
       await open('/system')
       await page.getByTestId('system-reboot').click()
-      await expect(page.getByRole('dialog', { name: /^Restart .+\?$/ })).toBeVisible()
+      await expect(dialog(page).filter({ hasText: /Restart .+\?/ })).toBeVisible()
       expect(asked).toEqual([])
       await ok(page)
       const run = page.getByTestId('system-run-computer')
@@ -346,14 +347,17 @@ test.describe('System', () => {
     })
   })
 
-  test('while printing, Restart and Shut down are refused in plain words', async ({ page, open }) => {
+  test('while printing, Restart and Shut down are offered and ask first, saying what is lost (KAN-15200)', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')
-    await expect(page.getByTestId('system-reboot')).toBeDisabled()
-    await expect(page.getByTestId('system-shutdown')).toBeDisabled()
-    await expect(page.getByTestId('system-refused-computer')).toHaveText('Not while printing: it would stop the print. Wait for it to finish, or cancel it first.')
-    await expect(page.getByTestId('system-refused-shutdown')).toContainText('Not while printing')
-    await page.getByTestId('system-reboot').click({ force: true })
+    await expect(page.getByTestId('system-reboot')).toBeEnabled()
+    await expect(page.getByTestId('system-shutdown')).toBeEnabled()
+    await expect(page.getByTestId('system-refused-computer')).toHaveCount(0)
+    await page.getByTestId('system-reboot').click()
+    await expect(dialog(page)).toContainText("M1_bracket stops at 44% and can't be resumed")
+    await expect(page.getByTestId('system-question-no')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
     expect(sent(printer)).toEqual([])
   })
 
@@ -361,10 +365,10 @@ test.describe('System', () => {
     const printer = await system(page, PRINTING)
     await open('/system')
     await klipperRow(page, 'system-restart-klipper').click()
-    await expect(page.getByRole('dialog', { name: /^Restart Klipper on .+ during the print\?$/ })).toBeVisible()
+    await expect(dialog(page).getByRole('heading', { name: /^Restart Klipper on .+ during the print\?$/ })).toBeVisible()
     await expect(dialog(page)).toContainText("M1_bracket stops at 44% and can't be resumed")
-    await expect(dialog(page).getByTestId('confirm-ok')).toHaveText('Stop print and restart')
-    await expect(dialog(page).getByTestId('confirm-cancel')).toHaveText('Keep printing')
+    await expect(page.getByTestId('system-question-yes')).toHaveText('Stop print and restart')
+    await expect(page.getByTestId('system-question-no')).toHaveText('Keep printing')
     await cancel(page)
     expect(sent(printer)).toEqual([])
 
@@ -377,7 +381,7 @@ test.describe('System', () => {
     const printer = await system(page, { extruder: { temperature: 34, target: 0 } })
     await open('/system')
     await page.getByTestId('system-shutdown').click()
-    await expect(page.getByRole('dialog', { name: /Shut down .*\?/ })).toBeVisible()
+    await expect(dialog(page).getByRole('heading', { name: /Shut down .*\?/ })).toBeVisible()
     await expect(dialog(page)).toContainText('Hotend is 34 °C: safe to shut down.')
     expect(sent(printer)).toEqual([])
     await ok(page)
@@ -409,7 +413,7 @@ test.describe('System', () => {
     await page.getByTestId('system-svc-menu-klipper').click()
     await expect(page.getByTestId('system-svc-log-klipper')).toBeVisible()
     await page.getByTestId('system-svc-stop-klipper').click()
-    await expect(page.getByRole('dialog', { name: 'Stop klipper?' })).toBeVisible()
+    await expect(dialog(page).getByRole('heading', { name: 'Stop klipper?' })).toBeVisible()
     await cancel(page)
     expect(sent(printer)).toEqual([])
 

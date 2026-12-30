@@ -139,7 +139,7 @@ const run = (page: Page) => page.getByTestId('system-run-shutdown')
 
 async function waitForCooling (page: Page) {
   await page.getByTestId('system-shutdown').click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Shut down', exact: true }).click()
+  await page.getByTestId('system-question-yes').click()
   await expect(run(page)).toHaveAttribute('data-phase', 'cooling')
 }
 

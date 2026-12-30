@@ -144,8 +144,7 @@ export const LEAVE_STUCK_MS = 30_000
  */
 export const RESTART_WORDS = {
   confirm: "Everything on it restarts. It is away for 1 to 2 minutes and comes back by itself; this page waits for it. If it isn't back after 5 minutes, somebody has to switch it off and on at the printer.",
-  noteAsks: 'Restart and Shut down work only while the printer is at rest: not while it prints, moves, heats, updates or is still hot. A Klipper restart during a print asks first and says that the print will stop.',
-  noteTells: 'Restart and Shut down are refused while printing. A Klipper restart during a print asks first and says that the print will stop.',
+  note: 'When a print would stop, Restart, Shut down and the Klipper restarts ask first and say so.',
   asking: 'Asking the printer…',
   running: 'Restarting',
   runningLine: 'Usually 1 to 2 minutes. This page waits for it.',

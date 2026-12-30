@@ -128,14 +128,14 @@ test('a question that names a printer is only for that printer: if another is op
     await router.push(`${prefix}/system`)
   }, PRINTER)
   await page.getByTestId('system-reboot').click()
-  const dialog = page.getByTestId('confirm')
+  const dialog = page.getByTestId('system-question')
   await expect(dialog).toContainText(/Restart .+\?/)
   // A shortcut or Back opens another printer while the question is open.
   await page.evaluate(async () => {
     const { cloudState } = await import(/* @vite-ignore */ new URL('/src/services/muon-cloud/state.ts', location.origin).href)
     cloudState.activePrinterId = 'another-printer'
   })
-  await dialog.getByTestId('confirm-ok').click()
+  await dialog.getByTestId('system-question-yes').click()
   // The page's own words for it since KAN-13065: the connection, or the printer, changed under the question.
   await expect(page.getByText(/so nothing was sent/)).toBeVisible()
   expect(asked).toEqual([])

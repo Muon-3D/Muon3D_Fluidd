@@ -44,14 +44,14 @@ test('over Bluetooth the printer is asked through muon-link, and its refusal is 
   const message = 'Pair this device with the printer first, or restart it from its home network.'
   await openSystem(page, { level: 0, components: ['muon_restart'], restart: { status: 403, body: { detail: { code: 'paired_only', message } } } })
   await page.getByTestId('system-reboot').click()
-  await page.getByRole('dialog').getByTestId('confirm-ok').last().click()
+  await page.getByTestId('system-question-yes').click()
   const run = page.getByTestId('system-run-computer')
   await expect(run).toContainText(message)
   expect(await restarts(page)).toEqual(['POST /muon-link/restart 0'])
 
   await fake(page, s => { s.restart = { status: 202, body: { restarting: true, starts_in_s: 2 } } })
   await page.getByTestId('system-reboot').click()
-  await page.getByRole('dialog').getByTestId('confirm-ok').last().click()
+  await page.getByTestId('system-question-yes').click()
   await expect(run).toHaveAttribute('data-phase', 'running')
   await expect(run).toContainText('Usually 1 to 2 minutes')
 })

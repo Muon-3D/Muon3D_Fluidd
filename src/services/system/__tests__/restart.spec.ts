@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, hostRefusal, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took
+  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS
 } from '../restart'
+import { RESTART_WORDS } from '../printer-restart'
 
 describe('System restart rows', () => {
   it('are Restart and Shut down, with the two Klipper restarts under Advanced', () => {
@@ -18,10 +19,16 @@ describe('System restart rows', () => {
     expect(advanced).toEqual([])
   })
 
-  it('refuse the computer while printing or paused, in plain words', () => {
-    expect(hostRefusal(false)).toBeNull()
-    expect(hostRefusal(true)).toMatch(/^Not while printing: it would stop the print/)
-    expect(hostRefusal(false, true)).toMatch(/paused/)
+  it("KAN-15200: never refuses because of a print, a pause or an unknown state ('it should never block if I want to restart klipper, it should just prompt me')", () => {
+    expect(UNKNOWN_PRINT_WARNING).toBe("We can't tell if it's printing. A print would stop and couldn't be resumed.")
+    expect(RESTART_WORDS.note).toBe('When a print would stop, Restart, Shut down and the Klipper restarts ask first and say so.')
+    expect(ANSWER_TOO_LATE).toBe('Nothing was sent: the answer came too late. Press it again.')
+    expect(YES_LASTS_MS).toBe(3000)
+  })
+
+  it('KAN-15200: a yes is sent within 3 s or not at all', () => {
+    expect(yesInTime(1000, 1000 + 2999)).toBe(true)
+    expect(yesInTime(1000, 1000 + 3001)).toBe(false)
   })
 
   it('warn that a restart during a print stops it, and where', () => {

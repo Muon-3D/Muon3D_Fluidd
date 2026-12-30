@@ -40,14 +40,19 @@ export function restartLayout (canControlHost: boolean): RestartLayout {
   return { main: RESTART_ROWS.filter(row => !advanced.includes(row)), advanced }
 }
 
-/** Why the computer can't be restarted or shut down now; null when it can. */
-export function hostRefusal (printing: boolean, paused = false): string | null {
-  if (printing) return 'Not while printing: it would stop the print. Wait for it to finish, or cancel it first.'
-  if (paused) return 'Not while a print is paused: it would lose the print. Resume or cancel it first.'
-  return null
+/** How long a yes stays good: it is sent within this, or not at all. */
+export const YES_LASTS_MS = 3000
+
+export function yesInTime (yesAt: number, now = Date.now()): boolean {
+  return now - yesAt <= YES_LASTS_MS
 }
 
-/** While printing, a Klipper restart stops the print: what the confirm says. */
+export const ANSWER_TOO_LATE = 'Nothing was sent: the answer came too late. Press it again.'
+
+/** Said instead of what is lost when it isn't known whether a print is on the printer. */
+export const UNKNOWN_PRINT_WARNING = "We can't tell if it's printing. A print would stop and couldn't be resumed."
+
+/** A restart or shut down during a print stops it: what the question says. */
 export function printStopWarning (file: string | null, progress: number | null): string {
   const what = file ? file.replace(/\.gcode$/i, '') : 'The print'
   const at = progress !== null && Number.isFinite(progress) ? ` at ${Math.round(progress * 100)}%` : ''
