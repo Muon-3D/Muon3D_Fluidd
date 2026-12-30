@@ -82,7 +82,7 @@ import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import { materialChoices, type MaterialChoice } from '@/services/control/model'
 import { EventBus } from '@/eventBus'
-import { askOnSystemPage } from '@/services/system/restart'
+import { leadToSystem } from '@/services/system/lead'
 import { quickActions, type QuickAction } from '@/services/quick-actions/model'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 
@@ -167,8 +167,7 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
   /** Restart asks first: on the System page while the printer is busy or hot, otherwise in sendTypedGcode. When it is refused, say why. */
   async restart () {
     if (this.restartAsksOnSystem) {
-      askOnSystemPage('klipper', activeSlug())
-      this.$router.push(scopedPath('/system', activeSlug())).catch(() => {})
+      leadToSystem(this.$router, 'klipper')
       return
     }
     if (await this.sendTypedGcode('RESTART')) return
