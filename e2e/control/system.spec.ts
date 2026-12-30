@@ -276,8 +276,8 @@ test.describe('System', () => {
       await expect(dialog(page)).toContainText("M1_bracket stops at 44% and can't be resumed")
       await cancel(page)
       expect(sent(printer)).toEqual([])
-      await open('/')
     }
+    // The first from another page; the next ones with this page already open.
     for (const [words, name] of [
       ['Restart Klipper', /^Restart Klipper on .+ during the print\?$/],
       ['Firmware restart', /^Restart Klipper and the boards on .+ during the print\?$/],
