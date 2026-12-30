@@ -733,3 +733,15 @@ it.each(['printing', 'paused', 'error'] as const)('KAN-14760: a new printer that
   expect(page.found[0].state).toBe(health)
   expect(page.printingNow).toHaveLength(health === 'error' ? 0 : 1)
 })
+
+it.each(['printing', 'paused', 'error'] as const)('KAN-14952: a saved printer that says it is new and reports %s shows that, not set-up', health => {
+  const own = (now: DirectoryEntry['health']) => entry('local:m', { health: now, saved: [{ name: 'Mallow', apiUrl: 'http://10.42.0.1', socketUrl: '', active: true }] as never })
+  const state = (now: DirectoryEntry['health']) => printersPage(sources({ directory: { cloud: [], local: [own(now)], found: [] } })).groups.flatMap(g => g.tiles)[0].state
+  noteFoundNew('http://10.42.0.1', '8a7f')
+  try {
+    expect(state('online')).toBe('new')
+    expect(state(health)).toBe(health)
+  } finally {
+    printerIsReady('http://10.42.0.1')
+  }
+})

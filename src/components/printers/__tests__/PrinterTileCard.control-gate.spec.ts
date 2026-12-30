@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import PrinterTileCard from '../PrinterTileCard.vue'
+import TileActions from '../TileActions.vue'
 
 // The flag-off tile card's Pause/Resume follows the card menu's allow-list (KAN-9770): operator and owner only, hidden otherwise (KAN-10019).
 const tileFor = (state: string, cloud: unknown) => ({
@@ -55,7 +56,8 @@ it('KAN-14835: no quick Start for an aged idle reading', async () => {
   expect(primary(card).exists()).toBe(false)
 })
 
-it.each(['nearby', 'locked', 'error', 'new'])('KAN-14835: quick Start opens files when %s', async state => {
+// A printer not set up yet offers Set up, not Start (KAN-14952, ruled by h-cos).
+it.each(['nearby', 'locked', 'error'])('KAN-14835: quick Start opens files when %s', async state => {
   const card = mount(state, undefined)
   await primary(card).trigger('click')
   expect(card.emitted('quick-action')).toEqual([['start']])
@@ -73,4 +75,18 @@ it('KAN-14835: quick Resume stays disabled for the last pause', async () => {
   await card.setProps({ tile: { name: 'M1', state: 'paused', stale: true, entry: {} } })
   expect(primary(card).attributes('disabled')).toBeDefined()
   expect(primary(card).text()).toContain('once the printer answers')
+})
+
+it('KAN-14952: a printer not set up offers Set up as its one main button, with no quick Start and its menu', async () => {
+  const card = mount('new', undefined)
+  const entry = { section: 'local' }
+  await card.setProps({ tile: { name: 'M1', state: 'new', entry } })
+  const buttons = card.findAll('[data-tid="card-quick-actions"] button')
+  expect(buttons).toHaveLength(1)
+  expect(buttons.at(0).attributes('data-tid')).toBe('card-set-up')
+  expect(primary(card).exists()).toBe(false)
+  // The menu holds the stop, as on every tile.
+  expect(card.findComponent(TileActions).props('entry')).toEqual(entry)
+  await buttons.at(0).trigger('click')
+  expect(card.emitted('open')).toHaveLength(1)
 })

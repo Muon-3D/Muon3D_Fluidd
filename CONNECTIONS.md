@@ -651,6 +651,7 @@ The following expectations now distinguish the list from a reply, with no change
 - KAN-14835 extends “KAN-14760: an affected installed version cannot start a queued update” with earlier builds and the last second before the fix. An explicit exception belongs to one build pair.
 - KAN-14835 registers address-check.spec.ts in suite.json. The console enforces the shared rate limit. Control asks only for the open printer with a working relay after the matching secure name fails.
 - The stop keeps every route during the check and DNS wait. A press and its final identity check hold off the address check, which is new. When Auto changes over is not changed by them: a running stop holds every change of way, as before. The browser restrictions in KAN-14567 still apply.
+- “KAN-14835: quick Start opens files when %s” no longer covers 'new' (KAN-14952, allowed by h-cos: a printer not set up offers Set up, not Start).
 
 ## KAN-14760 · When Control connects, falls back and holds a way is as before
 

@@ -544,6 +544,7 @@ src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Resume stays disabled for the last pause
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Start opens files when %s
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Start remains for a current answer without print stats
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14952: a printer not set up offers Set up as its one main button, with no quick Start and its menu
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: keeps Start for a viewer: the gate only covers Pause and Resume
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: leaves a non-cloud (LAN) entry alone: %s stays
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: shows ${label} to a %s
