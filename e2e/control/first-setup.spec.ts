@@ -389,7 +389,7 @@ test.describe('while the printer in set-up calibrates', () => {
       await servedByNewPrinter(page, printer)
       await page.goto(`${HOTSPOT}${path}`)
       await ready(page)
-      await expect(page.getByTestId('setup-moving')).toContainText("The printer is moving. To stop it, use the stop on the printer's screen.")
+      await expect(page.getByTestId('setup-moving')).toContainText('The printer is moving. To stop it, open the printer page.')
       await expect(page.getByTestId('setup-estop')).toHaveCount(0)
       await shot(page, `9-moving${path.replace(/\//g, '-')}`)
       await page.getByTestId('setup-moving-open').click()
