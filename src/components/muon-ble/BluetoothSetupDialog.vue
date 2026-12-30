@@ -7,6 +7,15 @@
     close-tid="ble-setup-close"
     @close="open = false"
   >
+    <template #stop>
+      <setup-stop
+        :client="stopClient"
+        :lan="lan"
+        :printer-id="differed ? '' : printer.endpointId || ''"
+        :active="open"
+        :name="shortName"
+      />
+    </template>
     <!-- setup-ble-connecting -->
     <div
       v-if="phase === 'connecting'"
@@ -23,7 +32,7 @@
           :busy="settle.pending ? $t('app.muon.setup.connecting.preparing').toString() : 'Connecting…'"
         />
         <p class="muon-ble-setup__body muon-ble-setup__after">
-          This computer stays on its own network and talks to {{ shortName }} over Bluetooth.
+          {{ slow ? $t('app.muon.setup.compare.connecting_slow') : `This computer stays on its own network and talks to ${shortName} over Bluetooth.` }}
         </p>
         <template #footer>
           <app-btn
@@ -38,34 +47,126 @@
       </setup-step-card>
     </div>
 
-    <!-- setup-ble-compare -->
+    <!-- The printer has not let this page set it up yet. -->
+    <setup-gate-card
+      v-else-if="phase === 'gate' && gate"
+      flat
+      :gate="gate"
+      :name="shortName"
+      :busy="asking"
+      data-tid="setup-ble-gate"
+      @again="compare"
+    >
+      <template #footer>
+        <v-btn
+          text
+          data-tid="ble-gate-wifi"
+          @click="useOtherWay"
+        >
+          Use its Wi-Fi instead
+        </v-btn>
+      </template>
+    </setup-gate-card>
+
+    <!-- setup-ble-compare: the person looks at the printer's screen, and says what is there -->
     <div
       v-else-if="phase === 'compare'"
       data-tid="setup-ble-compare"
     >
       <setup-step-card
+        v-if="!code"
         flat
-        title="Check the code"
-        :sub="`${shortName}'s screen shows six characters. They must be the same as these.`"
+        :title="$t('app.muon.setup.compare.title').toString()"
       >
-        <bluetooth-code-boxes
-          :code="code"
-          data-tid="ble-sas"
+        <p
+          class="muon-ble-setup__body"
+          role="status"
+          data-tid="ble-sas-getting"
+        >
+          <v-progress-circular
+            indeterminate
+            size="14"
+            width="2"
+          />
+          {{ $t('app.muon.setup.compare.getting', { name: shortName }) }}
+        </p>
+      </setup-step-card>
+      <setup-step-card
+        v-else
+        flat
+        :title="$t('app.muon.setup.compare.title').toString()"
+        :sub="$t(code.length === 6 ? 'app.muon.setup.compare.waiting_six' : 'app.muon.setup.compare.waiting', { name: shortName }).toString()"
+      >
+        <setup-screen-picture
+          code
+          :lines="shownCode.split(' ')"
+          :label="$t('app.muon.setup.compare.picture', { code: shownCode }).toString()"
         />
+        <p
+          class="muon-ble-setup__question"
+          data-tid="ble-sas"
+          role="img"
+          :aria-label="code.split('').join(' ')"
+        >
+          {{ $t('app.muon.setup.compare.ask', { code: shownCode }) }}
+        </p>
+        <p class="muon-ble-setup__body">
+          {{ slow ? $t('app.muon.setup.compare.late') : $t('app.muon.setup.compare.why') }}
+        </p>
         <template #footer>
+          <v-btn
+            text
+            class="setup-step__back"
+            data-tid="ble-sas-dark"
+            @click="useOtherWay"
+          >
+            {{ $t('app.muon.setup.compare.dark') }}
+          </v-btn>
           <v-btn
             text
             data-tid="ble-sas-mismatch"
             @click="theyDiffer"
           >
-            They don't match
+            {{ $t('app.muon.setup.compare.no') }}
           </v-btn>
           <app-btn
             color="primary"
             data-tid="ble-sas-match"
             @click="theyMatch"
           >
-            They match
+            {{ $t('app.muon.setup.compare.yes') }}
+          </app-btn>
+        </template>
+      </setup-step-card>
+    </div>
+
+    <!-- No characters: this way ends here, and the printer's own Wi-Fi is the way on. -->
+    <div
+      v-else-if="phase === 'no-code'"
+      data-tid="setup-ble-no-code"
+    >
+      <setup-step-card
+        flat
+        :title="$t(`app.muon.setup.compare.${noCode}_title`, { name: shortName }).toString()"
+      >
+        <p class="muon-ble-setup__body">
+          {{ $t(`app.muon.setup.compare.${noCode}_body`) }}
+        </p>
+        <template #footer>
+          <v-btn
+            v-if="canRetry"
+            text
+            data-tid="ble-code-again"
+            @click="connect"
+          >
+            {{ $t('app.muon.setup.gate.again') }}
+          </v-btn>
+          <app-btn
+            color="primary"
+            data-tid="ble-code-wifi"
+            @click="useOtherWay"
+          >
+            Use its Wi-Fi instead
           </app-btn>
         </template>
       </setup-step-card>
@@ -94,7 +195,7 @@
           </v-btn>
           <app-btn
             color="primary"
-            @click="phase = 'hotspot'"
+            @click="useOtherWay"
           >
             Use its Wi-Fi instead
           </app-btn>
@@ -181,16 +282,11 @@
       v-else-if="phase === 'hotspot'"
       data-tid="setup-ble-hotspot"
     >
-      <setup-step-card
+      <setup-own-wifi
         flat
-        :title="`Set ${shortName} up on its Wi-Fi`"
-        :sub="`Or scan the QR code on ${shortName}'s screen with the Muon3D app.`"
-      >
-        <ol class="muon-ble-setup__steps">
-          <li>Join the Wi-Fi network <strong>{{ hotspotName }}</strong> on this computer.</li>
-          <li>Open <strong>http://10.42.0.1/setup</strong>.</li>
-        </ol>
-      </setup-step-card>
+        :name="shortName"
+        :hint="printer.localName"
+      />
     </div>
 
     <!-- After "They match": the steps, over the same connection. -->
@@ -202,6 +298,7 @@
         :client="client"
         over-bluetooth
         @installing="installing = true"
+        @pressed="finish"
       >
         <template #done>
           <p class="muon-ble-setup__body">
@@ -271,30 +368,39 @@
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import BluetoothSheet from './BluetoothSheet.vue'
-import BluetoothCodeBoxes from './BluetoothCodeBoxes.vue'
 import BluetoothPrinterRow from './BluetoothPrinterRow.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
+import SetupGateCard from '@/components/muon-setup/SetupGateCard.vue'
+import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
+import SetupScreenPicture from '@/components/muon-setup/SetupScreenPicture.vue'
+import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
 import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
-import { applyState, resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
+import { groupedCharacters } from '@/services/muon-setup/compare'
+import { applyState, resetSetupState, setLocal, setupState, type SetupGate } from '@/services/muon-setup/state'
 import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS } from '@/services/muon-setup/types'
 
-type Phase = 'connecting' | 'compare' | 'mismatch' | 'failed' | 'hotspot' | 'setup' | 'lost'
+type Phase = 'connecting' | 'gate' | 'compare' | 'no-code' | 'mismatch' | 'failed' | 'hotspot' | 'setup' | 'lost'
+
+/** The radio's own limits are shorter (link.ts); this one is for what comes after it, which has none. */
+const CONNECT_LIMIT_MS = 75000
+/** A wait this long gets a line on what to expect, or on what else to do. */
+const SLOW_AFTER_MS = 15000
 
 /**
  * Setup over Bluetooth from the hosted page (ADR 0032 D7; WS-16 batch 8's
  * `setup-ble-*` screens, in Fluidd's dialog). The computer stays on its own
- * network. Nothing but reads of the setup state goes to the printer until the
- * person says the codes match; those reads also keep the code on the
- * printer's screen.
+ * network. Until the person has said that the characters are the same on the
+ * printer's screen, the printer hears only that this page is there: reads, its
+ * claim and the comparison itself. Nothing of the person, and no step.
  *
  * Laid out as the Bluetooth sheet (v3 `bluetooth` storyboard): step 1 finds
  * the printer and checks the code, step 2 is setup's own steps over the same
  * connection, step 3 is the printer set up.
  */
-@Component({ components: { BluetoothSheet, BluetoothCodeBoxes, BluetoothPrinterRow, SetupStepCard, SetupWifiSteps } })
+@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
 export default class BluetoothSetupDialog extends Vue {
   @VModel({ type: Boolean })
     open!: boolean
@@ -309,13 +415,39 @@ export default class BluetoothSetupDialog extends Vue {
   @Prop({ type: Function, default: connectForSetup })
   readonly connector!: typeof connectForSetup
 
+  /** This printer's way on this network, where the page has proven one: the stop goes there too. */
+  @Prop({ type: Object, default: null })
+  readonly lan!: SetupClient | null
+
+  /** The full id of the printer that was chosen, where one was: no other is set up here. */
+  @Prop({ type: String, default: '' })
+  readonly wanted!: string
+
+  private isAnother (printerId: string): boolean {
+    return !!this.wanted && printerId.toLowerCase() !== this.wanted.toLowerCase()
+  }
+
   phase: Phase = 'connecting'
   /** An update was started over this link: the printer restarts and the link ends. */
   installing = false
   updateRestart = false
   failure: BleSetupFailure | null = null
   code = ''
+  /** The printer has characters, they only did not come: the same way may be tried again. */
+  canRetry = false
+  /** The claim is on its way. */
+  asking = false
+  /** This wait has gone on for a while. */
+  slow = false
+  private slowTimer: ReturnType<typeof setTimeout> | null = null
+  private limitTimer: ReturnType<typeof setTimeout> | null = null
   client: SetupClient | null = null
+  /** What the stop is told: the last connection that was open. */
+  stopClient: SetupClient | null = null
+  /** The characters were not the same: that device and its id are gone for good. */
+  differed = false
+  /** This connection's: whether the person has compared its characters. */
+  private link = { compared: false }
   private session: BleSetupSession | null = null
   /** Bumped by every attempt, so a late answer from an earlier one is dropped. */
   private attempt = 0
@@ -329,16 +461,25 @@ export default class BluetoothSetupDialog extends Vue {
   private abort: AbortController | null = null
 
   get printerName (): string {
-    return this.printer.display || this.printer.localName || 'Printer'
+    return setupState.state?.printer?.display || this.printer.display || this.printer.localName || 'Printer'
   }
 
   /** "Walnut", as the screens say it. */
   get shortName (): string {
-    return this.printerName.split(' · ')[0]
+    return setupState.state?.printer?.name || this.printerName.split(' · ')[0]
   }
 
-  get hotspotName (): string {
-    return this.printer.localName ? `Muon-${this.printer.localName}` : 'Muon-…'
+  get shownCode (): string {
+    return groupedCharacters(this.code)
+  }
+
+  /** Why there are no characters: they did not come, or this printer has none here. */
+  get noCode (): 'failed' | 'cannot' {
+    return this.canRetry ? 'failed' : 'cannot'
+  }
+
+  get gate (): SetupGate | null {
+    return setupState.gate
   }
 
   get step (): number {
@@ -359,9 +500,31 @@ export default class BluetoothSetupDialog extends Vue {
     this.hangUp()
   }
 
+  /** The start of a wait, or its end. */
+  private waits (on: boolean) {
+    if (this.slowTimer !== null) clearTimeout(this.slowTimer)
+    this.slowTimer = on ? setTimeout(() => { this.slow = true }, SLOW_AFTER_MS) : null
+    this.slow = false
+  }
+
+  /** The printer has answered, or this page has given up on it. */
+  private connected () {
+    if (this.limitTimer !== null) clearTimeout(this.limitTimer)
+    this.limitTimer = null
+  }
+
+  /** The yes at the printer came, or the other device let go: on with the characters. */
+  @Watch('gate')
+  onGate (gate: SetupGate | null) {
+    if (!gate && this.phase === 'gate' && !this.asking) this.compare()
+  }
+
   @Watch('open')
-  onOpen (value: boolean) {
-    if (!value) this.hangUp()
+  async onOpen (value: boolean) {
+    if (value) return
+    // Closed before anything was set: the printer is as new as it was, and free for the next device.
+    if (setupState.state?.state === 'new') await this.client?.release()
+    await this.hangUp()
   }
 
   /** `redial` carries the undecided clock on; a person's own try starts it again. */
@@ -373,15 +536,36 @@ export default class BluetoothSetupDialog extends Vue {
     this.updateRestart = false
     this.phase = 'connecting'
     this.failure = null
+    this.waits(true)
     const expected = this.printer.endpointId
     const abort = new AbortController()
     this.abort = abort
-    const result = await this.connector(this.printer, { signal: abort.signal, settle: this.settle })
+    const link = this.link = { compared: false }
+    // A printer that says it is still preparing is waited for longer (`settle`); one that says nothing at all is not.
+    const limit = () => {
+      if (attempt !== this.attempt) return
+      if (this.settle.pending || this.settle.from !== null) { this.limitTimer = setTimeout(limit, CONNECT_LIMIT_MS); return }
+      this.hangUp()
+      this.failure = 'not-ready'
+      this.phase = 'failed'
+    }
+    this.limitTimer = setTimeout(limit, CONNECT_LIMIT_MS)
+    const result = await this.connector(this.printer, {
+      signal: abort.signal,
+      settle: this.settle,
+      // The stop has this connection from the moment it is open, also while the printer is still preparing.
+      onTransport: (transport, printerId, hangUp) => {
+        if (attempt === this.attempt && !this.isAnother(printerId)) this.stopClient = createSetupClient({ transport, printerId, overBluetooth: true, compared: () => link.compared, hangUp })
+      }
+    })
     if (attempt !== this.attempt) {
       if (result.ok) result.session.close()
       return
     }
+    this.connected()
     if (!result.ok) {
+      // The stop's connection goes with the one that failed: nothing is called sent over it.
+      this.stopClient?.stop()
       // A late advertisement can arrive during the setup probe. Preserve the
       // chooser's Connect intent only while the selected identity still matches.
       const samePrinter = expected && expected === this.printer.endpointId
@@ -392,8 +576,15 @@ export default class BluetoothSetupDialog extends Vue {
       return
     }
     const session = result.session
+    // Nothing is read from it, claimed or sent: not even a stop.
+    if (this.isAnother(session.printerId)) {
+      session.close()
+      this.open = false
+      this.$emit('another')
+      return
+    }
     this.session = session
-    this.code = session.code
+    this.code = ''
     resetSetupState()
     setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
     applyState(session.state, { fromGet: true })
@@ -404,25 +595,79 @@ export default class BluetoothSetupDialog extends Vue {
       this.settle.from ??= Date.now()
       if (setupState.pendingSince !== null) this.settle.pending = true
     }
-    const client = createSetupClient({ transport: session.transport, overBluetooth: true })
+    const client = createSetupClient({ transport: session.transport, printerId: session.printerId, overBluetooth: true, compared: () => link.compared, hangUp: () => { session.close().catch(() => {}) } })
     this.client = client
+    this.stopClient = client
     // Reads only, every 2 s: they carry the code to the printer's screen.
     client.start()
-    this.phase = 'compare'
     session.closed.then(() => this.onDropped(attempt))
+    if (session.state.capabilities?.compare_required) return this.compare()
+    // A printer from before that shows the six characters of the connection itself.
+    this.waits(true)
+    this.code = session.code
+    this.phase = 'compare'
   }
 
-  /** The other ways in: the printer's own Wi-Fi, or the QR code on its screen. Hangs up first. */
+  /** Claims the set-up, which the printer wants first, and gets the characters its screen then shows. */
+  async compare () {
+    const { client, session, attempt } = this
+    if (!client || !session || this.asking) return
+    this.asking = true
+    this.code = ''
+    if (this.phase !== 'gate') this.phase = 'compare'
+    this.waits(true)
+    try {
+      const claimed = await client.claimDriver().catch(() => null)
+      if (attempt !== this.attempt) return
+      if (!claimed?.ok) {
+        this.canRetry = true
+        this.phase = setupState.gate ? 'gate' : 'no-code'
+        return
+      }
+      this.phase = 'compare'
+      const compared = await client.compare({ printer: session.printerId, page: session.pageId })
+      if (attempt !== this.attempt) return
+      if (compared.ok) {
+        this.code = compared.code
+        this.waits(true)
+      } else if (compared.reason === 'changed') {
+        await this.theyDiffer()
+      } else {
+        this.canRetry = compared.reason !== 'unavailable'
+        this.phase = setupState.gate ? 'gate' : 'no-code'
+      }
+    } finally {
+      if (attempt === this.attempt) this.asking = false
+    }
+  }
+
+  /**
+   * The printer's own Wi-Fi, which needs nothing from its screen. This page lets go of the set-up first: nothing was set, so
+   * whichever device goes on there is not asked about.
+   */
   async useOtherWay () {
-    await this.hangUp()
+    const client = this.client
     this.phase = 'hotspot'
+    await client?.release()
+    await this.hangUp()
   }
 
   theyMatch () {
+    this.link.compared = true
+    this.client?.keepToken()
+    this.waits(false)
     this.phase = 'setup'
   }
 
   async theyDiffer () {
+    // Forgotten at once: nothing goes to that device any more, not even a stop.
+    this.differed = true
+    this.client?.forgetToken()
+    this.stopClient?.stop()
+    this.stopClient = null
+    this.client?.stop()
+    this.client = null
+    this.$emit('differed', this.printer)
     await this.hangUp()
     this.phase = 'mismatch'
   }
@@ -432,7 +677,7 @@ export default class BluetoothSetupDialog extends Vue {
     if (attempt !== this.attempt || !this.session) return
     this.client?.stop()
     this.session = null
-    if (this.phase !== 'compare' && this.phase !== 'setup') return
+    if (!['gate', 'compare', 'setup'].includes(this.phase)) return
     // An install restarts the printer, so its link going is expected, not a fault.
     this.updateRestart = this.installing || setupState.state?.op?.kind === 'update_install'
     if (setupState.state?.state === 'complete') {
@@ -459,11 +704,15 @@ export default class BluetoothSetupDialog extends Vue {
 
   async hangUp () {
     this.attempt++
+    this.asking = false
+    this.connected()
+    this.waits(false)
     this.abort?.abort()
     this.abort = null
     if (this.redialTimer !== null) clearTimeout(this.redialTimer)
     this.redialTimer = null
     this.client?.stop()
+    this.stopClient?.stop()
     const session = this.session
     this.session = null
     await session?.close().catch(() => {})
@@ -495,15 +744,12 @@ export default class BluetoothSetupDialog extends Vue {
     margin: 12px 0 0;
   }
 
-  &__steps {
+  &__question {
     margin: 0 0 12px;
-    padding-left: 20px;
-    font-size: var(--m3d-text-sm);
     color: var(--m3d-text);
-
-    li {
-      margin-bottom: 4px;
-    }
+    font-size: 20px;
+    font-weight: var(--m3d-weight-semibold);
+    text-align: center;
   }
 }
 </style>

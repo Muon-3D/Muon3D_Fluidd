@@ -140,7 +140,8 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
   }
 
   get message (): string {
-    return this.routeProblem?.access ? this.routeProblem.line : this.notice ?? activationState.error ?? ''
+    const { error, quietError } = activationState
+    return this.routeProblem?.access ? this.routeProblem.line : this.notice ?? (error === quietError ? null : error) ?? ''
   }
 
   clearMessage () {

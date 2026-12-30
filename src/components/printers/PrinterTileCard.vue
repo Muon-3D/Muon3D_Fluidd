@@ -131,9 +131,21 @@
     <div
       v-if="variant === 'card'"
       class="tile__qa"
+      :class="{ 'tile__qa--always': tile.state === 'new' }"
       data-tid="card-quick-actions"
     >
+      <!-- A new printer has one thing to do with it. -->
       <button
+        v-if="tile.state === 'new'"
+        type="button"
+        class="tile__qa-btn tile__qa-btn--primary"
+        data-tid="card-set-up"
+        @click.stop="$emit('open')"
+      >
+        {{ $t('app.muon.setup.not_set_up.go') }}
+      </button>
+      <button
+        v-else
         type="button"
         class="tile__qa-btn"
         data-tid="card-action-open"
@@ -142,7 +154,7 @@
         Open
       </button>
       <button
-        v-if="!primaryHidden"
+        v-if="!primaryHidden && tile.state !== 'new'"
         type="button"
         class="tile__qa-btn tile__qa-btn--primary"
         :disabled="primaryAction.disabled"
@@ -754,6 +766,7 @@ export default class PrinterTileCard extends Vue {
       opacity: 1;
     }
 
+    .tile__qa--always,
     &:hover .tile__qa,
     &:focus-within .tile__qa {
       opacity: 1;

@@ -9,6 +9,9 @@ import en from '@/locales/en.yaml'
 const client = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
+  release: vi.fn(async () => {}),
+  stopTarget: vi.fn(() => null),
+  learnPrinter: vi.fn(async () => {}),
   get: vi.fn(async () => null),
   post: vi.fn(async () => null),
   options: vi.fn(async () => ({ languages: [] }))
@@ -25,7 +28,7 @@ vi.mock('@/services/muon-setup/route', async importOriginal => {
     setupClientFor: (route: { kind: string } | null) => (route?.kind === 'lan' ? hosted.lan : client)
   }
 })
-vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: vi.fn(async () => hosted.chosen) }))
+vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: vi.fn(async () => hosted.chosen), nearbyState: { printers: [] } }))
 
 type Messages = Record<string, unknown>
 const t = (key: string, params: Record<string, string> = {}): string => {
@@ -172,6 +175,41 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(client.start).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['another printer answers at the page', { kind: 'origin', suffix: '1111' }],
+    ['no way is proven yet', { kind: 'bluetooth', printer: null }]
+  ])('sends the stop to no other printer: %s', async (_name, route) => {
+    hosted.route = route
+    const wrapper = mountPage()
+    await settled(wrapper)
+    await wrapper.find('[data-tid="setup-estop"]').trigger('click')
+    await settled(wrapper)
+    expect(client.stopTarget).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-tid="setup-estop-said"]').text()).toContain('Not sent')
+    wrapper.destroy()
+  })
+
+  it('has the stop at every step, also before Start and before a Bluetooth link', async () => {
+    hosted.route = { kind: 'bluetooth', printer: null }
+    const wrapper = mountPage()
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+  })
+
+  it('a reloaded page goes on with the set-up it holds', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ result: { suffix: '8987' } }) }))
+    client.get.mockImplementation(async () => {
+      setupState.state = { state: 'in_progress', printer: { name: 'Walnut' }, driver: { kind: 'web', client_id: setupState.local.clientId } } as never
+      return setupState.state as never
+    })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    await settled(wrapper)
+    expect(client.start).toHaveBeenCalledTimes(1)
+    wrapper.destroy()
+  })
+
   it('Start set-up starts the muon-setup client and shows the walkthrough', async () => {
     const wrapper = mountPage()
     await settled(wrapper)
@@ -289,16 +327,18 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
   })
 
   describe('hosted Control (KAN-9493)', () => {
-    it('over the LAN: set-up goes to the printer\'s address through the LAN client, not the page\'s', async () => {
+    it('on this network, in a browser without Bluetooth: its own Wi-Fi by name, and no Start that the printer would refuse', async () => {
       hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987' }
       const wrapper = mountPage({ id: '8987' })
       await settled(wrapper)
       expect(wrapper.text()).toContain('Connected on this network')
-      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
-      expect(hosted.lan.start).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="setup-own-wifi-name"]').text()).toContain('starts with Muon- and ends with 8987')
+      setupState.state = { printer: { name: 'Walnut' }, hotspot: { ssid: 'Muon-walnut-8987' } } as never
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-tid="setup-own-wifi-name"]').text()).toContain('Muon-walnut-8987')
       expect(client.start).not.toHaveBeenCalled()
       wrapper.destroy()
-      expect(hosted.lan.stop).toHaveBeenCalledTimes(1)
     })
 
     it('over Bluetooth with a printer already heard: says Found nearby until a link is held, then Connected over Bluetooth', async () => {
@@ -359,6 +399,22 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
 
     const row = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="new-printer-connection"]')
 
+    it('with no route yet, or none any more, the page shows its waiting line and keeps the stop', async () => {
+      // `route` is null on first paint, while the look runs, and again when the page turns to another printer.
+      hosted.route = null
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+      const wrapper = mountPage({ id: '8987', printer: 'a'.repeat(64) })
+      await wrapper.vm.$nextTick()
+      expect(row(wrapper).text()).toContain('Looking for printer 8987')
+      expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+      await wrapper.setProps({ id: '9a7c' })
+      await wrapper.vm.$nextTick()
+      expect(row(wrapper).text()).toContain('Looking for printer 9A7C')
+      expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+      wrapper.destroy()
+    })
+
     it('while the look is still running the row says it is looking, with no tick', async () => {
       hosted.route = null
       vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
@@ -403,5 +459,52 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
       expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
       expect(wrapper.find('[data-tid="new-printer-unreachable"]').text()).toContain("Can't reach this printer")
     })
+  })
+})
+
+describe('another printer at the address', () => {
+  it('gets no stop from this page, and the page says so', async () => {
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    client.learnPrinter.mockImplementationOnce(async () => true as never)
+    const wrapper = mountPage()
+    await settled(wrapper)
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-other-there"]').text()).toContain('Another printer answers at that address')
+    expect((wrapper.vm as any).wayClient).toBeNull()
+    wrapper.destroy()
+    hosted.route = null
+  })
+})
+
+describe('a chosen printer', () => {
+  const CHOSEN = 'ab'.repeat(32)
+  afterEach(() => { vi.unstubAllGlobals(); hosted.route = null })
+
+  it('says that another printer answers where the full id is another, and offers no start', async () => {
+    vi.clearAllMocks()
+    resetSetupState()
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ result: { suffix: '8987', endpoint_id: 'cd'.repeat(32) } }) })))
+    const wrapper = mountPage({ id: '8987', printer: CHOSEN })
+    await settled(wrapper)
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-other-there"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
+    expect((wrapper.vm as any).wayClient).toBeNull()
+    expect(client.start).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('a device on the network with a copied id gets no set-up from this page: no start, no walk, nothing posted', async () => {
+    vi.clearAllMocks()
+    resetSetupState()
+    hosted.route = { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }
+    const wrapper = mountPage({ id: '8987', printer: CHOSEN })
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
+    expect(hosted.lan.start).not.toHaveBeenCalled()
+    expect(client.post).not.toHaveBeenCalled()
+    wrapper.destroy()
   })
 })

@@ -19,15 +19,30 @@ export type SetupStateValue = SetupPhase | 'pending' | 'unknown'
 export const isSettledPhase = (value: unknown): value is SetupPhase =>
   value === 'new' || value === 'in_progress' || value === 'complete'
 
+/**
+ * A printer that has not found out yet whether it is new says `complete`, with not one step done. A printer that is set up
+ * has its language, so the two cannot be taken for each other.
+ */
+export const saysCompleteTooEarly = (doc: { state?: unknown, steps?: { language?: { status?: unknown } } }): boolean =>
+  doc.state === 'complete' && doc.steps?.language?.status === 'pending'
+
 /** A document whose `state` is a string the page cannot act on yet. */
 export const isUndecidedState = (doc: unknown): boolean => {
-  const value = doc && typeof doc === 'object' ? (doc as { state?: unknown }).state : undefined
-  return typeof value === 'string' && !isSettledPhase(value)
+  if (!doc || typeof doc !== 'object') return false
+  const value = (doc as { state?: unknown }).state
+  return typeof value === 'string' && (!isSettledPhase(value) || saysCompleteTooEarly(doc))
 }
 
-/** A document whose `state` is `pending`: a migration decision is being made. */
+/** The printer is still finding out whether it is new: it is preparing, not failing. */
 export const isPendingState = (doc: unknown): boolean =>
   !!doc && typeof doc === 'object' && (doc as { state?: unknown }).state === 'pending'
+
+/** How long `complete` with a pending language is not believed, from the first such answer. */
+export const COMPLETE_GRACE_MS = 15000
+
+/** Whether `doc` is still undecided, `waitedMs` after the first `complete` with a pending language. */
+export const isUndecidedAt = (doc: unknown, waitedMs: number): boolean =>
+  isUndecidedState(doc) && !(waitedMs >= COMPLETE_GRACE_MS && saysCompleteTooEarly(doc as SetupState))
 
 /** How often to ask again while the state is undecided. */
 export const SETTLE_INTERVAL_MS = 2000
@@ -76,10 +91,14 @@ export interface SetupError {
 
 export interface SetupDriver {
   kind: DriverKind;
-  client_id: string;
+  /** Only the page that sent it gets it back; null for every other reader. */
+  client_id: string | null;
   since: number;
   renewed: number;
   lapsed: boolean;
+  /** What it is: `iphone`, `windows`, … Absent before `capabilities.app_setup`. */
+  device?: string | null;
+  person?: string | null;
 }
 
 export interface SetupOp {
@@ -98,7 +117,8 @@ export type LinkState =
   | { phase: 'unavailable' }
   | { phase: 'unlinked' }
   | { phase: 'connecting' }
-  | { phase: 'code', code: string, expires_at: number, url: string }
+  /** `code` and `url` go only to the page that sets the printer up. */
+  | { phase: 'code', code?: string, expires_at: number, url?: string }
   | { phase: 'offer', account: string, authority: string, fingerprint: string }
   | { phase: 'linked', account: string, connected: boolean }
   | { phase: 'failed', message: string }
@@ -165,7 +185,13 @@ export interface SetupState {
   hotspot: { up: boolean, ssid: string, clients: number, auto_off_at: number | null, address: string };
   clock: { synced: boolean, source: string, tz: string | null, tz_source: string | null };
   region: SetupRegion;
-  capabilities: { ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean };
+  capabilities: {
+    ethernet: boolean, enterprise: boolean, cloud_link: boolean, self_hosted: boolean, bluetooth: boolean;
+    /** The printer keeps one device at a time in charge of its set-up, and asks at its screen about a later one. */
+    app_setup?: number;
+    /** The version of the characters a person compares with the printer's screen (compare.ts). */
+    compare_required?: number;
+  };
   card_dismissed: boolean;
   steps: SetupSteps;
   /**
@@ -174,6 +200,10 @@ export interface SetupState {
    * such request, and once setup is complete. Absent before Moonraker#30.
    */
   nearby?: { code: string } | null;
+  /** Nobody has pressed the printer's knob since it was new. Until then only its set-up answers, also once that is done. */
+  needs_press?: boolean;
+  /** Another device waits for a yes at the printer's screen. */
+  ask?: { id: string, device: string | null, person: string | null, expires_in: number } | null;
 }
 
 /** What every write answers with (02 §5), whatever the domain outcome. */
@@ -181,6 +211,8 @@ export interface SetupResult {
   ok: boolean;
   error: SetupError | null;
   state: SetupState | null;
+  /** From a claim: says who this page is, whichever way it comes from next. */
+  driver_token?: string;
 }
 
 export type Security = 'open' | 'owe' | 'wep' | 'wpa2' | 'wpa3' | 'wpa2_wpa3' | 'enterprise'

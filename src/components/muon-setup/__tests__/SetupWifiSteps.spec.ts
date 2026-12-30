@@ -2,9 +2,10 @@ import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupWifiSteps from '../SetupWifiSteps.vue'
 import SetupStepCard from '../SetupStepCard.vue'
+import SetupGateCard from '../SetupGateCard.vue'
 import { joinErrorCopy, validPsk } from '@/services/muon-setup/wifiCopy'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
-import type { SetupClient } from '@/services/muon-setup/client'
+import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import networkPhone from '@/services/muon-setup/__tests__/fixtures/state.02-network-phone-driver.json'
@@ -63,17 +64,82 @@ beforeEach(() => {
 
 afterEach(() => { vi.restoreAllMocks() })
 
+describe('a printer that cannot be reached', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  const answering = (claim: () => Response) => createSetupClient({
+    overBluetooth: true,
+    transport: { fetch: async (_path, init) => init?.method === 'POST' ? claim() : new Response(JSON.stringify({ result: copy(newState) })) }
+  })
+  const ok = () => new Response(JSON.stringify({ result: { ok: true, error: null, state: null } }))
+
+  it('accepts only one Start while the claim is pending', async () => {
+    setupState.state = copy(newState)
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    const vm = wrapper.vm as any
+    await Promise.all([vm.start(), vm.start()])
+    expect(client.claimDriver).toHaveBeenCalledTimes(1)
+    wrapper.destroy()
+  })
+
+  it('does not retry Start on a later step', async () => {
+    vi.useFakeTimers()
+    setupState.state = copy(newState)
+    const claim = vi.fn(() => new Response('', { status: 502 }))
+    const wrapper = mount(answering(claim))
+    await (wrapper.vm as any).start()
+    setupState.state = copy(networkPhone)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(claim).toHaveBeenCalledTimes(1)
+    wrapper.destroy()
+  })
+
+  it('says so after a 502, which is no refusal, and goes on when the next try succeeds', async () => {
+    vi.useFakeTimers()
+    setupState.state = copy(newState)
+    let claims = 0
+    const wrapper = mount(answering(() => ++claims === 1 ? new Response('Bad Gateway', { status: 502 }) : ok()))
+    await (wrapper.vm as any).start()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).not.toContain('refused that')
+    expect((wrapper.vm as any).writeError).toBe('app.muon.setup.reconnecting.unreachable')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(claims).toBeGreaterThan(1)
+    expect((wrapper.vm as any).writeError).toBeNull()
+    expect(tid(wrapper, 'setup-unreachable').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('shows the words while it lasts, and a real refusal keeps the printer\'s own', async () => {
+    setupState.state = copy(newState)
+    const away = mount(answering(() => new Response('', { status: 504 })))
+    await (away.vm as any).start()
+    await away.vm.$nextTick()
+    expect((away.vm as any).writeError).toBe('app.muon.setup.reconnecting.unreachable')
+    away.destroy()
+    const no = mount(answering(() => new Response(JSON.stringify({ error: { code: 403, message: 'Not from this page.' } }), { status: 403 })))
+    await (no.vm as any).start()
+    await no.vm.$nextTick()
+    expect((no.vm as any).writeError).toContain('Not from this page.')
+    expect(tid(no, 'setup-unreachable').exists()).toBe(false)
+    no.destroy()
+  })
+})
+
 describe('S1 Start', () => {
-  it("posts the owner's clock, then the language, then claims the driver", async () => {
+  it("claims the driver first, then posts the owner's clock, and leaves the language for the first thing the person sets", async () => {
     setupState.state = copy(newState)
     const { client, order, posts } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
     expect(wrapper.text()).toContain('over Bluetooth')
     await (wrapper.vm as any).start()
-    expect(order).toEqual(['clock', 'language', 'driver'])
+    expect(order).toEqual(['driver', 'clock'])
+    setupState.state = { ...copy(newState), cursor: 'network' }
+    await (wrapper.vm as any).skipNetwork()
+    expect(order).toEqual(['driver', 'clock', 'language', 'skip'])
     expect(posts[0][1]).toEqual({ code: expect.any(String) })
-    expect(setupState.local.droveSetup).toBe(true)
   })
 })
 
@@ -367,6 +433,17 @@ describe('S6 and S7', () => {
     expect(posts).toEqual([['remote/cancel', {}, { rev: false }]])
   })
 
+  it('opens a link the printer sends only if it is http or https', async () => {
+    for (const [url, opens] of [['https://example.test/link', true], ['javascript:void 0', false]] as const) {
+      setupState.state = copy(linkCode)
+      Object.assign(setupState.state!.steps.remote.link!, { url })
+      const wrapper = mount(fakeClient().client)
+      await flush(wrapper)
+      expect(tid(wrapper, 'link-open').exists()).toBe(opens)
+      wrapper.destroy()
+    }
+  })
+
   it('lists the first calibration, and offers Skip only for what is optional', async () => {
     setupState.state = copy(readySelfTest)
     setupState.state!.driver = { ...setupState.state!.driver!, kind: 'phone', client_id: PHONE }
@@ -428,9 +505,9 @@ describe('autoStart (KAN-9496)', () => {
     const wrapper = mountAuto(client, true)
     await flush(wrapper)
     await flush(wrapper)
-    expect(order).toEqual(['clock', 'language', 'driver'])
+    expect(order).toEqual(['driver', 'clock'])
     await flush(wrapper)
-    expect(order).toEqual(['clock', 'language', 'driver'])
+    expect(order).toEqual(['driver', 'clock'])
   })
 
   it('does nothing without autoStart', async () => {
@@ -450,7 +527,7 @@ describe('autoStart (KAN-9496)', () => {
     await wrapper.setProps({ autoStart: true })
     await flush(wrapper)
     await flush(wrapper)
-    expect(order).toEqual(['clock', 'language', 'driver'])
+    expect(order).toEqual(['driver', 'clock'])
   })
 
   it('claims nothing when autoStart is taken back before the wait ends (a mismatch)', async () => {
@@ -487,6 +564,15 @@ describe('autoStart (KAN-9496)', () => {
 })
 
 describe('S0 and unavailable (KAN-9496)', () => {
+  it('offers another try after an unavailable answer', async () => {
+    setupState.unavailable = true
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await tid(wrapper, 'setup-unavailable-again').trigger('click')
+    expect(client.get).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
   it('shows the unavailable card for firmware with no set-up, not Connecting', () => {
     setupState.state = null
     setupState.unavailable = true
@@ -575,5 +661,33 @@ describe('a printer that keeps its owner\u2019s email to itself (KAN-12833)', ()
     expect(say({ phase: 'offer', account: '' })).toBe("Confirm on the printer's screen.")
     expect(say({ phase: 'linked', account: '' })).toBe('Linked to an account.')
     expect(say({ phase: 'linked', account: 'a@example.com' })).toBe('Linked to a@example.com.')
+  })
+})
+
+describe('a printer another device holds, on a page that does not go on by itself', () => {
+  const held = (phase: 'new' | 'in_progress', pressStart: boolean) => {
+    const base = copy(newState)
+    setupState.state = { ...base, state: phase, capabilities: { ...base.capabilities, app_setup: 1 }, driver: { kind: 'phone', client_id: 'another', since: 1, renewed: 1, device: 'iphone', lapsed: false } }
+    return shallowMount(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart }, stubs: { SetupStepCard }, mocks: { $t: (k: string) => k } })
+  }
+
+  it('asks for Start where nothing was set yet', () => {
+    expect(held('new', true).text()).toContain('app.muon.setup.elsewhere.start')
+    expect(held('new', true).text()).not.toContain('start_yes')
+  })
+
+  it('asks for Start and the yes at the printer once something was set', () => {
+    expect(held('in_progress', true).text()).toContain('app.muon.setup.elsewhere.start_yes')
+  })
+
+  it('says the same where the printer turned the claim down', () => {
+    setupState.state = copy(newState)
+    setupState.gate = { kind: 'held', until: null }
+    const wrapper = shallowMount(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart: true }, mocks: { $t: (k: string) => k } })
+    expect(wrapper.findComponent(SetupGateCard).props('body')).toBe('app.muon.setup.elsewhere.start')
+  })
+
+  it('keeps its words on every other page', () => {
+    expect(held('in_progress', false).text()).toContain('app.muon.setup.elsewhere.free')
   })
 })

@@ -1,5 +1,25 @@
 <template>
   <div class="muon-setup-steps">
+    <p
+      v-if="lostFor >= 5"
+      class="muon-setup-steps__muted"
+      role="status"
+      data-tid="setup-reconnecting"
+    >
+      {{ $t('app.muon.setup.reconnecting.title', { name }) }}
+      <template v-if="lostFor >= 15">
+        {{ $t('app.muon.setup.reconnecting.check_screen', { name, ssid: hotspotSsid }) }}
+      </template>
+    </p>
+    <!-- No answer, or only a gateway's: the page keeps asking, and goes on when the printer answers. -->
+    <p
+      v-if="unreachable && !writeError"
+      class="muon-setup-steps__muted"
+      role="status"
+      data-tid="setup-unreachable"
+    >
+      {{ $t('app.muon.setup.reconnecting.unreachable', { name }) }}
+    </p>
     <!-- The printer answered, but its software has no set-up (a 404): say so, as /setup does. -->
     <setup-step-card
       v-if="unavailable"
@@ -15,6 +35,14 @@
         :href="printerPageUrl"
         data-tid="setup-unavailable-open"
       >Open the printer's page</a>
+      <button
+        type="button"
+        class="lib-btn"
+        data-tid="setup-unavailable-again"
+        @click="client.get()"
+      >
+        {{ $t('app.muon.setup.gate.again') }}
+      </button>
     </setup-step-card>
 
     <!-- S0 Connecting: nothing heard from the printer yet (never the S9 card below) -->
@@ -30,17 +58,30 @@
         size="20"
         width="2"
       />
-      <p
+      <template
         v-if="waitedLong"
-        class="muon-setup-steps__muted"
-        data-tid="setup-connecting-hint-open"
+        #footer
       >
-        <a
-          class="muon-setup-steps__link"
-          :href="printerPageUrl"
-        >Open the printer's page</a>
-      </p>
+        <app-btn
+          color="primary"
+          data-tid="setup-connecting-again"
+          @click="client.get()"
+        >
+          {{ $t('app.muon.setup.gate.again') }}
+        </app-btn>
+      </template>
     </setup-step-card>
+
+    <!-- The printer has not let this page set it up. -->
+    <setup-gate-card
+      v-else-if="screen === 'S9w' && gate"
+      :gate="gate"
+      :body="pressStart && gate.kind === 'held' ? freeWords : ''"
+      :name="name"
+      :flat="overBluetooth"
+      :busy="busy"
+      @again="start"
+    />
 
     <!-- S1 Start (05 §3) -->
     <setup-step-card
@@ -281,6 +322,14 @@
           <span>{{ item.label }}</span>
         </li>
       </ul>
+      <p
+        v-if="here >= 60"
+        class="muon-setup-steps__muted"
+        role="status"
+        data-tid="join-late"
+      >
+        {{ $t('app.muon.setup.join_late', { name }) }}
+      </p>
       <template
         v-if="state && state.op && state.op.kind === 'join'"
         #footer
@@ -359,9 +408,34 @@
         network works, but updates and remote access won't.
       </p>
       <template v-if="!network.region_confirmed">
-        <p class="muon-setup-steps__region">
+        <p
+          v-if="!countries.length"
+          class="muon-setup-steps__region"
+        >
           Region: <strong>{{ countryName(regionCountry) }}</strong>
         </p>
+        <label
+          v-else
+          class="muon-setup-steps__region"
+        >
+          {{ $t('app.muon.setup.region.label') }}
+          <select
+            :value="regionCountry || ''"
+            data-tid="region-pick"
+            @change="pickRegion"
+          >
+            <option
+              v-if="!regionCountry"
+              value=""
+              disabled
+            />
+            <option
+              v-for="country in countries"
+              :key="country.code"
+              :value="country.code"
+            >{{ country.name }}</option>
+          </select>
+        </label>
         <p
           v-if="network.region_error"
           class="muon-setup-steps__error"
@@ -369,7 +443,7 @@
           {{ regionError }}
         </p>
         <p class="muon-setup-steps__muted">
-          To choose another region, use {{ name }}'s screen.
+          {{ countries.length ? $t('app.muon.setup.region.pick') : `To choose another region, use ${name}'s screen.` }}
         </p>
       </template>
       <template #footer>
@@ -605,7 +679,7 @@
       :title="`Link ${name} to your account`"
       :sub="linkSub"
     >
-      <template v-if="link && link.phase === 'code'">
+      <template v-if="link && link.phase === 'code' && link.code">
         <p
           class="muon-setup-steps__code"
           data-tid="link-code"
@@ -614,6 +688,7 @@
           {{ link.code }}
         </p>
         <a
+          v-if="/^https?:\/\//i.test(link.url || '')"
           class="muon-setup-steps__link"
           :href="link.url"
           target="_blank"
@@ -628,12 +703,21 @@
       >
         Linking didn't finish. Try again, or skip and link {{ name }} later from Control.
       </p>
-      <v-progress-circular
-        v-else
-        indeterminate
-        size="20"
-        width="2"
-      />
+      <template v-else>
+        <v-progress-circular
+          indeterminate
+          size="20"
+          width="2"
+        />
+        <p
+          v-if="here >= 30 && !(link && link.phase === 'offer')"
+          class="muon-setup-steps__muted"
+          role="status"
+          data-tid="link-late"
+        >
+          {{ $t('app.muon.setup.link_late', { name }) }}
+        </p>
+      </template>
       <p
         v-if="writeError"
         class="muon-setup-steps__error"
@@ -719,11 +803,9 @@
       >
         {{ writeError }}
       </p>
-      <template
-        v-if="previous"
-        #footer
-      >
+      <template #footer>
         <v-btn
+          v-if="previous"
           text
           class="setup-step__back"
           :disabled="busy"
@@ -732,8 +814,64 @@
         >
           Back
         </v-btn>
+        <v-btn
+          text
+          :disabled="busy"
+          data-tid="ready-later"
+          @click="calibrateLater"
+        >
+          {{ $t('app.muon.setup.calibration_later') }}
+        </v-btn>
       </template>
     </setup-step-card>
+
+    <!-- S7f: nothing is left to answer. The printer stays in set-up until somebody ends it. -->
+    <setup-step-card
+      v-else-if="screen === 'S7f'"
+      :eyebrow="eyebrow"
+      :flat="overBluetooth"
+      :title="$t('app.muon.setup.finishing.title', { name }).toString()"
+      :sub="finishFailed ? '' : $t('app.muon.setup.finishing.sub').toString()"
+      data-tid="setup-finishing"
+    >
+      <v-progress-circular
+        v-if="!finishFailed"
+        indeterminate
+        size="20"
+        width="2"
+      />
+      <template v-else>
+        <p
+          class="muon-setup-steps__error"
+          data-tid="write-error"
+        >
+          {{ writeError || $t('app.muon.setup.finishing.failed', { name }) }}
+        </p>
+      </template>
+      <template
+        v-if="finishFailed"
+        #footer
+      >
+        <app-btn
+          color="primary"
+          :loading="busy"
+          data-tid="setup-finish-again"
+          @click="finish"
+        >
+          {{ $t('app.muon.setup.finishing.again') }}
+        </app-btn>
+      </template>
+    </setup-step-card>
+
+    <!-- S8p: set up; its knob opens it -->
+    <setup-press-card
+      v-else-if="screen === 'S8p'"
+      :name="name"
+      :eyebrow="eyebrow"
+      :flat="overBluetooth"
+      :watched="!overBluetooth"
+      @pressed="$emit('pressed')"
+    />
 
     <!-- S8, S10: done -->
     <setup-step-card
@@ -741,9 +879,33 @@
       :eyebrow="eyebrow"
       :flat="overBluetooth"
       :title="`${name} is set up`"
-      sub="It's ready for its first print."
+      :sub="$t(checksLeft ? 'app.muon.setup.done.checks_left' : 'app.muon.setup.done.ready').toString()"
     >
+      <p
+        v-if="!overBluetooth && network.ssid && screen === 'S8'"
+        class="muon-setup-steps__muted"
+        data-tid="setup-back-to-wifi"
+      >
+        {{ $t('app.muon.setup.done.back_to_wifi', { name, ssid: network.ssid }) }}
+      </p>
       <slot name="done" />
+    </setup-step-card>
+
+    <!-- S9: another device is at it. -->
+    <setup-step-card
+      v-else-if="state && state.driver && state.driver.kind !== 'panel'"
+      :flat="overBluetooth"
+      :title="$t('app.muon.setup.elsewhere.title', { name }).toString()"
+      data-tid="setup-elsewhere"
+    >
+      <p>{{ $t('app.muon.setup.elsewhere.body', { name, device: deviceName }) }}</p>
+      <p class="muon-setup-steps__muted">
+        {{ freeWords }}
+      </p>
+      <slot
+        v-if="overBluetooth"
+        name="elsewhere"
+      />
     </setup-step-card>
 
     <!-- S9: the printer's screen is in charge. The panel can finish every step on its own. -->
@@ -764,15 +926,17 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { SetupHttpError, type PostOptions, type SetupClient } from '@/services/muon-setup/client'
+import { GATEWAY_STATUSES, POLL_INTERVAL_MS, SetupHttpError, type PostOptions, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
-import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
+import { holdsSetup, screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, previousStep } from '@/services/muon-setup/steps'
-import { setLocal, setupState } from '@/services/muon-setup/state'
+import { setLocal, setupState, type SetupGate } from '@/services/muon-setup/state'
 import type { LinkState, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
 import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
 import SetupStepCard from './SetupStepCard.vue'
+import SetupGateCard from './SetupGateCard.vue'
+import SetupPressCard from './SetupPressCard.vue'
 
 export type PrinterCheck = 'match' | 'mismatch' | 'unknown'
 
@@ -795,9 +959,10 @@ const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'interne
  * hotspot, and Control setting a printer up over Bluetooth. Which screen
  * shows is `screenFor`'s answer alone; this component keeps no step order.
  * Steps that need someone at the printer (the first calibration, other
- * network, enterprise Wi-Fi and the region picker) stay on its screen.
+ * network and enterprise Wi-Fi) stay on its screen. Every wait here ends: by
+ * itself, or with what to do next.
  */
-@Component({ components: { SetupStepCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
+@Component({ components: { SetupStepCard, SetupGateCard, SetupPressCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
 export default class SetupWifiSteps extends Vue {
   @Prop({ type: Object, required: true })
   readonly client!: SetupClient
@@ -811,6 +976,14 @@ export default class SetupWifiSteps extends Vue {
    */
   @Prop({ type: Boolean, default: false })
   readonly autoStart!: boolean
+
+  /** The page around this one does not go on by itself once the printer is free: its words ask for Start. */
+  @Prop({ type: Boolean, default: false })
+  readonly pressStart!: boolean
+
+  /** The page around this one has no line of its own for a printer that is away for a moment. */
+  @Prop({ type: Boolean, default: false })
+  readonly saysReconnecting!: boolean
 
   /** Encrypted ways to this printer that are there now, offered before a plain send (KAN-12698). */
   @Prop({ type: Array, default: () => [] })
@@ -861,6 +1034,13 @@ export default class SetupWifiSteps extends Vue {
   languages: string[] = []
   nameDraft = ''
   readyManifest: Array<Record<string, unknown>> = []
+  regionOptions: { countries: string[], preselect: string | null } | null = null
+  regionPicked: string | null = null
+  finishFailed = false
+  now = Date.now()
+  /** When the screen that shows came up. */
+  since = Date.now()
+  private ticker: ReturnType<typeof setInterval> | null = null
   remoteChoice: RemoteMode | null = null
 
   get state (): SetupState | null {
@@ -868,7 +1048,46 @@ export default class SetupWifiSteps extends Vue {
   }
 
   get screen (): ScreenId {
-    return screenFor(setupState.state, setupState.local)
+    return screenFor(setupState.state, setupState.local, setupState.gate)
+  }
+
+  get gate (): SetupGate | null {
+    return setupState.gate
+  }
+
+  /** When a printer another device holds is free again, and what to do then. */
+  get freeWords (): string {
+    if (!this.pressStart) return this.$t('app.muon.setup.elsewhere.free').toString()
+    // Once something was set, the printer asks about the next device at its own screen.
+    const key = this.state?.state === 'new' ? 'app.muon.setup.elsewhere.start' : 'app.muon.setup.elsewhere.start_yes'
+    return this.$t(key).toString()
+  }
+
+  /** How long this screen has been up, in seconds. */
+  get here (): number {
+    return Math.max(0, (this.now - this.since) / 1000)
+  }
+
+  /** Seconds since the printer was last heard, where the page around this one does not say so itself. */
+  get lostFor (): number {
+    const since = setupState.disconnectedSince
+    return this.saysReconnecting && this.state && since !== null ? Math.max(0, (this.now - since) / 1000) : 0
+  }
+
+  get hotspotSsid (): string {
+    return this.state?.hotspot?.ssid ?? 'Muon-…'
+  }
+
+  get deviceName (): string {
+    const known = ['iphone', 'ipad', 'android', 'mac', 'windows', 'linux']
+    const device = this.state?.driver?.device ?? ''
+    const word = known.includes(device) ? device : 'other'
+    return this.$t(`app.muon.setup.device.${word}`).toString()
+  }
+
+  /** The first calibration was left for later. */
+  get checksLeft (): boolean {
+    return this.state?.steps?.ready?.status === 'skipped'
   }
 
   get name (): string {
@@ -1026,7 +1245,14 @@ export default class SetupWifiSteps extends Vue {
   }
 
   get regionCountry (): string | null {
-    return this.state?.region.detected_country ?? null
+    return this.regionPicked ?? this.state?.region?.detected_country ?? this.regionOptions?.preselect ?? null
+  }
+
+  /** The countries this printer takes, by name. */
+  get countries (): Array<{ code: string, name: string }> {
+    return (this.regionOptions?.countries ?? [])
+      .map(code => ({ code, name: this.countryName(code) }))
+      .sort((a, b) => a.name.localeCompare(b.name))
   }
 
   get regionError (): string {
@@ -1051,8 +1277,27 @@ export default class SetupWifiSteps extends Vue {
 
   @Watch('screen', { immediate: true })
   onScreen (screen: ScreenId, before?: ScreenId) {
+    if (this.claimAgain !== null) {
+      clearTimeout(this.claimAgain)
+      this.claimAgain = null
+    }
+    this.since = this.now = Date.now()
     if (screen === 'S3' && before !== 'S3') this.scan(true)
+    if (screen === 'S7f') this.finish()
     this.maybeAutoStart()
+  }
+
+  /** A write that got no answer, and the state that came next shows that it did not arrive. */
+  @Watch('writeLost')
+  onWriteLost (lost: boolean) {
+    if (!lost) return
+    this.writeError = this.$t('app.muon.setup.start.lost', { name: this.name }).toString()
+    setLocal({ joinRev: null })
+    setupState.lostWrite = null
+  }
+
+  get writeLost (): boolean {
+    return setupState.lostWrite?.failed === true
   }
 
   /** The page around this one may say "start" only once it knows this is the right printer. */
@@ -1071,18 +1316,22 @@ export default class SetupWifiSteps extends Vue {
 
   beforeDestroy () {
     this.gone = true
+    if (this.claimAgain !== null) clearTimeout(this.claimAgain)
     this.cancelAutoWait?.()
     if (this.hintTimer !== null) clearTimeout(this.hintTimer)
+    if (this.ticker !== null) clearInterval(this.ticker)
   }
 
   private optionsLoaded: Promise<unknown> = Promise.resolve()
 
   created () {
     this.hintTimer = setTimeout(() => { this.waitedLong = true }, CONNECTING_HINT_AFTER_MS)
+    this.ticker = setInterval(() => { this.now = Date.now() }, 1000)
     this.optionsLoaded = Promise.resolve(this.client.options())
       .then(o => {
         this.languages = (o.languages ?? []).map(l => l.code)
         this.readyManifest = o.ready_manifest?.items ?? []
+        this.regionOptions = o.region ?? null
       })
       .catch(() => {})
   }
@@ -1102,9 +1351,9 @@ export default class SetupWifiSteps extends Vue {
     ])
     if (timer !== null) clearTimeout(timer)
     this.cancelAutoWait = null
+    this.busy = false
     // Gone, or the page around this one took its "start" back (a mismatch): claim nothing.
     if (this.gone || !this.autoStart) {
-      this.busy = false
       this.autoStarted = false
       return
     }
@@ -1163,45 +1412,100 @@ export default class SetupWifiSteps extends Vue {
     this.writeError = null
   }
 
+  get unreachable (): boolean {
+    return setupState.unreachable
+  }
+
+  private get cannotReach (): string {
+    return this.$t('app.muon.setup.reconnecting.unreachable', { name: this.name }).toString()
+  }
+
+  /** Start's claim got no answer: it is made again until one comes. A claim twice does no harm. */
+  private claimAgain: ReturnType<typeof setTimeout> | null = null
+
   /** Posts a write, and says why it was refused. Resolves to whether it went through. */
   async write (path: string, body: Record<string, unknown> = {}, opts?: PostOptions): Promise<boolean> {
     if (this.busy) return false
     this.busy = true
     this.writeError = null
     try {
-      const result: SetupResult | null = await this.client.post(path, body, opts)
+      const cursor = this.cursor
+      let result: SetupResult | null = await this.client.post(path, body, opts)
+      // The printer noted something of its own meanwhile (its clock, a renewal). On the same step the answer still holds.
+      if (result?.error?.code === 'stale_rev' && this.cursor === cursor) result = await this.client.post(path, body, opts)
       // No answer: the next state says what happened.
       if (!result) return true
       if (result.ok) return true
-      this.writeError = writeErrorCopy(result.error, this.name)
+      // Another device is at it, or the printer asks first: that has a card of its own.
+      if (!setupState.gate) this.writeError = writeErrorCopy(result.error, this.name)
       return false
     } catch (error) {
-      this.writeError = error instanceof SetupHttpError
-        ? `${this.name} refused that: ${error.message}`
-        : String((error as Error)?.message ?? error)
+      this.writeError = !(error instanceof SetupHttpError)
+        ? String((error as Error)?.message ?? error)
+        : GATEWAY_STATUSES.includes(error.status) ? this.cannotReach : `${this.name} refused that: ${error.message}`
       return false
     } finally {
       this.busy = false
     }
   }
 
+  /**
+   * The claim comes first: the printer then knows this page by name, on every write after it. The language goes with the
+   * first thing the person sets (`withLanguage`), so that a page that is left before leaves the printer as it was, free
+   * for any other device.
+   */
   async start () {
+    if (this.gone || this.busy || (this.screen !== 'S1' && this.screen !== 'S9w')) return
+    if (this.claimAgain !== null) clearTimeout(this.claimAgain)
+    this.claimAgain = null
     this.busy = true
+    this.writeError = null
     try {
-      // The clock and time zone first: only this page knows the owner's (02 §5.4).
-      await this.client.postClock()
-      if (this.state?.steps.language.status === 'pending') {
-        const code = pageLanguageFor(this.state, this.languages, navigator.languages ?? [navigator.language], null)
-        await this.client.post('language', { code }).catch(() => null)
-      }
       const claimed = await this.client.claimDriver()
-      if (claimed && !claimed.ok) this.writeError = writeErrorCopy(claimed.error, this.name)
-      else setLocal({ droveSetup: true })
+      if (!claimed) {
+        this.writeError = this.cannotReach
+        if (!this.gone) this.claimAgain = setTimeout(() => { this.claimAgain = null; this.start() }, POLL_INTERVAL_MS)
+      } else if (!claimed.ok && !setupState.gate) this.writeError = writeErrorCopy(claimed.error, this.name)
+      // The clock and time zone: only this page knows the owner's (02 §5.4). Nothing waits for it.
+      else if (claimed.ok) this.client.postClock()
     } catch (error) {
-      this.writeError = String((error as Error)?.message ?? error)
+      // It takes its set-up only from a page at its own address: not under another name, nor from another page.
+      const elsewhere = error instanceof SetupHttpError && error.status === 403 && /is not this printer/.test(error.message)
+      this.writeError = elsewhere ? this.$t('app.muon.setup.start.wrong_page').toString() : String((error as Error)?.message ?? error)
     } finally {
       this.busy = false
     }
+  }
+
+  /** The first step, answered for the person before the one they chose. */
+  async withLanguage (): Promise<boolean> {
+    if (this.state?.steps.language.status !== 'pending') return true
+    return this.write('language', { code: pageLanguageFor(this.state, this.languages, navigator.languages ?? [navigator.language], null) })
+  }
+
+  /** Ends the set-up, once: the printer then only waits for the first press of its knob. */
+  async finish () {
+    this.finishFailed = false
+    if (!holdsSetup(setupState.state, setupState.local)) return
+    // The write that brought the page here is still on its way back.
+    if (this.busy) { this.finishNext = true; return }
+    const sent = await this.write('finish')
+    // It was let through but nothing came of it, or it was refused.
+    if (!sent) this.finishFailed = true
+    else setTimeout(() => { if (!this.gone && this.screen === 'S7f') this.finishFailed = true }, 15000)
+  }
+
+  private finishNext = false
+
+  @Watch('busy')
+  onBusy (busy: boolean) {
+    if (busy || !this.finishNext) return
+    this.finishNext = false
+    if (this.screen === 'S7f') this.finish()
+  }
+
+  calibrateLater () {
+    return this.write('skip', { step: 'ready' })
   }
 
   async join (n: SetupNetwork) {
@@ -1265,6 +1569,7 @@ export default class SetupWifiSteps extends Vue {
   }
 
   private async sendJoin (n: SetupNetwork, psk: string, opts?: PostOptions) {
+    if (!await this.withLanguage()) return
     const rev = this.state?.rev ?? null
     const sent = await this.write('network', {
       kind: 'wifi',
@@ -1283,6 +1588,7 @@ export default class SetupWifiSteps extends Vue {
   }
 
   async useCable () {
+    if (!await this.withLanguage()) return
     const rev = this.state?.rev ?? null
     if (await this.write('network', { kind: 'ethernet' })) setLocal({ joinRev: rev })
   }
@@ -1292,7 +1598,12 @@ export default class SetupWifiSteps extends Vue {
   }
 
   async skipNetwork () {
+    if (!await this.withLanguage()) return
     if (await this.write('skip', { step: 'network' })) this.confirmSkip = false
+  }
+
+  pickRegion (event: Event) {
+    this.regionPicked = (event.target as HTMLSelectElement).value
   }
 
   confirmRegion () {

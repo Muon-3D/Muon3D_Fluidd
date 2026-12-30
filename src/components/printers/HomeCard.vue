@@ -106,7 +106,16 @@
         >from {{ place.sharedBy }}</span>
       </div>
       <button
-        v-if="place === tile ? menuContext.canSave : place.entry.row?.action === 'open' && !!place.entry.host"
+        v-if="tile.state === 'new'"
+        type="button"
+        class="btn btn--sm btn--primary hcard__save"
+        data-tid="card-set-up"
+        @click="open"
+      >
+        {{ $t('app.muon.setup.not_set_up.go') }}
+      </button>
+      <button
+        v-else-if="place === tile ? menuContext.canSave : place.entry.row?.action === 'open' && !!place.entry.host"
         type="button"
         class="btn btn--sm hcard__save"
         data-tid="found-save"

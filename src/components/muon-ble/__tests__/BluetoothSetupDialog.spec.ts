@@ -2,10 +2,12 @@ import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BluetoothSetupDialog from '../BluetoothSetupDialog.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
+import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import BluetoothCodeBoxes from '../BluetoothCodeBoxes.vue'
 import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
+import messages from '@/locales/en.yaml'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import completeState from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
 
@@ -17,6 +19,12 @@ const WALNUT: NearbyPrinter = {
   endpointId: '3fa9c0de'.repeat(8),
   advert: null,
   heardAt: 1
+}
+
+/** The words themselves, as the person reads them. */
+const said = (key: string, values: Record<string, unknown> = {}): string => {
+  const text = key.split('.').reduce((node: any, part) => node?.[part], messages)
+  return typeof text === 'string' ? text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? '')) : key
 }
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
@@ -35,7 +43,7 @@ function session () {
   }
   const result: BleSetupResult = {
     ok: true,
-    session: { printerId: WALNUT.endpointId!, code: 'F6QTDH', transport, state: copy(newState) as any, close, closed }
+    session: { printerId: WALNUT.endpointId!, pageId: '5e6f7a8b'.repeat(8), code: 'F6QTDH', transport, state: copy(newState) as any, close, closed }
   }
   return { result, requests, close, drop: () => drop() }
 }
@@ -49,7 +57,7 @@ function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter
   return shallowMount(BluetoothSetupDialog, {
     propsData: { value: true, printer, connector, connectRequested },
     stubs: { SetupStepCard, BluetoothCodeBoxes, BluetoothSheet: { template: '<div><slot /></div>' } },
-    mocks: { $t: (k: string) => k }
+    mocks: { $t: (k: string, v?: Record<string, unknown>) => said(k, v) }
   })
 }
 
@@ -68,7 +76,7 @@ describe('setup over Bluetooth from the hosted page', () => {
     expect(tid(wrapper, 'setup-ble-connecting').text()).toContain('Find your printer')
     await flush(wrapper)
     expect(tid(wrapper, 'setup-ble-compare').exists()).toBe(true)
-    expect(tid(wrapper, 'ble-sas').text().replace(/\s+/g, '')).toBe('F6QTDH')
+    expect(tid(wrapper, 'ble-sas').text()).toBe('Does it show F6Q TDH?')
     expect(tid(wrapper, 'ble-sas').attributes('aria-label')).toBe('F 6 Q T D H')
     wrapper.destroy()
   })
@@ -115,8 +123,8 @@ describe('setup over Bluetooth from the hosted page', () => {
       expect(s.requests.length).toBe(reads)
       ;(wrapper.vm as any).phase = 'hotspot'
       await wrapper.vm.$nextTick()
-      expect(tid(wrapper, 'setup-ble-hotspot').text()).toContain('Muon-walnut-8987')
-      expect(tid(wrapper, 'setup-ble-hotspot').text()).toContain('http://10.42.0.1/setup')
+      // Its words are held in NewPrinter.spec.ts and in BluetoothSetup-new-printer.spec.ts.
+      expect(tid(wrapper, 'setup-ble-hotspot').findComponent(SetupOwnWifi).props()).toMatchObject({ name: 'Walnut', hint: 'walnut-8987' })
       wrapper.destroy()
     } finally {
       vi.useRealTimers()
@@ -294,7 +302,7 @@ describe('setup over Bluetooth from the hosted page', () => {
     })
     const wrapper = mount(connector as never)
     await flush(wrapper)
-    expect(tid(wrapper, 'setup-ble-connecting').text()).toContain('app.muon.setup.connecting.preparing')
+    expect(tid(wrapper, 'setup-ble-connecting').text()).toContain('Preparing the printer')
     expect(tid(wrapper, 'setup-ble-connecting').text()).not.toContain('Find your printer')
     // A person's own "try again" starts a fresh clock.
     ;(wrapper.vm as any).connect()

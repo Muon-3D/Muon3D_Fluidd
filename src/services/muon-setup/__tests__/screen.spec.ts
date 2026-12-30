@@ -22,6 +22,8 @@ const local = (patch: Partial<SetupLocal> = {}): SetupLocal => ({
   droveSetup: false,
   changingWifi: false,
   joinRev: null,
+  claimed: false,
+  tokens: {},
   ...patch
 })
 
@@ -206,5 +208,39 @@ describe('progressFor', () => {
 
   it('is N of N at finish', () => {
     expect(progressFor(state(completeWithSkips))).toEqual({ n: 6, total: 6 })
+  })
+})
+
+describe('screenFor: a printer that keeps one device at a time in charge (capabilities.app_setup)', () => {
+  const appSetup = (s: SetupState) => { s.capabilities = { ...s.capabilities, app_setup: 1 } }
+  const inCharge = (patch: Partial<NonNullable<SetupState['driver']>> = {}) => (s: SetupState) => {
+    appSetup(s)
+    s.driver = { kind: 'web', client_id: null, since: 1, renewed: 1, lapsed: false, device: 'iphone', ...patch }
+  }
+
+  it('goes on after a yes to the claim, also where the printer gives no id back', () => {
+    expect(screenFor(state(networkPhone, inCharge()), local({ claimed: true, droveSetup: true }))).toBe('S3')
+  })
+
+  it('follows another device while that is in charge, and offers Start once it let go', () => {
+    expect(screenFor(state(networkPhone, inCharge()), local())).toBe('S9')
+    expect(screenFor(state(networkPhone, inCharge({ lapsed: true })), local())).toBe('S1')
+  })
+
+  it('goes to the Wi-Fi with the language still open: it is sent with the first thing the person sets', () => {
+    expect(screenFor(state(newState, inCharge({ client_id: PHONE })), local({ droveSetup: true }))).toBe('S3')
+  })
+
+  it('says why it may not set the printer up, instead of Start', () => {
+    expect(screenFor(state(newState, appSetup), local(), { kind: 'ask', until: 1 })).toBe('S9w')
+  })
+
+  it('ends the set-up once every step is through, and then waits for the first press', () => {
+    const through = (s: SetupState) => { inCharge({ client_id: PHONE })(s); s.cursor = 'finish' }
+    expect(screenFor(state(networkPhone, through), local({ droveSetup: true }))).toBe('S7f')
+    const done = state(completeWithSkips, s => { s.needs_press = true })
+    expect(screenFor(done, local({ droveSetup: true }))).toBe('S8p')
+    expect(screenFor(done, local())).toBe('S8p')
+    expect(screenFor({ ...done, needs_press: false }, local({ droveSetup: true }))).toBe('S8')
   })
 })

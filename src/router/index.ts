@@ -594,7 +594,7 @@ const routes: Array<RouteConfig> = [
     path: '/printers/new/:id([0-9a-fA-F]{4})',
     name: 'new-printer',
     component: () => import('@/views/NewPrinter.vue'),
-    props: route => ({ id: route.params.id, from: route.query.from }),
+    props: route => ({ id: route.params.id, from: route.query.from, printer: route.query.p }),
     meta: {
       printerIndependent: true
     }

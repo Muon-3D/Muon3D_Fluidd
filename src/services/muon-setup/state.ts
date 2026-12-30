@@ -7,7 +7,7 @@
  * state through the main socket.
  */
 import Vue from 'vue'
-import { isPendingState, isUndecidedState, settleDeadline } from './types'
+import { isPendingState, isUndecidedAt, saysCompleteTooEarly, settleDeadline } from './types'
 import type { Security, SetupState, StepId } from './types'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting'
@@ -35,6 +35,25 @@ export interface SetupLocal {
    * acknowledges the result (05 §5 rule 5). Null when no join is this tab's.
    */
   joinRev: number | null;
+  /** The printer said yes to this page's claim, and has not said since that another device has it. */
+  claimed: boolean;
+  /**
+   * What the printer gave this page with its claim, by the printer's host name: with it the page is the same device after a
+   * reload or another way to the printer. Good for this set-up only, and gone with it.
+   */
+  tokens: Record<string, string>;
+}
+
+/** Why the printer does not let this page set it up right now. A state with its own words, not an error. */
+export interface SetupGate {
+  /**
+   * - `held`: another device is at it, or somebody at the printer's screen.
+   * - `ask`: somebody at the printer has to say yes; `no_answer`: nobody did; `turned_away`: they said no.
+   * - `wait`: the printer is asking about another device first.
+   */
+  kind: 'held' | 'ask' | 'no_answer' | 'turned_away' | 'wait';
+  /** When it ends by itself, or may be tried again (ms); null when it does not say. */
+  until: number | null;
 }
 
 /** A write that got no answer: a timeout or a network error (05 §4). */
@@ -85,7 +104,21 @@ export const newClientId = (): string => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-const restoredLocal = read<SetupLocal>(LOCAL_KEY)
+/** Set while a page of this tab is up. A reload takes it away first; a duplicated tab copies it. */
+const LIVE_KEY = 'muon.setup.live'
+
+/**
+ * A duplicated tab gets a copy of this tab's storage while this tab goes on. It is another page: it takes its own id and no
+ * claim, so that letting go of the one never releases the other.
+ */
+const duplicated = read<{ up: boolean }>(LIVE_KEY).up === true
+write(LIVE_KEY, { up: true })
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => write(LIVE_KEY, { up: false }))
+  window.addEventListener('pageshow', () => write(LIVE_KEY, { up: true }))
+}
+
+const restoredLocal: Partial<SetupLocal> = duplicated ? {} : read<SetupLocal>(LOCAL_KEY)
 
 export const setupState = Vue.observable({
   state: null as SetupState | null,
@@ -105,12 +138,19 @@ export const setupState = Vue.observable({
   undecidedSince: null as number | null,
   /** When `pending` was first seen in the current undecided stretch: the printer is preparing, not failing. */
   pendingSince: null as number | null,
+  /** When an early `complete` began to be waited out: the page says the printer is preparing. No longer cap goes with it. */
+  completeSince: null as number | null,
   lostWrite: null as LostWrite | null,
+  /** The last request got no answer, or only a gateway's: the printer can't be reached just now. Never its refusal. */
+  unreachable: false,
+  gate: null as SetupGate | null,
   local: {
     clientId: typeof restoredLocal.clientId === 'string' ? restoredLocal.clientId : newClientId(),
     droveSetup: restoredLocal.droveSetup === true,
     changingWifi: restoredLocal.changingWifi === true,
-    joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null
+    joinRev: typeof restoredLocal.joinRev === 'number' ? restoredLocal.joinRev : null,
+    claimed: restoredLocal.claimed === true,
+    tokens: restoredLocal.tokens && typeof restoredLocal.tokens === 'object' ? { ...restoredLocal.tokens } : {}
   } as SetupLocal
 })
 
@@ -121,6 +161,27 @@ saveLocal()
 export const setLocal = (patch: Partial<Omit<SetupLocal, 'clientId'>>) => {
   Object.assign(setupState.local, patch)
   saveLocal()
+}
+
+/**
+ * This page's token from a claim, filed under `key`: the proven id of a link, or the address and name of the page's own
+ * connection. Never under a name alone, which any device can give itself.
+ */
+export const driverToken = (key: string): string | undefined => key ? setupState.local.tokens[key] : undefined
+
+/** The printer answered a claim: keeps what it gave. */
+export const keepDriverToken = (key: string, token: string) => {
+  if (!key) return
+  // Of a handful of printers set up one after the other.
+  const others = Object.entries(setupState.local.tokens).filter(([other]) => other !== key).slice(-4)
+  setLocal({ tokens: { ...Object.fromEntries(others), [key]: token } })
+}
+
+export const dropDriverToken = (key: string) => {
+  if (!(key in setupState.local.tokens)) return
+  const tokens = { ...setupState.local.tokens }
+  delete tokens[key]
+  setLocal({ tokens })
 }
 
 /** Whether a lost write evidently arrived: the step moved on, or an op started. */
@@ -142,22 +203,27 @@ const writeArrived = (state: SetupState, step: StepId | null) => {
  * reset, or a different printer, gets through. Nothing local is ever replayed
  * over it (01 §5). Returns whether it was taken.
  */
-export const applyState = (next: SetupState | null | undefined, opts: { fromGet?: boolean } = {}): boolean => {
+export const applyState = (next: SetupState | null | undefined, opts: { fromGet?: boolean, completeWaitedMs?: number } = {}): boolean => {
   // `pending`, `unknown` or an unrecognised phase: not a state to hold or to
   // draw a screen from. The caller asks again; `undecidedSince` times it out.
-  if (isUndecidedState(next)) {
+  if (isUndecidedAt(next, opts.completeWaitedMs ?? 0)) {
     const now = Date.now()
     setupState.undecidedSince ??= now
     if (isPendingState(next)) setupState.pendingSince ??= now
+    setupState.completeSince = next && saysCompleteTooEarly(next) ? setupState.completeSince ?? now : null
     return false
   }
   if (!next || typeof next !== 'object' || typeof next.rev !== 'number') return false
   const current = setupState.state
   if (!opts.fromGet && current && next.rev < current.rev) return false
+  keepLinkCode(next, current)
   setupState.state = next
+  if (setupState.gate?.kind === 'held' && (!next.driver || next.driver.lapsed)) setupState.gate = null
+  if (next.state === 'complete' && setupState.local.claimed) setLocal({ claimed: false })
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null
+  setupState.completeSince = null
 
   // A lost write is settled by the next state: it arrived, or the page says
   // "That didn't reach Walnut".
@@ -168,13 +234,26 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   return true
 }
 
+/** The account link's code comes only with an answer to this page; a read or an announcement in between leaves it out. */
+const keepLinkCode = (next: SetupState, current: SetupState | null) => {
+  const link = next.steps?.remote?.link
+  const known = current?.steps?.remote?.link
+  if (link?.phase !== 'code' || link.code || known?.phase !== 'code' || known.expires_at !== link.expires_at) return
+  link.code = known.code
+  link.url = known.url
+}
+
 /** Forgets the held state, as when Fluidd switches to another printer. */
 export const resetSetupState = () => {
   setupState.state = null
+  setupState.gate = null
+  if (setupState.local.claimed) setLocal({ claimed: false })
   setupState.lostWrite = null
+  setupState.unreachable = false
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null
+  setupState.completeSince = null
 }
 
 export const setConnection = (status: ConnectionStatus, now = Date.now()) => {

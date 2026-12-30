@@ -182,6 +182,15 @@ describe("a printer's identity, answered after Fluidd moved to another printer",
     expect(isActiveSlug('walnut-8987')).toBe(false)
   })
 
+  it('ends new when the printer identifies itself as complete', async () => {
+    const { noteFoundNew, isNewPrinter } = await import('@/services/muon-setup/waiting')
+    store.state.config.apiUrl = WALNUT
+    noteFoundNew(WALNUT, walnutIdentity.suffix, walnutIdentity.endpoint_id)
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: { ...walnutIdentity, setup: 'complete' } } } as never)
+    await learnActiveIdentity()
+    expect(isNewPrinter(WALNUT, walnutIdentity.endpoint_id)).toBe(false)
+  })
+
   it('is kept when Fluidd is still on that printer', async () => {
     store.state.config.apiUrl = WALNUT
     vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: walnutIdentity } } as never)

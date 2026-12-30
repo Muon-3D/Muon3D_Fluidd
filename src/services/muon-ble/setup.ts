@@ -20,7 +20,7 @@ import { browserEndpoint, IrohPrinter } from '@/services/muon-cloud/iroh'
 import { cloudState } from '@/services/muon-cloud/state'
 import { registerEndpointBusy } from '@/services/muon-cloud/endpoint-hooks'
 import { SETUP_PATH, type SetupTransport } from '@/services/muon-setup/client'
-import { PENDING_TIMEOUT_MS, SETTLE_TIMEOUT_MS, isPendingState, isUndecidedState, settleIntervalFor } from '@/services/muon-setup/types'
+import { COMPLETE_GRACE_MS, PENDING_TIMEOUT_MS, SETTLE_TIMEOUT_MS, isPendingState, isUndecidedAt, saysCompleteTooEarly, settleIntervalFor } from '@/services/muon-setup/types'
 import type { SetupState } from '@/services/muon-setup/types'
 import { bluetoothHungUp, openBleLink, printerNotReady, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
 import { setupLinks } from './setup-running'
@@ -30,6 +30,8 @@ import type { NearbyPrinter } from './nearby'
 /** A live setup session over Bluetooth. */
 export interface BleSetupSession {
   printerId: string;
+  /** This page's own id on the connection: the characters to compare are bound to both ends (muon-setup/compare.ts). */
+  pageId: string;
   /** The comparison value, six symbols with no space: `F6QTDH`. */
   code: string;
   transport: SetupTransport;
@@ -65,6 +67,7 @@ interface SessionPrinter {
 }
 
 interface SetupEndpoint {
+  endpointId? (): string;
   connect (printerId: string, route?: 'bluetooth'): Promise<SessionPrinter>;
 }
 
@@ -80,10 +83,13 @@ export interface ConnectForSetupOptions {
   now?: () => number;
   /**
    * The undecided stretch's clock, kept by the caller across redials: when
-   * the printer first answered undecided, and whether it ever said `pending`.
+   * the printer first answered undecided, whether it ever said `pending`, and
+   * when it first said `complete` with a pending language.
    * Filled in here; reset by the caller once a settled state is seen.
    */
-  settle?: { from: number | null, pending: boolean };
+  settle?: { from: number | null, pending: boolean, completeFrom?: number };
+  /** Told as soon as the session carries requests, before the printer has been read. */
+  onTransport?: (transport: SetupTransport, printerId: string, hangUp: () => void) => void;
 }
 
 const ENDPOINT_START_MS = 15_000
@@ -199,6 +205,7 @@ async function openForSetup (printer: NearbyPrinter, options: ConnectForSetupOpt
     }
     const code = plainCode(session.comparison())
     const transport = new IrohPrinter(session)
+    options.onTransport?.(transport, link.printerId, () => { hangUp().catch(() => {}) })
     // A read only: it carries the code to the printer's screen, and gives a
     // lookalike nothing it could use.
     let answer = await transport.fetch(SETUP_PATH)
@@ -220,14 +227,18 @@ async function openForSetup (printer: NearbyPrinter, options: ConnectForSetupOpt
     const signal = options.signal
     const sleep = options.sleep ?? ((ms: number) => abortableSleep(ms, signal))
     const now = options.now ?? Date.now
-    const settle = options.settle ?? { from: null, pending: false }
+    const settle: NonNullable<ConnectForSetupOptions['settle']> = options.settle ?? { from: null, pending: false }
+    const completeWaited = () => settle.completeFrom === undefined ? 0 : now() - settle.completeFrom
     for (;;) {
-      if (!answer.ok || !isUndecidedState(state)) break
+      // `complete` with a pending language has its own, shorter time: then it is complete.
+      const early = !!state && saysCompleteTooEarly(state)
+      if (early) settle.completeFrom ??= now()
+      if (!answer.ok || !isUndecidedAt(state, completeWaited())) break
       settle.from ??= now()
       if (isPendingState(state)) settle.pending = true
       const elapsed = now() - settle.from
-      if (elapsed >= (settle.pending ? PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS)) break
-      await sleep(settleIntervalFor(elapsed))
+      if (!early && elapsed >= (settle.pending ? PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS)) break
+      await sleep(early ? Math.min(settleIntervalFor(elapsed), COMPLETE_GRACE_MS - completeWaited()) : settleIntervalFor(elapsed))
       // The dialog closed or hung up meanwhile: release the link now.
       if (signal?.aborted) {
         await hangUp()
@@ -240,7 +251,7 @@ async function openForSetup (printer: NearbyPrinter, options: ConnectForSetupOpt
       }
       state = await parse(answer)
     }
-    if (!answer.ok || !state || isUndecidedState(state) || typeof state.rev !== 'number') {
+    if (!answer.ok || !state || isUndecidedAt(state, completeWaited()) || typeof state.rev !== 'number') {
       await hangUp()
       return { ok: false, reason: 'not-ready', message: `${name} answered, but not with its setup.` }
     }
@@ -252,6 +263,7 @@ async function openForSetup (printer: NearbyPrinter, options: ConnectForSetupOpt
       ok: true,
       session: {
         printerId: link.printerId,
+        pageId: (endpoint as unknown as SetupEndpoint).endpointId?.() ?? '',
         code,
         transport,
         state,

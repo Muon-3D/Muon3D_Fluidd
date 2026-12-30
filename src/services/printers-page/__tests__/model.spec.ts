@@ -1,3 +1,4 @@
+import { noteFoundNew, printerIsReady } from '@/services/muon-setup/waiting'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { fakePrinter } from '@/services/muon-ble/__tests__/fakes'
@@ -346,6 +347,26 @@ describe('the Printers page', () => {
     })
     const page = printersPage(sources({ directory: { cloud: [], local: [], found: [found] } }))
     expect(page.found[0]).toMatchObject({ state: 'new', label: 'New', tone: 'info' })
+  })
+
+  it('calls the printer Control is on new, too, while it takes only its set-up; not one that needs you', () => {
+    const own = entry('local:m', { section: 'local', name: 'Mallow', host: '10.42.0.1', health: 'locked', detail: 'Needs access · 10.42.0.1', saved: [{ name: 'Mallow', apiUrl: 'http://10.42.0.1', socketUrl: '', active: true }] as never })
+    const tile = () => printersPage(sources({ directory: { cloud: [], local: [own], found: [] } }))
+    expect(tile().groups.flatMap(g => g.tiles)[0].state).toBe('locked')
+    noteFoundNew('http://10.42.0.1', '8a7f')
+    expect(tile().groups.flatMap(g => g.tiles)[0]).toMatchObject({ state: 'new', label: 'New', detail: 'Not set up yet' })
+    expect(tile().counts.needsYou).toBe(0)
+    printerIsReady('http://10.42.0.1')
+    expect(tile().groups.flatMap(g => g.tiles)[0].state).toBe('locked')
+  })
+
+  it('says printing, paused and error before new', () => {
+    noteFoundNew('http://10.42.0.1', '8a7f')
+    for (const health of ['printing', 'paused', 'error'] as const) {
+      const own = entry('local:m', { section: 'local', name: 'Mallow', host: '10.42.0.1', health, saved: [{ name: 'Mallow', apiUrl: 'http://10.42.0.1', socketUrl: '', active: true }] as never })
+      expect(printersPage(sources({ directory: { cloud: [], local: [own], found: [] } })).groups.flatMap(g => g.tiles).concat(printersPage(sources({ directory: { cloud: [], local: [own], found: [] } })).printingNow)[0].state).toBe(health)
+    }
+    printerIsReady('http://10.42.0.1')
   })
 })
 
@@ -711,4 +732,16 @@ it.each(['printing', 'paused', 'error'] as const)('KAN-14760: a new printer that
   const page = printersPage(sources({ directory: { cloud: [], local: [], found: [found] } }))
   expect(page.found[0].state).toBe(health)
   expect(page.printingNow).toHaveLength(health === 'error' ? 0 : 1)
+})
+
+it.each(['printing', 'paused', 'error'] as const)('KAN-14952: a saved printer that says it is new and reports %s shows that, not set-up', health => {
+  const own = (now: DirectoryEntry['health']) => entry('local:m', { health: now, saved: [{ name: 'Mallow', apiUrl: 'http://10.42.0.1', socketUrl: '', active: true }] as never })
+  const state = (now: DirectoryEntry['health']) => printersPage(sources({ directory: { cloud: [], local: [own(now)], found: [] } })).groups.flatMap(g => g.tiles)[0].state
+  noteFoundNew('http://10.42.0.1', '8a7f')
+  try {
+    expect(state('online')).toBe('new')
+    expect(state(health)).toBe(health)
+  } finally {
+    printerIsReady('http://10.42.0.1')
+  }
 })

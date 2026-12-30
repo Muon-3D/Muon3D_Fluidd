@@ -42,6 +42,18 @@ describe('setup state that is not decided yet (KAN-1504)', () => {
     vi.useRealTimers()
   })
 
+  it('accepts complete with a pending language at 15 seconds', async () => {
+    const state = copy(completeState)
+    state.steps.language.status = 'pending'
+    answers = [state]
+    make().start()
+    await vi.advanceTimersByTimeAsync(14999)
+    expect(setupState.state).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(setupState.state?.state).toBe('complete')
+    expect(screenFor(setupState.state, setupState.local)).not.toBe('S0')
+  })
+
   it('pending, then complete: retries and never holds or shows pending', async () => {
     answers = [{ state: 'pending' }, { ...copy(newState), state: 'pending' }, copy(completeState)]
     make().start()

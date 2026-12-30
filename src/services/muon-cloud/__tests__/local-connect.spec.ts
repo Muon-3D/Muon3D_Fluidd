@@ -227,6 +227,75 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     expect(activationState.error).toContain('own hotspot')
   })
 
+  it('reports a failed open even if the printer was new', async () => {
+    const { installSetupFirst, noteFoundNew, printerIsReady } = await import('@/services/muon-setup/waiting')
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(false)
+    // The page it is pressed on: a failed open leaves it there.
+    const router = { push: vi.fn(async () => {}), onReady: vi.fn(), afterEach: vi.fn(), currentRoute: { path: '/printers' } }
+    installSetupFirst({ router: router as never, apiUrl: () => printer.apiUrl, suffixAt: async () => '367a' })
+    noteFoundNew(printer.apiUrl, '367a')
+    try {
+      expect(await activateLocalPrinter(printer)).toBe(false)
+      expect(activationState.error).toBe(`Could not connect to ${printer.name}.`)
+      expect(router.push).not.toHaveBeenCalled()
+      expect(router.currentRoute.path).toBe('/printers')
+    } finally {
+      printerIsReady(printer.apiUrl)
+    }
+  })
+
+  describe('a failed open of a printer not set up', () => {
+    const ID = 'ab'.repeat(32)
+    const line = 'Could not connect to Muon-boxwood-367a.'
+    const open = async (o: { id?: string, says?: string, unasked?: boolean, moved?: boolean }) => {
+      const { noteFoundNew, printerIsReady } = await import('@/services/muon-setup/waiting')
+      servedOver('http:')
+      browserSays('answers')
+      moonraker(false)
+      noteFoundNew(printer.apiUrl, '367a', o.says ?? ID)
+      try {
+        expect(await activateLocalPrinter({ ...printer, endpointId: o.id }, null, undefined, undefined, !!o.unasked,
+          o.moved ? Object.assign(new AbortController(), { taken: false }) : undefined)).toBe(false)
+      } finally {
+        printerIsReady(printer.apiUrl, o.says ?? ID)
+      }
+    }
+
+    it.each([{ unasked: true }, { moved: true }])('that nobody asked for keeps its line for what asks again, not to be shown: %o', async how => {
+      await open({ id: ID, ...how })
+      expect(activationState.error).toBe(line)
+      expect(activationState.mismatch).toBeFalsy()
+      expect(activationState.quietError).toBe(line)
+      // Any other line is shown.
+      activationState.error = 'The emergency stop is still being sent. Try again once that is done.'
+      expect(activationState.quietError).not.toBe(activationState.error)
+    })
+
+    it.each([
+      ['pressed', { id: ID }],
+      ['with no known id', { moved: true }],
+      ['said of another id', { id: ID, says: 'cd'.repeat(32), moved: true }]
+    ])('is shown: %s', async (_which, how) => {
+      await open(how)
+      expect(activationState.error).toBe(line)
+      expect(activationState.quietError).toBeFalsy()
+    })
+  })
+
+  it.each([
+    [{ name: 'fluidd' }, 'the printer'],
+    [{ name: 'fluidd', ownName: 'Walnut' }, 'Walnut']
+  ])('never calls a printer by the apps\' own word: %o', async (names, said) => {
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(false)
+
+    expect(await activateLocalPrinter({ ...printer, ...names })).toBe(false)
+    expect(activationState.error).toBe(`Could not connect to ${said}.`)
+  })
+
   it('reports failure, with no printer page to offer, when Moonraker never answers', async () => {
     servedOver('https:')
     browserSays('answers')

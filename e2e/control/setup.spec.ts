@@ -36,7 +36,8 @@ test('a new printer goes from Welcome to Finish, one step card at a time', async
   await expect(page.getByTestId('step-network')).toBeVisible({ visible: !phone })
   await expect(page.getByTestId('step-dots')).toBeVisible({ visible: phone })
   await expect(page.getByTestId('step-eyebrow')).toHaveText('Step 2 of 7')
-  expect(printer.posts.map(p => p.path)).toEqual(['clock', 'language', 'driver'])
+  // The printer first hears who is there. The language goes with the network, the first thing the person sets.
+  expect(printer.posts.map(p => p.path)).toEqual(['driver', 'clock'])
 
   await joinHome(page, 'correct horse battery staple')
   await expect(page.getByTestId('join-done')).toHaveText('Walnut is on HomeWiFi')

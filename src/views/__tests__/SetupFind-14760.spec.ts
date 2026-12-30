@@ -8,6 +8,8 @@ vi.mock('@/services/muon-setup/route', () => ({ setupClientFor: () => client }))
 vi.mock('@/services/muon-cloud/discovery', () => ({ refreshCloudNearby: vi.fn(), setupIdentity: vi.fn() }))
 vi.mock('@/services/muon-setup/find', () => ({ findNewPrinters: vi.fn() }))
 vi.mock('@/components/muon-setup/SetupWifiSteps.vue', () => ({ default: { name: 'SetupWifiSteps' } }))
+const note = vi.hoisted(() => vi.fn())
+vi.mock('@/services/muon-setup/waiting', () => ({ noteFoundNew: note }))
 const fresh = { id: 'ab'.repeat(32), name: 'New', origin: 'https://printer.invalid', suffix: '1a2b' }
 const find = vi.mocked(findNewPrinters)
 const push = vi.fn(async () => {})
@@ -37,7 +39,10 @@ it('KAN-14760: Set up here preserves the link and only the finding page hands ov
   expect(page.get('button').text()).toBe('Set up New · ABAB')
   await page.get('button').trigger('click')
   await flush()
-  expect(push.mock.calls).toEqual([['/printers/new/1a2b']])
+  // The set-up page is told where it answered and by which full id, before it is opened.
+  expect(note.mock.calls).toEqual([[fresh.origin, fresh.suffix, fresh.id]])
+  expect(push.mock.calls).toEqual([[{ path: '/printers/new/1a2b', query: { p: fresh.id } }]])
+  expect(note.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0])
   page.destroy()
 })
 

@@ -22,6 +22,11 @@
           >{{ language.endonym }}</option>
         </select>
       </label>
+      <setup-stop
+        class="muon-setup__stop"
+        :client="client"
+        :name="state ? state.printer.name : ''"
+      />
     </header>
 
     <div
@@ -51,6 +56,14 @@
           class="muon-setup__open"
           :href="fluiddUrl"
         >{{ $t('app.muon.setup.open_printer') }}</a>
+        <button
+          type="button"
+          class="lib-btn"
+          data-tid="setup-unavailable-again"
+          @click="client.get()"
+        >
+          {{ $t('app.muon.setup.gate.again') }}
+        </button>
       </setup-step-card>
 
       <!-- S0: no footer until the printer answers. -->
@@ -90,7 +103,10 @@
           :steps="steps"
         />
         <div class="muon-setup__card">
-          <setup-wifi-steps :client="client">
+          <setup-wifi-steps
+            :client="client"
+            press-start
+          >
             <template #done>
               <a
                 v-if="screen === 'S8'"
@@ -106,7 +122,7 @@
           </setup-wifi-steps>
           <!-- S1 offers the printer's full page too. -->
           <a
-            v-if="screen === 'S1'"
+            v-if="screen === 'S1' && !onlySetup"
             class="muon-setup__open muon-setup__full"
             :href="fluiddUrl"
           >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
@@ -127,6 +143,7 @@ import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
+import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
 /** The reconnect banner shows after 2 s without the printer (05 §4)... */
@@ -137,7 +154,7 @@ const CHECK_SCREEN_AFTER_MS = 30000
 const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
-  components: { SetupStepCard, SetupStepList, SetupWifiSteps },
+  components: { SetupStepCard, SetupStepList, SetupStop, SetupWifiSteps },
   metaInfo () {
     return {
       title: this.$t('app.muon.setup.title', { name: this.printerName }).toString()
@@ -160,22 +177,32 @@ export default class Setup extends Vue {
     return setupState.unavailable
   }
 
-  /** The printer says `pending`: it is preparing, which is not an error. */
-  get preparing (): boolean {
-    return setupState.pendingSince !== null && !setupState.state
+  /** Since when it has been finding out whether it is new: `pending`, or an early `complete`. */
+  get preparingSince (): number | null {
+    return setupState.pendingSince ?? setupState.completeSince
   }
 
-  /** It has been pending for a while: offer the way out (counted from the first `pending`). */
+  /** It is preparing, which is not an error. */
+  get preparing (): boolean {
+    return this.preparingSince !== null && !setupState.state
+  }
+
+  /** It has been preparing for a while: offer the way out (counted from the first such answer). */
   get preparingLong (): boolean {
-    return this.preparing && this.now - (setupState.pendingSince as number) >= S0_HINT_AFTER_MS
+    return this.preparing && this.now - (this.preparingSince as number) >= S0_HINT_AFTER_MS
   }
 
   get screen (): ScreenId {
-    return screenFor(setupState.state, setupState.local)
+    return screenFor(setupState.state, setupState.local, setupState.gate)
   }
 
   get client (): SetupClient {
     return setupClient()
+  }
+
+  /** Until its set-up is through it takes nothing else, so its full page has nothing to show. */
+  get onlySetup (): boolean {
+    return !!this.state?.capabilities?.app_setup
   }
 
   /** The step list and card, once there is a step to show. */
@@ -257,6 +284,7 @@ export default class Setup extends Vue {
     // The page's own client, not Fluidd's socket: it must never run appInit
     // or switch printers (05 §2).
     setupClient().start()
+    setupClient().learnPrinter?.()
     this.loadLanguages()
     this.ticker = window.setInterval(() => { this.now = Date.now() }, 1000)
   }
@@ -280,6 +308,7 @@ export default class Setup extends Vue {
 .muon-setup__header {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 24px;
 }
@@ -292,6 +321,15 @@ export default class Setup extends Vue {
   min-height: 44px;
   color: inherit;
   background: transparent;
+}
+
+.muon-setup__stop {
+  margin-left: auto;
+  align-self: center;
+}
+
+.muon-setup__language + .muon-setup__stop {
+  margin-left: 0;
 }
 
 .muon-setup__visually-hidden {

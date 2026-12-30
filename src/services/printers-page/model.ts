@@ -1,3 +1,5 @@
+import i18n from '@/plugins/i18n'
+import { isNewPrinter } from '@/services/muon-setup/waiting'
 import { currentReading, CURRENT_MS, type ReadingState } from '@/util/last-reading'
 import { datedStatus } from '@/services/muon-cloud/dated-status'
 import { plateState } from '@/services/plate/reading'
@@ -257,6 +259,8 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
   if (e.elsewhere) return 'unreachable'
   const atWork = e.health === 'printing' || e.health === 'paused' || e.health === 'error'
   if (e.section === 'found' && e.row?.action === 'set-up' && !atWork) return e.row.checkFirst ? 'nearby' : 'new'
+  // It said just now that it is new. A print, a pause or a fault is said before that.
+  if (!atWork && (e.saved ?? []).some(s => isNewPrinter(s.apiUrl, s.endpointId))) return 'new'
   // Online at the service, but this browser could not reach it: the way in
   // failed, not the printer, so it is not one that needs you.
   // Only when its health came from that way in: a printer Fluidd is on
@@ -459,6 +463,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     default: label = 'Connecting'
   }
   let detail: string
+  const waits = state === 'new' && e.section !== 'found'
   if (stale) {
     const reading = dated?.label ?? listingText('unchecked')
     label = lost ? `${state === 'unreachable' ? 'Not reachable' : label} · ${reading}` : reading
@@ -486,7 +491,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   } else if (state === 'unreachable') {
     detail = listingText('silent')
   } else {
-    detail = e.detail
+    detail = waits ? i18n.t('app.muon.setup.not_set_up.card').toString() : e.detail
   }
   const sharedBy = e.cloud?.shared ? e.cloud.sharer?.display_name ?? e.cloud.shared_by ?? 'someone' : null
   return {

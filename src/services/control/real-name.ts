@@ -14,6 +14,10 @@ const DEFAULT_NAMES = [
   Globals.APP_NAME.toLowerCase(), 'mainsail', 'klipper', 'moonraker', 'localhost'
 ]
 
+/** A printer's name as a line about it says it: the first of `names` that is one, never the apps' own word. */
+export const spokenName = (...names: Array<string | null | undefined>): string =>
+  names.map(name => typeof name === 'string' ? name.trim() : '').find(name => name && name.toLowerCase() !== Globals.APP_NAME.toLowerCase()) ?? NO_NAME
+
 /** What of a saved entry says which printer it is. */
 export interface SavedEntry { apiUrl: string, name?: string, mdnsHost?: string | null, endpointId?: string | null, stopMark?: string }
 

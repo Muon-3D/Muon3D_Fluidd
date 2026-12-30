@@ -13,7 +13,10 @@
       :aria-label="label"
       data-tid="ble-sheet"
     >
-      <div class="ble-sheet__top">
+      <div
+        class="ble-sheet__top"
+        :class="{ 'ble-sheet__top--stop': !!$slots.stop }"
+      >
         <span
           class="ble-sheet__eyebrow"
           data-tid="ble-sheet-step"
@@ -29,6 +32,11 @@
             :class="{ 'is-on': n <= step }"
           />
         </span>
+        <!-- The emergency stop, where the sheet is about a printer in set-up. -->
+        <span
+          v-if="$slots.stop"
+          class="ble-sheet__stop"
+        ><slot name="stop" /></span>
         <button
           type="button"
           class="m3-dlg__close ble-sheet__x"
@@ -97,6 +105,11 @@ export default class BluetoothSheet extends Vue {
     color: var(--m3d-text-muted);
   }
 
+  &__eyebrow,
+  &__stop {
+    white-space: nowrap;
+  }
+
   &__dots {
     display: inline-flex;
     gap: 6px;
@@ -115,6 +128,11 @@ export default class BluetoothSheet extends Vue {
 
   &__x {
     margin-left: auto;
+  }
+
+  // The stop comes before the dots, which say the step a second time.
+  @media (max-width: 599px) {
+    &__top--stop &__dots { display: none; }
   }
 
   // The sheet carries the step: a step card's own eyebrow would say it twice.

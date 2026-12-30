@@ -9,6 +9,8 @@ import { upperFirst, camelCase } from 'lodash-es'
 import isKeyOf from '@/util/is-key-of'
 import { isProtectedSurface } from '@/store/protection/helpers'
 import { applyState as applySetupState } from '@/services/muon-setup/state'
+import { noteSetupState, notYetReason, notePrinterNotYet } from '@/services/muon-setup/waiting'
+import { isBackgroundMethod, notYetMessage } from '@/services/muon-setup/refused'
 import { onUsbJobNotification } from '@/services/usb/state'
 import { toolheadGrace } from '@/services/recovery/planned-restart'
 import { headStatus } from '@/services/control/safe-move'
@@ -108,7 +110,7 @@ export const actions: ActionTree<SocketState, RootState> = {
    * for these cases.
    * Another case might be during a klippy shutdown.
    */
-  async onSocketError ({ commit, dispatch, rootState }, payload) {
+  async onSocketError ({ commit, dispatch, rootState, rootGetters }, payload) {
     // MuonOS SEC-8: a protected surface refused this browser. Let the
     // protection store find out why, and do not toast the update panel's own
     // background status request -- the panel says "protected" in place, and a
@@ -117,6 +119,12 @@ export const actions: ActionTree<SocketState, RootState> = {
     // Only where Moonraker has `muon_protection`: an older image floored
     // `/machine/update` outright, and its refusal is still worth a toast.
     const method: string | undefined = payload.__request__?.method
+    // A printer that is new takes only its set-up. Noted here; a background read is silent below, a press says why.
+    const reason = notYetReason(payload)
+    if (reason) {
+      consola.debug('Not before its set-up', method, reason)
+      notePrinterNotYet(rootState.config.apiUrl, reason)
+    }
     // A printer that cannot say who it is: an emergency stop then says it is not confirmed. No news before one.
     if (method === 'server.muon.identity') return
     // A refresh made in the background (KAN-13309): nobody asked, so nobody is told.
@@ -127,7 +135,7 @@ export const actions: ActionTree<SocketState, RootState> = {
       consola.debug('Not available to this user:', method, payload.message)
       return
     }
-    if (method && HOST_POWER_METHODS.includes(method) && isRefusal(payload) && updateWayOf(rootState.config?.apiUrl) !== 'plain') {
+    if (!reason && method && HOST_POWER_METHODS.includes(method) && isRefusal(payload) && updateWayOf(rootState.config?.apiUrl) !== 'plain') {
       consola.debug('Host power refused over this way:', method)
       return
     }
@@ -137,6 +145,10 @@ export const actions: ActionTree<SocketState, RootState> = {
     if (method === 'printer.gcode.script' && String(payload.__request__?.params?.script ?? '').startsWith('LED_MODE')) return
     if (method === 'printer.gcode.script' && (String(payload.__request__?.params?.script ?? '').includes('VARIABLE=muon_material_colour') || String(payload.__request__?.params?.script ?? '').startsWith('MUON_SET_FILAMENT'))) {
       clearPendingLoadedColour()
+    }
+    if (reason) {
+      if (!isBackgroundMethod(method)) EventBus.$emit(notYetMessage(reason, rootGetters?.['config/getDisplayName'] || 'The printer'), { type: 'error' })
+      return
     }
     if (
       payload.code === 403 &&
@@ -349,8 +361,9 @@ export const actions: ActionTree<SocketState, RootState> = {
    * this feeds the same state to the rest of Fluidd, such as the dashboard's
    * "Finish setup" card.
    */
-  async notifyMuonSetupChanged (_, payload) {
+  async notifyMuonSetupChanged ({ rootState }, payload) {
     applySetupState(payload)
+    noteSetupState(rootState.config.apiUrl, payload)
   },
 
   /**

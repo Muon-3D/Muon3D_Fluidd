@@ -48,7 +48,7 @@ test('Start set-up goes on to step 1 through the muon-setup service', async ({ p
   // One Start (KAN-9496): no second "Set up <name>" card; it goes straight to Wi-Fi.
   await expect(page.locator('.setup-step h1')).toHaveText('Choose Wi-Fi')
   await expect(page.getByTestId('setup-start')).toHaveCount(0)
-  expect(printer.posts.map(p => p.path)).toEqual(['clock', 'language', 'driver'])
+  expect(printer.posts.map(p => p.path)).toEqual(['driver', 'clock'])
 })
 
 test('before the printer answers the walk says it is connecting, not that someone is setting it up', async ({ page }) => {

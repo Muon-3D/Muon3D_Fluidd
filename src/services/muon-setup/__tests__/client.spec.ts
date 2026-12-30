@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { createSetupClient, SetupHttpError, type SetupClient } from '../client'
-import { setupState } from '../state'
+import { setupState, resetSetupState } from '../state'
 import type { SetupState } from '../types'
 import networkPhone from './fixtures/state.02-network-phone-driver.json'
 import joiningState from './fixtures/state.04-joining.json'
@@ -109,6 +109,74 @@ describe('setup client', () => {
   afterEach(() => {
     client?.stop()
     vi.useRealTimers()
+  })
+
+  it('releases its own claim once on pagehide with a request that survives closing', async () => {
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pagehide'))
+    const releases = calls('/server/muon/setup/driver/release', 'POST')
+    expect(releases).toHaveLength(1)
+    expect(releases[0][1]?.keepalive).toBe(true)
+    expect(bodyOf(releases[0][1]).client_id).toBe(PHONE)
+  })
+
+  it('returns to Start by itself after another device releases its claim', async () => {
+    resetSetupState()
+    const state = copy(networkPhone)
+    state.capabilities.app_setup = 1
+    state.driver!.client_id = null
+    routes['GET /server/muon/setup'] = () => json({ result: state })
+    make().start()
+    FakeSocket.last.open()
+    await vi.advanceTimersByTimeAsync(0)
+    setupState.gate = { kind: 'held', until: null }
+    state.driver = null
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(setupState.state?.driver).toBeNull()
+    expect(setupState.gate).toBeNull()
+  })
+
+  it.each(['wake', 'silence'])('replaces a half-open socket and reads on %s', async reason => {
+    make().start()
+    const old = FakeSocket.last
+    old.open()
+    await vi.advanceTimersByTimeAsync(0)
+    const before = calls('/server/muon/setup').length
+    if (reason === 'wake') {
+      doc.setVisible(false)
+      doc.setVisible(true)
+    } else await vi.advanceTimersByTimeAsync(15000)
+    expect(old.closed).toBe(true)
+    expect(FakeSocket.last).not.toBe(old)
+    expect(calls('/server/muon/setup').length).toBeGreaterThan(before)
+  })
+
+  it('ignores the pre-sleep read after a fresh one', async () => {
+    let finish!: (reply: Response) => void
+    routes['GET /server/muon/setup'] = () => new Promise(resolve => { finish = resolve })
+    make().start()
+    doc.setVisible(false)
+    routes['GET /server/muon/setup'] = () => json({ result: copy(joiningState) })
+    doc.setVisible(true)
+    await vi.advanceTimersByTimeAsync(0)
+    finish(json({ result: copy(networkPhone) }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(setupState.state?.rev).toBe(joiningState.rev)
+  })
+
+  it('does not count sleep toward unavailable', async () => {
+    resetSetupState()
+    routes['GET /server/muon/setup'] = () => json({ result: { state: 'unknown' } })
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    doc.setVisible(false)
+    vi.setSystemTime(Date.now() + 60000)
+    doc.setVisible(true)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(setupState.unavailable).toBe(false)
+    resetSetupState()
   })
 
   it('opens its own socket to the page origin, identifies, and GETs the state', async () => {
@@ -235,7 +303,7 @@ describe('setup client', () => {
 
     const [, init] = calls('/server/muon/setup/remote', 'POST')[0]
     expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/json')
-    expect(bodyOf(init)).toEqual({ mode: 'local', rev: 4 })
+    expect(bodyOf(init)).toEqual({ mode: 'local', rev: 4, client_id: PHONE })
     expect(result?.error?.code).toBe('stale_rev')
     expect(setupState.state?.rev).toBe(12)
   })
@@ -247,6 +315,21 @@ describe('setup client', () => {
 
     await expect(client.post('name', { name: 'Walnut' })).rejects.toBeInstanceOf(SetupHttpError)
     expect(setupState.lostWrite).toBeNull()
+  })
+
+  it('asks for the state again when the rest of Control has dropped it, socket or not', async () => {
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    FakeSocket.last.open()
+    await vi.advanceTimersByTimeAsync(0)
+    const reads = () => calls('/server/muon/setup', 'GET').length
+    const before = reads()
+    await vi.advanceTimersByTimeAsync(6000)
+    // Announced over the socket: nothing to ask.
+    expect(reads()).toBe(before)
+    resetSetupState()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(setupState.state).not.toBeNull()
   })
 
   it('ignores a notification older than the state it holds', async () => {
@@ -273,7 +356,8 @@ describe('setup client', () => {
     await vi.advanceTimersByTimeAsync(10000)
     const renewals = calls('/server/muon/setup/driver', 'POST')
     expect(renewals).toHaveLength(1)
-    expect(bodyOf(renewals[0][1])).toEqual({ kind: 'web', client_id: PHONE, rev: 4 })
+    // A claim needs no rev; it says what this device is, and that it knows this version of set-up.
+    expect(bodyOf(renewals[0][1])).toEqual({ kind: 'web', client_id: PHONE, app_setup: 1, device: expect.any(String) })
 
     doc.setVisible(false)
     await vi.advanceTimersByTimeAsync(30000)

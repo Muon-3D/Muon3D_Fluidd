@@ -22,6 +22,8 @@ import { isNavigationFailure, NavigationFailureType, type Route } from 'vue-rout
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { httpClientActions } from '@/api/httpClientActions'
+import { noteSetupState, notYet, printerIsReady } from '@/services/muon-setup/waiting'
+import type { SetupState } from '@/services/muon-setup/types'
 import { accountKnown, cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
@@ -476,6 +478,21 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     // which has taken the address, and an entry saved at the address can name one that was there before (KAN-12607).
     if (live && !live.endpointId && !live.learnedId && addressKey(live.apiUrl) === addressKey(apiUrl) && typeof identity?.endpoint_id === 'string' && identity.endpoint_id) {
       Vue.set(live, 'learnedId', normalId(identity.endpoint_id))
+    }
+    // In the middle of its set-up it answers a look, and nothing else: its state says whether it is one of those.
+    // A set-up that is through says nothing of the knob: where the printer said nobody has pressed it, its state is read.
+    const unpressed = identity?.setup === 'complete' && notYet.reason === 'nobody_pressed_yet'
+    if (identity?.setup === 'complete' && !unpressed) printerIsReady(apiUrl, typeof identity.endpoint_id === 'string' ? identity.endpoint_id : null)
+    if (identity?.setup === 'new' || identity?.setup === 'in_progress' || unpressed) {
+      const who = { id: typeof identity.endpoint_id === 'string' ? identity.endpoint_id : '', suffix: typeof identity.suffix === 'string' ? identity.suffix : '' }
+      const read = httpClientActions.get<{ result: SetupState }>('/server/muon/setup', { timeout })
+        .then(r => { if (printerOnNow() === asked) noteSetupState(apiUrl, r.data?.result, who) })
+        .catch(() => {})
+      // The first page is decided by this answer for a new printer, and for one that waits for its press.
+      if (identity.setup !== 'in_progress') {
+        await read
+        if (printerOnNow() !== asked || live !== localSession.instance) return null
+      }
     }
     const slug = slugForIdentity(identity as any)
     if (!slug) return null

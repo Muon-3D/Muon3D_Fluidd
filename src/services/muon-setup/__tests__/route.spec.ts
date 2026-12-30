@@ -83,27 +83,20 @@ describe('where set-up reaches the printer', () => {
     expect(lanCandidates('367A', s)).toEqual(['https://abcdefghijklmnopqrst.muonlan.net', 'http://192.168.1.20'])
   })
 
-  it('hosted: goes to the LAN origin whose identity proves it is this printer, and never to the page\'s own origin', async () => {
-    const fetchImpl = vi.fn(async (url: string) => answer(url.startsWith('https://') ? '367a' : '8987'))
-    const route = await resolveSetupRoute('367a', undefined, sources({
-      cloud: () => [cloud('Boxwood · 367A', { secureName: 'abcdefghijklmnopqrst.muonlan.net' })] as never,
-      fetchImpl
-    }))
-    expect(route).toEqual({ kind: 'lan', origin: 'https://abcdefghijklmnopqrst.muonlan.net', suffix: '367a' })
-    for (const [url] of fetchImpl.mock.calls) expect(url).toMatch(/^https?:\/\/[^/]+\/server\/muon\/identity$/)
+  it('hosted: Bluetooth goes first, a printer that is heard before the chooser; without Bluetooth the printer is only known on this network', async () => {
+    const lan = { cloud: () => [cloud('Boxwood · 367A', { secureName: 'abcdefghijklmnopqrst.muonlan.net' })] as never, fetchImpl: vi.fn(async (url: string) => answer(url ? '367a' : '8987')) }
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...lan, bluetooth: () => [bt('Muon-Boxwood-367a')], bluetoothSupported: () => true }))).toMatchObject({ kind: 'bluetooth', printer: { localName: 'Muon-Boxwood-367a' } })
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...lan, bluetoothSupported: () => true }))).toEqual({ kind: 'bluetooth', printer: null, lan: { origin: 'https://abcdefghijklmnopqrst.muonlan.net', suffix: '367a' } })
+    // It takes its set-up from no page but its own: here it can only be read.
+    expect(await resolveSetupRoute('367a', undefined, sources(lan))).toEqual({ kind: 'lan', origin: 'https://abcdefghijklmnopqrst.muonlan.net', suffix: '367a' })
+    for (const [url] of lan.fetchImpl.mock.calls) expect(url).toMatch(/^https?:\/\/[^/]+\/server\/muon\/identity$/)
   })
 
-  it('hosted (https): Bluetooth goes before a plain address, which cannot take the Wi-Fi key; a secure name goes first (KAN-12442)', async () => {
-    vi.stubGlobal('location', new URL('https://control.muon3d.com/'))
-    const plain = { cloud: () => [cloud('Boxwood · 367A')], fetchImpl: async () => answer('367a') }
-    expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetooth: () => [bt('Muon-Boxwood-367a')] }))).toMatchObject({ kind: 'bluetooth' })
-    // Bluetooth support alone does not beat a printer already found on the LAN: it goes first only when one is heard.
-    expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetoothSupported: () => true }))).toMatchObject({ kind: 'lan', origin: 'http://192.168.1.20' })
-    // No Bluetooth in this browser: the plain address still does everything but the key.
-    expect(await resolveSetupRoute('367a', undefined, sources(plain))).toMatchObject({ kind: 'lan', origin: 'http://192.168.1.20' })
-    const secure = { ...plain, cloud: () => [cloud('Boxwood · 367A', { secureName: 'x.muonlan.net' })], bluetooth: () => [bt('Muon-Boxwood-367a')] }
-    expect(await resolveSetupRoute('367a', undefined, sources(secure))).toMatchObject({ kind: 'lan', origin: 'https://x.muonlan.net' })
-    vi.unstubAllGlobals()
+  it('on another printer\'s page: finds the new one, and says it is another one only when it does not', async () => {
+    const here = { hosted: () => false }
+    const fetchImpl = async (url: string) => answer(url.startsWith('http://192.168.1.20') ? '367a' : '8987')
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...here, cloud: () => [cloud('Boxwood · 367A')], fetchImpl }))).toEqual({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '367a' })
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...here, fetchImpl, bluetoothSupported: () => true }))).toEqual({ kind: 'origin', suffix: '8987' })
   })
 
   it('hosted: a LAN printer that answers as another printer is not used', async () => {
@@ -159,5 +152,35 @@ describe('the set-up client for a route', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('two printers with the same four characters', () => {
+  const ONE = 'ab'.repeat(32)
+  const TWO = 'cd'.repeat(32)
+  // Listed by names that do not end in them.
+  const rows = () => [cloud('M1', { printerId: ONE, secureName: 'a'.repeat(20) + '.muonlan.net', localAddrs: [] }), cloud('M1', { printerId: TWO, secureName: 'b'.repeat(20) + '.muonlan.net', localAddrs: [] })]
+  const says = (ids: Record<string, string>) => async (url: string) =>
+    new Response(JSON.stringify({ result: { suffix: '8987', endpoint_id: ids[url.includes('aaaa') ? 'a' : 'b'] } }))
+
+  it('the chosen full id decides which one is reached', async () => {
+    for (const [chosen, name] of [[ONE, 'a'], [TWO, 'b']]) {
+      const route = await resolveSetupRoute('8987', undefined, sources({ printer: chosen, cloud: rows, fetchImpl: says({ a: ONE, b: TWO }) }))
+      expect(route).toEqual({ kind: 'lan', origin: `https://${name.repeat(20)}.muonlan.net`, suffix: '8987' })
+    }
+  })
+
+  it('where only the other one answers, that is said and it is not taken', async () => {
+    const route = await resolveSetupRoute('8987', undefined, sources({ printer: TWO, cloud: rows, fetchImpl: says({ a: ONE, b: ONE }) }))
+    expect(route).toEqual({ kind: 'none', other: true })
+    const own = await resolveSetupRoute('8987', undefined, sources({ printer: TWO, hosted: () => false, fetchImpl: async () => new Response(JSON.stringify({ suffix: '8987', endpoint_id: ONE })) }))
+    expect(own).toEqual({ kind: 'origin', suffix: '8987', other: true })
+  })
+
+  it('takes over Bluetooth the sighting of the chosen one', () => {
+    const one = { ...bt('mallow-8987'), endpointId: ONE }
+    const two = { ...bt('mallow-8987'), endpointId: TWO }
+    expect(bluetoothPrinterFor('8987', sources({ printer: TWO, bluetooth: () => [one, two] }))).toBe(two)
+    expect(bluetoothPrinterFor('8987', sources({ printer: TWO, bluetooth: () => [one] }))).toBeNull()
   })
 })

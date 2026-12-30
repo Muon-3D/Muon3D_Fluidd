@@ -23,7 +23,7 @@ it('Ctrl+Shift+E reaches the app from inside an open dialog, and sends the stop'
   app.appendChild(dialog.$mount().$el)
   await new Promise(resolve => setTimeout(resolve, 50))
 
-  const context = { enableKeyboardShortcuts: true, connection: { stale: false }, foreignPrinterRoute: false, emergencyStop: vi.fn() }
+  const context = { enableKeyboardShortcuts: true, connection: { stale: false }, foreignPrinterRoute: false, $route: { path: '/' }, emergencyStop: vi.fn() }
   listener = event => (App as any).options.methods.onStopKey.call(context, event)
   window.addEventListener('keydown', listener, true)
 

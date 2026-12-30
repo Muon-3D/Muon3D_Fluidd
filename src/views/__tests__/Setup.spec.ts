@@ -10,6 +10,7 @@ import completeWithSkips from '@/services/muon-setup/__tests__/fixtures/state.08
 
 const client = vi.hoisted(() => ({
   start: vi.fn(),
+  get: vi.fn(),
   stop: vi.fn(),
   post: vi.fn(async () => null),
   options: vi.fn(async () => ({
@@ -55,6 +56,14 @@ describe('the /setup page shell', () => {
     expect(client.options).toHaveBeenCalledWith()
     wrapper.destroy()
     expect(client.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers another try when setup is unavailable', async () => {
+    setupState.unavailable = true
+    const wrapper = await mount()
+    await wrapper.find('[data-tid="setup-unavailable-again"]').trigger('click')
+    expect(client.get).toHaveBeenCalledOnce()
+    wrapper.destroy()
   })
 
   it("says a printer without muon_setup can't be set up from a phone, and links to its page", async () => {

@@ -1,5 +1,7 @@
+import { isNewPrinter, noteFoundNew, openSetup, setupPage } from '@/services/muon-setup/waiting'
 import Vue from 'vue'
 import { deferred } from '@/services/muon-cloud/deferred-open'
+import { spokenName } from '@/services/control/real-name'
 import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import consola from 'consola'
@@ -495,7 +497,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // The way on is on the printer's own page, not on a list of them (KAN-13413).
     if (activationState.choose) return null
     // Said once: with its buttons, where it has some.
-    return this.routeProblem?.access || this.routeProblem?.line === activationState.error ? null : activationState.error
+    const { error, quietError } = activationState
+    return this.routeProblem?.access || this.routeProblem?.line === error || error === quietError ? null : error
   }
 
   /** The printer that refused this browser over Bluetooth: Control can pair with it (KAN-1253). */
@@ -985,6 +988,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
 
   /** Opens any printer the way its group does: the account's, a saved one, or one found here. */
   openEntry (e: DirectoryEntry) {
+    // A saved printer that said just now that it is new: opening it opens its set-up.
+    if (!['printing', 'paused', 'error'].includes(e.health) && (e.saved ?? []).some(s => isNewPrinter(s.apiUrl, s.endpointId)) && setupPage()) return openSetup()
     if (e.section === 'cloud') return this.openCloudEntry(e)
     if (e.section === 'local') return this.openLocalEntry(e)
     return this.openFoundEntry(e)
@@ -1653,7 +1658,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // KAN-12575: the printer's own 403 carried no Muon3D session, so it says nothing about this person's access: the
         // account may still hold the printer online. Only a refusal of that route (it carries the session) is "no access".
         if (!e.cloud?.online) {
-          activationState.error = `Could not connect to ${e.name} at its own address.`
+          activationState.error = `Could not connect to ${spokenName(e.name)} at its own address.`
           return false
         }
         // The 'lan' just held was a choice of this network, which cannot be opened: Auto again, so a later drop still fails over.
@@ -1705,7 +1710,15 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // Heard over Bluetooth: the sheet, where the characters are compared. The finder is for one that is not heard.
         if (!row.nearby) {
           const id = row.lan?.endpointId ?? row.cloudId
-          if (id && !row.checkFirst) this.$router.push({ path: '/setup/find', query: { p: id } }).catch(() => undefined)
+          if (!id || row.checkFirst) return
+          const suffix = row.lan?.suffix
+          // The device's own word goes into a path: four hex characters or nothing. The full id goes along.
+          if (row.lan && suffix && /^[0-9a-f]{4}$/i.test(suffix)) {
+            noteFoundNew(row.lan.apiUrl, suffix.toLowerCase(), id)
+            this.$router.push({ path: `/printers/new/${suffix.toLowerCase()}`, query: { p: id } }).catch(() => undefined)
+          } else {
+            this.$router.push({ path: '/setup/find', query: { p: id } }).catch(() => undefined)
+          }
           return
         }
         this.setupForConnect = connect

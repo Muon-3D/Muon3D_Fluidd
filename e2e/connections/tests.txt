@@ -544,6 +544,7 @@ src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Resume stays disabled for the last pause
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Start opens files when %s
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14835: quick Start remains for a current answer without print stats
+src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: KAN-14952: a printer not set up offers Set up as its one main button, with no quick Start and its menu
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: keeps Start for a viewer: the gate only covers Pause and Resume
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: leaves a non-cloud (LAN) entry alone: %s stays
 src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts :: shows ${label} to a %s
@@ -551,6 +552,7 @@ src/components/printers/__tests__/PrintersParts.spec.ts :: KAN-14760: the networ
 src/components/printers/__tests__/PrintersParts.spec.ts :: KAN-14835: an offline list row and Printing now show the same dated pause
 src/components/printers/__tests__/PrintersParts.spec.ts :: falls back to what the page knows when no time is known
 src/components/printers/__tests__/PrintersParts.spec.ts :: has its title, a muted count and a note
+src/components/printers/__tests__/PrintersParts.spec.ts :: has one button for a chooser pick, too: what else there is stands in its menu
 src/components/printers/__tests__/PrintersParts.spec.ts :: hides the view switch when there are no saved printers
 src/components/printers/__tests__/PrintersParts.spec.ts :: keeps Bluetooth available without a scan button (KAN-12444)
 src/components/printers/__tests__/PrintersParts.spec.ts :: keeps the Bluetooth row when Bluetooth is off, as Turn on Bluetooth search
@@ -559,7 +561,7 @@ src/components/printers/__tests__/PrintersParts.spec.ts :: leaves the Sign in wa
 src/components/printers/__tests__/PrintersParts.spec.ts :: names what is missing, and asks to search again, add by address and sign in
 src/components/printers/__tests__/PrintersParts.spec.ts :: offers Connect over Bluetooth, not Set it up, for a chooser pick with no advertisement (KAN-4828)
 src/components/printers/__tests__/PrintersParts.spec.ts :: offers Pair over Bluetooth, not just what it is, when its id is known (signed in or not)
-src/components/printers/__tests__/PrintersParts.spec.ts :: offers Set it up for a printer that is new, and nothing for one with no action
+src/components/printers/__tests__/PrintersParts.spec.ts :: offers its set-up for a printer that is new, and nothing else beside it; nothing for one with no action
 src/components/printers/__tests__/PrintersParts.spec.ts :: offers the network and an address, and Bluetooth when the browser has it
 src/components/printers/__tests__/PrintersParts.spec.ts :: puts Open on the row for a printer it can open (it opens it, it does not just save it), and sends its id
 src/components/printers/__tests__/PrintersParts.spec.ts :: puts the filters right of the view and Bluetooth buttons (KAN-14843) and keeps the summary last
@@ -619,6 +621,7 @@ src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: is offered for a print
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: is offered for a printer heard nearby while the service calls it online
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: keeps hearing BLE heartbeat ticks after connecting over the cloud (KAN-10442)
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: opens it over Bluetooth on the radio route, needing no account
+src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: opens the card normally when no setup page is known
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: "Connect locally", picked by the person: its plain address right after the name
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a network setup action takes only the selected identity to the finder
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a printer heard over Bluetooth opens its sheet, never the finder
@@ -1456,10 +1459,12 @@ src/services/muon-ble/__tests__/route-truth.spec.ts :: says it dropped when muon
 src/services/muon-ble/__tests__/route-truth.spec.ts :: says the Bluetooth route dropped when the printer or the radio ends the link
 src/services/muon-ble/__tests__/route-truth.spec.ts :: stops when the printer drops the link
 src/services/muon-ble/__tests__/route-truth.spec.ts :: works with an older muon-link-web that cannot pin, and survives one that throws
+src/services/muon-ble/__tests__/setup.spec.ts :: accepts complete with language pending after at most 15 seconds
 src/services/muon-ble/__tests__/setup.spec.ts :: an unrecognised value that never settles ends in not ready, within a bound
 src/services/muon-ble/__tests__/setup.spec.ts :: calls a printer whose radio went away unreachable
 src/services/muon-ble/__tests__/setup.spec.ts :: carries the cap across redials: a redial never restarts it
 src/services/muon-ble/__tests__/setup.spec.ts :: counts the time the reads take, not only the sleeps
+src/services/muon-ble/__tests__/setup.spec.ts :: counts those 15 seconds from the first such answer, across redials
 src/services/muon-ble/__tests__/setup.spec.ts :: hangs up on a connection with no comparison value to check (before muon-link#33)
 src/services/muon-ble/__tests__/setup.spec.ts :: is carried plain and shown grouped
 src/services/muon-ble/__tests__/setup.spec.ts :: knows a set-up printer from its state too
@@ -1476,6 +1481,7 @@ src/services/muon-ble/__tests__/setup.spec.ts :: says the connection dropped whe
 src/services/muon-ble/__tests__/setup.spec.ts :: says the console's connection cannot use Bluetooth yet, and touches no radio
 src/services/muon-ble/__tests__/setup.spec.ts :: stops waiting and hangs up at once when aborted
 src/services/muon-ble/__tests__/setup.spec.ts :: switches to the pending cap when pending arrives during the unknown window
+src/services/muon-ble/__tests__/setup.spec.ts :: takes it as complete at once when its language turns done, at the first read after 5 seconds
 src/services/muon-ble/__tests__/setup.spec.ts :: treats HTTP %i as the specific set-up refusal and hangs up
 src/services/muon-ble/__tests__/setup.spec.ts :: waits up to 12 minutes for pending, not 30 s
 src/services/muon-ble/__tests__/setupOffer.spec.ts :: connects first when no advertisement was heard, as for a Chrome chooser pick
@@ -1658,6 +1664,7 @@ src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer the serv
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a probe that fails opens nothing
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refusal of the request that carried a session (Muon3D) does say no access
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refused local-network permission is told apart from an unreachable printer
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a weak automatic move whose line is not to be shown still has its second attempt
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 from the secure name is unreachable: Muon3D is tried and opens it, with no "no access" (KAN-12442)
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 with no other route says nothing about access
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: another open during the probe: nothing is activated
@@ -1949,16 +1956,20 @@ src/services/muon-cloud/__tests__/local-connect.spec.ts :: connects and reports 
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: does not ask from a plain-HTTP page, where nothing is mixed content
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: has nothing to offer for a printer that reported no address
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: is false when the browser blocks the request as mixed content
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: is shown: %s
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: keeps other 10.x networks, which are ordinary home and office LANs
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: leaves Fluidd where it was, and offers no printer address, when the browser blocks it
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: never calls a printer by the apps' own word: %o
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: offers no address when the hotspot is the only one reported
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: offers no page for the printer's own hotspot address, which nobody on the home network reaches
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports a failed open even if the printer was new
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports failure, with no printer page to offer, when Moonraker never answers
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports success for a printer that wants a password, so its login page shows
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: says the printer is not answering, and offers no page, when the browser let the request out
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: skips the printer's own hotspot address, which sorts first
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: takes a request that waits out the time limit as unanswered, unless the prompt is still open
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: tells a block from an address nobody answers on
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: that nobody asked for keeps its line for what asks again, not to be shown: %o
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: throws a refusal for an anonymous 403 so the caller tries the account, and shows no "no access" itself
 src/services/muon-cloud/__tests__/local-presence.spec.ts :: clears it on a network switch, which empties the list until it is read again
 src/services/muon-cloud/__tests__/local-presence.spec.ts :: clears it once the list is older than its lifetime: moved off the LAN, nothing refreshed
@@ -2195,10 +2206,12 @@ src/services/muon-cloud/__tests__/searchRows.spec.ts :: claims a printer that re
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: does not merge different printers
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: explains a set-up printer that is only nearby, rather than opening it
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: joins a printer on this network to the one the service sees by its EndpointId, whatever the names say
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: keeps %s ahead of a nearby setup advert
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: keeps two printers apart when their EndpointIds differ, though one name contains the other
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: knows the account’s own printer by its id, with no owner email to be seen (KAN-12833)
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: leaves another account’s printer to its owner
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a new printer heard nearby, with Set up
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a new printer once, found on this network and heard nearby, with its set-up as the one thing to do
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer heard without an advertisement as nearby, and tries it as new
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer on this network and nearby once, by name
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer the service sees and this page hears once, by EndpointId, even under another name
@@ -2527,6 +2540,7 @@ src/services/printer-pages/__tests__/printer-pages.spec.ts :: comes from what th
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: do nothing with one printer
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: does not activate local or cloud printers or change the store
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: does not take the address of a printer saved here
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: ends new when the printer identifies itself as complete
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: follow the switcher's order: the account's printers, a linked one among them, then this browser's
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: for the emergency stop alone: %s (KAN-13412)
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: go round from the last to the first

@@ -337,6 +337,32 @@ None at the moment.
 
 Newest first.
 
+- KAN-14952, `PrintersParts.spec.ts`, "offers Set it up for a printer that is new, and nothing for one with no action" is
+  renamed "offers its set-up for a printer that is new, and nothing else beside it; nothing for one with no action" and is
+  stricter: for cards and for the list it still finds the set-up button, now also checks its words ("Set up Wi-Fi" on a
+  card, "Set it up" in the list) and that it is the only button. The words differ because a card names what its set-up
+  starts with.
+- KAN-14952 (with KAN-4828), `PrintersParts.spec.ts`, "offers Connect over Bluetooth, not Set it up, for a chooser pick
+  with no advertisement (KAN-4828)" keeps its old line (no "Set it up") and adds one (no "Set up"), for cards and for the
+  list, as the card's words are now "Set up".
+- KAN-14952 (with KAN-14760), `found-14760.spec.ts`, "KAN-14760: just the new printer offers setup and its card starts
+  that printer": the card's set-up now opens the set-up page of that printer with its full id along
+  (`/printers/new/cdcd?p=<full id>`), where it opened `/printers/new/cdcd` alone. After the press the set-up page may READ
+  the chosen printer's state; `written()` lets through only a GET to exactly that one address and its preflight when the
+  preflight asks for GET (the preflight's access-control-request-method is recorded; one that asks for another method, or
+  names none, is counted as a write). There is no other set-up request, so no set-up write leaves, also where a write would
+  be stopped at its preflight. Only /server/muon/setup on the two printer addresses is recorded, as before. Before the
+  press no set-up request is made at all, as before.
+- KAN-14952 (with KAN-14760), `SetupFind-14760.spec.ts`, "KAN-14760: Set up here preserves the link and only the finding
+  page hands over the one verified printer": the hand-over now carries the chosen printer's full id
+  (`{ path: '/printers/new/1a2b', query: { p: <full id> } }` where it was the path alone), and the case also checks that
+  the printer is noted (address, four characters, full id) before the page opens, so its set-up page reaches that one
+  printer and no other with the same four characters.
+
+- KAN-14952, `found-14760.spec.ts`, the two cases that hand over: the finder now carries the full id in the address.
+  Before the press no set-up request leaves. After it the set-up page may read the chosen printer's state and writes
+  nothing.
+
 - KAN-14760, `nearby-only-reload.spec.ts`, allowed by h-cos: "KAN-14760: pressing a saved card opens its page with local access ${mode}"
   (the granted case) and "its page opened directly, the list of this network not read: no line says the printer cannot be
   reached, and a press sends the stop" now run in Chromium only, as only Chromium has a plain address from https. The skip
@@ -349,6 +375,11 @@ Newest first.
   waits for a named choice", allowed by h-cos: "the finder hands over, zero set-up requests from it". Both now end on
   `/printers/new/<four characters>` with no set-up request, where they expected setup requests to the secure name. The
   unit cases in `SetupFind-14760.spec.ts` follow; the unencrypted consent case goes, as the finder sends nothing.
+
+- KAN-14952 (with KAN-14924), `bluetooth-signed-out.spec.ts`, "Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi
+  setup for a new printer" and "a printer that has never been set up opens the Bluetooth sheet and its code check, signed
+  out": the sheet asks the person to look at the printer's screen where it said "Check the code". The code shown and every
+  step of connecting are checked as before. Words only, ble-sas still checked; allowed by h-cos.
 
 - “KAN-14760: Set up here finds the only new printer on a mixed network” now checks both widths, zero setup requests before choosing and the same verified target after the press. The directed card also waits for a named choice.
 - “KAN-14835: a freshly listed printer with a silent secure name explains a power cycle” now tests the conditional wording at both widths and keeps the header stop and request checks. “KAN-14835: a saved link needs permission and a failure for its current name” requires uncertainty and rules out power advice without an idle reading.
@@ -642,6 +673,7 @@ The following expectations now distinguish the list from a reply, with no change
 - KAN-14835 extends “KAN-14760: an affected installed version cannot start a queued update” with earlier builds and the last second before the fix. An explicit exception belongs to one build pair.
 - KAN-14835 registers address-check.spec.ts in suite.json. The console enforces the shared rate limit. Control asks only for the open printer with a working relay after the matching secure name fails.
 - The stop keeps every route during the check and DNS wait. A press and its final identity check hold off the address check, which is new. When Auto changes over is not changed by them: a running stop holds every change of way, as before. The browser restrictions in KAN-14567 still apply.
+- “KAN-14835: quick Start opens files when %s” no longer covers 'new' (KAN-14952, allowed by h-cos: a printer not set up offers Set up, not Start).
 
 ## KAN-14760 · When Control connects, falls back and holds a way is as before
 

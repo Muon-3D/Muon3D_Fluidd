@@ -20,6 +20,18 @@ const cloudActions = (PrinterEntriesMixin as unknown as {
   options: { methods: { cloudActions: (e: DirectoryEntry) => CardAction[] } }
 }).options.methods.cloudActions
 
+it('opens the card normally when no setup page is known', async () => {
+  const { MANAGED_API_URL } = await import('@/services/muon-cloud/origin')
+  const { noteFoundNew } = await import('@/services/muon-setup/waiting')
+  const openCloudEntry = vi.fn()
+  const card = entry(true, false)
+  const saved = [{ apiUrl: MANAGED_API_URL, endpointId: EID }]
+  noteFoundNew(MANAGED_API_URL, '', EID)
+  const { openEntry } = (PrinterEntriesMixin as any).options.methods
+  openEntry.call({ openCloudEntry }, { ...card, saved })
+  expect(openCloudEntry).toHaveBeenCalledOnce()
+})
+
 const entry = (online: boolean, heard: boolean): DirectoryEntry => ({
   key: 'cloud:walnut',
   section: 'cloud',

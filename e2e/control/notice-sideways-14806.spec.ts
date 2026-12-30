@@ -328,3 +328,52 @@ for (const layer of ['search', 'switcher']) {
     })
   })
 }
+
+// The case above looks once the layer is in place. These look all the way through its opening too (KAN-15032).
+for (const [width, height] of [[568, 160], [568, 320], [667, 188], [667, 375], [844, 195], [390, 844]]) {
+  for (const layer of ['search', 'switcher']) {
+    for (const text of [100, 150]) {
+      test.describe(`${width}x${height} at ${text}%`, () => {
+        test.use({ viewport: { width, height } })
+
+        test(`header stop stays clear while ${layer} opens`, async ({ page, open }) => {
+          await lostReply(page, open)
+          if (text === 150) await enlarge(page)
+          const stop = headerStop(page)
+          await whole(stop)
+          // Every frame for 600 ms from the press that opens the layer.
+          const watched = stop.evaluate(el => new Promise<string[]>(resolve => {
+            const covered: string[] = []
+            let from: number | undefined
+            const begin = () => { from ??= performance.now() }
+            window.addEventListener('click', begin, { capture: true, once: true })
+            window.addEventListener('keydown', begin, { capture: true, once: true })
+            const look = () => {
+              const r = el.getBoundingClientRect()
+              const x = r.left + r.width / 2
+              const y = r.top + r.height / 2
+              for (const [px, py] of [[x, r.top + 1], [x, y], [x, r.bottom - 1], [r.left + 1, y], [r.right - 1, y]]) {
+                const hit = document.elementFromPoint(px, py)
+                if (!el.contains(hit)) {
+                  const ms = from === undefined ? -1 : Math.round(performance.now() - from)
+                  covered.push(`${ms} ms at ${Math.round(px)},${Math.round(py)}: ${hit?.getAttribute('class')}`)
+                }
+              }
+              if (from !== undefined && performance.now() - from > 600) resolve(covered)
+              else requestAnimationFrame(look)
+            }
+            look()
+            document.documentElement.setAttribute('data-stop-watched', '')
+          }))
+          // The key can be faster than the watching: it is pressed once that runs.
+          await expect(page.locator('html[data-stop-watched]')).toHaveCount(1)
+          if (layer === 'search') await page.keyboard.press('Control+k')
+          else await page.getByTestId('printer-switch').first().tap()
+          expect((await watched).slice(0, 5)).toEqual([])
+          await expect(page.getByTestId(layer === 'search' ? 'command-bar' : 'find-printer')).toBeVisible()
+          await whole(stop)
+        })
+      })
+    }
+  }
+}

@@ -65,7 +65,7 @@
         {{ tile.label }}
       </tone-pill>
       <button
-        v-for="a in secondary(tile)"
+        v-for="a in beside(tile)"
         :key="a.id"
         type="button"
         class="btn btn--sm"
@@ -110,7 +110,8 @@
         button-class="icon-btn"
         :entry="tile.entry"
         :name="tile.name"
-        :actions="[]"
+        :actions="inMenu(tile)"
+        @action="$emit('action', tile, $event)"
       />
       <new-key-note
         v-if="tile.entry.older"
@@ -210,7 +211,7 @@
         Cancel
       </button>
       <button
-        v-for="a in secondary(tile)"
+        v-for="a in beside(tile)"
         :key="a.id"
         type="button"
         class="btn btn--sm"
@@ -271,7 +272,7 @@ import StopMark from './StopMark.vue'
 
 /**
  * Printers found on this network that are not yours yet: one row each, with
- * the one thing to do with it on the row (Open, Set it up, What is this?),
+ * the one thing to do with it on the row (Open, Set up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
 @Component({ components: { NewKeyNote, TonePill, PrinterStill, RouteIcons, TileActions, StopMark } })
@@ -369,6 +370,16 @@ export default class FoundList extends Vue {
   /** The steps of a Bluetooth connect in flight on this row, the current one marked; null when none is. */
   steps (tile: PrinterTile): string | null {
     return this.busyKey === tile.key ? this.stepsFor(tile) : null
+  }
+
+  /** One button for a printer that is new, or not known to be anything else. */
+  beside (tile: PrinterTile): CardAction[] {
+    return !this.isPick && (tile.state === 'new' || tile.entry.row?.checkFirst) ? [] : this.secondary(tile)
+  }
+
+  /** What else there is for it stands in its menu; for a new one it waits until it is set up. */
+  inMenu (tile: PrinterTile): CardAction[] {
+    return !this.isPick && tile.state !== 'new' && tile.entry.row?.checkFirst ? this.secondary(tile) : []
   }
 
   secondary (tile: PrinterTile): CardAction[] {

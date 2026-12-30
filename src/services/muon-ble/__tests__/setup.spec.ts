@@ -202,6 +202,45 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
     return gateway
   }
 
+  const early = { ...completeState, steps: { ...completeState.steps, language: { ...completeState.steps.language, status: 'pending' } } }
+
+  it('accepts complete with language pending after at most 15 seconds', async () => {
+    const gateway = sequence([{ result: early }])
+    const { options } = endpointWith(async () => gateway.printer)
+    const { now, sleep } = clock()
+    const start = now()
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep, now })
+    expect(result).toEqual({ ok: false, reason: 'set-up', message: 'Walnut · 8987 is set up already.' })
+    expect(now() - start).toBe(15000)
+  })
+
+  it('takes it as complete at once when its language turns done, at the first read after 5 seconds', async () => {
+    const c = clock()
+    const start = c.now()
+    const gateway = sequence([{ result: early }])
+    gateway.printer.fetch = vi.fn(async () => ({
+      status: 200,
+      headers: ['content-type', 'application/json'],
+      body: bytes({ result: c.now() - start >= 5000 ? completeState : early })
+    })) as never
+    const { options } = endpointWith(async () => gateway.printer)
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep: c.sleep, now: c.now })
+    expect(result).toMatchObject({ ok: false, reason: 'set-up' })
+    // It is read every 2 seconds.
+    expect(c.now() - start).toBe(6000)
+  })
+
+  it('counts those 15 seconds from the first such answer, across redials', async () => {
+    const gateway = sequence([{ result: early }])
+    const c = clock()
+    const { options } = endpointWith(async () => gateway.printer)
+    const settle = { from: c.now() - 11000, pending: false, completeFrom: c.now() - 11000 }
+    const start = c.now()
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep: c.sleep, now: c.now, settle })
+    expect(result).toMatchObject({ ok: false, reason: 'set-up' })
+    expect(c.now() - start).toBe(4000)
+  })
+
   it('pending, then unknown, then new: reads again and then succeeds', async () => {
     const gateway = sequence([{ result: { state: 'pending' } }, { result: { state: 'unknown' } }, { result: newState }])
     const { options } = endpointWith(async () => gateway.printer)

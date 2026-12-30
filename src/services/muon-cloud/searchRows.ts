@@ -87,6 +87,13 @@ function heardAs (p: NearbyPrinter): string {
   return p.display || p.localName
 }
 
+/** The radio has room for the model, three letters and the four characters: `muon-m1-mal8a7f` is "Mallow · 8A7F". */
+function sameCutName (advertised: string, name: string): boolean {
+  const cut = /^muon-m\d+-([a-z-]{0,3})([0-9a-f]{4})$/.exec(advertised.trim().toLowerCase())
+  const whole = /^(?:muon[- ])?([a-z]+)[^a-z0-9]+([0-9a-f]{4})$/.exec(name.trim().toLowerCase())
+  return !!cut && !!whole && cut[2] === whole[2] && whole[1].startsWith(cut[1].replace(/-+$/, ''))
+}
+
 /** "Set up · nearby", with the busy flag when another device holds the printer's one slot. */
 function nearbyNote (p: NearbyPrinter, what: string | null): string {
   const busy = p.advert?.busy ? ' · busy with another device' : ''
@@ -169,7 +176,7 @@ export function searchRows (sources: SearchSources): SearchRow[] {
     const same = rows.find(r =>
       (r.cloudId && isPrinter(p, r.cloudId)) ||
       (!!r.lan?.endpointId && isPrinter(p, r.lan.endpointId)) ||
-      (!r.cloudId && !!r.lan && !r.lan.endpointId && !!p.localName && sameNamedPrinter(p.localName, r.lan.name)))
+      (!r.cloudId && !!r.lan && !r.lan.endpointId && !!p.localName && (sameNamedPrinter(p.localName, r.lan.name) || sameCutName(p.localName, r.lan.name))))
     if (same) {
       if (!same.nearby) {
         same.nearby = p

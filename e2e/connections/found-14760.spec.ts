@@ -13,6 +13,12 @@ const fresh = 'cd'.repeat(32)
 const secure = 'b'.repeat(20) + '.muonlan.net'
 const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
 
+/**
+ * Everything but a read of the chosen printer. A preflight is kept with the method it asks for, so a tried write is seen
+ * even where the 404 below stops it at the preflight: only 'OPTIONS GET' passes, and one that names no method does not.
+ */
+const written = (asked: string[]) => asked.filter(one => one !== 'GET ' + secure && one !== 'OPTIONS GET ' + secure)
+
 async function network (page: Page, mismatch = false) {
   const setup: string[] = []
   await page.addInitScript(({ id, name, address }) => {
@@ -43,7 +49,11 @@ async function network (page: Page, mismatch = false) {
         endpoint_id: host === secure && !mismatch ? fresh : PRINTER.id, setup: host === secure ? 'new' : 'complete',
         suffix: host === secure ? 'cdcd' : '80ed'
       } } })
-      if (path.startsWith('/server/muon/setup')) setup.push(host)
+      if (path.startsWith('/server/muon/setup')) {
+        const request = route.request()
+        const asks = request.method() === 'OPTIONS' ? ' ' + (request.headers()['access-control-request-method'] ?? '(no method)').toUpperCase() : ''
+        setup.push(request.method() + asks + ' ' + host)
+      }
       return route.fulfill({ status: 404, headers, json: {} })
     })
   }
@@ -64,9 +74,10 @@ test('KAN-14760: just the new printer offers setup and its card starts that prin
   expect(setup).toEqual([])
   await confirm.click()
   // The finder hands over, zero set-up requests from it.
-  await expect(page).toHaveURL(hosted + '/printers/new/cdcd')
+  await expect(page).toHaveURL(hosted + '/printers/new/cdcd?p=' + fresh)
   await expect(page.getByTestId('new-printer-rows')).toBeVisible()
-  expect(setup).toEqual([])
+  // Its set-up page may read the chosen printer's state. It writes nothing.
+  expect(written(setup)).toEqual([])
 })
 
 // A generic link must not run the printer-served client against the hosted site or pick a saved device.
@@ -82,9 +93,9 @@ for (const width of [390, 1280]) {
     await expect(page.getByTestId('setup-find-walk')).toHaveCount(0)
     expect(setup).toEqual([])
     await confirm.click()
-    await expect(page).toHaveURL(hosted + '/printers/new/cdcd')
+    await expect(page).toHaveURL(hosted + '/printers/new/cdcd?p=' + fresh)
     await expect(page.getByTestId('new-printer-rows')).toBeVisible()
-    expect(setup).toEqual([])
+    expect(written(setup)).toEqual([])
   })
 }
 

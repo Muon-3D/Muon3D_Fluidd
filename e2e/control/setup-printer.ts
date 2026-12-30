@@ -39,6 +39,8 @@ export async function setupPrinter (page: Page, opts: { networks?: State } = {})
     posts: [],
     networks: opts.networks ?? fixture('networks.eu-unit.json'),
     finishAtPanel () {
+      // A printer that is set up has its language: without one it has not found out yet whether it is new.
+      if (state.steps.language.status === 'pending') state.steps.language = { status: 'done', value: 'en', source: 'panel' }
       for (const item of state.steps.ready.items) item.status = 'done'
       state.steps.ready.status = 'done'
       state.cursor = 'finish'
