@@ -21,6 +21,12 @@ describe('the line while the printer in set-up may move', () => {
     expect(wrapper.find('[data-tid="setup-moving-open"]').exists()).toBe(true)
   })
 
+  it('over Bluetooth, with a page and a keyboard: names the key as well', () => {
+    const wrapper = show({ canOpen: true, keyOpen: true, keyToo: true }, true)
+    expect(words(wrapper)).toBe('The printer may move and heat up now. To stop it, open the printer page, or press Ctrl+Shift+E.')
+    expect(words(show({ canOpen: true, keyOpen: true, keyToo: true }, false))).toBe('The printer may move and heat up now. To stop it, open the printer page.')
+  })
+
   it('without a page, with a keyboard: names the key, the screen and the power', () => {
     const wrapper = show({ keyOpen: true }, true)
     expect(words(wrapper)).toBe(`The printer may move and heat up now. To stop it, press Ctrl+Shift+E, or ${POWER}`)

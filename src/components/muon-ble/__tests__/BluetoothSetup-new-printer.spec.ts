@@ -336,6 +336,17 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
+  it('has the page form of the line name the key too', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, settle } = open(printer)
+    await settle()
+    await settle()
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: null }
+    await settle()
+    expect(wrapper.findComponent({ name: 'SetupMoving' }).props('keyToo')).toBe(true)
+    wrapper.destroy()
+  })
+
   it('sends nothing to a device whose characters differ', async () => {
     const printer = new NewPrinter()
     const { wrapper, settle } = open(printer)

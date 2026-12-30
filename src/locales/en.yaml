@@ -931,6 +931,7 @@ app:
       moving:
         line: The printer may move and heat up now.
         open_page: To stop it, open the printer page.
+        open_page_or_key: To stop it, open the printer page, or press Ctrl+Shift+E.
         key: "To stop it, press Ctrl+Shift+E, or use the stop on the printer's screen if it shows one, or switch it off at the power."
         hand: "To stop it, use the stop on the printer's screen if it shows one, or switch it off at the power."
         open: Open printer page

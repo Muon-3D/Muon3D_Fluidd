@@ -31,6 +31,7 @@
       v-if="moving"
       :can-open="answers && !!listPage"
       :key-open="answers && !!stopClient"
+      key-too
       @open="openPrinterPage"
     />
     <!-- setup-ble-connecting -->
