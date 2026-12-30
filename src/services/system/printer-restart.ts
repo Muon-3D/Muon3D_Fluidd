@@ -176,6 +176,7 @@ export const RESTART_WORDS = {
   hasStopped: (name: string) => `${name} has stopped, so nothing was sent. Press it again if you still want to.`,
   hasStoppedNotOff: (name: string) => `${name} has stopped, so it wasn't switched off. Press Shut down again if you still want to.`,
   hasStoppedNotRestarted: (name: string) => `${name} has stopped, so it wasn't restarted. Press Restart again if you still want to.`,
+  klipperReloads: 'Klipper reloads its settings.',
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
   cancelledNotOff: (name: string) => `The print was told to stop. ${name} wasn't shut down.`,

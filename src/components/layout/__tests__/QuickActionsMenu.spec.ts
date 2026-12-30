@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import QuickActionsMenu from '../QuickActionsMenu.vue'
+import { takeAsked } from '@/services/system/restart'
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))
@@ -178,6 +179,18 @@ describe('when the printer is idle', () => {
 
 describe('restart', () => {
   const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  it('KAN-15200: while the printer is busy it leads to the System page\'s question, and sends nothing', async () => {
+    const push = vi.fn(async () => undefined)
+    const w = show({ busy: () => true, printLocked: () => true, commandControlAvailable: () => true, restartRefusal: () => 'Not sent. Wait until the printer has finished and is no longer paused or busy.' })
+    Object.defineProperty(w.vm, '$router', { value: { push } })
+    expect(w.find('[data-tid="quick-restart-reason"]').exists()).toBe(false)
+    await item(w, 'restart').trigger('click')
+    await flush()
+    expect(push).toHaveBeenCalledWith(expect.stringMatching(/\/system$/))
+    expect(takeAsked()).toBe('klipper')
+    expect(calls.sendTypedGcode).not.toHaveBeenCalled()
+  })
 
   it('says why when the command is refused', async () => {
     calls.sendTypedGcode.mockResolvedValueOnce(false)

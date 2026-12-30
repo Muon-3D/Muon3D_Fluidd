@@ -3,7 +3,7 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
-import { ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
+import { askOnSystemPage, ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
 import { SocketActions } from '@/api/socketActions'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
@@ -2196,6 +2196,19 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(asked(row, starting)).toContain(`The nozzle is heating to 200 °C. Its cooling fan can stop while ${what} restarts.`)
       expect(asked(row, HEATS)).toContain('The nozzle is heating to 230 °C.')
     })
+  })
+
+  it.each([['klipper', 'restartKlippy'], ['boards', 'firmwareRestartKlippy']] as const)('%s asked for from elsewhere always asks here, also at rest, with its row in sight', async (row, sends) => {
+    const p = printerPage()
+    p.ctx.advancedOpen = false
+    askOnSystemPage(row)
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.advancedOpen).toBe(true)
+    expect(p.ctx.question?.text).toBe('Klipper reloads its settings.')
+    expect(p.ctx[sends]).not.toHaveBeenCalled()
+    yes(p.ctx)
+    await wait(0)
+    expect(p.ctx[sends]).toHaveBeenCalledTimes(1)
   })
 
   describe('"Shut down now" while the printer cools and is busy', () => {

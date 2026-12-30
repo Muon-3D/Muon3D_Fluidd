@@ -112,6 +112,14 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     return ''
   }
 
+  /**
+   * What the printer is doing doesn't refuse a restart, it is asked about: on the System page, the one place that says what
+   * is lost and takes the yes (KAN-15200). Without the right to control the printer there is nothing to ask.
+   */
+  get restartAsksOnSystem (): boolean {
+    return this.commandControlAvailable && !!this.restartRefusal
+  }
+
   async confirmCommandRestart (kind: 'restart' | 'save' = 'restart'): Promise<boolean> {
     this.commandRefusal = this.restartRefusal
     if (this.commandRefusal) return false

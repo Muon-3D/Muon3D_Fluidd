@@ -195,7 +195,7 @@ export function serviceLog (name: string): string | null {
 export const hostPower = Vue.observable({
   offAt: null as number | null,
   /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
-  asked: null as { id: 'computer' | 'shutdown', at: number } | null,
+  asked: null as { id: RestartRowId, at: number } | null,
   /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
   refusedOn: null as string | null,
   /** A restart or shut down of the printer at this address is being waited for, until then at the latest; see `printerAwaited`. */
@@ -243,12 +243,12 @@ export function printerAwaited (apiUrl: string, connected: boolean, now = Date.n
 }
 
 /** The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. */
-export function askOnSystemPage (id: 'computer' | 'shutdown', at = Date.now()) {
+export function askOnSystemPage (id: RestartRowId, at = Date.now()) {
   hostPower.asked = { id, at }
 }
 
 /** What was asked for, once. A page that opens later than this was opened for something else. */
-export function takeAsked (now = Date.now()): 'computer' | 'shutdown' | null {
+export function takeAsked (now = Date.now()): RestartRowId | null {
   const asked = hostPower.asked
   hostPower.asked = null
   return asked && now - asked.at < 10_000 ? asked.id : null

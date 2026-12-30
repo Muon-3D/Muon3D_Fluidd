@@ -162,7 +162,7 @@ import BrowserMixin from '@/mixins/browser'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
-import { askOnSystemPage } from '@/services/system/restart'
+import { askOnSystemPage, type RestartRowId } from '@/services/system/restart'
 import { scopedPath } from '@/router/printerPagePaths'
 import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import stopPress from '@/directives/stop-press'
@@ -488,9 +488,9 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
         run: () => this.coolDown(target)
       })
     }
-    if (this.inPrinter && !this.restartRefusal) {
-      list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.restartCommand(false) })
-      list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.restartCommand(true) })
+    if (this.inPrinter && this.commandControlAvailable) {
+      list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.restartCommand(false, target) })
+      list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.restartCommand(true, target) })
     }
     // Not `inPrinter`, which needs a live connection: a stop is offered for any printer that is open (KAN-12607).
     const printer = this.sectionContext.foreign ? null : openPrinter(this.$store)
@@ -498,10 +498,8 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', printer: printer.name, run: () => { emergencyStop(this, printer) } })
     }
     if (this.inPrinter && this.commandControlAvailable) {
-      if (!this.restartRefusal) {
-        list.push({ id: 'reboot', group: 'Do', label: 'Restart the printer', words: 'reboot host computer power', icon: 'power', run: () => this.hostCommand('reboot', target) })
-        list.push({ id: 'shutdown', group: 'Do', label: 'Shut down the printer', words: 'shutdown host computer power off', icon: 'power', run: () => this.hostCommand('shutdown', target) })
-      }
+      list.push({ id: 'reboot', group: 'Do', label: 'Restart the printer', words: 'reboot host computer power', icon: 'power', run: () => this.askOnSystem('computer', target) })
+      list.push({ id: 'shutdown', group: 'Do', label: 'Shut down the printer', words: 'shutdown host computer power off', icon: 'power', run: () => this.askOnSystem('shutdown', target) })
     }
     list.push({ id: 'keys', group: 'Do', label: 'Keyboard shortcuts', words: 'keys cheat sheet help', keys: ['?'], icon: 'keyboard', run: () => { EventBus.bus.$emit('keyboard-shortcuts') } })
     return list
@@ -539,8 +537,8 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return this.runPaletteCommand(target, () => this.sendGcode('TURN_OFF_HEATERS'))
   }
 
-  async restartCommand (firmware: boolean): Promise<boolean> {
-    const target = this.paletteTarget()
+  async restartCommand (firmware: boolean, target = this.paletteTarget()): Promise<boolean> {
+    if (this.restartAsksOnSystem) return this.askOnSystem(firmware ? 'boards' : 'klipper', target)
     if (!await this.confirmCommandRestart()) return false
     if (target !== this.paletteTarget()) {
       this.commandRefusal = 'Not sent. The selected printer changed. Try again.'
@@ -552,11 +550,13 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return true
   }
 
-  /** The System page asks, checks and says how it goes (KAN-13065). */
-  hostCommand (what: 'reboot' | 'shutdown', target = this.paletteTarget()): boolean {
-    this.commandRefusal = target !== this.paletteTarget() ? 'Not sent. The selected printer changed. Try again.' : this.restartRefusal
+  /** The System page asks, checks and says how it goes (KAN-13065), whatever the printer is doing (KAN-15200). */
+  askOnSystem (row: RestartRowId, target: string): boolean {
+    this.commandRefusal = target !== this.paletteTarget()
+      ? 'Not sent. The selected printer changed. Try again.'
+      : this.commandControlAvailable ? '' : `Not sent. ${this.noControlReason}`
     if (this.commandRefusal) return false
-    askOnSystemPage(what === 'reboot' ? 'computer' : 'shutdown')
+    askOnSystemPage(row)
     this.go(scopedPath('/system', activeSlug()))
     return true
   }

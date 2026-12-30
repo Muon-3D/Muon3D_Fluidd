@@ -788,7 +788,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   @Watch('askedElsewhere', { immediate: true })
   onAskedElsewhere () {
     const id = takeAsked()
-    if (id) this.$nextTick(() => this.runRow(id))
+    if (!id) return
+    if (id === 'klipper' || id === 'boards') this.advancedOpen = true
+    this.$nextTick(() => this.runRow(id, true))
   }
 
   /** Moonraker reports the disk's use with a folder's listing; the G-code folder's is cheap. */
@@ -1327,19 +1329,19 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   /** Before a Klipper restart. A heat that was read at the question and can't be at the yes calls it off, as for the other two. */
-  async confirmKlipperRestart (what: string): Promise<boolean> {
+  async confirmKlipperRestart (what: string, always = false): Promise<boolean> {
     const seen = !this.goingOn().heatUnknown
-    if (!(await this.askKlipperRestart(what))) return false
+    if (!(await this.askKlipperRestart(what, always))) return false
     if (!seen || !this.goingOn().heatUnknown) return true
     this.warn(RESTART_WORDS.unseenNow)
     return false
   }
 
-  /** Asks when a print would stop, or when the printer is busy or heating. */
-  async askKlipperRestart (what: string): Promise<boolean> {
+  /** Asks when a print would stop, or when the printer is busy or heating; otherwise only when it is to ask `always`. */
+  async askKlipperRestart (what: string, always: boolean): Promise<boolean> {
     const fan = hotRestartLine(this.nozzleNow(), 'Klipper', this.nozzleTarget())
     if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.printerName}`, undefined, fan)
-    if (!this.atWork && !this.hotNow) return true
+    if (!this.atWork && !this.hotNow) return !always || this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.printerName}?`, 'Restart')
     // This question speaks of both, whichever of them it is.
     const said = { ...this.goingOn(), busy: true, heating: true }
     return this.askSaid(said, [RESTART_WORDS.busyKlipper, fan].filter(Boolean).join(' '), `${what} on ${this.printerName}?`, 'Restart')
@@ -1351,13 +1353,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return (this.$store.getters['printer/getKlippyStateMessage'] as string) || `Klipper reports ${state}.`
   }
 
-  async runRow (id: RestartRowId) {
+  /** `always`: pressed somewhere else, so it asks here even where the row itself would not. */
+  async runRow (id: RestartRowId, always = false) {
     if (this.refusal(id) || this.rowBusy(id)) return
     if (this.question) return this.sayQuestionStands()
     this.yesAt = 0
     if (id === 'klipper' || id === 'boards') {
       const what = id === 'klipper' ? 'Restart Klipper' : 'Restart Klipper and the boards'
-      if (!(await this.confirmKlipperRestart(what)) || !this.mayGo()) return
+      if (!(await this.confirmKlipperRestart(what, always)) || !this.mayGo()) return
       if (id === 'klipper') {
         if (this.klippyConnected) this.restartKlippy()
         else this.serviceRestartKlipper()

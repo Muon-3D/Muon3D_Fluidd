@@ -260,14 +260,18 @@ describe('palette command safety', () => {
     wrapper.destroy()
   })
 
-  it.each(['printing', 'paused', 'busy'])('hides restarts and refuses a stale action while %s', async state => {
+  it.each(['printing', 'paused', 'busy', 'loading'].flatMap(state => ([['restart-klipper', 'klipper'], ['firmware-restart', 'boards'], ['reboot', 'computer'], ['shutdown', 'shutdown']] as const).map(([id, row]) => [state, id, row] as const)))('KAN-15200: while %s, %s leads to the System page\'s question: nothing is asked or sent from here', async (state, id, row) => {
     const wrapper = show()
-    const stale = (wrapper.vm as CommandBar).doCommands.find(c => c.id === 'restart-klipper')!
+    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    const stale = (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!
     wrapper.vm.$store.getters['printer/getPrinterState'] = state
-    expect((wrapper.vm as CommandBar).doCommands.some(c => c.id === 'restart-klipper')).toBe(false)
-    await stale.run()
+    for (const command of [stale, (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!]) {
+      expect(await command.run()).toBe(true)
+      expect(go.mock.calls.at(-1)![0]).toMatch(/\/system$/)
+      expect(takeAsked()).toBe(row)
+    }
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
-    expect(SocketActions.printerRestart).not.toHaveBeenCalled()
+    for (const sent of [SocketActions.printerRestart, SocketActions.printerFirmwareRestart, SocketActions.machineReboot, SocketActions.machineShutdown]) expect(sent).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 
@@ -320,8 +324,8 @@ describe('palette command safety', () => {
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
     expect(SocketActions.machineReboot).not.toHaveBeenCalled()
     expect(SocketActions.machineShutdown).not.toHaveBeenCalled()
-    // A print that began since the list was drawn.
-    wrapper.vm.$store.getters['printer/getPrinterState'] = 'printing'
+    // The right to control it went since the list was drawn.
+    wrapper.vm.$store.getters['auth/getAuthenticated'] = false
     expect(await command.run()).toBe(false)
     expect(takeAsked()).toBeNull()
     wrapper.destroy()
