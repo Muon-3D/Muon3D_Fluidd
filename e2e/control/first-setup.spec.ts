@@ -8,6 +8,7 @@ import { lna } from '../fakes/lna'
 import { listed } from '../connections/printer'
 import { HOTSPOT, MALLOW_ID, NewPrinter, SETUP, WEB, carryOn, controlOnTheWeb, newPrinterOverBluetooth, printerAnswersAt, servedByNewPrinter } from './new-printer-fake'
 import { PRESETS, usePrinter } from './printer'
+import { MOCK_PORT } from '../ports'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
 
@@ -235,6 +236,38 @@ test.describe('from Control on the web', () => {
     await ready(page)
     await page.getByRole('button', { name: 'Look nearby' }).click()
     return printer
+  }
+
+  // In the sheet over the list the key is the app's own printer's, as everywhere else. What it says must name that one.
+  for (const own of [true, false]) {
+    test(`Ctrl+Shift+E in the Bluetooth window ${own ? 'names the app\'s own printer' : 'with no printer open says nothing was stopped'}, never the new one`, async ({ page }) => {
+      const open = await usePrinter(page, PRESETS.idleHomed())
+      open.state.answers['printer.emergency_stop'] = 'ok'
+      const printer = await newPrinterOverBluetooth(page)
+      // The fake radio leaves the app with no printer of its own: give it this server's mock back.
+      if (own) {
+        await page.route('**/config.json', async route => {
+          const config = await (await route.fetch()).json()
+          await route.fulfill({ json: { ...config, hosted: false, endpoints: [`http://localhost:${MOCK_PORT}`], blacklist: (config.blacklist ?? []).filter((host: string) => host !== 'localhost') } })
+        })
+      }
+      await page.goto('/')
+      await ready(page)
+      // With a printer of its own the list has the Bluetooth button; without one, the welcome's.
+      await (own ? page.getByTestId('connect-bluetooth') : page.getByRole('button', { name: 'Look nearby' })).click()
+      if (!own) await page.getByTestId('found-set-up').click()
+      await expect(page.getByTestId('ble-sheet').getByTestId('ble-sas')).toBeVisible()
+      await page.keyboard.press('Control+Shift+E')
+      const notice = page.getByTestId('stop-notice')
+      await expect(notice).toContainText(own ? 'Boxwood' : 'Nothing was stopped')
+      await expect(notice).not.toContainText('Mallow')
+      // Over the window, where it can be read.
+      expect(await notice.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+      })).toBe(true)
+      expect(printer.asked.filter(a => a.path === '/printer/emergency_stop')).toEqual([])
+    })
   }
 
   test('over Bluetooth: the characters on both screens, the Wi-Fi, and the first press', async ({ page }) => {
