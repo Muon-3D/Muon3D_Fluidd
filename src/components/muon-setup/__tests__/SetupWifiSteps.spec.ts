@@ -2,6 +2,7 @@ import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupWifiSteps from '../SetupWifiSteps.vue'
 import SetupStepCard from '../SetupStepCard.vue'
+import SetupGateCard from '../SetupGateCard.vue'
 import { joinErrorCopy, validPsk } from '@/services/muon-setup/wifiCopy'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
@@ -660,5 +661,33 @@ describe('a printer that keeps its owner\u2019s email to itself (KAN-12833)', ()
     expect(say({ phase: 'offer', account: '' })).toBe("Confirm on the printer's screen.")
     expect(say({ phase: 'linked', account: '' })).toBe('Linked to an account.')
     expect(say({ phase: 'linked', account: 'a@example.com' })).toBe('Linked to a@example.com.')
+  })
+})
+
+describe('a printer another device holds, on a page that does not go on by itself', () => {
+  const held = (phase: 'new' | 'in_progress', pressStart: boolean) => {
+    const base = copy(newState)
+    setupState.state = { ...base, state: phase, capabilities: { ...base.capabilities, app_setup: true }, driver: { kind: 'phone', client_id: 'another', device: 'iphone', lapsed: false } } as SetupState
+    return shallowMount(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart }, stubs: { SetupStepCard }, mocks: { $t: (k: string) => k } })
+  }
+
+  it('asks for Start where nothing was set yet', () => {
+    expect(held('new', true).text()).toContain('app.muon.setup.elsewhere.start')
+    expect(held('new', true).text()).not.toContain('start_yes')
+  })
+
+  it('asks for Start and the yes at the printer once something was set', () => {
+    expect(held('in_progress', true).text()).toContain('app.muon.setup.elsewhere.start_yes')
+  })
+
+  it('says the same where the printer turned the claim down', () => {
+    setupState.state = copy(newState)
+    setupState.gate = { kind: 'held', until: null }
+    const wrapper = shallowMount(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart: true }, mocks: { $t: (k: string) => k } })
+    expect(wrapper.findComponent(SetupGateCard).props('body')).toBe('app.muon.setup.elsewhere.start')
+  })
+
+  it('keeps its words on every other page', () => {
+    expect(held('in_progress', false).text()).toContain('app.muon.setup.elsewhere.free')
   })
 })

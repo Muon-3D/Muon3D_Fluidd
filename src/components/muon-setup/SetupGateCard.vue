@@ -12,7 +12,7 @@
       :lines="[$t('app.muon.setup.gate.ask.on_screen_no').toString(), $t('app.muon.setup.gate.ask.on_screen_yes').toString()]"
     />
     <p class="setup-gate__text">
-      {{ $t(`app.muon.setup.gate.${kind}.body`, { name }) }}
+      {{ body || $t(`app.muon.setup.gate.${kind}.body`, { name }) }}
     </p>
     <p
       v-if="kind === 'ask' || kind === 'wait'"
@@ -59,6 +59,10 @@ export default class SetupGateCard extends Vue {
 
   @Prop({ type: String, required: true })
   readonly name!: string
+
+  /** In place of the kind's own line, where the page around it has other words. */
+  @Prop({ type: String, default: '' })
+  readonly body!: string
 
   @Prop({ type: String, default: '' })
   readonly eyebrow!: string

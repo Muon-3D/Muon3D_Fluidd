@@ -951,6 +951,8 @@ app:
         title: "{name} is being set up on another device"
         body: "{device} is setting {name} up. This page follows along."
         free: "Close the page there. It's free again in about a minute, this page goes on by itself."
+        start: "Close the page there. It's free again in about a minute. Then press Start."
+        start_yes: "Close the page there. It's free again in about a minute. Then press Start and say yes at the printer."
       gate:
         waiting: Waiting for the answer at the printer…
         again: Try again

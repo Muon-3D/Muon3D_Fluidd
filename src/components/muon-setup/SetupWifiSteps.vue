@@ -76,6 +76,7 @@
     <setup-gate-card
       v-else-if="screen === 'S9w' && gate"
       :gate="gate"
+      :body="pressStart && gate.kind === 'held' ? freeWords : ''"
       :name="name"
       :flat="overBluetooth"
       :busy="busy"
@@ -899,7 +900,7 @@
     >
       <p>{{ $t('app.muon.setup.elsewhere.body', { name, device: deviceName }) }}</p>
       <p class="muon-setup-steps__muted">
-        {{ $t('app.muon.setup.elsewhere.free', { name }) }}
+        {{ freeWords }}
       </p>
       <slot
         v-if="overBluetooth"
@@ -976,6 +977,10 @@ export default class SetupWifiSteps extends Vue {
   @Prop({ type: Boolean, default: false })
   readonly autoStart!: boolean
 
+  /** The page around this one does not go on by itself once the printer is free: its words ask for Start. */
+  @Prop({ type: Boolean, default: false })
+  readonly pressStart!: boolean
+
   /** The page around this one has no line of its own for a printer that is away for a moment. */
   @Prop({ type: Boolean, default: false })
   readonly saysReconnecting!: boolean
@@ -1048,6 +1053,14 @@ export default class SetupWifiSteps extends Vue {
 
   get gate (): SetupGate | null {
     return setupState.gate
+  }
+
+  /** When a printer another device holds is free again, and what to do then. */
+  get freeWords (): string {
+    if (!this.pressStart) return this.$t('app.muon.setup.elsewhere.free').toString()
+    // Once something was set, the printer asks about the next device at its own screen.
+    const key = this.state?.state === 'new' ? 'app.muon.setup.elsewhere.start' : 'app.muon.setup.elsewhere.start_yes'
+    return this.$t(key).toString()
   }
 
   /** How long this screen has been up, in seconds. */

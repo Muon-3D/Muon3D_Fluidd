@@ -257,7 +257,7 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
       noteFoundNew(printer.apiUrl, '367a', o.says ?? ID)
       try {
         expect(await activateLocalPrinter({ ...printer, endpointId: o.id }, null, undefined, undefined, !!o.unasked,
-          o.moved ? { signal: new AbortController().signal, taken: false } : undefined)).toBe(false)
+          o.moved ? Object.assign(new AbortController(), { taken: false }) : undefined)).toBe(false)
       } finally {
         printerIsReady(printer.apiUrl, o.says ?? ID)
       }

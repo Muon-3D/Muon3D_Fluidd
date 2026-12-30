@@ -24,6 +24,13 @@ describe('the words of set-up', () => {
     }
   })
 
+  it('asks for Start where the page does not go on by itself', () => {
+    const { start, start_yes: yes } = (messages as any).app.muon.setup.elsewhere
+    expect(start).toContain("It's free again in about a minute. Then press Start.")
+    expect(yes).toContain("It's free again in about a minute. Then press Start and say yes at the printer.")
+    for (const line of [start, yes]) expect(line).not.toContain('by itself')
+  })
+
   it('every key a page asks for is in en.yaml', () => {
     const missing = [...source.matchAll(/['"`]app\.muon\.setup\.([\w.]+)['"`]/g)].map(m => m[1]).filter(key => !words.includes(key))
     expect([...new Set(missing)]).toEqual([])

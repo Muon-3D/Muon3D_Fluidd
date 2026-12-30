@@ -88,7 +88,7 @@ describe('connecting in place', () => {
       Object.assign(activate.state, { error: line, quietError: line })
       return false
     })
-    const move = { signal: new AbortController().signal, taken: false }
+    const move = Object.assign(new AbortController(), { taken: false })
     expect(await connectInPlace({ name: NAME, label: 'Sloe', printerId: 'p1', probe: Promise.resolve('reached'), move, mayTakeOver: () => true })).toEqual({ ok: true })
     expect(activate.local).toHaveBeenCalledTimes(2)
   })

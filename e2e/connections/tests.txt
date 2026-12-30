@@ -550,6 +550,7 @@ src/components/printers/__tests__/PrintersParts.spec.ts :: KAN-14760: the networ
 src/components/printers/__tests__/PrintersParts.spec.ts :: KAN-14835: an offline list row and Printing now show the same dated pause
 src/components/printers/__tests__/PrintersParts.spec.ts :: falls back to what the page knows when no time is known
 src/components/printers/__tests__/PrintersParts.spec.ts :: has its title, a muted count and a note
+src/components/printers/__tests__/PrintersParts.spec.ts :: has one button for a chooser pick, too: what else there is stands in its menu
 src/components/printers/__tests__/PrintersParts.spec.ts :: hides the view switch when there are no saved printers
 src/components/printers/__tests__/PrintersParts.spec.ts :: keeps Bluetooth available without a scan button (KAN-12444)
 src/components/printers/__tests__/PrintersParts.spec.ts :: keeps the Bluetooth row when Bluetooth is off, as Turn on Bluetooth search
@@ -558,7 +559,7 @@ src/components/printers/__tests__/PrintersParts.spec.ts :: leaves the Sign in wa
 src/components/printers/__tests__/PrintersParts.spec.ts :: names what is missing, and asks to search again, add by address and sign in
 src/components/printers/__tests__/PrintersParts.spec.ts :: offers Connect over Bluetooth, not Set it up, for a chooser pick with no advertisement (KAN-4828)
 src/components/printers/__tests__/PrintersParts.spec.ts :: offers Pair over Bluetooth, not just what it is, when its id is known (signed in or not)
-src/components/printers/__tests__/PrintersParts.spec.ts :: offers Set it up for a printer that is new, and nothing for one with no action
+src/components/printers/__tests__/PrintersParts.spec.ts :: offers its set-up for a printer that is new, and nothing else beside it; nothing for one with no action
 src/components/printers/__tests__/PrintersParts.spec.ts :: offers the network and an address, and Bluetooth when the browser has it
 src/components/printers/__tests__/PrintersParts.spec.ts :: puts Open on the row for a printer it can open (it opens it, it does not just save it), and sends its id
 src/components/printers/__tests__/PrintersParts.spec.ts :: puts the filters right of the view and Bluetooth buttons (KAN-14843) and keeps the summary last
@@ -2202,10 +2203,12 @@ src/services/muon-cloud/__tests__/searchRows.spec.ts :: claims a printer that re
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: does not merge different printers
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: explains a set-up printer that is only nearby, rather than opening it
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: joins a printer on this network to the one the service sees by its EndpointId, whatever the names say
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: keeps %s ahead of a nearby setup advert
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: keeps two printers apart when their EndpointIds differ, though one name contains the other
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: knows the account’s own printer by its id, with no owner email to be seen (KAN-12833)
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: leaves another account’s printer to its owner
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a new printer heard nearby, with Set up
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a new printer once, found on this network and heard nearby, with its set-up as the one thing to do
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer heard without an advertisement as nearby, and tries it as new
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer on this network and nearby once, by name
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: lists a printer the service sees and this page hears once, by EndpointId, even under another name

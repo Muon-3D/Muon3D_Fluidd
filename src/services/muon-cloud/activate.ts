@@ -676,7 +676,8 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
     timer = setTimeout(() => {
       if (mine === generation) {
         if (!unasked) {
-          activationState.error = `${instance.name || instance.apiUrl} didn't open within ${LOCAL_OPEN_TIMEOUT_MS / 1000} seconds. ` +
+          const who = spokenName(instance.name, instance.ownName).replace(/^the printer$/, 'The printer')
+          activationState.error = `${who} didn't open within ${LOCAL_OPEN_TIMEOUT_MS / 1000} seconds. ` +
             'The printer may be restarting: wait a moment, then try again.'
           activationState.quietError = move && saidNotSetUp(openingId) ? activationState.error : null
         }

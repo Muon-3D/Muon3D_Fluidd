@@ -10,6 +10,9 @@ const TWO = 'cd'.repeat(32)
 
 const answer = (body: unknown) => new Response(JSON.stringify({ result: body }))
 
+/** Started by a test: stopped after it, also where it failed. */
+const started: Array<{ stop: () => void }> = []
+
 /** A link that answers reads with a new printer's state and a claim with `token`. */
 function link (printerId: string, token: string, compared = () => true) {
   const posts: Array<Record<string, unknown>> = []
@@ -32,7 +35,10 @@ beforeEach(() => {
   resetSetupState()
   setLocal({ tokens: {} })
 })
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  started.splice(0).forEach(client => client.stop())
+  vi.restoreAllMocks()
+})
 
 describe('the claim token', () => {
   it('is filed under the link\'s proven id, so another device with the same name never gets it', async () => {
@@ -107,15 +113,13 @@ describe('the rest', () => {
   })
 
   it('keeps the claim while the page is only hidden', async () => {
-    const one = link(ONE, 'real')
     const doc = { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn() }
     const posted = vi.fn()
-    const client = createSetupClient({ printerId: ONE, doc: doc as never, transport: { fetch: async (path, init) => { if (init?.method === 'POST') posted(path); return answer(newState) } } })
+    const client = createSetupClient({ printerId: ONE, overBluetooth: true, doc: doc as never, transport: { fetch: async (path, init) => { if (init?.method === 'POST') posted(path); return answer(newState) } } })
+    started.push(client)
     client.start()
     doc.visibilityState = 'hidden'
     for (const [, heard] of doc.addEventListener.mock.calls) heard()
     expect(posted).not.toHaveBeenCalled()
-    client.stop()
-    one.client.stop()
   })
 })

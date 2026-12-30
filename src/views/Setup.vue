@@ -103,7 +103,10 @@
           :steps="steps"
         />
         <div class="muon-setup__card">
-          <setup-wifi-steps :client="client">
+          <setup-wifi-steps
+            :client="client"
+            press-start
+          >
             <template #done>
               <a
                 v-if="screen === 'S8'"
