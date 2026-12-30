@@ -130,3 +130,9 @@ it('KAN-14831: no room for a local request does not count as a failed check', as
     expect(discoveryState.cloud[0].identityCheck).toBeUndefined()
   } finally { slot.mockRestore() }
 })
+
+it('uses the name in the checked identity even when the listing only knows the model', async () => {
+  discoveryState.cloud = [fresh]
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ endpoint_id: id, name: 'Osprey', setup: 'new', suffix: '85ca' })))
+  expect(await findNewPrinters(id)).toMatchObject([{ id, name: 'Osprey', suffix: '85ca' }])
+})

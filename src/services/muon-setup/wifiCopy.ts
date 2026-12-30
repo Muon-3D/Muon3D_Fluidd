@@ -2,6 +2,7 @@
  * The Wi-Fi step's words and checks (02-setup-api.md §5.6, 08-errors.md),
  * shared by every page that draws the step.
  */
+import { setupAddressMessage } from './refused'
 import type { SetupError } from './types'
 
 /** A WPA passphrase: 8 to 63 characters, or 64 hex digits (02 §5.6). */
@@ -33,6 +34,6 @@ export function writeErrorCopy (error: SetupError | null, name: string): string 
     case 'region_not_offered': return `${name} can't use that region. Choose another one.`
     case 'sealed_required': return `${name} takes this password only over Bluetooth or in the Muon3D app.`
     case 'protected': return `${name} is protected. Change Wi-Fi on its screen.`
-    default: return error?.message ?? `${name} couldn't do that. Try again.`
+    default: return setupAddressMessage(error?.message) ?? error?.message ?? `${name} couldn't do that. Try again.`
   }
 }

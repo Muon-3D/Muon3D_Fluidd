@@ -15,6 +15,8 @@
 import { applyState, dropDriverToken, driverToken, keepDriverToken, setConnection, setLocal, setupState, undecidedExpired, type SetupGate } from './state'
 import { compareWithPrinter, type Compared, type CompareOptions } from './compare'
 import { printerIsReady } from './waiting'
+import { setupAddressMessage } from './refused'
+import { OWN_HOTSPOT } from '@/services/muon-cloud/private-address'
 import { thisDevice } from './device'
 import { holdsSetup } from './screen'
 import { CONSOLE_ORIGINS } from '@/services/muon-cloud/api'
@@ -26,7 +28,7 @@ import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState,
 
 export const SETUP_PATH = '/server/muon/setup'
 /** The printer's own address on its hotspot, ap0. */
-export const HOTSPOT_ADDRESS = '10.42.0.1'
+export const HOTSPOT_ADDRESS = OWN_HOTSPOT
 
 export const RECONNECT_INTERVAL_MS = 1000
 export const POLL_INTERVAL_MS = 2000
@@ -45,9 +47,12 @@ export const ONESHOT_TIMEOUT_MS = 2000
 /** Moonraker refused the request itself: 400, 403 or 415 (02 §5). */
 export class SetupHttpError extends Error {
   readonly status: number
+  readonly wrongAddress: boolean
 
   constructor (status: number, message: string) {
-    super(message)
+    const advice = setupAddressMessage(message)
+    super(advice ?? message)
+    this.wrongAddress = !!advice
     this.name = 'SetupHttpError'
     this.status = status
   }

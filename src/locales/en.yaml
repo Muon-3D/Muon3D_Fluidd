@@ -935,6 +935,30 @@ app:
         key: "To stop it, press Ctrl+Shift+E, or use the stop on the printer's screen if it shows one, or switch it off at the power."
         hand: "To stop it, use the stop on the printer's screen if it shows one, or switch it off at the power."
         open: Open printer page
+      scan:
+        title: Set up your M1
+        screen_idle: Not set up yet
+        screen_wifi: Join my Wi-Fi
+        app: Open in the app
+        browser: Set up in this browser
+        instead: Use the app instead
+        missing: Don't have the app yet?
+        get: Get the app
+        soon: The app is coming to the App Store and Google Play.
+        continue: You can set up in this browser now.
+        close: Close set-up
+        nearby: Which one is yours?
+        choice: "{name} · {id}"
+        network: "It's already on your network: go on"
+        checking: Checking the printer…
+        lost: Couldn't reach the same printer. Try again.
+        bluetooth: Choose your M1 in the Bluetooth list.
+        off: Turn Bluetooth on, then try again.
+        refused: Bluetooth didn't connect. Allow Bluetooth and choose your printer.
+        closed: Try Bluetooth again or use the printer's Wi-Fi.
+        different: That's a different printer. Check the name on the screen.
+        retry: Try again
+        wifi: Use the printer's own Wi-Fi
       stop:
         button: Emergency stop
         label: Emergency stop {name}
@@ -945,7 +969,9 @@ app:
         other_there: "Another printer answers at that address."
       start:
         lost: "That didn't reach {name}. Try again."
-        wrong_page: "The printer takes its set-up only at its own address. Open http://muon3d.local/setup, or http://10.42.0.1/setup on the printer's own Wi-Fi."
+        wrong_page: Join the printer's own Wi-Fi and open set-up there.
+        hotspot: Open the set-up at 10.42.0.1
+        open: Open set-up
       device:
         iphone: An iPhone
         ipad: An iPad
@@ -1003,11 +1029,17 @@ app:
         failed_body: Stay close to it and try again, or set it up on its own Wi-Fi.
       own_wifi:
         title: "Set {name} up on its own Wi-Fi"
-        sub: This way needs nothing from its screen.
-        join: "On this device, join the Wi-Fi network {ssid}. It has no password."
-        join_like: "On this device, join the Wi-Fi network that starts with Muon- and ends with {end}. It has no password."
-        join_any: On this device, join the Wi-Fi network that starts with Muon-. It has no password.
-        opens: Its set-up opens by itself. If it doesn't, open
+        sub: Stay close to the printer.
+        phone: Open your phone's Wi-Fi settings
+        settings: Open Wi-Fi settings on this device
+        join: Join {ssid}
+        join_like: Join the network that starts with Muon- and ends with {end}
+        join_any: Join the network that starts with Muon-
+        password: "Password: It's on the printer's screen"
+        opens: Set-up opens by itself. If it doesn't, open
+        copy: Copy
+        copied: Copied
+        manual: Select the address to copy it.
         stay: If this device says that the network has no internet, stay on it.
       region:
         label: Region

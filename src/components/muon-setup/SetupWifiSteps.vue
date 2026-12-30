@@ -1,5 +1,16 @@
 <template>
   <div class="muon-setup-steps">
+    <div
+      v-if="addressAdvice"
+      role="alert"
+    >
+      {{ addressAdvice }}
+      <a
+        v-if="onHotspot"
+        class="lib-btn lib-btn--pri"
+        href="http://10.42.0.1/setup"
+      >{{ $t('app.muon.setup.start.open') }}</a>
+    </div>
     <p
       v-if="lostFor >= 5"
       class="muon-setup-steps__muted"
@@ -927,6 +938,8 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { GATEWAY_STATUSES, POLL_INTERVAL_MS, SetupHttpError, type PostOptions, type SetupClient } from '@/services/muon-setup/client'
+import { isOwnHotspot } from '@/services/muon-cloud/private-address'
+import { setupAddressMessage } from '@/services/muon-setup/refused'
 import { pageLanguageFor } from '@/services/muon-setup/language'
 import { holdsSetup, screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, previousStep } from '@/services/muon-setup/steps'
@@ -1030,6 +1043,26 @@ export default class SetupWifiSteps extends Vue {
   passwordError: string | null = null
   busy = false
   writeError: string | null = null
+  addressAdvice: string | null = null
+
+  get onHotspot () {
+    return isOwnHotspot(location.hostname)
+  }
+
+  private refused (error: unknown, claim = false) {
+    const message = String((error as Error)?.message ?? error)
+    this.addressAdvice = error instanceof SetupHttpError && error.wrongAddress ? message : setupAddressMessage(message)
+    if (this.addressAdvice) return
+    this.writeError = claim || !(error instanceof SetupHttpError)
+      ? message
+      : GATEWAY_STATUSES.includes(error.status) ? this.cannotReach : `${this.name} refused that: ${message}`
+  }
+
+  private refusedResult (result: SetupResult) {
+    this.addressAdvice = setupAddressMessage(result.error?.message)
+    if (!this.addressAdvice) this.writeError = writeErrorCopy(result.error, this.name)
+  }
+
   confirmSkip = false
   languages: string[] = []
   nameDraft = ''
@@ -1266,6 +1299,7 @@ export default class SetupWifiSteps extends Vue {
   onCursor (cursor: string | null) {
     if (cursor === 'name') this.nameDraft = this.state?.steps.name.value || this.state?.steps.name.derived || ''
     if (cursor === 'remote') this.remoteChoice = this.cloudBlocked ? 'local' : 'cloud'
+    this.addressAdvice = null
     this.writeError = null
   }
 
@@ -1409,6 +1443,7 @@ export default class SetupWifiSteps extends Vue {
       this.passwordError = null
       this.showPassword = false
     }
+    this.addressAdvice = null
     this.writeError = null
   }
 
@@ -1423,15 +1458,11 @@ export default class SetupWifiSteps extends Vue {
   /** Start's claim got no answer: it is made again until one comes. A claim twice does no harm. */
   private claimAgain: ReturnType<typeof setTimeout> | null = null
 
-  /** It takes its set-up only from a page at its own address: not under another name, nor from another page. */
-  private isElsewhere (error: unknown): boolean {
-    return error instanceof SetupHttpError && error.status === 403 && /is not this printer/.test(error.message)
-  }
-
   /** Posts a write, and says why it was refused. Resolves to whether it went through. */
   async write (path: string, body: Record<string, unknown> = {}, opts?: PostOptions): Promise<boolean> {
     if (this.busy) return false
     this.busy = true
+    this.addressAdvice = null
     this.writeError = null
     try {
       const cursor = this.cursor
@@ -1442,14 +1473,10 @@ export default class SetupWifiSteps extends Vue {
       if (!result) return true
       if (result.ok) return true
       // Another device is at it, or the printer asks first: that has a card of its own.
-      if (!setupState.gate) this.writeError = writeErrorCopy(result.error, this.name)
+      if (!setupState.gate) this.refusedResult(result)
       return false
     } catch (error) {
-      this.writeError = !(error instanceof SetupHttpError)
-        ? String((error as Error)?.message ?? error)
-        : this.isElsewhere(error)
-          ? this.$t('app.muon.setup.start.wrong_page').toString()
-          : GATEWAY_STATUSES.includes(error.status) ? this.cannotReach : `${this.name} refused that: ${error.message}`
+      this.refused(error)
       return false
     } finally {
       this.busy = false
@@ -1466,17 +1493,18 @@ export default class SetupWifiSteps extends Vue {
     if (this.claimAgain !== null) clearTimeout(this.claimAgain)
     this.claimAgain = null
     this.busy = true
+    this.addressAdvice = null
     this.writeError = null
     try {
       const claimed = await this.client.claimDriver()
       if (!claimed) {
         this.writeError = this.cannotReach
         if (!this.gone) this.claimAgain = setTimeout(() => { this.claimAgain = null; this.start() }, POLL_INTERVAL_MS)
-      } else if (!claimed.ok && !setupState.gate) this.writeError = writeErrorCopy(claimed.error, this.name)
+      } else if (!claimed.ok && !setupState.gate) this.refusedResult(claimed)
       // The clock and time zone: only this page knows the owner's (02 §5.4). Nothing waits for it.
       else if (claimed.ok) this.client.postClock()
     } catch (error) {
-      this.writeError = this.isElsewhere(error) ? this.$t('app.muon.setup.start.wrong_page').toString() : String((error as Error)?.message ?? error)
+      this.refused(error, true)
     } finally {
       this.busy = false
     }
