@@ -614,6 +614,20 @@ test.describe('System', () => {
     expect(printer.called('printer.print.cancel')).toEqual([])
   })
 
+  test('KAN-15200: a yes that the printer does not answer within 3 s lapses: nothing is sent, not later either', async ({ page, open }) => {
+    const printer = await system(page, PRINTING)
+    await open('/system')
+    await page.getByTestId('system-shutdown').click()
+    await expect(dialog(page)).toBeVisible()
+    printer.state.dropOn['server.info'] = true
+    await ok(page)
+    await expect(page.getByText(/^Control can't reach .+, so nothing was sent\. Try again when it answers\.$/)).toBeVisible()
+    delete printer.state.dropOn['server.info']
+    await page.waitForTimeout(1500)
+    expect(sent(printer)).toEqual([])
+    expect(printer.called('printer.print.cancel')).toEqual([])
+  })
+
   test('KAN-15200: Klipper has halted in the middle of a print: Shut down speaks of no print and goes', async ({ page, open }) => {
     const printer = await system(page, { ...PRINTING, ...HOT })
     await open('/system')
