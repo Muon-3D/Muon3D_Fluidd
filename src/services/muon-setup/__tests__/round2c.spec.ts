@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createSetupClient } from '../client'
+import { resetSetupState, setLocal, setupState } from '../state'
+import { isSetupPage } from '../stop-key'
+import { noteFoundNew, setupPage } from '../waiting'
+import newState from './fixtures/state.01-new.json'
+
+const ONE = 'ab'.repeat(32)
+const TWO = 'cd'.repeat(32)
+
+const answer = (body: unknown) => new Response(JSON.stringify({ result: body }))
+
+/** A link that answers reads with a new printer's state and a claim with `token`. */
+function link (printerId: string, token: string, compared = () => true) {
+  const posts: Array<Record<string, unknown>> = []
+  const client = createSetupClient({
+    printerId,
+    compared,
+    overBluetooth: true,
+    transport: {
+      fetch: async (_path, init) => {
+        if (init?.method !== 'POST') return answer(newState)
+        posts.push(JSON.parse(String(init.body)))
+        return answer({ ok: true, error: null, state: newState, driver_token: token })
+      }
+    }
+  })
+  return { client, posts }
+}
+
+beforeEach(() => {
+  resetSetupState()
+  setLocal({ tokens: {} })
+})
+afterEach(() => { vi.restoreAllMocks() })
+
+describe('the claim token', () => {
+  it('is filed under the link\'s proven id, so another device with the same name never gets it', async () => {
+    const real = link(ONE, 'real')
+    await real.client.get()
+    await real.client.claimDriver()
+    const other = link(TWO, 'other')
+    await other.client.get()
+    await other.client.claimDriver()
+    await other.client.claimDriver()
+    expect(other.posts[0]).not.toHaveProperty('driver_token')
+    expect(other.posts[1].driver_token).toBe('other')
+    expect(setupState.local.tokens).toEqual({ [`link:${ONE}`]: 'real', [`link:${TWO}`]: 'other' })
+  })
+
+  it('does not go over a link before the characters are compared, and is dropped where they differ', async () => {
+    let same = false
+    const one = link(ONE, 'real', () => same)
+    await one.client.get()
+    await one.client.claimDriver()
+    await one.client.claimDriver()
+    expect(one.posts[1]).not.toHaveProperty('driver_token')
+    same = true
+    await one.client.claimDriver()
+    expect(one.posts[2].driver_token).toBe('real')
+    one.client.forgetToken()
+    expect(setupState.local.tokens).toEqual({})
+  })
+})
+
+describe('the rest', () => {
+  it('takes the key for the set-up only on its own pages', () => {
+    expect(['/setup', '/printers/new/8987'].every(isSetupPage)).toBe(true)
+    expect(['/', '/printers', '/boxwood-367a', '/boxwood-367a/jobs'].some(isSetupPage)).toBe(false)
+  })
+
+  it('names a set-up page only for four hex characters', () => {
+    noteFoundNew('http://192.168.1.20', '..')
+    expect(setupPage()).toBeNull()
+    noteFoundNew('http://192.168.1.20', '8a7f')
+    expect(setupPage()).toBe('/printers/new/8a7f')
+  })
+
+  it('says that another printer answers at the address', async () => {
+    const client = createSetupClient({ origin: 'http://192.168.1.20', fetchImpl: async () => answer({ suffix: '1111', endpoint_id: ONE }) })
+    expect(await client.learnPrinter('2222')).toBe(true)
+    expect(await client.learnPrinter('1111')).toBe(false)
+  })
+
+  it('keeps the claim while the page is only hidden', async () => {
+    const one = link(ONE, 'real')
+    const doc = { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    const posted = vi.fn()
+    const client = createSetupClient({ printerId: ONE, doc: doc as never, transport: { fetch: async (path, init) => { if (init?.method === 'POST') posted(path); return answer(newState) } } })
+    client.start()
+    doc.visibilityState = 'hidden'
+    for (const [, heard] of doc.addEventListener.mock.calls) heard()
+    expect(posted).not.toHaveBeenCalled()
+    client.stop()
+    one.client.stop()
+  })
+})

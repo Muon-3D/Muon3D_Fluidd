@@ -12,7 +12,7 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
-import { applyState, driverToken, keepDriverToken, setConnection, setLocal, setupState, undecidedExpired, type SetupGate } from './state'
+import { applyState, dropDriverToken, driverToken, keepDriverToken, setConnection, setLocal, setupState, undecidedExpired, type SetupGate } from './state'
 import { compareWithPrinter, type Compared, type CompareOptions } from './compare'
 import { printerIsReady } from './waiting'
 import { thisDevice } from './device'
@@ -91,7 +91,12 @@ export interface SetupClient {
    */
   stopTarget (name: string): StopTarget | null;
   /** Asks who is at this address now, so that a stop's answer from there can be proven. `suffix`: who is meant. */
-  learnPrinter (suffix?: string): Promise<void>;
+  /** True where another printer answers at the address. */
+  learnPrinter (suffix?: string): Promise<boolean>;
+  /** Whether a stop handed to a link may have arrived, with nothing to say so. */
+  mayHaveStop (): boolean;
+  /** Drops the claim token this connection stored. */
+  forgetToken (): void;
   /**
    * The owner's clock and time zone (02 §5.4). Only the hotspot and Bluetooth
    * callers may post it; a refusal is not an error here.
@@ -196,6 +201,12 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let gone = false
   const compared = () => options.compared?.() ?? true
   const knownId = () => compared() && printerId ? printerId : null
+  /** Where this connection's claim token is filed. A link: under its proven id only. */
+  const tokenName = () => options.transport
+    ? options.printerId ? `link:${options.printerId.toLowerCase()}` : ''
+    : `${origin || window.location.origin}|${setupState.state?.printer?.hostname || ''}`
+  /** A stop was handed to the link and not turned back: it may have arrived, though nothing says so. */
+  let mayHaveStop = false
   const dropStops = () => [...stops.values()].forEach(answer => answer('lost'))
 
   const visible = () => doc.visibilityState !== 'hidden'
@@ -272,6 +283,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       }, COMPLETE_GRACE_MS - completeWaitedMs)
     }
     const applied = applyState(state, { fromGet, completeWaitedMs })
+    if (applied && state.state === 'complete') dropDriverToken(tokenName())
     if (applied && state.state === 'complete' && (!options.transport || knownId())) printerIsReady(origin, knownId())
     return applied
   }
@@ -424,7 +436,11 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     const proves = compared()
     let taken = false
     const sending = options.transport.fetch(STOP_PATH, { method: 'POST', cache: 'no-store' })
-    sending.then(() => { taken = true }, () => { taken = true })
+    mayHaveStop = true
+    sending.then(() => { taken = true }, () => {
+      taken = true
+      mayHaveStop = false
+    })
     const over = () => setTimeout(() => {
       if (taken) return
       gone = true
@@ -432,7 +448,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     }, STOP_HELD_MS)
     const response = await new Promise<Response>((resolve, reject) => {
       const abort = () => {
-        if (!taken && !gone) report?.sent()
+        // Nothing has taken it, so it is never called sent.
+        if (!taken && !gone) report?.unanswered?.()
         over()
         reject(new DOMException('The press is over.', 'AbortError'))
       }
@@ -482,15 +499,17 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   }
 
   const learnPrinter = async (suffix?: string) => {
-    if (options.transport || CONSOLE_ORIGINS.includes(origin)) return
+    if (options.transport || CONSOLE_ORIGINS.includes(origin)) return false
     let found = ''
+    let another = false
     try {
       const identity = unwrap<{ endpoint_id?: unknown, suffix?: unknown } | null>(await request('/server/muon/identity', {}, ONESHOT_TIMEOUT_MS))
-      const another = !!suffix && typeof identity?.suffix === 'string' && identity.suffix.toLowerCase() !== suffix.toLowerCase()
+      another = !!suffix && typeof identity?.suffix === 'string' && identity.suffix.toLowerCase() !== suffix.toLowerCase()
       if (!another && typeof identity?.endpoint_id === 'string') found = identity.endpoint_id
     } catch { /* not known: a stop's answer from there stays unproven */ }
     // Asked on every look: the address can be another printer's by now.
     printerId = found
+    return another
   }
 
   const post = async (
@@ -502,7 +521,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     // The printer stopped giving a usable state while this one is held: the
     // held state may be stale, so don't write over it (KAN-1504).
     if (undecidedExpired()) throw new SetupHttpError(503, 'The printer is not answering its setup yet.')
-    const token = driverToken()
+    // Over a link no token goes before the characters were compared.
+    const token = options.transport && !compared() ? undefined : driverToken(tokenName())
     const payload = {
       ...body,
       ...(opts.rev === false || 'rev' in body ? {} : { rev: setupState.state?.rev ?? 0 }),
@@ -572,7 +592,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
 
   const claimDriver = async () => {
     const result = await post('driver', { kind: driverKind, app_setup: 1, device: thisDevice() }, { rev: false })
-    if (result?.driver_token) keepDriverToken(result.driver_token)
+    if (result?.driver_token) keepDriverToken(tokenName(), result.driver_token)
     if (result?.ok) {
       setupState.gate = null
       setLocal({ claimed: true, droveSetup: true })
@@ -689,6 +709,10 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     },
 
     learnPrinter,
+
+    mayHaveStop: () => mayHaveStop,
+
+    forgetToken: () => dropDriverToken(tokenName()),
 
     postClock () {
       let tz: string | undefined

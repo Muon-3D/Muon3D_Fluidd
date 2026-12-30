@@ -445,3 +445,17 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     })
   })
 })
+
+describe('another printer at the address', () => {
+  it('gets no stop from this page, and the page says so', async () => {
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    client.learnPrinter.mockImplementationOnce(async () => true as never)
+    const wrapper = mountPage()
+    await settled(wrapper)
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-other-there"]').text()).toContain('Another printer answers at that address')
+    expect((wrapper.vm as any).wayClient).toBeNull()
+    wrapper.destroy()
+    hosted.route = null
+  })
+})

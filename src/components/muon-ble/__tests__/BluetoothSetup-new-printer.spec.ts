@@ -229,3 +229,28 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 })
+
+describe('a connection that fails', () => {
+  it('ends the stop\'s own connection made for it too', async () => {
+    let made: { stop: () => void } | null = null
+    let ended: unknown = null
+    const wrapper = mount(BluetoothSetupDialog, {
+      propsData: {
+        value: true,
+        printer: MALLOW,
+        connector: async (_: unknown, options: any): Promise<BleSetupResult> => {
+          options.onTransport({ fetch: async () => new Response('{}') }, 'ab'.repeat(32), () => {})
+          made = (wrapper.vm as any).stopClient
+          ended = vi.spyOn(made!, 'stop')
+          return { ok: false, reason: 'not-ready', message: '' }
+        }
+      },
+      stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
+      mocks: { $t: said }
+    })
+    await vi.dynamicImportSettled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ended).toHaveBeenCalled()
+    wrapper.destroy()
+  })
+})

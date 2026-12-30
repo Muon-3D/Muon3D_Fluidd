@@ -233,7 +233,7 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
-import { setupStopForKey } from '@/services/muon-setup/stop-key'
+import { isSetupPage, setupStopForKey } from '@/services/muon-setup/stop-key'
 import SetupLine from '@/components/muon-setup/SetupLine.vue'
 import { klipperShutdowns, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
@@ -1240,8 +1240,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
    * for convenience, and the stop is never behind it (KAN-13219).
    */
   onStopKey (event: KeyboardEvent) {
-    // During a set-up the key is the stop on that page.
-    const setup = setupStopForKey()
+    // On a set-up's own page the key is the stop on that page.
+    const setup = isSetupPage(this.$route.path) ? setupStopForKey() : undefined
     if (keyboardEventToKeyboardShortcut(event) !== 'Ctrl+Shift+E' || (!setup && this.foreignPrinterRoute)) return
     event.preventDefault()
     event.stopImmediatePropagation()

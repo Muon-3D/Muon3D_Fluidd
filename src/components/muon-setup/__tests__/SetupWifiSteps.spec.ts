@@ -432,6 +432,17 @@ describe('S6 and S7', () => {
     expect(posts).toEqual([['remote/cancel', {}, { rev: false }]])
   })
 
+  it('opens a link the printer sends only if it is http or https', async () => {
+    for (const [url, opens] of [['https://example.test/link', true], ['javascript:void 0', false]] as const) {
+      setupState.state = copy(linkCode)
+      Object.assign(setupState.state!.steps.remote.link!, { url })
+      const wrapper = mount(fakeClient().client)
+      await flush(wrapper)
+      expect(tid(wrapper, 'link-open').exists()).toBe(opens)
+      wrapper.destroy()
+    }
+  })
+
   it('lists the first calibration, and offers Skip only for what is optional', async () => {
     setupState.state = copy(readySelfTest)
     setupState.state!.driver = { ...setupState.state!.driver!, kind: 'phone', client_id: PHONE }

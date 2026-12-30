@@ -174,7 +174,8 @@ export const holdsFirstPage = (apiUrl: string): boolean => headed || isNewPrinte
 
 /** The page of its set-up. Null where there is none to name: the website's own address is no printer's. */
 export function setupPage (): RawLocation | null {
-  if (notYet.suffix) return `/printers/new/${notYet.suffix.toLowerCase()}`
+  // The device's own word goes into a path: four hex characters or nothing.
+  if (/^[0-9a-f]{4}$/i.test(notYet.suffix)) return `/printers/new/${notYet.suffix.toLowerCase()}`
   return same(notYet.apiUrl, window.location.origin) ? '/setup' : null
 }
 

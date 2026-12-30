@@ -912,6 +912,7 @@ app:
         stopped: Stopped
         not_confirmed: "Not confirmed. If it moves or heats, switch the printer off."
         not_sent: "Not sent. Switch the printer off at the mains, or use the stop on its screen."
+        other_there: "Another printer answers at that address. Use the stop on your printer's own screen."
       start:
         lost: "That didn't reach {name}. Try again."
         wrong_page: "The printer takes its set-up only at its own address. Open http://muon3d.local/setup, or http://10.42.0.1/setup on the printer's own Wi-Fi."

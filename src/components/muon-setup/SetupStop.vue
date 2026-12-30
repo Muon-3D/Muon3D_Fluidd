@@ -21,6 +21,7 @@
 </template>
 
 <script lang="ts">
+import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import StopOctagon from '@/components/layout/StopOctagon.vue'
 import { sendStop, stopNotSent, stopShown, stopState, type StopTarget } from '@/services/control/emergency-stop'
@@ -89,7 +90,9 @@ export default class SetupStop extends Vue {
     const press = ++this.press
     const target = this.target = this.aim()
     if (!target) {
-      stopNotSent(this.name)
+      // A stop still under way, of another printer too, keeps its notice.
+      if (stopState.phase === 'sending' || (stopState.phase === 'failed' && stopState.trying)) notePrintInterrupted()
+      else stopNotSent(this.name)
       this.said = this.$t('app.muon.setup.stop.not_sent').toString()
       return
     }
@@ -112,7 +115,8 @@ export default class SetupStop extends Vue {
 
   private say (stopped: boolean) {
     // Nothing left and nothing more being tried: not sent, which is more than not confirmed.
-    const unsent = !stopped && this.mine() && !stopState.trying && stopState.nothingSent
+    const maybe = [this.client, this.lan].some(client => client?.mayHaveStop?.())
+    const unsent = !stopped && this.mine() && !stopState.trying && stopState.nothingSent && !maybe
     const key = stopped ? 'stopped' : unsent ? 'not_sent' : 'not_confirmed'
     this.said = this.$t(`app.muon.setup.stop.${key}`, { name: this.name }).toString()
   }

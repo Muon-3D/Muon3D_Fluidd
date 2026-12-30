@@ -163,16 +163,25 @@ export const setLocal = (patch: Partial<Omit<SetupLocal, 'clientId'>>) => {
   saveLocal()
 }
 
-const tokenKey = (state: SetupState | null) => state?.printer?.hostname || ''
-
-/** This page's token for the printer it is setting up. */
-export const driverToken = (): string | undefined => setupState.local.tokens[tokenKey(setupState.state)]
+/**
+ * This page's token from a claim, filed under `key`: the proven id of a link, or the address and name of the page's own
+ * connection. Never under a name alone, which any device can give itself.
+ */
+export const driverToken = (key: string): string | undefined => key ? setupState.local.tokens[key] : undefined
 
 /** The printer answered a claim: keeps what it gave. */
-export const keepDriverToken = (token: string) => {
+export const keepDriverToken = (key: string, token: string) => {
+  if (!key) return
   // Of a handful of printers set up one after the other.
-  const others = Object.entries(setupState.local.tokens).filter(([key]) => key !== tokenKey(setupState.state)).slice(-4)
-  setLocal({ tokens: { ...Object.fromEntries(others), [tokenKey(setupState.state)]: token } })
+  const others = Object.entries(setupState.local.tokens).filter(([other]) => other !== key).slice(-4)
+  setLocal({ tokens: { ...Object.fromEntries(others), [key]: token } })
+}
+
+export const dropDriverToken = (key: string) => {
+  if (!(key in setupState.local.tokens)) return
+  const tokens = { ...setupState.local.tokens }
+  delete tokens[key]
+  setLocal({ tokens })
 }
 
 /** Whether a lost write evidently arrived: the step moved on, or an op started. */
@@ -210,11 +219,7 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   keepLinkCode(next, current)
   setupState.state = next
   if (setupState.gate?.kind === 'held' && (!next.driver || next.driver.lapsed)) setupState.gate = null
-  if (next.state === 'complete' && (setupState.local.claimed || driverToken())) {
-    const tokens = { ...setupState.local.tokens }
-    delete tokens[tokenKey(next)]
-    setLocal({ claimed: false, tokens })
-  }
+  if (next.state === 'complete' && setupState.local.claimed) setLocal({ claimed: false })
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null

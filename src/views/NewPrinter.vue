@@ -6,6 +6,13 @@
     <header class="new-printer__top">
       <span class="muon-wordmark">MUON3D</span>
       <!-- At every step. While the Bluetooth sheet is up it stands there, with that connection. -->
+      <p
+        v-if="otherThere"
+        role="alert"
+        data-tid="new-printer-other-there"
+      >
+        {{ $t('app.muon.setup.stop.other_there') }}
+      </p>
       <setup-stop
         v-if="!btOpen"
         class="new-printer__stop"
@@ -244,6 +251,8 @@ export default class NewPrinter extends Vue {
   /** Hosted Control over Bluetooth: the printer the sheet is for, and whether it is open. */
   btPrinter: NearbyPrinter | null = null
   btOpen = false
+  /** The address answered as another printer. */
+  otherThere = false
   btNote = ''
 
   private lookup: AbortController | null = null
@@ -365,7 +374,8 @@ export default class NewPrinter extends Vue {
   /** The way whose printer is known to be this one: its four characters were read on it. Null otherwise. */
   get wayClient (): SetupClient | null {
     const route = this.route
-    if (!route) return null
+    // Another printer answers at that address: no stop from this page goes there.
+    if (!route || this.otherThere) return null
     if (route.kind === 'bluetooth') return route.lan ? setupClientFor({ kind: 'lan', ...route.lan }) : null
     if (route.kind === 'none' || !sameSuffix(route.suffix, this.id)) return null
     return this.client
@@ -434,11 +444,14 @@ export default class NewPrinter extends Vue {
     const lookup = this.lookup = new AbortController()
     this.checking = true
     this.route = null
+    this.otherThere = false
     try {
       const route = await resolveSetupRoute(this.id, lookup.signal)
       if (!lookup.signal.aborted) {
         this.route = route
-        this.wayClient?.learnPrinter?.(this.id)
+        Promise.resolve(this.wayClient?.learnPrinter?.(this.id))
+          .then(another => { if (another && !lookup.signal.aborted) this.otherThere = true })
+          .catch(() => {})
         // A look at the set-up state, so a printer that is already set up shows that and not "Start set-up".
         // After the route settles, so it asks the printer the route found, not the page's own origin on hosted Control.
         if (route.kind === 'origin' || route.kind === 'lan') Promise.resolve(this.client.get()).then(this.waitForPress).catch(() => null)

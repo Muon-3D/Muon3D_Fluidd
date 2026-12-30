@@ -38,7 +38,8 @@ describe('the stop during set-up', () => {
     const { fetch, said } = await press(() => new Promise<Response>(() => {}))
     expect(fetch).toHaveBeenCalled()
     expect(said()).toBe('app.muon.setup.stop.not_confirmed')
-    expect(stopState.nothingSent).toBe(false)
+    // Never called sent: nothing took it.
+    expect(stopState.nothingSent).toBe(true)
   })
 
   it('never says sent for a connection that is closed', async () => {
@@ -65,5 +66,15 @@ describe('the stop during set-up', () => {
     await wrapper.find('[data-tid="setup-estop"]').trigger('click')
     await vi.advanceTimersByTimeAsync(0)
     expect(stopState.why).toBe('unsent')
+  })
+})
+
+describe('a press with no way', () => {
+  it('leaves another printer\'s running stop notice alone', async () => {
+    Object.assign(stopState, { phase: 'sending', printerName: 'Oak' })
+    const wrapper = mount(SetupStop, { propsData: { client: createSetupClient({ origin: 'https://control.muon3d.com' }), name: 'Mallow' }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
+    await wrapper.find('[data-tid="setup-estop"]').trigger('click')
+    expect([stopState.phase, stopState.printerName]).toEqual(['sending', 'Oak'])
+    wrapper.destroy()
   })
 })

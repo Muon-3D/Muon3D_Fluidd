@@ -556,6 +556,8 @@ export default class BluetoothSetupDialog extends Vue {
     }
     this.connected()
     if (!result.ok) {
+      // The stop's connection goes with the one that failed: nothing is called sent over it.
+      this.stopClient?.stop()
       // A late advertisement can arrive during the setup probe. Preserve the
       // chooser's Connect intent only while the selected identity still matches.
       const samePrinter = expected && expected === this.printer.endpointId
@@ -644,6 +646,7 @@ export default class BluetoothSetupDialog extends Vue {
   async theyDiffer () {
     // Forgotten at once: nothing goes to that device any more, not even a stop.
     this.differed = true
+    this.client?.forgetToken()
     this.stopClient?.stop()
     this.stopClient = null
     this.client?.stop()

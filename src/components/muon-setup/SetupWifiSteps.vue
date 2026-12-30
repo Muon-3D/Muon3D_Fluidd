@@ -687,6 +687,7 @@
           {{ link.code }}
         </p>
         <a
+          v-if="/^https?:\/\//i.test(link.url || '')"
           class="muon-setup-steps__link"
           :href="link.url"
           target="_blank"
