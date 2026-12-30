@@ -841,13 +841,44 @@ describe('a state that is another printer\'s', () => {
     setupStopForKey()!.stop()
     expect(client.stopTarget).not.toHaveBeenCalled()
     expect(stopState.why).toBe('unsent')
-    expect(client.get).toHaveBeenCalledTimes(1)
+    expect(client.get).toHaveBeenCalled()
 
     setupState.state = { state: 'new', driver: null, printer: { name: 'Mallow', display: 'Mallow · 8987' } } as never
     await settled(wrapper)
     expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
     setupStopForKey()!.stop()
     expect(client.stopTarget).toHaveBeenCalled()
+  })
+
+  it('and the address does not answer at once: it is asked until it does', async () => {
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    const wrapper = mountPage()
+    await settled(wrapper)
+    ;(wrapper.vm as any).started = true
+    vi.useFakeTimers()
+    try {
+      setupState.state = boxwood({ state: 'in_progress', cursor: 'network' })
+      await vi.advanceTimersByTimeAsync(0)
+      client.get.mockClear()
+      client.get.mockImplementation(async () => {
+        setupState.state = { state: 'in_progress', cursor: 'network', driver: null, printer: { name: 'Mallow', display: 'Mallow · 8987' } } as never
+        return setupState.state as never
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(client.get).toHaveBeenCalledTimes(1)
+      expect((wrapper.vm as any).wayClient).toBe(client)
+
+      // Left while it asks: nothing is asked any more.
+      client.get.mockImplementation(async () => null)
+      setupState.state = boxwood({ state: 'in_progress', cursor: 'network' })
+      await vi.advanceTimersByTimeAsync(0)
+      wrapper.destroy()
+      client.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(client.get).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('left from before this page: takes nothing from it, and the stop has its way at once', async () => {

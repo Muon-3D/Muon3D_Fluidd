@@ -492,15 +492,15 @@ export default class NewPrinter extends Vue {
       this.anotherAnswers || (this.originSilent && !!setupState.state && !this.ownUnnamed)
   }
 
-  /** At this page's own address the state names another printer, whoever said there who it is before: the address can pass on. */
+  /** At this page's own address the state names another printer. That counts over what was said there before: the address can pass on. */
   get anotherAnswers (): boolean {
     return this.route?.kind === 'origin' && this.statedSuffix !== '' && !sameSuffix(this.statedSuffix, this.id)
   }
 
-  /** Or it is news of the printer Control has open. The address itself says which. */
+  /** Or it is news of the printer Control has open. The address itself says which, and is asked until it does. */
   @Watch('anotherAnswers')
   onAnotherAnswers (another: boolean) {
-    if (another) this.readAgain()
+    if (another) readUntilAnswered(() => this.readAgain(), () => this.anotherAnswers && this.reader !== null)
   }
 
   /** The four characters of the printer that answered. */
@@ -761,6 +761,7 @@ export default class NewPrinter extends Vue {
     this.returns++
     document.removeEventListener('visibilitychange', this.comeBack)
     if (this.reader !== null) window.clearInterval(this.reader)
+    this.reader = null
     this.lookup?.abort()
     // Left before anything was set: the printer is as new as it was, and free for the next device.
     if (this.started && setupState.state?.state === 'new') this.client.release()
