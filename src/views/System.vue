@@ -695,7 +695,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_STOPS_WARNING, hotRestartLine, hotShutdownLine, notSaid, samePrint,
+  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_LOOK_MS, UPDATE_STOPS_WARNING, YES_LASTS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, within,
   type GoingOn, type PrintMark, type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
@@ -727,8 +727,11 @@ let routeFailed: (() => void) | null = null
 
 type Points = Array<Record<string, unknown> & { date: Date }>
 
-/** The printer a shut down waits for. `print`: the one that was told to stop for it, and whether it has been seen gone. `heatersTold`: to turn off; `heatersOff`: seen so. */
-interface CoolingWait { target: string, name: string, shutdowns: number, print: PrintMark | null, gone: boolean, heatersTold: boolean, heatersOff: boolean }
+/** What a press was meant for: the printer, the way to it, and that nobody has stopped it since. `wait`: the one it is to cut short. */
+interface Meant { name: string, target: string, way: string, stops: number, shutdowns: number, wait: CoolingWait | null }
+
+/** The printer a shut down waits for. `print`: the one that was told to stop for it, and whether it has been seen gone. `heatersTold`: to turn off; `heatersOff`: seen so. `updateSaid`: the person knows of the update being written. `looking`, `looked`: right before it goes. */
+interface CoolingWait { target: string, name: string, shutdowns: number, print: PrintMark | null, gone: boolean, heatersTold: boolean, heatersOff: boolean, updateSaid: boolean, looking: boolean, looked: boolean }
 
 /**
  * System (Settings), as tiles: the host, its load as four bars, the control
@@ -757,7 +760,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   question: { title: string, text: string, yes: string, no: string, danger: boolean } | null = null
   answerer: ((yes: boolean) => void) | null = null
   /** The printer that question is about, by which way it was reached, and the wait it is to cut short, if it is about one. */
-  questionAbout: { name: string, target: string, way: string, wait: CoolingWait | null } = { name: '', target: '', way: '', wait: null }
+  questionAbout: Meant = { name: '', target: '', way: '', stops: 0, shutdowns: 0, wait: null }
+  /** A yes is on its way: the printer is asked whether it is heard. */
+  checking = false
+  /** The page is gone; what it still waits for must send nothing. */
+  closed = false
   /** When that question appeared, by the clock a press is stamped with. */
   shownAt = 0
   /** When the rows last moved, by the same clock. */
@@ -769,6 +776,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   yesAt = 0
 
   beforeDestroy () {
+    this.closed = true
     // Left by hand, or taken down for another printer or with this one lost: a question never goes without a word.
     this.callOffQuestion(this.questionAbout.way !== this.way
       ? RESTART_WORDS.notSent(this.questionAbout.name, this.printerName)
@@ -906,31 +914,73 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    * that ends every question is looked at here. `stopped`: the words when Klipper has stopped meanwhile.
    */
   async ask (text: string, title: string, button: string, danger = true, cancel?: string, stopped = RESTART_WORDS.hasStopped): Promise<boolean> {
+    if (this.checking) return false
     if (this.question) {
       this.sayQuestionStands()
       return false
     }
-    const target = this.target
-    const name = this.printerName
-    const stops = this.stopCount
-    const shutdowns = klipperShutdowns()
-    this.questionAbout = { name, target, way: this.way, wait: this.askingNow ? this.coolingFor : null }
+    this.questionAbout = this.meantNow()
     this.yesAt = 0
     this.lookForUpdate()
     if (!(await this.inlineQuestion(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))) return false
+    return this.stillMeant(stopped)
+  }
+
+  /** What a press now is meant for. */
+  meantNow (): Meant {
+    return { name: this.printerName, target: this.target, way: this.way, stops: this.stopCount, shutdowns: klipperShutdowns(), wait: this.askingNow ? this.coolingFor : null }
+  }
+
+  /**
+   * From the yes to the sending. The printer has to answer on this line first, within the 3 s that a yes lasts: what is
+   * written into a dead line can arrive when that comes back, long after. What ends a yes is looked at after that answer.
+   */
+  async stillMeant (stopped = RESTART_WORDS.hasStopped): Promise<boolean> {
+    const { name, target, stops, shutdowns, wait } = this.questionAbout
+    this.checking = true
+    const heard = await this.lookOnceMore(this.yesAt || undefined)
+    this.checking = false
+    // A page that is gone reads nothing any more, so it can't tell which printer is open.
+    if (this.closed) this.sayUnsent(RESTART_WORDS.pageClosed)
     // A stop pressed while the question was open: its yes is no longer meant.
-    if (stops !== this.stopCount) this.warn(this.questionAbout.wait ? RESTART_WORDS.stopped(name) : RESTART_WORDS.stoppedNotSent)
+    else if (stops !== this.stopCount) this.warn(wait ? RESTART_WORDS.stopped(name) : RESTART_WORDS.stoppedNotSent)
     // The same for a stop from anywhere else.
     else if (shutdowns !== klipperShutdowns()) this.warn(stopped(name))
     else if (target !== this.target) this.sayUnsent(RESTART_WORDS.notSent(name, this.printerName))
-    else if (this.silent()) this.sayUnsent(RESTART_WORDS.unreachable(name))
+    else if (!heard || this.silent()) this.sayUnsent(RESTART_WORDS.unreachable(name))
     else return !this.tooLate()
     return false
   }
 
+  /** Whether the printer is heard within 3 s of the press. What it says of an update being written is read anew meanwhile. */
+  async lookOnceMore (pressedAt = performance.now()): Promise<boolean> {
+    const left = Math.max(0, pressedAt + YES_LASTS_MS - performance.now())
+    const [heard] = await Promise.all([
+      within(this.lineAnswers(), left, false),
+      within<unknown>(this.lookForUpdate(), Math.min(left, UPDATE_LOOK_MS), undefined)
+    ])
+    return heard
+  }
+
+  async lineAnswers (): Promise<boolean> {
+    return await SocketActions.serverAnswers() !== undefined
+  }
+
   /** Asks, then looks again: `said` is what the question says is going on. What it did not say calls it off. */
   async askSaid (said: GoingOn, text: string, title: string, button: string, cancel?: string, stopped?: (name: string) => string): Promise<boolean> {
-    if (!(await this.ask(text, title, button, true, cancel, stopped))) return false
+    return await this.ask(text, title, button, true, cancel, stopped) && this.asSaid(said)
+  }
+
+  /** A press that asks nothing, on a printer at rest: the same look before anything goes out. */
+  async unasked (): Promise<boolean> {
+    if (this.checking) return false
+    this.questionAbout = this.meantNow()
+    this.yesAt = 0
+    const said = this.goingOn()
+    return await this.stillMeant() && this.asSaid(said)
+  }
+
+  asSaid (said: GoingOn): boolean {
     const why = notSaid(said, this.goingOn())
     if (why) this.warn({ unseen: RESTART_WORDS.unseenNow, otherPrint: RESTART_WORDS.otherPrint, started: RESTART_WORDS.startedSomething }[why])
     return !why
@@ -1206,8 +1256,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   /** At rest the watch looks once a minute. A question asks it to look now; a printer that has refused that is left alone. */
-  lookForUpdate () {
-    if (!updateWatch.problem || updateWatch.problem.kind === 'no-answer') readUpdateStatus()
+  async lookForUpdate (): Promise<void> {
+    if (!updateWatch.problem || updateWatch.problem.kind === 'no-answer') await readUpdateStatus()
   }
 
   /** What calls off a restart or shut down altogether: the way. A print does not, it is asked about. */
@@ -1341,7 +1391,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async askKlipperRestart (what: string, always: boolean): Promise<boolean> {
     const fan = hotRestartLine(this.nozzleNow(), 'Klipper', this.nozzleTarget())
     if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.printerName}`, undefined, fan)
-    if (!this.atWork && !this.hotNow) return !always || this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.printerName}?`, 'Restart')
+    if (!this.atWork && !this.hotNow) return !always ? this.unasked() : this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.printerName}?`, 'Restart')
     // This question speaks of both, whichever of them it is.
     const said = { ...this.goingOn(), busy: true, heating: true }
     return this.askSaid(said, [RESTART_WORDS.busyKlipper, fan].filter(Boolean).join(' '), `${what} on ${this.printerName}?`, 'Restart')
@@ -1355,7 +1405,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** `always`: pressed somewhere else, so it asks here even where the row itself would not. */
   async runRow (id: RestartRowId, always = false) {
-    if (this.refusal(id) || this.rowBusy(id)) return
+    if (this.checking || this.refusal(id) || this.rowBusy(id)) return
     if (this.question) return this.sayQuestionStands()
     this.yesAt = 0
     if (id === 'klipper' || id === 'boards') {
@@ -1487,9 +1537,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       ? this.confirmPrintStop(`Shut down ${this.printerName}`, 'Stop print and shut down', text, stopped)
       : this.askSaid(said, text, `Shut down ${this.printerName}?`, 'Shut down', undefined, stopped)))) return
     if (this.refusal('shutdown')) return
-    if (this.updateWriting && !updating) return this.warn(RESTART_WORDS.startedSomething)
-    // It went on trial under the question: that is asked first, as for Restart.
-    if (!trial && (this.updateNow as string | null) === 'trial') return this.shutDown()
+    // An update began, or went on trial, since it was asked: it asks again, and says so.
+    if ((this.updateWriting && !updating) || (!trial && (this.updateNow as string | null) === 'trial')) return this.shutDown()
     if (this.tooLate()) return
     // The print the yes was to stop, if it is still there: cancelled as Control's own Cancel does it.
     const cancelled = askedAboutPrint && this.socketConnected && this.printNow() ? this.printMark() : null
@@ -1503,16 +1552,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (!cancelled && !heat) {
       // Never a dead end: the printer that checks itself is asked, and an older one goes on the person's word.
       if (this.socketConnected && this.checksItself) return this.shutdownAsked(false)
-      if (this.socketConnected && unseen && !needsCooling(temp)) return this.shutdownNow()
+      if (this.socketConnected && unseen && !needsCooling(temp)) return this.switchOff()
       return this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.unreadable(this.printerName))
     }
-    if (!cancelled && heat && !heat.hot && !heat.heating && !(saidItWaits && this.atWork)) return this.shutdownNow()
+    if (!cancelled && heat && !heat.hot && !heat.heating && !(saidItWaits && this.atWork)) return this.switchOff()
 
     // Hot: heaters off, the hotend fan cools it, then the computer powers off.
     const heatersTold = !!heat?.heating
     if (heatersTold) this.sendGcode('TURN_OFF_HEATERS')
     const startedAt = Date.now()
-    const bound: CoolingWait = { target: this.target, name: this.printerName, shutdowns: klipperShutdowns(), print: cancelled, gone: false, heatersTold, heatersOff: false }
+    const bound: CoolingWait = { target: this.target, name: this.printerName, shutdowns: klipperShutdowns(), print: cancelled, gone: false, heatersTold, heatersOff: false, updateSaid: updating, looking: false, looked: false }
     const cooling = () => {
       if (this.endIfAsleep()) return
       this.lastLookAt = Date.now()
@@ -1548,7 +1597,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const goesOn = printing && !this.askingNow && !this.silent() && Date.now() - startedAt > PRINT_STOPS_WITHIN_MS
       const blocked = this.wayRefusal() ?? (other ? this.unsentWords(bound, RESTART_WORDS.otherPrint, true) : goesOn ? RESTART_WORDS.notStopping : null) ??
         // An update that began since was not part of what was asked.
-        (this.updateWriting && !updating ? RESTART_WORDS.updateStarted(bound.name) : heated ? RESTART_WORDS.heatedAgain(bound.name) : null)
+        (this.updateWriting && !bound.updateSaid && !bound.looking ? RESTART_WORDS.updateStarted(bound.name) : heated ? RESTART_WORDS.heatedAgain(bound.name) : null)
       if (blocked) {
         this.untrack('shutdown')
         this.coolingFor = null
@@ -1560,8 +1609,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const ready = read && !hot && !read.heating && !this.atWork && !printing
       // Nothing is sent while a question stands: it may be the one that ends this. The row goes on showing how it is.
       if (ready && !this.question) {
-        if (this.checksItself) this.shutdownWhenCool()
-        else this.shutdownNow()
+        if (this.checksItself && this.askedLately()) return
+        if (!bound.looked) this.lookThenGo(bound, cooling)
+        else if (this.checksItself) this.shutdownWhenCool()
+        else this.switchOff()
         return
       }
       this.$set(this.runs, 'shutdown', {
@@ -1580,6 +1631,38 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.lastLookAt = Date.now()
     cooling()
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
+  }
+
+  /**
+   * Right before a wait sends: the printer has to be heard, and an update that is being written by now is asked about. Then
+   * `goOn` looks at everything once more and sends in the same moment. Not heard: the wait goes on, and tries again.
+   */
+  async lookThenGo (bound: CoolingWait, goOn: () => void) {
+    if (bound.looking) return
+    bound.looking = true
+    const heard = await this.lookOnceMore()
+    if (heard && !this.closed && this.coolingFor === bound && !this.question && await this.updateAgreed(bound)) {
+      bound.looked = true
+      goOn()
+      bound.looked = false
+    }
+    bound.looking = false
+  }
+
+  /** An update that is being written and was not spoken of: asked about right before the printer goes off. Without a yes the wait ends. */
+  async updateAgreed (bound: CoolingWait): Promise<boolean> {
+    if (!this.updateWriting || bound.updateSaid) return true
+    let yes = false
+    this.askingNow = bound.updateSaid = true
+    try {
+      yes = await this.ask(UPDATE_STOPS_WARNING, `Shut down ${bound.name}?`, 'Shut down', true, RESTART_WORDS.keepItOn, RESTART_WORDS.hasStoppedNotOff)
+    } finally {
+      this.askingNow = false
+      bound.updateSaid = yes
+    }
+    if (this.coolingFor !== bound) return false
+    if (!yes) this.endWait(RESTART_WORDS.updateStarted)
+    return yes
   }
 
   /** "Shut down now?" goes with the wait it was about, in the same words as its row. */
@@ -1721,29 +1804,38 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** A busy or hot printer is asked about once more, never refused: it was said to finish first, and to cool. */
   async shutdownNow () {
-    if (this.endIfAsleep()) return
-    this.leaveChosenAt = 0
     const bound = this.coolingFor
-    let why = bound ? this.nowEnds(bound) : null
-    if (bound && !why && (this.atWork || needsCooling(this.nozzleNow()))) {
+    if (!bound || this.checking || this.endIfAsleep()) return
+    this.leaveChosenAt = 0
+    let why = this.nowEnds(bound)
+    if (!why) {
       if (this.question) return this.sayQuestionStands()
       let yes = false
       this.askingNow = true
       const said = this.goingOn()
       const text = [said.busy ? BUSY_WARNING : '', said.heating ? HEATING_WARNING : '', hotShutdownLine(this.nozzleNow(), this.nozzleTarget())].filter(Boolean).join(' ')
       try {
-        yes = await this.askSaid(said, text, `Shut down ${bound.name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
+        yes = this.atWork || needsCooling(this.nozzleNow())
+          ? await this.askSaid(said, text, `Shut down ${bound.name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
+          : await this.unasked()
       } finally {
         this.askingNow = false
       }
       // The wait may have ended under the question; its row has said why.
-      if (!yes || this.coolingFor !== bound || this.endIfAsleep()) return
+      if (!yes || this.coolingFor !== bound || this.endIfAsleep() || !(await this.updateAgreed(bound))) return
       why = this.nowEnds(bound)
     }
+    if (!why) return this.switchOff()
+    this.coolingFor = null
+    this.untrack('shutdown')
+    this.sayShutdown('failed', RESTART_WORDS.notOff, why)
+  }
+
+  /** The sending itself, in the same moment as the last look of whoever calls it. */
+  async switchOff () {
     this.coolingFor = null
     this.untrack('shutdown')
     this.$delete(this.runs, 'shutdown')
-    if (why) return this.sayShutdown('failed', RESTART_WORDS.notOff, why)
     if (this.checksItself) return this.shutdownAsked(false)
     // A heater may have been set again during the wait; this printer does not check for itself.
     this.sendGcode('TURN_OFF_HEATERS')
@@ -1780,10 +1872,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   shutdownAskedAt = 0
   shutdownAsking = false
 
+  askedLately (): boolean {
+    return this.shutdownAsking || Date.now() - this.shutdownAskedAt < COOLING_AGAIN_MS
+  }
+
   /** The nozzle is cool enough for this page; the printer also knows its heat sink, and may want a little longer. */
   async shutdownWhenCool () {
     // The printer may take longer to answer than the time between two asks: one at a time.
-    if (this.shutdownAsking || Date.now() - this.shutdownAskedAt < COOLING_AGAIN_MS) return
+    if (this.askedLately()) return
     this.shutdownAskedAt = Date.now()
     this.shutdownAsking = true
     try {
@@ -1891,7 +1987,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   async restart (name: string) {
     const key = this.svcKey(name)
-    if (this.rowBusy(key)) return
+    if (this.checking || this.rowBusy(key)) return
     if (this.question) return this.sayQuestionStands()
     this.yesAt = 0
     if (name === 'klipper') {
@@ -1900,7 +1996,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       if (!(await this.confirmPrintStop(`Restart ${name} on ${this.printerName}`))) return
     } else if (this.away && !canStopService(name, true)) {
       if (!(await this.ask('This page reaches the printer through it, so it drops for a few seconds.', `Restart ${name}?`, 'Restart', false))) return
-    }
+    } else if (!(await this.unasked())) return
     if (!this.mayGo()) return
     await this.serviceRestartByName(name)
     const service = () => ((this.$store.getters['server/getServices'] as ServiceInfo[]) ?? []).find(s => s.name === name)

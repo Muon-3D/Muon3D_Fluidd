@@ -46,6 +46,21 @@ export const YES_WAITS_MS = 600
 /** How long a yes stays good: it is sent within this, or not at all. */
 export const YES_LASTS_MS = 3000
 
+/** How long the printer may take to say whether an update is being written, within that. It is not waited for any longer. */
+export const UPDATE_LOOK_MS = 2000
+
+/** What `asked` says within `ms`, else `otherwise`. */
+export async function within<T> (asked: Promise<T> | T, ms: number, otherwise: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([asked, new Promise<T>(resolve => { timer = setTimeout(() => resolve(otherwise), ms) })])
+  } catch {
+    return otherwise
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Both by the clock a press is stamped with (`event.timeStamp`), which nobody can set back. */
 export function yesInTime (yesAt: number, now = performance.now()): boolean {
   return now - yesAt <= YES_LASTS_MS
