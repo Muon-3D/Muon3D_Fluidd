@@ -628,11 +628,63 @@ describe('a printer that is set up already', () => {
 
   it('that the list can open: the page replaces itself with that one', async () => {
     listed.page = '/mallow-8987'
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: { suffix: '8987' } }))))
+    hosted.lan.get.mockImplementation(async () => done())
     const { wrapper, replace } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })
-    hosted.lan.get.mockClear()
-    expect(replace).toHaveBeenCalledWith('/mallow-8987')
+    await vi.waitFor(() => { expect(replace).toHaveBeenCalledWith('/mallow-8987') })
+    hosted.lan.get.mockImplementation(async () => null)
+    vi.unstubAllGlobals()
     expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
     wrapper.destroy()
+  })
+
+  describe('and is asked once more who it is before the page moves', () => {
+    const lan = { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }
+    const says = (suffix: string) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: { suffix } }))))
+    beforeEach(() => { listed.page = '/mallow-8987'; setupState.local.droveSetup = false })
+    afterEach(() => { hosted.lan.get.mockImplementation(async () => null); vi.unstubAllGlobals() })
+
+    it('the state came from the printer Control has open, and this one is not set up: the page stays', async () => {
+      says('8987')
+      const fresh = { state: 'new', driver: null, printer: { name: 'Mallow', display: 'Mallow · 8987' } }
+      hosted.lan.get.mockImplementation(async () => { setupState.state = fresh as never; return fresh as never })
+      const { wrapper, replace } = await open(lan)
+      expect(replace).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-tid="new-printer-rows"]').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="new-printer-moving"]').exists()).toBe(false)
+      wrapper.destroy()
+    })
+
+    it('another printer has the address now: the page stays and says so', async () => {
+      says('367a')
+      hosted.lan.get.mockImplementation(async () => done())
+      const { wrapper, replace } = await open(lan)
+      await vi.waitFor(() => { expect(wrapper.find('[data-tid="new-printer-other-there"]').exists()).toBe(true) })
+      expect(replace).not.toHaveBeenCalled()
+      wrapper.destroy()
+    })
+
+    it('a printer that is silent just now is asked again, and the page then moves', async () => {
+      hosted.lan.get.mockImplementation(async () => done())
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+      const { wrapper, replace } = await open(lan)
+      expect(replace).not.toHaveBeenCalled()
+      says('8987')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => { expect(replace).toHaveBeenCalledWith('/mallow-8987') })
+      wrapper.destroy()
+    })
+
+    it('a page left meanwhile does not move', async () => {
+      says('8987')
+      let answer!: (state: unknown) => void
+      hosted.lan.get.mockImplementation(() => new Promise<never>(resolve => { answer = resolve as never }))
+      const { wrapper, replace } = await open(lan)
+      wrapper.destroy()
+      answer(done())
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(replace).not.toHaveBeenCalled()
+    })
   })
 
   it('that nothing here can open: stays, with the stop', async () => {

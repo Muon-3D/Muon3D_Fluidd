@@ -379,11 +379,26 @@ export default class NewPrinter extends Vue {
   async moveOn () {
     if (!this.notASetup || this.asking) return
     if (this.normalPage) {
-      this.$router.replace(this.normalPage).catch(() => undefined)
+      if (await this.saysItself() && this.normalPage) this.$router.replace(this.normalPage).catch(() => undefined)
     } else if (this.route?.kind === 'origin') {
       this.asking = true
       this.asking = await moveToNormalPage()
     }
+  }
+
+  /**
+   * The state on this page is shared with the printer Control has open. So before the page moves, the address is asked once
+   * more who is there and how far its set-up is. True only where this printer says that it is set up. One that says nothing
+   * is asked again with the next read.
+   */
+  private async saysItself (): Promise<boolean> {
+    const lookup = this.lookup
+    this.asking = true
+    const [who, state] = await Promise.all([this.checkPrinter(), this.readAgain()])
+    this.asking = false
+    if (lookup !== this.lookup || lookup?.signal.aborted) return false
+    if (who === 'mismatch') this.otherThere = true
+    return who === 'match' && state?.state === 'complete'
   }
 
   get wanted (): string {
@@ -575,7 +590,7 @@ export default class NewPrinter extends Vue {
 
   created () {
     document.addEventListener('visibilitychange', this.comeBack)
-    this.reader = window.setInterval(() => { if (!this.started) this.readAgain() }, READ_AGAIN_MS)
+    this.reader = window.setInterval(async () => { if (!this.started && await this.readAgain() && this.normalPage) this.moveOn() }, READ_AGAIN_MS)
     return this.look()
   }
 
