@@ -372,6 +372,7 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: waits longer 
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: waits out the doubled step after a failure
 src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts :: KAN-13413: Bluetooth is the first button on "Can't reach", and a press opens the browser's list for this printer
 src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts :: KAN-13413: not in the first seconds, nor for a printer nobody can tell from another; then "Try again" stays the main button
+src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: closes the switcher after any local stop and stops listening on teardown
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: follows the page at once
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: says the page's printer is being opened
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: shows the open printer on its own page

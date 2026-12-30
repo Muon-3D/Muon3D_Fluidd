@@ -1,3 +1,4 @@
+import { noteStopPressed } from '@/services/print-start/interrupt'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import CommandBar from '../CommandBar.vue'
@@ -56,6 +57,21 @@ async function opened (query = 'm1') {
 afterEach(() => { vi.clearAllMocks(); vi.restoreAllMocks() })
 
 describe('palette keyboard (Storyboard v3 frame 2.13)', () => {
+  it('closes an open search after any local stop and stops listening on teardown', async () => {
+    const { wrapper, vm } = await opened()
+    expect(vm.open).toBe(true)
+    noteStopPressed()
+    expect(vm.open).toBe(true)
+    await Promise.resolve()
+    expect(vm.open).toBe(false)
+    wrapper.destroy()
+    vm.open = true
+    noteStopPressed()
+    expect(vm.open).toBe(true)
+    await Promise.resolve()
+    expect(vm.open).toBe(true)
+  })
+
   it('ArrowDown and ArrowUp move the highlight and wrap at both ends', async () => {
     const { wrapper, vm } = await opened()
     const input = wrapper.find('input')

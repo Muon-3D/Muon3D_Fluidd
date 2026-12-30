@@ -289,6 +289,7 @@
           v-stop-press="aim"
           type="button"
           class="acct-menu__item acct-menu__stop"
+          :aria-label="stopWords"
           role="menuitem"
           data-tid="estop"
           @keydown.enter="$event.repeat && $event.preventDefault()"
@@ -297,7 +298,7 @@
           <frame-icon
             name="estop"
             small
-          />{{ stopWords }}
+          /><span class="acct-menu__title">{{ stopWords }}</span>
         </button>
         <sign-in-card
           @sign-in="menu = false; openDialog('sign-in')"
@@ -324,6 +325,7 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { type Shot } from '@/directives/stop-press'
 import { BESIDE_DOTS_PX, openingPress } from '@/services/control/card-stop'
@@ -511,6 +513,7 @@ export default class CloudAccountMenu extends Vue {
   }
 
   created () {
+    closeOnStop(() => this.menu, () => { this.menu = false })
     this.loadPhoto()
     // Signed out: is there a Muon3D service to sign in to?
     if (!this.account) this.stopWatching = watchCloudReachable()

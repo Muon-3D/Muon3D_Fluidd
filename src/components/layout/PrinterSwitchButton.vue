@@ -128,6 +128,7 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { printModeLabel } from '@/services/control/print-mode'
@@ -160,6 +161,7 @@ export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
   open = false
 
   created () {
+    closeOnStop(() => this.open, () => { this.open = false })
     fetchSwitcher().catch(() => {}) // asked again when it opens
   }
 

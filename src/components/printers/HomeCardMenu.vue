@@ -122,6 +122,7 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
@@ -214,6 +215,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   mounted () {
+    closeOnStop(() => this.value, () => { this.$emit('input', false) })
     this.bindOpener(this.opener)
     this.onValue(this.value)
   }
