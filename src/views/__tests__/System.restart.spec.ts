@@ -1426,7 +1426,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       printerPrinting: () => ctx.printerState === 'printing',
       printerPaused: () => ctx.printerState === 'paused'
     }
-    for (const name of ['printUnknown', 'atWork', 'hotNow', 'heatUnknown', 'unknownNow', 'hotendTemp', 'klippyFailure', 'updateNow', 'updateWriting']) reads[name] = () => computed[name]?.get.call(ctx)
+    for (const name of ['printUnknown', 'atWork', 'hotNow', 'heatUnknown', 'unknownNow', 'hotendTemp', 'klippyFailure', 'updateNow', 'updateWriting', 'notReporting']) reads[name] = () => computed[name]?.get.call(ctx)
     for (const name of Object.keys(reads)) Object.defineProperty(ctx, name, { get: reads[name], configurable: true })
     Object.assign(ctx, {
       question: null,
@@ -1915,6 +1915,13 @@ describe('KAN-15200: a yes is for what its question said', () => {
       await done
       expect(sent(p.ctx)).toBe(0)
     })
+  })
+
+  it('an update that is found under Restart\'s question: the yes sends nothing, and the page says why', async () => {
+    const p = printerPage()
+    await under('computer', p, () => { p.ctx.updateHeld = 'installing' })
+    expect(sent(p.ctx)).toBe(0)
+    expect(words()).toEqual([RESTART_WORDS.updating])
   })
 
   it('the update watch is read anew when a question opens, unless the printer has refused that', async () => {

@@ -1352,6 +1352,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       : trial
         ? this.askSaid(said, RESTART_WORDS.onTrial(this.printerName) + more, title, 'Restart', 'Not now', stopped)
         : this.askSaid(said, RESTART_WORDS.confirm + more, title, 'Restart', undefined, stopped)))) return
+    if (this.updateHeld === 'installing') return this.warn(RESTART_WORDS.updating)
     if (this.refusal('computer') || this.rowBusy('computer')) return
     if (!unseen && this.hostWay !== 'ask' && this.unknownNow) return this.warn(RESTART_WORDS.unseenNow)
     // It went on trial under the question: that is asked first.

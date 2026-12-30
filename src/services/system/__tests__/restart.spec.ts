@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine, notSaid, samePrint, type GoingOn
+  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, type GoingOn
 } from '../restart'
 import { RESTART_WORDS } from '../printer-restart'
 
@@ -37,6 +37,9 @@ describe('System restart rows', () => {
     expect(hotRestartLine(null)).toBe('')
     expect(hotRestartLine(Number.NaN)).toBe('')
     expect(hotRestartLine(210, 'Klipper')).toBe('The nozzle is still at 210 °C. Its cooling fan can stop while Klipper restarts.')
+    expect(hotShutdownLine(209.6)).toBe('The nozzle is still at 210 °C. Its cooling fan can stop when the printer shuts down.')
+    expect(hotShutdownLine(49.9)).toBe('')
+    expect(hotShutdownLine(null)).toBe('')
   })
 
   it('KAN-15200: tells a print from the same file started again by how long it has run', () => {
