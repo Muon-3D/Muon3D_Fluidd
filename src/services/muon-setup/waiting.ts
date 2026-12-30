@@ -167,11 +167,10 @@ export const waitsForSetup = (apiUrl: string, id?: string | null): boolean =>
 export const isNewPrinter = (apiUrl: string, id?: string | null): boolean => notYet.brandNew && waitsForSetup(apiUrl, id)
 
 /**
- * Whether the first page is not to be left for this printer's own page: it says it is new, or that nobody has pressed its
- * knob, so it is its set-up that the first page goes on to.
+ * Whether the first page is not to be left for this printer's own page: it says it is new, or the set-up step has taken the
+ * first page already. A printer in the middle of its set-up opens its own page, where the line stands.
  */
-export const holdsFirstPage = (apiUrl: string): boolean =>
-  waitsForSetup(apiUrl) && (notYet.brandNew || notYet.reason === 'nobody_pressed_yet')
+export const holdsFirstPage = (apiUrl: string): boolean => headed || isNewPrinter(apiUrl)
 
 /** The page of its set-up. Null where there is none to name: the website's own address is no printer's. */
 export function setupPage (): RawLocation | null {
@@ -186,6 +185,8 @@ export function openSetup () {
 }
 
 let opened = false
+/** The set-up step was asked for from the first page. */
+let headed = false
 
 /** Control's first page, on the own address of a printer that is new: its set-up takes the list's place. */
 async function goFromFirstPage (press = false) {
@@ -202,7 +203,7 @@ async function goFromFirstPage (press = false) {
   }
   const page = setupPage()
   if (page) {
-    opened = true
+    opened = headed = true
     router.push(page).catch(() => {})
   }
 }
@@ -210,7 +211,7 @@ async function goFromFirstPage (press = false) {
 /** From here on Control knows where the set-up of a new printer is. */
 export function installSetupFirst (to: Ways) {
   ways = to
-  opened = false
+  opened = headed = false
   // The printer may have said it before there was a page.
   to.router.onReady(() => {
     opened = to.router.currentRoute.path !== '/'

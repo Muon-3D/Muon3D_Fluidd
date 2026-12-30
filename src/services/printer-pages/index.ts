@@ -479,13 +479,19 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
       Vue.set(live, 'learnedId', normalId(identity.endpoint_id))
     }
     // In the middle of its set-up it answers a look, and nothing else: its state says whether it is one of those.
-    // A set-up that is through says nothing of the knob: a printer that said nobody has pressed it still waits for that.
-    if (identity?.setup === 'complete' && notYet.reason !== 'nobody_pressed_yet') printerIsReady(apiUrl, typeof identity.endpoint_id === 'string' ? identity.endpoint_id : null)
-    if (identity?.setup === 'new' || identity?.setup === 'in_progress') {
+    // A set-up that is through says nothing of the knob: where the printer said nobody has pressed it, its state is read.
+    const unpressed = identity?.setup === 'complete' && notYet.reason === 'nobody_pressed_yet'
+    if (identity?.setup === 'complete' && !unpressed) printerIsReady(apiUrl, typeof identity.endpoint_id === 'string' ? identity.endpoint_id : null)
+    if (identity?.setup === 'new' || identity?.setup === 'in_progress' || unpressed) {
       const who = { id: typeof identity.endpoint_id === 'string' ? identity.endpoint_id : '', suffix: typeof identity.suffix === 'string' ? identity.suffix : '' }
-      httpClientActions.get<{ result: SetupState }>('/server/muon/setup', { timeout })
+      const read = httpClientActions.get<{ result: SetupState }>('/server/muon/setup', { timeout })
         .then(r => { if (printerOnNow() === asked) noteSetupState(apiUrl, r.data?.result, who) })
         .catch(() => {})
+      // The first page is decided by this answer for a new printer, and for one that waits for its press.
+      if (identity.setup !== 'in_progress') {
+        await read
+        if (printerOnNow() !== asked || live !== localSession.instance) return null
+      }
     }
     const slug = slugForIdentity(identity as any)
     if (!slug) return null

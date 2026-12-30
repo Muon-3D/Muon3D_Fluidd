@@ -614,7 +614,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   const onVisibilityChange = () => {
     if (!visible()) return
     clearComplete()
-    setupState.undecidedSince = setupState.pendingSince = null
+    setupState.undecidedSince = setupState.pendingSince = setupState.completeSince = null
     setupState.unavailable = false
     refresh()
     renew()

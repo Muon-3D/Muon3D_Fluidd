@@ -7,7 +7,7 @@
  * state through the main socket.
  */
 import Vue from 'vue'
-import { isPendingState, isUndecidedAt, settleDeadline } from './types'
+import { isPendingState, isUndecidedAt, saysCompleteTooEarly, settleDeadline } from './types'
 import type { Security, SetupState, StepId } from './types'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting'
@@ -138,6 +138,8 @@ export const setupState = Vue.observable({
   undecidedSince: null as number | null,
   /** When `pending` was first seen in the current undecided stretch: the printer is preparing, not failing. */
   pendingSince: null as number | null,
+  /** When an early `complete` began to be waited out: the page says the printer is preparing. No longer cap goes with it. */
+  completeSince: null as number | null,
   lostWrite: null as LostWrite | null,
   /** The last request got no answer, or only a gateway's: the printer can't be reached just now. Never its refusal. */
   unreachable: false,
@@ -199,6 +201,7 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
     const now = Date.now()
     setupState.undecidedSince ??= now
     if (isPendingState(next)) setupState.pendingSince ??= now
+    setupState.completeSince = next && saysCompleteTooEarly(next) ? setupState.completeSince ?? now : null
     return false
   }
   if (!next || typeof next !== 'object' || typeof next.rev !== 'number') return false
@@ -215,6 +218,7 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null
+  setupState.completeSince = null
 
   // A lost write is settled by the next state: it arrived, or the page says
   // "That didn't reach Walnut".
@@ -244,6 +248,7 @@ export const resetSetupState = () => {
   setupState.unavailable = false
   setupState.undecidedSince = null
   setupState.pendingSince = null
+  setupState.completeSince = null
 }
 
 export const setConnection = (status: ConnectionStatus, now = Date.now()) => {

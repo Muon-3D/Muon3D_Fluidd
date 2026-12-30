@@ -174,14 +174,19 @@ export default class Setup extends Vue {
     return setupState.unavailable
   }
 
-  /** The printer says `pending`: it is preparing, which is not an error. */
-  get preparing (): boolean {
-    return setupState.pendingSince !== null && !setupState.state
+  /** Since when it has been finding out whether it is new: `pending`, or an early `complete`. */
+  get preparingSince (): number | null {
+    return setupState.pendingSince ?? setupState.completeSince
   }
 
-  /** It has been pending for a while: offer the way out (counted from the first `pending`). */
+  /** It is preparing, which is not an error. */
+  get preparing (): boolean {
+    return this.preparingSince !== null && !setupState.state
+  }
+
+  /** It has been preparing for a while: offer the way out (counted from the first such answer). */
   get preparingLong (): boolean {
-    return this.preparing && this.now - (setupState.pendingSince as number) >= S0_HINT_AFTER_MS
+    return this.preparing && this.now - (this.preparingSince as number) >= S0_HINT_AFTER_MS
   }
 
   get screen (): ScreenId {

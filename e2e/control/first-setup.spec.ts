@@ -110,6 +110,18 @@ test.describe('over the printer\'s hotspot', () => {
     await noComplaint(page)
   })
 
+  test('half set up and nobody has pressed: its address opens its own page, with the line to its set-up', async ({ page }) => {
+    const printer = new NewPrinter()
+    printer.ask({ who: 'phone', method: 'POST', path: `${SETUP}/language`, args: { code: 'en', rev: 1 } })
+    await servedByNewPrinter(page, printer)
+    await page.goto(`${HOTSPOT}/`)
+    await ready(page)
+    await expect(page).toHaveURL(/mallow-8a7f/)
+    await expect(page.getByTestId('setup-line')).toBeVisible()
+    await expect(page.getByTestId('setup-line-finish')).toBeVisible()
+    await noComplaint(page)
+  })
+
   test('from the first page to the ordinary one', async ({ page }) => {
     const { printer } = await servedByNewPrinter(page)
     const done = carryOn(printer)
@@ -197,12 +209,18 @@ test.describe('over the printer\'s hotspot', () => {
   test('a printer that has not found out yet whether it is new is preparing, not set up', async ({ page }) => {
     const printer = new NewPrinter()
     printer.undecided = true
+    await page.clock.install()
     await servedByNewPrinter(page, printer)
     await page.goto(`${HOTSPOT}/setup`)
     await ready(page)
     await expect(page.getByTestId('setup-connecting')).toContainText('Preparing the printer')
-    printer.undecided = false
-    await expect(page.getByTestId('setup-start')).toBeVisible({ timeout: 15_000 })
+    // Younger than 15 s.
+    await page.clock.runFor(8_000)
+    await expect(page.getByTestId('setup-connecting')).toContainText('Preparing the printer')
+    // After that it counts as set up, and the page goes on as for any such printer: this one still waits for its first press.
+    await page.clock.runFor(8_000)
+    await expect(title(page)).toHaveText(/knob once/)
+    await expect(page.getByTestId('setup-connecting')).toHaveCount(0)
   })
 })
 

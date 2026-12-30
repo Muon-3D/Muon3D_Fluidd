@@ -55,11 +55,25 @@ describe('the way to its set-up', () => {
     expect(isNewPrinter(HERE)).toBe(true)
   })
 
-  it('keeps the first page for the set-up while nobody has pressed, and lets an open printer have its own', () => {
+  it('leaves a half-set-up printer its own page, also while nobody has pressed', async () => {
+    const printer = new NewPrinter()
+    printer.ask({ who: 'phone', method: 'POST', path: `${SETUP}/language`, args: { code: 'en', rev: 1 } })
+    const router = await routerAt('/')
+    install(router)
     notePrinterNotYet(HERE, 'nobody_pressed_yet')
-    expect(holdsFirstPage(HERE)).toBe(true)
-    printerIsReady(HERE)
+    noteSetupState(HERE, printer.ask({ via: 'lan', method: 'GET', path: SETUP }).body)
+    await settled()
     expect(holdsFirstPage(HERE)).toBe(false)
+    expect(router.currentRoute.path).toBe('/')
+  })
+
+  it('takes the first page to the set-up step for a new printer, and keeps it', async () => {
+    const router = await routerAt('/')
+    install(router)
+    noteSetupState(HERE, brandNew())
+    expect(holdsFirstPage(HERE)).toBe(true)
+    await settled()
+    expect(router.currentRoute.path).toMatch(/^\/printers\/new\//)
   })
 
   it('does not take a return to the list for the first page', async () => {

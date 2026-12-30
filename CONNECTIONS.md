@@ -327,6 +327,7 @@ Newest first.
   setup for a new printer" and "a printer that has never been set up opens the Bluetooth sheet and its code check, signed
   out": the card's button is now "Set up", and the sheet asks the person to look at the printer's screen where it said
   "Check the code". The code shown and every step of connecting are checked as before.
+  'Set up Wi-Fi' became 'Set up' (now exact); words only, ble-sas still checked; allowed by h-cos.
 - KAN-14567 adds `beforeEach` to the Vitest import in `src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts`.
   Its existing LAN upgrade cases now supply the Chromium hint. All assertions remain unchanged.
 
