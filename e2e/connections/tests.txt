@@ -561,7 +561,9 @@ src/components/printers/__tests__/PrintersParts.spec.ts :: offers Pair over Blue
 src/components/printers/__tests__/PrintersParts.spec.ts :: offers Set it up for a printer that is new, and nothing for one with no action
 src/components/printers/__tests__/PrintersParts.spec.ts :: offers the network and an address, and Bluetooth when the browser has it
 src/components/printers/__tests__/PrintersParts.spec.ts :: puts Open on the row for a printer it can open (it opens it, it does not just save it), and sends its id
+src/components/printers/__tests__/PrintersParts.spec.ts :: puts the filters right of the view and Bluetooth buttons (KAN-14843) and keeps the summary last
 src/components/printers/__tests__/PrintersParts.spec.ts :: reads its pill from the label: Paused for a paused print, Printing when the label is the percent
+src/components/printers/__tests__/PrintersParts.spec.ts :: reserves the view switch space before counts without offering hidden actions
 src/components/printers/__tests__/PrintersParts.spec.ts :: says when it was last seen, and in which group
 src/components/printers/__tests__/PrintersParts.spec.ts :: searches again from the sheet, but not while it is looking
 src/components/printers/__tests__/PrintersParts.spec.ts :: shows Connect over Bluetooth only where Web Bluetooth exists, else one quiet line (KAN-2470)
