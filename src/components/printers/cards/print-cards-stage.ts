@@ -46,7 +46,6 @@ export function mountStage (root: HTMLElement, host: StageHost): Stage {
   const links = Array.from(deck.querySelectorAll<HTMLElement>('.print-card'))
   const canvases = links.map(link => link.querySelector('canvas')!)
   const captions = links.map(link => link.querySelector<HTMLElement>('.print-card__copy')!)
-  const route = root.querySelector('[data-route]')!
   const reducedQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   const reduced = () => !!reducedQuery?.matches || document.documentElement.classList.contains('m3d-reduced-motion')
   const image = new Image()
@@ -59,7 +58,6 @@ export function mountStage (root: HTMLElement, host: StageHost): Stage {
   let gone = false
   let visible = false
   let whole = false
-  let still = false
   let light = host.light()
   let current: { solo: number, start: number | null, length: number, pose?: Pose } | null = null
   let raf = 0
@@ -75,28 +73,6 @@ export function mountStage (root: HTMLElement, host: StageHost): Stage {
   const facts = () => verdict(factsOf(host.page(), host.store))
   const exposed = () => !document.hidden && !host.small()
   const eligible = () => ready && !gone && !reduced() && exposed() && whole && facts() === 'idle' && !overlayOpen()
-
-  // With no motion, one thin line says which card leads to which.
-  function drawRoute (width: number, height: number) {
-    route.setAttribute('viewBox', `0 0 ${width} ${height}`)
-    const nodes = cells.map(c => [c.left + c.cx, c.top + c.height - (c.phone ? 4.5 : 5.5)])
-    const [a, b, c, d] = nodes
-    let line = `M${a.join(' ')}H${b[0]}`
-    if (cells[0].phone) {
-      const y = (cells[1].top + cells[1].height + cells[2].top) / 2
-      const x = cells[2].left + 6
-      const right = cells[1].left + cells[1].width - 6
-      line += ` H${right - 4}q4 0 4 4V${y - 3}q0 3 -4 3H${x + 4}q-4 0 -4 4V${c[1] - 6}q0 6 6 6H${c[0]}`
-    } else line += ` H${c[0]}`
-    line += ` H${d[0]}`
-    const arrows = cells.slice(0, 3).map((item, i) => {
-      if (i === 1 && item.phone) return ''
-      const x = item.left + item.width + (cells[i + 1].left - item.left - item.width) / 2
-      return `M${x - 2.5} ${nodes[i][1] - 2.5}l3.5 2.5-3.5 2.5`
-    }).join('')
-    route.innerHTML = `<path stroke="currentColor" stroke-width="1" stroke-linejoin="round" d="${line}${arrows}"/>` +
-      nodes.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.25" fill="currentColor"/>`).join('')
-  }
 
   // Layout is read here, never in a frame.
   function measure () {
@@ -135,7 +111,6 @@ export function mountStage (root: HTMLElement, host: StageHost): Stage {
     })
     film.prepare(contexts[2], cells)
     previous = []
-    drawRoute(box.width, box.height)
   }
 
   function changed (view: Record<string, unknown>, last?: Record<string, unknown>) {
@@ -234,10 +209,6 @@ export function mountStage (root: HTMLElement, host: StageHost): Stage {
   function sync () {
     if (gone) return
     const blocked = reduced() || facts() !== 'idle'
-    if (still !== blocked) {
-      still = blocked
-      root.toggleAttribute('data-still', blocked)
-    }
     if (current && (blocked || !exposed() || overlayOpen())) return finish()
     if (light !== host.light()) {
       light = host.light()
