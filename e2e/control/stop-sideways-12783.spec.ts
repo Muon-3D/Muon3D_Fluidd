@@ -5,7 +5,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { PRESETS, usePrinter } from './printer'
-import { headerStop } from './stop-press'
+import { headerStop, menuSettled } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 test.skip(({ isMobile }) => !isMobile, 'only a phone is turned')
@@ -89,6 +89,7 @@ for (const view of ['cards', 'list']) {
         const stop = page.getByRole('menuitem', { name: /^Emergency stop/ })
         // The card may still be moving into place as the account's list arrives: opened once it stands.
         await expect(async () => {
+          await menuSettled(page)
           if (!await stop.isVisible()) await page.getByRole('button', { name: /^(More actions for|Options for) Alder M1$/ }).first().click({ timeout: 2000 })
           await expect(stop).toBeVisible({ timeout: 2000 })
         }).toPass()

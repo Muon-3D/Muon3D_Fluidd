@@ -273,8 +273,14 @@ export default class TileActions extends Vue {
     max-height: calc(100dvh - 24px);
   }
 
-  // Closing, it takes no press any more: another printer's menu may be opening in the same place.
-  .v-menu__content.menu-with-stop.fade-transition-leave-active { pointer-events: none; }
+  // Closing, only its stop takes a press, for as long as it is seen (KAN-14664). Another printer's menu may be opening in
+  // the same place: the closing one goes under it, whichever was made first (both are at 10001, set inline).
+  .v-menu__content.menu-with-stop.fade-transition-leave-active {
+    z-index: 10000 !important;
+    pointer-events: none;
+
+    .menu-estop { pointer-events: auto; }
+  }
 
   .v-application .v-list-item.menu-estop {
     position: sticky;
