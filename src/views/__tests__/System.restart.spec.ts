@@ -43,6 +43,7 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     timers: {},
     runs: {},
     target: 'walnut over http',
+    way: 'walnut over http',
     get openSlug () { return activeSlug() },
     shownFor: 'walnut',
     printerName: 'Walnut',
@@ -1614,22 +1615,18 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(words()).toEqual(['You switched to Boxwood, so nothing was sent to Walnut.'])
     })
 
-    it('the page is taken down by a loss or by another printer: said as well; left by hand: not', async () => {
-      for (const [happens, line] of [
-        [(p: any) => { p.ctx.socketConnected = false }, RESTART_WORDS.unreachable('Walnut')],
-        [(p: any) => { p.ctx.printerName = 'Boxwood'; open.slug = 'boxwood' }, RESTART_WORDS.notSent('Walnut', 'Boxwood')],
-        [() => {}, undefined]
-      ] as const) {
-        open.slug = 'walnut'
-        vi.mocked(EventBus.bus.$emit).mockClear()
-        const p = printerPage()
-        const done = p.ctx.runRow('computer')
-        happens(p)
-        ;(System as any).options.beforeDestroy.at(-1).call(p.ctx)
-        await done
-        expect(sent(p.ctx)).toBe(0)
-        expect(words()).toEqual(line ? [line] : [])
-      }
+    it.each([
+      ['with its printer lost', (ctx: any) => { ctx.socketConnected = false }, RESTART_WORDS.unreachable('Walnut')],
+      ['for another printer, whose name in addresses is not known yet', (ctx: any) => { ctx.way = 'boxwood over http'; ctx.printerName = 'Boxwood'; open.slug = null }, RESTART_WORDS.notSent('Walnut', 'Boxwood')],
+      ['by hand', () => {}, 'The page closed, so nothing was sent.']
+    ])('the page goes with a question on it, %s: said, and nothing is sent', async (_, happens, line) => {
+      const p = printerPage()
+      const done = p.ctx.runRow('computer')
+      happens(p.ctx)
+      ;(System as any).options.beforeDestroy.at(-1).call(p.ctx)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([line])
     })
 
     it.each(ROWS)('%s: a yes into a line on which nothing arrives any more is not sent', async row => {

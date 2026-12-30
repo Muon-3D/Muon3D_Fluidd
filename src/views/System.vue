@@ -748,17 +748,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   question: { title: string, text: string, yes: string, no: string, danger: boolean } | null = null
   answerer: ((yes: boolean) => void) | null = null
   /** The printer that question is about, by which way it was reached, and whether its print had been told to stop by then. */
-  questionAbout = { name: '', target: '', told: false }
+  questionAbout = { name: '', target: '', way: '', told: false }
   /** When that question appeared, by the clock a press is stamped with. */
   shownAt = 0
   /** When the last yes was pressed, by the same clock; 0 when what is being done asked nothing. */
   yesAt = 0
 
   beforeDestroy () {
-    // Taken down with its printer lost, or for another one: said. Whoever leaves the page by hand knows.
-    if (!this.stillOpen(this.shownFor)) this.callOffQuestion(RESTART_WORDS.notSent(this.questionAbout.name, this.printerName))
-    else if (!this.socketConnected) this.onSocketConnected(false)
-    this.answerQuestion(false)
+    // Left by hand, or taken down for another printer or with this one lost: a question never goes without a word.
+    this.callOffQuestion(this.questionAbout.way !== this.way
+      ? RESTART_WORDS.notSent(this.questionAbout.name, this.printerName)
+      : this.socketConnected ? RESTART_WORDS.pageClosed : RESTART_WORDS.unreachable(this.questionAbout.name))
     this.stopPressOff?.()
     this.unwatchNavigation?.()
     window.removeEventListener('beforeunload', this.onBeforeUnload)
@@ -826,9 +826,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   logs = ['klippy.log', 'moonraker.log']
 
-  /** Which printer, by which way: what a question on this page is about. */
+  /** Which printer is open, by which way: it stays when another page is opened. */
+  get way (): string {
+    return JSON.stringify([this.$store.state.config?.apiUrl, cloudState.activePrinterId ?? ''])
+  }
+
+  /** The same, with the page's own address: what a question on this page is about. */
   get target (): string {
-    return JSON.stringify([this.$store.state.config?.apiUrl, cloudState.activePrinterId ?? '', this.$route?.params?.printer ?? ''])
+    return JSON.stringify([this.way, this.$route?.params?.printer ?? ''])
   }
 
   /** The open printer's name in addresses, whatever way it is reached: that can change while it restarts. */
@@ -893,7 +898,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const name = this.printerName
     const stops = this.stopCount
     const shutdowns = klipperShutdowns()
-    this.questionAbout = { name, target, told: this.askingNow && !!this.coolingFor?.print }
+    this.questionAbout = { name, target, way: this.way, told: this.askingNow && !!this.coolingFor?.print }
     this.yesAt = 0
     if (!(await this.inlineQuestion(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))) return false
     // A stop pressed while the question was open: its yes is no longer meant.
