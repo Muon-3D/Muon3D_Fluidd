@@ -394,7 +394,9 @@ export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
   }
 
   .printer-switch__sheet-body {
-    max-height: 85vh;
+    // The sheet lies over the top bar, so on a short screen it ends under the bar: nothing covers its stop (KAN-15032).
+    max-height: min(85vh, calc(100vh - var(--muon-bar-height, 64px)));
+    max-height: min(85vh, calc(100dvh - var(--muon-bar-height, 64px)));
     overflow-y: auto;
     padding-bottom: env(safe-area-inset-bottom);
     border-radius: 22px 22px 0 0;
