@@ -228,6 +228,9 @@ export default class AppTabBar extends Mixins(FrameMixin) {
 
   .app-more {
     max-height: calc(100vh - 64px - var(--muon-safe-top, 0px));
+    // Under the bar, as the printer switcher's sheet; dvh where the browser has it (KAN-15032).
+    max-height: calc(100vh - var(--muon-bar-height, calc(64px + var(--muon-safe-top, 0px))));
+    max-height: calc(100dvh - var(--muon-bar-height, calc(64px + var(--muon-safe-top, 0px))));
     overflow-y: auto;
     padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
     border-radius: 22px 22px 0 0;
