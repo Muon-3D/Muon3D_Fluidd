@@ -8,8 +8,9 @@ import { NewPrinter, SETUP, type Via } from './new-printer'
 
 /** The page's client against a printer with the rules of the real one (new-printer.ts). */
 const clients: SetupClient[] = []
+const LINK_ID = 'ab'.repeat(32)
 
-function connect (printer: NewPrinter, via: Via = 'hotspot', who = 'laptop') {
+function connect (printer: NewPrinter, via: Via = 'hotspot', who = 'laptop', printerId?: string) {
   const transport: SetupTransport = {
     async fetch (path, init) {
       const url = new URL(path, 'http://printer.invalid')
@@ -17,7 +18,7 @@ function connect (printer: NewPrinter, via: Via = 'hotspot', who = 'laptop') {
       return new Response(JSON.stringify(status === 200 ? { result: body } : body), { status })
     }
   }
-  const client = createSetupClient({ transport, overBluetooth: true })
+  const client = createSetupClient({ transport, printerId, overBluetooth: true })
   clients.push(client)
   return client
 }
@@ -58,18 +59,47 @@ describe('a page and a new printer', () => {
     expect(screen()).toBe('S3')
   })
 
-  it('is the same device after a reload, and on another way to the printer', async () => {
+  it('is the same device after a reload, over the same Bluetooth link', async () => {
     const printer = new NewPrinter()
-    const first = connect(printer, 'bluetooth')
+    const first = connect(printer, 'bluetooth', 'laptop', LINK_ID)
     await first.get()
     await first.claimDriver()
     await first.post('language', { code: 'en' })
-    expect(driverToken()).toBeTruthy()
+    const token = driverToken(`link:${LINK_ID}`)
+    expect(token).toBeTruthy()
     // The page is loaded again: what it holds of the printer is gone, what the printer gave it is not.
     resetSetupState()
-    const second = connect(printer, 'hotspot')
+    const ask = vi.spyOn(printer, 'ask')
+    const second = connect(printer, 'bluetooth', 'laptop', LINK_ID)
     await second.get()
     expect((await second.claimDriver())?.ok).toBe(true)
+    expect(ask.mock.calls[ask.mock.calls.length - 1][0].args?.driver_token).toBe(token)
+    expect(screen()).toBe('S3')
+  })
+
+  it('does not take the Bluetooth link\'s token to the hotspot: the page waits, then is asked about at the printer', async () => {
+    const printer = new NewPrinter()
+    const first = connect(printer, 'bluetooth', 'laptop', LINK_ID)
+    await first.get()
+    await first.claimDriver()
+    await first.post('language', { code: 'en' })
+    resetSetupState()
+    // A token is bound to the proven Bluetooth link; the hotspot is a different way in.
+    const ask = vi.spyOn(printer, 'ask')
+    const second = connect(printer, 'hotspot')
+    second.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen()).toBe('S9')
+    expect((await second.claimDriver())?.ok).toBe(false)
+    expect(ask.mock.calls[ask.mock.calls.length - 1][0].args?.driver_token).toBeUndefined()
+    // The other page is silent: this one sees it without a press.
+    printer.wait(31)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(screen()).toBe('S1')
+    await second.claimDriver()
+    expect(screen()).toBe('S9w')
+    printer.answerAtScreen(true)
+    await vi.advanceTimersByTimeAsync(3000)
     expect(screen()).toBe('S3')
   })
 

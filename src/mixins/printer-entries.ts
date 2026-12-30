@@ -1698,7 +1698,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       }
       case 'set-up':
         // Found on this network: its set-up page knows the way there, Bluetooth included.
-        if (row.lan?.suffix && row.lan.setup) {
+        // The device's own word goes into a path: four hex characters or nothing.
+        if (row.lan?.suffix && row.lan.setup && /^[0-9a-f]{4}$/i.test(row.lan.suffix)) {
           noteFoundNew(row.lan.apiUrl, row.lan.suffix, row.lan.endpointId)
           this.$router.push(`/printers/new/${row.lan.suffix.toLowerCase()}`).catch(() => undefined)
           return
