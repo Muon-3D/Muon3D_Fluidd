@@ -16,6 +16,14 @@ const words = leaves((messages as any).app.muon.setup)
 const used = [...source.matchAll(/app\.muon\.setup\.([\w.${}]+?)['"`]/g)].map(m => new RegExp(`^${m[1].split(/\$\{[^}]*\}/).map(part => part.replace(/\./g, '\\.')).join('\\w+')}$`))
 
 describe('the words of set-up', () => {
+  it('tells the waiting device when it goes on by itself', () => {
+    const setup = (messages as any).app.muon.setup
+    for (const line of [setup.elsewhere.free, setup.gate.held.body]) {
+      expect(line).toContain('about a minute')
+      expect(line).toContain('this page goes on by itself')
+    }
+  })
+
   it('every key a page asks for is in en.yaml', () => {
     const missing = [...source.matchAll(/['"`]app\.muon\.setup\.([\w.]+)['"`]/g)].map(m => m[1]).filter(key => !words.includes(key))
     expect([...new Set(missing)]).toEqual([])

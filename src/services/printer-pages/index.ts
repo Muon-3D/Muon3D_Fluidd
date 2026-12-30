@@ -21,7 +21,7 @@ import { isNavigationFailure, NavigationFailureType, type Route } from 'vue-rout
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { httpClientActions } from '@/api/httpClientActions'
-import { noteSetupState } from '@/services/muon-setup/waiting'
+import { noteSetupState, printerIsReady } from '@/services/muon-setup/waiting'
 import type { SetupState } from '@/services/muon-setup/types'
 import { accountKnown, cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
@@ -479,6 +479,7 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
       Vue.set(live, 'learnedId', normalId(identity.endpoint_id))
     }
     // In the middle of its set-up it answers a look, and nothing else: its state says whether it is one of those.
+    if (identity?.setup === 'complete') printerIsReady(apiUrl, typeof identity.endpoint_id === 'string' ? identity.endpoint_id : null)
     if (identity?.setup === 'new' || identity?.setup === 'in_progress') {
       const who = { id: typeof identity.endpoint_id === 'string' ? identity.endpoint_id : '', suffix: typeof identity.suffix === 'string' ? identity.suffix : '' }
       httpClientActions.get<{ result: SetupState }>('/server/muon/setup', { timeout })

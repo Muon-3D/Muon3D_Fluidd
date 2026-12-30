@@ -27,6 +27,12 @@ const refusal = (method: string, message = RAW) => ({ code: 403, message, __requ
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('a restart or shut down the printer refuses (KAN-13070)', () => {
+  it.each(['machine.reboot', 'machine.shutdown'])('explains a setup refusal for %s', async method => {
+    const emit = vi.spyOn(EventBus, '$emit')
+    await fixture(MANAGED_API_URL).dispatch('socket/onSocketError', { ...refusal(method), data: { reason: 'setup_not_finished' } })
+    expect(emit).toHaveBeenCalledWith(expect.any(String), { type: 'error' })
+  })
+
   it.each(['machine.reboot', 'machine.shutdown'])('%s over Bluetooth or Muon3D is not toasted: the page says it in place', async method => {
     const emit = vi.spyOn(EventBus, '$emit')
     await fixture(MANAGED_API_URL).dispatch('socket/onSocketError', refusal(method))

@@ -202,6 +202,16 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
     return gateway
   }
 
+  it('accepts complete with language pending after at most 15 seconds', async () => {
+    const gateway = sequence([{ result: { ...newState, state: 'complete' } }])
+    const { options } = endpointWith(async () => gateway.printer)
+    const { now, sleep } = clock()
+    const start = now()
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep, now })
+    expect(result).toMatchObject({ ok: false, reason: 'set-up' })
+    expect(now() - start).toBe(15000)
+  })
+
   it('pending, then unknown, then new: reads again and then succeeds', async () => {
     const gateway = sequence([{ result: { state: 'pending' } }, { result: { state: 'unknown' } }, { result: newState }])
     const { options } = endpointWith(async () => gateway.printer)

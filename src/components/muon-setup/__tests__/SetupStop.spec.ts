@@ -34,6 +34,13 @@ describe('the stop during set-up', () => {
     expect(stopState.phase).toBe('failed')
   })
 
+  it('says not confirmed when an open Bluetooth session takes the stop but never answers', async () => {
+    const { fetch, said } = await press(() => new Promise<Response>(() => {}))
+    expect(fetch).toHaveBeenCalled()
+    expect(said()).toBe('app.muon.setup.stop.not_confirmed')
+    expect(stopState.nothingSent).toBe(false)
+  })
+
   it('never says sent for a connection that is closed', async () => {
     const { said } = await press(async () => { throw new TypeError('closed') })
     expect(stopState.nothingSent).toBe(true)

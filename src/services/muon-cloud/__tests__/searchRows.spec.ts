@@ -46,6 +46,13 @@ describe('one list: this network and nearby', () => {
     expect(row).toMatchObject({ meta: 'nearby', action: 'set-up' })
   })
 
+  it.each(['printing', 'paused', 'error'] as const)('keeps %s ahead of a nearby setup advert', state => {
+    const radio = heard({ advert: { unclaimed: true, busy: false, endpointPrefix: WALNUT.slice(0, 16) } })
+    const found = { ...lan(radio.display, undefined, radio.endpointId), health: { state, checkedAt: Date.now() } }
+    const [row] = rows({ found: [found], nearby: [radio] })
+    expect(row.action).toBe('open')
+  })
+
   it('offers Set it up only when the advertisement says unclaimed', () => {
     const prefix = WALNUT.slice(0, 16)
     const [fresh] = rows({ nearby: [heard({ advert: { unclaimed: true, busy: false, endpointPrefix: prefix } })] })

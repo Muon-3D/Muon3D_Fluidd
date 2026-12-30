@@ -11,4 +11,4 @@ const BACKGROUND_METHOD = /^server\.(database|connection)\.|^access\.|^server\.m
 export const isBackgroundMethod = (method: string | undefined): boolean => !!method && BACKGROUND_METHOD.test(method)
 
 export const isBackgroundRequest = (method: string | undefined, path: string): boolean =>
-  (method ?? 'get').toLowerCase() === 'get' || /^\/?(server\/database|server\/connection|access\/)/.test(path)
+  (method ?? 'get').toLowerCase() === 'get' || /^\/?(server\/database|server\/connection|access\/(?!login(?:$|[/?])))/.test(path)

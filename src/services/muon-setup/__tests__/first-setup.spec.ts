@@ -151,6 +151,43 @@ describe('a page and a new printer', () => {
     expect(printer.asked).toMatchObject([{ method: 'POST', path: '/printer/emergency_stop', status: 200 }])
   })
 
+  it('ends new on a complete answer over the setup transport', async () => {
+    const { noteFoundNew, isNewPrinter } = await import('../waiting')
+    const printer = new NewPrinter()
+    const origin = window.location.origin
+    noteFoundNew(origin, '', printer.printerId)
+    printer.doc.state = 'complete'
+    printer.doc.steps.language.status = 'done'
+    printer.press()
+    const client = createSetupClient({
+      printerId: printer.printerId,
+      overBluetooth: true,
+      transport: { fetch: async () => new Response(JSON.stringify(printer.doc)) }
+    })
+    await client.get()
+    expect(isNewPrinter(origin, printer.printerId)).toBe(false)
+  })
+
+  it('continues asking after an error without a gate', async () => {
+    const errors = ['ask_at_printer', 'busy']
+    const client = createSetupClient({
+      overBluetooth: true,
+      transport: {
+        fetch: async (_, init) => {
+          if (init?.method !== 'POST') return new Promise(() => {})
+          const code = errors.shift()
+          return new Response(JSON.stringify({ result: code ? { ok: false, error: { code } } : { ok: true } }))
+        }
+      }
+    })
+    clients.push(client)
+    client.start()
+    await client.claimDriver()
+    await vi.advanceTimersByTimeAsync(6500)
+    expect(setupState.gate).toBeNull()
+    expect(setupState.local.claimed).toBe(true)
+  })
+
   it('asks again when the answer is lost while somebody at the printer is being asked', async () => {
     const answers = [
       async () => new Response(JSON.stringify({ result: { ok: false, error: { code: 'ask_at_printer', message: '', detail: {} } } })),

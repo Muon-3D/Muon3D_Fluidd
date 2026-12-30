@@ -20,7 +20,7 @@ import { discoveryState, isOwnHotspot, lanFetch, nearbyHost, refreshCloudNearby 
 import { nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { createSetupClient, setupClient, type SetupClient } from './client'
-import { notYet } from './waiting'
+import { notYet, suffixOf } from './waiting'
 
 /** The identity look is short: a printer that does not answer is not in the way. */
 export const IDENTITY_TIMEOUT_MS = 3000
@@ -40,11 +40,7 @@ export function hostedPage (origin: string = window.location.origin): boolean {
   return CONSOLE_ORIGINS.includes(origin)
 }
 
-/** The 4-hex suffix a printer's name ends in: "Boxwood · 367A", "walnut-8987", "muon-boxwood-367a.local". '' when none. */
-export function suffixOf (name: string | null | undefined): string {
-  const match = /(?:^|[^0-9a-z])([0-9a-f]{4})(?:\.local)?\s*$/i.exec((name ?? '').trim())
-  return match ? match[1].toLowerCase() : ''
-}
+export { suffixOf }
 
 export const sameSuffix = (a: string, b: string): boolean => a !== '' && a.toLowerCase() === b.trim().toLowerCase()
 

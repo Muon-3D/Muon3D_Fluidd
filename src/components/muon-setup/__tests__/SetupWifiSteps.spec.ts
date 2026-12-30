@@ -72,6 +72,28 @@ describe('a printer that cannot be reached', () => {
   })
   const ok = () => new Response(JSON.stringify({ result: { ok: true, error: null, state: null } }))
 
+  it('accepts only one Start while the claim is pending', async () => {
+    setupState.state = copy(newState)
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    const vm = wrapper.vm as any
+    await Promise.all([vm.start(), vm.start()])
+    expect(client.claimDriver).toHaveBeenCalledTimes(1)
+    wrapper.destroy()
+  })
+
+  it('does not retry Start on a later step', async () => {
+    vi.useFakeTimers()
+    setupState.state = copy(newState)
+    const claim = vi.fn(() => new Response('', { status: 502 }))
+    const wrapper = mount(answering(claim))
+    await (wrapper.vm as any).start()
+    setupState.state = copy(networkPhone)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(claim).toHaveBeenCalledTimes(1)
+    wrapper.destroy()
+  })
+
   it('says so after a 502, which is no refusal, and goes on when the next try succeeds', async () => {
     vi.useFakeTimers()
     setupState.state = copy(newState)
@@ -530,6 +552,15 @@ describe('autoStart (KAN-9496)', () => {
 })
 
 describe('S0 and unavailable (KAN-9496)', () => {
+  it('offers another try after an unavailable answer', async () => {
+    setupState.unavailable = true
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await tid(wrapper, 'setup-unavailable-again').trigger('click')
+    expect(client.get).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
   it('shows the unavailable card for firmware with no set-up, not Connecting', () => {
     setupState.state = null
     setupState.unavailable = true

@@ -3,7 +3,7 @@ import { trackActions } from '@/services/http-actions'
 import { noteHttpRequest } from '@/services/print-start/interrupt'
 import { EventBus } from '@/eventBus'
 import { consola } from 'consola'
-import { noteNormalAnswer, notYetReason, notePrinterNotYet } from '@/services/muon-setup/waiting'
+import { noteNormalAnswer, notYetReason, notePrinterNotYet, setupPrinterId } from '@/services/muon-setup/waiting'
 import { isBackgroundRequest, notYetMessage } from '@/services/muon-setup/refused'
 import axios, { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios'
 import { Globals } from '@/globals'
@@ -58,7 +58,14 @@ const createHttpClient = (store: Store<RootState>) => {
     '/access/settings'
   ]
 
+  // The same transport URL can have another printer behind it by the time the answer comes.
+  const requested = new WeakMap<InternalAxiosRequestConfig, string>()
+  const current = (config: InternalAxiosRequestConfig) => !requested.has(config) ||
+    requested.get(config) === setupPrinterId(config.baseURL ?? store.state.config.apiUrl)
+
   const requestInterceptor = async (config: InternalAxiosRequestConfig) => {
+    const url = config.baseURL ?? store.state.config.apiUrl
+    if (isTransportApiUrl(url)) requested.set(config, setupPrinterId(url))
     // A cancel or pause over HTTP ends a start still being checked.
     noteHttpRequest(config.url ?? '')
 
@@ -91,7 +98,7 @@ const createHttpClient = (store: Store<RootState>) => {
     noteNetworkAnswer()
     switch (response.status) {
       case 200:
-        noteNormalAnswer(response.config.baseURL ?? store.state.config.apiUrl, response.config.url ?? '')
+        if (current(response.config)) noteNormalAnswer(response.config.baseURL ?? store.state.config.apiUrl, response.config.url ?? '')
         // We can reasonably assume that successfull moonraker responses
         // determine a user is trusted or authenticated in some way.
         if (
@@ -141,8 +148,8 @@ const createHttpClient = (store: Store<RootState>) => {
     const reason = notYetReason(error.response.data)
     if (reason) {
       consola.debug('Not before its set-up', error.config?.url, reason)
-      notePrinterNotYet(error.config?.baseURL ?? store.state.config.apiUrl, reason)
-      if (!isBackgroundRequest(error.config?.method, error.config?.url || '')) {
+      if (!error.config || current(error.config)) notePrinterNotYet(error.config?.baseURL ?? store.state.config.apiUrl, reason)
+      if (error.config?.onDownloadProgress || !isBackgroundRequest(error.config?.method, error.config?.url || '')) {
         EventBus.$emit(notYetMessage(reason, store.getters?.['config/getDisplayName'] || 'The printer'), { type: 'error' })
       }
       return Promise.reject(error)

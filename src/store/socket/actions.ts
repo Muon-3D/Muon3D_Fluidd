@@ -135,7 +135,7 @@ export const actions: ActionTree<SocketState, RootState> = {
       consola.debug('Not available to this user:', method, payload.message)
       return
     }
-    if (method && HOST_POWER_METHODS.includes(method) && isRefusal(payload) && updateWayOf(rootState.config?.apiUrl) !== 'plain') {
+    if (!reason && method && HOST_POWER_METHODS.includes(method) && isRefusal(payload) && updateWayOf(rootState.config?.apiUrl) !== 'plain') {
       consola.debug('Host power refused over this way:', method)
       return
     }

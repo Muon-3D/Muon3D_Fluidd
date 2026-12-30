@@ -35,6 +35,14 @@
         :href="printerPageUrl"
         data-tid="setup-unavailable-open"
       >Open the printer's page</a>
+      <button
+        type="button"
+        class="lib-btn"
+        data-tid="setup-unavailable-again"
+        @click="client.get()"
+      >
+        {{ $t('app.muon.setup.gate.again') }}
+      </button>
     </setup-step-card>
 
     <!-- S0 Connecting: nothing heard from the printer yet (never the S9 card below) -->
@@ -1255,6 +1263,10 @@ export default class SetupWifiSteps extends Vue {
 
   @Watch('screen', { immediate: true })
   onScreen (screen: ScreenId, before?: ScreenId) {
+    if (this.claimAgain !== null) {
+      clearTimeout(this.claimAgain)
+      this.claimAgain = null
+    }
     this.since = this.now = Date.now()
     if (screen === 'S3' && before !== 'S3') this.scan(true)
     if (screen === 'S7f') this.finish()
@@ -1325,9 +1337,9 @@ export default class SetupWifiSteps extends Vue {
     ])
     if (timer !== null) clearTimeout(timer)
     this.cancelAutoWait = null
+    this.busy = false
     // Gone, or the page around this one took its "start" back (a mismatch): claim nothing.
     if (this.gone || !this.autoStart) {
-      this.busy = false
       this.autoStarted = false
       return
     }
@@ -1429,13 +1441,15 @@ export default class SetupWifiSteps extends Vue {
    * for any other device.
    */
   async start () {
+    if (this.gone || this.busy || (this.screen !== 'S1' && this.screen !== 'S9w')) return
+    if (this.claimAgain !== null) clearTimeout(this.claimAgain)
+    this.claimAgain = null
     this.busy = true
     this.writeError = null
     try {
       const claimed = await this.client.claimDriver()
       if (!claimed) {
         this.writeError = this.cannotReach
-        if (this.claimAgain !== null) clearTimeout(this.claimAgain)
         if (!this.gone) this.claimAgain = setTimeout(() => { this.claimAgain = null; this.start() }, POLL_INTERVAL_MS)
       } else if (!claimed.ok && !setupState.gate) this.writeError = writeErrorCopy(claimed.error, this.name)
       // The clock and time zone: only this page knows the owner's (02 §5.4). Nothing waits for it.

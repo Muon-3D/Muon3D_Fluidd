@@ -14,13 +14,14 @@
  */
 import { applyState, driverToken, keepDriverToken, setConnection, setLocal, setupState, undecidedExpired, type SetupGate } from './state'
 import { compareWithPrinter, type Compared, type CompareOptions } from './compare'
+import { printerIsReady } from './waiting'
 import { thisDevice } from './device'
 import { holdsSetup } from './screen'
 import { CONSOLE_ORIGINS } from '@/services/muon-cloud/api'
 import type { StopAnswer, StopTarget, StopWay } from '@/services/control/emergency-stop'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
-import { isUndecidedState, settleIntervalFor } from './types'
+import { COMPLETE_GRACE_MS, isUndecidedState, saysCompleteTooEarly, settleIntervalFor } from './types'
 import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
 export const SETUP_PATH = '/server/muon/setup'
@@ -183,8 +184,9 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let renewTimer: ReturnType<typeof setInterval> | null = null
   let askTimer: ReturnType<typeof setTimeout> | null = null
   let polling = false
+  let generation = 0
   let codeAskedAt = 0
-  let reconnectWaitsForVisible = false
+  let silence: ReturnType<typeof setTimeout> | null = null
   let rpcId = 0
   let printerId = options.printerId ?? ''
   /** Stops sent on this page's socket, waiting for their answer. */
@@ -233,7 +235,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
    */
   const settle = () => {
     const since = setupState.undecidedSince
-    if (since === null || !running) return
+    if (since === null || !running || !visible()) return
     const now = Date.now()
     if (undecidedExpired(now) && !setupState.state) {
       setupState.unavailable = true
@@ -246,22 +248,46 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     }, settleIntervalFor(now - since))
   }
 
+  let completeTimer: ReturnType<typeof setTimeout> | null = null
+  let pendingComplete: SetupState | null = null
+  let accepted = false
+  const clearComplete = () => {
+    if (completeTimer !== null) clearTimeout(completeTimer)
+    completeTimer = null
+    pendingComplete = null
+    accepted = false
+  }
+
+  const receive = (state: SetupState, fromGet = false) => {
+    // Older printers can say complete briefly while deciding. Keep the latest answer until the grace period ends.
+    if (state && saysCompleteTooEarly(state)) {
+      pendingComplete = state
+      completeTimer ??= setTimeout(() => {
+        accepted = true
+        if (pendingComplete) receive(pendingComplete, true)
+      }, COMPLETE_GRACE_MS)
+    } else clearComplete()
+    const applied = applyState(state, { fromGet, acceptComplete: accepted })
+    if (applied && state.state === 'complete' && (!options.transport || knownId())) printerIsReady(origin, knownId())
+    return applied
+  }
+
   const get = async (): Promise<SetupState | null> => {
+    const started = generation
     try {
       const state = unwrap<SetupState>(await request(SETUP_PATH))
-      if (isUndecidedState(state)) {
-        applyState(state, { fromGet: true })
+      if (started !== generation) return null
+      // A GET answer replaces the held state whatever its rev (02 §6).
+      if (!receive(state, true) && isUndecidedState(state)) {
         settle()
         return null
       }
-      // A GET answer replaces the held state whatever its rev (02 §6).
-      applyState(state, { fromGet: true })
       wantLinkCode()
       return state
     } catch (error) {
       // The printer answered but has no muon_setup: firmware from before the
       // setup flow. Say so, rather than spinning on "Connecting".
-      if (error instanceof SetupHttpError && error.status === 404) setupState.unavailable = true
+      if (started === generation && error instanceof SetupHttpError && error.status === 404) setupState.unavailable = true
       return null
     }
   }
@@ -270,7 +296,9 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   // announces its changes, so it is asked only while there is no state to change: the rest of Control drops the state it
   // holds when it opens a printer, this one included.
   const poll = async () => {
-    if (polling || (socketOpen && setupState.state && !setupState.unreachable)) return
+    const state = setupState.state
+    const waiting = setupState.gate?.kind === 'held' || (state?.driver && !holdsSetup(state, setupState.local))
+    if (polling || !visible() || (socketOpen && state && !waiting && !setupState.unreachable)) return
     polling = true
     await get()
     polling = false
@@ -300,16 +328,14 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     if (!running || reconnectTimer !== null) return
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null
-      if (!visible()) {
-        reconnectWaitsForVisible = true
-        return
-      }
+      if (!visible()) return
       openSocket()
     }, RECONNECT_INTERVAL_MS)
   }
 
   const onSocketLost = (lost: WebSocket) => {
     if (socket !== lost) return
+    if (silence !== null) clearTimeout(silence)
     if (!socketOpen) failedBeforeOpen = true
     socket = null
     socketOpen = false
@@ -333,7 +359,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       const code = message.error?.code
       stopped(message.result === 'ok' ? 'stopped' : code === 401 || code === 403 ? 'refused' : 'error')
     } else if (message.method === 'notify_muon_setup_changed' && Array.isArray(message.params)) {
-      applyState(message.params[0] as SetupState)
+      receive(message.params[0] as SetupState)
       settle()
       wantLinkCode()
     } else if (message.error?.code === 401) {
@@ -357,8 +383,10 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       return
     }
     socket = ws
+    watchSilence()
     ws.onopen = () => {
       if (socket !== ws) return
+      watchSilence()
       socketOpen = true
       failedBeforeOpen = false
       setConnection('connected')
@@ -371,13 +399,17 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       // Whatever changed while the page could not hear the printer.
       get()
     }
-    ws.onmessage = onMessage
+    ws.onmessage = event => {
+      if (socket !== ws) return
+      watchSilence()
+      onMessage(event)
+    }
     ws.onclose = () => onSocketLost(ws)
     ws.onerror = () => onSocketLost(ws)
   }
 
   /**
-   * The stop over the Iroh session. "Sent" only once the connection has taken it, which its answer shows. A closed one is
+   * An open session may have delivered the stop even if the press ends without an answer. A closed one is
    * lost at once. One that has not taken it when the press is over is closed, so the stop never goes later.
    */
   const stopOverTransport: StopWay['send'] = async (signal, report) => {
@@ -395,7 +427,11 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       options.hangUp?.()
     }, STOP_HELD_MS)
     const response = await new Promise<Response>((resolve, reject) => {
-      const abort = () => { over(); reject(new DOMException('The press is over.', 'AbortError')) }
+      const abort = () => {
+        if (!taken && !gone) report?.sent()
+        over()
+        reject(new DOMException('The press is over.', 'AbortError'))
+      }
       if (signal.aborted) return abort()
       signal.addEventListener('abort', abort, { once: true })
       sending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
@@ -481,6 +517,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     try {
       json = await request(fullPath, {
         method: 'POST',
+        ...(path === 'driver/release' ? { keepalive: true } : {}),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         ...plain
@@ -493,7 +530,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       return null
     }
     const result = unwrap<SetupResult>(json)
-    if (result?.state) applyState(result.state)
+    if (result?.state) receive(result.state)
     noteGate(result?.error ?? null)
     return result
   }
@@ -525,7 +562,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     if (!running || askTimer !== null || (kind !== 'ask' && kind !== 'wait')) return
     askTimer = setTimeout(() => {
       askTimer = null
-      if (running && setupState.gate) claimDriver().then(result => { if (!result) askAgain() }, () => askAgain())
+      if (running && setupState.gate) claimDriver().then(askAgain, askAgain)
     }, ASK_AGAIN_MS)
   }
 
@@ -553,13 +590,36 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     renew()
   }
 
+  const refresh = () => {
+    if (!running || !visible()) return
+    generation++
+    const old = socket
+    if (old) {
+      onSocketLost(old)
+      old.close()
+    }
+    get()
+    openSocket()
+  }
+
+  const watchSilence = () => {
+    if (silence !== null) clearTimeout(silence)
+    silence = setTimeout(refresh, 15000)
+  }
+
   const onVisibilityChange = () => {
     if (!visible()) return
-    if (reconnectWaitsForVisible) {
-      reconnectWaitsForVisible = false
-      openSocket()
-    }
+    clearComplete()
+    setupState.undecidedSince = setupState.pendingSince = null
+    setupState.unavailable = false
+    refresh()
     renew()
+  }
+
+  const release = async () => {
+    if (!holdsSetup(setupState.state, setupState.local)) return
+    setLocal({ claimed: false })
+    await post('driver/release', {}, { rev: false }).catch(() => null)
   }
 
   return {
@@ -572,10 +632,13 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       openSocket()
       renewTimer = setInterval(renew, DRIVER_RENEW_INTERVAL_MS)
       doc.addEventListener('visibilitychange', onVisibilityChange)
+      window.addEventListener('pagehide', release, { once: true })
     },
 
     stop () {
       running = false
+      generation++
+      clearComplete()
       stopPolling()
       if (reconnectTimer !== null) clearTimeout(reconnectTimer)
       if (settleTimer !== null) clearTimeout(settleTimer)
@@ -586,6 +649,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       reconnectTimer = null
       renewTimer = null
       doc.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', release)
+      if (silence !== null) clearTimeout(silence)
       const ws = socket
       socket = null
       socketOpen = false
@@ -599,11 +664,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     sendsPlain,
     claimDriver,
 
-    async release () {
-      if (!holdsSetup(setupState.state, setupState.local)) return
-      setLocal({ claimed: false })
-      await post('driver/release', {}, { rev: false }).catch(() => null)
-    },
+    release,
 
     compare (ends) {
       return compareWithPrinter({ ends, post: body => post('driver/compare', body, { rev: false }).catch(() => null) })

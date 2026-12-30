@@ -1,7 +1,9 @@
+import { EID, OTHER_EID } from '@/services/muon-ble/__tests__/fakes'
+import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import Vue from 'vue'
 import VueRouter from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { installSetupFirst, isNewPrinter, noteNormalAnswer, notePrinterNotYet, noteSetupState, notYet, notYetReason, printerIsReady, waitsForSetup } from '../waiting'
+import { installSetupFirst, isNewPrinter, noteNormalAnswer, notePrinterNotYet, noteSetupState, notYet, notYetReason, printerIsReady, setupPage, waitsForSetup } from '../waiting'
 import { NewPrinter, SETUP } from './new-printer'
 
 Vue.use(VueRouter)
@@ -39,6 +41,70 @@ describe('the way to its set-up', () => {
   const brandNew = () => new NewPrinter().ask({ via: 'lan', method: 'GET', path: SETUP }).body
   const install = (router: VueRouter, printing = false, suffix = '8A7F') =>
     installSetupFirst({ router, apiUrl: () => HERE, printing: () => printing, suffixAt: async () => suffix })
+
+  it('reads a refusal heard before the first page mounts and keeps the card after Back', async () => {
+    const router = await routerAt('/')
+    notePrinterNotYet(HERE, 'nobody_pressed_yet')
+    installSetupFirst({ router, apiUrl: () => HERE, suffixAt: async () => '', stateAt: async () => brandNew() })
+    await settled()
+    expect(router.currentRoute.path).toMatch(/^\/printers\/new\//)
+    await router.push('/')
+    noteSetupState(HERE, brandNew())
+    await settled()
+    expect(router.currentRoute.path).toBe('/')
+    expect(isNewPrinter(HERE)).toBe(true)
+  })
+
+  it('does not take a return to the list for the first page', async () => {
+    const router = await routerAt('/setup')
+    install(router)
+    await router.push('/')
+    noteSetupState(HERE, brandNew())
+    await settled()
+    expect(router.currentRoute.path).toBe('/')
+  })
+
+  it('opens the first press step from the first page only', async () => {
+    const printer = new NewPrinter()
+    printer.doc.state = 'complete'
+    printer.doc.steps.language.status = 'done'
+    const router = await routerAt('/')
+    install(router)
+    noteSetupState(HERE, printer.ask({ via: 'lan', method: 'GET', path: SETUP }).body)
+    await settled()
+    expect(isNewPrinter(HERE)).toBe(false)
+    expect(router.currentRoute.path).toMatch(/^\/printers\/new\//)
+  })
+
+  it('does not apply a late reply after a switch on a shared connection', async () => {
+    const router = await routerAt('/')
+    let active = EID
+    installSetupFirst({ router, apiUrl: () => MANAGED_API_URL, idAt: () => active, suffixAt: async () => '', stateAt: async () => brandNew() })
+    notePrinterNotYet(MANAGED_API_URL, 'setup_not_finished')
+    active = OTHER_EID
+    await settled()
+    expect(isNewPrinter(MANAGED_API_URL, EID)).toBe(false)
+  })
+
+  it('gets the setup page from the printer display on a shared connection', () => {
+    const state = brandNew()
+    noteSetupState(MANAGED_API_URL, state, { id: EID })
+    expect(setupPage()).toBe('/printers/new/' + state.printer.display.slice(-4).toLowerCase())
+  })
+
+  it('keeps a different printer’s answer and clears completion by full id across connections', async () => {
+    const router = await routerAt('/')
+    installSetupFirst({ router, apiUrl: () => MANAGED_API_URL, idAt: () => OTHER_EID, suffixAt: async () => '' })
+    noteSetupState(MANAGED_API_URL, brandNew(), { id: EID })
+    noteNormalAnswer(MANAGED_API_URL, '/server/files/list')
+    expect(isNewPrinter(MANAGED_API_URL, EID)).toBe(true)
+    const state = brandNew()
+    state.state = 'complete'
+    state.needs_press = false
+    state.steps.language.status = 'done'
+    noteSetupState(ANOTHER, state, { id: EID })
+    expect(waitsForSetup(MANAGED_API_URL, EID)).toBe(false)
+  })
 
   it('starts by itself from the first page on a new printer\'s own address, once, and Back leads back', async () => {
     const router = await routerAt('/')

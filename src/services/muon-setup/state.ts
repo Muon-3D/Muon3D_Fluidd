@@ -192,10 +192,10 @@ const writeArrived = (state: SetupState, step: StepId | null) => {
  * reset, or a different printer, gets through. Nothing local is ever replayed
  * over it (01 §5). Returns whether it was taken.
  */
-export const applyState = (next: SetupState | null | undefined, opts: { fromGet?: boolean } = {}): boolean => {
+export const applyState = (next: SetupState | null | undefined, opts: { fromGet?: boolean, acceptComplete?: boolean } = {}): boolean => {
   // `pending`, `unknown` or an unrecognised phase: not a state to hold or to
   // draw a screen from. The caller asks again; `undecidedSince` times it out.
-  if (isUndecidedState(next)) {
+  if (isUndecidedState(next) && !(opts.acceptComplete && next?.state === 'complete')) {
     const now = Date.now()
     setupState.undecidedSince ??= now
     if (isPendingState(next)) setupState.pendingSince ??= now
@@ -206,6 +206,7 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   if (!opts.fromGet && current && next.rev < current.rev) return false
   keepLinkCode(next, current)
   setupState.state = next
+  if (setupState.gate?.kind === 'held' && (!next.driver || next.driver.lapsed)) setupState.gate = null
   if (next.state === 'complete' && (setupState.local.claimed || driverToken())) {
     const tokens = { ...setupState.local.tokens }
     delete tokens[tokenKey(next)]

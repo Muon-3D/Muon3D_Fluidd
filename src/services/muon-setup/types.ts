@@ -23,7 +23,7 @@ export const isSettledPhase = (value: unknown): value is SetupPhase =>
  * A printer that has not found out yet whether it is new says `complete`, with not one step done. A printer that is set up
  * has its language, so the two cannot be taken for each other.
  */
-const saysCompleteTooEarly = (doc: { state?: unknown, steps?: { language?: { status?: unknown } } }): boolean =>
+export const saysCompleteTooEarly = (doc: { state?: unknown, steps?: { language?: { status?: unknown } } }): boolean =>
   doc.state === 'complete' && doc.steps?.language?.status === 'pending'
 
 /** A document whose `state` is a string the page cannot act on yet. */
@@ -36,6 +36,8 @@ export const isUndecidedState = (doc: unknown): boolean => {
 /** The printer is still finding out whether it is new: it is preparing, not failing. */
 export const isPendingState = (doc: unknown): boolean =>
   !!doc && typeof doc === 'object' && ((doc as { state?: unknown }).state === 'pending' || saysCompleteTooEarly(doc))
+
+export const COMPLETE_GRACE_MS = 15000
 
 /** How often to ask again while the state is undecided. */
 export const SETTLE_INTERVAL_MS = 2000

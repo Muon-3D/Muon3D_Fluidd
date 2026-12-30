@@ -227,6 +227,20 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     expect(activationState.error).toContain('own hotspot')
   })
 
+  it('reports a failed open even if the printer was new', async () => {
+    const { noteFoundNew, printerIsReady } = await import('@/services/muon-setup/waiting')
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(false)
+    noteFoundNew(printer.apiUrl, '')
+    try {
+      expect(await activateLocalPrinter(printer)).toBe(false)
+      expect(activationState.error).toBe(`Could not connect to ${printer.name}.`)
+    } finally {
+      printerIsReady(printer.apiUrl)
+    }
+  })
+
   it('reports failure, with no printer page to offer, when Moonraker never answers', async () => {
     servedOver('https:')
     browserSays('answers')

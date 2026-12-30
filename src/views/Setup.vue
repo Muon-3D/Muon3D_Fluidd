@@ -56,6 +56,14 @@
           class="muon-setup__open"
           :href="fluiddUrl"
         >{{ $t('app.muon.setup.open_printer') }}</a>
+        <button
+          type="button"
+          class="lib-btn"
+          data-tid="setup-unavailable-again"
+          @click="client.get()"
+        >
+          {{ $t('app.muon.setup.gate.again') }}
+        </button>
       </setup-step-card>
 
       <!-- S0: no footer until the printer answers. -->

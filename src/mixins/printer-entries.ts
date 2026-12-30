@@ -1,4 +1,4 @@
-import { isNewPrinter, noteFoundNew, openSetup } from '@/services/muon-setup/waiting'
+import { isNewPrinter, noteFoundNew, openSetup, setupPage } from '@/services/muon-setup/waiting'
 import Vue from 'vue'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
@@ -986,7 +986,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** Opens any printer the way its group does: the account's, a saved one, or one found here. */
   openEntry (e: DirectoryEntry) {
     // A saved printer that said just now that it is new: opening it opens its set-up.
-    if (!['printing', 'paused', 'error'].includes(e.health) && (e.saved ?? []).some(s => isNewPrinter(s.apiUrl, s.endpointId))) return openSetup()
+    if (!['printing', 'paused', 'error'].includes(e.health) && (e.saved ?? []).some(s => isNewPrinter(s.apiUrl, s.endpointId)) && setupPage()) return openSetup()
     if (e.section === 'cloud') return this.openCloudEntry(e)
     if (e.section === 'local') return this.openLocalEntry(e)
     return this.openFoundEntry(e)

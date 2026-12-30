@@ -180,7 +180,8 @@ export function searchRows (sources: SearchSources): SearchRow[] {
         // A reset printer may already be back on Wi-Fi. Offer setup only
         // with an unclaimed advert matched by identity, never by name alone.
         const id = same.cloudId ?? same.lan?.endpointId
-        if (id && !same.linked && !isMine(id) && p.advert?.unclaimed && isPrinter(p, id)) {
+        if (id && !same.linked && !isMine(id) && p.advert?.unclaimed && isPrinter(p, id) &&
+          !['printing', 'paused', 'error'].includes(same.lan?.health?.state ?? '')) {
           same.action = 'set-up'
           same.status = 'not set up yet'
         }

@@ -26,6 +26,33 @@ beforeEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('a printer that takes only its setup', () => {
+  it('does not clear a new printer when another one answers late on the same route', async () => {
+    const { EID, OTHER_EID } = await import('@/services/muon-ble/__tests__/fakes')
+    const { installSetupFirst, isNewPrinter, noteFoundNew } = await import('@/services/muon-setup/waiting')
+    const { default: VueRouter } = await import('vue-router')
+    let active = EID
+    installSetupFirst({ router: new VueRouter({ mode: 'abstract' }), apiUrl: () => MANAGED_API_URL, idAt: () => active, suffixAt: async () => '' })
+    const http = client(MANAGED_API_URL, 200, {})
+    const answer = http.defaults.adapter as AxiosAdapter
+    http.defaults.adapter = config => {
+      active = OTHER_EID
+      noteFoundNew(MANAGED_API_URL, '', active)
+      return answer(config)
+    }
+    await http.get('/server/files/list')
+    expect(isNewPrinter(MANAGED_API_URL, OTHER_EID)).toBe(true)
+  })
+
+  it.each(['download', 'sign-in'])('explains a refused %s', async action => {
+    const toast = vi.spyOn(EventBus, '$emit')
+    const http = client(MANAGED_API_URL, 403, { reason: 'setup_not_finished' })
+    const request = action === 'download' ? http.get('/server/files/', { onDownloadProgress: vi.fn() }) : http.post('/access/login')
+    await expect(request).rejects.toThrow()
+    expect(toast).toHaveBeenCalledWith(expect.any(String), { type: 'error' })
+  })
+})
+
 describe('a request the cloud gateway refuses', () => {
   it('raises no toast for a read: the page already shows the feature as unavailable', async () => {
     // 14 Oct: each refused read on Boxwood through Muon3D toasted "Server error".

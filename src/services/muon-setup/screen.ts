@@ -4,7 +4,7 @@
  * decides; the page keeps no step order of its own.
  */
 import type { SetupGate, SetupLocal } from './state'
-import { isUndecidedState } from './types'
+import { isSettledPhase } from './types'
 import type { SetupState, StepId } from './types'
 
 /** The order steps always run in (01-flow.md §2). */
@@ -58,7 +58,7 @@ export const screenFor = (state: SetupState | null, local: SetupLocal, gate: Set
 
   // 1b. `pending`, `unknown` or a phase from the future: not decided yet, so
   // show Connecting rather than a screen picked from a cursor (KAN-1504).
-  if (isUndecidedState(state)) return 'S0'
+  if (typeof state.state === 'string' && !isSettledPhase(state.state)) return 'S0'
 
   // 2. Setup is complete.
   if (state.state === 'complete') {

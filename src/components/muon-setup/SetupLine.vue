@@ -20,13 +20,15 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
+import { isActiveSlug } from '@/services/printer-pages'
 import { notYet, setupPage, waitsForSetup } from '@/services/muon-setup/waiting'
 import { notYetMessage } from '@/services/muon-setup/refused'
 
 @Component({})
 export default class SetupLine extends Vue {
   get shows (): boolean {
-    return !!this.$route.params.printer && waitsForSetup(this.$store.state.config.apiUrl)
+    const slug = this.$route.params.printer
+    return !!slug && isActiveSlug(slug) && waitsForSetup(this.$store.state.config.apiUrl)
   }
 
   get words (): string {

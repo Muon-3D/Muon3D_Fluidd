@@ -111,6 +111,74 @@ describe('setup client', () => {
     vi.useRealTimers()
   })
 
+  it('releases its own claim once on pagehide with a request that survives closing', async () => {
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pagehide'))
+    const releases = calls('/server/muon/setup/driver/release', 'POST')
+    expect(releases).toHaveLength(1)
+    expect(releases[0][1]?.keepalive).toBe(true)
+    expect(bodyOf(releases[0][1]).client_id).toBe(PHONE)
+  })
+
+  it('returns to Start by itself after another device releases its claim', async () => {
+    resetSetupState()
+    const state = copy(networkPhone)
+    state.capabilities.app_setup = 1
+    state.driver!.client_id = null
+    routes['GET /server/muon/setup'] = () => json({ result: state })
+    make().start()
+    FakeSocket.last.open()
+    await vi.advanceTimersByTimeAsync(0)
+    setupState.gate = { kind: 'held', until: null }
+    state.driver = null
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(setupState.state?.driver).toBeNull()
+    expect(setupState.gate).toBeNull()
+  })
+
+  it.each(['wake', 'silence'])('replaces a half-open socket and reads on %s', async reason => {
+    make().start()
+    const old = FakeSocket.last
+    old.open()
+    await vi.advanceTimersByTimeAsync(0)
+    const before = calls('/server/muon/setup').length
+    if (reason === 'wake') {
+      doc.setVisible(false)
+      doc.setVisible(true)
+    } else await vi.advanceTimersByTimeAsync(15000)
+    expect(old.closed).toBe(true)
+    expect(FakeSocket.last).not.toBe(old)
+    expect(calls('/server/muon/setup').length).toBeGreaterThan(before)
+  })
+
+  it('ignores the pre-sleep read after a fresh one', async () => {
+    let finish!: (reply: Response) => void
+    routes['GET /server/muon/setup'] = () => new Promise(resolve => { finish = resolve })
+    make().start()
+    doc.setVisible(false)
+    routes['GET /server/muon/setup'] = () => json({ result: copy(joiningState) })
+    doc.setVisible(true)
+    await vi.advanceTimersByTimeAsync(0)
+    finish(json({ result: copy(networkPhone) }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(setupState.state?.rev).toBe(joiningState.rev)
+  })
+
+  it('does not count sleep toward unavailable', async () => {
+    resetSetupState()
+    routes['GET /server/muon/setup'] = () => json({ result: { state: 'unknown' } })
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    doc.setVisible(false)
+    vi.setSystemTime(Date.now() + 60000)
+    doc.setVisible(true)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(setupState.unavailable).toBe(false)
+    resetSetupState()
+  })
+
   it('opens its own socket to the page origin, identifies, and GETs the state', async () => {
     make().start()
     await vi.advanceTimersByTimeAsync(0)
