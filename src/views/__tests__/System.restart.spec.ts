@@ -2139,6 +2139,34 @@ describe('KAN-15200: a yes is for what its question said', () => {
     })
   })
 
+  it('a heater that is set again while the printer cools ends the wait, with a word', async () => {
+    const p = printerPage()
+    p.reports({ extruder: { temperature: 230, target: 230 } })
+    await under('shutdown', p, () => {})
+    // Told to turn off, it still shows as set for a moment: that is no change of mind.
+    await wait(2_000)
+    expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+    p.reports({ extruder: { temperature: 200, target: 0 } })
+    await wait(1_000)
+    p.reports({ extruder: { temperature: 200, target: 230 } })
+    await wait(1_000)
+    expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: "A heater was set again, so Walnut wasn't shut down. Press Shut down again if you still want to." })
+    p.reports({ extruder: { temperature: 24, target: 0 } })
+    await wait(60_000)
+    expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+  })
+
+  it('what a print that was told to stop still heats is not that', async () => {
+    const p = printerPage()
+    p.reports({ ...PRINT(), extruder: { temperature: 40, target: 0 }, heater_bed: { temperature: 60, target: 0 } })
+    await under('shutdown', p, () => {})
+    await wait(1_000)
+    p.reports({ extruder: { temperature: 60, target: 220 } })
+    await wait(1_000)
+    expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+    p.ctx.untrack('shutdown')
+  })
+
   describe('"Shut down now" while the printer cools and is busy', () => {
     async function busyWait () {
       const p = printerPage()
@@ -2203,15 +2231,27 @@ describe('KAN-15200: a yes is for what its question said', () => {
       p.ctx.untrack('shutdown')
     })
 
-    it('a heater is set under it, which it did not say: nothing is sent, and the wait goes on', async () => {
+    it('a heater is set under it: the wait ends, and the question goes with it, in words', async () => {
       const p = await busyWait()
       const done = p.ctx.shutdownNow()
       p.reports({ extruder: { temperature: 230, target: 230 } })
-      yes(p.ctx)
+      await wait(1_000)
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(words()).toEqual([RESTART_WORDS.heatedAgain('Walnut')])
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(p.ctx.runs.shutdown.phase).toBe('failed')
+    })
+
+    it('a heater is set just before its yes, which it did not say: nothing is sent', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      await wait(700)
+      p.reports({ extruder: { temperature: 230, target: 230 } })
+      p.ctx.answerQuestion(true)
       await done
       expect(words()).toEqual([RESTART_WORDS.startedSomething])
       expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
-      expect(p.ctx.runs.shutdown.phase).toBe('cooling')
       p.ctx.untrack('shutdown')
     })
 

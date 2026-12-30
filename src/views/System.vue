@@ -727,8 +727,8 @@ let routeFailed: (() => void) | null = null
 
 type Points = Array<Record<string, unknown> & { date: Date }>
 
-/** The printer a shut down waits for. `print`: the one that was told to stop for it, and whether it has been seen gone. `heatersTold`: to turn off. */
-interface CoolingWait { target: string, name: string, shutdowns: number, print: PrintMark | null, gone: boolean, heatersTold: boolean }
+/** The printer a shut down waits for. `print`: the one that was told to stop for it, and whether it has been seen gone. `heatersTold`: to turn off; `heatersOff`: seen so. */
+interface CoolingWait { target: string, name: string, shutdowns: number, print: PrintMark | null, gone: boolean, heatersTold: boolean, heatersOff: boolean }
 
 /**
  * System (Settings), as tiles: the host, its load as four bars, the control
@@ -1499,7 +1499,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const heatersTold = !!heat?.heating
     if (heatersTold) this.sendGcode('TURN_OFF_HEATERS')
     const startedAt = Date.now()
-    const bound: CoolingWait = { target: this.target, name: this.printerName, shutdowns: klipperShutdowns(), print: cancelled, gone: false, heatersTold }
+    const bound: CoolingWait = { target: this.target, name: this.printerName, shutdowns: klipperShutdowns(), print: cancelled, gone: false, heatersTold, heatersOff: false }
     const cooling = () => {
       if (this.endIfAsleep()) return
       this.lastLookAt = Date.now()
@@ -1510,6 +1510,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         this.untrack('shutdown')
         this.sayShutdown('failed', RESTART_WORDS.notOff, why)
         if (!this.shutdownAsking) keepUnsent(this.shownFor, why)
+        this.waitEndedUnderQuestion(why)
         return
       }
       // Nothing is sent while the question about leaving is open, nor once "Leave" was chosen.
@@ -1528,14 +1529,18 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const other = this.otherPrintOn(bound)
       if (!printing && !this.printUnknown) bound.gone = true
       // Asked about switching off now, the person may still say yes to that.
+      // Once they were off, somebody has set one since: they are at the printer, and want it on.
+      const heated = !!read?.heating && bound.heatersOff
+      if (read && !read.heating && !printing) bound.heatersOff = true
       const goesOn = printing && !this.askingNow && !this.silent() && Date.now() - startedAt > PRINT_STOPS_WITHIN_MS
       const blocked = this.wayRefusal() ?? (other ? this.unsentWords(bound, RESTART_WORDS.otherPrint, true) : goesOn ? RESTART_WORDS.notStopping : null) ??
         // An update that began since was not part of what was asked.
-        (this.updateWriting && !updating ? RESTART_WORDS.updateStarted(bound.name) : null)
+        (this.updateWriting && !updating ? RESTART_WORDS.updateStarted(bound.name) : heated ? RESTART_WORDS.heatedAgain(bound.name) : null)
       if (blocked) {
         this.untrack('shutdown')
         this.coolingFor = null
         this.sayShutdown('failed', RESTART_WORDS.notOff, this.shutdownAsking ? RESTART_WORDS.askedAlready(bound.name) : blocked)
+        this.waitEndedUnderQuestion(blocked)
         return
       }
       // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.
@@ -1562,6 +1567,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.lastLookAt = Date.now()
     cooling()
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
+  }
+
+  /** "Shut down now?" goes with the wait it was about, in the same words as its row. */
+  waitEndedUnderQuestion (words: string) {
+    if (!this.askingNow || !this.question) return
+    this.answerQuestion(false)
+    this.warn(words)
   }
 
   /** The person ends the wait: the printer stays on. One that was asked already may be going off all the same. */

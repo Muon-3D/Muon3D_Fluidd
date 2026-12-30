@@ -201,6 +201,7 @@ export const RESTART_WORDS = {
   coolingBusyLine: 'Waiting for the printer to finish what it is doing.',
   updating: 'Not while an update is installing. It can be restarted when the update has finished.',
   onTrialOff: (name: string) => `This update isn't confirmed yet. If you shut down now, ${name} may go back to the old version.`,
+  heatedAgain: (name: string) => `A heater was set again, so ${name} wasn't shut down. Press Shut down again if you still want to.`,
   updateStarted: (name: string) => `An update has started, so ${name} wasn't shut down. Press Shut down again if you still want to.`,
   onTrial: (name: string) => `This update isn't confirmed yet. If you restart now, ${name} may go back to the old version.`,
   unreadable: (name: string) => `Control can't read ${name}'s temperature, so nothing was sent. Look at the printer, then try again.`,
