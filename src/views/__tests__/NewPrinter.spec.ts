@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { enableAutoDestroy, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import VueRouter from 'vue-router'
 import Vue from 'vue'
@@ -30,6 +30,9 @@ vi.mock('@/services/muon-setup/route', async importOriginal => {
     setupClientFor: (route: { kind: string } | null) => (route?.kind === 'lan' ? hosted.lan : client)
   }
 })
+// What the list knows, and the move on the printer's own address.
+const listed = vi.hoisted(() => ({ page: null as string | null, moves: vi.fn(async () => false) }))
+vi.mock('@/services/muon-setup/arrival', async importOriginal => ({ ...await importOriginal<object>(), normalPageFor: () => listed.page, moveToNormalPage: listed.moves }))
 vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: vi.fn(async () => hosted.chosen), nearbyState: { printers: [] } }))
 
 type Messages = Record<string, unknown>
@@ -39,6 +42,8 @@ const t = (key: string, params: Record<string, string> = {}): string => {
 }
 
 Vue.use(VueRouter)
+// A page left up would answer the next test's printer too.
+enableAutoDestroy(afterEach)
 afterEach(() => { dismissStop() })
 
 const mountPage = (props: Record<string, unknown> = { id: '8987' }) => mount(NewPrinter, {
@@ -512,6 +517,57 @@ describe('a chosen printer', () => {
     expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
     expect(hosted.lan.start).not.toHaveBeenCalled()
     expect(client.post).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+})
+
+describe('a printer that is set up already', () => {
+  const done = () => ({ state: 'complete', needs_press: false, driver: null, printer: { name: 'Mallow' } }) as never
+  const open = async (route: unknown) => {
+    vi.clearAllMocks()
+    resetSetupState()
+    hosted.route = route
+    const router = new VueRouter()
+    const replace = vi.spyOn(router, 'replace')
+    const wrapper = mount(NewPrinter, { propsData: { id: '8987' }, router, mocks: { $t: t }, stubs: { SetupWifiSteps: { template: '<div data-tid="wifi-steps-stub" />' }, FrameIcon: true, BluetoothSetupDialog: true, VProgressCircular: true } })
+    await settled(wrapper)
+    setupState.state = done()
+    await settled(wrapper)
+    await settled(wrapper)
+    return { wrapper, replace }
+  }
+  const stop = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="setup-estop"]').exists()
+  afterEach(() => { listed.page = null; hosted.route = null })
+
+  it('at the page\'s own address: moves to its own page', async () => {
+    listed.moves.mockImplementationOnce(() => new Promise<boolean>(() => {}))
+    const { wrapper } = await open({ kind: 'origin', suffix: '8987' })
+    expect(listed.moves).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
+    expect(stop(wrapper)).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('at the page\'s own address with nobody signed in: stays, with the stop', async () => {
+    const { wrapper } = await open({ kind: 'origin', suffix: '8987' })
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(true)
+    expect(stop(wrapper)).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('that the list can open: the page replaces itself with that one', async () => {
+    listed.page = '/mallow-8987'
+    const { wrapper, replace } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })
+    hosted.lan.get.mockClear()
+    expect(replace).toHaveBeenCalledWith('/mallow-8987')
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('that nothing here can open: stays, with the stop', async () => {
+    const { wrapper, replace } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })
+    expect(replace).not.toHaveBeenCalled()
+    expect(stop(wrapper)).toBe(true)
     wrapper.destroy()
   })
 })

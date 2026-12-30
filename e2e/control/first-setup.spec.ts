@@ -306,3 +306,39 @@ test('a printer that joins networks only at its own screen says so before one is
   await open('/wifi')
   await expect(page.getByTestId('wifi-join-elsewhere').first()).toContainText('joins a network only at its own screen')
 })
+
+test.describe('a set-up page\'s address, typed or bookmarked', () => {
+  const finished = () => {
+    const printer = new NewPrinter()
+    printer.ask({ who: 'phone', method: 'POST', path: `${SETUP}/language`, args: { code: 'en', rev: 1 } })
+    printer.ask({ who: 'phone', method: 'POST', path: `${SETUP}/finish`, args: { rev: 2 } })
+    printer.press()
+    return printer
+  }
+
+  for (const path of ['/setup', '/printers/new/8a7f']) {
+    for (const idle of [true, false]) {
+      test(`${path} on a finished ${idle ? 'idle' : 'printing'} printer: its own page with the stop, and Back does not return`, async ({ page }) => {
+        await servedByNewPrinter(page, finished(), HOTSPOT, { idle })
+        await page.goto('about:blank')
+        await page.goto(`${HOTSPOT}${path}`)
+        await expect(page).toHaveURL(`${HOTSPOT}/mallow-8a7f`, { timeout: 30_000 })
+        await ready(page)
+        await expect(page.locator('[data-tid="estop"]:visible').first()).toBeVisible()
+        await expect(page.getByTestId('setup-estop')).toHaveCount(0)
+        await shot(page, `8-moved-${idle ? 'idle' : 'printing'}`)
+        await page.goBack()
+        await expect(page).toHaveURL('about:blank')
+      })
+    }
+
+    test(`${path} on a new printer: its set-up, with no stop button`, async ({ page }) => {
+      const { printer } = await servedByNewPrinter(page)
+      await page.goto(`${HOTSPOT}${path}`)
+      await ready(page)
+      await expect(page.getByRole('heading', { name: /Set up/ }).first()).toBeVisible()
+      await expect(page).toHaveURL(`${HOTSPOT}${path}`)
+      await noStopButKey(page, printer)
+    })
+  }
+})

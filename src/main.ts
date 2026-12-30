@@ -51,7 +51,7 @@ import {
 import { isTransportApiUrl } from './services/muon-cloud/origin'
 import { httpClientActions } from './api/httpClientActions'
 import type { SetupState } from './services/muon-setup/types'
-import { holdsFirstPage, installSetupFirst } from './services/muon-setup/waiting'
+import { atWork, holdsFirstPage, installSetupFirst } from './services/muon-setup/waiting'
 import { readIdentity } from './services/muon-setup/route'
 import type { InitConfig } from './store/config/types'
 
@@ -263,10 +263,7 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
         router,
         apiUrl: () => store.state.config.apiUrl,
         idAt: url => url !== store.state.config.apiUrl ? '' : localSession.instance?.endpointId || localSession.instance?.learnedId || (isTransportApiUrl(url) ? cloudState.activePrinterId || '' : ''),
-        printing: () => {
-          const printer = (store.state.printer?.printer ?? {}) as Record<string, any>
-          return ['printing', 'paused'].includes(printer.print_stats?.state) || Object.values(printer).some(part => part?.target > 0)
-        },
+        printing: () => atWork(store.state.printer?.printer as Record<string, any> | undefined),
         stateAt: async url => url === store.state.config.apiUrl
           ? (await httpClientActions.get<{ result: SetupState }>('/server/muon/setup', { timeout: 3000 })).data?.result
           : null,

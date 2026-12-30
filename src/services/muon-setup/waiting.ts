@@ -46,6 +46,10 @@ export function suffixOf (name: string | null | undefined): string {
   return match ? match[1].toLowerCase() : ''
 }
 
+/** Whether a print is under way or paused, or a heater is on, by what the open connection says of the printer's objects. */
+export const atWork = (objects: Record<string, any> | null | undefined): boolean =>
+  ['printing', 'paused'].includes(objects?.print_stats?.state) || Object.values(objects ?? {}).some(part => part?.target > 0)
+
 interface Ways {
   router: VueRouter;
   /** The printer Control is on. */

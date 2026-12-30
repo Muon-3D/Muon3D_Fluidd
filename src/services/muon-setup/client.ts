@@ -93,6 +93,8 @@ export interface SetupClient {
   /** Asks who is at this address now, so that a stop's answer from there can be proven. `suffix`: who is meant. */
   /** True where another printer answers at the address. */
   learnPrinter (suffix?: string, id?: string): Promise<boolean>;
+  /** Whether a stop handed to a link may have arrived, with nothing to say so. */
+  mayHaveStop (): boolean;
   /** The characters were compared: files the token this link was given. Until then it is held here only. */
   keepToken (): void;
   /** Drops the claim token this connection holds and stored. */
@@ -207,6 +209,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     : `${origin || window.location.origin}|${setupState.state?.printer?.hostname || ''}`
   /** What the printer gave this very connection for its claim: it may go back the same way at once, and dies with it. */
   let given: string | undefined
+  /** A stop was handed to the link and not turned back: it may have arrived, though nothing says so. */
+  let mayHaveStop = false
   const dropStops = () => [...stops.values()].forEach(answer => answer('lost'))
 
   const visible = () => doc.visibilityState !== 'hidden'
@@ -436,7 +440,11 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     const proves = compared()
     let taken = false
     const sending = options.transport.fetch(STOP_PATH, { method: 'POST', cache: 'no-store' })
-    sending.then(() => { taken = true }, () => { taken = true })
+    mayHaveStop = true
+    sending.then(() => { taken = true }, () => {
+      taken = true
+      mayHaveStop = false
+    })
     const over = () => setTimeout(() => {
       if (taken) return
       gone = true
@@ -717,6 +725,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     },
 
     learnPrinter,
+
+    mayHaveStop: () => mayHaveStop,
 
     keepToken: () => {
       if (given && compared()) keepDriverToken(tokenName(), given)

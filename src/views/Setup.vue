@@ -22,8 +22,9 @@
           >{{ language.endonym }}</option>
         </select>
       </label>
-      <!-- Draws nothing: what Ctrl+Shift+E presses here. -->
-      <setup-stop-key
+      <setup-stop
+        class="muon-setup__stop"
+        :button="heldHere"
         :client="client"
         :name="state ? state.printer.name : ''"
       />
@@ -68,7 +69,7 @@
 
       <!-- S0: no footer until the printer answers. -->
       <setup-step-card
-        v-else-if="screen === 'S0'"
+        v-else-if="screen === 'S0' || leaving"
         :title="$t(preparing ? 'app.muon.setup.connecting.preparing' : 'app.muon.setup.connecting.title').toString()"
         :sub="waitedLong && !preparing ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
         data-tid="setup-connecting"
@@ -143,7 +144,8 @@ import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
-import SetupStopKey from '@/components/muon-setup/SetupStopKey.vue'
+import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import { SetupVisit, moveToNormalPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
 /** The reconnect banner shows after 2 s without the printer (05 §4)... */
@@ -154,7 +156,7 @@ const CHECK_SCREEN_AFTER_MS = 30000
 const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
-  components: { SetupStepCard, SetupStepList, SetupStopKey, SetupWifiSteps },
+  components: { SetupStepCard, SetupStepList, SetupStop, SetupWifiSteps },
   metaInfo () {
     return {
       title: this.$t('app.muon.setup.title', { name: this.printerName }).toString()
@@ -196,6 +198,32 @@ export default class Setup extends Vue {
     return screenFor(setupState.state, setupState.local, setupState.gate)
   }
 
+  private visit = new SetupVisit()
+  visitIs: SetupVisitIs = 'open'
+  /** This page's own address is being asked whether it opens the printer's page, or is going there. */
+  leaving = false
+
+  /** What of the printer's state the visit is judged by. */
+  get visitFacts (): string {
+    const state = setupState.state
+    return `${state?.state} ${state?.needs_press} ${state?.driver?.client_id} ${setupState.local.changingWifi}`
+  }
+
+  @Watch('visitFacts', { immediate: true })
+  async onVisitFacts () {
+    this.visitIs = this.visit.see(setupState.state, setupState.local)
+    // Set up, and not by this visit: the page is no set-up's, and the printer's own page takes its place.
+    if (this.visitIs === 'set-up-already' && !this.leaving) {
+      this.leaving = true
+      this.leaving = await moveToNormalPage()
+    }
+  }
+
+  /** Set up already, and this address cannot open its page: said here, with the stop. */
+  get heldHere (): boolean {
+    return this.visitIs === 'set-up-already' && !this.leaving
+  }
+
   get client (): SetupClient {
     return setupClient()
   }
@@ -207,7 +235,7 @@ export default class Setup extends Vue {
 
   /** The step list and card, once there is a step to show. */
   get framed (): boolean {
-    return !this.unavailable && this.screen !== 'S0' && this.screen !== 'S10'
+    return !this.unavailable && !this.leaving && this.screen !== 'S0' && this.screen !== 'S10'
   }
 
   get steps (): FrameStep[] {
@@ -321,6 +349,15 @@ export default class Setup extends Vue {
   min-height: 44px;
   color: inherit;
   background: transparent;
+}
+
+.muon-setup__stop {
+  margin-left: auto;
+  align-self: center;
+}
+
+.muon-setup__language + .muon-setup__stop {
+  margin-left: 0;
 }
 
 .muon-setup__visually-hidden {

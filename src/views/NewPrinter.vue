@@ -12,10 +12,12 @@
       >
         {{ $t('app.muon.setup.stop.other_there') }}
       </p>
-      <!-- Draws nothing: what Ctrl+Shift+E presses here. While the Bluetooth sheet is up, the sheet holds it. -->
-      <setup-stop-key
+      <!-- While the Bluetooth sheet is up, the sheet holds it. -->
+      <setup-stop
         v-if="!btOpen"
+        class="new-printer__stop"
         :key="id"
+        :button="heldHere"
         :client="wayClient"
         :printer-id="wayId"
         :name="printerName"
@@ -49,7 +51,15 @@
           {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: knownSuffix.toUpperCase() }) }}
         </p>
 
-        <template v-if="!showWalk">
+        <!-- Set up already: on the way to its own page. Nothing is claimed about it meanwhile. -->
+        <v-progress-circular
+          v-if="leaving"
+          indeterminate
+          color="primary"
+          data-tid="new-printer-moving"
+        />
+
+        <template v-else-if="!showWalk">
           <span class="new-printer__eyebrow">{{ $t('app.muon.new_printer.eyebrow') }}</span>
           <h1 class="new-printer__title">
             {{ $t('app.muon.new_printer.title') }}
@@ -192,7 +202,8 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
-import SetupStopKey from '@/components/muon-setup/SetupStopKey.vue'
+import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import { SetupVisit, moveToNormalPage, normalPageFor, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
 import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
 import { lanFetch } from '@/services/muon-cloud/discovery'
@@ -229,7 +240,7 @@ interface NewPrinterStep {
  * (KAN-9302): the first row then reads "Join the printer's hotspot".
  */
 @Component({
-  components: { FrameIcon, SetupOwnWifi, SetupStopKey, SetupWifiSteps, BluetoothSetupDialog },
+  components: { FrameIcon, SetupOwnWifi, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
   metaInfo () {
     return { title: this.$t('app.muon.new_printer.title').toString() }
   }
@@ -261,6 +272,56 @@ export default class NewPrinter extends Vue {
   btNote = ''
 
   private lookup: AbortController | null = null
+
+  private visit = new SetupVisit()
+  visitIs: SetupVisitIs = 'open'
+  /** This page's own address is being asked whether it opens its printer's page. */
+  asking = false
+
+  /** What of the printer's state the visit is judged by. */
+  get visitFacts (): string {
+    const state = setupState.state
+    return `${state?.state} ${state?.needs_press} ${state?.driver?.client_id} ${setupState.local.changingWifi}`
+  }
+
+  @Watch('visitFacts', { immediate: true })
+  onVisitFacts () {
+    this.visitIs = this.visit.see(setupState.state, setupState.local)
+  }
+
+  /** This printer is set up, and not by this visit: the page is no set-up's. */
+  get notASetup (): boolean {
+    return this.visitIs === 'set-up-already' && this.showWalk && !this.mismatch && !this.otherThere && !this.btOpen
+  }
+
+  /** Where the list would open it, for a printer this page did not come from. Null where nothing here can. */
+  get normalPage (): string | null {
+    const route = this.route
+    if (!this.notASetup || route?.kind === 'origin') return null
+    const apiUrl = route?.kind === 'lan' ? route.origin : route?.kind === 'bluetooth' ? route.lan?.origin ?? '' : ''
+    return normalPageFor({ id: this.wanted, suffix: this.id, apiUrl })
+  }
+
+  get leaving (): boolean {
+    return this.notASetup && (this.asking || !!this.normalPage)
+  }
+
+  get heldHere (): boolean {
+    return this.notASetup && !this.leaving
+  }
+
+  /** Watched by both, as the account's list can arrive after the printer's state. */
+  @Watch('notASetup')
+  @Watch('normalPage')
+  async moveOn () {
+    if (!this.notASetup || this.asking) return
+    if (this.normalPage) {
+      this.$router.replace(this.normalPage).catch(() => undefined)
+    } else if (this.route?.kind === 'origin') {
+      this.asking = true
+      this.asking = await moveToNormalPage()
+    }
+  }
 
   get wanted (): string {
     const id = Array.isArray(this.printer) ? this.printer[0] : this.printer
@@ -414,6 +475,8 @@ export default class NewPrinter extends Vue {
     this.btOpen = false
     this.btPrinter = null
     this.btNote = ''
+    this.visit = new SetupVisit()
+    this.visitIs = 'open'
     // Nothing of the printer before stays: not its state, its words or where its stop went.
     resetSetupState()
     return this.look()
@@ -541,6 +604,10 @@ export default class NewPrinter extends Vue {
   display: flex;
   align-items: center;
   padding: 16px 24px;
+}
+
+.new-printer__stop {
+  margin-left: auto;
 }
 
 .new-printer__body {

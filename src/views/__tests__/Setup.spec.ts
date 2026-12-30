@@ -1,6 +1,7 @@
-import { shallowMount } from '@vue/test-utils'
+import { enableAutoDestroy, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Setup from '../Setup.vue'
+import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import type { SetupState } from '@/services/muon-setup/types'
@@ -23,6 +24,9 @@ const client = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client }))
 
+const move = vi.hoisted(() => vi.fn(async () => false))
+vi.mock('@/services/muon-setup/arrival', async importOriginal => ({ ...await importOriginal<object>(), moveToNormalPage: move }))
+
 const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
 vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: loadLocale }))
 
@@ -37,6 +41,9 @@ const mount = async () => {
 }
 
 const openLink = (wrapper: Awaited<ReturnType<typeof mount>>) => wrapper.find('a.muon-setup__open')
+
+// A page left up would answer the next test's printer too.
+enableAutoDestroy(afterEach)
 
 describe('the /setup page shell', () => {
   beforeEach(() => {
@@ -91,6 +98,52 @@ describe('the /setup page shell', () => {
 
     expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
     expect(openLink(wrapper).exists()).toBe(true)
+  })
+
+  const button = (wrapper: Awaited<ReturnType<typeof mount>>) => wrapper.findComponent(SetupStop).props('button')
+
+  it('a finished printer found on arrival moves to its own page, and nothing is claimed meanwhile', async () => {
+    move.mockImplementationOnce(() => new Promise<boolean>(() => {}))
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+
+    expect(move).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('app.muon.setup.set_up.title')
+    expect(openLink(wrapper).exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('where its page cannot open here, says set up and draws the stop', async () => {
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+
+    expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
+    expect(button(wrapper)).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('moves too when another device finishes during the visit', async () => {
+    setupState.state = copy(networkPhone)
+    setupState.local.clientId = 'somebody-else'
+    const wrapper = await mount()
+    expect(move).not.toHaveBeenCalled()
+
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    expect(move).toHaveBeenCalledTimes(1)
+    wrapper.destroy()
+  })
+
+  it('stays, with no stop, on the set-up this visit finished', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+
+    expect(move).not.toHaveBeenCalled()
+    expect(button(wrapper)).toBe(false)
+    wrapper.destroy()
   })
 
   it('offers no link in the middle of setup', async () => {

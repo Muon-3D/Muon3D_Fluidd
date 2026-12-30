@@ -929,6 +929,12 @@ app:
     setup:
       title: Set up {name}
       stop:
+        button: Emergency stop
+        label: Emergency stop {name}
+        sending: Stopping…
+        stopped: Stopped
+        not_confirmed: "Not confirmed. If it moves or heats, switch the printer off."
+        not_sent: "Not sent. Switch the printer off at the mains, or use the stop on its screen."
         other_there: "Another printer answers at that address. Use the stop on your printer's own screen."
       start:
         lost: "That didn't reach {name}. Try again."

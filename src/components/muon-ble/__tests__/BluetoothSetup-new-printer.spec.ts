@@ -278,6 +278,18 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
+  it('draws the stop on a printer that turns out to be set up already', async () => {
+    const wrapper = mount(BluetoothSetupDialog, {
+      propsData: { value: true, printer: MALLOW, connector: async (): Promise<BleSetupResult> => ({ ok: false, reason: 'set-up', message: '' }) },
+      stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
+      mocks: { $t: said }
+    })
+    await vi.dynamicImportSettled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+    wrapper.destroy()
+  })
+
   it('sends nothing to a device whose characters differ', async () => {
     const printer = new NewPrinter()
     const { wrapper, settle } = open(printer)
