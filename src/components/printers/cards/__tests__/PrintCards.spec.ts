@@ -62,6 +62,9 @@ describe('the cards at the top of All printers', () => {
     expect(page).toEqual({ pageWidth: 390, lowPage: false })
     now(844, 390, 1)
     expect(page).toEqual({ pageWidth: 844, lowPage: true })
+    // Safari may leave a little after zooming back: that is not zoomed.
+    now(390, 844, 1.0003)
+    expect(page).toEqual({ pageWidth: 390, lowPage: false })
   })
 
   it('shrunk stays shrunk at the next visit', () => {

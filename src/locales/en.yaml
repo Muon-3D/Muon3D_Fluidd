@@ -901,7 +901,7 @@ app:
         account_more: '. Lets you print from anywhere and share it'
       hotspot_name_unknown: Muon-…
       mismatch: This link is for printer …{link}, but this is …{printer}.
-      other_link: This link is for another printer. Open the set-up from the printer's own card or screen.
+      other_link: This link is for another printer. Open the set-up from the printer's own card or screen. To stop your printer, use its own screen.
       try_again: Try again
       unreachable: Can't reach this printer from here. Bring this device next to it with Bluetooth on, or join the printer's own Wi-Fi.
       start: Start set-up
