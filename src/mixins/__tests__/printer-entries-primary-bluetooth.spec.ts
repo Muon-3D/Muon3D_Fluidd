@@ -93,6 +93,17 @@ describe('the primary Bluetooth action', () => {
 describe('a found printer that is not set up', () => {
   const open = (PrinterEntriesMixin as unknown as { options: { methods: { openFoundEntry: (this: unknown, e: unknown) => void } } }).options.methods.openFoundEntry
 
+  it('notes where it answered and by which full id, then opens its set-up page', async () => {
+    const { isNewPrinter, printerIsReady, setupPage } = await import('@/services/muon-setup/waiting')
+    const push = vi.fn(async () => {})
+    const id = 'ab'.repeat(32)
+    open.call({ $router: { push } }, { key: 'found:a', row: { action: 'set-up', lan: { suffix: 'A1b2', setup: 'new', apiUrl: 'http://printer.invalid', endpointId: id } } })
+    expect(push.mock.calls).toEqual([[{ path: '/printers/new/a1b2', query: { p: id } }]])
+    expect(setupPage()).toBe('/printers/new/a1b2')
+    expect(isNewPrinter('http://printer.invalid', id)).toBe(true)
+    printerIsReady('http://printer.invalid', id)
+  })
+
   it('opens the finder by its full id, with no address made from the four characters it says', () => {
     const push = vi.fn(async () => {})
     const id = 'ab'.repeat(32)

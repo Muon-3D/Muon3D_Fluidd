@@ -419,6 +419,14 @@ export default class BluetoothSetupDialog extends Vue {
   @Prop({ type: Object, default: null })
   readonly lan!: SetupClient | null
 
+  /** The full id of the printer that was chosen, where one was: no other is set up here. */
+  @Prop({ type: String, default: '' })
+  readonly wanted!: string
+
+  private isAnother (printerId: string): boolean {
+    return !!this.wanted && printerId.toLowerCase() !== this.wanted.toLowerCase()
+  }
+
   phase: Phase = 'connecting'
   /** An update was started over this link: the printer restarts and the link ends. */
   installing = false
@@ -547,7 +555,7 @@ export default class BluetoothSetupDialog extends Vue {
       settle: this.settle,
       // The stop has this connection from the moment it is open, also while the printer is still preparing.
       onTransport: (transport, printerId, hangUp) => {
-        if (attempt === this.attempt) this.stopClient = createSetupClient({ transport, printerId, overBluetooth: true, compared: () => link.compared, hangUp })
+        if (attempt === this.attempt && !this.isAnother(printerId)) this.stopClient = createSetupClient({ transport, printerId, overBluetooth: true, compared: () => link.compared, hangUp })
       }
     })
     if (attempt !== this.attempt) {
@@ -568,6 +576,13 @@ export default class BluetoothSetupDialog extends Vue {
       return
     }
     const session = result.session
+    // Nothing is read from it, claimed or sent: not even a stop.
+    if (this.isAnother(session.printerId)) {
+      session.close()
+      this.open = false
+      this.$emit('another')
+      return
+    }
     this.session = session
     this.code = ''
     resetSetupState()

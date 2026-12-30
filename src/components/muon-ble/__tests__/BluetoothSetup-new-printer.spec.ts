@@ -18,7 +18,7 @@ const said = (key: string, values: Record<string, unknown> = {}): string => {
 const Btn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
 const Slot = { render (this: any, h: any) { return h('div', [this.$slots.stop, this.$slots.default]) } }
 
-function open (printer: NewPrinter) {
+function open (printer: NewPrinter, props: Record<string, unknown> = {}) {
   const transport = {
     async fetch (path: string, init?: RequestInit) {
       const url = new URL(path, 'http://printer.invalid')
@@ -32,7 +32,7 @@ function open (printer: NewPrinter) {
     session: { printerId: printer.printerId, pageId: printer.clientId, code: 'F6QTDH', transport, state: printer.ask({ via: 'bluetooth', method: 'GET', path: SETUP }).body, close, closed: new Promise(() => {}) }
   })
   const wrapper = mount(BluetoothSetupDialog, {
-    propsData: { value: true, printer: MALLOW, connector },
+    propsData: { value: true, printer: MALLOW, connector, ...props },
     stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VTextField: true, VProgressCircular: true, VProgressLinear: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
     mocks: { $t: said }
   })
@@ -47,6 +47,31 @@ beforeEach(() => {
   setLocal({ droveSetup: false, changingWifi: false, joinRev: null, claimed: false, tokens: {} })
 })
 afterEach(() => { vi.useRealTimers() })
+
+describe('a chosen printer over Bluetooth', () => {
+  it('another full id at the other end gets nothing: no claim, and the page is told', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, tid, settle, close } = open(printer, { wanted: 'ef'.repeat(32) })
+    await settle()
+    await settle()
+    expect(printer.posts).toEqual([])
+    expect(tid('ble-sas').exists()).toBe(false)
+    expect(close).toHaveBeenCalled()
+    expect(wrapper.emitted('another')).toHaveLength(1)
+    wrapper.destroy()
+  })
+
+  it('the right id, also a copied one, gets no Wi-Fi password without the comparison', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, tid, settle } = open(printer, { wanted: printer.printerId })
+    await settle()
+    await settle()
+    expect(tid('ble-sas').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('Choose Wi-Fi')
+    expect(printer.posts).not.toContain('network')
+    wrapper.destroy()
+  })
+})
 
 describe('a new printer over Bluetooth', () => {
   it('asks whether its screen shows the characters that are really there, and has set nothing until the yes', async () => {

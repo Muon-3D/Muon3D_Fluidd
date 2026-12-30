@@ -13,6 +13,9 @@ const fresh = 'cd'.repeat(32)
 const secure = 'b'.repeat(20) + '.muonlan.net'
 const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
 
+/** Everything but a read of the chosen printer. */
+const written = (asked: string[]) => asked.filter(one => one !== 'GET ' + secure && one !== 'OPTIONS ' + secure)
+
 async function network (page: Page, mismatch = false) {
   const setup: string[] = []
   await page.addInitScript(({ id, name, address }) => {
@@ -43,7 +46,7 @@ async function network (page: Page, mismatch = false) {
         endpoint_id: host === secure && !mismatch ? fresh : PRINTER.id, setup: host === secure ? 'new' : 'complete',
         suffix: host === secure ? 'cdcd' : '80ed'
       } } })
-      if (path.startsWith('/server/muon/setup')) setup.push(host)
+      if (path.startsWith('/server/muon/setup')) setup.push(route.request().method() + ' ' + host)
       return route.fulfill({ status: 404, headers, json: {} })
     })
   }
@@ -64,9 +67,10 @@ test('KAN-14760: just the new printer offers setup and its card starts that prin
   expect(setup).toEqual([])
   await confirm.click()
   // The finder hands over, zero set-up requests from it.
-  await expect(page).toHaveURL(hosted + '/printers/new/cdcd')
+  await expect(page).toHaveURL(hosted + '/printers/new/cdcd?p=' + fresh)
   await expect(page.getByTestId('new-printer-rows')).toBeVisible()
-  expect(setup).toEqual([])
+  // Its set-up page may read the chosen printer's state. It writes nothing.
+  expect(written(setup)).toEqual([])
 })
 
 // A generic link must not run the printer-served client against the hosted site or pick a saved device.
@@ -82,9 +86,9 @@ for (const width of [390, 1280]) {
     await expect(page.getByTestId('setup-find-walk')).toHaveCount(0)
     expect(setup).toEqual([])
     await confirm.click()
-    await expect(page).toHaveURL(hosted + '/printers/new/cdcd')
+    await expect(page).toHaveURL(hosted + '/printers/new/cdcd?p=' + fresh)
     await expect(page.getByTestId('new-printer-rows')).toBeVisible()
-    expect(setup).toEqual([])
+    expect(written(setup)).toEqual([])
   })
 }
 

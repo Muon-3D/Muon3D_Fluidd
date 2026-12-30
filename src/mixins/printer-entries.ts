@@ -1,4 +1,4 @@
-import { isNewPrinter, openSetup, setupPage } from '@/services/muon-setup/waiting'
+import { isNewPrinter, noteFoundNew, openSetup, setupPage } from '@/services/muon-setup/waiting'
 import Vue from 'vue'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { spokenName } from '@/services/control/real-name'
@@ -1710,7 +1710,15 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // Heard over Bluetooth: the sheet, where the characters are compared. The finder is for one that is not heard.
         if (!row.nearby) {
           const id = row.lan?.endpointId ?? row.cloudId
-          if (id && !row.checkFirst) this.$router.push({ path: '/setup/find', query: { p: id } }).catch(() => undefined)
+          if (!id || row.checkFirst) return
+          const suffix = row.lan?.suffix
+          // The device's own word goes into a path: four hex characters or nothing. The full id goes along.
+          if (row.lan && suffix && /^[0-9a-f]{4}$/i.test(suffix)) {
+            noteFoundNew(row.lan.apiUrl, suffix.toLowerCase(), id)
+            this.$router.push({ path: `/printers/new/${suffix.toLowerCase()}`, query: { p: id } }).catch(() => undefined)
+          } else {
+            this.$router.push({ path: '/setup/find', query: { p: id } }).catch(() => undefined)
+          }
           return
         }
         this.setupForConnect = connect

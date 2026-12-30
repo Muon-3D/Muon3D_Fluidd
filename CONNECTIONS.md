@@ -337,6 +337,10 @@ None at the moment.
 
 Newest first.
 
+- KAN-14952, `found-14760.spec.ts`, the two cases that hand over: the finder now carries the full id in the address.
+  Before the press no set-up request leaves. After it the set-up page may read the chosen printer's state and writes
+  nothing.
+
 - KAN-14760, `nearby-only-reload.spec.ts`, allowed by h-cos: "KAN-14760: pressing a saved card opens its page with local access ${mode}"
   (the granted case) and "its page opened directly, the list of this network not read: no line says the printer cannot be
   reached, and a press sends the stop" now run in Chromium only, as only Chromium has a plain address from https. The skip

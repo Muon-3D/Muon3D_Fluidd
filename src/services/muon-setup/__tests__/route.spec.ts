@@ -154,3 +154,33 @@ describe('the set-up client for a route', () => {
     }
   })
 })
+
+describe('two printers with the same four characters', () => {
+  const ONE = 'ab'.repeat(32)
+  const TWO = 'cd'.repeat(32)
+  // Listed by names that do not end in them.
+  const rows = () => [cloud('M1', { printerId: ONE, secureName: 'a'.repeat(20) + '.muonlan.net', localAddrs: [] }), cloud('M1', { printerId: TWO, secureName: 'b'.repeat(20) + '.muonlan.net', localAddrs: [] })]
+  const says = (ids: Record<string, string>) => async (url: string) =>
+    new Response(JSON.stringify({ result: { suffix: '8987', endpoint_id: ids[url.includes('aaaa') ? 'a' : 'b'] } }))
+
+  it('the chosen full id decides which one is reached', async () => {
+    for (const [chosen, name] of [[ONE, 'a'], [TWO, 'b']]) {
+      const route = await resolveSetupRoute('8987', undefined, sources({ printer: chosen, cloud: rows, fetchImpl: says({ a: ONE, b: TWO }) }))
+      expect(route).toEqual({ kind: 'lan', origin: `https://${name.repeat(20)}.muonlan.net`, suffix: '8987' })
+    }
+  })
+
+  it('where only the other one answers, that is said and it is not taken', async () => {
+    const route = await resolveSetupRoute('8987', undefined, sources({ printer: TWO, cloud: rows, fetchImpl: says({ a: ONE, b: ONE }) }))
+    expect(route).toEqual({ kind: 'none', other: true })
+    const own = await resolveSetupRoute('8987', undefined, sources({ printer: TWO, hosted: () => false, fetchImpl: async () => new Response(JSON.stringify({ suffix: '8987', endpoint_id: ONE })) }))
+    expect(own).toEqual({ kind: 'origin', suffix: '8987', other: true })
+  })
+
+  it('takes over Bluetooth the sighting of the chosen one', () => {
+    const one = { ...bt('mallow-8987'), endpointId: ONE }
+    const two = { ...bt('mallow-8987'), endpointId: TWO }
+    expect(bluetoothPrinterFor('8987', sources({ printer: TWO, bluetooth: () => [one, two] }))).toBe(two)
+    expect(bluetoothPrinterFor('8987', sources({ printer: TWO, bluetooth: () => [one] }))).toBeNull()
+  })
+})

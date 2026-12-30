@@ -55,6 +55,7 @@
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { refreshCloudNearby } from '@/services/muon-cloud/discovery'
 import { findNewPrinters, type SetupTarget } from '@/services/muon-setup/find'
+import { noteFoundNew } from '@/services/muon-setup/waiting'
 
 /** KAN-14760: finds a new printer and hands over to its own set-up page. Nothing of a set-up is sent from here. */
 @Component({})
@@ -102,7 +103,8 @@ export default class SetupFind extends Vue {
       this.unnamed = true
       return
     }
-    this.$router.push(`/printers/new/${current.suffix}`).catch(() => undefined)
+    noteFoundNew(current.origin, current.suffix, current.id)
+    this.$router.push({ path: `/printers/new/${current.suffix}`, query: { p: current.id } }).catch(() => undefined)
   }
 
   leave () {

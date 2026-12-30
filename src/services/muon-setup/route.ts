@@ -25,7 +25,8 @@ import { notYet, suffixOf } from './waiting'
 /** The identity look is short: a printer that does not answer is not in the way. */
 export const IDENTITY_TIMEOUT_MS = 3000
 
-export type SetupRoute =
+/** `other`: another printer with these four characters answers, and the chosen one does not. */
+export type SetupRoute = { other?: true } & (
   /** The printer served this page: its own origin. `suffix` is what it said it is, '' when it did not say. */
   | { kind: 'origin', suffix: string }
   /** A printer on this network, proven to be the one asked for. */
@@ -33,7 +34,7 @@ export type SetupRoute =
   /** Bluetooth: a printer already heard or held, or null to ask the browser's chooser when the person starts. */
   | { kind: 'bluetooth', printer: NearbyPrinter | null, lan?: { origin: string, suffix: string } }
   /** Hosted, and nothing reached the printer. */
-  | { kind: 'none' }
+  | { kind: 'none' })
 
 /** Whether the page is a console, not a printer. */
 export function hostedPage (origin: string = window.location.origin): boolean {
@@ -46,11 +47,23 @@ export const sameSuffix = (a: string, b: string): boolean => a !== '' && a.toLow
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
+/** Who answered: the four characters and the full id, each '' where it was not said. */
+export interface Who { suffix: string, id: string }
+
+/** Whether the full id that was said is another than the chosen one. */
+export const anotherId = (chosen: string, said: string | null | undefined): boolean =>
+  !!chosen && !!said && said.toLowerCase() !== chosen.toLowerCase()
+
+/** Whether what was heard over Bluetooth says it is another printer than the chosen one. */
+export const anotherSighting = (chosen: string, p: NearbyPrinter): boolean => anotherId(chosen, p.endpointId) ||
+  (!!chosen && !!p.advert?.endpointPrefix && !chosen.toLowerCase().startsWith(p.advert.endpointPrefix.toLowerCase()))
+
 /**
- * The printer's identity suffix from `<origin>/server/muon/identity`, or '' for any error, timeout, abort or missing
- * field. `origin` is '' for the page's own origin.
+ * Who answers at `<origin>/server/muon/identity`; nothing for any error, timeout, abort or missing field. `origin` is ''
+ * for the page's own origin.
  */
-export async function readIdentity (origin: string, options: { fetchImpl?: Fetch, signal?: AbortSignal, timeoutMs?: number } = {}): Promise<string> {
+export async function readWho (origin: string, options: { fetchImpl?: Fetch, signal?: AbortSignal, timeoutMs?: number } = {}): Promise<Who> {
+  const nobody = { suffix: '', id: '' }
   const controller = new AbortController()
   const abort = () => controller.abort()
   const timer = setTimeout(abort, options.timeoutMs ?? IDENTITY_TIMEOUT_MS)
@@ -59,16 +72,24 @@ export async function readIdentity (origin: string, options: { fetchImpl?: Fetch
   try {
     const doFetch = options.fetchImpl ?? ((url, init) => window.fetch(url, init))
     const response = await doFetch(`${origin}/server/muon/identity`, { credentials: 'omit', cache: 'no-store', signal: controller.signal })
-    if (!response.ok) return ''
+    if (!response.ok) return nobody
     const body = await response.json()
-    const suffix = (body?.result ?? body)?.suffix
-    return typeof suffix === 'string' && /^[0-9a-fA-F]{4}$/.test(suffix.trim()) ? suffix.trim() : ''
+    const { suffix, endpoint_id: id } = (body?.result ?? body) ?? {}
+    return {
+      suffix: typeof suffix === 'string' && /^[0-9a-fA-F]{4}$/.test(suffix.trim()) ? suffix.trim() : '',
+      id: typeof id === 'string' && /^[0-9a-fA-F]{64}$/.test(id) ? id.toLowerCase() : ''
+    }
   } catch {
-    return ''
+    return nobody
   } finally {
     clearTimeout(timer)
     options.signal?.removeEventListener('abort', abort)
   }
+}
+
+/** The four characters alone. */
+export async function readIdentity (origin: string, options: { fetchImpl?: Fetch, signal?: AbortSignal, timeoutMs?: number } = {}): Promise<string> {
+  return (await readWho(origin, options)).suffix
 }
 
 /** What the route is chosen from; the defaults are the live lists. */
@@ -81,6 +102,8 @@ export interface RouteSources {
   fetchImpl?: Fetch;
   hosted?: () => boolean;
   timeoutMs?: number;
+  /** The chosen printer's full id, where one was chosen: it decides, not the four characters or a listed name. */
+  printer?: string;
 }
 
 /** LAN origins that could be printer `id`, best first: its secure name, then addresses on this network. Never the hotspot's own. */
@@ -90,13 +113,15 @@ export function lanCandidates (id: string, sources: RouteSources = {}): string[]
   // Control was just opened on it: that is where it answers.
   if (notYet.suffix.toLowerCase() === want && /^https?:/.test(notYet.apiUrl)) out.push(notYet.apiUrl.replace(/\/+$/, ''))
   for (const p of (sources.cloud ?? (() => discoveryState.cloud))()) {
-    if (suffixOf(p.name) !== want) continue
+    // The chosen printer's own row, whatever its listed name ends in.
+    if (suffixOf(p.name) !== want && !(sources.printer && p.printerId.toLowerCase() === sources.printer.toLowerCase())) continue
     if (p.secureName) out.push(`https://${p.secureName}`)
     const host = nearbyHost(p.localAddrs)
     if (host) out.push(`http://${host}`)
   }
   for (const p of (sources.found ?? (() => discoveryState.found))()) {
-    if (suffixOf(p.name) !== want || isOwnHotspot(p.host)) continue
+    const chosen = !!sources.printer && p.endpointId?.toLowerCase() === sources.printer.toLowerCase()
+    if ((suffixOf(p.name) !== want && !chosen) || isOwnHotspot(p.host)) continue
     out.push(p.apiUrl)
   }
   return [...new Set(out)]
@@ -105,7 +130,8 @@ export function lanCandidates (id: string, sources: RouteSources = {}): string[]
 /** A Bluetooth sighting that is printer `id` (its advertised name ends in the suffix). */
 export function bluetoothPrinterFor (id: string, sources: RouteSources = {}): NearbyPrinter | null {
   const want = id.trim().toLowerCase()
-  return (sources.bluetooth ?? (() => nearbyState?.printers ?? []))().find(p => suffixOf(p.localName) === want || suffixOf(p.display) === want) ?? null
+  return (sources.bluetooth ?? (() => nearbyState?.printers ?? []))()
+    .find(p => (suffixOf(p.localName) === want || suffixOf(p.display) === want) && !anotherSighting(sources.printer ?? '', p)) ?? null
 }
 
 /**
@@ -114,18 +140,23 @@ export function bluetoothPrinterFor (id: string, sources: RouteSources = {}): Ne
  */
 export async function resolveSetupRoute (id: string, signal?: AbortSignal, sources: RouteSources = {}): Promise<SetupRoute> {
   const hosted = (sources.hosted ?? hostedPage)()
-  const own = hosted ? '' : await readIdentity('', { fetchImpl: sources.fetchImpl, signal, timeoutMs: sources.timeoutMs })
-  const here: SetupRoute | null = hosted ? null : { kind: 'origin', suffix: own }
+  const chosen = sources.printer ?? ''
+  const own = hosted ? { suffix: '', id: '' } : await readWho('', { fetchImpl: sources.fetchImpl, signal, timeoutMs: sources.timeoutMs })
+  const here: SetupRoute | null = hosted ? null : { kind: 'origin', suffix: own.suffix }
+  // Same four characters, another full id: another printer.
+  const ownIsOther = sameSuffix(own.suffix, id) && anotherId(chosen, own.id)
   // The page's own printer, or one that does not say who it is: this page is the only way there is to know of.
-  if (here && (!own || sameSuffix(own, id))) return here
+  if (here && (!own.suffix || (sameSuffix(own.suffix, id) && !ownIsOther))) return here
 
   // The console's nearby list: printers behind this browser's public address, linked or not. A failure is an empty list.
   if (hosted) await (sources.refresh ?? (() => refreshCloudNearby()))().catch(() => undefined)
   if (signal?.aborted) return { kind: 'none' }
   const fetchImpl: Fetch = sources.fetchImpl ?? ((url, init) => lanFetch(url, init))
   const candidates = lanCandidates(id, sources)
-  const proven = await Promise.all(candidates.map(async origin => ({ origin, suffix: await readIdentity(origin, { fetchImpl, signal, timeoutMs: sources.timeoutMs }) })))
-  const lan = proven.find(p => sameSuffix(p.suffix, id))
+  const proven = await Promise.all(candidates.map(async origin => ({ origin, ...await readWho(origin, { fetchImpl, signal, timeoutMs: sources.timeoutMs }) })))
+  // With a chosen printer, only an answer that says its full id is it.
+  const lan = proven.find(p => sameSuffix(p.suffix, id) && (!chosen || p.id === chosen.toLowerCase()))
+  const other = !lan && (ownIsOther || proven.some(p => sameSuffix(p.suffix, id) && anotherId(chosen, p.id))) ? { other: true as const } : {}
 
   const heard = bluetoothPrinterFor(id, sources)
   // The address that was proven is kept beside Bluetooth: the stop goes there too.
@@ -134,7 +165,7 @@ export async function resolveSetupRoute (id: string, signal?: AbortSignal, sourc
   // On another printer's page the chooser is no better guess than saying whose page it is.
   if (hosted && (sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null, ...also }
   if (lan) return { kind: 'lan', origin: lan.origin, suffix: lan.suffix }
-  return here ?? { kind: 'none' }
+  return { ...(here ?? { kind: 'none' as const }), ...other }
 }
 
 const lanClients = new Map<string, SetupClient>()

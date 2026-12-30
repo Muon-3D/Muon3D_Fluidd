@@ -92,7 +92,7 @@ export interface SetupClient {
   stopTarget (name: string): StopTarget | null;
   /** Asks who is at this address now, so that a stop's answer from there can be proven. `suffix`: who is meant. */
   /** True where another printer answers at the address. */
-  learnPrinter (suffix?: string): Promise<boolean>;
+  learnPrinter (suffix?: string, id?: string): Promise<boolean>;
   /** Whether a stop handed to a link may have arrived, with nothing to say so. */
   mayHaveStop (): boolean;
   /** The characters were compared: files the token this link was given. Until then it is held here only. */
@@ -502,13 +502,14 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     return socketOpen ? [{ send: stopOverSocket, address: origin, open: true, maybe: true }] : []
   }
 
-  const learnPrinter = async (suffix?: string) => {
+  const learnPrinter = async (suffix?: string, id?: string) => {
     if (options.transport || CONSOLE_ORIGINS.includes(origin)) return false
     let found = ''
     let another = false
     try {
       const identity = unwrap<{ endpoint_id?: unknown, suffix?: unknown } | null>(await request('/server/muon/identity', {}, ONESHOT_TIMEOUT_MS))
-      another = !!suffix && typeof identity?.suffix === 'string' && identity.suffix.toLowerCase() !== suffix.toLowerCase()
+      another = (!!suffix && typeof identity?.suffix === 'string' && identity.suffix.toLowerCase() !== suffix.toLowerCase()) ||
+        (!!id && typeof identity?.endpoint_id === 'string' && identity.endpoint_id.toLowerCase() !== id.toLowerCase())
       if (!another && typeof identity?.endpoint_id === 'string') found = identity.endpoint_id
     } catch { /* not known: a stop's answer from there stays unproven */ }
     // Asked on every look: the address can be another printer's by now.

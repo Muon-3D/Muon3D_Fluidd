@@ -459,3 +459,36 @@ describe('another printer at the address', () => {
     hosted.route = null
   })
 })
+
+describe('a chosen printer', () => {
+  const CHOSEN = 'ab'.repeat(32)
+  afterEach(() => { vi.unstubAllGlobals(); hosted.route = null })
+
+  it('says that another printer answers where the full id is another, and offers no start', async () => {
+    vi.clearAllMocks()
+    resetSetupState()
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ result: { suffix: '8987', endpoint_id: 'cd'.repeat(32) } }) })))
+    const wrapper = mountPage({ id: '8987', printer: CHOSEN })
+    await settled(wrapper)
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-other-there"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
+    expect((wrapper.vm as any).wayClient).toBeNull()
+    expect(client.start).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('a device on the network with a copied id gets no set-up from this page: no start, no walk, nothing posted', async () => {
+    vi.clearAllMocks()
+    resetSetupState()
+    hosted.route = { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }
+    const wrapper = mountPage({ id: '8987', printer: CHOSEN })
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
+    expect(hosted.lan.start).not.toHaveBeenCalled()
+    expect(client.post).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+})
