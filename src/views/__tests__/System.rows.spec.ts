@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { shallowMount } from '@vue/test-utils'
+import VueRouter from 'vue-router'
+import System from '@/views/System.vue'
+
+vi.mock('@/api/socketActions', () => {
+  const calls: Record<string, unknown> = {}
+  return { SocketActions: new Proxy({}, { get: (_, name: string) => (calls[name] ??= vi.fn()) }) }
+})
+vi.mock('@/services/printer-pages', async original => ({ ...await original<Record<string, unknown>>(), activeSlug: () => 'walnut', isActiveSlug: () => true }))
+
+/** The page as it is drawn, for what a press on its rows does (KAN-15200). */
+function show () {
+  const heaters = [{ name: 'extruder', key: 'extruder', prettyName: 'Extruder', temperature: 210, target: 0 }]
+  const printer = { info: {}, heaters: { available_heaters: ['extruder'] }, extruder: heaters[0], print_stats: { state: 'standby' }, idle_timeout: { state: 'Ready' } }
+  const state = {
+    printer: { printer },
+    server: { info: { klippy_state: 'ready' }, system_info: {} },
+    socket: { open: true, stalled: false },
+    charts: {},
+    config: { apiUrl: 'http://walnut.local', instances: [], uiSettings: { general: {} } }
+  }
+  const getters: Record<string, unknown> = {
+    'socket/getConnectionState': true,
+    'printer/getKlippyReady': true,
+    'printer/getKlippyConnected': true,
+    'printer/getPrinterState': 'ready',
+    'printer/getHeaters': heaters,
+    'server/componentSupport': () => false,
+    'server/getIsMinApiVersion': () => false,
+    'config/getDisplayName': 'Walnut'
+  }
+  return shallowMount(System, {
+    computed: { isMobileViewport: () => false, factTiles: () => [], bars: () => [], health: () => ({ tone: '', text: '' }), boards: () => [], activity: () => [], hostFacts: () => [], networkingFacts: () => [] },
+    router: new VueRouter(),
+    mocks: {
+      $store: { state, getters, dispatch: vi.fn(), commit: vi.fn() },
+      $httpClient: { get: vi.fn(async () => ({ status: 404 })), post: vi.fn() },
+      $confirm: vi.fn(),
+      $waits: {}
+    },
+    stubs: ['router-link', 'v-menu', 'frame-icon', 'tone-pill']
+  })
+}
+
+afterEach(() => { vi.restoreAllMocks() })
+
+describe('KAN-15200: a press where the rows have just moved', () => {
+  it('"Keep it on" counts at once, "Shut down now" beside it does not', async () => {
+    const page = show()
+    const vm = page.vm as any
+    vm.coolingFor = { name: 'Walnut', target: vm.target }
+    vm.$set(vm.runs, 'shutdown', { phase: 'cooling', title: 'Cooling the hotend: 210 °C', line: '', startedAt: 0 })
+    await vm.$nextTick()
+    await page.find('[data-tid="system-shutdown-now"]').trigger('click')
+    expect(vm.question).toBeNull()
+    await page.find('[data-tid="system-keep-on"]').trigger('click')
+    expect(vm.runs.shutdown.line).toBe('You called it off, so Walnut stays on.')
+    page.destroy()
+  })
+})

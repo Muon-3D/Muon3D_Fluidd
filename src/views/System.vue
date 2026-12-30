@@ -146,7 +146,7 @@
                   type="button"
                   class="cbtn cbtn--sm"
                   data-tid="system-keep-on"
-                  @click="aimed($event) && keepItOn()"
+                  @click="keepItOn"
                 >
                   {{ keepItOnWords }}
                 </button>
@@ -1043,7 +1043,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /**
    * A finger presses what was there when it set out. For as long as the yes takes nothing after it appears, no button that
-   * restarts, shuts down, stops or calls off takes a press after the rows have moved: another one may lie there now.
+   * restarts, shuts down or stops takes a press after the rows have moved: another one may lie there now. "Keep it on" takes
+   * it at once: it changes nothing at the printer.
    */
   aimed (press: { timeStamp: number }): boolean {
     return this.pressTime(press) - this.movedAt >= YES_WAITS_MS
