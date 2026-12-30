@@ -259,6 +259,7 @@
 import { heaterText, liveHeater } from '@/services/heater'
 import { Component, Mixins, Ref, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
+import { KLIPPER_NOT_RUNNING } from '@/mixins/typed-commands'
 import FilesMixin from '@/mixins/files'
 import BrowserMixin from '@/mixins/browser'
 import { Globals } from '@/globals'
@@ -574,7 +575,10 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
       if (!this.commandControlAvailable) return 'You can only send when you can control this printer'
       return inspectTypedGcode(chip.command).onlyRecovery ? '' : 'Klipper has stopped. Restart it first'
     }
-    if (word === 'FIRMWARE_RESTART' || word === 'RESTART') return this.restartRefusal ? 'Not now. The printer must be connected, under your control, and idle.' : ''
+    if (word === 'FIRMWARE_RESTART' || word === 'RESTART') {
+      if (!this.restartRefusal) return ''
+      return this.klipperNotRunning ? KLIPPER_NOT_RUNNING : 'Not now. The printer must be connected, under your control, and idle.'
+    }
     if (!this.controlReady) return 'You can only send when Klipper is ready and you can control this printer'
     if (q.moves && this.busy) return 'Not while the printer is busy'
     if (q.homed && !this.isHomed('XYZ')) return 'Home the printer first'

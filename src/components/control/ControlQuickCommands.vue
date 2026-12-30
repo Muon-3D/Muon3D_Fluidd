@@ -65,10 +65,12 @@
         class="qc__rule"
         role="separator"
       />
-      <button
+      <!-- With Klipper not running the row is no button, so that its line can hold the link to System (KAN-15025). -->
+      <component
+        :is="r.notRunning ? 'div' : 'button'"
         v-for="r in restarts"
         :key="r.name"
-        type="button"
+        :type="r.notRunning ? undefined : 'button'"
         role="listitem"
         class="qc__row qc__row--danger"
         :class="{ 'qc__row--off': !!r.reason }"
@@ -82,10 +84,23 @@
         />
         <span class="qc__text">
           <b>{{ r.label }}</b>
-          <small v-if="r.reason">{{ r.reason }}</small>
+          <!-- Whenever a reason shows, it has the room of the longer words, and keeps it once they have shown: no row below moves under a finger. -->
+          <small
+            v-if="r.reason || roomKept"
+            class="qc__restart-reason"
+            :data-room="notRunningWords"
+          >
+            <span v-if="r.notRunning">Klipper isn't running. Restart it under <a
+              class="qc__system"
+              :href="systemLink"
+              data-tid="quick-system"
+              @click.prevent.stop="$router.push(systemLink)"
+            >System</a>, with "Restart Klipper service".</span>
+            <span v-else>{{ r.reason }}</span>
+          </small>
         </span>
         <kbd>{{ r.name }}</kbd>
-      </button>
+      </component>
     </div>
     <p
       v-if="commandRefusal"
@@ -143,12 +158,13 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import MacroRunMixin from '@/mixins/macro-run'
 import type { ShownMacro } from '@/mixins/macros'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { restartReason } from '@/services/quick-actions/model'
+import { KLIPPER_NOT_RUNNING } from '@/mixins/typed-commands'
 import {
   RESTART_COMMANDS, coveredElsewhere, quickCommandIcon, quickCommandLabel, quickCommandReason
 } from '@/services/control/quick-commands'
@@ -178,6 +194,8 @@ interface QuickCommand {
 export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
   readonly TOP = 5
   all = false
+  readonly notRunningWords = KLIPPER_NOT_RUNNING
+  roomKept = false
 
   get commands (): QuickCommand[] {
     const byScore = (a: ShownMacro, b: ShownMacro) => b.score - a.score || a.name.localeCompare(b.name)
@@ -212,7 +230,17 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
   }
 
   get restarts () {
-    return RESTART_COMMANDS.map(r => ({ ...r, reason: restartReason(this.restartRefusal) }))
+    const reason = restartReason(this.restartRefusal)
+    return RESTART_COMMANDS.map(r => ({ ...r, reason, notRunning: reason === KLIPPER_NOT_RUNNING }))
+  }
+
+  get systemLink (): string {
+    return scopedPath('/system', activeSlug())
+  }
+
+  @Watch('restarts', { immediate: true })
+  onRestarts () {
+    if (this.restarts.some(r => r.notRunning)) this.roomKept = true
   }
 
   runCommand (c: QuickCommand) {
@@ -290,6 +318,23 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
   }
 
   .qc__rule + .qc__row { border-top: 0; }
+
+  // The words shown and the longer ones share one cell, so the line is as tall as the taller.
+  .qc__restart-reason[data-room] {
+    display: grid;
+
+    > span, &::after { grid-area: 1 / 1; }
+
+    &::after {
+      content: attr(data-room);
+      visibility: hidden;
+    }
+  }
+
+  .qc__system {
+    color: var(--m3d-accent);
+    text-decoration: underline;
+  }
 
   .qc__row--danger {
     b, .frame-icon { color: var(--m3d-danger); }

@@ -554,7 +554,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
 
   /** The System page asks, checks and says how it goes (KAN-13065). */
   hostCommand (what: 'reboot' | 'shutdown', target = this.paletteTarget()): boolean {
-    this.commandRefusal = target !== this.paletteTarget() ? 'Not sent. The selected printer changed. Try again.' : this.restartRefusal
+    this.commandRefusal = target !== this.paletteTarget() ? 'Not sent. The selected printer changed. Try again.' : this.busyRefusal
     if (this.commandRefusal) return false
     askOnSystemPage(what === 'reboot' ? 'computer' : 'shutdown')
     this.go(scopedPath('/system', activeSlug()))

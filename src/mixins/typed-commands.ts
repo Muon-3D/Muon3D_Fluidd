@@ -12,6 +12,7 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { CHECKING_RIGHTS, checkingRightsFor, grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import { recoveryState, updateUnderWay } from '@/services/recovery/state'
 
 /** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
 export function commandControlAvailableFor (store: { state: { config?: { apiUrl?: string } }; getters: Record<string, any> }): boolean {
@@ -48,6 +49,8 @@ function rightsPending (flags: ControlFlags, apiUrl?: string): boolean {
 }
 
 export const NO_CONTROL = 'Connect to a printer you can control first.'
+
+export const KLIPPER_NOT_RUNNING = 'Klipper isn\'t running. Restart it under System, with "Restart Klipper service".'
 
 /** Typed entry points share this preflight/send path; panel-generated G-code stays in StateMixin. */
 @Component
@@ -101,7 +104,24 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     return `Not sent. Klipper has ${how}. Only ${RECOVERY_COMMANDS.slice(0, -1).join(', ')} and ${RECOVERY_COMMANDS[RECOVERY_COMMANDS.length - 1]} work until it restarts.`
   }
 
+  /**
+   * Moonraker has said Klipper is disconnected, this person may go to System, and neither the automatic recovery nor an
+   * update is at it. The defaults after a load or a reconnect (not connected, no state) are not Moonraker saying so (KAN-15025).
+   */
+  get klipperNotRunning (): boolean {
+    return this.commandControlAvailable && this.klippyConnected === false &&
+      (this.klippyState ?? '').toLowerCase() === 'disconnected' &&
+      recoveryState.phase !== 'waiting' && recoveryState.phase !== 'restarting' && !updateUnderWay(this.$store)
+  }
+
+  /** Where `busyRefusal` refuses a Klipper restart, and only there: other words when Klipper is not running. */
   get restartRefusal (): string {
+    const refusal = this.busyRefusal
+    return refusal && this.klipperNotRunning ? KLIPPER_NOT_RUNNING : refusal
+  }
+
+  /** Why nothing may restart now, the printer's host included. */
+  get busyRefusal (): string {
     if (!this.commandControlAvailable) return `Not sent. ${this.noControlReason}`
     if (this.klippyHalted) return ''
     // The rule updates use: running a script with no print does not always show as busy (after a cancelled print).
