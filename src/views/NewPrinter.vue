@@ -228,7 +228,7 @@ import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { SetupVisit, frontPage, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
 import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
@@ -379,11 +379,16 @@ export default class NewPrinter extends Vue {
   }
 
   get canOpenPrinterPage (): boolean {
-    return this.route?.kind === 'origin' || !!this.listPage
+    return this.route?.kind === 'origin' ? !!ownPage(this.itself) : !!this.listPage
+  }
+
+  /** The printer of this link. */
+  get itself (): SetupPrinter {
+    return { name: setupState.state?.printer?.name, suffix: this.id }
   }
 
   openPrinterPage () {
-    if (this.route?.kind === 'origin') openOwnPage()
+    if (this.route?.kind === 'origin') openOwnPage(this.itself)
     else if (this.listPage) this.$router.push(this.listPage).catch(() => undefined)
   }
 
@@ -404,7 +409,7 @@ export default class NewPrinter extends Vue {
       this.$router.replace(this.normalPage).catch(() => undefined)
     } else if (this.route?.kind === 'origin') {
       this.asking = true
-      this.asking = await moveToNormalPage()
+      this.asking = await moveToNormalPage(this.itself)
     }
   }
 
@@ -437,7 +442,7 @@ export default class NewPrinter extends Vue {
 
   /** The printer's own page: a plain link that loads Control fresh, as /setup's "Open" does. */
   get printerUrl (): string {
-    return new URL(import.meta.env.BASE_URL || '/', window.location.href).href
+    return ownPage(this.itself) ?? frontPage().href
   }
 
   get viaHotspot (): boolean {

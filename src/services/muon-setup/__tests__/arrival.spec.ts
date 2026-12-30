@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage } from '../arrival'
+import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage } from '../arrival'
 import { atWork } from '../waiting'
 import type { SetupLocal } from '../state'
 import type { SetupState } from '../types'
 
 const known = vi.hoisted(() => ({ list: [] as unknown[] }))
-vi.mock('@/services/printer-pages', () => ({ knownPrinters: () => known.list, printerPath: (slug: string) => `/${slug}` }))
+vi.mock('@/services/printer-pages', async importOriginal => ({ ...await importOriginal<object>(), knownPrinters: () => known.list }))
 
 const local = (patch: Partial<SetupLocal> = {}): SetupLocal =>
   ({ clientId: 'me', droveSetup: false, changingWifi: false, joinRev: null, claimed: false, tokens: {}, ...patch })
 const said = (state: string, patch: Record<string, unknown> = {}) => ({ state, driver: null, ...patch }) as unknown as SetupState
 const mine = { kind: 'web', client_id: 'me' }
 const other = { kind: 'phone', client_id: 'other' }
+const mallow = { name: 'Mallow', suffix: '8A7F' }
 
 describe('what a set-up page is, visit by visit', () => {
   it('a printer found set up on arrival is set up already, also in a tab that set one up before', () => {
@@ -87,7 +88,7 @@ describe('the page the list opens for a printer', () => {
 
   it('does not move somebody who has gone to another page while the printer was asked', async () => {
     const location = at()
-    expect(await moveToNormalPage(location, async () => {
+    expect(await moveToNormalPage(mallow, location, async () => {
       location.href = 'http://10.42.0.1/walnut'
       return new Response('{}')
     })).toBe(false)
@@ -96,8 +97,25 @@ describe('the page the list opens for a printer', () => {
 
   it('on the page\'s own address takes this page\'s place, so Back does not return to it', async () => {
     const location = at()
-    expect(await moveToNormalPage(location, async () => new Response('{}'))).toBe(true)
+    expect(await moveToNormalPage(mallow, location, async () => new Response('{}'))).toBe(true)
     expect(location.replace).toHaveBeenCalledWith('http://10.42.0.1/')
+  })
+
+  // There the front page is the list of every printer.
+  it('on the name every printer answers to: goes to this one\'s page, and asks the printer at the address', async () => {
+    const location = { href: 'http://muon3d.local/setup', replace: vi.fn() }
+    const ask = vi.fn(async () => new Response('{}'))
+    expect(await moveToNormalPage(mallow, location, ask)).toBe(true)
+    expect(ask.mock.calls[0]).toEqual(['http://muon3d.local/server/info', expect.anything()])
+    expect(location.replace).toHaveBeenCalledWith('http://muon3d.local/mallow-8a7f')
+  })
+
+  it('on that name, with its four characters unknown: stays, and asks nothing', async () => {
+    const location = { href: 'http://muon3d.local/setup', replace: vi.fn() }
+    const ask = vi.fn(async () => new Response('{}'))
+    expect(await moveToNormalPage({ name: 'Mallow', suffix: '' }, location, ask)).toBe(false)
+    expect(ask).not.toHaveBeenCalled()
+    expect(location.replace).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -105,7 +123,7 @@ describe('the page the list opens for a printer', () => {
     ['does not answer', async () => { throw new TypeError('gone') }]
   ])('stays where the printer %s', async (_, ask) => {
     const location = at()
-    expect(await moveToNormalPage(location, ask as typeof fetch)).toBe(false)
+    expect(await moveToNormalPage(mallow, location, ask as typeof fetch)).toBe(false)
     expect(location.replace).not.toHaveBeenCalled()
   })
 })
@@ -147,7 +165,18 @@ describe('whether the printer in set-up may be moving', () => {
 
   it('opens the printer\'s own page so that Back leads to the set-up again', () => {
     const location = { href: 'http://10.42.0.1/printers/new/8a7f', assign: vi.fn() }
-    openOwnPage(location)
+    openOwnPage(mallow, location)
     expect(location.assign).toHaveBeenCalledWith('http://10.42.0.1/')
+  })
+
+  it('on the name every printer answers to, that page is under its own four characters; without them there is none', () => {
+    const location = { href: 'http://muon3d.local/printers/new/8a7f', assign: vi.fn() }
+    openOwnPage(mallow, location)
+    expect(location.assign).toHaveBeenCalledWith('http://muon3d.local/mallow-8a7f')
+    expect(ownPage({ name: null, suffix: '8a7f' }, location.href)).toBe('http://muon3d.local/m1-8a7f')
+    location.assign.mockClear()
+    openOwnPage({ name: 'Mallow', suffix: '' }, location)
+    expect(location.assign).not.toHaveBeenCalled()
+    expect(ownPage({ name: 'Mallow', suffix: '' }, location.href)).toBeNull()
   })
 })

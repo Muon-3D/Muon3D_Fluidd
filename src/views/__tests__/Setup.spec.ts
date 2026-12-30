@@ -27,7 +27,13 @@ vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client }))
 
 const move = vi.hoisted(() => vi.fn(async () => false))
 const openOwn = vi.hoisted(() => vi.fn())
-vi.mock('@/services/muon-setup/arrival', async importOriginal => ({ ...await importOriginal<object>(), moveToNormalPage: move, openOwnPage: openOwn }))
+const its = vi.hoisted(() => ({ page: `${window.location.origin}/` as string | null }))
+vi.mock('@/services/muon-setup/arrival', async importOriginal => ({
+  ...await importOriginal<object>(),
+  moveToNormalPage: move,
+  openOwnPage: openOwn,
+  ownPage: () => its.page
+}))
 
 const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
 vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: loadLocale }))
@@ -56,6 +62,7 @@ describe('the /setup page shell', () => {
   })
 
   afterEach(() => {
+    its.page = `${window.location.origin}/`
     vi.restoreAllMocks()
   })
 
@@ -158,7 +165,23 @@ describe('the /setup page shell', () => {
     expect(moving.props('canOpen')).toBe(true)
     expect(button(wrapper)).toBe(false)
     moving.vm.$emit('open')
-    expect(openOwn).toHaveBeenCalledTimes(1)
+    expect(openOwn).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })
+  })
+
+  it('names no page to open where this address has none for this printer, and the key all the same', async () => {
+    its.page = null
+    setupState.state = calibrating()
+    const wrapper = await mount()
+    const moving = wrapper.findComponent(SetupMoving)
+    expect([moving.props('canOpen'), moving.props('keyOpen')]).toEqual([false, true])
+  })
+
+  it('a finished printer: the move and "Open" lead to that printer\'s page', async () => {
+    its.page = 'http://muon3d.local/walnut-8987'
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+    expect(move).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })
+    expect(openLink(wrapper).attributes('href')).toBe('http://muon3d.local/walnut-8987')
   })
 
   it('says it for the whole step; unanswered, it names no page and no key', async () => {

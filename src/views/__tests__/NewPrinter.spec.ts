@@ -542,7 +542,7 @@ describe('a printer that is set up already', () => {
   it('at the page\'s own address: moves to its own page', async () => {
     listed.moves.mockImplementationOnce(() => new Promise<boolean>(() => {}))
     const { wrapper } = await open({ kind: 'origin', suffix: '8987' })
-    expect(listed.moves).toHaveBeenCalledTimes(1)
+    expect(listed.moves.mock.calls).toEqual([[{ name: 'Mallow', suffix: '8987' }]])
     expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
     expect(stop(wrapper)).toBe(false)
     wrapper.destroy()

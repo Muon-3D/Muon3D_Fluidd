@@ -12,6 +12,9 @@ import { MOCK_PORT } from '../ports'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
 
+/** The name every printer answers to: its front page is the list of them all. */
+const SHARED = 'http://muon3d.local'
+
 /** Pictures for a review: only with SHOT_DIR. */
 const shot = async (page: Page, name: string) => {
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}-${test.info().project.name}.png` })
@@ -416,6 +419,16 @@ test.describe('a set-up page\'s address, typed or bookmarked', () => {
       })
     }
 
+    test(`${SHARED}${path} on a finished printer: that printer's own page with the stop, not the list`, async ({ page }) => {
+      await servedByNewPrinter(page, finished(), SHARED)
+      await page.goto(`${SHARED}${path}`)
+      await ready(page)
+      await expect(page).toHaveURL(`${SHARED}/mallow-8a7f`, { timeout: 30_000 })
+      await ready(page)
+      await expect(page.locator('[data-tid="estop"]:visible').first()).toBeVisible()
+      await shot(page, `8-moved-shared${path.replace(/\//g, '-')}`)
+    })
+
     test(`${path} on a new printer: its set-up, with no stop button`, async ({ page }) => {
       const { printer } = await servedByNewPrinter(page)
       await page.goto(`${HOTSPOT}${path}`)
@@ -428,15 +441,16 @@ test.describe('a set-up page\'s address, typed or bookmarked', () => {
 })
 
 test.describe('while the printer in set-up calibrates', () => {
-  for (const path of ['/setup', '/printers/new/8a7f']) {
-    test(`${path} says it may move, shows no stop of its own, and opens the printer's page with the stop`, async ({ page }) => {
+  for (const from of [`${HOTSPOT}/setup`, `${HOTSPOT}/printers/new/8a7f`, `${SHARED}/setup`, `${SHARED}/printers/new/8a7f`]) {
+    const { origin, pathname: path } = new URL(from)
+    test(`${origin === HOTSPOT ? path : from} says it may move, shows no stop of its own, and opens the printer's page with the stop`, async ({ page }) => {
       const printer = new NewPrinter()
       printer.ask({ who: 'phone', method: 'POST', path: `${SETUP}/language`, args: { code: 'en', rev: 1 } })
       printer.press()
       // Somebody started the self-test at the printer's screen.
       Object.assign(printer.doc, { cursor: 'ready', op: { kind: 'ready_item', item: 'self_test', id: 'op_1', started: 1, phase: 'running', progress: null } })
-      await servedByNewPrinter(page, printer)
-      await page.goto(`${HOTSPOT}${path}`)
+      await servedByNewPrinter(page, printer, origin)
+      await page.goto(from)
       await ready(page)
       await expect(page.getByTestId('setup-moving')).toContainText('The printer may move and heat up now. To stop it, open the printer page.')
       await expect(page.getByTestId('setup-estop')).toHaveCount(0)
@@ -448,10 +462,10 @@ test.describe('while the printer in set-up calibrates', () => {
       await shot(page, `9-moving-320${path.replace(/\//g, '-')}`)
       await page.setViewportSize(wide)
       await page.getByTestId('setup-moving-open').click()
-      await expect(page).toHaveURL(/mallow-8a7f/, { timeout: 30_000 })
+      await expect(page).toHaveURL(`${origin}/mallow-8a7f`, { timeout: 30_000 })
       await ready(page)
       await expect(page.locator('[data-tid="estop"]:visible').first()).toBeVisible()
-      await expect(page).toHaveURL(/mallow-8a7f/)
+      await expect(page).toHaveURL(`${origin}/mallow-8a7f`)
     })
   }
 })

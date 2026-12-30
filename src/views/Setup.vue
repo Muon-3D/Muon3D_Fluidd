@@ -50,7 +50,7 @@
       <setup-moving
         v-if="moving"
         class="muon-setup__moving"
-        :can-open="answers"
+        :can-open="answers && !!itsPage"
         :key-open="answers"
         @open="openPrinterPage"
       />
@@ -154,7 +154,8 @@ import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, mayBeMoving, moveToNormalPage, openOwnPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { statedSuffix } from '@/services/muon-setup/waiting'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
 /** The reconnect banner shows after 2 s without the printer (05 §4)... */
@@ -224,7 +225,7 @@ export default class Setup extends Vue {
     // Set up, and not by this visit: the page is no set-up's, and the printer's own page takes its place.
     if (this.visitIs === 'set-up-already' && !this.leaving) {
       this.leaving = true
-      this.leaving = await moveToNormalPage()
+      this.leaving = await moveToNormalPage(this.itself)
     }
   }
 
@@ -247,8 +248,18 @@ export default class Setup extends Vue {
     await this.onVisitFacts()
   }
 
+  /** The printer this page came from, by the state it gave. */
+  get itself (): SetupPrinter {
+    return { name: this.state?.printer?.name, suffix: statedSuffix(this.state) }
+  }
+
+  /** Its normal page. Null where this address has none for it. */
+  get itsPage (): string | null {
+    return ownPage(this.itself)
+  }
+
   openPrinterPage () {
-    openOwnPage()
+    openOwnPage(this.itself)
   }
 
   /** Set up already, and this address cannot open its page: said here, with the stop. */
@@ -287,7 +298,7 @@ export default class Setup extends Vue {
    * a captive-portal window ignores new windows, so no target.
    */
   get fluiddUrl (): string {
-    return new URL(import.meta.env.BASE_URL || '/', window.location.href).href
+    return this.itsPage ?? frontPage().href
   }
 
   get pageLanguage (): string {
