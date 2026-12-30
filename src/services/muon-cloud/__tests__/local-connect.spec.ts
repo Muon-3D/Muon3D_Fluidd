@@ -247,6 +247,29 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
   })
 
   it.each([
+    ['one still running when the person goes to All printers', true, false],
+    ['one the automatic move made', false, true]
+  ])('says nothing for an open nobody asked for of a printer not set up: %s', async (_which, unasked, moved) => {
+    const { installSetupFirst, noteFoundNew, printerIsReady } = await import('@/services/muon-setup/waiting')
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(false)
+    const router = { push: vi.fn(async () => {}), onReady: vi.fn(), afterEach: vi.fn(), currentRoute: { path: '/printers/new/367a' } }
+    installSetupFirst({ router: router as never, apiUrl: () => printer.apiUrl, suffixAt: async () => '367a' })
+    noteFoundNew(printer.apiUrl, '367a')
+    activationState.error = null
+    try {
+      const open = activateLocalPrinter(printer, null, undefined, undefined, unasked, moved ? { signal: new AbortController().signal, taken: false } : undefined)
+      // "Not now", while it is still under way.
+      router.currentRoute.path = '/'
+      expect(await open).toBe(false)
+      expect(activationState.error).toBeNull()
+    } finally {
+      printerIsReady(printer.apiUrl)
+    }
+  })
+
+  it.each([
     [{ name: 'fluidd' }, 'the printer'],
     [{ name: 'fluidd', ownName: 'Walnut' }, 'Walnut']
   ])('never calls a printer by the apps\' own word: %o', async (names, said) => {

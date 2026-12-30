@@ -1777,6 +1777,7 @@ src/services/muon-cloud/__tests__/local-connect.spec.ts :: offers no page for th
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports a failed open even if the printer was new
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports failure, with no printer page to offer, when Moonraker never answers
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports success for a printer that wants a password, so its login page shows
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: says nothing for an open nobody asked for of a printer not set up: %s
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: says the printer is not answering, and offers no page, when the browser let the request out
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: skips the printer's own hotspot address, which sorts first
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: takes a request that waits out the time limit as unanswered, unless the prompt is still open

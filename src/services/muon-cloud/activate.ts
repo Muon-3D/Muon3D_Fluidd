@@ -10,6 +10,7 @@
 import Vue from 'vue'
 import store from '@/store'
 import { spokenName } from '@/services/control/real-name'
+import { waitsForSetup } from '@/services/muon-setup/waiting'
 import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
 import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
@@ -655,7 +656,7 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
     move?.signal.addEventListener('abort', cancel)
     timer = setTimeout(() => {
       if (mine === generation) {
-        if (!unasked) {
+        if (!unasked && !(move && waitsForSetup(instance.apiUrl, openingId))) {
           activationState.error = `${instance.name || instance.apiUrl} didn't open within ${LOCAL_OPEN_TIMEOUT_MS / 1000} seconds. ` +
             'The printer may be restarting: wait a moment, then try again.'
         }
@@ -682,7 +683,9 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     activationState.choose = null
     activationState.mismatch = null
   }
-  const say = (line: string) => { if (!unasked) activationState.error = line }
+  // Nobody asked for it, and the printer is known not to be set up yet: its card says that, and no failed open does.
+  const quiet = () => (unasked || !!move) && waitsForSetup(instance.apiUrl, printerId ?? instance.endpointId)
+  const say = (line: string) => { if (!unasked && !quiet()) activationState.error = line }
   if (!unasked) {
     // A cloud switch this one replaces no longer says it is opening.
     activationState.switching = null
@@ -777,11 +780,11 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
         if (config.localRefusal) {
           localSession.instance = null
           // Nobody waits for the page's own search, so nobody else would say it.
-          if (unasked) activationState.error = `Could not connect to ${spokenName(instance.name, instance.ownName)}.`
+          if (unasked && !quiet()) activationState.error = `Could not connect to ${spokenName(instance.name, instance.ownName)}.`
           throw new PrinterAccessRefused()
         }
         // A dropped network is not the printer's doing (KAN-9446).
-        activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${spokenName(instance.name, instance.ownName)}.`
+        if (!quiet()) activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${spokenName(instance.name, instance.ownName)}.`
         localSession.instance = null
       } else if (unasked) clearLines()
       return connected
