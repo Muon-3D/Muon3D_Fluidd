@@ -9,7 +9,9 @@ const tileFor = (state: string, cloud: unknown) => ({
 
 const mount = (state: string, cloud: unknown) => shallowMount(PrinterTileCard, {
   propsData: { tile: tileFor(state, cloud), variant: 'card' },
-  stubs: { 'v-menu': true, 'v-list': true, 'v-list-item': true, 'v-list-item-title': true }
+  stubs: { 'v-menu': true, 'v-list': true, 'v-list-item': true, 'v-list-item-title': true },
+  // The app always has i18n; the tile of a printer not set up yet names its one button through it.
+  mocks: { $t: (key: string) => key }
 })
 
 const primary = (w: ReturnType<typeof mount>) => w.find('[data-tid="card-action-primary"]')
