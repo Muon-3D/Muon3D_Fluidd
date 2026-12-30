@@ -16,8 +16,9 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { nearbyStopOffered } from '@/services/recovery/nearby-stop'
 import StopMenu from '@/components/layout/StopMenu.vue'
-import { emergencyStop, stopName } from '@/services/control/emergency-stop'
+import { emergencyStop, stopName, stopState } from '@/services/control/emergency-stop'
 import { headerStopMode } from '@/services/control/header-stop-mode'
+import { onLoadingPage } from '@/services/control/loading-page'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { activeSlug } from '@/services/printer-pages'
 
@@ -52,7 +53,12 @@ export default class NearbyStop extends Vue {
 
   /** The top bar already has this printer's stop: one is enough (KAN-13215). */
   get stopInBar (): boolean {
-    return headerStopMode(this.$route, { open: !!activeSlug() || !!deferred.printer, foreign: false }) !== 'none'
+    return headerStopMode(this.$route, {
+      open: !!activeSlug() || !!deferred.printer,
+      foreign: false,
+      loading: onLoadingPage(),
+      stopping: stopState.phase !== 'idle'
+    }) !== 'none'
   }
 
   printerName (): string {

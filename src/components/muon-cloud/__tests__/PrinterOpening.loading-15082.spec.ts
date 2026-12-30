@@ -11,7 +11,7 @@ import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothWay, keyOf } from '@/services/muon-cloud/bluetooth-way'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
-import { loadingPage } from '@/services/control/loading-page'
+import { forgetLoadingClock, loadingPage } from '@/services/control/loading-page'
 
 const page = vi.hoisted(() => ({ state: null as any }))
 vi.mock('@/services/printer-pages', async () => {
@@ -52,6 +52,7 @@ function reset () {
   activationState.pairing = null
   activationState.error = null
   foreignRegistry.unreadable = false
+  forgetLoadingClock()
 }
 
 beforeEach(reset)

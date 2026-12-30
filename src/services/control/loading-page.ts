@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { WAIT_SAYS_MS } from '@/services/connection/view'
 
 /**
  * Whether a loading page stands instead of the printer's page (KAN-15082): the top bar then has no emergency stop. Jack,
@@ -6,21 +7,59 @@ import Vue from 'vue'
  *
  * The loading screens say so themselves (PrinterOpening.vue, ConnectingScreen.vue), for as long as they stand. Counted
  * by who says it, so that one screen taking over from another cannot clear what the new one has said.
+ *
+ * KAN-15084: one clock per open, from the first loading screen for a printer. WAIT_SAYS_MS later the stop is back in the
+ * bar and the loading screens say their words, whichever of them stands by then. Another printer starts a new clock; the
+ * printer's page (or any other page) standing ends it.
  */
-export const loadingPage = Vue.observable({ count: 0, pageStands: false })
+export const loadingPage = Vue.observable({ count: 0, pageStands: false, waitedOut: false })
 
 /**
  * Whether the top bar treats this moment as a loading page. Once the printer's page itself stands (App.vue says so), a
  * count left over by a screen that never cleared what it said cannot take the stop away from that page.
  */
 export function onLoadingPage (): boolean {
-  return loadingPage.count > 0 && !loadingPage.pageStands
+  // To keep the stop away while the Bluetooth spinner turns, the last term would be:
+  // (!loadingPage.waitedOut || bluetoothWay.phase === 'connecting')
+  return loadingPage.count > 0 && !loadingPage.pageStands && !loadingPage.waitedOut
 }
+
+// The page stands: the open is over. Not `sync`: a page that stands for no more than a step of a change restarts nothing.
+new Vue().$watch(() => loadingPage.pageStands, stands => { if (stands) forgetLoadingClock() })
 
 const showing = new Set<object>()
 
-export function setLoadingPage (screen: object, loading: boolean): void {
-  if (loading) showing.add(screen)
-  else showing.delete(screen)
+/** `printer`: every name the screen has for its printer (its id, its page's slug); one in common is the same printer. */
+export function setLoadingPage (screen: object, loading: boolean, printer: Array<string | null | undefined> = []): void {
+  if (loading) {
+    joinClock(printer)
+    showing.add(screen)
+  } else showing.delete(screen)
   loadingPage.count = showing.size
+}
+
+const clockOf = new Set<string>()
+let clock: ReturnType<typeof setTimeout> | null = null
+
+function joinClock (printer: Array<string | null | undefined>) {
+  const names = printer.map(name => (name ?? '').toLowerCase())
+    .filter(Boolean)
+  // An id learned, or a slug changed, part way through an open: the other name still says which printer it is.
+  if (clock === null || (names.length && !names.some(name => clockOf.has(name)))) {
+    forgetLoadingClock()
+    clock = setTimeout(() => { loadingPage.waitedOut = true }, WAIT_SAYS_MS)
+  }
+  for (const name of names) clockOf.add(name)
+}
+
+/** Whether the clock that has run out is this printer's: a screen that is not loading joins none, and takes no other's. */
+export function waitedFor (printer: Array<string | null | undefined>): boolean {
+  return loadingPage.waitedOut && printer.some(name => !!name && clockOf.has(name.toLowerCase()))
+}
+
+export function forgetLoadingClock (): void {
+  if (clock !== null) clearTimeout(clock)
+  clock = null
+  clockOf.clear()
+  loadingPage.waitedOut = false
 }

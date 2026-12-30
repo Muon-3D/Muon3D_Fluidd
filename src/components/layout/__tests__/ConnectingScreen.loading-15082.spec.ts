@@ -6,7 +6,7 @@ import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { localSession } from '@/services/muon-cloud/local-session'
-import { loadingPage } from '@/services/control/loading-page'
+import { forgetLoadingClock, loadingPage } from '@/services/control/loading-page'
 import ConnectingScreen from '../ConnectingScreen.vue'
 
 vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
@@ -46,6 +46,7 @@ beforeEach(() => { localSession.refused = null })
 afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.destroy()
   localSession.refused = null
+  forgetLoadingClock()
 })
 
 describe('KAN-15082 when the connecting screen is a loading page', () => {

@@ -13,7 +13,7 @@ import { WAIT_SAYS_MS } from '@/services/connection/view'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothWay, keyOf } from '@/services/muon-cloud/bluetooth-way'
-import { loadingPage } from '@/services/control/loading-page'
+import { forgetLoadingClock, loadingPage } from '@/services/control/loading-page'
 import * as stopping from '@/services/control/emergency-stop'
 import { bar, hasStop } from '@/components/layout/__tests__/waiting-bar'
 
@@ -30,7 +30,7 @@ vi.mock('@/services/printer-pages', async () => {
     openChosen: vi.fn(),
     printerPagesState: page.state,
     nameOnPage: () => 'Maple',
-    printerOnPage: () => ({ kind: 'cloud', printerId: 'p1' }),
+    printerOnPage: (slug: string) => ({ kind: 'cloud', printerId: slug === 'oak-1a2b' ? 'p2' : 'p1' }),
     resolveSlug: () => ({ kind: 'cloud', printerId: 'p1' })
   }
 })
@@ -68,6 +68,7 @@ function reset () {
   activationState.switching = null
   activationState.pairing = null
   activationState.error = null
+  forgetLoadingClock()
 }
 
 beforeEach(() => {

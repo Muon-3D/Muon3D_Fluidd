@@ -414,7 +414,6 @@ import BluetoothWay from './BluetoothWay.vue'
 import PrinterRouteProblem from './PrinterRouteProblem.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
-import { WAIT_SAYS_MS } from '@/services/connection/view'
 import { stillTryingLine } from '@/services/muon-cloud/ways-in'
 import { activationState } from '@/services/muon-cloud/activate'
 import { retryAuto } from '@/services/muon-cloud/route-choice'
@@ -435,7 +434,7 @@ import { CLOUD_NEARBY_TTL_MS, hasLiveLocalEvidence, presenceClock } from '@/serv
 import { PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
 import { discoveryState, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { openPrinter, type StopTarget } from '@/services/control/emergency-stop'
-import { setLoadingPage } from '@/services/control/loading-page'
+import { setLoadingPage, waitedFor } from '@/services/control/loading-page'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
 
 /**
@@ -581,7 +580,7 @@ export default class PrinterOpening extends Vue {
   }
 
   get spinning (): boolean {
-    return !this.overBluetooth && !this.unreadable && !this.looking && !this.choices && !this.missing && !this.refusal && !this.plain && !this.error
+    return !this.overBluetooth && !this.unreadable && !this.looking && !this.choices && !this.missing && !this.refusal && !(this.plain && !this.noNetwork) && !this.error
   }
 
   @Watch('spinning', { immediate: true })
@@ -592,30 +591,39 @@ export default class PrinterOpening extends Vue {
     this.longTimer = this.spinning ? setTimeout(() => { this.takesLong = true }, PAGE_AFTER_MS) : null
   }
 
-  /** KAN-15084: the wait for the words is over, and they have been said. */
-  waited = false
+  /** KAN-15084: the words have been said. */
   said = false
-  saysTimer: ReturnType<typeof setTimeout> | null = null
 
-  get waiting (): boolean {
-    return this.overBluetooth || (!this.unreadable && this.looking) || this.spinning
+  /** The printer, by each name this page has for it: the loading page's clock is for that printer. */
+  get clockNames (): Array<string | null | undefined> {
+    const target = printerOnPage(this.slug)
+    const id = target?.kind === 'cloud' ? target.printerId : target?.kind === 'local' ? target.instance.endpointId : null
+    return [id, this.slug]
   }
 
-  /** From when this page started waiting, for this address. */
-  @Watch('waiting', { immediate: true })
+  get told (): string {
+    return JSON.stringify([this.loading, this.clockNames])
+  }
+
+  /** Before the words are looked at, so that another printer's page never reads the last one's clock. */
+  @Watch('told', { immediate: true })
+  onTold () {
+    setLoadingPage(this, this.loading, this.clockNames)
+  }
+
   @Watch('slug')
-  countWait () {
-    if (this.saysTimer) clearTimeout(this.saysTimer)
-    this.waited = this.said = false
-    this.saysTimer = this.waiting ? setTimeout(() => { this.waited = true }, WAIT_SAYS_MS) : null
+  onAnotherAddress () {
+    this.said = false
+    setLoadingPage(this, this.loading, this.clockNames)
+    this.said = this.wordsDue
   }
 
-  /** Never over a Bluetooth choice under way. Once said, they stay for this wait. */
+  /** Never over a Bluetooth choice under way. Once said, they stay for this address. */
   get wordsDue (): boolean {
-    return this.waited && !this.overBluetooth && bluetoothWay.phase === null
+    return waitedFor(this.clockNames) && !this.overBluetooth && bluetoothWay.phase === null
   }
 
-  @Watch('wordsDue')
+  @Watch('wordsDue', { immediate: true })
   onWordsDue (due: boolean) {
     if (due) this.said = true
   }
@@ -642,14 +650,8 @@ export default class PrinterOpening extends Vue {
     return !!this.listingHelp || this.presence !== 'reconnecting'
   }
 
-  @Watch('loading', { immediate: true })
-  onLoading (loading: boolean) {
-    setLoadingPage(this, loading)
-  }
-
   beforeDestroy () {
     if (this.longTimer) clearTimeout(this.longTimer)
-    if (this.saysTimer) clearTimeout(this.saysTimer)
     openingStands.now = false
     setLoadingPage(this, false)
   }

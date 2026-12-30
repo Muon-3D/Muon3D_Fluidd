@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NearbyStop from '../NearbyStop.vue'
+import { forgetLoadingClock, setLoadingPage } from '@/services/control/loading-page'
 import { dismissStop, stopState, useStopRoutes } from '@/services/control/emergency-stop'
 
 const flushPromises = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -48,6 +49,23 @@ describe('KAN-12442 the emergency stop on the no-access screen', () => {
     const notOffered = render()
     await flushPromises()
     expect(notOffered.find('[data-tid="nearby-stop"]').exists()).toBe(false)
+  })
+
+  it('KAN-15082: on a loading page the top bar has no stop, so this one is shown', async () => {
+    const screen = {}
+    const w = mount(NearbyStop, {
+      propsData: { apiUrl: LAN, printerId: 'newt' },
+      stubs: { StopMenu },
+      mocks: { $route: { path: '/newt-1234', params: { printer: 'newt-1234' } }, $store: { getters: {} } }
+    })
+    await flushPromises()
+    expect(w.find('[data-tid="nearby-stop"]').exists()).toBe(false)
+    setLoadingPage(screen, true, ['newt'])
+    await flushPromises()
+    expect(w.find('[data-tid="nearby-stop"]').exists()).toBe(true)
+    setLoadingPage(screen, false)
+    forgetLoadingClock()
+    w.destroy()
   })
 
   it('is hidden while the answer is not in yet', async () => {

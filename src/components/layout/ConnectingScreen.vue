@@ -31,7 +31,7 @@
         eager
       />
       <h1 class="conn-screen__title">
-        {{ offline ? offlineText : shown === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
+        {{ title }}
       </h1>
       <p
         v-if="address"
@@ -126,14 +126,14 @@ import { connectedEndpointId } from '@/services/people-access/identity'
 import { noteSeen } from '@/services/control/connection-proof'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import ReconnectMixin from '@/mixins/reconnect'
-import { retryIn, WAIT_SAYS_MS } from '@/services/connection/view'
+import { retryIn } from '@/services/connection/view'
 import { tokenRefused } from '@/services/connection/token-refused'
 import { bluetoothWay } from '@/services/muon-cloud/bluetooth-way'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activeSlug, printerPagesState } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
-import { setLoadingPage } from '@/services/control/loading-page'
+import { setLoadingPage, waitedFor } from '@/services/control/loading-page'
 import type { WantedPrinter } from '@/services/muon-cloud/bluetooth-way'
 import BluetoothWay from '@/components/muon-cloud/BluetoothWay.vue'
 
@@ -154,35 +154,51 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   shownAt = Date.now()
   reportedId: string | null = null
 
-  /** KAN-15084: the wait for the words is over, and they have been said. */
-  waited = false
+  /** KAN-15084: the words have been said. */
   said = false
-  saysTimer: ReturnType<typeof setTimeout> | null = null
 
-  /** Counted from the first time the screen shows "Connecting"; the tries between do not start it over. */
-  @Watch('state', { immediate: true })
-  countWait () {
-    if (this.state !== 'connecting' || this.waited || this.saysTimer) return
-    this.saysTimer = setTimeout(() => { this.waited = true }, WAIT_SAYS_MS)
+  /** The printer, by each name this screen has for it: the loading page's clock is for that printer. */
+  get clockNames (): Array<string | null | undefined> {
+    return [cloudState.activePrinterId, this.activeInstance?.endpointId, activeSlug() ?? this.activeInstance?.apiUrl]
   }
 
-  /** Another printer: its own wait. */
+  /**
+   * A loading page to the top bar (KAN-15082): connecting, with no refusal, and not saying that this device is offline.
+   * Told before the words are looked at, so that another printer's screen never reads the last one's clock.
+   */
+  get loading (): boolean {
+    return this.shown === 'connecting' && !this.refusal && !this.offline
+  }
+
+  get told (): string {
+    return JSON.stringify([this.loading, this.clockNames])
+  }
+
+  @Watch('told', { immediate: true })
+  onTold () {
+    setLoadingPage(this, this.loading, this.clockNames)
+  }
+
+  /** Another printer: what was said was about the last one. */
   get waitingFor (): string | undefined {
     return this.activeInstance?.endpointId ?? this.activeInstance?.apiUrl
   }
 
   @Watch('waitingFor')
   onWaitingFor () {
-    if (this.saysTimer) clearTimeout(this.saysTimer)
-    this.saysTimer = null
-    this.waited = this.said = false
-    this.countWait()
+    this.said = false
+    setLoadingPage(this, this.loading, this.clockNames)
+    this.said = this.wordsDue
+  }
+
+  /** The one-shot token was refused: the printer wants a sign-in (KAN-15084). */
+  get signInAsked (): boolean {
+    return tokenRefused.now && this.$store.state.socket.connecting
   }
 
   /** Time for the words, but never over a choice the person has under way. Once said, they stay. */
   get wordsDue (): boolean {
-    const stopped = tokenRefused.now && this.$store.state.socket.connecting
-    return (this.waited || stopped) && bluetoothWay.phase === null
+    return (waitedFor(this.clockNames) || this.signInAsked) && bluetoothWay.phase === null
   }
 
   @Watch('wordsDue', { immediate: true })
@@ -193,6 +209,12 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   /** What the screen presents: "Can't reach" once it is time to say something, while the trying goes on. */
   get shown (): 'connecting' | 'unreachable' {
     return this.said ? 'unreachable' : this.state
+  }
+
+  get title (): string {
+    if (this.offline) return this.offlineText
+    if (this.shown !== 'unreachable') return `Connecting to ${this.printerName}`
+    return this.signInAsked ? `${this.printerName} asks for a sign-in` : `Can't reach ${this.printerName}`
   }
 
   get refusal () {
@@ -227,18 +249,7 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
     return this.shown === 'unreachable' || this.now - this.shownAt >= HELP_AFTER_MS
   }
 
-  /** A loading page to the top bar (KAN-15082): connecting, with no refusal. */
-  get loading (): boolean {
-    return this.shown === 'connecting' && !this.refusal
-  }
-
-  @Watch('loading', { immediate: true })
-  onLoading (loading: boolean) {
-    setLoadingPage(this, loading)
-  }
-
   beforeDestroy () {
-    if (this.saysTimer) clearTimeout(this.saysTimer)
     setLoadingPage(this, false)
   }
 

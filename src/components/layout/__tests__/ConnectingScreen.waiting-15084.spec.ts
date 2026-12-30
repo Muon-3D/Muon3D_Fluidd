@@ -9,7 +9,7 @@ import { appInit } from '@/init'
 import { WebSocketClient } from '@/plugins/socketClient'
 import { tokenRefused } from '@/services/connection/token-refused'
 import { connectionView, WAIT_SAYS_MS } from '@/services/connection/view'
-import { loadingPage } from '@/services/control/loading-page'
+import { forgetLoadingClock, loadingPage } from '@/services/control/loading-page'
 import * as stopping from '@/services/control/emergency-stop'
 import { bluetoothWay } from '@/services/muon-cloud/bluetooth-way'
 import ConnectingScreen from '../ConnectingScreen.vue'
@@ -75,6 +75,7 @@ afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.destroy()
   tokenRefused.now = false
   Object.assign(bluetoothWay, { key: null, phase: null })
+  forgetLoadingClock()
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -130,7 +131,7 @@ describe('KAN-15084 the connecting screen does not wait for ever without saying 
     await advance(0)
     expect(token).toHaveBeenCalledTimes(1)
     expect(client.retryPending).toBe(false)
-    expect(w.text()).toContain('Can\'t reach')
+    expect(w.text()).toContain('Newt asks for a sign-in')
     expect(loadingPage.count).toBe(0)
     await w.find('[data-tid="connection-try-again"]').trigger('click')
     await advance(0)
@@ -142,9 +143,11 @@ describe('KAN-15084 the connecting screen does not wait for ever without saying 
   it('KAN-15084: a Bluetooth choice under way is not written over', async () => {
     bluetoothWay.phase = 'choosing'
     const w = screen()
+    const top = topBar()
     await advance(25_000)
     expect(spinning(w)).toBe(true)
     expect(loadingPage.count).toBe(1)
+    expect(hasStop(top)).toBe(true)
     bluetoothWay.phase = null
     await advance(0)
     expect(w.text()).toContain('Can\'t reach')

@@ -1,11 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { loadingPage, onLoadingPage, setLoadingPage } from '../loading-page'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { WAIT_SAYS_MS } from '@/services/connection/view'
+import { forgetLoadingClock, loadingPage, onLoadingPage, setLoadingPage, waitedFor } from '../loading-page'
 
 const screen = {}
 
 afterEach(() => {
   setLoadingPage(screen, false)
   loadingPage.pageStands = false
+  forgetLoadingClock()
+  vi.useRealTimers()
 })
 
 describe('KAN-15082 the loading page to the top bar', () => {
@@ -24,5 +28,26 @@ describe('KAN-15082 the loading page to the top bar', () => {
     expect(onLoadingPage()).toBe(false)
     loadingPage.pageStands = true
     expect(onLoadingPage()).toBe(false)
+  })
+
+  it('KAN-15084: one name in common is the same printer and the same clock', () => {
+    vi.useFakeTimers()
+    setLoadingPage(screen, true, [null, 'maple-e5ca'])
+    vi.advanceTimersByTime(WAIT_SAYS_MS - 100)
+    setLoadingPage(screen, true, ['P1', 'maple-e5ca'])
+    vi.advanceTimersByTime(100)
+    expect(waitedFor(['p1'])).toBe(true)
+    expect(waitedFor(['p2', 'oak-1a2b'])).toBe(false)
+    expect(onLoadingPage()).toBe(false)
+  })
+
+  it('KAN-15084: the page standing ends the clock', async () => {
+    vi.useFakeTimers()
+    setLoadingPage(screen, true, ['p1'])
+    vi.advanceTimersByTime(WAIT_SAYS_MS)
+    loadingPage.pageStands = true
+    await nextTick()
+    expect(loadingPage.waitedOut).toBe(false)
+    expect(waitedFor(['p1'])).toBe(false)
   })
 })

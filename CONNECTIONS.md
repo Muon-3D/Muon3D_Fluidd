@@ -344,9 +344,12 @@ Newest first.
 
 - KAN-15084: a waiting spinner turned for ever. After 20 s (`WAIT_SAYS_MS`, `src/services/connection/view.ts`) the
   connecting screen says what "Can't reach" says, and the opening page that it is still trying; a refused one-shot token
-  says so at once, with "Try again". Only the words: no try, retry, way or time limit changed, and the page still opens
-  by itself. A Bluetooth choice under way is not written over. Adds `ConnectingScreen.waiting-15084.spec.ts` and
-  `PrinterOpening.waiting-15084.spec.ts` to the unit tests of connecting. No existing expectation changed.
+  says at once that the printer asks for a sign-in, with "Try again". There is one clock per open, from the first loading
+  screen for a printer (`src/services/control/loading-page.ts`), and the top bar has its stop again when it runs out,
+  also while a Bluetooth choice is under way. No try, retry, way or time limit changed, and the page still opens by
+  itself. A Bluetooth choice under way is not written over. Adds `ConnectingScreen.waiting-15084.spec.ts`,
+  `PrinterOpening.waiting-15084.spec.ts` and `ConnectingScreen.clock-15082.spec.ts` to the unit tests of connecting.
+  No existing expectation changed.
 
 - KAN-15010, `nearby-only-reload.spec.ts`, "KAN-14760: a saved page takes the secure name when the list answers after the
   wait" expected no line beside the stop while the list was unanswered, and "its page opened directly, the list of this
