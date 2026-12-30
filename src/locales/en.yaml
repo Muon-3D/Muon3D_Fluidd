@@ -902,6 +902,7 @@ app:
       hotspot_name_unknown: Muon-…
       mismatch: This link is for printer …{link}, but this is …{printer}.
       try_again: Try again
+      nameless: The printer at this address doesn't say which one it is yet.
       unreachable: Can't reach this printer from here. Bring this device next to it with Bluetooth on, or join the printer's own Wi-Fi.
       start: Start set-up
       not_now: Not now
@@ -931,7 +932,8 @@ app:
       moving:
         line: The printer may move and heat up now.
         open_page: To stop it, open the printer page.
-        open_page_or_key: To stop it, open the printer page, or press Ctrl+Shift+E.
+        open_page_or_key: To stop it, open the printer page, or press Ctrl+Shift+E, or switch it off at the power.
+        open_page_or_power: To stop it, open the printer page, or switch it off at the power.
         key: "To stop it, press Ctrl+Shift+E, or use the stop on the printer's screen if it shows one, or switch it off at the power."
         hand: "To stop it, use the stop on the printer's screen if it shows one, or switch it off at the power."
         open: Open printer page

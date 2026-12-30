@@ -604,6 +604,25 @@ describe('a printer that is set up already', () => {
     wrapper.destroy()
   })
 
+  it('at its own address, identity silent, a state with no name: says so, with another try', async () => {
+    const { wrapper } = await open({ kind: 'origin', suffix: '' }, { state: 'complete', needs_press: false, driver: null, printer: { name: 'Walnut' } })
+    expect(wrapper.find('[data-tid="new-printer-nameless"]').text()).toContain("doesn't say which one it is")
+    client.get.mockClear()
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    await wrapper.find('[data-tid="new-printer-nameless-retry"]').trigger('click')
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-nameless"]').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('at its own address, identity silent, in the middle of a set-up that names this printer: the key has its way', async () => {
+    const { wrapper } = await open({ kind: 'origin', suffix: '' }, { state: 'in_progress', cursor: 'ready', driver: null, printer: { name: 'Mallow', display: 'Mallow · 8987' } })
+    client.stopTarget.mockClear()
+    setupStopForKey()!.stop()
+    expect(client.stopTarget).toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
   it('judges a page come back to only when the printer answered', async () => {
     listed.page = null
     const { wrapper } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }, { state: 'in_progress', cursor: 'finish', driver: null, printer: { name: 'Mallow' } })
@@ -733,7 +752,8 @@ describe('the start page left open on the local network', () => {
     get.mockClear()
     document.dispatchEvent(new Event('visibilitychange'))
     await vi.advanceTimersByTimeAsync(0)
-    expect(get).toHaveBeenCalledTimes(1)
+    // Nothing answered: read once more, and no further.
+    expect(get).toHaveBeenCalledTimes(2)
 
     wrapper.destroy()
     get.mockClear()

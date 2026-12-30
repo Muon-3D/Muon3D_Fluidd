@@ -136,6 +136,23 @@
               {{ $t('app.muon.new_printer.not_now') }}
             </router-link>
           </div>
+          <template v-if="nameless">
+            <p
+              class="new-printer__mismatch"
+              role="alert"
+              data-tid="new-printer-nameless"
+            >
+              {{ $t('app.muon.new_printer.nameless') }}
+            </p>
+            <button
+              type="button"
+              class="lib-btn"
+              data-tid="new-printer-nameless-retry"
+              @click="look"
+            >
+              {{ $t('app.muon.new_printer.try_again') }}
+            </button>
+          </template>
           <p
             v-if="route?.kind === 'none' || btNote"
             class="new-printer__mismatch"
@@ -356,6 +373,11 @@ export default class NewPrinter extends Vue {
     return this.originSilent && sameSuffix(this.statedSuffix, this.id)
   }
 
+  /** That address, silent, and a state that gives no name: nothing says which printer answers. */
+  get nameless (): boolean {
+    return this.originSilent && !!setupState.state && !this.statedSuffix && !this.route?.other
+  }
+
   get canOpenPrinterPage (): boolean {
     return this.route?.kind === 'origin' || !!this.listPage
   }
@@ -527,8 +549,8 @@ export default class NewPrinter extends Vue {
     // Another printer answers at that address: no stop from this page goes there.
     if (!route || this.otherThere) return null
     if (route.kind === 'bluetooth') return route.lan ? setupClientFor({ kind: 'lan', ...route.lan }) : null
-    // No set-up to be had at this page's own address: its stop goes to the printer that served it.
-    if (this.ownUnnamed && (this.notASetup || this.unavailable)) return this.client
+    // This page's own address, and the state names this printer: its stop goes there.
+    if (this.ownUnnamed) return this.client
     if (route.kind === 'none' || !sameSuffix(route.suffix, this.id)) return null
     return this.client
   }
@@ -616,7 +638,8 @@ export default class NewPrinter extends Vue {
   async comeBack () {
     if (document.visibilityState === 'hidden') return
     const ended = this.visit.ended
-    if (!await this.readAgain()) return
+    // The client's own way back can end a read begun just before it: then once more.
+    if (!await this.readAgain() && !await this.readAgain()) return
     if (ended) this.visit.again(setupState.local)
     this.onVisitFacts()
     await this.moveOn()

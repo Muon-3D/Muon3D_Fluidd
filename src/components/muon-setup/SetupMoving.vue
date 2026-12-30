@@ -31,16 +31,17 @@ export default class SetupMoving extends Vue {
   @Prop({ type: Boolean })
   readonly keyOpen?: boolean
 
-  /** Over Bluetooth: the link proves the key, not the page, so the key is named beside the page. */
+  /** Over Bluetooth: nothing proves that the page opens, so the key and the power are named beside it. */
   @Prop({ type: Boolean })
   readonly keyToo?: boolean
 
   /** A mouse or trackpad as the main pointer: there is a keyboard with it. A phone or tablet is not told of a key. */
   private keyboard = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false
 
-  get how (): 'open_page' | 'open_page_or_key' | 'key' | 'hand' {
+  get how (): 'open_page' | 'open_page_or_key' | 'open_page_or_power' | 'key' | 'hand' {
     const key = this.keyOpen && this.keyboard
-    if (this.canOpen) return key && this.keyToo ? 'open_page_or_key' : 'open_page'
+    if (this.canOpen && this.keyToo) return key ? 'open_page_or_key' : 'open_page_or_power'
+    if (this.canOpen) return 'open_page'
     return key ? 'key' : 'hand'
   }
 }
