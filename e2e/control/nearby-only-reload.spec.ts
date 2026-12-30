@@ -242,6 +242,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
   test.use({ signedIn: false })
 
   const NONE = /This browser can't reach Boxwood( 367a)?\. To stop it, use its own screen or unplug it\./
+  // While this network's list is still on its way (KAN-15010).
+  const MAYBE = /This browser may not reach Boxwood( 367a)?\. To stop it, use its own screen or unplug it\./
 
   test('its page says so beside the stop, and a press says at once that it did not reach', async ({ page, account }) => {
     account.printers = []
@@ -493,8 +495,9 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await page.goto(`${HOSTED}/${SLUG}`)
       await expect(page.getByTestId('printer-opening')).toContainText("hasn't answered yet", { timeout: 30_000 })
       expect(asked).toEqual([])
-      // With no local network access no plain address can be reached from this page: the line says so without the list (KAN-15010).
-      await expect(page.getByTestId('stop-no-way')).toHaveText(NONE)
+      // With no local network access no plain address can be reached from this page: the line stands without the list, as "may not"
+      // while the list is on its way (KAN-15010).
+      await expect(page.getByTestId('stop-no-way')).toHaveText(MAYBE)
     } finally {
       release()
     }
@@ -554,8 +557,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await page.waitForTimeout(2000)
       expect(listAsked).toEqual([`${CONSOLE}/v1/links/nearby`])
       expect(replies).toEqual([])
-      // No local network access: no plain address from this page, so the line stands without the list (KAN-15010). The press is as before.
-      await expect(page.getByTestId('stop-no-way')).toHaveText(NONE)
+      // No local network access: the line stands without the list, as "may not" while it is on its way (KAN-15010). The press is as before.
+      await expect(page.getByTestId('stop-no-way')).toHaveText(MAYBE)
       await expect(headerStop(page)).toBeVisible()
       await pressStop(page)
       await expectStopSent(page, arrived, IP)

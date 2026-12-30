@@ -417,7 +417,8 @@ describe('the line before the list of this network is read (KAN-15010)', () => {
   const OLD_CHROME = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36'
   let agent: { mockRestore: () => void } | undefined
   const as = (ua: string) => { agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua) }
-  const words = "This browser can't reach Hazel. To stop it, use its own screen or unplug it."
+  const words = "This browser may not reach Hazel. To stop it, use its own screen or unplug it."
+  const fact = "This browser can't reach Hazel. To stop it, use its own screen or unplug it."
   const beside = () => {
     useStopRoutes(stopRoutes)
     return mount(NoWayLine, { propsData: { target: () => target(), name: 'Hazel' } })
@@ -445,6 +446,33 @@ describe('the line before the list of this network is read (KAN-15010)', () => {
     discoveryState.cloudChecked = true
     discoveryState.cloudAt = 1
     await listed(row({ secureName: new URL(SECURE).host }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.find('.stop-no-way').exists()).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('KAN-15010 while the list is on its way the line says "may not"; the list there without a way: "can\'t", in the same room', async () => {
+    as(SAFARI)
+    const wrapper = beside()
+    expect(wrapper.text()).toBe(words)
+    const room = wrapper.find('.stop-no-way__held').attributes('data-words')
+    expect(room).toBe(words)
+    discoveryState.cloudChecked = true
+    discoveryState.cloudAt = 1
+    await listed(row())
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toBe(fact)
+    expect(wrapper.find('.stop-no-way__held').attributes('data-words')).toBe(room)
+    wrapper.destroy()
+  })
+
+  it('KAN-15010 the list fails: as before, no line, its room kept', async () => {
+    as(SAFARI)
+    const wrapper = beside()
+    expect(wrapper.text()).toBe(words)
+    discoveryState.cloudFailed = true
+    ;(wrapper.vm as any).looked += 1
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).toBe('')
     expect(wrapper.find('.stop-no-way').exists()).toBe(true)

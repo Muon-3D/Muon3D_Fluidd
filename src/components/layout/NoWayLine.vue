@@ -3,6 +3,12 @@
     v-if="stood"
     class="stop-no-way"
   >
+    <!-- The room of the longer wording, so that "may not" turning into "can't" moves nothing (KAN-15010). -->
+    <span
+      class="stop-no-way__words stop-no-way__held"
+      aria-hidden="true"
+      :data-words="roomWords"
+    />
     <span
       v-if="none && !noticed"
       class="stop-no-way__words"
@@ -22,6 +28,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { noticeShowsFor, stopHasNoWay, type StopTarget } from '@/services/control/emergency-stop'
 import { noWayLine } from './stop-words'
+import { discoveryState } from '@/services/muon-cloud/discovery'
 
 /** Some of what says a way exists is told to no screen, so it is looked at again this often. */
 const LOOK_MS = 1000
@@ -69,8 +76,18 @@ export default class NoWayLine extends Vue {
     }
   }
 
+  /** The first read of this network's list has neither finished nor failed: it may still bring a way (KAN-15010). */
+  get listPending (): boolean {
+    return !discoveryState.cloudFailed && !(discoveryState.cloudChecked && discoveryState.cloudAt)
+  }
+
   get words (): string {
-    return noWayLine(this.name)
+    return noWayLine(this.name, this.listPending)
+  }
+
+  get roomWords (): string {
+    const [maybe, fact] = [noWayLine(this.name, true), noWayLine(this.name)]
+    return maybe.length >= fact.length ? maybe : fact
   }
 
   @Watch('none')
@@ -104,6 +121,7 @@ export default class NoWayLine extends Vue {
 
 <style scoped lang="scss">
   .stop-no-way {
+    display: grid;
     margin: 0;
     padding: 6px 10px;
     color: var(--m3d-text);
@@ -115,6 +133,7 @@ export default class NoWayLine extends Vue {
 
   .stop-no-way__words {
     display: block;
+    grid-area: 1 / 1;
   }
 
   .stop-no-way__held::after {

@@ -821,7 +821,9 @@ src/services/control/__tests__/stop-no-way.spec.ts :: %s: in doubt
 src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 %s: a plain address, the list not read yet: the line stands on first paint
 src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 a press still waits for the list: what it says and sends is as before
 src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 by ability, not by name: an older Chrome without local network access shows the line early too
+src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 the list fails: as before, no line, its room kept
 src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 the list then gives a secure name: the words go and their room stays
+src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 while the list is on its way the line says "may not"; the list there without a way: "can't", in the same room
 src/services/control/__tests__/stop-no-way.spec.ts :: a change of network forgets what was tried, and a question still open from before it writes nothing
 src/services/control/__tests__/stop-no-way.spec.ts :: a failure is in doubt again when the list shows the printer anew, or anything answers by its id
 src/services/control/__tests__/stop-no-way.spec.ts :: a judgement that throws costs no send: the same, at the same moments

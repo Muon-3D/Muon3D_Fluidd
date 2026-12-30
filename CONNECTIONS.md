@@ -170,7 +170,10 @@ printer before trusting it. This page says what holds that, and what to do when 
    before a press, and a press says from the start that it did not reach it (KAN-14730, `noWay` in `stop-ways.ts`). In doubt
    nothing is said. Without local network access (`lnaSupported`, by ability, not by name) the line does not wait for the list
    of this network where every known address is plain; the list corrects it and its room stays, and a press still waits
-   for the list (KAN-15010). "Did NOT reach" holds only while true: once a try is answered, or leaves over an open connection or a way
+   for the list (KAN-15010). While the first read of the list has neither finished nor failed, the line says "may not"
+   instead of "can't" (the list may yet bring a secure name); both wordings share one room, so nothing moves when it turns
+   into "can't" or goes ("KAN-15010 while the list is on its way the line says \"may not\"; the list there without a way:
+   \"can't\", in the same room", "KAN-15010 the list fails: as before, no line, its room kept"). "Did NOT reach" holds only while true: once a try is answered, or leaves over an open connection or a way
    found since, the ordinary words apply. With a sign-in kept here and not refused, or a console that has not answered that there is none since the last
    change of network, it is in doubt. In a menu the line's room is decided as the menu opens and kept until it closes,
    and on a printer's page it is kept once taken: no row moves under a finger. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
