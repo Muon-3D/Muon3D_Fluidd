@@ -1130,9 +1130,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return this.klippyReady && heatersHot((this.$store.getters['printer/getHeaters'] as Heater[]) ?? [])
   }
 
+  /** The printer doesn't report by itself yet: what is held is a first picture, or from before. */
+  get notReporting (): boolean {
+    return this.$store.state.socket?.acceptingNotifications === false
+  }
+
   /** The printer doesn't say how hot it is. */
   get heatUnknown (): boolean {
-    return heatOf(this.$store.state.printer?.printer) === 'unknown'
+    return this.notReporting || heatOf(this.$store.state.printer?.printer) === 'unknown'
   }
 
   /** Its temperature or what it is doing isn't known. Not known is never "at rest" (KAN-13065). */
@@ -1174,7 +1179,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   get printUnknown (): boolean {
     if (!this.klippyReady) return !this.klippyFailure
     const printer = this.$store.state.printer?.printer
-    return !!printer?.readingsStale || !printer?.print_stats?.state
+    return this.notReporting || !!printer?.readingsStale || !printer?.print_stats?.state
   }
 
   /** A print is known to be running or paused. A halted Klipper's page still holds one; it runs no more. */
@@ -1272,8 +1277,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return this.askSaid(said, [words, more].filter(Boolean).join(' '), title, button, keep, stopped)
   }
 
-  /** Before a Klipper restart: asks when a print would stop, or when the printer is busy or heating. */
+  /** Before a Klipper restart. A heat that was read at the question and can't be at the yes calls it off, as for the other two. */
   async confirmKlipperRestart (what: string): Promise<boolean> {
+    const seen = !this.goingOn().heatUnknown
+    if (!(await this.askKlipperRestart(what))) return false
+    if (!seen || !this.goingOn().heatUnknown) return true
+    this.warn(RESTART_WORDS.unseenNow)
+    return false
+  }
+
+  /** Asks when a print would stop, or when the printer is busy or heating. */
+  async askKlipperRestart (what: string): Promise<boolean> {
     const fan = hotRestartLine(this.nozzleNow(), 'Klipper')
     if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.printerName}`, undefined, fan)
     if (!this.atWork && !this.hotNow) return true

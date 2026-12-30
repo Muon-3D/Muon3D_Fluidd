@@ -1973,6 +1973,28 @@ describe('KAN-15200: a yes is for what its question said', () => {
     })
   })
 
+  it('what came before the printer reports by itself is not known yet', () => {
+    const p = printerPage()
+    Object.assign(p.socket, { acceptingNotifications: false })
+    p.reports({ extruder: { temperature: 210, target: 0 } })
+    p.ctx.runRow('computer')
+    expect(p.ctx.question.text).toContain(UNKNOWN_PRINT_WARNING)
+    expect(p.ctx.question.text).toContain(RESTART_WORDS.unseen)
+    expect(p.ctx.question.text).not.toContain('210')
+    p.ctx.answerQuestion(false)
+  })
+
+  it.each(['klipper', 'boards'] as const)('%s: a heat that can no longer be read at the yes sends nothing', async row => {
+    for (const status of [PRINT(), MOVES]) {
+      vi.mocked(EventBus.bus.$emit).mockClear()
+      const p = printerPage()
+      p.reports(status)
+      await under(row, p, () => { p.printer.heater_bed = {} })
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unseenNow])
+    }
+  })
+
   describe('"Shut down now" while the printer cools and is busy', () => {
     async function busyWait () {
       const p = printerPage()
