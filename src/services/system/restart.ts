@@ -65,16 +65,22 @@ export const HEATING_WARNING = 'The heaters are on. They turn off.'
 
 export const UPDATE_STOPS_WARNING = 'An update is being installed. Shutting down stops it, and it has to start again later.'
 
-/** A restart's line for a hot nozzle: its fan stops with Klipper, whichever of them restarts. */
-export function hotRestartLine (temp: number | null, what = 'the printer'): string {
-  if (temp === null || !needsCooling(temp)) return ''
-  return `The nozzle is still at ${Math.round(temp)} °C. Its cooling fan can stop while ${what} restarts.`
+/** A nozzle that is hot, or set to be: at the yes it may be, though the question was asked before. */
+function hotNozzle (temp: number | null, target: number | null): string {
+  if (temp !== null && needsCooling(temp)) return `The nozzle is still at ${Math.round(temp)} °C.`
+  return target !== null && needsCooling(target) ? `The nozzle is heating to ${Math.round(target)} °C.` : ''
+}
+
+/** A restart's line for that nozzle: its fan stops with Klipper, whichever of them restarts. */
+export function hotRestartLine (temp: number | null, what = 'the printer', target: number | null = null): string {
+  const nozzle = hotNozzle(temp, target)
+  return nozzle && `${nozzle} Its cooling fan can stop while ${what} restarts.`
 }
 
 /** The same for switching it off before it has cooled. */
-export function hotShutdownLine (temp: number | null): string {
-  if (temp === null || !needsCooling(temp)) return ''
-  return `The nozzle is still at ${Math.round(temp)} °C. Its cooling fan can stop when the printer shuts down.`
+export function hotShutdownLine (temp: number | null, target: number | null = null): string {
+  const nozzle = hotNozzle(temp, target)
+  return nozzle && `${nozzle} Its cooling fan can stop when the printer shuts down.`
 }
 
 /** What tells one print from another: its file, how long it has run (s), and when that was read (ms, as `performance.now`). */

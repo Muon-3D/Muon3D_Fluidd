@@ -164,7 +164,7 @@ export const RESTART_WORDS = {
   noAnswerLine: 'Look at the printer before you try again: it may have done it all the same.',
   connectedAgain: 'Connected again',
   connectedAgainLine: "This page can't tell whether it restarted. Look at the printer.",
-  unseen: "Control can't see how hot it is. It may still be hot.",
+  unseen: "Control can't see how hot it is. It may still be hot. If it is, its cooling fan can stop.",
   unseenNow: 'Control can no longer see what the printer is doing or how hot it is, so nothing was sent. Press it again.',
   startedSomething: 'The printer started something, so nothing was sent. Press it again.',
   questionStands: 'Answer the question first.',

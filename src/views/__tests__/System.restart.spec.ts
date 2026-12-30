@@ -2167,6 +2167,37 @@ describe('KAN-15200: a yes is for what its question said', () => {
     p.ctx.untrack('shutdown')
   })
 
+  describe('what a question to restart or shut down says beforehand', () => {
+    const asked = (row: Row, status: Record<string, object>, change: (p: any) => void = () => {}) => {
+      const p = printerPage()
+      p.reports(status)
+      change(p)
+      p.ctx.runRow(row)
+      const text = p.ctx.question.text as string
+      p.ctx.answerQuestion(false)
+      return text
+    }
+    const KEEP_OPEN = 'Keep this page open until Walnut has shut down.'
+
+    it('to keep the page open, whenever the shut down will wait', () => {
+      for (const status of [PRINT(), HOT, HEATS, LOADS]) expect(asked('shutdown', status)).toContain(KEEP_OPEN)
+      for (const status of [{}, MOVES]) expect(asked('shutdown', status)).not.toContain(KEEP_OPEN)
+      const halted = (p: any) => { p.info.klippy_state = 'shutdown'; p.printer.readingsStale = true }
+      expect(asked('shutdown', PRINT(), halted)).not.toContain(KEEP_OPEN)
+    })
+
+    it.each(HOST)('%s: that the fan can stop, where the heat is not seen', row => {
+      expect(asked(row, PRINT(), p => { p.info.klippy_state = 'shutdown' })).toContain("Control can't see how hot it is. It may still be hot. If it is, its cooling fan can stop.")
+    })
+
+    it.each(['computer', 'klipper', 'boards'] as const)('%s: that the nozzle is being heated, before it is hot', row => {
+      const what = row === 'computer' ? 'the printer' : 'Klipper'
+      const starting = { ...PRINT(), extruder: { temperature: 35, target: 200 } }
+      expect(asked(row, starting)).toContain(`The nozzle is heating to 200 °C. Its cooling fan can stop while ${what} restarts.`)
+      expect(asked(row, HEATS)).toContain('The nozzle is heating to 230 °C.')
+    })
+  })
+
   describe('"Shut down now" while the printer cools and is busy', () => {
     async function busyWait () {
       const p = printerPage()

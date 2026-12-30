@@ -1272,6 +1272,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return !this.klippyReady || this.heatUnknown || this.$store.state?.printer?.printer?.readingsStale ? null : this.hotendTemp
   }
 
+  /** What the nozzle is set to, when that is known. */
+  nozzleTarget (): number | null {
+    if (this.nozzleNow() === null) return null
+    return ((this.$store.getters['printer/getHeaters'] as Heater[]) ?? []).find(h => h.name === 'extruder')?.target ?? null
+  }
+
   /** The way this page reaches the printer, and which printer: a refusal is kept for that pair. */
   get connectionKey (): string {
     return hostConnectionKey(this.$store.state.config.apiUrl, cloudState.activePrinterId, remoteRouteLabel(cloudState.activePrinterId))
@@ -1331,7 +1337,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Asks when a print would stop, or when the printer is busy or heating. */
   async askKlipperRestart (what: string): Promise<boolean> {
-    const fan = hotRestartLine(this.nozzleNow(), 'Klipper')
+    const fan = hotRestartLine(this.nozzleNow(), 'Klipper', this.nozzleTarget())
     if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.printerName}`, undefined, fan)
     if (!this.atWork && !this.hotNow) return true
     // This question speaks of both, whichever of them it is.
@@ -1383,7 +1389,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // Where its heat or state is not seen, the person is told.
     const unseen = this.unknownNow
     const more = [
-      hotRestartLine(this.nozzleNow()),
+      hotRestartLine(this.nozzleNow(), 'the printer', this.nozzleTarget()),
       !askedAboutPrint && said.busy ? BUSY_WARNING : '',
       !askedAboutPrint && said.heating ? HEATING_WARNING : '',
       unseen ? `${RESTART_WORDS.unseen} Restart anyway?` : ''
@@ -1461,12 +1467,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const updating = this.updateWriting
     const trial = this.updateNow === 'trial'
     // Hot and busy: the question says that it waits, so it does, even if it has cooled by the time of the yes.
-    const saidItWaits = busy && (needsCooling(temp) || !!this.heatNow()?.heating)
+    const heatThen = this.heatNow()
+    const saidItWaits = busy && (needsCooling(temp) || !!heatThen?.heating)
+    // Said before the yes: a phone that is put away would end the wait.
+    const waits = said.print || !!heatThen?.hot || !!heatThen?.heating
     const text = [
       'It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.',
       updating ? UPDATE_STOPS_WARNING : trial ? RESTART_WORDS.onTrialOff(this.printerName) : '',
       this.shutdownHeatWords(),
       busy ? (saidItWaits ? BUSY_COOLING_WARNING : BUSY_WARNING) : '',
+      waits ? RESTART_WORDS.keepOpen(this.printerName) : '',
       unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''
     ].filter(Boolean).join(' ')
     const stopped = RESTART_WORDS.hasStoppedNotOff
@@ -1717,7 +1727,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       let yes = false
       this.askingNow = true
       const said = this.goingOn()
-      const text = [said.busy ? BUSY_WARNING : '', said.heating ? HEATING_WARNING : '', hotShutdownLine(this.nozzleNow())].filter(Boolean).join(' ')
+      const text = [said.busy ? BUSY_WARNING : '', said.heating ? HEATING_WARNING : '', hotShutdownLine(this.nozzleNow(), this.nozzleTarget())].filter(Boolean).join(' ')
       try {
         yes = await this.askSaid(said, text, `Shut down ${bound.name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
       } finally {
