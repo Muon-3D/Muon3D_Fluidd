@@ -266,8 +266,9 @@ lookup leaves reachability unknown. Explicit reads stay independent.
 On Home, a missing account link alone says nothing about setup. Use the identity's setup state.
 Automatic checks require local permission already granted. The hosted setup link opens the finder
 on request. Its QR hint only filters candidates. Even one match waits for a press showing the name and
-last four characters of its ID. Check the whole endpoint ID and origin again before starting setup.
-Ask before using an unencrypted connection. The printer's own setup page stays local.
+last four characters of its ID. Check the whole endpoint ID and origin again, then hand over to
+`/printers/new/<four characters>`. The finder sends no set-up request. A printer heard over Bluetooth
+opens the Bluetooth sheet instead, where the characters are compared. The printer's own setup page stays local.
 
 ## The suite
 
@@ -335,6 +336,11 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-14760, `found-14760.spec.ts`, "just the new printer offers setup and its card starts that printer" and "Set up here
+  waits for a named choice", allowed by h-cos: "the finder hands over, zero set-up requests from it". Both now end on
+  `/printers/new/<four characters>` with no set-up request, where they expected setup requests to the secure name. The
+  unit cases in `SetupFind-14760.spec.ts` follow; the unencrypted consent case goes, as the finder sends nothing.
 
 - “KAN-14760: Set up here finds the only new printer on a mixed network” now checks both widths, zero setup requests before choosing and the same verified target after the press. The directed card also waits for a named choice.
 - “KAN-14835: a freshly listed printer with a silent secure name explains a power cycle” now tests the conditional wording at both widths and keeps the header stop and request checks. “KAN-14835: a saved link needs permission and a failure for its current name” requires uncertainty and rules out power advice without an idle reading.

@@ -620,6 +620,7 @@ src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: keeps hearing BLE hear
 src/mixins/__tests__/printer-entries-bluetooth.spec.ts :: opens it over Bluetooth on the radio route, needing no account
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: "Connect locally", picked by the person: its plain address right after the name
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a network setup action takes only the selected identity to the finder
+src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a printer heard over Bluetooth opens its sheet, never the finder
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: a saved card goes to its page when the address is ${why}
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14760: without local access the saved card tries Bluetooth before going to its page
 src/mixins/__tests__/printer-entries-plain-only.spec.ts :: KAN-14831: an unconfirmed card goes straight to its keyed page without waiting or choosing plain access
@@ -2759,11 +2760,12 @@ src/views/__tests__/Printers.quickActionGate.spec.ts :: does not gate Start
 src/views/__tests__/Printers.quickActionGate.spec.ts :: does not gate a non-cloud entry (LAN behaviour is unchanged)
 src/views/__tests__/Printers.quickActionGate.spec.ts :: refuses pause and resume for role %s, fail-closed
 src/views/__tests__/Printers.quickActionGate.spec.ts :: runs %s for an operator and an owner
-src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: Set up here preserves the link and only the finding page starts the one verified printer
+src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: Set up here preserves the link and only the finding page hands over the one verified printer
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: a changed identity cannot inherit a press for the same name and origin
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: a malformed suffix cannot start the only other printer
+src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: a printer that names no set-up page is set up on its own Wi-Fi
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: names and suffixes precede setup for %i secure candidates
-src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: setup waits for consent on a plain route and rechecks before starting
+src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: the finder hands over, and no set-up request ever leaves it (%s)
 src/views/__tests__/SignedOut.spec.ts :: KAN-14831: signed out HTTPS shows Checking without trying the listing
 src/views/__tests__/SignedOut.spec.ts :: KAN-14831: the signed-out list never claims local presence from an address alone
 src/views/__tests__/SignedOut.spec.ts :: a note up to 15 minutes old still says why, an older one does not

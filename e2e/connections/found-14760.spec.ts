@@ -40,7 +40,8 @@ async function network (page: Page, mismatch = false) {
     await page.route('https://' + host + '/**', route => {
       const path = new URL(route.request().url()).pathname
       if (path === '/server/muon/identity') return route.fulfill({ headers, json: { result: {
-        endpoint_id: host === secure && !mismatch ? fresh : PRINTER.id, setup: host === secure ? 'new' : 'complete'
+        endpoint_id: host === secure && !mismatch ? fresh : PRINTER.id, setup: host === secure ? 'new' : 'complete',
+        suffix: host === secure ? 'cdcd' : '80ed'
       } } })
       if (path.startsWith('/server/muon/setup')) setup.push(host)
       return route.fulfill({ status: 404, headers, json: {} })
@@ -62,8 +63,10 @@ test('KAN-14760: just the new printer offers setup and its card starts that prin
   await expect(confirm).toBeVisible()
   expect(setup).toEqual([])
   await confirm.click()
-  await expect.poll(() => setup.length).toBeGreaterThan(0)
-  expect([...new Set(setup)]).toEqual([secure])
+  // The finder hands over, zero set-up requests from it.
+  await expect(page).toHaveURL(hosted + '/printers/new/cdcd')
+  await expect(page.getByTestId('new-printer-rows')).toBeVisible()
+  expect(setup).toEqual([])
 })
 
 // A generic link must not run the printer-served client against the hosted site or pick a saved device.
@@ -79,9 +82,9 @@ for (const width of [390, 1280]) {
     await expect(page.getByTestId('setup-find-walk')).toHaveCount(0)
     expect(setup).toEqual([])
     await confirm.click()
-    await expect(page.getByRole('heading', { name: 'New M1' })).toBeVisible()
-    await expect.poll(() => setup.length).toBeGreaterThan(0)
-    expect([...new Set(setup)]).toEqual([secure])
+    await expect(page).toHaveURL(hosted + '/printers/new/cdcd')
+    await expect(page.getByTestId('new-printer-rows')).toBeVisible()
+    expect(setup).toEqual([])
   })
 }
 

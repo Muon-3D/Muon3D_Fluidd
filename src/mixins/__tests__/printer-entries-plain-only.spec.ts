@@ -489,6 +489,16 @@ it('KAN-14760: a network setup action takes only the selected identity to the fi
   expect(push).toHaveBeenCalledWith({ path: '/setup/find', query: { p: FERRET } })
 })
 
+// The finder has no comparison of characters: a printer that is heard is set up through the sheet, which has one.
+it('KAN-14760: a printer heard over Bluetooth opens its sheet, never the finder', () => {
+  const push = vi.fn(async () => {})
+  const nearby = { endpointId: FERRET }
+  const page = { $router: { push }, setupDialog: false, setupPrinter: null as unknown }
+  methods.openFoundEntry.call(page, { row: { action: 'set-up', cloudId: FERRET, nearby, lan: { setup: 'new', endpointId: FERRET } }, beside: { setup: 'new' } })
+  expect(push).not.toHaveBeenCalled()
+  expect(page).toMatchObject({ setupDialog: true, setupPrinter: nearby })
+})
+
 // KAN-14831: a card press used to wait for every local failure before reaching the printer page.
 it('KAN-14831: an unconfirmed card goes straight to its keyed page without waiting or choosing plain access', () => {
   const c = component()

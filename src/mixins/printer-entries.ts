@@ -1702,12 +1702,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return this.connectLocal(e, false, false)
       }
       case 'set-up': {
-        const id = row.lan?.endpointId ?? row.cloudId
-        if (id && !row.checkFirst && (!row.nearby || row.lan?.setup || e.beside?.setup)) {
-          this.$router.push({ path: '/setup/find', query: { p: id } }).catch(() => undefined)
+        // Heard over Bluetooth: the sheet, where the characters are compared. The finder is for one that is not heard.
+        if (!row.nearby) {
+          const id = row.lan?.endpointId ?? row.cloudId
+          if (id && !row.checkFirst) this.$router.push({ path: '/setup/find', query: { p: id } }).catch(() => undefined)
           return
         }
-        if (!row.nearby) return
         this.setupForConnect = connect
         this.setupPrinter = row.nearby
         this.setupDialog = true
