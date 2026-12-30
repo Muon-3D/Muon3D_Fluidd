@@ -183,6 +183,21 @@ test.describe('over the printer\'s hotspot', () => {
     await expect(title(page)).toHaveText('Choose Wi-Fi')
   })
 
+  test('/setup: another printer is at the address by the time the password would go, and it is not sent', async ({ page }) => {
+    const { printer } = await servedByNewPrinter(page)
+    await page.goto(`${HOTSPOT}/setup`)
+    await ready(page)
+    await page.getByTestId('setup-start').click()
+    await expect(title(page)).toHaveText('Choose Wi-Fi')
+    await page.route(`${HOTSPOT}/server/muon/identity`, route => route.fulfill({ json: { result: { suffix: '367a', endpoint_id: 'ab'.repeat(32) } } }))
+    await page.getByTestId('wifi-HomeWiFi').click()
+    await page.getByTestId('wifi-password').fill('correct horse battery staple')
+    await page.getByTestId('wifi-connect').click()
+    await expect(page.getByText('This address now reaches a different printer. The password was not sent.')).toBeVisible()
+    await expect(page.getByTestId('plain-send-anyway')).toHaveCount(0)
+    expect(printer.posts).not.toContain('network')
+  })
+
   test('set up, and nobody has pressed: every page of it says so, and goes on with the press', async ({ page }) => {
     const printer = new NewPrinter()
     printer.ask({ who: 'phone', method: 'POST', path: `${SETUP}/language`, args: { code: 'en', rev: 1 } })

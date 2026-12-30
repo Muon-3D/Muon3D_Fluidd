@@ -47,12 +47,18 @@ const openLink = (wrapper: Awaited<ReturnType<typeof mount>>) => wrapper.find('a
 // A page left up would answer the next test's printer too.
 enableAutoDestroy(afterEach)
 
+// The page asks who is at its address when it opens: nobody says so, unless a test does.
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') })) })
+afterEach(() => { vi.unstubAllGlobals() })
+
 describe('the /setup page shell', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetSetupState()
     setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
     setupState.local.clientId = PHONE
+    // This address says what the page holds, unless a test has it say something else.
+    client.get.mockImplementation(async () => setupState.state)
   })
 
   afterEach(() => {
@@ -131,9 +137,45 @@ describe('the /setup page shell', () => {
     expect(move).not.toHaveBeenCalled()
 
     setupState.state = copy(completeWithSkips)
-    await wrapper.vm.$nextTick()
-    expect(move).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => { expect(move).toHaveBeenCalledTimes(1) })
     wrapper.destroy()
+  })
+
+  describe('who is at the address, which the steps ask before a Wi-Fi password', () => {
+    const says = (identity: object | null) => vi.stubGlobal('fetch', vi.fn(async () => {
+      if (!identity) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ result: identity }))
+    }))
+    const page = async (identity: object | null) => {
+      says(identity)
+      setupState.state = copy(networkPhone)
+      const wrapper = await mount()
+      return () => wrapper.findComponent({ name: 'SetupWifiSteps' }).props('checkPrinter')() as Promise<string>
+    }
+    const [A, B] = ['ab'.repeat(32), 'cd'.repeat(32)]
+
+    it.each([
+      ['the same one', { suffix: '8a7f', endpoint_id: A }, { suffix: '8a7f', endpoint_id: A }, 'match'],
+      ['the same one, whose full id was not known yet', { suffix: '8a7f' }, { suffix: '8a7f', endpoint_id: A }, 'match'],
+      ['another one', { suffix: '8a7f', endpoint_id: A }, { suffix: '367a', endpoint_id: B }, 'mismatch'],
+      ['another one with the same four characters', { suffix: '8a7f', endpoint_id: A }, { suffix: '8a7f', endpoint_id: B }, 'mismatch'],
+      ['one that says no full id any more', { suffix: '8a7f', endpoint_id: A }, { suffix: '8a7f' }, 'unknown'],
+      ['nobody', { suffix: '8a7f', endpoint_id: A }, null, 'unknown']
+    ])('%s since the page opened', async (_, first, now, expected) => {
+      const check = await page(first)
+      says(now)
+      expect(await check()).toBe(expected)
+    })
+
+    it('where nothing was said when the page opened, the first answer is no proof, and another one after it is noticed', async () => {
+      const check = await page(null)
+      expect(await check()).toBe('unknown')
+      says({ suffix: '8a7f' })
+      expect(await check()).toBe('unknown')
+      expect(await check()).toBe('match')
+      says({ suffix: '367a' })
+      expect(await check()).toBe('mismatch')
+    })
   })
 
   it('stays, with no stop, on the set-up this visit finished', async () => {

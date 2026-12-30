@@ -524,27 +524,58 @@ describe('a chosen printer', () => {
 describe('the check who is at the address, which the steps ask before a Wi-Fi password', () => {
   afterEach(() => { hosted.route = null; vi.unstubAllGlobals() })
 
-  it.each([
-    ['origin', '8987', 'match'], ['origin', '367a', 'mismatch'], ['origin', '', 'match'],
-    ['lan', '8987', 'match'], ['lan', '367a', 'mismatch'], ['lan', '', 'unknown']
-  ])('at the address of the %s, which says "%s": %s', async (kind, says, expected) => {
+  const FULL = 'ab'.repeat(32)
+  const OTHER = 'cd'.repeat(32)
+  const ask = async (kind: string, answer: () => Promise<Response>, printer = '') => {
     resetSetupState()
     hosted.route = { kind, origin: 'http://192.168.1.20', suffix: '8987' }
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: { suffix: says } }))))
-    const wrapper = mountPage()
+    const wrapper = mountPage({ id: '8987', printer })
     await settled(wrapper)
-    expect(await (wrapper.vm as any).checkPrinter()).toBe(expected)
+    vi.stubGlobal('fetch', vi.fn(answer))
+    return (wrapper.vm as any).checkPrinter()
+  }
+  const saying = (identity: object) => async () => new Response(JSON.stringify({ result: identity }))
+
+  it.each([
+    ['its four characters', { suffix: '8987' }, '', 'match'],
+    ['other four characters', { suffix: '367a' }, '', 'mismatch'],
+    ['nothing of who it is', {}, '', 'unknown'],
+    ['an id alone, where only the four characters are known', { endpoint_id: FULL }, '', 'unknown'],
+    ['the full id that is wanted', { suffix: '8987', endpoint_id: FULL }, FULL, 'match'],
+    ['another full id', { suffix: '8987', endpoint_id: OTHER }, FULL, 'mismatch'],
+    ['no full id where one is wanted', { suffix: '8987' }, FULL, 'unknown']
+  ])('the address says %s', async (_, identity, wanted, expected) => {
+    expect([await ask('origin', saying(identity), wanted), await ask('lan', saying(identity), wanted)]).toEqual([expected, expected])
+  })
+
+  it.each(['origin', 'lan'])('no answer, or none within 3 s, says nothing of who it is (%s)', async kind => {
+    expect(await ask(kind, async () => { throw new TypeError('Failed to fetch') })).toBe('unknown')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      resetSetupState()
+      hosted.route = { kind, origin: 'http://192.168.1.20', suffix: '8987' }
+      const wrapper = mountPage()
+      await vi.advanceTimersByTimeAsync(0)
+      vi.stubGlobal('fetch', vi.fn((_: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+      })))
+      const found = (wrapper.vm as any).checkPrinter()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(await found).toBe('unknown')
+    } finally { vi.useRealTimers() }
   })
 })
 
 describe('a printer that is set up already', () => {
   const done = (display = 'Mallow · 8987') => ({ state: 'complete', needs_press: false, driver: null, printer: { name: 'Mallow', display } }) as never
-  const open = async (route: unknown, state: unknown = done()) => {
+  const open = async (route: unknown, state: unknown = done(), own?: () => Promise<never>) => {
     vi.clearAllMocks()
     resetSetupState()
     hosted.route = route
     const router = new VueRouter()
     const replace = vi.spyOn(router, 'replace')
+    // At the page's own address the printer says what the page holds, unless a test has it say something else.
+    client.get.mockImplementation(async () => own ? own() : state as never)
     const wrapper = mount(NewPrinter, { propsData: { id: '8987' }, router, mocks: { $t: t }, stubs: { SetupWifiSteps: { template: '<div data-tid="wifi-steps-stub" />' }, FrameIcon: true, BluetoothSetupDialog: true, VProgressCircular: true } })
     await settled(wrapper)
     setupState.state = state as never
@@ -553,7 +584,7 @@ describe('a printer that is set up already', () => {
     return { wrapper, replace }
   }
   const stop = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="setup-estop"]').exists()
-  afterEach(() => { listed.page = null; hosted.route = null })
+  afterEach(() => { listed.page = null; hosted.route = null; client.get.mockImplementation(async () => null) })
 
   it('at the page\'s own address: moves to its own page', async () => {
     listed.moves.mockImplementationOnce(() => new Promise<boolean>(() => {}))

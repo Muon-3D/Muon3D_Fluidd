@@ -114,6 +114,7 @@
         <div class="muon-setup__card">
           <setup-wifi-steps
             :client="client"
+            :check-printer="checkPrinter"
             press-start
           >
             <template #done>
@@ -146,6 +147,7 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { loadLocaleMessagesAsync } from '@/plugins/i18n'
 import { setupClient, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
+import { isMeant, readWho, type Who } from '@/services/muon-setup/route'
 import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, type FrameStep } from '@/services/muon-setup/steps'
 import { setupState } from '@/services/muon-setup/state'
@@ -235,6 +237,21 @@ export default class Setup extends Vue {
   /** The printer is heard just now. */
   get answers (): boolean {
     return !setupState.unreachable && setupState.disconnectedSince === null
+  }
+
+  /** Who answered at this address when the page opened. */
+  private opened: Promise<Who> | null = null
+
+  /**
+   * Who is at this address now, asked before a Wi-Fi password: every printer has the same address on its own Wi-Fi. Where
+   * nobody said who it is when the page opened, the first answer counts from then on, and is no proof itself.
+   */
+  async checkPrinter (): Promise<'match' | 'mismatch' | 'unknown'> {
+    const opened = await this.opened
+    const now = await readWho('')
+    if (opened?.suffix || opened?.id) return isMeant(opened, now)
+    this.opened = Promise.resolve(now)
+    return 'unknown'
   }
 
   /** Back on a page left open: its state is read again. */
@@ -345,6 +362,7 @@ export default class Setup extends Vue {
     // or switch printers (05 §2).
     setupClient().start()
     setupClient().learnPrinter?.()
+    this.opened = readWho('')
     this.loadLanguages()
     this.ticker = window.setInterval(() => { this.now = Date.now() }, 1000)
     document.addEventListener('visibilitychange', this.comeBack)

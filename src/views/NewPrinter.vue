@@ -231,7 +231,7 @@ import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
-import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
+import { anotherId, anotherSighting, bluetoothPrinterFor, isMeant, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
 import { lanFetch } from '@/services/muon-cloud/discovery'
 import { USE_BLUETOOTH, type EncryptedWay } from '@/services/wifi/plain-send'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
@@ -597,17 +597,14 @@ export default class NewPrinter extends Vue {
     return this.heardNow() ? [{ id: 'bluetooth', label: USE_BLUETOOTH }] : []
   }
 
-  /** Who answers where the password would go. The page's own origin is the printer that served it. */
+  /** Who answers where the password would go, asked anew: the address can have become another's since the page loaded. */
   async checkPrinter (): Promise<'match' | 'mismatch' | 'unknown'> {
-    if (this.route?.kind === 'origin') {
-      // Asked again of the page's own printer: the address can have become another's since the page loaded.
-      const own = await readWho('')
-      return (own.suffix && !sameSuffix(own.suffix, this.id)) || anotherId(this.wanted, own.id) ? 'mismatch' : 'match'
-    }
-    if (this.route?.kind !== 'lan') return 'unknown'
-    const { suffix, id } = await readWho(this.route.origin, { fetchImpl: (url, init) => lanFetch(url, { ...init, redirect: 'error' }) })
-    if (!suffix) return 'unknown'
-    return sameSuffix(suffix, this.id) && !anotherId(this.wanted, id) ? 'match' : 'mismatch'
+    const route = this.route
+    if (route?.kind !== 'origin' && route?.kind !== 'lan') return 'unknown'
+    const said = route.kind === 'origin'
+      ? await readWho('')
+      : await readWho(route.origin, { fetchImpl: (url, init) => lanFetch(url, { ...init, redirect: 'error' }) })
+    return isMeant({ suffix: this.id, id: this.wanted }, said)
   }
 
   created () {
