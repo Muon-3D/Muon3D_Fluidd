@@ -38,6 +38,11 @@ export class SetupVisit {
     return this.ours && local.droveSetup ? 'finished-here' : 'set-up-already'
   }
 
+  /** This visit has read that the set-up is over. */
+  get ended (): boolean {
+    return this.sawComplete
+  }
+
   /** The page was left and come back to. A set-up it had seen end is over: the next look is as a new visit's. */
   again (local: SetupLocal) {
     if (this.sawComplete && !local.changingWifi) this.ours = false

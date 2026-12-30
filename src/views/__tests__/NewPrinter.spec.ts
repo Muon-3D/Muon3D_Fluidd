@@ -248,10 +248,13 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(true)
   })
 
-  it('a set-up printer does not show its done card for another printer', async () => {
+  it('a set-up printer does not show its done card before the identity matches, or for another printer', async () => {
     completeState()
+    let wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(false)
     identityOk('367a')
-    const wrapper = mountPage()
+    wrapper = mountPage()
     await settled(wrapper)
     expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(false)
     expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(true)
@@ -519,8 +522,8 @@ describe('a chosen printer', () => {
 })
 
 describe('a printer that is set up already', () => {
-  const done = () => ({ state: 'complete', needs_press: false, driver: null, printer: { name: 'Mallow' } }) as never
-  const open = async (route: unknown) => {
+  const done = (display = 'Mallow · 8987') => ({ state: 'complete', needs_press: false, driver: null, printer: { name: 'Mallow', display } }) as never
+  const open = async (route: unknown, state: unknown = done()) => {
     vi.clearAllMocks()
     resetSetupState()
     hosted.route = route
@@ -528,7 +531,7 @@ describe('a printer that is set up already', () => {
     const replace = vi.spyOn(router, 'replace')
     const wrapper = mount(NewPrinter, { propsData: { id: '8987' }, router, mocks: { $t: t }, stubs: { SetupWifiSteps: { template: '<div data-tid="wifi-steps-stub" />' }, FrameIcon: true, BluetoothSetupDialog: true, VProgressCircular: true } })
     await settled(wrapper)
-    setupState.state = done()
+    setupState.state = state as never
     await settled(wrapper)
     await settled(wrapper)
     return { wrapper, replace }
@@ -567,6 +570,46 @@ describe('a printer that is set up already', () => {
     wrapper.destroy()
   })
 
+  // The address can be another printer's page, serving this link: only a state that names this one makes it this one.
+  it.each([
+    ['names another printer', done('Walnut · 367a'), true],
+    ['names no printer', { state: 'complete', needs_press: false, driver: null, printer: { name: 'Walnut' } }, false]
+  ])('at its own address, identity silent, a state that %s: no move, no stop', async (_, state, banner) => {
+    const { wrapper } = await open({ kind: 'origin', suffix: '' }, state)
+    expect(listed.moves).not.toHaveBeenCalled()
+    expect(stop(wrapper)).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(banner)
+    client.stopTarget.mockClear()
+    setupStopForKey()!.stop()
+    expect(client.stopTarget).not.toHaveBeenCalled()
+    expect(stopState.why).toBe('unsent')
+    wrapper.destroy()
+  })
+
+  it('judges a page come back to only when the printer answered', async () => {
+    listed.page = null
+    const { wrapper } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }, { state: 'in_progress', cursor: 'finish', driver: null, printer: { name: 'Mallow' } })
+    const vm = wrapper.vm as any
+    vm.started = true
+    setupState.local.droveSetup = true
+    setupState.state = done()
+    await settled(wrapper)
+    expect(stop(wrapper)).toBe(false)
+    const back = async (answer: unknown) => {
+      hosted.lan.get.mockImplementationOnce(async () => answer as never)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await settled(wrapper)
+      await settled(wrapper)
+    }
+    await back(null)
+    expect(stop(wrapper)).toBe(false)
+    await back(done())
+    expect(stop(wrapper)).toBe(true)
+    wrapper.destroy()
+  })
+
   it('that the list can open: the page replaces itself with that one', async () => {
     listed.page = '/mallow-8987'
     const { wrapper, replace } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })
@@ -586,9 +629,9 @@ describe('a printer that is set up already', () => {
 
 describe('a page whose software has no phone set-up', () => {
   it.each([
-    ['its own address', { kind: 'origin', suffix: '8987' }],
-    ['its own address, identity silent', { kind: 'origin', suffix: '' }]
-  ])('%s: has the stop', async (_, route) => {
+    ['its own address', { kind: 'origin', suffix: '8987' }, true],
+    ['its own address, identity silent and nothing read to name it', { kind: 'origin', suffix: '' }, false]
+  ])('%s: the stop only where the printer is known to be this one', async (_, route, drawn) => {
     vi.clearAllMocks()
     resetSetupState()
     hosted.route = route
@@ -596,7 +639,7 @@ describe('a page whose software has no phone set-up', () => {
     await settled(wrapper)
     setupState.unavailable = true
     await settled(wrapper)
-    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(drawn)
     hosted.route = null
     resetSetupState()
   })

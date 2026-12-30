@@ -240,8 +240,10 @@ export default class Setup extends Vue {
   /** Back on a page left open: its state is read again. */
   async comeBack () {
     if (document.visibilityState === 'hidden') return
-    this.visit.again(setupState.local)
-    await this.client.get()
+    const ended = this.visit.ended
+    // Judged anew only where the printer answered: the state held is from before.
+    if (!await this.client.get()) return
+    if (ended) this.visit.again(setupState.local)
     await this.onVisitFacts()
   }
 

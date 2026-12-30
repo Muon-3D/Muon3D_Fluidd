@@ -191,10 +191,24 @@ describe('the /setup page shell', () => {
     setupState.state = copy(completeWithSkips)
     await wrapper.vm.$nextTick()
     client.get.mockClear()
+    client.get.mockResolvedValueOnce(copy(completeWithSkips) as never)
 
     await comeBack(wrapper)
     expect(client.get).toHaveBeenCalled()
     expect(move).toHaveBeenCalledTimes(1)
+  })
+
+  it('coming back where the printer does not answer judges nothing anew', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+
+    client.get.mockResolvedValueOnce(null as never)
+    await comeBack(wrapper)
+    expect(move).not.toHaveBeenCalled()
+    expect(button(wrapper)).toBe(false)
   })
 
   it('coming back in the middle of a set-up keeps the visit', async () => {

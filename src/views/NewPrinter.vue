@@ -43,12 +43,12 @@
         </router-link>
 
         <p
-          v-if="mismatch && !route?.other"
+          v-if="mismatch && !route?.other && (knownSuffix || statedSuffix)"
           class="new-printer__mismatch"
           role="alert"
           data-tid="new-printer-mismatch"
         >
-          {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: knownSuffix.toUpperCase() }) }}
+          {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: (knownSuffix || statedSuffix).toUpperCase() }) }}
         </p>
 
         <setup-moving
@@ -213,6 +213,7 @@ import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
+import type { SetupState } from '@/services/muon-setup/types'
 import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
 import { lanFetch } from '@/services/muon-cloud/discovery'
 import { USE_BLUETOOTH, type EncryptedWay } from '@/services/wifi/plain-send'
@@ -284,8 +285,8 @@ export default class NewPrinter extends Vue {
 
   private lookup: AbortController | null = null
   private reader: number | null = null
-  /** A read of the printer's state is under way. */
-  private reading = false
+  /** The read of the printer's state under way. */
+  private pending: Promise<SetupState | null> | null = null
 
   private visit = new SetupVisit()
   visitIs: SetupVisitIs = 'open'
@@ -336,9 +337,23 @@ export default class NewPrinter extends Vue {
     return setupState.unavailable
   }
 
-  /** This page's own address, where the printer did not say its four characters. */
-  get ownUnnamed (): boolean {
+  /** This page's own address, where the printer did not say its four characters when asked who it is. */
+  get originSilent (): boolean {
     return this.route?.kind === 'origin' && !this.route.suffix
+  }
+
+  /** The four characters in the name the state just read gives, '' where it gives none. */
+  get statedSuffix (): string {
+    const named = setupState.state?.printer
+    return suffixOf(named?.display) || suffixOf(named?.hostname)
+  }
+
+  /**
+   * That address, with a state that names this link's printer. The address can as well be another printer's page serving
+   * this link, so a state naming another, or none, is not this printer's.
+   */
+  get ownUnnamed (): boolean {
+    return this.originSilent && sameSuffix(this.statedSuffix, this.id)
   }
 
   get canOpenPrinterPage (): boolean {
@@ -423,7 +438,8 @@ export default class NewPrinter extends Vue {
 
   /** The link is for another printer than the one that answered. */
   get mismatch (): boolean {
-    return !!this.route?.other || (this.knownSuffix !== '' && this.knownSuffix.toLowerCase() !== this.id.trim().toLowerCase())
+    return !!this.route?.other || (this.knownSuffix !== '' && this.knownSuffix.toLowerCase() !== this.id.trim().toLowerCase()) ||
+      (this.originSilent && !!setupState.state && !this.ownUnnamed)
   }
 
   get hotspotSsid (): string {
@@ -520,7 +536,8 @@ export default class NewPrinter extends Vue {
   @Watch('id')
   @Watch('printer')
   onId () {
-    if (this.started || this.reading) this.client.stop()
+    if (this.started || this.pending) this.client.stop()
+    this.pending = null
     this.started = false
     this.btOpen = false
     this.btPrinter = null
@@ -562,24 +579,30 @@ export default class NewPrinter extends Vue {
     return this.look()
   }
 
-  /** The state of a printer on this network, read once more: it can have been set up, or be at work, since the last look. */
-  async readAgain () {
+  /**
+   * The state of a printer on this network, read once more: it can have been set up, or be at work, since the last look.
+   * Null where nothing answered. A read under way is the one everybody waits for.
+   */
+  readAgain (): Promise<SetupState | null> {
     const kind = this.route?.kind
-    if (this.reading || document.visibilityState === 'hidden' || (kind !== 'origin' && kind !== 'lan')) return
-    this.reading = true
-    try {
-      await this.client.get()
-      this.waitForPress()
-    } catch { /* away just now: asked again */ } finally {
-      this.reading = false
-    }
+    if (this.pending) return this.pending
+    if (document.visibilityState === 'hidden' || (kind !== 'origin' && kind !== 'lan')) return Promise.resolve(null)
+    const read = this.pending = Promise.resolve(this.client.get())
+      .then(state => {
+        this.waitForPress()
+        return state
+      })
+      .catch(() => null)
+      .finally(() => { this.pending = null })
+    return read
   }
 
-  /** Back on a page left open. */
+  /** Back on a page left open. It is judged anew only where the printer answered: the state held is from before. */
   async comeBack () {
     if (document.visibilityState === 'hidden') return
-    this.visit.again(setupState.local)
-    await this.readAgain()
+    const ended = this.visit.ended
+    if (!await this.readAgain()) return
+    if (ended) this.visit.again(setupState.local)
     this.onVisitFacts()
     await this.moveOn()
   }
@@ -665,7 +688,7 @@ export default class NewPrinter extends Vue {
   }
 
   destroyed () {
-    if (this.started || this.reading) this.client.stop()
+    if (this.started || this.pending) this.client.stop()
   }
 }
 </script>
