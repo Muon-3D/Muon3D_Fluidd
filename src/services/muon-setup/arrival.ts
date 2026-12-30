@@ -50,6 +50,21 @@ export class SetupVisit {
   }
 }
 
+/** How often a set-up page asks a printer again that it waits for. */
+export const READ_AGAIN_MS = 4000
+
+/**
+ * For a page come back to: reads until the printer answers, as after a sleep the network can take longer than the page. The
+ * second time at once: the client's own way back can end a read begun just before it. False once it is no longer `wanted`.
+ */
+export async function readUntilAnswered (read: () => Promise<unknown>, wanted: () => boolean): Promise<boolean> {
+  for (let again = false; !await read(); again = true) {
+    if (again && wanted()) await new Promise(resolve => setTimeout(resolve, READ_AGAIN_MS))
+    if (!wanted()) return false
+  }
+  return wanted()
+}
+
 /**
  * Whether the printer being set up may move or heat: during the whole step of the calibrations (not every one of them
  * shows as a running item, loading filament does not), and while such an item runs.

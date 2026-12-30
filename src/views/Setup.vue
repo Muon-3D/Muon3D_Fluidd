@@ -154,7 +154,7 @@ import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import { statedSuffix } from '@/services/muon-setup/waiting'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
@@ -238,12 +238,16 @@ export default class Setup extends Vue {
     return !setupState.unreachable && setupState.disconnectedSince === null
   }
 
+  /** The page was shown, hidden or left: what an earlier return still waits for ends. */
+  private returns = 0
+
   /** Back on a page left open: its state is read again. */
   async comeBack () {
+    const mine = ++this.returns
     if (document.visibilityState === 'hidden') return
     const ended = this.visit.ended
     // Judged anew only where the printer answered: the state held is from before.
-    if (!await this.client.get()) return
+    if (!await readUntilAnswered(() => this.client.get(), () => mine === this.returns && !this.unavailable)) return
     if (ended) this.visit.again(setupState.local)
     await this.onVisitFacts()
   }
@@ -362,6 +366,7 @@ export default class Setup extends Vue {
   }
 
   destroyed () {
+    this.returns++
     document.removeEventListener('visibilitychange', this.comeBack)
     setupClient().stop()
     if (this.ticker !== null) window.clearInterval(this.ticker)

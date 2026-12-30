@@ -228,7 +228,7 @@ import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, frontPage, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { READ_AGAIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
 import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
@@ -238,9 +238,6 @@ import { resetSetupState, setupState } from '@/services/muon-setup/state'
 import { holdsSetup } from '@/services/muon-setup/screen'
 import { statedSuffix } from '@/services/muon-setup/waiting'
 import { lookNearby, type NearbyPrinter } from '@/services/muon-ble/nearby'
-
-/** How often the start page asks a printer on this network again, until Start. */
-const READ_AGAIN_MS = 4000
 
 interface NewPrinterStep {
   id: 'wifi' | 'name' | 'account';
@@ -595,6 +592,7 @@ export default class NewPrinter extends Vue {
     this.btNote = ''
     this.visit = new SetupVisit()
     this.visitIs = 'open'
+    this.returns++
     // Nothing of the printer before stays: not its state, its words or where its stop went.
     resetSetupState()
     return this.look()
@@ -632,14 +630,18 @@ export default class NewPrinter extends Vue {
     return this.look()
   }
 
+  /** Its state can be read from here: over Bluetooth only its window does. */
+  get onNetwork (): boolean {
+    return this.route?.kind === 'origin' || this.route?.kind === 'lan'
+  }
+
   /**
    * The state of a printer on this network, read once more: it can have been set up, or be at work, since the last look.
    * Null where nothing answered. A read under way is the one everybody waits for.
    */
   readAgain (): Promise<SetupState | null> {
-    const kind = this.route?.kind
     if (this.pending) return this.pending
-    if (document.visibilityState === 'hidden' || (kind !== 'origin' && kind !== 'lan')) return Promise.resolve(null)
+    if (document.visibilityState === 'hidden' || !this.onNetwork) return Promise.resolve(null)
     const read = this.pending = Promise.resolve(this.client.get())
       .then(state => {
         this.waitForPress()
@@ -650,12 +652,15 @@ export default class NewPrinter extends Vue {
     return read
   }
 
+  /** The page was shown, hidden, left or turned to another printer: what an earlier return still waits for ends. */
+  private returns = 0
+
   /** Back on a page left open. It is judged anew only where the printer answered: the state held is from before. */
   async comeBack () {
+    const mine = ++this.returns
     if (document.visibilityState === 'hidden') return
     const ended = this.visit.ended
-    // The client's own way back can end a read begun just before it: then once more.
-    if (!await this.readAgain() && !await this.readAgain()) return
+    if (!await readUntilAnswered(() => this.readAgain(), () => mine === this.returns && this.onNetwork && !this.unavailable)) return
     if (ended) this.visit.again(setupState.local)
     this.onVisitFacts()
     await this.moveOn()
@@ -734,6 +739,7 @@ export default class NewPrinter extends Vue {
   }
 
   beforeDestroy () {
+    this.returns++
     document.removeEventListener('visibilitychange', this.comeBack)
     if (this.reader !== null) window.clearInterval(this.reader)
     this.lookup?.abort()

@@ -629,6 +629,48 @@ describe('a printer that is set up already', () => {
     wrapper.destroy()
   })
 
+  // After a sleep the network can take longer to come back than the page.
+  it('come back to before its network is: asks until the printer answers, then judges; not once the page is hidden or left', async () => {
+    const { wrapper } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }, { state: 'in_progress', cursor: 'finish', driver: null, printer: { name: 'Mallow' } })
+    ;(wrapper.vm as any).started = true
+    setupState.local.droveSetup = true
+    setupState.state = done()
+    await settled(wrapper)
+    vi.useFakeTimers()
+    const seen = vi.spyOn(document, 'visibilityState', 'get')
+    const show = async (how: DocumentVisibilityState) => {
+      seen.mockReturnValue(how)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    try {
+      hosted.lan.get.mockImplementation(async () => null)
+      await show('visible')
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(stop(wrapper)).toBe(false)
+      await show('hidden')
+      hosted.lan.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(hosted.lan.get).not.toHaveBeenCalled()
+
+      await show('visible')
+      hosted.lan.get.mockImplementation(async () => done())
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(stop(wrapper)).toBe(true)
+
+      hosted.lan.get.mockImplementation(async () => null)
+      await show('visible')
+      wrapper.destroy()
+      hosted.lan.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(hosted.lan.get).not.toHaveBeenCalled()
+    } finally {
+      seen.mockRestore()
+      vi.useRealTimers()
+      hosted.lan.get.mockImplementation(async () => null)
+    }
+  })
+
   it('that the list can open: the page replaces itself with that one', async () => {
     listed.page = '/mallow-8987'
     const { wrapper, replace } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })

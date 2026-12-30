@@ -234,6 +234,31 @@ describe('the /setup page shell', () => {
     expect(button(wrapper)).toBe(false)
   })
 
+  it('coming back before its network is: asks until the printer answers, then moves', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    vi.useFakeTimers()
+    try {
+      client.get.mockResolvedValue(null as never)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(move).not.toHaveBeenCalled()
+      client.get.mockResolvedValue(copy(completeWithSkips) as never)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(move).toHaveBeenCalledTimes(1)
+      expect(button(wrapper)).toBe(true)
+      client.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(client.get).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      client.get.mockReset()
+    }
+  })
+
   it('coming back in the middle of a set-up keeps the visit', async () => {
     setupState.state = copy(networkPhone)
     setLocal({ droveSetup: true })
