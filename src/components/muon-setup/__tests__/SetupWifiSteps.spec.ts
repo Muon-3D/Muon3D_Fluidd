@@ -664,6 +664,7 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
     await vm.sendPlainly()
     expect(posts).toEqual([])
     expect(vm.writeError).toContain('The password was not sent.')
+    expect(vm.writeError).toContain('To set that one up, load this page again.')
   })
 })
 

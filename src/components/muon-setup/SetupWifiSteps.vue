@@ -1597,8 +1597,8 @@ export default class SetupWifiSteps extends Vue {
   }
 
   private notSent (found: PrinterCheck): string {
-    const why = found === 'mismatch' ? 'This address now reaches a different printer.' : unconfirmedText(this.name)
-    return `${why} The password was not sent.`
+    if (found === 'mismatch') return 'This address now reaches a different printer. The password was not sent. To set that one up, load this page again.'
+    return `${unconfirmedText(this.name)} The password was not sent.`
   }
 
   private async sendJoin (n: SetupNetwork, psk: string, opts?: PostOptions) {
