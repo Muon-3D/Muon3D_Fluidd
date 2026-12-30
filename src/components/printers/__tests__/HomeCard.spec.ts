@@ -579,6 +579,73 @@ describe('KAN-14835: print commands at the card', () => {
   })
 })
 
+describe('KAN-14760: print commands at the card on this network', () => {
+  async function local (id: 'resume' | 'pause' | 'stop') {
+    vi.useFakeTimers()
+    const printer = activePrintTile(id === 'resume' ? 'paused' : 'printing', 'operator')
+    printer.entry.active = null
+    printer.entry.cloud = undefined
+    printer.remote = false
+    printer.entry.lan = { apiUrl: 'http://192.168.1.20', health: { status: { reachable: true, state: printer.state, updatedAt: Date.now() } } } as never
+    let answer!: (response: Response) => void
+    let fail!: (error: Error) => void
+    let signal: AbortSignal | undefined
+    const request = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+      signal = init?.signal ?? undefined
+      answer = resolve
+      fail = reject
+      signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    }))
+    vi.stubGlobal('fetch', request)
+    const view = { control: (run: () => unknown) => run(), notice: '', $confirm: async () => true }
+    const result = homeCardActions.activate(view as never, printer, { id })
+    await vi.advanceTimersByTimeAsync(0)
+    return {
+      result,
+      request,
+      view,
+      name: printer.name,
+      signal: () => signal,
+      answer: (response: Response) => answer(response),
+      fail: (error: Error) => fail(error),
+      end () { vi.unstubAllGlobals(); vi.useRealTimers() }
+    }
+  }
+
+  it('gives up a Resume with no answer after the deadline and does not call it done', async () => {
+    const p = await local('resume')
+    try {
+      await vi.advanceTimersByTimeAsync(3000)
+      await p.result
+      expect(p.signal()?.aborted).toBe(true)
+      expect(p.view.notice).toBe(`Resume for ${p.name} is not confirmed. Check the printer.`)
+    } finally { p.end() }
+  })
+
+  it('a Resume whose request fails is not confirmed either', async () => {
+    const p = await local('resume')
+    try {
+      p.fail(new TypeError('Failed to fetch'))
+      await p.result
+      expect(p.view.notice).toBe(`Resume for ${p.name} is not confirmed. Check the printer.`)
+    } finally { p.end() }
+  })
+
+  it.each(['pause', 'stop'] as const)('keeps trying %s and says it is not sent yet', async id => {
+    const p = await local(id)
+    try {
+      expect(p.request).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(p.view.notice).toBe(`Not sent yet, ${p.name} isn't answering. Look at the printer.`)
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(p.signal()?.aborted).toBe(false)
+      p.answer(new Response())
+      await p.result
+      expect(p.view.notice).toBe(`${id === 'pause' ? 'Pause' : 'Cancel'} sent to ${p.name}.`)
+    } finally { p.end() }
+  })
+})
+
 it('KAN-14835: missing print stats on an answering printer still allow browsing Jobs', async () => {
   const printer = { ...tile('ready'), startBlocked: true }
   printer.entry.lan = { health: { status: { reachable: true, updatedAt: Date.now() } } } as never

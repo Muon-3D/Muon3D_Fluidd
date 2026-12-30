@@ -49,7 +49,13 @@ it('KAN-14835: a requested report gets a short quiet window for this printer alo
     expect(view.text()).toContain('Reconnecting')
     await checks.failed('p', 'operator')
     expect(view.text()).toContain('Checking')
-    expect(view.text()).not.toMatch(/Offline|Reconnecting|Try now/)
+    // The check is named; that the view is old, and the way to try, stay said.
+    expect(view.text()).not.toMatch(/Offline|Reconnecting/)
+    expect(view.text()).toContain('The page keeps its last view.')
+    expect(view.find('[data-tid="connection-try-now"]').exists()).toBe(true)
+    const quiet = shallowMount(ConnectionBanner, { propsData: { kind: 'quiet' } })
+    expect(quiet.text()).toContain('No word from Boxwood')
+    quiet.destroy()
     await vi.advanceTimersByTimeAsync(15000)
     expect(view.text()).toContain('Reconnecting')
   } finally {

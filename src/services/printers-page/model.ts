@@ -6,6 +6,7 @@ import { HeaterHistory, heaterText, heaterWord, noPlate, type HeaterTile, type T
 import type { Directory, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { keyOf } from '@/services/muon-cloud/new-key'
 import type { PrinterStatus } from '@/services/muon-cloud/state'
+import { localIsNewer } from '@/services/muon-cloud/status'
 import { printerNameParts } from '@/util/printer-name'
 import { entryRouteLabel } from '@/services/hotspot/model'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
@@ -254,7 +255,8 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
   }
   if (e.health === 'unconfirmed') return 'unconfirmed'
   if (e.elsewhere) return 'unreachable'
-  if (e.section === 'found' && e.row?.action === 'set-up') return e.row.checkFirst ? 'nearby' : 'new'
+  const atWork = e.health === 'printing' || e.health === 'paused' || e.health === 'error'
+  if (e.section === 'found' && e.row?.action === 'set-up' && !atWork) return e.row.checkFirst ? 'nearby' : 'new'
   // Online at the service, but this browser could not reach it: the way in
   // failed, not the printer, so it is not one that needs you.
   // Only when its health came from that way in: a printer Fluidd is on
@@ -326,11 +328,11 @@ function statusJob (s: PrinterStatus | undefined): TileJob | null {
  * The status read that says most about an entry that Fluidd is not on: the
  * service's, while it reaches the printer; else the one this network gave.
  */
-function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): PrinterStatus | undefined {
+function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>, now: number): PrinterStatus | undefined {
   if (e.health === 'unconfirmed' || (e.section === 'found' && e.beside?.access === 'locked')) return undefined
   const cloud = e.cloud ? status[e.cloud.id] : e.beside && status[e.beside.printerId]
   const lan = e.lan?.health?.status
-  return cloud?.reachable ? cloud : lan ?? cloud
+  return cloud?.reachable && !localIsNewer(cloud, lan, now) ? cloud : lan ?? cloud
 }
 
 // A polled status can outlive a connection. Match the LAN discovery freshness window.
@@ -403,17 +405,20 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   // Keep a real local session or live Bluetooth job independent of that read.
   const last = e.cloud && src.status[e.cloud.id]
   const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
-  const relay = last?.via === 'relay' && last.reachable && e.active !== 'local' && !e.route
+  const lan = e.lan?.health?.status
+  const local = localIsNewer(last || undefined, lan, now)
+  const relay = last?.via === 'relay' && last.reachable && !local && e.active !== 'local' && !e.route
   const lost = state === 'offline' || state === 'reconnecting' || state === 'unreachable'
-  const dated = e.active !== 'local' && !e.route && !(e.lan?.health?.status?.reachable && !last?.reachable)
+  const dated = e.active !== 'local' && !e.route && !local
     ? datedStatus(last, now, lost)
     : undefined
-  const observedAt = relay ? last.updatedAt : dated?.at
+  // A local reading that took the relay's place keeps its own age: Resume goes by it.
+  const observedAt = relay ? last.updatedAt : local && last && last.reachable ? lan?.updatedAt : dated?.at
   const stale = !!dated || (relay && !currentReading(observedAt, now))
   if (relay && !stale) src.connecting?.watchRelay(last.updatedAt + CURRENT_MS)
   const lastPrint = (dated?.state === 'printing' || dated?.state === 'paused') ? dated.state : undefined
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
-  const status = statusFor(e, src.status)
+  const status = statusFor(e, src.status, now)
   const startBlocked = state === 'ready' && e.active !== 'local' && !foreign &&
     (!status?.reachable || !['idle', 'standby', 'complete', 'cancelled', 'ready'].includes(status.state ?? '') || !!(e.active && src.activeJob))
   const nozzle = foreign?.temps.find(t => t.id === 'nozzle')

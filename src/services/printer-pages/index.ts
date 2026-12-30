@@ -624,8 +624,10 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   cancelNearbyRetry(slug)
   if (!id || generation !== currentOpenGeneration()) return
   let unwatch: (() => void) | null = null
+  let waiting: ReturnType<typeof setTimeout> | undefined
   const stop = () => {
     unwatch?.()
+    clearTimeout(waiting)
     clearTimeout(timer)
     if (nearbyWatchers.get(slug) === stop) nearbyWatchers.delete(slug)
   }
@@ -634,14 +636,15 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   const before = printerOnNow()
   const original = besideSecureName(id)
   // A router can hide a saved name. A replacement name or newly listed pinned route can still work.
-  unwatch = watcher.$watch(() => {
-    const name = besideSecureName(id)
-    return (name && name !== original) || !!wtTargetById(id)
-  }, available => {
-    if (!available) return
+  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
+  const open = () => {
+    if (!isCurrent() || isActiveSlug(slug) || printerOnNow() !== before) return stop()
+    // A stop, an upload or a command is under way, and not all of that can be watched: look again shortly.
+    if (switchBusy()) {
+      waiting = setTimeout(open, 500)
+      return
+    }
     stop()
-    const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
-    if (!isCurrent() || isActiveSlug(slug) || printerOnNow() !== before || switchBusy()) return
     const standing = printerPagesState.notOpened
     const mayTakeOver = () => isCurrent() && printerOnNow() === before && !switchBusy()
     beginOpen()
@@ -661,6 +664,15 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
         if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
       })
       .finally(endOpen)
+  }
+  unwatch = watcher.$watch(() => {
+    const name = besideSecureName(id)
+    return (name && name !== original) || !!wtTargetById(id)
+  }, available => {
+    if (!available) return
+    unwatch?.()
+    unwatch = null
+    open()
   })
   const timer = setTimeout(stop, 60_000)
 }

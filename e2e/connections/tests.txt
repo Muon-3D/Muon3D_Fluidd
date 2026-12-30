@@ -500,6 +500,7 @@ src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: an active card 
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: keeps old %s readings and controls together
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: loss after a %s report keeps print actions and the offline detail
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: missing print stats on an answering printer still allow browsing Jobs
+src/components/printers/__tests__/HomeCard.spec.ts :: a Resume whose request fails is not confirmed either
 src/components/printers/__tests__/HomeCard.spec.ts :: a second press on a restored connection never revives the first Resume
 src/components/printers/__tests__/HomeCard.spec.ts :: checks elapsed wall time after sleep even before the timer runs (relay dial %s)
 src/components/printers/__tests__/HomeCard.spec.ts :: connects when the Bluetooth link is up and no route is active (KAN-10442)
@@ -508,9 +509,11 @@ src/components/printers/__tests__/HomeCard.spec.ts :: disables Start print when 
 src/components/printers/__tests__/HomeCard.spec.ts :: does not infer local discovery from a cached nearby record (host: %s)
 src/components/printers/__tests__/HomeCard.spec.ts :: does the same for an account printer when the browser has no network
 src/components/printers/__tests__/HomeCard.spec.ts :: drops a Resume still waiting after %i ms on each press
+src/components/printers/__tests__/HomeCard.spec.ts :: gives up a Resume with no answer after the deadline and does not call it done
 src/components/printers/__tests__/HomeCard.spec.ts :: is Offline, and not on this network, for an account printer when the browser has no network
 src/components/printers/__tests__/HomeCard.spec.ts :: is neither once the network is back
 src/components/printers/__tests__/HomeCard.spec.ts :: keeps the live relay route on an online card
+src/components/printers/__tests__/HomeCard.spec.ts :: keeps trying %s and says it is not sent yet
 src/components/printers/__tests__/HomeCard.spec.ts :: leaves the percent to the timer pill when the time left is known, and says nothing when not printing
 src/components/printers/__tests__/HomeCard.spec.ts :: never puts the route line's Offline beside "On this network" (KAN-12442)
 src/components/printers/__tests__/HomeCard.spec.ts :: offers no live cloud or network route on an Offline card, though a relay session is up
@@ -1736,6 +1739,8 @@ src/services/muon-cloud/__tests__/direct-address.spec.ts :: what to do next when
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: where it was looked for, and what to do next
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: with no id nothing is proven, and the first answer is taken as before
 src/services/muon-cloud/__tests__/direct-address.spec.ts :: without that press asks the network nothing and opens nothing, for a printer with no secure way too (KAN-13413)
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: %s gives way to the local one
+src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: %s leaves the relay one
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14760: a saved printer listed as locked is not called offline before anything has been tried
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14760: a saved printer still says to open it while the browser has not been asked
 src/services/muon-cloud/__tests__/directory-nearby.spec.ts :: KAN-14760: a saved printer that did not answer at %s is not reachable from here, and not before
@@ -2179,6 +2184,7 @@ src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: never forgets a
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads a saved https entry, never an http one, and the printer open now keeps its socket
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads nothing unless local network access is already granted, so the list never raises the prompt
 src/services/muon-cloud/__tests__/saved-secure-status.spec.ts :: reads nothing while the tab is hidden
+src/services/muon-cloud/__tests__/searchRows.spec.ts :: KAN-14760: a new printer that reports %s opens, with or without its advert
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: KAN-14760: only the new printer has setup on a mixed network
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: claims a printer that reports no id only where the account’s is listed at its address now, alone
 src/services/muon-cloud/__tests__/searchRows.spec.ts :: does not merge different printers
@@ -2423,6 +2429,7 @@ src/services/printer-pages/__tests__/open-saved-name.spec.ts :: opens over the n
 src/services/printer-pages/__tests__/open-saved-name.spec.ts :: signed out, the same offer, with linking
 src/services/printer-pages/__tests__/open-saved-name.spec.ts :: the browser keeping the page off the network: its own reason, and no button
 src/services/printer-pages/__tests__/open-saved-name.spec.ts :: the button opens it at its address
+src/services/printer-pages/__tests__/open-secure-first.spec.ts :: KAN-14760: a list that lands while a stop is running opens the page once the stop has ended
 src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a %s answer from Muon3D is never "no access"
 src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a %s answer from the local route falls through to Muon3D and is not "no access"
 src/services/printer-pages/__tests__/open-secure-first.spec.ts :: a 403 of the request that carried the session (Muon3D) does show "no access"

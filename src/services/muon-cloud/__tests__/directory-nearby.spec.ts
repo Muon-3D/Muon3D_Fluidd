@@ -512,3 +512,40 @@ it('KAN-14835: a local presence reply cannot clear a lost print or permit Resume
   expect(matchesStatusFilter(printer, 'attention')).toBe(true)
   expect(page.printingNow).toContain(printer)
 })
+
+describe('KAN-14760: of two readings of one printer the newer counts', () => {
+  const read = (relayAt: number | undefined, lanAt: number | undefined) => {
+    const lan = {
+      endpointId: BOXWOOD,
+      name: 'Boxwood',
+      host: '192.168.1.20',
+      link: { phase: 'linked' },
+      health: { state: 'printing', checkedAt: lanAt, status: { reachable: true, state: 'printing', filename: 'new.gcode', progress: 0.4, updatedAt: lanAt } }
+    }
+    const status = { [BOXWOOD]: { reachable: true, via: 'relay', state: 'standby', updatedAt: relayAt } } as unknown as DirectorySources['status']
+    const dir = directory({ account: [owned(BOXWOOD, true)], status, found: [lan as never] })
+    const page = printersPage({ directory: dir, status, signedIn: true, groups: [], activeJob: null, now: NOW })
+    return { entry: dir.cloud[0], tile: page.groups[0].tiles[0] }
+  }
+
+  it.each([
+    ['an old relay reading', NOW - 120_000, NOW - 1000],
+    ['a current but older relay reading', NOW - 5000, NOW - 1000],
+    ['a relay reading with no time', undefined, NOW - 1000]
+  ])('%s gives way to the local one', (_name, relayAt, lanAt) => {
+    const { entry, tile } = read(relayAt, lanAt)
+    expect(entry.health).toBe('printing')
+    expect(tile).toMatchObject({ state: 'printing', stale: false, job: { file: 'new.gcode', progress: 40 } })
+  })
+
+  it.each([
+    ['a newer relay reading', NOW - 1000, NOW - 5000],
+    ['equal times', NOW - 1000, NOW - 1000],
+    ['a local reading with no time', NOW - 1000, undefined],
+    ['neither time known', undefined, undefined]
+  ])('%s leaves the relay one', (_name, relayAt, lanAt) => {
+    const { entry, tile } = read(relayAt, lanAt)
+    expect(entry.health).toBe('online')
+    expect(tile.job?.file ?? null).toBeNull()
+  })
+})

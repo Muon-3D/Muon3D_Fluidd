@@ -355,6 +355,9 @@ async function homePrint (view: CardActionHandlers, tile: PrinterTile, action: '
   const { signal } = controller
   let sent = false
   let warned = false
+  let givenUp = false
+  const unconfirmed = `Resume for ${tile.name} is not confirmed. Check the printer.`
+  const sentLine = `${action === 'pause' ? 'Pause' : 'Cancel'} sent to ${tile.name}.`
   const dropped = `Resume was not sent to ${tile.name}. Check the printer and try again.`
   const tooLate = () => Date.now() - started >= 3000 || performance.now() - steady >= 3000
   const valid = () => {
@@ -379,15 +382,18 @@ async function homePrint (view: CardActionHandlers, tile: PrinterTile, action: '
     // Recheck here even if a suspended tab has not run its timer yet.
     check()
     sent = true
+    // On this network the browser may still be holding the request, so its deadline stays.
+    if (local) return
     clearTimeout(timer)
     if (!resume && tooLate()) warned = true
-    if (warned) view.notice = `${action === 'pause' ? 'Pause' : 'Cancel'} sent to ${tile.name}.`
+    if (warned) view.notice = sentLine
   }
   let timer: ReturnType<typeof setTimeout>
   const expired = new Promise<null>(resolve => {
     timer = setTimeout(() => {
-      if (sent) return
+      if (sent && !local) return
       if (resume) {
+        givenUp = true
         controller.abort()
         resolve(null)
       } else {
@@ -412,12 +418,21 @@ async function homePrint (view: CardActionHandlers, tile: PrinterTile, action: '
     const response = await Promise.race([send(), expired])
     if (response?.ok) {
       if (!warned) view.notice = null
+      else if (local) view.notice = sentLine
       return
     }
-  } catch { /* report below */ } finally {
+    // The printer answered and refused: that much is known.
+    if (response) givenUp = false
+    else if (local && sent) givenUp = true
+  } catch {
+    // Report below. Without an answer, a request on this network may or may not have arrived.
+    if (local && sent) givenUp = true
+  } finally {
     clearTimeout(timer!)
   }
-  view.notice = resume && !sent ? dropped : `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
+  view.notice = resume && !sent
+    ? dropped
+    : resume && givenUp ? unconfirmed : `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
 }
 
 function confirmHomeRemoval (tile: PrinterTile, confirm: Vue['$confirm']) {

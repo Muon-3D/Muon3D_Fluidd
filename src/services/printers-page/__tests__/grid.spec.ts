@@ -320,3 +320,8 @@ it('reports same-tick discoveries without a misleading zero or stale timing', ()
   expect(answeredLabel(60_000)).toBe('')
   expect(answeredLabel()).toBe('')
 })
+
+it.each(['cloud', 'local'] as const)('KAN-14760: a saved printer not checked yet (%s) stays under Online and Offline', section => {
+  const tile = makeTile('s', 'Saved M1', 'unconfirmed', { entry: makeEntry('s', { section, health: 'unconfirmed', detail: 'Not checked yet' }), label: 'Not checked yet' })
+  expect(['online', 'offline', 'idle', 'printing', 'attention'].filter(f => matchesStatusFilter(tile, f as never))).toEqual(['online', 'offline'])
+})

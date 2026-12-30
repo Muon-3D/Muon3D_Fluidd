@@ -209,3 +209,12 @@ it('KAN-14760: only the new printer has setup on a mixed network', () => {
   expect(rows({ found: [fresh], cloud: [{ ...listed, linked: true }] })[0].action).toBe('open')
   expect(rows({ found: [{ ...fresh, endpointId: null }] })[0].action).toBe('open')
 })
+
+it.each(['printing', 'paused', 'error'] as const)('KAN-14760: a new printer that reports %s opens, with or without its advert', state => {
+  const fresh = { ...lan('New', undefined, WALNUT), setup: 'new', health: { state, checkedAt: 1 } }
+  const [row] = rows({ found: [fresh] })
+  expect(row.action).toBe('open')
+  expect(row.meta).not.toContain('not set up yet')
+  const sighting = heard({ advert: { unclaimed: true, busy: false, endpointPrefix: WALNUT.slice(0, 16) } })
+  expect(rows({ found: [fresh], nearby: [sighting] })[0].action).toBe('open')
+})

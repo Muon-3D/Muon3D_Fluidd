@@ -1,4 +1,5 @@
 import { shortDuration } from '@/util/short-duration'
+import { listingText } from '@/services/muon-cloud/listing'
 import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
 import type { PrintersPage, PrinterTile, TileJob, TileTone } from './model'
 
@@ -150,6 +151,10 @@ export function matchesStatusFilter (
     if (filter === 'attention') return isNeedsAttention({ state: tile.lastState })
     if (filter === 'idle') return tile.lastState === 'ready'
     return false
+  }
+  // A saved printer that has not been checked yet may be either, so it stays under both until that is known.
+  if (tile.state === 'unconfirmed' && tile.entry.section !== 'found' && tile.entry.detail !== listingText('silent')) {
+    return filter === 'online' || filter === 'offline'
   }
   if ((tile.stale && !tile.lastState) || tile.state === 'unconfirmed' || (tile.entry.section === 'found' && tile.entry.beside?.access === 'locked')) return false
   if (isCardOffline(tile, browserOnline)) return filter === 'offline'

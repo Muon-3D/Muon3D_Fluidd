@@ -26,6 +26,7 @@ import { isPrinter, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { heardRecently } from '@/services/muon-ble/heard'
 import type { CloudPrinter } from './api'
 import type { PrinterStatus } from './state'
+import { localIsNewer } from './status'
 import type { ForeignPrinterRecord, ForeignStatus } from '@/services/foreign-printers/types'
 import {
   lanAddresses,
@@ -337,10 +338,12 @@ export function printerDirectory (input: DirectorySources): Directory {
     saved.forEach(s => claimedSaved.add(s))
     const localActive = !!activeLocal && saved.some(s => isLive(s, c.id))
     const active = src.activeCloudId === c.id ? 'cloud' : localActive ? 'local' : null
-    const status = src.status[c.id]
+    const relay = src.status[c.id]
     // I-133: a printer answering over Bluetooth is not offline because the
     // console cannot see it (its Wi-Fi may be off): the route is what is true.
-    const route = status?.reachable && src.viaBluetooth?.(c.id) ? 'bluetooth' as const : undefined
+    const route = relay?.reachable && src.viaBluetooth?.(c.id) ? 'bluetooth' as const : undefined
+    // Of two readings the newer counts. A relay read that failed is handled below, as it was.
+    const status = relay?.reachable && localIsNewer(relay, lan?.health?.status, now) ? lan!.health!.status : relay
     let health = cloudHealth(c.online || !!route, status, c.last_seen)
     let detail = route ? `${cloudDetail(true, status, c.last_seen)} · via Bluetooth` : cloudDetail(c.online, status, c.last_seen)
     if (active === 'local' && src.local) {
@@ -575,7 +578,7 @@ export function printerDirectory (input: DirectorySources): Directory {
   for (const entry of cloud) {
     if (entry.active === 'local' || entry.route || !entry.cloud) continue
     const status = src.status[entry.cloud.id]
-    if (!status?.reachable && entry.lan?.health?.status?.reachable) continue
+    if (localIsNewer(status, entry.lan?.health?.status, src.presenceNow ?? now)) continue
     const lost = entry.health === 'offline' || entry.health === 'reconnecting' || (entry.health === 'error' && !status?.reachable)
     const dated = datedStatus(status, src.presenceNow ?? now, lost)
     if (!dated) continue

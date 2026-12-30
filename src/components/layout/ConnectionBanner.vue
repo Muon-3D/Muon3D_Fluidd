@@ -18,10 +18,10 @@
     <div class="conn-bar__text">
       <strong v-if="reporting">{{ checking }}</strong>
       <strong v-else>{{ title }}</strong>
-      <span v-if="!reporting">{{ detail }}</span>
+      <span>{{ detail }}</span>
     </div>
     <button
-      v-if="!reporting && kind !== 'quiet' && !trying"
+      v-if="kind !== 'quiet' && !trying"
       type="button"
       class="cbtn conn-bar__btn"
       data-tid="connection-try-now"
@@ -82,8 +82,10 @@ export default class ConnectionBanner extends Mixins(ReconnectMixin) {
       : `${error} If ${this.printerName} was installed afresh, reload this page.`
   }
 
+  /** A check of the address names itself in the title of a drop. What the page says of its view, and Try now, stay. */
   get reporting (): boolean {
-    return !this.deviceOffline && !activationState.mismatch && reportingAgain(cloudState.activePrinterId)
+    return this.kind !== 'quiet' && !this.switchingToBluetooth && !this.deviceOffline && !activationState.mismatch &&
+      reportingAgain(cloudState.activePrinterId)
   }
 
   get checking (): string {
