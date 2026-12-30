@@ -181,7 +181,9 @@ test.describe('over the printer\'s hotspot', () => {
     await expect(title(page)).toHaveText("Press Mallow's knob once")
     await noComplaint(page)
     printer.press()
-    await expect(page.getByTestId('new-printer-open')).toBeVisible()
+    // Set up, and not by this visit: its own page takes this one's place.
+    await expect(page).toHaveURL(/mallow-8a7f/, { timeout: 30_000 })
+    await expect(page.getByTestId('setup-press-waiting')).toHaveCount(0)
   })
 
   test('another device is at it: who, and when it is free; then Start', async ({ page }) => {
