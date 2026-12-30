@@ -999,6 +999,9 @@
 
     :is(.v-menu__content:has(.menu-estop)),
     :is(.home-card-menu[data-pinned]:has(.home-card-menu__item--estop)) { z-index: 10001 !important; }
+
+    // Closing, it goes under one that is opening, as without a notice (TileActions.vue).
+    .v-menu__content.menu-with-stop.fade-transition-leave-active { z-index: 10000 !important; }
   }
 
   // StopNotice changes this attribute only between layers.

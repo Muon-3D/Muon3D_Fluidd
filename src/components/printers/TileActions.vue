@@ -287,6 +287,8 @@ export default class TileActions extends Vue {
   // the same place: the closing one goes under it, whichever was made first (both are at 10001, set inline).
   .v-menu__content.menu-with-stop.fade-transition-leave-active {
     z-index: 10000 !important;
+    // Only the fade takes time: the layer changes at once, or it would lie on top for half of it.
+    transition-property: opacity !important;
     pointer-events: none;
 
     .menu-estop { pointer-events: auto; }

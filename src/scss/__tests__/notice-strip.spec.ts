@@ -362,4 +362,15 @@ describe('KAN-14806 notice strip', () => {
     app.querySelector('.stop-notice')!.remove()
     expect(getComputedStyle(menu).zIndex).toBe('')
   })
+
+  it('a closing menu goes under one that is opening, with a notice on the page too', () => {
+    app.insertAdjacentHTML('beforeend', ['', ' fade-transition-leave-active'].map(state =>
+      `<div class="v-menu__content menu-with-stop${state}"><button class="menu-estop"></button></div>`).join(''))
+    const [closing, opening] = [app.lastElementChild!, app.lastElementChild!.previousElementSibling!]
+    for (const short of [false, true]) {
+      sheet.textContent = withHas(true, false, short)
+      expect(getComputedStyle(opening).zIndex).toBe('10001')
+      expect(getComputedStyle(closing).zIndex).toBe('10000')
+    }
+  })
 })
