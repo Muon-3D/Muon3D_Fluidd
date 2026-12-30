@@ -5,7 +5,7 @@ import list from '../muon-products.json'
 
 describe('suite products', () => {
   it('everybody gets the live products in the shared order, the Store among them', () => {
-    expect(productsFor().map(p => p.id)).toEqual(['control', 'library', 'design', 'slicer', 'store'])
+    expect(productsFor().map(p => p.id)).toEqual(['control', 'discover', 'design', 'slicer', 'app', 'store'])
     expect(productsFor().find(p => p.id === 'store')).toMatchObject({ name: 'Store', address: 'https://muon3d.com/' })
   })
 

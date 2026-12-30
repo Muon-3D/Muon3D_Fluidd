@@ -98,10 +98,19 @@ async function expectToolbar (page: Page) {
   near(title.x, margin)
   near(title.height, SB.headTitleH)
   await expect(page.getByTestId('page-title')).toHaveCSS('font-size', `${SB.headTitleFont}px`)
-  // Left to right: title, Grid / List, Bluetooth; on one line, centred on the title, 14 px apart.
+  // KAN-14843 puts the strip right of the view and Bluetooth buttons from 1024 px up.
   expect(seg.x).toBeGreaterThan(title.x + title.width)
   expect(bt.x).toBeGreaterThan(seg.x + seg.width)
-  near(seg.x - (title.x + title.width), SB.headGap)
+  const strip = await box(page.getByTestId('printers-strip'))
+  if (page.viewportSize()!.width >= 1024) {
+    const tools = await box(page.locator('.phead__tools'))
+    near(seg.x - (title.x + title.width), SB.headGap)
+    near(strip.x - (tools.x + tools.width), SB.headGap)
+    near(strip.y + strip.height / 2, title.y + title.height / 2)
+  } else {
+    near(seg.x - (title.x + title.width), SB.headGap)
+    expect(strip.y).toBeGreaterThan(seg.y + seg.height)
+  }
   near(bt.x - (seg.x + seg.width), SB.headGap)
   near(seg.height, SB.segH)
   near(bt.width, SB.btSize)

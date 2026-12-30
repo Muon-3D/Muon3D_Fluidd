@@ -1,12 +1,12 @@
 /**
  * The Design tab (KAN-13416): Muon3D Design, opened for the printer on the page.
  *
- * On where Control is built with VITE_CONTROL_DESIGN_TAB=true, as a production build is (.env.production).
+ * On where Control is built with VITE_CONTROL_DESIGN_TAB=true.
  *
  * Design is told what a part is drawn for: the printer's name, its bed and its nozzle. They go after the `#`, which a
  * browser sends to no server. Never the printer's key, its address or anything about the account: the link needs none.
  */
-const DESIGN_URL = 'https://design.muon3d.com/'
+export const DESIGN_URL = 'https://design.muon3d.com/'
 
 export interface DesignPrinter {
   name: string;

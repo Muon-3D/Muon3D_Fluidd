@@ -8,6 +8,7 @@
  * on the same weak connection on which a stop needs its later tries, and both the tries and the answer live in the page.
  */
 import { leavePageAfterStops, missedWhileWaiting } from '@/services/control/leave-page'
+import { isDecoration } from './decoration'
 
 interface AssetRecoveryWindow {
   /** `leave` gets the reload itself, last of all, and runs it when the page may go. */
@@ -37,4 +38,11 @@ export function handleStaleChunk (fallback: () => boolean): boolean {
   if (recoverStaleAsset()) return true
   if (typeof host().muonAssetRecovery === 'function') return false
   return fallback()
+}
+
+/** Vite's own report of a page file that could not be fetched. */
+export function onPreloadError (event: Event & { payload?: unknown }, fallback: () => boolean): void {
+  if (isDecoration(event.payload)) return
+  // KAN-9641: the guarded refresh-and-reload (60 s, never in dev) is the only reload path in a build; the per-build reload is the fallback only where there is no bootstrap.
+  if (handleStaleChunk(fallback)) event.preventDefault()
 }

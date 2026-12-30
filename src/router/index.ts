@@ -1,11 +1,12 @@
 import Vue from 'vue'
+import { designTabEnabled } from '@/services/suite/design-link'
 import VueRouter, { type NavigationGuard, type RouteConfig, type Route } from 'vue-router'
 import { applyLegacyHash } from './legacyHash'
 import { readSignedOut } from '@/services/account/signed-out-note'
 import { activeSlugNow, foreignSlugNow } from './printerSlugSource'
 import { noteAccountEntry } from '@/services/account/came-from'
 import { PRINTER_PAGE_PATHS } from './printerPagePaths'
-import { handleStaleChunk } from '@/util/asset-recovery'
+import { handleStaleChunk, onPreloadError } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
@@ -204,6 +205,16 @@ const printerRoutes: Array<RouteConfig> = [
       // The slicer fills the page under the bar, beside the rail.
       fullPage: true
     }
+  },
+  {
+    path: `${P}/design`,
+    name: 'Design',
+    component: () => import('@/views/Design.vue'),
+    beforeEnter: (to, from, next) => {
+      if (!designTabEnabled()) return next('/' + to.params.printer)
+      defaultRouteConfig.beforeEnter!(to, from, next)
+    },
+    meta: { printerIndependent: true, keepOnPrinterSwitch: true, frame: 'printer', noMode: true, fullPage: true }
   },
   {
     // Your Library (KAN-521): the prints saved from Slice, the account's, so
@@ -697,10 +708,7 @@ router.beforeEach((to, from, next) => {
 router.onError((error) => {
   if (isStaleChunkError(error)) handleStaleChunk(() => reloadForNewBuild(pendingTarget))
 })
-window.addEventListener('vite:preloadError', (event) => {
-  // KAN-9641: the guarded refresh-and-reload (60 s, never in dev) is the only reload path in a build; the per-build reload is the fallback only where there is no bootstrap.
-  if (handleStaleChunk(() => reloadForNewBuild(pendingTarget))) event.preventDefault()
-})
+window.addEventListener('vite:preloadError', event => onPreloadError(event, () => reloadForNewBuild(pendingTarget)))
 
 declare module 'vue-router' {
   interface RouteMeta {

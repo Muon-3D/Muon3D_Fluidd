@@ -102,6 +102,12 @@
     </printers-welcome>
 
     <template v-else-if="!showWelcome">
+      <print-cards
+        v-if="v3"
+        :page="page"
+        :small="linksSmall"
+      />
+
       <printers-header
         :summary="summary"
         :view="view"
@@ -110,14 +116,17 @@
         :bluetooth-off="bluetoothOff"
         :connecting="bluetoothBusy"
         :bluetooth-why="bluetoothWhy"
+        :links="v3 ? (linksSmall ? 'small' : 'full') : ''"
+        @toggle-links="setLinksSmall(!linksSmall)"
         @update:view="setView"
         @connect-bluetooth="onConnectOverBluetooth"
-      />
-      <printers-status-strip
-        v-if="page.counts.printers || page.found.length"
-        v-model="statusFilter"
-        :items="statusStrip.items"
-      />
+      >
+        <printers-status-strip
+          v-if="page.counts.printers || page.found.length"
+          v-model="statusFilter"
+          :items="statusStrip.items"
+        />
+      </printers-header>
 
       <p
         v-if="blockedByPage"
@@ -538,6 +547,7 @@ import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import { controlHomeV3 } from '@/services/flags'
 import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
 import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
+import PrintCards from '@/components/printers/cards/PrintCards.vue'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
@@ -555,6 +565,16 @@ const HOLD_CARDS_MS = 2000
 const FOUND_OUTLINE_MS = 6000 // SPEC 4.4
 const CLOUD_LIST_GRACE_MS = 1500
 const VIEW_KEY = 'muon3d.printers.view'
+/** 'small' once the person has shrunk the cards above the printers to a row of links. */
+const LINKS_KEY = 'muon3d.printers.links'
+
+function readLinksSmall (): boolean {
+  try {
+    return localStorage.getItem(LINKS_KEY) === 'small'
+  } catch {
+    return false
+  }
+}
 
 /**
  * The full cards, once this tab has had them: a page opened again begins with them. Waiting again, as after the press that
@@ -599,7 +619,8 @@ function readView (): View {
     PrinterDetailsDialog,
     PrinterTileGrid,
     FindPrinterPopup: () => import('@/components/printers/find/FindPrinterPopup.vue'),
-    PrintingNowCard
+    PrintingNowCard,
+    PrintCards
   }
 })
 export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
@@ -608,6 +629,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   controlBusy = false
   unlinking = false
   view: View = readView()
+  linksSmall = readLinksSmall()
   stopPresence: (() => void) | null = null
   skeletonDelayPassed = false
   /**
@@ -1160,6 +1182,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   onViewQueryChange (raw: unknown) {
     const parsed = parseViewQuery(raw)
     if (parsed && parsed !== this.view) this.view = parsed
+  }
+
+  setLinksSmall (small: boolean) {
+    this.linksSmall = small
+    try {
+      localStorage.setItem(LINKS_KEY, small ? 'small' : 'full')
+    } catch {
+      // The choice holds for this visit.
+    }
   }
 
   setView (view: View) {

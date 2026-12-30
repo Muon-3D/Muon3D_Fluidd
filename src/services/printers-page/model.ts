@@ -307,7 +307,7 @@ function statusJob (s: PrinterStatus | undefined): TileJob | null {
  * The status read that says most about an entry that Fluidd is not on: the
  * service's, while it reaches the printer; else the one this network gave.
  */
-function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): PrinterStatus | undefined {
+export function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): PrinterStatus | undefined {
   const cloud = e.cloud ? status[e.cloud.id] : undefined
   const lan = e.lan?.health?.status
   return cloud?.reachable ? cloud : lan ?? cloud

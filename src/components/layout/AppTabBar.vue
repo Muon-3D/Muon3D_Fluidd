@@ -48,8 +48,8 @@
         </div>
         <div class="app-more__list">
           <a
-            v-if="designTo"
-            :href="designTo"
+            v-if="designExternal"
+            :href="designExternal"
             target="_blank"
             rel="noopener noreferrer"
             class="app-more__row"
@@ -69,6 +69,7 @@
             :to="sectionTo(section)"
             class="app-more__row"
             :class="{ 'app-more__row--on': currentSection === section }"
+            :aria-current="currentSection === section ? 'page' : undefined"
             :data-tid="`more-${section.id}`"
             @click.native="more = false"
           >
@@ -136,6 +137,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
 import type { Section, SectionId } from '@/router/printerSections'
+import { probeDesign } from '@/services/suite/design-frame'
 import { probeSlicer } from '@/services/slicer-bridge/slicerUrl'
 import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import HotspotCount from './HotspotCount.vue'
@@ -153,6 +155,7 @@ export default class AppTabBar extends Mixins(FrameMixin) {
 
   created () {
     probeSlicer()
+    if (!this.sectionContext.foreign) probeDesign()
   }
 
   get tabs (): Section[] {
@@ -160,7 +163,7 @@ export default class AppTabBar extends Mixins(FrameMixin) {
   }
 
   get moreSections (): Section[] {
-    return this.sections.filter(s => !TAB_SECTIONS.includes(s.id) && s.group !== 'tools')
+    return this.sections.filter(s => !TAB_SECTIONS.includes(s.id) && s.group !== 'tools' && !(s.id === 'design' && this.designExternal))
   }
 
   get toolSections (): Section[] {

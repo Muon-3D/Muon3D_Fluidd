@@ -126,7 +126,7 @@ it.each([
   const shell = open()
   await settle()
   find('suite-selector').click()
-  expect(document.querySelectorAll('.suite-menu [role="menuitem"]')).toHaveLength(5)
+  expect(document.querySelectorAll('.suite-menu [role="menuitem"]')).toHaveLength(6)
   expect(find('suite-item-control')).not.toBeNull()
   expect(find('suite-item-admin')).toBeNull()
   expect(find('account')).not.toBeNull()

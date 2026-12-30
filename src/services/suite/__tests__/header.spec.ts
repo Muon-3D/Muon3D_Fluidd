@@ -5,7 +5,7 @@ import { initialsOf as accountInitial } from '../../../accounts/services/account
 import { accountRows, initials, inlinePicture, mountHeader, staffProducts, themeRow, type HeaderOptions, type Product } from '../header'
 
 const sites: Product[] = ['control', 'account', 'library', 'design', 'slicer', 'fleet', 'admin', 'observability']
-const publicRows = ['control', 'library', 'design', 'slicer', 'store']
+const publicRows = ['control', 'discover', 'design', 'slicer', 'app', 'store']
 const offered = ['fleet', 'admin', 'observability']
 const person = { name: 'Demo 3D', email: '', picture: 'blob:photo' }
 const by = (id: string) => document.querySelector<HTMLElement>(`[data-tid="${id}"]`)!
@@ -44,7 +44,7 @@ describe('one header', () => {
     by('account').click()
     expect(by('suite-menu')).toBeNull()
     expect(by('account-card-name').textContent).toBe('Demo 3D')
-    expect(rows()).toEqual(['account-profile', 'account-models', 'account-printers', 'menu-help', 'account-keys', 'account-settings', 'account-sign-out'])
+    expect(rows()).toEqual(['account-library', 'account-profile', 'account-models', 'account-printers', 'menu-help', 'account-keys', 'account-settings', 'account-sign-out'])
     expect(by('account-profile').textContent).toBe('My account')
     expect(by('account-profile').getAttribute('href')).toBe('https://accounts.muon3d.com/account')
     expect(by('account-models').textContent).toBe('My models')
@@ -180,6 +180,8 @@ describe('one header', () => {
     press('ArrowUp')
     expect(document.activeElement).toBe(by('account-sign-out'))
     press('Home')
+    expect(document.activeElement).toBe(by('account-library'))
+    press('ArrowDown')
     expect(document.activeElement).toBe(by('account-profile'))
     press('ArrowDown')
     expect(document.activeElement).toBe(by('account-models'))
@@ -490,4 +492,34 @@ it('limits inline pictures to the existing JPEG budget and rejects external and 
     'data:image/svg+xml;base64,AAAA', 'data:image/jpeg;base64,', 'https://example.invalid/image', '/relative', 'blob:other']) {
     expect(inlinePicture(other)).toBeUndefined()
   }
+})
+
+it.each([person, null])('keeps Discover public and Library first in the account menu for %j', who => {
+  draw({ product: 'control', person: who, signIn: vi.fn() })
+  by('suite-selector').click()
+  expect(by('suite-item-library')).toBeNull()
+  expect(by('suite-item-discover').getAttribute('href')).toBe('https://library.muon3d.com/discover')
+  expect(by('suite-item-discover').textContent).toBe('Discover Models to print')
+  expect(by('suite-item-app').getAttribute('href')).toBe('https://muon3d.com/app')
+  by(who ? 'account' : 'topbar-more').click()
+  const row = by('account-library')
+  expect(document.activeElement).toBe(row)
+  expect(row.textContent).toBe('Library Your files and projects')
+  expect(row.getAttribute('href')).toBe('https://library.muon3d.com/')
+  expect(row.getAttribute('rel')).toBe('noopener noreferrer')
+  expect(row.getAttribute('target')).toBe('_blank')
+  if (who) expect(row.previousElementSibling).toBe(by('account-card'))
+  else expect(by('account-profile')).toBeNull()
+})
+
+it('keeps signed-in commands out of a guest menu after sign-out', () => {
+  const { header } = draw({ shortcuts: vi.fn() })
+  header.update({ person: null })
+  by('topbar-more').click()
+  expect(by('account-library')).toBeTruthy()
+  expect(by('account-settings')).toBeNull()
+  expect(by('account-sign-out')).toBeNull()
+  expect(by('account-printers')).toBeNull()
+  press('Escape')
+  expect(document.activeElement).toBe(by('topbar-more'))
 })

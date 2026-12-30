@@ -222,3 +222,22 @@ it('shows textual heater states on print cards, discovered rows and offline rows
     w.destroy()
   }
 })
+
+it('puts the filters right of the view and Bluetooth buttons (KAN-14843) and keeps the summary last', () => {
+  const w = shallowMount(PrintersHeader, {
+    propsData: { showView: true, bluetoothSearch: true },
+    slots: { default: '<div data-tid="printers-strip" />' }
+  })
+  expect(w.get('.phead__bar').findAll('[data-tid]').wrappers.map(item => item.attributes('data-tid')))
+    .toEqual(['page-title', 'view-grid', 'view-list', 'connect-bluetooth', 'printers-strip', 'printers-summary'])
+})
+
+it('reserves the view switch space before counts without offering hidden actions', async () => {
+  const w = shallowMount(PrintersHeader)
+  const grid = w.get('[data-tid=view-grid]')
+  expect(grid.attributes('disabled')).toBeDefined()
+  expect(w.get('.phead__reserve').attributes('aria-hidden')).toBe('true')
+  await w.setProps({ showView: true })
+  expect(w.get('.seg [data-tid=view-grid]').element).toBe(grid.element)
+  expect(grid.attributes('disabled')).toBeUndefined()
+})

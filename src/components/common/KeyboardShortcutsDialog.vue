@@ -91,6 +91,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import { EventBus } from '@/eventBus'
 import BrowserMixin from '@/mixins/browser'
 import { searchLabel } from '@/services/flags'
+import { designTabEnabled } from '@/services/suite/design-link'
 import { SECTIONS } from '@/router/printerSections'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from '@/util/event-helpers'
 
@@ -153,6 +154,7 @@ export default class KeyboardShortcutsDialog extends Mixins(BrowserMixin) {
           { keys: goKeys('jobs'), what: 'Jobs' },
           { keys: goKeys('control'), what: 'Control' },
           { keys: goKeys('slice'), what: 'Slice' },
+          ...(designTabEnabled() ? [{ keys: goKeys('design'), what: 'Design' }] : []),
           { keys: goKeys('camera'), what: 'Camera' },
           { keys: goKeys('maintenance'), what: 'Maintenance' },
           { keys: ['G', 'S', '·', 'W', '·', 'U'], what: 'Settings · Network · Updates' },
