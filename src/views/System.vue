@@ -2417,6 +2417,23 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     color: var(--m3d-danger, #ff5a5a);
   }
 
+  /* A line's buttons go below it: beside it, two of them leave it no room. */
+  .sys--phone .sys__run {
+    flex-wrap: wrap;
+
+    .srow__text {
+      flex-basis: calc(100% - 32px);
+    }
+
+    .srow__act {
+      flex-basis: 100%;
+
+      &:empty {
+        display: none;
+      }
+    }
+  }
+
   .sys--phone {
     // Tap targets of 44px on a phone.
     .cbtn,

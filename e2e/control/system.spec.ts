@@ -528,6 +528,8 @@ test.describe('System', () => {
         expect(sent(printer)).toEqual([])
         await expect(dialog(page)).toHaveCount(0)
         await expect(page.getByTestId('system-run-shutdown')).toContainText('Cooling the hotend: 210 °C')
+        // Its two buttons leave the line room: the temperature is not cut off.
+        expect(await page.getByTestId('system-run-shutdown').locator('.srow__t').evaluate(line => line.scrollWidth - line.clientWidth)).toBeLessThanOrEqual(0)
 
         // Pressed on purpose, it asks, and names the heat.
         await page.getByTestId('system-shutdown-now').click()
