@@ -119,6 +119,9 @@ export function normalPageFor (printer: { id: string, suffix: string, apiUrl: st
   return slugs.length === 1 ? printerPath(slugs[0]) : null
 }
 
+/** A way to the printer's page that has not opened by then counts as none. */
+export const OPENS_WITHIN_MS = 5000
+
 /**
  * To the page of the printer this page came from, loaded afresh, in this page's place in the history. False, and nothing
  * moves, where this address has none for it, where the printer does not answer this browser there (nobody is signed in),
@@ -133,11 +136,16 @@ export async function moveToNormalPage (
   const from = location.href
   const page = ownPage(printer, from)
   if (!page) return false
+  // Its own timer: not every browser has AbortSignal.timeout.
+  const waited = new AbortController()
+  const timer = setTimeout(() => waited.abort(), OPENS_WITHIN_MS)
   try {
-    const answer = await ask(new URL('server/info', frontPage(from)).href, { cache: 'no-store', signal: AbortSignal.timeout?.(5000) })
+    const answer = await ask(new URL('server/info', frontPage(from)).href, { cache: 'no-store', signal: waited.signal })
     if (!answer.ok) return false
   } catch {
     return false
+  } finally {
+    clearTimeout(timer)
   }
   // Still on this page, and nothing to lose with it?
   if (location.href !== from || stopOrItsAnswer()) return false

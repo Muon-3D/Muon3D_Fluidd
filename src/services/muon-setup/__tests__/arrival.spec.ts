@@ -146,6 +146,25 @@ describe('the page the list opens for a printer', () => {
   })
 })
 
+// Not every browser has AbortSignal.timeout.
+it('a printer that says nothing is not waited for longer than a few seconds', async () => {
+  vi.stubGlobal('AbortSignal', Object.assign(class {}, { timeout: undefined }))
+  vi.useFakeTimers()
+  try {
+    const location = { href: 'http://10.42.0.1/setup', replace: vi.fn() }
+    let moved: boolean | null = null
+    moveToNormalPage(mallow, location, (_, init) => new Promise((resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    })).then(answer => { moved = answer })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(moved).toBe(false)
+    expect(location.replace).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
 // main.ts asks this before the first page is left for a set-up.
 describe('a printer at work', () => {
   it.each([

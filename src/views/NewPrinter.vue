@@ -229,7 +229,7 @@ import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { READ_AGAIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { OPENS_WITHIN_MS, READ_AGAIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
 import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
@@ -338,7 +338,23 @@ export default class NewPrinter extends Vue {
     const route = this.route
     if (!route || route.kind === 'origin') return null
     const apiUrl = route.kind === 'lan' ? route.origin : route.kind === 'bluetooth' ? route.lan?.origin ?? '' : ''
-    return normalPageFor({ id: this.wanted, suffix: this.id, apiUrl })
+    const page = normalPageFor({ id: this.wanted, suffix: this.id, apiUrl })
+    return page === this.unopened ? null : page
+  }
+
+  /** The list's page for it that did not open from here: it counts as none. */
+  unopened: string | null = null
+  private opening: string | null = null
+
+  /** Two facts can ask for the same move at once: it is made once. */
+  private async moveTo (page: string) {
+    if (this.opening === page) return
+    this.opening = page
+    const failed = () => { this.unopened = page }
+    const timer = window.setTimeout(failed, OPENS_WITHIN_MS)
+    await this.$router.replace(page).catch(failed)
+    window.clearTimeout(timer)
+    this.opening = null
   }
 
   get normalPage (): string | null {
@@ -394,8 +410,9 @@ export default class NewPrinter extends Vue {
   }
 
   openPrinterPage () {
+    const page = this.listPage
     if (this.route?.kind === 'origin') openOwnPage(this.itself)
-    else if (this.listPage) this.$router.push(this.listPage).catch(() => undefined)
+    else if (page) this.$router.push(page).catch(() => { this.unopened = page })
   }
 
   get leaving (): boolean {
@@ -412,7 +429,7 @@ export default class NewPrinter extends Vue {
   async moveOn () {
     if (!this.notASetup || this.asking) return
     if (this.normalPage) {
-      this.$router.replace(this.normalPage).catch(() => undefined)
+      await this.moveTo(this.normalPage)
     } else if (this.route?.kind === 'origin') {
       this.asking = true
       this.asking = await moveToNormalPage(this.itself)
@@ -594,6 +611,7 @@ export default class NewPrinter extends Vue {
     this.visit = new SetupVisit()
     this.visitIs = 'open'
     this.returns++
+    this.unopened = null
     // Nothing of the printer before stays: not its state, its words or where its stop went.
     resetSetupState()
     return this.look()

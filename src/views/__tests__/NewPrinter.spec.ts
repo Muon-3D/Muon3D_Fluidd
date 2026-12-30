@@ -680,6 +680,32 @@ describe('a printer that is set up already', () => {
     wrapper.destroy()
   })
 
+  it.each([
+    ['cannot be opened', () => Promise.reject(new Error('Loading chunk failed')), 0],
+    ['does not open in time', () => new Promise(() => {}), 5000]
+  ])('whose page in the list %s: stays, with the stop', async (_, answer, ms) => {
+    listed.page = '/mallow-8987'
+    const push = vi.spyOn(VueRouter.prototype, 'replace').mockImplementation(answer as never)
+    vi.useFakeTimers()
+    try {
+      vi.clearAllMocks()
+      push.mockImplementation(answer as never)
+      hosted.route = { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }
+      const wrapper = mountPage()
+      await vi.advanceTimersByTimeAsync(0)
+      setupState.state = done()
+      await vi.advanceTimersByTimeAsync(ms)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(push).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-tid="new-printer-moving"]').exists()).toBe(false)
+      expect(stop(wrapper)).toBe(true)
+    } finally {
+      push.mockRestore()
+      vi.useRealTimers()
+      resetSetupState()
+    }
+  })
+
   it('that nothing here can open: stays, with the stop', async () => {
     const { wrapper, replace } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })
     expect(replace).not.toHaveBeenCalled()
@@ -759,6 +785,20 @@ describe('while the printer in set-up calibrates', () => {
     expect(wrapper.find('[data-tid="setup-moving"]').text()).toContain('or switch it off at the power.')
     expect(wrapper.find('[data-tid="setup-moving-open"]').exists()).toBe(way)
     expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+  })
+
+  it('a page that did not open when it was pressed is offered no more', async () => {
+    const wrapper = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })
+    listed.page = '/mallow-8987'
+    hosted.route = { kind: 'lan', origin: 'http://192.168.1.21', suffix: '8987' }
+    await (wrapper.vm as any).look()
+    setupState.state = busy()
+    await settled(wrapper)
+    vi.spyOn(wrapper.vm.$router, 'push').mockRejectedValue(new Error('Loading chunk failed'))
+    await wrapper.find('[data-tid="setup-moving-open"]').trigger('click')
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-moving"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="setup-moving-open"]').exists()).toBe(false)
   })
 })
 
