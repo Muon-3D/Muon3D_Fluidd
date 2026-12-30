@@ -93,6 +93,7 @@ describe('the found list', () => {
     const more = () => [{ id: 'link', label: 'Link to my account', icon: '' }, { id: 'save', label: 'Save', icon: '' }]
     for (const cards of [true, false]) {
       const fresh = shallowMount(FoundList, { propsData: { cards, tiles: [found({ state: 'new', label: 'New', tone: 'info' })], actionsFor: more } })
+      expect(fresh.find('[data-tid="found-set-up"]').exists()).toBe(true)
       expect(fresh.find('[data-tid="found-set-up"]').text()).toBe(cards ? 'Set up Wi-Fi' : 'Set it up')
       expect(fresh.findAll('button')).toHaveLength(1)
     }
@@ -101,9 +102,13 @@ describe('the found list', () => {
   })
 
   it('offers Connect over Bluetooth, not Set it up, for a chooser pick with no advertisement (KAN-4828)', () => {
-    const pick = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'nearby', entry: { row: { action: 'set-up', checkFirst: true, nearby: {} } } })], actionsFor: () => [] } })
-    expect(pick.find('[data-tid="found-set-up"]').text()).toContain('Connect over Bluetooth')
-    expect(pick.text()).not.toContain('Set up')
+    for (const cards of [true, false]) {
+      const pick = shallowMount(FoundList, { propsData: { cards, tiles: [found({ state: 'nearby', entry: { row: { action: 'set-up', checkFirst: true, nearby: {} } } })], actionsFor: () => [] } })
+      expect(pick.find('[data-tid="found-set-up"]').text()).toContain('Connect over Bluetooth')
+      // The list's words and the cards' words: neither may slip through.
+      expect(pick.text()).not.toContain('Set it up')
+      expect(pick.text()).not.toContain('Set up')
+    }
   })
 
   it('has one button for a chooser pick, too: what else there is stands in its menu', () => {

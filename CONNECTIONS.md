@@ -337,6 +337,25 @@ None at the moment.
 
 Newest first.
 
+- KAN-14952, `PrintersParts.spec.ts`, "offers Set it up for a printer that is new, and nothing for one with no action" is
+  renamed "offers its set-up for a printer that is new, and nothing else beside it; nothing for one with no action" and is
+  stricter: for cards and for the list it still finds the set-up button, now also checks its words ("Set up Wi-Fi" on a
+  card, "Set it up" in the list) and that it is the only button. The words differ because a card names what its set-up
+  starts with.
+- KAN-14952 (with KAN-4828), `PrintersParts.spec.ts`, "offers Connect over Bluetooth, not Set it up, for a chooser pick
+  with no advertisement (KAN-4828)" keeps its old line (no "Set it up") and adds one (no "Set up"), for cards and for the
+  list, as the card's words are now "Set up".
+- KAN-14952 (with KAN-14760), `found-14760.spec.ts`, "KAN-14760: just the new printer offers setup and its card starts
+  that printer": the card's set-up now opens the set-up page of that printer with its full id along
+  (`/printers/new/cdcd?p=<full id>`), where it opened `/printers/new/cdcd` alone. After the press the set-up page may READ
+  the chosen printer's state; `written()` lets through only GET and OPTIONS to exactly that one address, and nothing else
+  may be asked, so no set-up write leaves. Before the press nothing is asked at all, as before.
+- KAN-14952 (with KAN-14760), `SetupFind-14760.spec.ts`, "KAN-14760: Set up here preserves the link and only the finding
+  page hands over the one verified printer": the hand-over now carries the chosen printer's full id
+  (`{ path: '/printers/new/1a2b', query: { p: <full id> } }` where it was the path alone), and the case also checks that
+  the printer is noted (address, four characters, full id) before the page opens, so its set-up page reaches that one
+  printer and no other with the same four characters.
+
 - KAN-14952, `found-14760.spec.ts`, the two cases that hand over: the finder now carries the full id in the address.
   Before the press no set-up request leaves. After it the set-up page may read the chosen printer's state and writes
   nothing.
