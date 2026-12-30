@@ -686,7 +686,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_STOPS_WARNING, hotRestartLine, notSaid, samePrint,
+  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_STOPS_WARNING, hotRestartLine, hotShutdownLine, notSaid, samePrint,
   type GoingOn, type PrintMark, type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
@@ -1420,8 +1420,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         if (!this.shutdownAsking) keepUnsent(this.shownFor, why)
         return
       }
-      // Nothing is sent while the question about leaving is open, or the one about switching off now, nor once "Leave" was chosen.
-      if (this.leaveAsking || this.askingNow) return
+      // Nothing is sent while the question about leaving is open, nor once "Leave" was chosen.
+      if (this.leaveAsking) return
       if (this.leaveChosenAt) {
         if (Date.now() - this.leaveChosenAt <= LEAVE_STUCK_MS) return
         // The page never went and nothing said why: the wait ends, unsent.
@@ -1435,7 +1435,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const printing = this.printNow()
       const other = this.otherPrintOn(bound)
       if (!printing && !this.printUnknown) bound.gone = true
-      const goesOn = printing && !this.silent() && Date.now() - startedAt > PRINT_STOPS_WITHIN_MS
+      // Asked about switching off now, the person may still say yes to that.
+      const goesOn = printing && !this.askingNow && !this.silent() && Date.now() - startedAt > PRINT_STOPS_WITHIN_MS
       const blocked = this.wayRefusal() ?? (other ? this.unsentWords(bound, RESTART_WORDS.otherPrint, true) : goesOn ? RESTART_WORDS.notStopping : null)
       if (blocked) {
         this.untrack('shutdown')
@@ -1444,7 +1445,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         return
       }
       // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.
-      if (read && !hot && !read.heating && !this.atWork && !printing) {
+      const ready = read && !hot && !read.heating && !this.atWork && !printing
+      // Nothing is sent while it is asked whether to switch off now; the row goes on showing how it is.
+      if (ready && !this.askingNow) {
         if (this.checksItself) this.shutdownWhenCool()
         else this.shutdownNow()
         return
@@ -1454,7 +1457,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
         title: hot ? `Cooling the hotend: ${Math.round(this.hotendTemp ?? 0)} °C` : 'Waiting',
         line: !read
           ? RESTART_WORDS.coolingUnreadable(bound.name)
-          : hot ? `It shuts down at ${HOT_C} °C. The fan is cooling it.` : read.heating ? RESTART_WORDS.coolingHeaterLine : RESTART_WORDS.coolingBusyLine,
+          : hot ? `It shuts down at ${HOT_C} °C. The fan is cooling it.` : read.heating ? RESTART_WORDS.coolingHeaterLine : ready ? RESTART_WORDS.coolingAskLine : RESTART_WORDS.coolingBusyLine,
         startedAt
       })
     }
@@ -1583,7 +1586,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       (this.heatNow() ? null : this.unsentWords(bound, RESTART_WORDS.unreadable(bound.name)))
   }
 
-  /** Being busy is asked about once more, never refused: what it does was said to go on until it has finished. */
+  /** Being busy is asked about once more, never refused: what it does was said to go on until it has finished, and the heat to go first. */
   async shutdownNow () {
     if (this.endIfAsleep()) return
     this.leaveChosenAt = 0
@@ -1593,8 +1596,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       if (this.question) return this.sayQuestionStands()
       let yes = false
       this.askingNow = true
+      const said = this.goingOn()
+      const text = [BUSY_WARNING, said.heating ? HEATING_WARNING : '', hotShutdownLine(this.nozzleNow())].filter(Boolean).join(' ')
       try {
-        yes = await this.ask(BUSY_WARNING, `Shut down ${bound.name} now?`, 'Shut down now', true, 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
+        yes = await this.askSaid(said, text, `Shut down ${bound.name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
       } finally {
         this.askingNow = false
       }

@@ -71,6 +71,12 @@ export function hotRestartLine (temp: number | null, what = 'the printer'): stri
   return `The nozzle is still at ${Math.round(temp)} °C. Its cooling fan can stop while ${what} restarts.`
 }
 
+/** The same for switching it off before it has cooled. */
+export function hotShutdownLine (temp: number | null): string {
+  if (temp === null || !needsCooling(temp)) return ''
+  return `The nozzle is still at ${Math.round(temp)} °C. Its cooling fan can stop when the printer shuts down.`
+}
+
 /** What tells one print from another: its file, how long it has run (s), and when that was read (ms, as `performance.now`). */
 export interface PrintMark { file: string | null, ran: number | null, at: number }
 

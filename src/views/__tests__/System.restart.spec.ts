@@ -1882,7 +1882,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
     it('asks once more, and the yes switches off', async () => {
       const p = await busyWait()
       const done = p.ctx.shutdownNow()
-      expect(p.ctx.question.text).toBe("The printer is busy. What it's doing now stops.")
+      expect(p.ctx.question.text).toBe("The printer is busy. What it's doing now stops. The nozzle is still at 230 °C. Its cooling fan can stop when the printer shuts down.")
       expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
       yes(p.ctx)
       await done
@@ -1917,6 +1917,44 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', line })
       expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
       expect(p.ctx.sendGcode).not.toHaveBeenCalled()
+    })
+
+    it('the row goes on showing the temperature under it', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      p.reports({ extruder: { temperature: 180 } })
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown.title).toBe('Cooling the hotend: 180 °C')
+      p.reports({ extruder: { temperature: 24 }, idle_timeout: { state: 'Ready' } })
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'cooling', title: 'Waiting', line: 'It waits for your answer.' })
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.answerQuestion(false)
+      await done
+      p.ctx.untrack('shutdown')
+    })
+
+    it('a heater is set under it, which it did not say: nothing is sent, and the wait goes on', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      p.reports({ extruder: { temperature: 230, target: 230 } })
+      yes(p.ctx)
+      await done
+      expect(words()).toEqual([RESTART_WORDS.startedSomething])
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+      p.ctx.untrack('shutdown')
+    })
+
+    it('a print that was told to stop and goes on does not end the wait under it: the yes still counts', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under('shutdown', p, () => {})
+      const done = p.ctx.shutdownNow()
+      await wait(40_000)
+      yes(p.ctx)
+      await done
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
     })
 
     it('a second press on it asks no second time, and the wait still holds', async () => {

@@ -192,6 +192,7 @@ export const RESTART_WORDS = {
   askedAlready: (name: string) => `${name} was already asked to shut down. Look at the printer to see whether it did.`,
   slept: (name: string) => `The page was asleep, so ${name} was not shut down.`,
   leftPage: (name: string) => `You left the page, so ${name} was not shut down.`,
+  coolingAskLine: 'It waits for your answer.',
   coolingBusyLine: 'Waiting for the printer to finish what it is doing.',
   updating: 'Not while an update is installing. It can be restarted when the update has finished.',
   onTrial: (name: string) => `This update isn't confirmed yet. If you restart now, ${name} may go back to the old version.`,
