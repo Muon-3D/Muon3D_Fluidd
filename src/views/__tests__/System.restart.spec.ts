@@ -1670,22 +1670,43 @@ describe('KAN-15200: a yes is for what its question said', () => {
       return p
     }
 
+    const CANT_TELL = "Control can't tell whether the print has stopped. Walnut wasn't shut down. Look at the printer."
+
     it.each([
-      ['the printer is lost', (p: any) => { p.ctx.socketConnected = false }],
-      ['the way to it changes', (p: any) => { p.ctx.target = 'walnut over Bluetooth' }],
-      ['another print is on it', (p: any) => p.reports(PRINT('b.gcode'))]
-    ])('%s: it does not say that nothing was sent', async (_, happens) => {
+      ['the printer is lost with it', (p: any) => { p.ctx.socketConnected = false }, CANT_TELL],
+      ['the way to it changes', (p: any) => { p.ctx.target = 'walnut over Bluetooth' }, CANT_TELL],
+      ['another print is on it', (p: any) => p.reports(PRINT('b.gcode')), "The print was told to stop. Walnut wasn't shut down."]
+    ])('%s: it does not say that nothing was sent, nor more than it knows', async (_, happens, line) => {
       const p = await told()
       happens(p)
       await wait(1_000)
-      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: "The print was told to stop. Walnut wasn't shut down." })
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line })
       expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+
+    it('the print was seen to end, then the printer is lost: that is known', async () => {
+      const p = await told()
+      p.reports(OVER)
+      await wait(1_000)
+      p.ctx.socketConnected = false
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown.line).toBe("The print was told to stop. Walnut wasn't shut down.")
     })
 
     it('another printer is opened: the same', async () => {
       const p = await told()
       openBoxwood(p.ctx)
-      expect(words()).toEqual([RESTART_WORDS.cancelledNotOff('Walnut')])
+      expect(words()).toEqual([CANT_TELL])
+    })
+
+    it('with no print, heaters that were told to turn off are not "nothing"', async () => {
+      const p = printerPage()
+      p.reports({ extruder: { temperature: 230, target: 230 } })
+      await under('shutdown', p, () => {})
+      expect(p.ctx.sendGcode).toHaveBeenCalledWith('TURN_OFF_HEATERS')
+      p.ctx.socketConnected = false
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: "The heaters were told to turn off. Walnut wasn't shut down. Look at the printer." })
     })
 
     it('the print goes on: after half a minute it says so, and nothing goes off when that print ends', async () => {
@@ -1921,8 +1942,9 @@ describe('KAN-15200: a yes is for what its question said', () => {
       p.ctx.onSocketConnected(false)
       await done
       await wait(1_000)
-      expect(words()).toEqual([RESTART_WORDS.cancelledNotOff('Walnut')])
-      expect(p.ctx.runs.shutdown.line).toBe(RESTART_WORDS.cancelledNotOff('Walnut'))
+      const line = "Control can't tell whether the print has stopped. Walnut wasn't shut down. Look at the printer."
+      expect(words()).toEqual([line])
+      expect(p.ctx.runs.shutdown.line).toBe(line)
     })
   })
 })

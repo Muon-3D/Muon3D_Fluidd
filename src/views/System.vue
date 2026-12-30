@@ -718,8 +718,8 @@ let routeFailed: (() => void) | null = null
 
 type Points = Array<Record<string, unknown> & { date: Date }>
 
-/** The printer a shut down waits for. `print`: the one that was told to stop for it, and whether it has been seen gone. */
-interface CoolingWait { target: string, name: string, shutdowns: number, print: PrintMark | null, gone: boolean }
+/** The printer a shut down waits for. `print`: the one that was told to stop for it, and whether it has been seen gone. `heatersTold`: to turn off. */
+interface CoolingWait { target: string, name: string, shutdowns: number, print: PrintMark | null, gone: boolean, heatersTold: boolean }
 
 /**
  * System (Settings), as tiles: the host, its load as four bars, the control
@@ -747,8 +747,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The question that stands in the restart card, one at a time. */
   question: { title: string, text: string, yes: string, no: string, danger: boolean } | null = null
   answerer: ((yes: boolean) => void) | null = null
-  /** The printer that question is about, by which way it was reached, and whether its print had been told to stop by then. */
-  questionAbout = { name: '', target: '', way: '', told: false }
+  /** The printer that question is about, by which way it was reached, and the wait it is to cut short, if it is about one. */
+  questionAbout: { name: string, target: string, way: string, wait: CoolingWait | null } = { name: '', target: '', way: '', wait: null }
   /** When that question appeared, by the clock a press is stamped with. */
   shownAt = 0
   /** When the last yes was pressed, by the same clock; 0 when what is being done asked nothing. */
@@ -879,10 +879,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.sayUnsent(words)
   }
 
-  /** Why the yes to the last question sends nothing. Not in the words "nothing was sent" where the print was told to stop. */
+  /** Why the yes to the last question sends nothing. Not in the words "nothing was sent" where the wait has sent something. */
   sayUnsent (words: string) {
-    const { name, told } = this.questionAbout
-    this.warn(told ? RESTART_WORDS.cancelledNotOff(name) : words)
+    const { wait } = this.questionAbout
+    this.warn(wait ? this.unsentWords(wait, words) : words)
   }
 
   /**
@@ -898,13 +898,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const name = this.printerName
     const stops = this.stopCount
     const shutdowns = klipperShutdowns()
-    this.questionAbout = { name, target, way: this.way, told: this.askingNow && !!this.coolingFor?.print }
+    this.questionAbout = { name, target, way: this.way, wait: this.askingNow ? this.coolingFor : null }
     this.yesAt = 0
     if (!(await this.inlineQuestion(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))) return false
     // A stop pressed while the question was open: its yes is no longer meant.
-    if (stops !== this.stopCount) this.sayUnsent(RESTART_WORDS.stoppedNotSent)
+    if (stops !== this.stopCount) this.warn(this.questionAbout.wait ? RESTART_WORDS.stopped(name) : RESTART_WORDS.stoppedNotSent)
     // The same for a stop from anywhere else.
-    else if (shutdowns !== klipperShutdowns()) this.sayUnsent(stopped(name))
+    else if (shutdowns !== klipperShutdowns()) this.warn(stopped(name))
     else if (target !== this.target) this.sayUnsent(RESTART_WORDS.notSent(name, this.printerName))
     else if (this.silent()) this.sayUnsent(RESTART_WORDS.unreachable(name))
     else return !this.tooLate()
@@ -995,9 +995,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** "Shut down now" is being asked about: nothing goes off by itself meanwhile. */
   askingNow = false
 
-  /** Why a wait ended with the printer still on. Once the print was told to stop, "nothing was sent" is not true. */
-  unsentWords (bound: CoolingWait, words: string): string {
-    return bound.print ? RESTART_WORDS.cancelledNotOff(bound.name) : words
+  /**
+   * Why a wait ended with the printer still on. Once the print was told to stop, or the heaters to turn off, "nothing was
+   * sent" is not true. Whether the print has stopped is only known when it was seen (`gone`), or when another one is on.
+   */
+  unsentWords (bound: CoolingWait, words: string, gone = bound.gone): string {
+    if (bound.print) return gone ? RESTART_WORDS.cancelledNotOff(bound.name) : RESTART_WORDS.cancelUnseen(bound.name)
+    return bound.heatersTold ? RESTART_WORDS.heatersToldNotOff(bound.name) : words
   }
 
   /** A print is on that the wait was not told to stop. */
@@ -1400,9 +1404,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (!cancelled && heat && !heat.hot && !heat.heating && !(saidItWaits && this.atWork)) return this.shutdownNow()
 
     // Hot: heaters off, the hotend fan cools it, then the computer powers off.
-    if (heat?.heating) this.sendGcode('TURN_OFF_HEATERS')
+    const heatersTold = !!heat?.heating
+    if (heatersTold) this.sendGcode('TURN_OFF_HEATERS')
     const startedAt = Date.now()
-    const bound: CoolingWait = { target: this.target, name: this.printerName, shutdowns: klipperShutdowns(), print: cancelled, gone: false }
+    const bound: CoolingWait = { target: this.target, name: this.printerName, shutdowns: klipperShutdowns(), print: cancelled, gone: false, heatersTold }
     const cooling = () => {
       if (this.endIfAsleep()) return
       this.lastLookAt = Date.now()
@@ -1431,7 +1436,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       const other = this.otherPrintOn(bound)
       if (!printing && !this.printUnknown) bound.gone = true
       const goesOn = printing && !this.silent() && Date.now() - startedAt > PRINT_STOPS_WITHIN_MS
-      const blocked = this.wayRefusal() ?? (other ? this.unsentWords(bound, RESTART_WORDS.otherPrint) : goesOn ? RESTART_WORDS.notStopping : null)
+      const blocked = this.wayRefusal() ?? (other ? this.unsentWords(bound, RESTART_WORDS.otherPrint, true) : goesOn ? RESTART_WORDS.notStopping : null)
       if (blocked) {
         this.untrack('shutdown')
         this.coolingFor = null
@@ -1574,7 +1579,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Why a wait can't be cut short: it is over, another print is on, or the heat can't be read. */
   nowEnds (bound: CoolingWait): string | null {
     return this.coolingEnds(bound) ??
-      (this.otherPrintOn(bound) ? this.unsentWords(bound, RESTART_WORDS.otherPrint) : null) ??
+      (this.otherPrintOn(bound) ? this.unsentWords(bound, RESTART_WORDS.otherPrint, true) : null) ??
       (this.heatNow() ? null : this.unsentWords(bound, RESTART_WORDS.unreadable(bound.name)))
   }
 

@@ -177,6 +177,8 @@ export const RESTART_WORDS = {
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
   cancelledNotOff: (name: string) => `The print was told to stop. ${name} wasn't shut down.`,
+  cancelUnseen: (name: string) => `Control can't tell whether the print has stopped. ${name} wasn't shut down. Look at the printer.`,
+  heatersToldNotOff: (name: string) => `The heaters were told to turn off. ${name} wasn't shut down. Look at the printer.`,
   notStopping: "The print hasn't stopped. Look at the printer.",
   keepOpen: (name: string) => `Keep this page open until ${name} has shut down.`,
   leaveCancels: (name: string, heat: string) => `Leaving cancels the shut-down of ${name}. ${heat} Leave anyway?`,
