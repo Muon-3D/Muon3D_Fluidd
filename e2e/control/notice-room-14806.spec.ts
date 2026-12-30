@@ -245,7 +245,8 @@ for (const [width, height] of sizes) {
                 const banner = (await page.getByTestId('stop-notice').boundingBox())!
                 const gap = (await dots.boundingBox())!.y - banner.y - banner.height
                 expect(gap).toBeGreaterThan(0)
-                expect(gap).toBeLessThanOrEqual(5)
+                // 4 px kept free + under 1 for whole pixels (StopNotice.vue) + under 1 where the notice's rows end = under 6.
+                expect(gap).toBeLessThan(6)
                 await fixedAdvice(page)
                 await hit(dots)
                 await full(page)
