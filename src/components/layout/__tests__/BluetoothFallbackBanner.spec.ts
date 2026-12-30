@@ -464,12 +464,14 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
       noteNameTry(EID, Promise.resolve('late'), name)
       await seconds(5)
       expect(send).toHaveBeenCalledTimes(1)
-      expect(inPlace).not.toHaveBeenCalled()
-      store.state.socket.open = false
-      // A gap of the relay's own is no reason to ask a name that still has the old address.
+      // The relay is open and the check waits: no change-over, and the page stays connected.
       await seconds(12)
       expect(inPlace).not.toHaveBeenCalled()
-      await seconds(8)
+      store.state.socket.open = false
+      // Lost: the usual settle time, and nothing more for the check.
+      await seconds(2)
+      expect(inPlace).not.toHaveBeenCalled()
+      await seconds(3)
       expect(inPlace).toHaveBeenCalledTimes(1)
     } finally {
       forgetTries()
