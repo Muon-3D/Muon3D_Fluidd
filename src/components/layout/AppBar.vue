@@ -182,7 +182,7 @@ import HeaderStop from './HeaderStop.vue'
 import StopMenu from './StopMenu.vue'
 import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
 import { emergencyStop, NO_NAME, openPrinter, stopState } from '@/services/control/emergency-stop'
-import { loadingPage } from '@/services/control/loading-page'
+import { onLoadingPage } from '@/services/control/loading-page'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
@@ -248,7 +248,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     return headerStopMode(this.$route, {
       open: !!activeSlug() || !!deferred.printer,
       foreign: this.sectionContext.foreign,
-      loading: loadingPage.count > 0,
+      loading: onLoadingPage(),
       // What StopNotice shows: on its way, or an outcome not yet put away.
       stopping: stopState.phase !== 'idle'
     })

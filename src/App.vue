@@ -211,6 +211,7 @@ import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/u
 import { printerNameParts, shownPrinterName } from '@/util/printer-name'
 import { cameraPage } from '@/services/camera/page-state'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
+import { loadingPage } from '@/services/control/loading-page'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import { accountAppearance } from '@/services/settings/account-appearance'
@@ -795,6 +796,17 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     resetGates()
     resetDevMode()
     refusedHere.disconnect = refusedHere.hotspotOff = refusedHere.hotspotEdit = false
+  }
+
+  /** The page itself stands: no loading screen is shown with it (KAN-15082). */
+  get pageStands (): boolean {
+    return !this.deletionCloudView && !this.otherPrinterRoute && this.connection.page && !this.connection.screen
+  }
+
+  /** Told at once, not in the next round: the bar's stop must never wait on what a loading screen said last. */
+  @Watch('pageStands', { immediate: true, sync: true })
+  onPageStands (stands: boolean) {
+    loadingPage.pageStands = stands
   }
 
   /** What the connection shows: the page, a bar over it, or a screen of its own (services/connection/view). */

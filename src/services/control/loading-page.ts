@@ -7,7 +7,15 @@ import Vue from 'vue'
  * The loading screens say so themselves (PrinterOpening.vue, ConnectingScreen.vue), for as long as they stand. Counted
  * by who says it, so that one screen taking over from another cannot clear what the new one has said.
  */
-export const loadingPage = Vue.observable({ count: 0 })
+export const loadingPage = Vue.observable({ count: 0, pageStands: false })
+
+/**
+ * Whether the top bar treats this moment as a loading page. Once the printer's page itself stands (App.vue says so), a
+ * count left over by a screen that never cleared what it said cannot take the stop away from that page.
+ */
+export function onLoadingPage (): boolean {
+  return loadingPage.count > 0 && !loadingPage.pageStands
+}
 
 const showing = new Set<object>()
 
