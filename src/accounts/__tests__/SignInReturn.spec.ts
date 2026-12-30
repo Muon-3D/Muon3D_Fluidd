@@ -35,3 +35,16 @@ it('hands off after a password sign-in', async () => {
     wrapper.destroy()
   }
 })
+
+it.each(['fluidd', 'library', 'design', 'muon3d-app'])('rechecks the registered client after resetting for %s', async client => {
+  const { AccountsFake } = await import('../../../e2e/fakes/accounts')
+  const { signInPage, answer } = await import('./sign-in-fixture')
+  const state = new AccountsFake()
+  const continueTo = '/authorize?client_id=' + client
+  const { page, fetch } = await signInPage(state, {}, async (path, init) =>
+    path.startsWith('/v1/auth/clients/') ? Response.json({ id: client, name: client, first_party: true }) : answer(state, path, init), { continueTo })
+  try {
+    expect(fetch.mock.calls.map(([path]) => path)).toContain('/v1/auth/clients/' + client)
+    expect(page.findComponent({ name: 'ProviderGrid' }).props('returnTo')).toBe(continueTo)
+  } finally { page.destroy() }
+})

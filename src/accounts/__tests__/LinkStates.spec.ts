@@ -137,3 +137,48 @@ it('the same wait ring and alternative actions work for a request at sign-in', a
     expect(page.get('.account-chip__email').text()).toBe(remembered(1).email)
   } finally { page.destroy() }
 })
+
+it('returns from a spent email handoff to a fresh sign-in for the same client', async () => {
+  const { page, push } = await landing('good')
+  try {
+    await button(page, 'Continue').trigger('click')
+    await settle()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 401 })))
+    await button(page, 'Open Muon3D Control').trigger('click')
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith({
+      name: 'SignIn', params: { continueTo: target }, query: { error: 'handoff_expired' }
+    }))
+  } finally { page.destroy() }
+})
+
+it.each([401, 409, 429])('responds to a cancelled link reset answer %i', async status => {
+  const { setCancelTicket, clearCancelState } = await import('../services/link-cancel')
+  const { default: LinkCancelled } = await import('../views/LinkCancelled.vue')
+  const push = vi.fn()
+  setCancelTicket('•', '', target)
+  const post = vi.fn(async () => Response.json({ code: status === 409 ? 'reset_restart_required' : 'ticket_invalid' }, {
+    status, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '90' }
+  }))
+  vi.stubGlobal('fetch', post)
+  const page = mount(LinkCancelled as unknown as ComponentOptions<Vue>, { mocks: { $router: { push } }, stubs: ['ArtPanel'] })
+  try {
+    vi.useFakeTimers()
+    const send = () => button(page, 'Reset your password').trigger('click')
+    await send()
+    await vi.advanceTimersByTimeAsync(0)
+    if (status === 429) {
+      expect(page.text()).toContain('1:30')
+      await send()
+      expect(post).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(90000)
+      await send()
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(push).not.toHaveBeenCalled()
+    } else {
+      expect(push).toHaveBeenCalledWith({ name: 'SignIn', params: { continueTo: target }, query: { reset: '1' } })
+    }
+  } finally {
+    page.destroy()
+    clearCancelState()
+  }
+})

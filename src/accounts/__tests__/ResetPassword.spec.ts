@@ -143,3 +143,76 @@ it('shows an expired link when the console refuses the token, and a password ref
   expect(second.wrapper.text()).toContain('Choose a new password')
   second.wrapper.destroy()
 })
+
+it('stays on the form with plain guidance for an unfamiliar password refusal', async () => {
+  window.history.replaceState(null, '', `/reset-password#token=${TOKEN}`)
+  respond = () => problem(400, 'password fixture_detail')
+  const { wrapper } = mountReset()
+  await wrapper.get('#accounts-reset-password').setValue('•'.repeat(12))
+  await wrapper.get('#accounts-reset-again').setValue('•'.repeat(12))
+  await wrapper.get('form').trigger('submit')
+  await flush()
+  expect(wrapper.text()).not.toContain('fixture_detail')
+  expect(wrapper.text()).toContain('try again')
+  expect(wrapper.get('#accounts-reset-password').exists()).toBe(true)
+  wrapper.destroy()
+})
+
+it('lets the same code be tried again after a connection failure', async () => {
+  respond = () => { throw new TypeError() }
+  setResetAddress('•••')
+  const { wrapper } = mountReset()
+  const input = wrapper.get('.code-boxes input')
+  await input.setValue('012345')
+  await flush()
+  expect((input.element as HTMLInputElement).value).toBe('')
+  respond = () => ok({ reset_token: TOKEN })
+  await input.setValue('012345')
+  await flush()
+  expect(calls).toHaveLength(2)
+  expect(wrapper.get('#accounts-reset-password').exists()).toBe(true)
+  wrapper.destroy()
+})
+
+it('waits for the reset verification retry interval', async () => {
+  respond = () => problem(429, 'wait')
+  setResetAddress('•••')
+  const { wrapper } = mountReset()
+  const boxes = wrapper.findComponent(CodeBoxes)
+  boxes.vm.$emit('complete', '012345')
+  await flush()
+  expect(wrapper.get('.code-boxes input').attributes('readonly')).toBeDefined()
+  boxes.vm.$emit('complete', '012345')
+  await flush()
+  expect(calls).toHaveLength(1)
+  wrapper.destroy()
+})
+
+it.each(['finish', 'ask again'])('preserves the in-page return on %s without putting it on the reset URL', async mode => {
+  const continueTo = '/authorize?client_id=fluidd'
+  const push = vi.fn()
+  setResetAddress('•••')
+  const wrapper = mount(ResetPassword as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: {}, params: { continueTo } }, $router: { push } },
+    stubs: ['ArtPanel']
+  })
+  if (mode === 'finish') {
+    respond = () => ok({ reset_token: TOKEN })
+    await wrapper.get('.code-boxes input').setValue('012345')
+    await flush()
+    respond = () => ok({ ok: true })
+    await wrapper.get('#accounts-reset-password').setValue('•'.repeat(12))
+    await wrapper.get('#accounts-reset-again').setValue('•'.repeat(12))
+    await wrapper.get('form').trigger('submit')
+    await flush()
+  }
+  await wrapper.findAll('button').wrappers.find(b => b.text() === (mode === 'finish' ? 'Sign in' : 'Send a new link'))!.trigger('click')
+  expect(push).toHaveBeenCalledWith({ name: 'SignIn', params: { continueTo }, query: mode === 'finish' ? {} : { reset: '1' } })
+  wrapper.destroy()
+})
+
+it('keeps named navigation parameters out of the reset address bar', async () => {
+  const continueTo = '/authorize?client_id=fluidd'
+  const { default: router } = await import('../router')
+  expect(router.resolve({ name: 'ResetPassword', params: { continueTo } }).route.fullPath).toBe('/reset-password')
+})

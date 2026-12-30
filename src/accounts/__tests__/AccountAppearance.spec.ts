@@ -189,3 +189,20 @@ it('keeps focus in the picker until dismissal', async () => {
   await first.trigger('keydown', { key: 'Tab', keyCode: 9, shiftKey: true })
   expect(document.activeElement).toBe(button(shell, 'Cancel').element)
 })
+
+it.each([409, 503])('responds to Keep my account returning %i without service text', async status => {
+  const { accountsApi, ApiProblem } = await import('../services/account-api')
+  const { toastState } = await import('../ui/toast')
+  const { fetch } = await open()
+  const previous = fetch.mock.calls.filter(([path]) => path === '/v1/me').length
+  const cancel = vi.spyOn(accountsApi, 'cancelDeletion').mockRejectedValueOnce(new ApiProblem({
+    status, title: 'fixture_title', code: 'fixture_code', detail: 'fixture_detail', ext: {}, request_id: null, retryAfterS: null
+  }))
+  try {
+    await (shell.vm as Vue & { keepAccount(): Promise<void> }).keepAccount()
+    await settled(fetch)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(toastState.items[0].text).toBe('Check your settings and try again.')
+    expect(fetch.mock.calls.filter(([path]) => path === '/v1/me')).toHaveLength(previous + (status === 409 ? 1 : 0))
+  } finally { cancel.mockRestore() }
+})

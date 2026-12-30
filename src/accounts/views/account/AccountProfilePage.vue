@@ -146,7 +146,8 @@
 <script lang="ts">
 import { computed, defineComponent, ref } from 'vue'
 import AuthField from '../../components/AuthField.vue'
-import { accountsApi, ApiProblem } from '../../services/account-api'
+import { words } from '../../services/words'
+import { accountsApi, changeMessage, ApiProblem } from '../../services/account-api'
 import { monthYearText } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
@@ -198,7 +199,7 @@ export default defineComponent({
         editing.value = false
         showToast({ kind: 'success', text: 'Display name saved.' })
       } catch (err) {
-        nameError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't save your name."
+        nameError.value = changeMessage(err)
       } finally {
         saving.value = false
       }
@@ -260,10 +261,15 @@ export default defineComponent({
     async function resend () {
       resending.value = true
       try {
-        await accountsApi.resendVerification()
+        const result = await accountsApi.resendVerification()
+        if (result.already_verified) {
+          showToast({ kind: 'info', text: words.verified })
+          await page.refreshMe()
+          return
+        }
         showToast({ kind: 'success', text: `We sent a new link to ${accountEmail.value}.` })
       } catch (err) {
-        showToast({ kind: 'error', text: err instanceof ApiProblem ? err.title : "Couldn't send verification email." })
+        showToast({ kind: 'error', text: changeMessage(err) })
       } finally {
         resending.value = false
       }

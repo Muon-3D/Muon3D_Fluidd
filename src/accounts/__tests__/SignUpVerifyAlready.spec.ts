@@ -131,3 +131,27 @@ it.each([
   expect(wrapper.text()).toContain('Something went wrong on our side')
   wrapper.destroy()
 })
+
+it.each([enterCode, resend])('offers a fresh sign-in for an expired verification session on %s', async act => {
+  respond = problem(401, 'invalid_token')
+  const { wrapper, push } = mountPage()
+  await act(wrapper)
+  expect(wrapper.findComponent(CodeBoxes).exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('already verified')
+  await button(wrapper, 'Sign in').trigger('click')
+  expect(push).toHaveBeenCalledWith({ path: '/signin', query: { client: 'fluidd' } })
+  wrapper.destroy()
+})
+
+it('clears a failed submission for the same code and observes the retry interval', async () => {
+  respond = problem(429, 'rate_limited')
+  const { wrapper } = mountPage()
+  const first = wrapper.get('input')
+  await first.setValue('012345')
+  await flush()
+  expect((first.element as HTMLInputElement).value).toBe('')
+  expect(first.attributes('readonly')).toBeDefined()
+  await enterCode(wrapper)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  wrapper.destroy()
+})

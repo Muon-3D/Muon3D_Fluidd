@@ -124,12 +124,13 @@ it('ignores a token in the query string and does not call the server', async () 
   wrapper.destroy()
 })
 
-it('says the address is taken on a 409, offers no retry and does not resend', async () => {
+it('offers sign-in privately on a 409, offers no retry and does not resend', async () => {
   respond = problem(409, 'conflict')
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const { wrapper, push } = mountPage()
   await press(wrapper)
-  expect(wrapper.find('[data-tid="verify-email-taken"]').text()).toContain('already in use by another MUON3D account')
+  expect(wrapper.get('[data-tid="verify-email-taken"]').text()).toContain('Check the address or sign in to continue.')
+  expect(wrapper.text()).not.toMatch(/already in use|another account/)
   expect(wrapper.text()).not.toContain('Retry')
   expect(wrapper.text()).not.toContain("didn't work")
   await wrapper.find('button').trigger('click')
@@ -207,26 +208,27 @@ it.each([
   wrapper.destroy()
 })
 
-it('keeps the token across a reload of the tab, never in the URL, and drops it once used', async () => {
+it('keeps confirmation in memory only and requires the mail again on reload', async () => {
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
-  mountPage()
+  const first = mountPage()
   expect(window.location.hash).toBe('')
-  // A reload: same tab, no fragment. The browser drops the old page without unmounting it.
+  expect(window.sessionStorage.length).toBe(0)
+  expect(window.localStorage.length).toBe(0)
   const { wrapper } = mountPage()
   await flush()
   expect(window.location.href).not.toContain(TOKEN)
-  expect(wrapper.text()).toContain('Confirm my email')
-  await press(wrapper)
+  expect(wrapper.get('[data-tid="verify-email-invalid"]').exists()).toBe(true)
+  expect(calls).toEqual([])
+  await press(first.wrapper)
   expect(calls).toEqual([{ path: '/v1/auth/email/verify', body: { token: TOKEN } }])
-  expect(window.sessionStorage.length).toBe(0)
+  first.wrapper.destroy()
   wrapper.destroy()
-  expect(mountPage().wrapper.find('[data-tid="verify-email-invalid"]').exists()).toBe(true)
 })
 
-it('drops the stored token when the page is left without using the link', () => {
+it('leaving without using a link keeps storage empty', () => {
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const { wrapper } = mountPage()
-  expect(window.sessionStorage.length).toBe(1)
+  expect(window.sessionStorage.length).toBe(0)
   wrapper.destroy()
   expect(window.sessionStorage.length).toBe(0)
 })

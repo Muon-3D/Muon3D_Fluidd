@@ -228,6 +228,7 @@ export default defineComponent({
             stopPolling()
           }
         } else {
+          rejections.value++
           issue.value = signInIssue(error, false)
         }
       } finally {

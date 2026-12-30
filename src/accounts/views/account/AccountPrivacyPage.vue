@@ -148,7 +148,7 @@
           type="checkbox"
           data-tid="delete-confirm-checkbox"
         >
-        <span>I understand my printers are released from my account</span>
+        <span>{{ words.release }}</span>
       </label>
       <template #actions>
         <AButton
@@ -175,7 +175,8 @@
 <script lang="ts">
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router/composables'
-import { accountsApi, ApiProblem, isUnauthorized, redirectToSignIn, signInAfter, type AccountExportItem, type AccountPreferences } from '../../services/account-api'
+import { words } from '../../services/words'
+import { accountsApi, changeMessage, ApiProblem, isUnauthorized, redirectToSignIn, signInAfter, type AccountExportItem, type AccountPreferences } from '../../services/account-api'
 import { fullDateText } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
@@ -267,7 +268,7 @@ export default defineComponent({
         showToast({ kind: 'success', text: `${label} turned ${value ? 'on' : 'off'}.` })
       } catch (err) {
         prefs.value = { ...prefs.value, [key]: prev }
-        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "That didn't save. Try again." })
+        showToast({ kind: 'error', text: changeMessage(err) })
       } finally {
         savingKey.value = ''
       }
@@ -287,7 +288,7 @@ export default defineComponent({
         setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
       } catch (err) {
         if (err instanceof ApiProblem && [404, 410].includes(err.status)) unavailableId.value = exp.id
-        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't download your data." })
+        showToast({ kind: 'error', text: changeMessage(err) })
       } finally {
         downloading.value = false
       }
@@ -301,7 +302,7 @@ export default defineComponent({
         exportsList.value = [res, ...exportsList.value]
         showToast({ kind: 'success', text: "Download requested. We'll email you when it's ready." })
       } catch (err) {
-        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't request download." })
+        showToast({ kind: 'error', text: changeMessage(err) })
       } finally {
         requestingExport.value = false
       }
@@ -313,7 +314,7 @@ export default defineComponent({
     }
 
     async function confirmDelete () {
-      if (!deleteConfirmed.value) return
+      if (!deleteConfirmed.value || deletingBusy.value) return
       deletingBusy.value = true
       try {
         const res = await page.withReauth(reauth => accountsApi.deleteAccount(reauth), 'Confirm it’s you to delete your account.')
@@ -322,7 +323,7 @@ export default defineComponent({
         // Asking for it signs the account out everywhere, here too.
         signInAfter('deletion')
       } catch (err) {
-        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't schedule account deletion." })
+        showToast({ kind: 'error', text: changeMessage(err) })
       } finally {
         deletingBusy.value = false
       }
@@ -345,6 +346,7 @@ export default defineComponent({
       loadingExports,
       exportPending,
       exportNote,
+      words,
       deleteOpen,
       deleteConfirmed,
       deletingBusy,

@@ -85,3 +85,16 @@ it('a closed request offers a new code and stops status checks', async () => {
     expect(page.emitted('session')).toBeUndefined()
   } finally { page.destroy() }
 })
+
+it('can enter the same emailed code after going back online', async () => {
+  const { page, fetch } = sent()
+  try {
+    fetch.mockRejectedValueOnce(new TypeError())
+    await page.get('.code-boxes input').setValue('123456')
+    await vi.advanceTimersByTimeAsync(0)
+    expect((page.get('.code-boxes input').element as HTMLInputElement).value).toBe('')
+    await page.get('.code-boxes input').setValue('123456')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.emitted('session')).toHaveLength(1)
+  } finally { page.destroy() }
+})

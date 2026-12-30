@@ -107,7 +107,7 @@ test.describe('12.3 provider sign-in', () => {
   test('12.3 finish answering 403 mfa shows the code step', async ({ page }) => {
     const state = await install(page, state => { state.finishTickets[ticket].twoStep = true })
     await page.goto(`/signin/finish?return=${encodeURIComponent(target)}#t=${ticket}&provider=google`)
-    await expect(title(page, 'Enter your code')).toBeVisible()
+    await expect(title(page, 'Enter your authenticator code')).toBeVisible()
     await expect(page.getByText('t•••@example.test')).toBeVisible()
     expect(page.url()).not.toContain(ticket)
     await paste(page, '123456')
@@ -149,7 +149,7 @@ test.describe('12.3 provider sign-in', () => {
   test('12.3 link_required error shows the link message', async ({ page }) => {
     await install(page)
     await page.goto('/signin?error=link_required&provider=google')
-    await expect(page.getByRole('alert')).toContainText("There's already a MUON3D account with that email. Sign in to it, then link Google")
+    await expect(page.getByRole('alert')).toContainText('Sign in, then link Google')
   })
 
   test('12.3 provider_failed shows its alert and provider_cancelled shows none', async ({ page }) => {
@@ -164,7 +164,7 @@ test.describe('12.3 provider sign-in', () => {
   test('12.3 two-step timeout from the provider return goes back to sign-in with the alert', async ({ page }) => {
     const state = await install(page, state => { state.finishTickets[ticket].twoStep = true })
     await page.goto(`/signin/finish#t=${ticket}&provider=google`)
-    await expect(title(page, 'Enter your code')).toBeVisible()
+    await expect(title(page, 'Enter your authenticator code')).toBeVisible()
     // Six minutes pass before the code is typed.
     await page.evaluate(() => {
       const real = Date.now
