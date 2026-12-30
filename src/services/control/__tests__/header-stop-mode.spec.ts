@@ -25,3 +25,28 @@ describe('KAN-13215 which stop the top bar has', () => {
     expect(headerStopMode(PAGE, { open: true, foreign: true })).toBe('none')
   })
 })
+
+describe('KAN-15082 no stop in the top bar of a loading page', () => {
+  const loading = { ...open, loading: true }
+
+  it('nothing on a loading page, neither the octagon nor the menu', () => {
+    expect(headerStopMode(PAGE, loading)).toBe('none')
+    expect(headerStopMode(PAGE, { ...none, loading: true })).toBe('none')
+    expect(headerStopMode({ path: '/library', params: {} }, loading)).toBe('none')
+  })
+
+  it('as before while a stop is on its way or its outcome is still said', () => {
+    expect(headerStopMode(PAGE, { ...loading, stopping: true })).toBe('octagon')
+    expect(headerStopMode(ACCOUNT, { ...loading, stopping: true })).toBe('menu')
+    expect(headerStopMode(ALL, { ...loading, stopping: true })).toBe('none')
+    expect(headerStopMode(PAGE, { ...loading, stopping: true, foreign: true })).toBe('none')
+  })
+
+  it('as before off a loading page, whether or not a stop is under way', () => {
+    for (const stopping of [false, true]) {
+      expect(headerStopMode(PAGE, { ...open, loading: false, stopping })).toBe('octagon')
+      expect(headerStopMode(ACCOUNT, { ...open, loading: false, stopping })).toBe('menu')
+      expect(headerStopMode(ALL, { ...open, loading: false, stopping })).toBe('none')
+    }
+  })
+})

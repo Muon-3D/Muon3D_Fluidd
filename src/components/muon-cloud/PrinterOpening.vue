@@ -433,6 +433,7 @@ import { CLOUD_NEARBY_TTL_MS, hasLiveLocalEvidence, presenceClock } from '@/serv
 import { PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
 import { discoveryState, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { openPrinter, type StopTarget } from '@/services/control/emergency-stop'
+import { setLoadingPage } from '@/services/control/loading-page'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
 
 /**
@@ -589,9 +590,26 @@ export default class PrinterOpening extends Vue {
     this.longTimer = this.spinning ? setTimeout(() => { this.takesLong = true }, PAGE_AFTER_MS) : null
   }
 
+  /**
+   * A loading page to the top bar (KAN-15082): the waiting branches of the template, in its order, except "Reconnecting…".
+   */
+  get loading (): boolean {
+    if (this.overBluetooth) return true
+    if (this.unreadable) return false
+    if (this.looking) return true
+    if (this.choices || this.missing || this.refusal || (this.plain && !this.noNetwork) || this.error) return false
+    return !!this.listingHelp || this.presence !== 'reconnecting'
+  }
+
+  @Watch('loading', { immediate: true })
+  onLoading (loading: boolean) {
+    setLoadingPage(this, loading)
+  }
+
   beforeDestroy () {
     if (this.longTimer) clearTimeout(this.longTimer)
     openingStands.now = false
+    setLoadingPage(this, false)
   }
 
   get errorTitle (): string {

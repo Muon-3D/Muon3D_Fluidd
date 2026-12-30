@@ -1,6 +1,6 @@
 import { closeOnStop } from '../close-on-stop'
 import { noteStopPressed } from '@/services/print-start/interrupt'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import HeaderStop from '../HeaderStop.vue'
 import StopMenu from '../StopMenu.vue'
@@ -11,6 +11,7 @@ import barSource from '../AppBar.vue?raw'
 import appSource from '@/App.vue?raw'
 import { readFileSync } from 'node:fs'
 import * as stopping from '@/services/control/emergency-stop'
+import { loadingPage, setLoadingPage } from '@/services/control/loading-page'
 import { effectScope, nextTick } from 'vue'
 
 const frameSource = readFileSync('src/scss/muon3d-frame.scss', 'utf8')
@@ -317,5 +318,67 @@ describe('Save and restart in the top bar', () => {
     const sendGcode = vi.fn()
     methods.saveConfigAndRestart.call({ saveRestartBlocked: true, sendGcode }, true)
     expect(sendGcode).not.toHaveBeenCalled()
+  })
+})
+
+describe('KAN-15082 the loading page and the top bar\'s stop', () => {
+  const screen = {}
+
+  /** The stop is there, not disabled, and one press of it sends at once. */
+  async function pressable (w: ReturnType<typeof bar>, send: { mock: { calls: unknown[] } }) {
+    const button = w.find('[data-tid="header-stop"]')
+    expect(button.exists()).toBe(true)
+    expect(button.attributes('disabled')).toBeUndefined()
+    await mouse(button, 'mousedown')
+    await mouse(button, 'mouseup')
+    await mouse(button, 'click')
+    expect(send.mock.calls).toHaveLength(1)
+  }
+
+  function spies () {
+    vi.spyOn(stopping, 'openPrinter').mockImplementation(() => ({ name: 'Hazel' }) as ReturnType<typeof stopping.openPrinter>)
+    return vi.spyOn(stopping, 'emergencyStop').mockResolvedValue('stopped')
+  }
+
+  afterEach(() => {
+    setLoadingPage(screen, false)
+    stopping.stopState.phase = 'idle'
+    vi.restoreAllMocks()
+  })
+
+  it.each([true, false])('KAN-15082: from the moment the header is drawn the stop is there and pressable at once, no gap between loading screen and page (phone %s)', async phone => {
+    const send = spies()
+    setLoadingPage(screen, true)
+    const w = bar({ phone: () => phone }, false, undefined, true)
+    expect(w.find('[data-tid="header-stop"]').exists()).toBe(false)
+    expect(stops(w)).toBe(0)
+    // The loading screen gives way to the page, in one step.
+    setLoadingPage(screen, false)
+    await nextTick()
+    await pressable(w, send)
+    w.destroy()
+  })
+
+  it('KAN-15082: a stop on its way or said keeps the bar\'s stop on a loading page', async () => {
+    setLoadingPage(screen, true)
+    const w = bar()
+    expect(stops(w)).toBe(0)
+    for (const phase of ['sending', 'stopped', 'failed'] as const) {
+      stopping.stopState.phase = phase
+      await nextTick()
+      expect(stops(w)).toBe(1)
+    }
+    stopping.stopState.phase = 'idle'
+    await nextTick()
+    expect(stops(w)).toBe(0)
+    w.destroy()
+  })
+
+  it('KAN-15082: one screen leaving does not clear what the next one has said', () => {
+    const first = {}
+    setLoadingPage(first, true)
+    setLoadingPage(screen, true)
+    setLoadingPage(first, false)
+    expect(loadingPage.count).toBe(1)
   })
 })

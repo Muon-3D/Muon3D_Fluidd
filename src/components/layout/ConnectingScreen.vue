@@ -131,6 +131,7 @@ import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activeSlug, printerPagesState } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
+import { setLoadingPage } from '@/services/control/loading-page'
 import type { WantedPrinter } from '@/services/muon-cloud/bluetooth-way'
 import BluetoothWay from '@/components/muon-cloud/BluetoothWay.vue'
 
@@ -181,6 +182,20 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
 
   get showHelp (): boolean {
     return this.state === 'unreachable' || this.now - this.shownAt >= HELP_AFTER_MS
+  }
+
+  /** A loading page to the top bar (KAN-15082): connecting, with no refusal. */
+  get loading (): boolean {
+    return this.state === 'connecting' && !this.refusal
+  }
+
+  @Watch('loading', { immediate: true })
+  onLoading (loading: boolean) {
+    setLoadingPage(this, loading)
+  }
+
+  beforeDestroy () {
+    setLoadingPage(this, false)
   }
 
   /** Why the secure name did not open it, or that the browser's question is open (KAN-9478). */
