@@ -337,6 +337,14 @@ None at the moment.
 
 Newest first.
 
+- KAN-14760, `nearby-only-reload.spec.ts`, allowed by h-cos: "KAN-14760: pressing a saved card opens its page with local access ${mode}"
+  (the granted case) and "its page opened directly, the list of this network not read: no line says the printer cannot be
+  reached, and a press sends the stop" now run in Chromium only, as only Chromium has a plain address from https. The skip
+  has the words of the file's neighbours; the guard reads it as also naming "a printer with no certificate: its address only
+  when the button is pressed", which is unchanged. In exchange a new case runs in every browser: the same page where
+  nothing can leave answers a press with words that it is not confirmed or did not go out, the advice for the printer's
+  own screen, and never "stopped".
+
 - KAN-14760, `found-14760.spec.ts`, "just the new printer offers setup and its card starts that printer" and "Set up here
   waits for a named choice", allowed by h-cos: "the finder hands over, zero set-up requests from it". Both now end on
   `/printers/new/<four characters>` with no set-up request, where they expected setup requests to the secure name. The

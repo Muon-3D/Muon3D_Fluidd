@@ -158,6 +158,7 @@ e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a hidden secure name leaves
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a mismatched secure identity on a saved link gets no socket
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a saved page takes the secure name when the list answers after the wait
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: a service error on a saved page leaves reachability unknown
+e2e/control/nearby-only-reload.spec.ts :: KAN-14760: its page opened directly and nothing can leave: a press never says Stopped, and says what to do
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: pressing a saved card opens its page with local access ${mode}
 e2e/control/nearby-only-reload.spec.ts :: KAN-14760: signed out, the unlinked printer proves its identity before the first secure socket
 e2e/control/nearby-only-reload.spec.ts :: KAN-14831: Checking until the identity request fails at ${width}
