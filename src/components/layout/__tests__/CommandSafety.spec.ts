@@ -275,6 +275,18 @@ describe('palette command safety', () => {
     wrapper.destroy()
   })
 
+  it.each([['restart-klipper', 'klipper'], ['firmware-restart', 'boards']] as const)('KAN-15200: hot, though not busy, %s leads to the System page\'s question as well', async (id, row) => {
+    const wrapper = show()
+    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    wrapper.vm.$store.getters['printer/getHeaters'] = [{ name: 'extruder', temperature: 210, target: 0 }]
+    expect(await (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!.run()).toBe(true)
+    expect(go.mock.calls[0][0]).toMatch(/\/system$/)
+    expect(takeAsked(() => true)).toBe(row)
+    expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
+    expect(SocketActions.printerRestart).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
   it.each(['cancel', 'printing', 'disconnect', 'viewer', 'printer-switch', 'route-switch'])('refuses after confirmation changes: %s', async change => {
     const wrapper = show()
     wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {

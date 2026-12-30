@@ -164,7 +164,7 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
     this.heatFor(choice)
   }
 
-  /** Restart asks first: on the System page while the printer is busy, otherwise in sendTypedGcode. When it is refused, say why. */
+  /** Restart asks first: on the System page while the printer is busy or hot, otherwise in sendTypedGcode. When it is refused, say why. */
   async restart () {
     if (this.restartAsksOnSystem) {
       askOnSystemPage('klipper', activeSlug())

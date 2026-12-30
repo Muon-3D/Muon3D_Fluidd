@@ -194,6 +194,17 @@ describe('restart', () => {
     expect(calls.sendTypedGcode).not.toHaveBeenCalled()
   })
 
+  it('KAN-15200: hot, though not busy: the same', async () => {
+    const push = vi.fn(async () => undefined)
+    const w = show({ commandControlAvailable: () => true, printerHot: () => true })
+    Object.defineProperty(w.vm, '$router', { value: { push } })
+    await item(w, 'restart').trigger('click')
+    await flush()
+    expect(push).toHaveBeenCalledWith(expect.stringMatching(/\/system$/))
+    expect(takeAsked(() => true)).toBe('klipper')
+    expect(calls.sendTypedGcode).not.toHaveBeenCalled()
+  })
+
   it('says why when the command is refused', async () => {
     calls.sendTypedGcode.mockResolvedValueOnce(false)
     const w = show({}, vi.fn(async (): Promise<boolean> => true))
