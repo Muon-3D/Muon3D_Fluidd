@@ -292,6 +292,7 @@
           :aria-label="stopWords"
           role="menuitem"
           data-tid="estop"
+          data-stop-row
           @keydown.enter="$event.repeat && $event.preventDefault()"
           @mousedown.prevent
         >
@@ -373,13 +374,15 @@ export default class CloudAccountMenu extends Vue {
   /** Beside `stopNameOf`: the send for the printer of this moment, taken as the entry is pressed (stop-press.ts). */
   @Prop({ type: Function, default: null }) readonly aimStop!: (() => Shot) | null
 
-  /** The menu closes only as the stop goes. */
+  /** The menu closes a moment after the last press on its stop. */
   aim () {
     const send = this.aimStop!()
     return Object.assign(() => {
-      const sent = send()
-      this.menu = false
-      return sent
+      try {
+        return send()
+      } finally {
+        this.holdOpen()
+      }
     }, { printer: send.printer })
   }
 
@@ -512,8 +515,11 @@ export default class CloudAccountMenu extends Vue {
     return reachState.reachable
   }
 
+  /** Told of a press on the stop (close-on-stop.ts). */
+  holdOpen: () => void = () => {}
+
   created () {
-    closeOnStop(() => this.menu, () => { this.menu = false })
+    this.holdOpen = closeOnStop(() => this.menu, () => { this.menu = false })
     this.loadPhoto()
     // Signed out: is there a Muon3D service to sign in to?
     if (!this.account) this.stopWatching = watchCloudReachable()

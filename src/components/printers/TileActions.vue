@@ -41,6 +41,7 @@
           :aria-label="`Emergency stop, ${name}`"
           data-action="estop"
           data-tid="menu-estop"
+          data-stop-row
           draggable="true"
           @click="enterPress"
           @dragstart.native.stop.prevent
@@ -134,7 +135,10 @@ export default class TileActions extends Vue {
 
   open = false
 
-  created () { closeOnStop(() => this.open, () => { this.open = false }) }
+  /** Told of a press on this menu's stop: the menu closes a moment after the last one (close-on-stop.ts). */
+  holdOpen: () => void = () => {}
+
+  created () { this.holdOpen = closeOnStop(() => this.open, () => { this.open = false }) }
 
   /**
    * With the stop in it the menu stands beside the three dots, never over them (KAN-13215): short of room below it
@@ -246,17 +250,23 @@ export default class TileActions extends Vue {
     this.$emit('action', id)
   }
 
-  /** The printer the entry names as it is pressed, whatever the list does before that press is over (stop-press.ts). */
+  /**
+   * The printer the entry names as it is pressed, whatever the list does before that press is over (stop-press.ts). The
+   * menu stays for a second press, and closes a moment after the last one.
+   */
   aim (event: Event) {
     const { entry, name } = this
     if (!entry) return null
     const row = (event.currentTarget as HTMLElement).getBoundingClientRect()
     return Object.assign(() => {
-      const sent = pressCardStop(entry, name, this.$store)
-      // The menu closes, and a hurried second press opens nothing that lay under it.
-      dropPressAt(row)
-      this.open = false
-      return sent
+      try {
+        const sent = pressCardStop(entry, name, this.$store)
+        // Closed by hand right away, a hurried second press opens nothing that lay under it.
+        dropPressAt(row)
+        return sent
+      } finally {
+        this.holdOpen()
+      }
     }, { printer: name })
   }
 
