@@ -51,6 +51,8 @@ test('over Bluetooth the printer is asked through muon-link, and its refusal is 
   expect(await restarts(page)).toEqual(['POST /muon-link/restart 0'])
 
   await fake(page, s => { s.restart = { status: 202, body: { restarting: true, starts_in_s: 2 } } })
+  // The answer's line has moved the rows: a press counts once they have stood still.
+  await page.waitForTimeout(700)
   await page.getByTestId('system-reboot').click()
   await page.waitForTimeout(700)
   await page.getByTestId('system-question-yes').click()
