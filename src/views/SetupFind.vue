@@ -453,6 +453,7 @@ export default class SetupFind extends Vue {
     min-height: 54px;
     padding: 0.7rem 1.4rem;
     font-size: 1.0625rem;
+    text-wrap: balance;
   }
   .choice { border-bottom: 1px solid var(--muted); justify-content: flex-start; }
   .close {
