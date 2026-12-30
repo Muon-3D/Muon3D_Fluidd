@@ -51,9 +51,10 @@ import { LEVEL_PROTECTED } from '@/store/protection/types'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
 
-export const activationState = Vue.observable({
+const state = Vue.observable({
   switching: null as string | null,
-  error: null as string | null,
+  /** `activationState.error`, which is written there and never here. */
+  errorLine: null as string | null,
   /**
    * The words of `error` while they are not to be shown: an open nobody asked for that failed on a printer not set up
    * yet, whose card says so. For the places that draw the line only: what opens or asks again reads `error`.
@@ -79,6 +80,19 @@ export const activationState = Vue.observable({
    */
   mismatch: null as null | { wanted: string, foundId: string, foundName: string | null, host: string }
 })
+
+/**
+ * Every write of `error` takes `quietError` off, the same words again included: the mark is for the one line written just
+ * before it. Defined over the observed object, as Vue's own setter drops a write of an equal value.
+ */
+export const activationState = Object.defineProperty(state, 'error', {
+  enumerable: true,
+  get: () => state.errorLine,
+  set: (line: string | null) => {
+    state.errorLine = line
+    state.quietError = null
+  }
+}) as typeof state & { error: string | null }
 
 let panelCodePairingOverride: boolean | null = null
 

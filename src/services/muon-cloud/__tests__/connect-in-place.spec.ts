@@ -6,8 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import store from '@/store'
 
-const activate = vi.hoisted(() => ({ local: vi.fn(), cloud: vi.fn() }))
-vi.mock('../activate', () => ({ activateLocalPrinter: activate.local, activateCloudPrinter: activate.cloud, activationState: { pairing: null as string | null } }))
+const activate = vi.hoisted(() => ({
+  local: vi.fn(),
+  cloud: vi.fn(),
+  state: { pairing: null as string | null, error: null as string | null, quietError: null as string | null }
+}))
+vi.mock('../activate', () => ({ activateLocalPrinter: activate.local, activateCloudPrinter: activate.cloud, activationState: activate.state }))
 
 const ble = vi.hoisted(() => ({
   permitted: vi.fn(),
@@ -45,6 +49,7 @@ beforeEach(() => {
   vi.unstubAllGlobals()
   activate.local.mockReset().mockResolvedValue(true)
   activate.cloud.mockReset().mockResolvedValue(true)
+  Object.assign(activate.state, { error: null, quietError: null })
   cloudState.printers = []
   sessionStorage.clear()
   ble.heard = []
@@ -74,6 +79,17 @@ describe('connecting in place', () => {
     vi.stubGlobal('fetch', answers())
     await connectInPlace({ name: NAME, label: 'Sloe', printerId: 'p1', temporary: true })
     expect(activate.local).toHaveBeenCalledWith(expect.objectContaining({ temporary: true }), 'p1')
+  })
+
+  it('a weak automatic move whose line is not to be shown still has its second attempt', async () => {
+    const line = 'Could not connect to Sloe.'
+    activate.local.mockImplementationOnce(async () => {
+      Object.assign(activate.state, { error: line, quietError: line })
+      return false
+    })
+    const move = { signal: new AbortController().signal, taken: false }
+    expect(await connectInPlace({ name: NAME, label: 'Sloe', printerId: 'p1', probe: Promise.resolve('reached'), move, mayTakeOver: () => true })).toEqual({ ok: true })
+    expect(activate.local).toHaveBeenCalledTimes(2)
   })
 
   it('the probe sends no credentials, no token and no headers, and refuses redirects', async () => {

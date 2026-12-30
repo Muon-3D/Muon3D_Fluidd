@@ -116,6 +116,10 @@ describe('the line about a failed open', () => {
     expect(drawn()).toBeNull()
     activationState.error = 'Another line.'
     expect(drawn()).toBe('Another line.')
+    // The same words written again, as for a printer that is set up, are a new line and are drawn.
+    Object.assign(activationState, { error: 'Could not connect to Walnut.', quietError: 'Could not connect to Walnut.' })
+    activationState.error = 'Could not connect to Walnut.'
+    expect(drawn()).toBe('Could not connect to Walnut.')
     Object.assign(activationState, { error: null, quietError: null })
   })
 })

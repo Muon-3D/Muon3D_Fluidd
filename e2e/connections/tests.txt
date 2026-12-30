@@ -1511,6 +1511,7 @@ src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a printer the serv
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a probe that fails opens nothing
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refusal of the request that carried a session (Muon3D) does say no access
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a refused local-network permission is told apart from an unreachable printer
+src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: a weak automatic move whose line is not to be shown still has its second attempt
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 from the secure name is unreachable: Muon3D is tried and opens it, with no "no access" (KAN-12442)
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: an anonymous 403 with no other route says nothing about access
 src/services/muon-cloud/__tests__/connect-in-place.spec.ts :: another open during the probe: nothing is activated
