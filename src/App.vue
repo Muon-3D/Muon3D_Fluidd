@@ -1246,8 +1246,9 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
    * for convenience, and the stop is never behind it (KAN-13219).
    */
   onStopKey (event: KeyboardEvent) {
-    // On a set-up's own page the key is the stop on that page.
-    const setup = isSetupPage(this.$route.path) ? setupStopForKey() : undefined
+    // With the Bluetooth set-up window open, or on a set-up's own page, the key is the stop of the printer being set up.
+    const held = setupStopForKey()
+    const setup = held && (held.overPage || isSetupPage(this.$route.name)) ? held : undefined
     if (keyboardEventToKeyboardShortcut(event) !== 'Ctrl+Shift+E' || (!setup && this.foreignPrinterRoute)) return
     event.preventDefault()
     event.stopImmediatePropagation()

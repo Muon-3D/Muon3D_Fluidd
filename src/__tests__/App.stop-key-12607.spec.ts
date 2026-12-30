@@ -45,27 +45,42 @@ describe('KAN-13219 nothing takes the key before the stop', () => {
   })
 })
 
-// The printer switcher's Bluetooth sheet holds the set-up's stop, active while it is open, over whatever page is below.
-it('with that sheet open over another printer\'s page, the key goes to that page\'s printer only', () => {
-  const sheet = mount(SetupStop, { propsData: { client: null, active: true } })
+// The Bluetooth set-up window lies over any page: while it is open the key is its printer's, and the page's again once closed.
+it('with that window open over another page, the key goes to the printer in the window; closed, to the page again', async () => {
+  const sheet = mount(SetupStop, { propsData: { client: null, active: true, overPage: true } })
   const stop = vi.spyOn(sheet.vm as any, 'stop').mockImplementation(() => {})
-  const context = (path: string) => ({ $route: { path }, foreignPrinterRoute: false, emergencyStop: vi.fn() })
+  const context = (path: string, name = '') => ({ $route: { path, name }, foreignPrinterRoute: false, emergencyStop: vi.fn() })
 
-  const over = context('/p/walnut')
-  press(over)
-  expect(over.emergencyStop).toHaveBeenCalledTimes(1)
+  for (const over of [context('/', 'home'), context('/p/walnut'), { ...context('/p/newt'), foreignPrinterRoute: true }]) {
+    stop.mockClear()
+    expect(press(over).defaultPrevented).toBe(true)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(over.emergencyStop).not.toHaveBeenCalled()
+  }
+
+  await sheet.setProps({ active: false })
+  stop.mockClear()
+  const after = context('/p/walnut')
+  press(after)
+  expect(after.emergencyStop).toHaveBeenCalledTimes(1)
   expect(stop).not.toHaveBeenCalled()
-
-  // A foreign printer's page takes the key itself: the app sends to nobody, the sheet neither.
-  const foreign = { ...context('/p/newt'), foreignPrinterRoute: true }
-  expect(press(foreign).defaultPrevented).toBe(false)
-  expect(foreign.emergencyStop).not.toHaveBeenCalled()
-  expect(stop).not.toHaveBeenCalled()
-
-  // The same sheet's stop is what the key presses on a set-up's own page.
-  const setup = context('/setup')
-  press(setup)
-  expect(stop).toHaveBeenCalledTimes(1)
-  expect(setup.emergencyStop).not.toHaveBeenCalled()
   sheet.destroy()
+})
+
+// The set-up's page is known by its route, however its address was typed.
+it('on a set-up\'s own page the key is that page\'s, by the route\'s name; over any other page it is that page\'s', () => {
+  const held = mount(SetupStop, { propsData: { client: null } })
+  const stop = vi.spyOn(held.vm as any, 'stop').mockImplementation(() => {})
+  for (const [path, name] of [['/setup', 'setup'], ['/setup/', 'setup'], ['/Setup', 'setup'], ['/printers/new/8A7F/', 'new-printer']]) {
+    stop.mockClear()
+    const context = { $route: { path, name }, foreignPrinterRoute: false, emergencyStop: vi.fn() }
+    press(context)
+    expect([path, stop.mock.calls.length, context.emergencyStop.mock.calls.length]).toEqual([path, 1, 0])
+  }
+  stop.mockClear()
+  const other = { $route: { path: '/setup/find', name: 'setup-find' }, foreignPrinterRoute: false, emergencyStop: vi.fn() }
+  press(other)
+  expect(stop).not.toHaveBeenCalled()
+  expect(other.emergencyStop).toHaveBeenCalledTimes(1)
+  held.destroy()
 })

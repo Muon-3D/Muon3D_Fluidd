@@ -59,6 +59,10 @@ export default class SetupStop extends Vue {
   @Prop({ type: Boolean })
   readonly button?: boolean
 
+  /** It stands in a window over a page: see stop-key.ts. */
+  @Prop({ type: Boolean })
+  readonly overPage?: boolean
+
   said = ''
   private press = 0
   private target: StopTarget | null = null
@@ -99,8 +103,9 @@ export default class SetupStop extends Vue {
     const press = ++this.press
     const target = this.target = this.aim()
     if (!target) {
-      // A stop still under way, of another printer too, keeps its notice.
-      if (stopState.phase === 'sending' || (stopState.phase === 'failed' && stopState.trying)) notePrintInterrupted()
+      // With the button, the words stand beside it, and a stop still under way, of another printer too, keeps its notice.
+      // Without it the notice is the only answer to this press.
+      if (this.button && (stopState.phase === 'sending' || (stopState.phase === 'failed' && stopState.trying))) notePrintInterrupted()
       else stopNotSent(this.name)
       this.said = this.$t('app.muon.setup.stop.not_sent').toString()
       return

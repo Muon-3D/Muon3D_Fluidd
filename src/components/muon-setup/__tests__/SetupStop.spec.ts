@@ -78,4 +78,12 @@ describe('a press with no way', () => {
     expect([stopState.phase, stopState.printerName]).toEqual(['sending', 'Oak'])
     wrapper.destroy()
   })
+
+  it('with no button drawn still gets its word, in place of another printer\'s notice', async () => {
+    Object.assign(stopState, { phase: 'sending', printerName: 'Oak' })
+    const wrapper = mount(SetupStop, { propsData: { client: null, name: 'Mallow' }, mocks: { $t: (k: string) => k } })
+    await (wrapper.vm as any).stop()
+    expect([stopState.phase, stopState.why, stopState.printerName]).toEqual(['failed', 'unsent', 'Mallow'])
+    wrapper.destroy()
+  })
 })
