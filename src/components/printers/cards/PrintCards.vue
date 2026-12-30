@@ -319,6 +319,50 @@ export default class PrintCards extends Vue {
     }
   }
 
+  // Over the band (App.vue): the cards come up to the page's usual distance below the bar. The line between them
+  // goes with them. Only as the page's first thing: under a note they stay where they are.
+  .muon-shell--cards-over-band .print-cards:first-child {
+    > .print-cards__deck { margin-top: var(--print-cards-lift, 0px); }
+
+    > .print-cards__route {
+      top: var(--print-cards-lift, 0px);
+      height: calc(100% - var(--print-cards-lift, 0px));
+    }
+  }
+
+  .muon-shell--cards-over-band .print-cards:first-child > * { --print-cards-lift: -40px; }
+
+  @container (max-width: 1071px) {
+    .muon-shell--cards-over-band .print-cards:first-child > * { --print-cards-lift: -34px; }
+  }
+
+  @container (max-width: 712px) {
+    .muon-shell--cards-over-band .print-cards:first-child > * { --print-cards-lift: -28px; }
+  }
+
+  @media (max-width: 599px) {
+    .muon-shell--cards-over-band .print-cards:first-child > * { --print-cards-lift: -8px; }
+  }
+
+  .muon-shell--cards-over-band .print-cards[data-small] {
+    > .print-cards__deck {
+      border-radius: 8px;
+      background: var(--m3d-surface);
+    }
+
+    &:first-child > * { --print-cards-lift: -16px; }
+
+    // A low page's row has its own margin already.
+    &.print-cards--low:first-child > * { --print-cards-lift: -4px; }
+  }
+
+  @media (max-width: 599px) {
+    .muon-shell--cards-over-band .print-cards[data-small] {
+      &:first-child > * { --print-cards-lift: 4px; }
+      &.print-cards--low:first-child > * { --print-cards-lift: 16px; }
+    }
+  }
+
   @media (max-width: 400px) {
     .print-cards[data-small] {
       .print-card { gap: 4px; }

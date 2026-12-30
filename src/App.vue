@@ -6,6 +6,7 @@
     :class="{
       'no-pointer-events': dragState,
       'muon-shell--banner': showBanner,
+      'muon-shell--cards-over-band': cardsOverBand,
       'muon-shell--camera': coveredByCamera,
       'muon-shell--tabbed': showTabBar,
       'muon-shell--rail': showRail
@@ -837,6 +838,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return !this.managedConsoleRoute && !this.printerFrame && controlHomeV3(this.$store.getters['config/getHostConfig'])
   }
 
+  /** All printers has the four cards at its top: there the band takes no room of its own and they lie over it. */
+  get cardsOverBand (): boolean {
+    return this.showBanner && this.$route.name === 'Printers'
+  }
+
   get managedConsoleRoute (): boolean {
     return isManagedConsolePath(this.$route.path)
   }
@@ -1436,6 +1442,29 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     .muon-shell--banner {
       --muon-banner-height: 72px;
     }
+  }
+
+  // The cards lie over the band (PrintCards): it reaches to just under them, and the page starts right below the bar.
+  // The first-printer welcome has no cards, so there the band keeps its own room.
+  .muon-shell--cards-over-band:not(:has([data-tid='printers-welcome'])) {
+    --muon-banner-height: 168px;
+
+    .control-banner {
+      margin-bottom: calc(-1 * var(--muon-banner-height));
+      -webkit-mask-image: linear-gradient(#000 55%, transparent);
+      mask-image: linear-gradient(#000 55%, transparent);
+    }
+
+    // What stands between the band and the page stays in front of it.
+    .setup-line {
+      position: relative;
+      z-index: 1;
+    }
+  }
+
+  // The row of plain links is lower, and so is the band behind it.
+  .muon-shell--cards-over-band:not(:has([data-tid='printers-welcome'])):has(.print-cards[data-small]) {
+    --muon-banner-height: 96px;
   }
 
   // Room for the tab bar, so the last card can scroll clear of it.
