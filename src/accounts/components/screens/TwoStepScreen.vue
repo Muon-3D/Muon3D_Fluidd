@@ -119,6 +119,21 @@
     >
       {{ screen === 'code' ? 'Use a recovery code' : 'Use your authenticator app instead' }}
     </AuthButton>
+    <AuthButton
+      v-if="canStartPasskey"
+      variant="link"
+      data-tid="restart-passkey"
+      :disabled="busy || finished"
+      @click="$emit('passkey')"
+    >
+      {{ words.passkey }}
+    </AuthButton>
+    <a
+      v-if="screen === 'recovery'"
+      class="auth-link auth-small"
+      :href="help"
+      rel="noreferrer"
+    >{{ words.help }}</a>
   </AuthScreens>
 </template>
 
@@ -136,6 +151,7 @@ import type { ArtStep } from '../ArtPanel.vue'
 import type { AppApproval } from '../../services/app-approval'
 import { phoneApprovalEnabled } from '../../services/phone-feature'
 import { ApiProblem } from '../../services/api'
+import { words } from '../../services/words'
 import { HELP_URL } from '../../services/links'
 import { createMfaAttempt, signInIssue, type AuthIssue, type MfaBack, type SignInMethod, type SignInSession } from '../../services/session'
 
@@ -144,7 +160,7 @@ export const signInFocus: InjectionKey<Ref<boolean>> = Symbol('SignIn focus')
 type Origin = 'password' | 'link' | 'provider'
 
 function heading (screen: string) {
-  return screen === 'code' ? 'Enter your code' : 'Enter a recovery code'
+  return screen === 'code' ? words.authenticator : words.recovery
 }
 
 export default defineComponent({
@@ -161,6 +177,7 @@ export default defineComponent({
     ...(phoneApprovalEnabled ? { AppApprovalStep: () => import('./AppApprovalStep.vue') } : {})
   },
   props: {
+    canStartPasskey: Boolean,
     approval: { type: Object as PropType<AppApproval>, default: undefined },
     client: { type: String, default: '' },
     mfaToken: { type: String, required: true },
@@ -289,6 +306,7 @@ export default defineComponent({
     }
 
     return {
+      words,
       phone,
       initialScreen,
       fallback,

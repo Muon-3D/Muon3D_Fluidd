@@ -1,3 +1,5 @@
+import { accountView } from './shown-account'
+import { forgetPasskeys, rememberPasskey } from './passkey-hint'
 import type { Route } from 'vue-router'
 import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, clearTokensNow } from './api'
 import type { ProviderId } from './providers'
@@ -88,6 +90,10 @@ export function isStaffSuspended (error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 403 && error.ext.staff_suspended === true
 }
 
+export function handoffEnded (error: unknown): boolean {
+  return error instanceof ApiProblem && (error.status === 401 || (error.status === 403 && !error.ext.staff_suspended))
+}
+
 export async function retryHandoff (options: HandoffOptions) {
   const session = pending
   if (!session || !isActive(session, options)) return false
@@ -119,6 +125,7 @@ export async function finishSignIn (session: SignInSession, method: SignInMethod
   })
   if (!isActive(current, options)) return 'interrupted'
   current.account.id ??= profile?.account?.id
+  if (method === 'passkey') rememberPasskey(current.account.id)
   if (profile?.email_verified === false) {
     options.verify()
     return 'verify'
@@ -162,6 +169,10 @@ export function createMfaAttempt (receivedAt: number) {
       return await apiFetch<SignInSession>('/v1/auth/mfa', { method: 'POST', body: { mfa_token: mfaToken, code } })
     } catch (error) {
       if (error instanceof ApiProblem && error.status === 401) {
+        if (error.detail === 'too many wrong codes; sign in again') return { reason: 'too_many_codes' }
+        if (['that sign-in has expired; sign in again', 'your account security changed; sign in again', 'that account no longer exists'].includes(error.detail)) {
+          return { reason: 'took_long' }
+        }
         if (++wrongCodes >= MFA_MAX_TRIES) return { reason: 'too_many_codes' }
         if (Date.now() - receivedAt >= MFA_TOKEN_LIFETIME_S * 1000) return { reason: 'took_long' }
       }
@@ -178,9 +189,8 @@ export type AuthIssue = (
 export function signInIssue (error: unknown, allowLimit = true): AuthIssue {
   if (error instanceof ApiOffline) return { kind: 'offline' }
   if (isStaffSuspended(error)) return { kind: 'suspended' }
-  if (error instanceof ApiProblem) {
-    if (allowLimit && error.status === 429) return { kind: 'limited', seconds: error.retryAfterS ?? 60 }
-    return { kind: 'server', code: error.code, requestId: error.request_id }
+  if (allowLimit && error instanceof ApiProblem && error.status === 429) {
+    return { kind: 'limited', seconds: error.retryAfterS ?? 60 }
   }
   return { kind: 'server' }
 }
@@ -221,6 +231,10 @@ export async function signOut (doc: Document = document): Promise<void> {
     form.style.display = 'none'
     doc.body.appendChild(form)
     // 3. gone locally, whatever the first two did: synchronously, with no dependence on the lazy OAuth chunk.
+    // A page without an account view cannot say whose hint it is. One account signs in at a time, so all go.
+    const view = accountView()
+    if (view) view.forgetPasskey()
+    else forgetPasskeys()
     clearTokensNow()
     form.submit()
   } catch (error) {

@@ -76,7 +76,7 @@
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { defineComponent, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import AuthScreens from '../components/AuthScreens.vue'
@@ -88,7 +88,7 @@ import { HELP_URL } from '../services/links'
 import { providerIds } from '../services/providers'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import {
-  clearPendingSession, finishSignIn, getPendingSession, retryHandoff, signInIssue,
+  clearPendingSession, finishSignIn, getPendingSession, handoffEnded, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
 } from '../services/session'
 
@@ -132,7 +132,7 @@ export default defineComponent({
     const issue = ref<AuthIssue | null>(null)
     const slow = ref(false)
     const busy = ref(false)
-    const handoffReady = computed(() => !!getPendingSession())
+    clearPendingSession()
     let version = 0
     let mounted = true
     let slowTimer: number | undefined
@@ -173,21 +173,22 @@ export default defineComponent({
       return (next = safeReturn(returnTo, registered))
     }
 
-    async function handoff (session: SignInSession | null, started: number) {
+    async function handoff (session: SignInSession, started: number) {
       const options = {
         go,
         active: () => mounted && version === started,
         next: await nextPath()
       }
-      if (session) {
+      if (!options.active()) return
+      if (getPendingSession()?.token === session.token) {
+        await retryHandoff(options)
+      } else {
         await finishSignIn(session, method, {
           ...options,
           // The console finished any step-up when it minted the ticket.
           stepUp: true,
           verify: () => { vm.$router.push({ path: '/signup/verify', query: returnTo ? { return: returnTo } : {} }) }
         })
-      } else {
-        await retryHandoff(options)
       }
     }
 
@@ -203,7 +204,7 @@ export default defineComponent({
 
     async function run () {
       if (busy.value) return
-      if (!held && !handoffReady.value && !ticket) {
+      if (!held && !ticket) {
         leave('provider_failed')
         return
       }
@@ -213,7 +214,7 @@ export default defineComponent({
       slow.value = false
       startSlowTimer()
       try {
-        if (held || handoffReady.value) {
+        if (held) {
           await handoff(held, started)
         } else {
           const spent = ticket!
@@ -229,7 +230,11 @@ export default defineComponent({
         }
       } catch (error) {
         if (version !== started) return
-        if (error instanceof ApiProblem && !handoffReady.value) {
+        if (held && handoffEnded(error)) {
+          leave('handoff_expired')
+          return
+        }
+        if (error instanceof ApiProblem && !held) {
           if (error.status === 403 && error.ext.mfa_required === true &&
               typeof error.ext.mfa_token === 'string' && error.ext.mfa_token) {
             ticket = null
@@ -262,6 +267,8 @@ export default defineComponent({
     }
 
     function finishMfa (session: SignInSession) {
+      challenge.value = null
+      setScreen()
       busy.value = false
       held = session
       return run()

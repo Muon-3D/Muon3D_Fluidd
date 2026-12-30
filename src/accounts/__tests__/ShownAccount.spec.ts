@@ -36,7 +36,7 @@ const changes: [string, () => Promise<unknown>][] = [
   ['password', () => accountsApi.changePassword('•'.repeat(12))],
   ['email', () => accountsApi.changeEmail('•••')],
   ['passkey options', () => accountsApi.passkeyCreateOptions()],
-  ['add passkey', () => accountsApi.passkeyCreate('create', {}, 'Device')],
+  ['add passkey', () => accountsApi.passkeyCreate('create', {}, 'Device', 'a')],
   ['rename passkey', () => accountsApi.renamePasskey('key', 'Device')],
   ['remove passkey', () => accountsApi.removePasskey('key')],
   ['create token', () => accountsApi.createToken({ name: 'Tool', expires_in_days: 90, apps: ['cli'], permissions: ['files:read'] })],
@@ -171,11 +171,13 @@ it('checks the visible account even with a separate passkey confirmation session
     return { id: 'new', response: { attestationObject: 'test' } }
   })
   await page.get('[data-tid="passkey-add"]').trigger('click')
+  await settle()
   context.submitReauth({ password: state.signedIn!.password, code: '123456' })
   await settle()
   const options = calls('/v1/me/passkeys/options')
   expect(options).toHaveLength(1)
-  expect(new Headers(options[0].headers).get('X-Muon-Account')).toBe(originalId)
+  // The page session's placeholder token is no legal header value, so read the record itself.
+  expect((options[0].headers as Record<string, string>)['X-Muon-Account']).toBe(originalId)
   expect(calls('/v1/me/passkeys').filter(call => call.method === 'POST')).toHaveLength(0)
   expect(reload).toHaveBeenCalledOnce()
   expect(state.validAccess.has('fixture-confirmation')).toBe(false)
@@ -199,7 +201,11 @@ it('includes the shown account when ending its own session', async () => {
   const { sent, originalId } = await shown(true)
   const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
   localStorage.setItem(TOKEN_KEY, next)
+  localStorage.setItem('muon.accounts.passkey.' + originalId, 'yes')
+  localStorage.setItem('muon.accounts.passkey.other', 'yes')
   await signOut()
+  expect(localStorage.getItem('muon.accounts.passkey.' + originalId)).toBeNull()
+  expect(localStorage.getItem('muon.accounts.passkey.other')).toBe('yes')
   expect(sent).toHaveLength(1)
   expect(new Headers(sent[0].headers).get('X-Muon-Account')).toBe(originalId)
   expect(submit).toHaveBeenCalledOnce()

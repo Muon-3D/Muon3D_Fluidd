@@ -64,6 +64,7 @@
         :origin="challenge.method"
         :email="email"
         :approval="challenge.approval"
+        :can-start-passkey="hasWebAuthn && !staff"
         :client="clientId === 'fluidd' ? 'Control' : clientName"
         @scene="challenge.scene = $event"
         @passkey="startPasskeyInstead(fadeOutAndGo)"
@@ -634,10 +635,11 @@ import { HELP_URL } from '../services/links'
 import { takeDoneNotice, queryNotice, type Notice } from '../services/notices'
 import { endPasskeySession, signInWithPasskey } from '../services/passkey'
 import { getProviders, providerIds, startProvider, type Provider } from '../services/providers'
+import { words } from '../services/words'
 import { setResetAddress } from '../services/reset'
 import { clientIdOf, isStepUp, parseReturn, safeReturn, staffSignIn, staffSite } from '../services/return'
 import {
-  clearPendingSession, finishSignIn, retryHandoff, signInIssue,
+  clearPendingSession, finishSignIn, handoffEnded, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
 } from '../services/session'
 
@@ -723,7 +725,8 @@ export default defineComponent({
     // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
     clearTokensNow()
     const vm = getCurrentInstance()!.proxy
-    const query = vm.$route.query
+    // Named route params stay in this navigation. Check the client again as for a direct visit.
+    const query: Route['query'] = { ...vm.$route.query, return: vm.$route.query.return ?? vm.$route.params?.continueTo }
     const hooks = inject(signInHooks, {})
     const returnTo = parseReturn(query)
     const clientId = clientIdOf(query)
@@ -1111,6 +1114,12 @@ export default defineComponent({
     }
 
     function fail (error: unknown) {
+      if (needsHandoff.value && handoffEnded(error)) {
+        clearPendingSession()
+        screens.value?.replace('choose')
+        notice.value = { variant: 'warning', text: words.signIn }
+        return
+      }
       const feedback = signInIssue(error, !needsHandoff.value)
       if (feedback.kind === 'limited') {
         retryUntil.set(screenName.value, Date.now() + feedback.seconds * 1000)
@@ -1328,7 +1337,8 @@ export default defineComponent({
     }
 
     function enterCode () {
-      vm.$router.push({ path: '/reset-password' })
+      const continueTo = validReturn.value
+      vm.$router.push(continueTo ? { name: 'ResetPassword', params: { continueTo } } : { path: '/reset-password' })
     }
 
     return {

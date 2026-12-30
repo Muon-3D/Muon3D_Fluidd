@@ -94,7 +94,7 @@ it('shows Back without Layer text; recovery Back returns to code and code Back e
     expect(wrapper.text()).not.toMatch(/layer/i)
 
     await wrapper.findAll('button').wrappers.find(button => button.text().trim() === 'Back')?.trigger('click')
-    expect(wrapper.find('h1').text()).toBe('Enter your code')
+    expect(wrapper.find('h1').text()).toBe('Enter your authenticator code')
     expect(wrapper.emitted('cancel')).toBeUndefined()
 
     await wrapper.findAll('button').wrappers.find(button => button.text().trim() === 'Back')?.trigger('click')
@@ -102,4 +102,40 @@ it('shows Back without Layer text; recovery Back returns to code and code Back e
   } finally {
     wrapper.destroy()
   }
+})
+
+it.each([
+  ['that sign-in has expired; sign in again', 'took_long'],
+  ['your account security changed; sign in again', 'took_long'],
+  ['too many wrong codes; sign in again', 'too_many_codes']
+])('restarts a finished challenge on %s', async (error, reason) => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error }, { status: 401 })))
+  const wrapper = screen()
+  wrapper.findComponent(CodeBoxes).vm.$emit('complete', '012345')
+  await flushPromises()
+  expect(wrapper.emitted('back')).toEqual([[{ reason }]])
+  expect(wrapper.emitted('done')).toBeUndefined()
+  wrapper.destroy()
+})
+
+it('offers a fresh passkey sign-in when available and help on the recovery step', async () => {
+  const wrapper = screen({ canStartPasskey: true })
+  await wrapper.get('.two-step-switch').trigger('click')
+  expect(wrapper.get('a[rel="noreferrer"]').text()).toContain('Help')
+  await wrapper.get('[data-tid="restart-passkey"]').trigger('click')
+  expect(wrapper.emitted('passkey')).toHaveLength(1)
+  expect(wrapper.emitted('done')).toBeUndefined()
+  wrapper.destroy()
+})
+
+it('keeps server details out of a retry message', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 'fixture_detail', request_id: 'internal' }, {
+    status: 503, headers: { 'Content-Type': 'application/problem+json' }
+  })))
+  const wrapper = screen()
+  await wrapper.get('.code-boxes input').setValue('012345')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('Try again')
+  expect(wrapper.text()).not.toMatch(/fixture_detail|internal/)
+  wrapper.destroy()
 })

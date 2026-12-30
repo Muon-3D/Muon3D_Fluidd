@@ -121,3 +121,13 @@ it('keeps the sign-in confirmation when no display name was supplied', async () 
     expect(wrapper.text()).not.toContain('Welcome,')
   } finally { wrapper.destroy() }
 })
+
+it('leaves an expired signup session and lets the person sign in again', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 401 })))
+  const page = mountWelcome({ return: '/account/security' })
+  await continueButton(page).trigger('click')
+  await vi.waitFor(() => expect(page.vm.$router.push).toHaveBeenCalledWith({
+    name: 'SignIn', params: { continueTo: '/account/security' }, query: { error: 'handoff_expired' }
+  }))
+  page.destroy()
+})

@@ -303,3 +303,29 @@ describe('the request for the passkey (KAN-13151)', () => {
     expect((await press(query, tooManyLinks)).body).toBeUndefined()
   })
 })
+
+it('carries a checked return through a reset by route params only', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 'fluidd', accounts: [], providers: [] })))
+  const push = vi.fn()
+  const target = '/authorize?client_id=fluidd'
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: { reset: '1', return: target } }, $router: { getRoutes: () => [], push } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  try {
+    await wrapper.get('#accounts-reset-email').setValue(remembered[0].email)
+    await wrapper.get('form').trigger('submit')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.findAll('button').wrappers.find(b => b.text() === 'Enter the code instead')!.trigger('click')
+    expect(push).toHaveBeenCalledWith({ name: 'ResetPassword', params: { continueTo: target } })
+  } finally { wrapper.destroy() }
+})
+
+it('explains how to link a provider without stating who has an account', async () => {
+  const { queryNotice } = await import('../services/notices')
+  const text = queryNotice('link_required', 'google')?.text
+  expect(text).toContain('Sign in')
+  expect(text).toContain('link Google')
+  expect(text).not.toMatch(/already|that email/)
+})

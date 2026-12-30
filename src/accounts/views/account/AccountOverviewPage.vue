@@ -6,6 +6,21 @@
 
     <AccountInvites />
 
+    <p
+      v-if="staffAdded"
+      class="ov-staff-added"
+      role="status"
+      data-tid="passkey-next-sign-in"
+    >
+      {{ words.nextSignIn }}
+      <router-link
+        v-if="!staffAdded.app"
+        to="/account/security"
+      >
+        {{ words.setUpApp }}
+      </router-link>
+    </p>
+
     <!-- Row 1 Left: Printers card (span 8) -->
     <ACard
       class="ov-printers"
@@ -677,6 +692,8 @@ import AErrorCard from '../../ui/AErrorCard.vue'
 import AIcon from '../../ui/AIcon.vue'
 import AMenu from '../../ui/AMenu.vue'
 import { showToast } from '../../ui/toast'
+import { hasStaffRole } from '../../services/confirmation'
+import { words } from '../../services/words'
 import { enrollPasskey } from './enroll-passkey'
 import { useAccountPage, useReadingClock } from './page-state'
 import PrinterState from './PrinterState.vue'
@@ -708,6 +725,8 @@ export default defineComponent({
     const page = useAccountPage()
     const now = useReadingClock()
     const route = useRoute()
+    // Set for staff after a passkey was added. `app`: they have an authenticator app.
+    const staffAdded = ref<{ app: boolean }>()
     const router = useRouter()
     type CardState = 'loading' | 'ready' | 'error'
     const signInEvents = ref<AccountEventItem[]>([])
@@ -955,6 +974,8 @@ export default defineComponent({
           }
           if (!await enrollPasskey(page)) return
           showToast({ kind: 'success', text: 'Passkey added.' })
+          const me = page.me.value
+          staffAdded.value = hasStaffRole(me) ? { app: Boolean(me?.sign_in?.two_step) } : undefined
           await page.refreshMe()
           await loadSecondary()
         }
@@ -971,6 +992,8 @@ export default defineComponent({
     watch(() => page.reloadKey.value, loadSecondary)
 
     return {
+      staffAdded,
+      words,
       m1Small,
       controlUrl: CONTROL_URL,
       findPrinterUrl: FIND_PRINTER_URL,
@@ -1019,6 +1042,13 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.ov-staff-added {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--m3d-text-muted);
+  font-size: 13px;
+}
+
 .ov-wrap {
   display: contents;
 }

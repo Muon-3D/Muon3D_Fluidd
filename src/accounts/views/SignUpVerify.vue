@@ -1,6 +1,14 @@
 <template>
   <AuthLayout step="code">
-    <template v-if="alreadyVerified">
+    <template v-if="expired">
+      <h1 class="auth-h1">
+        {{ words.signIn }}
+      </h1>
+      <AuthButton @click="signIn">
+        Sign in
+      </AuthButton>
+    </template>
+    <template v-else-if="alreadyVerified">
       <h1
         class="auth-h1"
         tabindex="-1"
@@ -43,7 +51,7 @@
         label="Code from your e-mail"
         :error="codeError"
         :rejection-count="rejections"
-        :loading="busy"
+        :loading="busy || limited || resending"
         @complete="verify"
       />
       <InlineAlert
@@ -85,7 +93,7 @@
       >{{ mail.label }}<span class="auth-visually-hidden"> (opens in a new tab)</span></a>
       <AuthButton
         variant="secondary"
-        :disabled="waiting || busy"
+        :disabled="waiting || busy || limited"
         :loading="resending"
         :aria-describedby="waiting ? 'verify-resend-wait' : undefined"
         @click="resend"
@@ -123,9 +131,10 @@ import AuthLayout from '../components/AuthLayout.vue'
 import CodeBoxes from '../components/CodeBoxes.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
+import { words } from '../services/words'
 import { ApiProblem, apiFetch } from '../services/api'
 import { mailAppFor } from '../services/mail-apps'
-import { getPendingSession, signInSessionRequest, signInIssue, type AuthIssue } from '../services/session'
+import { clearPendingSession, getPendingSession, signInSessionRequest, signInIssue, type AuthIssue } from '../services/session'
 import { getSignupDraft, setSignupDraft, setWelcomeNotice, takeVerifyNotice } from '../services/signup'
 import { isAlreadyVerified } from '../services/verify-email'
 
@@ -156,6 +165,8 @@ export default defineComponent({
     const alreadyVerified = ref(false)
     const notice = takeVerifyNotice()
     const issue = ref<Issue | null>(notice ? { kind: 'info', text: notice } : null)
+    const expired = ref(false)
+    const limited = computed(() => issue.value?.kind === 'limited')
     const limits = ref(0)
     const waiting = ref(true)
     const resendAfter = ref(RESEND_WAIT_S)
@@ -188,6 +199,14 @@ export default defineComponent({
     }
 
     function fail (error: unknown) {
+      if (error instanceof ApiProblem && (error.code === 'invalid_token' || error.status === 403)) {
+        if (getPendingSession() === session) {
+          clearPendingSession()
+          setSignupDraft(null)
+        }
+        expired.value = true
+        return
+      }
       if (error instanceof ApiProblem && error.status === 429) {
         issue.value = signInIssue(error)
         limits.value++
@@ -206,7 +225,7 @@ export default defineComponent({
 
     async function verify (code: string) {
       const current = getPendingSession()
-      if (!current || busy.value) return
+      if (!current || busy.value || limited.value || resending.value) return
       busy.value = true
       codeError.value = ''
       issue.value = null
@@ -220,7 +239,7 @@ export default defineComponent({
         if (isAlreadyVerified(error)) {
           setWelcomeNotice(ALREADY_COPY)
           await carryOn()
-        } else if (error instanceof ApiProblem && error.status === 401) {
+        } else if (error instanceof ApiProblem && error.status === 401 && error.code !== 'invalid_token') {
           if (error.code === 'code_burned') {
             reject("That code can't be used any more. Send a new one.")
             waiting.value = false
@@ -228,6 +247,7 @@ export default defineComponent({
             reject("That code didn't work. Check it and try again.")
           }
         } else {
+          rejections.value++
           fail(error)
         }
       } finally {
@@ -237,7 +257,7 @@ export default defineComponent({
 
     async function resend () {
       const current = getPendingSession()
-      if (!current || waiting.value || resending.value) return
+      if (!current || waiting.value || resending.value || busy.value || limited.value) return
       resending.value = true
       issue.value = null
       resent.value = false
@@ -268,6 +288,9 @@ export default defineComponent({
     }
 
     return {
+      words,
+      expired,
+      limited,
       alreadyVerified,
       busy,
       carryOn,

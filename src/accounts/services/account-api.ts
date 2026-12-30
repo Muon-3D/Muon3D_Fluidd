@@ -10,6 +10,7 @@
 import { ApiOffline, ApiProblem, apiFetch, clearTokensNow, mayTripToSignIn } from './api'
 import { accountView, requireAccountView } from './shown-account'
 import type { ProfileImages, AccountProfile, AccountSignInInfo, AccountMe } from './account-me'
+import { words } from './words'
 import { leaveDoneNotice } from './notices'
 import { phoneApprovalEnabled } from './phone-feature'
 
@@ -233,6 +234,16 @@ export function isReauthRequired (error: unknown): boolean {
     ['console.auth.reauth_required', 'reauth_required'].includes(error.code))
 }
 
+export function changeMessage (err: unknown): string {
+  if (err instanceof ApiOffline) return confirmationMessage(err)
+  if (!(err instanceof ApiProblem)) return words.retry
+  if (err.status === 401) return words.signIn
+  if (err.status === 429) return words.wait
+  if (err.status === 403) return confirmationMessage(err)
+  if (err.status === 409 && (err.ext.code === 'two_custodians_required' || err.code === 'two_custodians_required')) return words.delegate
+  return words.retry
+}
+
 export function confirmationMessage (err: unknown): string {
   if (err instanceof ApiOffline) return 'Check your connection and try again.'
   if (!(err instanceof ApiProblem)) return 'Couldn’t confirm it’s you. Try again.'
@@ -289,6 +300,7 @@ export type DoneKind = keyof typeof doneTexts
  * and sign-in says what happened instead of a load error. Never held back by the loop guard: the person did this.
  */
 export function signInAfter (done: DoneKind, go: (url: string) => void = url => window.location.assign(url)) {
+  accountView()?.forgetPasskey()
   clearTokensNow()
   goToSignInAfter(done, go)
 }
@@ -449,9 +461,10 @@ export const accountsApi = {
 
   passkeys: async () => (await req<{ passkeys: AccountPasskey[] }>('GET', '/v1/me/passkeys')).passkeys ?? [],
   passkeyCreateOptions: (bearer?: string, proof?: ReauthBody) =>
-    registration<{ ceremony_id: string, options: { publicKey: Record<string, unknown> }, needs?: unknown }>('/v1/me/passkeys/options', bearer, proof),
-  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}, bearer?: string) =>
-    registration<{ id: string, name: string }>('/v1/me/passkeys', bearer, { ceremony_id: ceremonyId, credential, name, ...reauth }),
+    registration<{ ceremony_id: string, options: { publicKey: Record<string, unknown> }, needs?: unknown, possible_proofs?: unknown, proofs_later?: unknown }>('/v1/me/passkeys/options', bearer, proof),
+  // accountId: the account the page showed, so the server can refuse if another has signed in since.
+  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, accountId: string, reauth: ReauthBody = {}, bearer?: string) =>
+    registration<{ id: string, name: string }>('/v1/me/passkeys', bearer, { ceremony_id: ceremonyId, credential, name, account_id: accountId, ...reauth }),
   renamePasskey: (id: string, name: string, reauth: ReauthBody = {}) =>
     req<{ id: string, name: string }>('PATCH', `/v1/me/passkeys/${encodeURIComponent(id)}`, { name, ...reauth }),
   removePasskey: (id: string, reauth: ReauthBody = {}) =>
@@ -474,7 +487,7 @@ export const accountsApi = {
   /** Mails a link to the new address; the address changes when that link is opened. */
   changeEmail: (email: string, reauth: ReauthBody = {}) => req<{ ok: boolean }>('PUT', '/v1/me/email', { email, ...reauth }),
   cancelEmailChange: () => req<{ ok: boolean }>('DELETE', '/v1/me/email/pending'),
-  totpBegin: (reauth: ReauthBody = {}) => req<{ secret: string, otpauth_url: string }>('POST', '/v1/me/totp', reauth),
+  totpBegin: (reauth: ReauthBody = {}) => req<{ secret: string, otpauth_url: string, signed_out?: false } | { signed_out: true }>('POST', '/v1/me/totp', reauth),
   totpConfirm: (code: string) => req<{ ok: boolean, recovery_codes: string[], signed_out?: boolean }>('POST', '/v1/me/totp/confirm', { code }),
   totpOff: (code: string) => req<{ ok: boolean, signed_out?: boolean }>('DELETE', '/v1/me/totp', { code }),
   newRecoveryCodes: (reauth: ReauthBody = {}) =>
