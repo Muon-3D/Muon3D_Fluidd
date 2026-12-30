@@ -71,6 +71,7 @@
         "page-root": [
           "all commands",
           "all jobs",
+          "at temperature",
           "bed",
           "bed mesh",
           "calibration_cube",
@@ -190,6 +191,7 @@
         "page-root": [
           "all commands",
           "all jobs",
+          "at temperature",
           "bed",
           "bed mesh",
           "calibration_cube",
@@ -296,6 +298,7 @@
         "page-root": [
           "all commands",
           "all jobs",
+          "at temperature",
           "bed",
           "calibration_cube",
           "chamber",
@@ -398,6 +401,7 @@
         "page-root": [
           "all commands",
           "all jobs",
+          "at temperature",
           "bed",
           "calibration_cube",
           "chamber",

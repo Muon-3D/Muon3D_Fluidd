@@ -6,7 +6,6 @@ import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import AppBar from '../AppBar.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import barSource from '../AppBar.vue?raw'
-import selectorSource from '../SuiteSelector.vue?raw'
 import appSource from '@/App.vue?raw'
 import { readFileSync } from 'node:fs'
 import * as stopping from '@/services/control/emergency-stop'
@@ -98,6 +97,7 @@ describe('the top bar', () => {
   })
 
   it('names the product where a narrow bar has room for one half of the lock-up only: one switch decides (KAN-13411)', () => {
+    const selectorSource = readFileSync('public/img/muon/v1/header.css', 'utf8')
     expect(selectorSource).toMatch(/--suite-narrow-mark: none;\s+--suite-narrow-product: inline;/)
     // No rule of the bar hides the name by itself.
     expect(barSource).not.toMatch(/\.suite__product\) \{\s+display: none/)
@@ -126,8 +126,11 @@ describe('the top bar', () => {
   })
 
   it('has an opaque product menu that starts where the bar ends (KAN-13411)', () => {
+    const selectorSource = readFileSync('public/img/muon/v1/header.css', 'utf8')
     expect(selectorSource).toMatch(/\.suite-menu \{\s+top: 100%;/)
-    expect(selectorSource).toMatch(/background-color: var\(--m3d-raised\) !important;\s+-webkit-backdrop-filter: none;\s+backdrop-filter: none;/)
+    expect(selectorSource).toMatch(/\.mh-menu \{[^}]*background:var\(--mh-card\);/)
+    expect(selectorSource.match(/--mh-card:#[a-f0-9]{3,6};/g)).toEqual(['--mh-card:#2a2a2a;', '--mh-card:#fff;'])
+    expect(selectorSource).not.toContain('backdrop-filter')
     expect(selectorSource).toMatch(/\.suite-switcher \{[^}]*align-self: stretch;/)
   })
 
@@ -258,17 +261,16 @@ describe('the top bar', () => {
     }
   })
 
-  it('the brand link name holds its visible text, and it is the current page only on All printers', () => {
-    const onPrinter = bar().find('[data-tid="header-brand"]')
-    expect(onPrinter.attributes('aria-label')).toBe('MUON3D Control, all printers')
-    expect(onPrinter.attributes('aria-current')).toBeUndefined()
-    const home = bar({ onHome: () => true }).find('[data-tid="header-brand"]')
-    expect(home.attributes('aria-current')).toBe('page')
-    const phone = bar({ phone: () => true, printerFrame: () => false, onHome: () => true }).find('[data-tid="header-brand"]')
-    expect(phone.attributes('aria-label')).toBe('MUON3D Control, all printers')
-    // Two words, not "MUON3DControl": the link's name has to hold the words people see.
-    for (const link of [home, phone]) expect(link.text().replace(/\s+/g, ' ')).toBe('MUON3D Control')
-    expect(phone.attributes('aria-current')).toBe('page')
+  it.each([false, true])('uses the same product menu on a printer origin and keeps the printer switch (phone %s)', phone => {
+    for (const printer of [true, false]) {
+      const w = bar({ phone: () => phone, printerFrame: () => printer, onHome: () => !printer }, false, printer ? undefined : ALL)
+      expect(w.findAll('[data-tid="suite-selector"]')).toHaveLength(1)
+      expect(w.classes()).toContain('app-header--suite')
+      expect(w.find('[data-tid="header-brand"]').exists()).toBe(false)
+      expect(w.find('printerswitchbutton-stub').exists()).toBe(printer)
+      expect(stops(w)).toBe(printer ? 1 : 0)
+      w.destroy()
+    }
   })
 })
 

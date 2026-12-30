@@ -111,3 +111,9 @@ describe('Library v3: colour lists from the service', () => {
     expect(colourList(['#4fb3ad', '#4FB3AD', '#e0675b'])).toEqual(['#4fb3ad', '#e0675b'])
   })
 })
+
+it('opens a publication in Slice with the published version', async () => {
+  const w = look({})
+  await flush()
+  expect((w.vm as any).sliceTo).toEqual({ path: '/slice', query: { publication: 'p1', version: '1' } })
+})

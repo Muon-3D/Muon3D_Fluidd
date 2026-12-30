@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
-import { mount as vueMount } from '@vue/test-utils'
+import { enableAutoDestroy, mount as vueMount } from '@vue/test-utils'
 import BluetoothFallbackBanner, { AUTO_DROP_GRACE_MS, AUTO_MOVE_PROVEN_MS } from '../BluetoothFallbackBanner.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import * as discovery from '@/services/muon-cloud/discovery'
@@ -46,7 +46,15 @@ const mount = (c: typeof BluetoothFallbackBanner, options: Options = {}) =>
 
 const ON_ACCOUNT = { id: EID, name: 'Walnut', model: 'M1', version: '1.0.0', linked_at: 1, last_seen: 1, online: true, online_since: 1, role: 'operator' } as unknown as (typeof cloudState.printers)[number]
 
+// The upgrade and cancellation scenarios below exercise the Chromium path (KAN-14567).
+beforeEach(() => {
+  vi.useFakeTimers()
+  Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: { brands: [{ brand: 'Chromium' }] } })
+})
+
 afterEach(() => {
+  vi.useRealTimers()
+  Reflect.deleteProperty(navigator, 'userAgentData')
   cloudState.printers.splice(0)
   cloudState.account = null
   chooseRouteMode(EID, 'auto')
@@ -54,7 +62,22 @@ afterEach(() => {
   cloudState.activePrinterId = null
 })
 
+// Each mount starts a one-second interval. Destroy it before restoring the clock
+// so a previous banner cannot publish a loss or countdown for the next test.
+enableAutoDestroy(afterEach)
+
 describe('the Bluetooth fallback banner (KAN-1396)', () => {
+  it('KAN-14566: only the test clock ticks the banner and teardown retires it', async ({ onTestFinished }) => {
+    const { vm } = mount(BluetoothFallbackBanner)
+    const destroyed = vi.fn()
+    vm.$once('hook:destroyed', destroyed)
+    onTestFinished(() => { expect(destroyed).toHaveBeenCalledTimes(1) })
+
+    const tick = vi.spyOn(vm as any, 'autoTick')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(tick).toHaveBeenCalledTimes(1)
+  })
+
   it('says plainly that Muon3D carries the session when Bluetooth did not connect', () => {
     cloudState.activePrinterId = EID
     useBluetoothFor(EID, fakePrinter().device)
@@ -224,7 +247,7 @@ describe('auto mode probing while the network is gone (KAN-9446)', () => {
   it('waits out the doubled step after a failure', async () => {
     const { vm, connectLocal, tick } = setup()
     tick()
-    await new Promise(resolve => setTimeout(resolve, 0))
+    await vi.advanceTimersByTimeAsync(0)
     expect(vm.moveFailures[EID]).toBe(1)
     expect(vm.moveNotBefore[EID]).toBeGreaterThan(Date.now() + 25_000)
     tick()
@@ -249,7 +272,7 @@ describe('auto mode probing while the network is gone (KAN-9446)', () => {
   it('resets the backoff when the network returns, even mid-wait', async () => {
     const { vm, connectLocal, tick } = setup()
     tick()
-    await new Promise(resolve => setTimeout(resolve, 0))
+    await vi.advanceTimersByTimeAsync(0)
     expect(vm.moveFailures[EID]).toBe(1)
     window.dispatchEvent(new Event('online'))
     tick()
@@ -264,7 +287,6 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
   const entry = { key: 'k', name: 'Newt', cloud: { id: EID, online: true } }
 
   const setup = (o: { hostedPage: boolean, apiUrl: string, active: string | null, open: boolean, lan?: boolean, cloud?: boolean }) => {
-    vi.useFakeTimers()
     hosted.on = o.hostedPage
     store.state.socket.open = o.open
     store.state.config.apiUrl = o.apiUrl
@@ -281,7 +303,6 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(1000)
   }
   afterEach(() => {
-    vi.useRealTimers()
     hosted.on = false
     store.state.socket.open = false
     store.state.config.apiUrl = ''
@@ -504,17 +525,13 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
 
 describe('a way auto mode moved to that drops before a look saw it (KAN-13917)', () => {
   const plain = store.state.socket
-  /** Opens not answered yet, and the banners made: ended after each test, so none is left running for the next. */
+  /** Resolve pending opens before destroying the banner. */
   const unanswered: Array<(ok: boolean) => void> = []
-  const banners: any[] = []
   afterEach(async () => {
     for (const end of unanswered.splice(0)) end(false)
     await vi.advanceTimersByTimeAsync(0)
-    for (const vm of banners.splice(0)) vm.$destroy()
-    vi.useRealTimers()
     store.state.socket = plain
     store.state.config.apiUrl = ''
-    autoRetry.current = null
   })
 
   const seconds = async (n: number) => {
@@ -527,12 +544,10 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
 
   /** On the relay, with the local network there: auto mode moves, and the relay's socket is let go. */
   const moveToLan = async () => {
-    vi.useFakeTimers()
     store.state.socket = Vue.observable({ open: true, apiConnected: false })
     store.state.config.apiUrl = MANAGED_API_URL
     cloudState.activePrinterId = EID
     const vm = mount(BluetoothFallbackBanner).vm as any
-    banners.push(vm)
     vm.entryFor = () => ({ key: 'k', name: 'Newt', cloud: { id: EID, online: true } })
     vm.availability = () => ({ lan: true, cloud: true, ble: false })
     let opened: (ok: boolean) => void = () => {}
@@ -582,11 +597,9 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
         await move.answer()
         vm = move.vm
       } else {
-        vi.useFakeTimers()
         store.state.socket = Vue.observable({ open: false, apiConnected: false })
         store.state.config.apiUrl = location.origin
         vm = mount(BluetoothFallbackBanner, { computed: { localOpenId: () => EID } }).vm as any
-        banners.push(vm)
         vm.entryFor = () => ({ cloud: ON_ACCOUNT })
       }
       searches.length = 0
@@ -743,11 +756,9 @@ describe('a way auto mode moved to that drops before a look saw it (KAN-13917)',
   })
 
   it('counts down a LAN loss between looks after the person chooses Auto (KAN-14549)', async () => {
-    vi.useFakeTimers()
     store.state.socket = Vue.observable({ open: false, apiConnected: false })
     store.state.config.apiUrl = location.origin
     const vm = mount(BluetoothFallbackBanner, { computed: { localOpenId: () => EID } }).vm as any
-    banners.push(vm)
     vm.availability = () => ({ lan: false, cloud: true, ble: true })
     // The person's open has no pending automatic move. The socket lives for less than one look.
     await socket(true)
@@ -932,7 +943,6 @@ describe('after a loss the open printer is opened anew only where it has been he
   const real = (Vue as any).$socket
 
   const setup = async () => {
-    vi.useFakeTimers()
     store.state.socket.open = true
     store.state.config.apiUrl = AT
     cloudState.activePrinterId = EID
@@ -951,8 +961,7 @@ describe('after a loss the open printer is opened anew only where it has been he
     return vm
   }
   afterEach(() => {
-    vi.useRealTimers()
-    ;(Vue as any).$socket = real
+    (Vue as any).$socket = real
     socket.retryNow.mockReset()
     store.state.socket.open = false
     delete (store.state.socket as any).connecting

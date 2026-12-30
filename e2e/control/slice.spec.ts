@@ -29,6 +29,22 @@ async function serveSlicer (page: Page, kind: 'present' | 'absent' | 'held') {
 
 const frame = (page: Page) => page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')
 
+test('Slice stays selected inside the printer while Control is the current product', async ({ page, open, isMobile }) => {
+  await serveSlicer(page, 'present')
+  await usePrinter(page, PRESETS.idleHomed())
+  await open('/slice')
+  await expect(frame(page)).toBeVisible()
+  if (!isMobile) await expect(page.locator('.app-rail').getByRole('link', { name: /^Slice/ })).toHaveAttribute('aria-current', 'page')
+  const trigger = page.getByTestId('suite-selector')
+  await expect(trigger).toHaveAccessibleName('Muon3D Control: switch product')
+  await trigger.click()
+  await expect(page.getByTestId('suite-item-control')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByTestId('suite-item-slicer')).toHaveAttribute('href', 'https://slicer.muon3d.com/')
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/slice$/)
+  await expect(frame(page)).toBeVisible()
+})
+
 test('the slicer is the page: under the banner (or the bar), beside the rail, to the window\'s right and bottom edges', async ({ page, open, isMobile }) => {
   await serveSlicer(page, 'present')
   const printer = await usePrinter(page, PRESETS.idleHomed())
@@ -66,6 +82,10 @@ test('opening: the page says so until the slicer has loaded', async ({ page, ope
   await usePrinter(page, PRESETS.idleHomed())
   await open('/slice')
   await expect(page.getByTestId('slice-opening')).toHaveText('Opening the slicer…')
+  const mark = page.getByTestId('slice-opening').locator('.mh-loading')
+  await expect(mark).toBeVisible()
+  expect(await mark.evaluate(el => getComputedStyle(el, '::before').content)).toContain('MUON3D')
+  expect(await mark.evaluate(el => getComputedStyle(el, '::after').width)).toBe('132px')
   await expect(frame(page)).toBeHidden()
   release()
   await expect(page.getByTestId('slice-opening')).toHaveCount(0, { timeout: 20_000 })

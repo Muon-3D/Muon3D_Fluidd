@@ -16,13 +16,15 @@ import { localSession } from './local-session'
 import { noteAnotherThere, noteSeen } from '@/services/control/connection-proof'
 import { stopRunning } from '@/services/control/stop-running'
 import { STOP_STILL_SENT, letGoAfterStops, stopsOver } from '@/services/control/after-stops'
+import { browserEndpoint, IrohPrinter } from './iroh'
+import { cloudRouteOpen } from './endpoint-hooks'
 import { deferred } from './deferred-open'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import { type PrinterTransport } from '@/services/managed-transport'
-import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
+import { borrowCloudPrinter, cloudState, dropCloudConnection, requestAccess, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
 import { MANAGED_API_URL, MANAGED_SOCKET_URL, WT_API_URL, WT_SOCKET_URL } from './origin'
-import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
+import { type AutoMove, chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
 import { policyRefusal, PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { discoverPrinters, isOwnHotspot, lookingAgain, pageReach } from './discovery'
 import { compareIdentity, mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
@@ -30,7 +32,7 @@ import { forgetAddress, rememberAddresses } from './known-addresses'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { followGrantedRole, forgetGrantedRole, grantedRoleFor, type FollowedRights } from '@/services/muon-ble/granted-role'
 import { carriedByBluetooth } from '@/services/muon-ble/carried'
-import { bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothDropped, bluetoothLinkUp, closeBackgroundBluetooth, leaveBluetoothRoute, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { askFirstState } from '@/services/muon-ble/first-state'
 import { openingFailed, openUntilShown, settled, whileHeard } from '@/services/muon-ble/opening'
 import { askOwnName } from '@/services/muon-ble/own-name'
@@ -295,22 +297,42 @@ async function holdRememberedBluetooth (printerId: string) {
   useBluetoothFor(printerId, device.device)
 }
 
-/**
- * Resolves once the printer answers over `transport`; a refusal is an answer too. Asked twice, as a page's own load does:
- * the first dial can fail on a path that then works.
- */
-async function answersOver (transport: PrinterTransport, over: () => boolean): Promise<void> {
+/** A managed session is keyed to the requested printer. Reject a contradictory id
+ * if it also reports one in server.info. Auto needs a usable Moonraker answer. */
+async function checkInfo (response: Response, printerId: string) {
+  if (!response.ok) throw new Error('Printer did not accept server.info')
+  const { result, error } = await response.json()
+  if (error || typeof result?.klippy_state !== 'string' ||
+      ('endpoint_id' in result && compareIdentity(result, [printerId]).verdict !== 'match')) throw new Error('Unexpected server.info answer')
+}
+
+/** A failed dial gets another try. For a person opening a printer, a refusal
+ * still counts as an answer so that the page can show the reason. */
+async function answersOver (transport: PrinterTransport, over: () => boolean, automaticId?: string): Promise<void> {
   const ask = async () => {
     try {
-      await transport.fetch('/server/info')
+      return await transport.fetch('/server/info')
     } catch (error) {
-      if (!requestRefused(error) && !policyRefusal(error)) throw error
+      if (automaticId || (!requestRefused(error) && !policyRefusal(error))) throw error
     }
   }
-  await ask().catch(error => {
-    if (over()) throw error
+  const response = await ask().catch(error => {
+    if (over() || requestRefused(error) || policyRefusal(error)) throw error
     return ask()
   })
+  if (automaticId && response) await checkInfo(response, automaticId)
+}
+
+/** The shared transport would just ask the pinned radio. Keep this dial
+ * private, on the endpoint the console registered, with no rebind or unpin. */
+async function dialRelayTrial (printerId: string, relayUrl: string, over: () => boolean) {
+  const endpoint = await browserEndpoint(relayUrl)
+  if (over()) throw new SwitchSuperseded()
+  const session = await endpoint.connect(printerId, 'cloud')
+  // Older bindings can ignore the explicit route and answer on Bluetooth.
+  const ready = () => 'currentPath' in session && typeof session.currentPath === 'function' &&
+    session.currentPath() === 'cloud' && compareIdentity({ endpoint_id: session.printerId() }, [printerId]).verdict === 'match'
+  return { ready, transport: new IrohPrinter(session, { radio: false }) }
 }
 
 /**
@@ -320,19 +342,19 @@ async function answersOver (transport: PrinterTransport, over: () => boolean): P
  * is not open yet, and offer another way in (KAN-13413). `mayTakeOver`: asked
  * at the last moment, before the printer that is open is let go of.
  */
-export async function activateCloudPrinter (printerId: string, o: { answerFirst?: boolean, mayTakeOver?: () => boolean } = {}) {
+export async function activateCloudPrinter (printerId: string, o: { answerFirst?: boolean, mayTakeOver?: () => boolean, move?: AutoMove, fromRadio?: boolean } = {}) {
   const mine = ++generation
-  const superseded = () => mine !== generation
+  const superseded = () => mine !== generation || !!o.move?.signal.aborted
   noteUserOpen(printerId)
   deferred.opening = { id: printerId, name: printerName(printerId) }
   // Where the answer comes first, the local printer that is open keeps its session until then.
-  if (!o.answerFirst) forgetLocalUnlessHeld()
+  if (!o.answerFirst && !o.move) forgetLocalUnlessHeld()
   activationState.switching = printerId
   activationState.error = null
   activationState.pairing = null
   activationState.choose = null
   activationState.checking = null
-  endRights(printerId)
+  if (!o.move) endRights(printerId)
   activationState.approval?.cancel()
   activationState.approval = null
   activationState.mismatch = null
@@ -343,47 +365,83 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
   })
   // Set inside `open`, so typed here rather than narrowed to null.
   let transport = null as PrinterTransport | null
+  let trial: Awaited<ReturnType<typeof dialRelayTrial>> | undefined
   let mineRights: ReturnType<typeof followRights> | null = null
   const open = async () => {
     try {
-      await holdRememberedBluetooth(printerId)
-      const overBluetooth = wantsBluetoothFor(printerId)
+      if (!o.move) await holdRememberedBluetooth(printerId)
+      if (o.fromRadio) {
+        if (!cloudRouteOpen(printerId)) throw new SwitchSuperseded()
+        const grant = await requestAccess(printerId)
+        if (superseded() || !o.mayTakeOver?.()) throw new SwitchSuperseded()
+        if (!bluetoothDropped(printerId)) {
+          if (grant.printer_id !== printerId || !grant.relay_url ||
+              grant.relay_url !== cloudState.config?.relay_url) throw new Error('Unexpected relay grant')
+          const dialled = await dialRelayTrial(printerId, grant.relay_url, superseded)
+          // An uncancellable dial can resolve after the activation's finally.
+          if (superseded()) {
+            dialled.transport.close()
+            throw new SwitchSuperseded()
+          }
+          trial = dialled
+          if (!trial.ready()) throw new Error('Unverified relay')
+          await checkInfo(await trial.transport.fetch('/server/info', { signal: o.move?.signal }), printerId)
+        }
+      }
+      const overBluetooth = !o.fromRadio && wantsBluetoothFor(printerId)
       /** A step of an open over Bluetooth, for whoever reads the trace. */
       const step = <T>(what: string, work: Promise<T>): Promise<T> => overBluetooth ? bluetoothTimed(what, work) : work
-      const heardOnly = <T>(work: Promise<T>): Promise<T> => overBluetooth ? whileHeard(printerId, work) : work
+      const heardOnly = <T>(work: Promise<T>): Promise<T> => overBluetooth ? whileHeard(printerId, work, o.move?.signal) : work
       // The printer Fluidd is on stays usable while the grant comes.
-      const borrowed = transport = await borrowCloudPrinter(printerId)
-      if (superseded()) throw new SwitchSuperseded()
+      const candidate = transport = o.fromRadio ? null : await borrowCloudPrinter(printerId)
+      if (superseded() || (o.move && !o.mayTakeOver?.())) throw new SwitchSuperseded()
       // Over Bluetooth, the printer decides on the first request whether it
       // knows this key. Asking here, ahead of the page's own load, lets that
       // refusal arrive as itself.
-      if (wantsBluetoothFor(printerId)) {
+      if (candidate && overBluetooth) {
         // A printer that has just started keeps this waiting until it knows whether it is open (KAN-12957).
         activationState.checking = printerId
-        await step('its first answer', heardOnly(borrowed.fetch('/server/info')))
+        const response = await step('its first answer', heardOnly(candidate.fetch('/server/info')))
+        if (o.move) await checkInfo(response, printerId)
         if (superseded()) throw new SwitchSuperseded()
         activationState.checking = null
-        askFirstState(printerId, path => borrowed.fetch(path))
+        askFirstState(printerId, path => candidate.fetch(path))
         // Before the page has an address: that carries the name.
-        await askOwnName(printerId, path => borrowed.fetch(path)).catch(() => {})
+        await askOwnName(printerId, path => candidate.fetch(path)).catch(() => {})
         // KAN-4309: an Open printer admitted this browser as an Operator guest. The page doesn't wait for the printer to
         // say so: its controls say they are checking, and open by themselves.
-        mineRights = followRights(printerId, borrowed)
-      } else if (o.answerFirst) {
-        await answersOver(borrowed, superseded)
+        if (superseded()) throw new SwitchSuperseded()
+        if (!o.move) mineRights = followRights(printerId, candidate)
+      } else if (candidate && o.answerFirst) {
+        await answersOver(candidate, superseded, o.move ? printerId : undefined)
       }
       if (superseded()) throw new SwitchSuperseded()
       await oneAtATime(mine, async () => {
         // The answer can take long: the person may have gone back, or something may have started on the open printer.
-        if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
+        if (superseded() || (o.mayTakeOver && !o.mayTakeOver())) throw new SwitchSuperseded()
         // What is taken down below may be what a stop is going out over.
         if (stopRunning()) {
           if (!await stopsOver(() => !superseded())) throw superseded() ? new SwitchSuperseded() : settled(new Error(STOP_STILL_SENT))
           if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
         }
-        if (o.answerFirst) forgetLocalUnlessHeld()
+        if (o.fromRadio) {
+          if (trial ? !trial.ready() : !bluetoothDropped(printerId)) throw new Error('Relay not proven')
+          if (!cloudRouteOpen(printerId) || stopRunning() || superseded() || !o.mayTakeOver?.()) throw new SwitchSuperseded()
+        }
+        if (o.move) {
+          o.move.taken = true
+          if (o.fromRadio) {
+            leaveBluetoothRoute(printerId)
+            dropCloudConnection(printerId)
+          }
+          endRights(printerId)
+          if (candidate && overBluetooth) mineRights = followRights(printerId, candidate)
+        }
+        if (o.answerFirst || o.move) forgetLocalUnlessHeld()
         Vue.$socket?.releaseTransportSocket(true)
         await releaseCurrent(printerId)
+        if (superseded()) throw new SwitchSuperseded()
+        const borrowed = transport = candidate ?? await borrowCloudPrinter(printerId)
         if (superseded()) throw new SwitchSuperseded()
         const release = bindHttpClientToPrinterTransport(Vue.$httpClient, borrowed)
         current = { printerId, transport: borrowed, release }
@@ -422,7 +480,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
   const opening = openUntilShown({
     open,
     // Only Bluetooth starts over by itself: any other way in has its own waits, and other ways beside it.
-    over: () => superseded() || !wantsBluetoothFor(printerId),
+    over: () => superseded() || !!o.move || !wantsBluetoothFor(printerId),
     startOver: async () => {
       // A stop pressed while this was opening has perhaps nothing but these two to go out over (KAN-13413).
       if (stopRunning() && !await stopsOver(() => !superseded())) {
@@ -437,10 +495,20 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
   // Given up on below, it may still fail later, with nobody listening.
   opening.catch(() => {})
   let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel: (() => void) | undefined
   try {
     await Promise.race([
       opening,
       new Promise<never>((_resolve, reject) => {
+        cancel = () => {
+          if (transport && current?.transport !== transport) transport.close()
+          if (mine === generation) {
+            activationState.switching = null
+            activationState.checking = null
+          }
+          reject(new SwitchSuperseded())
+        }
+        o.move?.signal.addEventListener('abort', cancel)
         const giveUp = () => {
           // Giving up takes the connections down too: not under a stop that may be going out over them.
           if (stopRunning() && !superseded()) {
@@ -450,7 +518,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
           reject(new RemoteOpenTimeout(printerName(printerId), wantsBluetoothFor(printerId), activationState.checking === printerId && bluetoothLinkUp(printerId)))
         }
         timer = setTimeout(() => {
-          if (!wantsBluetoothFor(printerId)) return giveUp()
+          if (o.fromRadio || !wantsBluetoothFor(printerId)) return giveUp()
           timer = setTimeout(giveUp, BLUETOOTH_OPEN_TIMEOUT_MS - REMOTE_OPEN_TIMEOUT_MS)
         }, REMOTE_OPEN_TIMEOUT_MS)
       })
@@ -466,10 +534,19 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
         return releaseCurrent(printerId)
       }, left).catch(() => {})
     }
+    // Failed side trials earn the usual Auto wait without putting a refusal
+    // or a Bluetooth error on the still working page. Retire even a late dial.
+    if (o.fromRadio && o.move && !o.move.taken && !superseded() && !(error instanceof SwitchSuperseded)) {
+      if (error instanceof RemoteOpenTimeout) {
+        activationState.switching = null
+        ++generation
+      }
+      throw new Error('Relay trial failed')
+    }
     if (!superseded() && !(error instanceof SwitchSuperseded)) {
-      endRights(printerId)
+      if (!o.move || o.move.taken) endRights(printerId)
       // The relay did not work for this printer: auto mode stays off it for a while (a refusal says nothing about a route).
-      if (!wantsBluetoothFor(printerId) && !requestRefused(error)) noteRelayLost(printerId)
+      if ((o.fromRadio || !wantsBluetoothFor(printerId)) && !requestRefused(error)) noteRelayLost(printerId)
       const refusal = wantsBluetoothFor(printerId) ? pairableRefusal(error) : null
       const plain = wantsBluetoothFor(printerId) ? openingFailed(error, printerName(printerId).split(/\s*·\s*/)[0]) : null
       activationState.error = refusal ? notPairedMessage(refusal) : plain ?? errorText(error)
@@ -485,12 +562,12 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
       const mine = !!transport && current?.transport === transport
       const anothers = !mine && !!current && (!!webTransportOpen || current.printerId !== printerId)
       const bound = !anothers && (!(error instanceof RemoteOpenTimeout) || mine)
-      if (bound && clear) {
+      if (bound && clear && (!o.move || o.move.taken)) {
         setActiveCloudPrinter(null)
         await releaseCurrent(printerId)
       }
       if (error instanceof RemoteOpenTimeout) {
-        if (clear) {
+        if (clear && (!o.move || o.move.taken)) {
           transport?.close()
           // Trying again must dial afresh, not borrow the stalled connection.
           dropCloudConnection(printerId)
@@ -502,6 +579,8 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
     }
     throw error
   } finally {
+    trial?.transport.close()
+    if (cancel) o.move?.signal.removeEventListener('abort', cancel)
     clearTimeout(timer)
     if (!superseded()) {
       activationState.switching = null
@@ -560,7 +639,7 @@ export function openUnderWay (): boolean {
  * `unasked`: the page's own search after a drop (KAN-13896). It also does not start over another open, is not noted as the
  * person's choice, and says nothing unless the printer that was open had to be let go of.
  */
-export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string, unasked = false): Promise<boolean> {
+export async function activateLocalPrinter (instance: InstanceConfig, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string, unasked = false, move?: AutoMove): Promise<boolean> {
   if (unasked && (openUnderWay() || mayTakeOver?.() === false)) return false
   const mine = ++generation
   const openingId = printerId ?? instance.endpointId
@@ -569,7 +648,10 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
     deferred.opening = openingId ? { id: openingId, name: instance.name ?? '' } : null
   }
   let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel: () => void
   const timedOut = new Promise<false>(resolve => {
+    cancel = () => resolve(false)
+    move?.signal.addEventListener('abort', cancel)
     timer = setTimeout(() => {
       if (mine === generation) {
         if (!unasked) {
@@ -584,15 +666,16 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
   })
   localOpens++
   try {
-    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver, chosenAs, unasked), timedOut])
+    return await Promise.race([openLocalPrinter(instance, mine, printerId, mayTakeOver, chosenAs, unasked, move), timedOut])
   } finally {
+    move?.signal.removeEventListener('abort', cancel!)
     localOpens--
     clearTimeout(timer)
   }
 }
 
-async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string, unasked = false): Promise<boolean> {
-  const superseded = () => mine !== generation
+async function openLocalPrinter (instance: InstanceConfig, mine: number, printerId?: string | null, mayTakeOver?: () => boolean, chosenAs?: string, unasked = false, move?: AutoMove): Promise<boolean> {
+  const superseded = () => mine !== generation || !!move?.signal.aborted
   const clearLines = () => {
     activationState.error = null
     activationState.choose = null
@@ -638,7 +721,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     // KAN-9809: an address is not an identity. The printer that answers must be the one asked for, and is read before
     // anything is torn down, so a different printer's page is never shown and the printer Fluidd is on stays.
     const expected = wantedIds([printerId, instance.endpointId])
-    const verdict = await verifyLocalIdentity(instance.apiUrl, expected)
+    if (superseded()) throw new SwitchSuperseded()
+    const verdict = await verifyLocalIdentity(instance.apiUrl, expected, undefined, undefined, move?.signal)
     if (superseded()) throw new SwitchSuperseded()
     if (verdict.verdict === 'mismatch') {
       // Nothing was torn down: the printer Fluidd is on stays, as it does for a printer that does not answer.
@@ -666,6 +750,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
         }
         if (mayTakeOver && !mayTakeOver()) throw new SwitchSuperseded()
       }
+      if (move) move.taken = true
       const target = printerId ?? instance.endpointId ?? undefined
       if (target && wantsBluetoothFor(target)) {
         leaveBluetoothRoute(target)
@@ -725,7 +810,7 @@ function forgetLanAddress (lastDeferred: InstanceConfig | null) {
  * `activateLocalPrinter` does; false leaves the reason in `activationState.error` and opens nothing.
  */
 export async function activateWebTransportPrinter (
-  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, mayTakeOver?: () => boolean },
+  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, mayTakeOver?: () => boolean, move?: AutoMove },
   connect: () => Promise<PrinterTransport & { addr?: string }>
 ): Promise<boolean> {
   const mine = ++generation
@@ -734,7 +819,13 @@ export async function activateWebTransportPrinter (
   const lastDeferred = deferred.printer
   let timer: ReturnType<typeof setTimeout> | undefined
   // As long as any local open (KAN-9446). Closing the session ends whatever still waits on it.
+  let cancel: () => void
   const timedOut = new Promise<false>(resolve => {
+    cancel = () => {
+      if (session && current?.transport !== session) session.close()
+      resolve(false)
+    }
+    o.move?.signal.addEventListener('abort', cancel)
     timer = setTimeout(() => {
       if (mine === generation) {
         activationState.error = `${o.label} didn't open within ${LAN_OPEN_TIMEOUT_MS / 1000} seconds.`
@@ -756,23 +847,24 @@ export async function activateWebTransportPrinter (
   localOpens++
   try {
     const opened = await Promise.race([openLanPrinter(o, async () => { const made = await connect(); session = made; return made }, mine), timedOut])
-    if (!opened && mine === generation) forgetLanAddress(lastDeferred)
+    if (!opened && mine === generation && !o.move?.signal.aborted) forgetLanAddress(lastDeferred)
     return opened
   } catch (error) {
     if (mine === generation) forgetLanAddress(lastDeferred)
     throw error
   } finally {
+    o.move?.signal.removeEventListener('abort', cancel!)
     localOpens--
     clearTimeout(timer)
   }
 }
 
 async function openLanPrinter (
-  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, mayTakeOver?: () => boolean },
+  o: { printerId: string, label: string, endpointId?: string | null, temporary?: boolean, mayTakeOver?: () => boolean, move?: AutoMove },
   connect: () => Promise<PrinterTransport & { addr?: string }>,
   mine: number
 ): Promise<boolean> {
-  const superseded = () => mine !== generation
+  const superseded = () => mine !== generation || !!o.move?.signal.aborted
   noteUserOpen(o.printerId, `wt:${o.printerId}`)
   deferred.opening = { id: o.printerId, name: o.label }
   activationState.switching = null
@@ -804,6 +896,7 @@ async function openLanPrinter (
         if (!await stopsOver(() => !superseded())) throw superseded() ? new SwitchSuperseded() : new Error(STOP_STILL_SENT)
         if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
       }
+      if (o.move) o.move.taken = true
       Vue.$socket?.releaseTransportSocket(true)
       if (wantsBluetoothFor(o.printerId)) {
         leaveBluetoothRoute(o.printerId)
@@ -846,7 +939,7 @@ async function openLanPrinter (
         throw new SwitchSuperseded()
       }
       Vue.$socket.adoptTransportSocket(socket, () => opened.openWebSocket('/websocket'))
-      webTransportOpen = { printerId: o.printerId, reopen: () => activateWebTransportPrinter(o, connect) }
+      webTransportOpen = { printerId: o.printerId, reopen: () => activateWebTransportPrinter({ ...o, move: undefined }, connect) }
       return true
     })
     if (!connected) {

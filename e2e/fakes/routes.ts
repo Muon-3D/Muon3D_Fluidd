@@ -156,6 +156,7 @@ class Printer {
     S().live.add(this)
   }
   printerId () { return this.id }
+  currentPath () { return this.dead || this.closed ? undefined : this.route === 'ble' ? 'bluetooth' : this.route }
   comparison () { return 'E2E TST' }
   async fetchWithProgress (method, path, headers, body, progress) {
     const upload = S().upload
@@ -267,10 +268,11 @@ class Endpoint {
     else this.pinned.delete(id.toLowerCase())
   }
   addLink () { return new Link() }
-  async connect (id) {
+  async connect (id, requested) {
     const s = S()
     s.dials++
-    const ble = this.pinned.has(id.toLowerCase()) && s.links.size > 0
+    // The named cloud dial is independent of the Bluetooth page's pin.
+    const ble = requested !== 'cloud' && this.pinned.has(id.toLowerCase()) && s.links.size > 0
     if (!ble && !s.cloudUp) throw new Error('No path to the printer: the relay is unreachable')
     const route = ble ? 'ble' : 'cloud'
     s.routes.push(route)
@@ -301,7 +303,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState, { lan = f
     } as typeof HTMLCanvasElement.prototype.getContext
   })
   const now = Math.floor(Date.now() / 1000)
-  account.printers = [{ ...ROUTE_PRINTER, model: 'M1', state: 'ready', version: '1.0.0', linked_at: 1_700_000_000, last_seen: now, online: true, online_since: 1_700_000_000, role: 'operator' }]
+  account.printers = [{ ...ROUTE_PRINTER, model: 'M1', state: 'ready', version: '1.0.0', linked_at: now - 86_400, last_seen: now, online: true, online_since: now - 3600, role: 'operator' }]
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-allow-methods': '*' }
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) })
   await page.route(`${CONSOLE}/v1/config`, route => route.fulfill(json({ relay_url: RELAY, orchestrator_id: 'e2e', authority_key: 'e2e' })))

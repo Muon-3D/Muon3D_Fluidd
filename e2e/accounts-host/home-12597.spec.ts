@@ -45,7 +45,7 @@ test.describe('KAN-12597 the bare address', () => {
     await expect(lockup(page)).toBeVisible()
     const visited: string[] = []
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname) })
-    await page.locator('[data-tid="account-avatar-menu"]').click()
+    await page.locator('[data-tid="account"]').click()
     await page.locator('[data-tid="account-sign-out"]').click()
     await expect(page).toHaveURL(/\/signin$/)
     await page.waitForTimeout(3000)

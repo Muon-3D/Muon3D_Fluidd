@@ -122,7 +122,7 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
     const n = (v: number) => v.toFixed(3)
     const { look } = f
     const lights = STANDING.map(p => look.lights[p]).map(l => l ? [...l.colour, l.amount].map(n) : '')
-    return [f.w, f.h, f.ratio, f.day, n(f.dim), n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.fold), n(f.pose.unplugged), n(f.pose.lever), n(f.pose.turn), n(f.pose.push),
+    return [f.w, f.h, f.ratio, f.day, n(s.yaw), n(s.pitch), n(s.scale * 10), n(s.x), n(s.y), ...s.at.map(n), n(f.pose.off), n(f.pose.fold), n(f.pose.unplugged), n(f.pose.lever), n(f.pose.turn), n(f.pose.push),
       n(look.partSeen), n(look.plateSeen), look.plateOver, n(look.partFallen ?? 0), n(f.head) === '1.000', look.spool, n(look.spoolOff), n(look.strand), look.strandDoubt, look.tail > 0, f.reeling ? 'reels' : n(look.reel), ...look.ink.map(n), ...look.inkBefore.map(n),
       n(Math.min(0.36, look.inkAt)), n(look.pale), ...lights, ...(f.inks ?? []).flat(2)].join()
   }
@@ -205,6 +205,8 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       // Nor is it for the strips' light alone while the fine picture itself is made: on a slow computer that never came then.
       // It has their light as it is by then.
       if (unlit && unlit === quickWas && (warming || making)) {
+        // This may be the last report. Keep just the latest for when warmUp or stripNow finishes.
+        wanted = { f, still }
         quickKey = unlit
         answer({ t: 'drawn', ms: 0, how: 'quick', whole: false })
         return
@@ -291,8 +293,9 @@ export function serve (answer: (a: Answer) => void): (ask: Ask) => void {
       kept = { key: m.key, plate: m.plate, done: m.done, shade: m.shade, screen: m.screen }
       keptAt = performance.now()
       making = null
-      // The page draws a frame over it now.
-      answer({ t: 'drawn', ms, how: 'over', whole: false })
+      // Use the latest report if we have it, otherwise ask the page for a frame.
+      if (wanted) draw()
+      else answer({ t: 'drawn', ms, how: 'over', whole: false })
       return
     }
     // As long again for everything else; on a slow computer, longer.

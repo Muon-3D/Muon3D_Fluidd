@@ -1,3 +1,4 @@
+import { isHeaterKey } from '@/services/heater'
 /**
  * Which lines the temperature graph can draw, found the way Fluidd finds them:
  * from the objects Klipper reports (printer.objects.list, subscribed in full).
@@ -14,6 +15,7 @@ export interface SeriesDef {
   /** Klipper object this line reads. */
   object: string
   /** Field on that object. */
+  heater?: boolean
   field: 'temperature' | 'power' | 'speed'
   label: string
   group: SeriesGroup
@@ -130,14 +132,14 @@ export function discoverSeries (printer: Record<string, any>): SeriesDef[] {
   const base = { axis: 0 as const, scale: 1, unit: '°C' as const, kind: 'temp' as const, field: 'temperature' as const }
 
   const heaters = keys
-    .filter(k => /^(extruder\d*|heater_bed|heater_generic .+)$/.test(k) && isNum(printer[k]?.temperature))
+    .filter(k => isHeaterKey(k) && printer[k] && typeof printer[k] === 'object' && ('temperature' in printer[k] || 'target' in printer[k]))
     .sort((a, b) => {
       const rank = (k: string) => k === 'extruder' ? 0 : k === 'heater_bed' ? 1 : k.startsWith('extruder') ? 2 : 3
       return rank(a) - rank(b) || numericSuffix(a) - numericSuffix(b) || a.localeCompare(b)
     })
   for (const key of heaters) {
     const label = heaterLabel(key)
-    temps.push({ ...base, key, object: key, label, group: groupOf(key), targetKey: isNum(printer[key].target) ? `${key}Target` : undefined, defaultOn: essential(key) })
+    temps.push({ ...base, heater: true, key, object: key, label, group: groupOf(key), targetKey: isNum(printer[key].target) ? `${key}Target` : undefined, defaultOn: essential(key) })
     if (isNum(printer[key].power)) powers.push({ key: `${key}Power`, object: key, field: 'power', label: `${label} power`, group: groupOf(key), kind: 'power', axis: 1, scale: 100, unit: '%', defaultOn: false, parentKey: key })
   }
 

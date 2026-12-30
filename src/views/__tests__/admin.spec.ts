@@ -22,6 +22,16 @@ const confirm = async (w: ReturnType<typeof mountPage>) => {
 afterEach(() => { vi.clearAllMocks(); vi.useRealTimers() })
 
 describe('staff read-only page', () => {
+  it('uses the Control selector on the fallback staff route without authorising a session', async () => {
+    const w = mountPage()
+    expect(w.find('.admin-topbar').exists()).toBe(false)
+    const bar = w.get('header[data-muon-bar=control]')
+    await bar.get('[data-tid=suite-selector]').trigger('click')
+    expect(bar.get('[data-tid=suite-item-control]').attributes('aria-current')).toBe('page')
+    expect(bar.find('[data-tid=suite-item-fleet]').exists()).toBe(false)
+    expect(api.confirmStaff).not.toHaveBeenCalled()
+    w.destroy()
+  })
   it('keeps moderation queues on the hosted staff page', () => {
     const w = mountPage()
     expect(w.findAll('nav button').wrappers.map(b => b.text())).toContain('Review queue')

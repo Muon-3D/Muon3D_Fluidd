@@ -85,12 +85,5 @@ export const actions: ActionTree<MacrosState, RootState> = {
 
     // Save to moonraker.
     SocketActions.serverWrite(Globals.MOONRAKER_DB.fluidd.ROOTS.macros.name, state)
-  },
-
-  saveExpanded ({ commit, state }, expanded: number[]) {
-    commit('setExpanded', expanded)
-
-    // Save to moonraker.
-    SocketActions.serverWrite(Globals.MOONRAKER_DB.fluidd.ROOTS.macros.name + '.expanded', state.expanded)
   }
 }

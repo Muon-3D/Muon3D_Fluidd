@@ -246,9 +246,9 @@
         </header>
         <dl class="cons__now">
           <dt>Hotend</dt>
-          <dd>{{ reading(hotendReading) }}</dd>
+          <dd>{{ reading('extruder') }}</dd>
           <dt>Bed</dt>
-          <dd>{{ reading(bedReading) }}</dd>
+          <dd>{{ reading('heater_bed') }}</dd>
         </dl>
       </section>
     </div>
@@ -256,6 +256,7 @@
 </template>
 
 <script lang="ts">
+import { heaterText, liveHeater } from '@/services/heater'
 import { Component, Mixins, Ref, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
 import FilesMixin from '@/mixins/files'
@@ -556,12 +557,8 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
     return this.klippyReady ? 'Klipper ready' : 'Klipper not ready'
   }
 
-  get hotendReading (): { temperature?: number, target?: number } { return this.$store.state.printer.printer.extruder ?? {} }
-  get bedReading (): { temperature?: number, target?: number } { return this.$store.state.printer.printer.heater_bed ?? {} }
-
-  reading (h: { temperature?: number, target?: number }): string {
-    if (typeof h.temperature !== 'number') return '–'
-    return `${h.temperature.toFixed(1)}° / ${Math.round(h.target ?? 0)}`
+  reading (key: string): string {
+    return heaterText(this, liveHeater(this.$store, key)).withTarget
   }
 
   /**

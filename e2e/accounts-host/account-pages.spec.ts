@@ -11,7 +11,7 @@ import { AccountsFake, serveAccounts } from '../fakes/accounts'
 import { addVirtualAuthenticator } from './webauthn'
 import { forEachTheme } from './themes'
 
-const NOW = 1_796_000_000
+const NOW = Math.floor(Date.now() / 1000)
 
 function seedAccount (state: AccountsFake, overrides: { passkeys?: boolean, passkeyPrompt?: 'show' | 'hidden', apps?: boolean } = {}) {
   const withPasskeys = overrides.passkeys !== false
@@ -23,7 +23,7 @@ function seedAccount (state: AccountsFake, overrides: { passkeys?: boolean, pass
     password: 'fixture-password',
     twoStep: true,
     verified: true,
-    created_at: 1_735_689_600,
+    created_at: NOW - 365 * 86_400,
     passkeys: withPasskeys
       ? [
           { id: 'pk-1', name: 'MacBook Pro', created_at: NOW - 86_400 * 30, last_used_at: NOW - 3600 },
@@ -76,8 +76,8 @@ function seedAccount (state: AccountsFake, overrides: { passkeys?: boolean, pass
 
   state.activity = {
     days: [
-      { day: '2026-12-07', print_seconds: 14_400, prints: 3, by_printer: [{ printer_id: 'prn-1', print_seconds: 14_400, prints: 3 }] },
-      { day: '2026-12-06', print_seconds: 7_200, prints: 1, by_printer: [{ printer_id: 'prn-1', print_seconds: 7_200, prints: 1 }] }
+      { day: new Date(NOW * 1000).toISOString().slice(0, 10), print_seconds: 14_400, prints: 3, by_printer: [{ printer_id: 'prn-1', print_seconds: 14_400, prints: 3 }] },
+      { day: new Date((NOW - 86_400) * 1000).toISOString().slice(0, 10), print_seconds: 7_200, prints: 1, by_printer: [{ printer_id: 'prn-1', print_seconds: 7_200, prints: 1 }] }
     ],
     printers: [{ id: 'prn-1', name: 'Boxwood' }],
     totals: { busiest: { printer_id: 'prn-1', print_seconds: 21_600 } }
@@ -273,7 +273,7 @@ forEachTheme(theme => {
     await expect(page.getByText('Sign-in alerts')).toBeVisible()
     await attachShot(page, info, `account-notifications-${theme}`)
 
-    await page.locator('[data-tid="account-avatar-menu"]:visible').first().click()
+    await page.locator('[data-tid="account"]:visible').first().click()
     await page.locator('[data-tid="account-sign-out"]:visible').first().click()
     await expect(page).toHaveURL(/\/signin/)
     expect(state.loggedOut).toBe(1)
@@ -507,7 +507,8 @@ forEachTheme(() => {
     await selector.press('ArrowDown')
     const menu = page.locator('[data-tid="suite-menu"]')
     await expect(menu.getByRole('menuitem').first()).toBeFocused()
-    await expect(menu.locator('strong')).toHaveText(['Control', 'Library', 'Slicer', 'Design', 'Store'])
+    await expect(menu.getByRole('menuitem')).toHaveCount(5)
+    await expect(menu.locator('.suite-menu__name')).toHaveText(['Control', 'Library', 'Design', 'Slicer', 'Store'])
     await page.keyboard.press('Escape')
     await expect(selector).toBeFocused()
     const banner = page.getByRole('button', { name: 'Change profile banner' })

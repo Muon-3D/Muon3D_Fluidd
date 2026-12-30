@@ -11,11 +11,14 @@ import { confirmedAccountId, currentAccount, rotateConfirmed } from './account-e
 import { clearDeletion, deletionRevision, observeDeletion } from './deletion'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import type { MeOrgMembership, PrinterAccessNetwork, PrinterOrgFields } from '@/services/org/types'
+import type { CloudAccount } from './cloud-account'
 import { accountsOrigin, accountsSignInEnabled, e2eOrigin } from './accounts'
+import { noSessionAnswered, noteNoSession } from './session-answer'
 import { announceToOtherTabs, cookieMode, cookieSignedIn, isStamp, markCookieSignedIn, markCookieSignedOut, sessionGeneration, setCookieMode, STAMP_PREFIX } from './session'
 import { rememberRelayUrl } from './relay'
 import { noteCloudReached, noteCloudUnreachable } from './outage'
 export { deletionState } from './deletion'
+export type { CloudAccount } from './cloud-account'
 
 export const TOKEN_KEY = 'muon.cloud.token'
 /** Only a central-login session (`WEB-12`) has one; it refreshes at `/token`. */
@@ -31,19 +34,6 @@ export const PRINTER_CLIENT_ID = 'printer-local'
 /** The `client_id` this page sends to the console: one choice, used by every call. */
 export function clientId (location: Pick<Location, 'protocol' | 'hostname'> | undefined = globalThis.location): string {
   return location && isPrinterSecureOrigin(location) ? PRINTER_CLIENT_ID : CLIENT_ID
-}
-
-export interface CloudAccount {
-  id: string;
-  email: string;
-  name: string;
-  created_at: number;
-  deletion?: { requested_at: number, delete_after: number } | null;
-  /**
-   * Muon staff (KAN-5207): `"admin"` or `"moderator"`, `null` or absent for everyone else and for a console that does
-   * not send it yet. Read from `GET /v1/me`'s `staff_role`. Only a convenience gate: the console enforces.
-   */
-  staff_role?: string | null;
 }
 
 // A factory reset and a panel unlink both end the link. Older consoles omit these notes.
@@ -411,8 +401,13 @@ export function ensureCookieMode (): Promise<boolean> {
           headers: { accept: 'application/json' },
           signal: controller.signal
         })
-        if (response.status !== 200) return false
+        if (response.status !== 200) {
+          // An older console: it has answered, and it has no cookie session.
+          if (response.status < 500 && response.status !== 429) noteNoSession()
+          return false
+        }
         const body = await response.json() as { cookie_session?: unknown }
+        if (body?.cookie_session !== true) noteNoSession()
         return body?.cookie_session === true
       } catch {
         return false
@@ -447,7 +442,11 @@ export function startCloudSession (): Promise<void> {
       try {
         const me = await request<MeAnswer>('GET', '/v1/me', undefined, null, false, undefined, ME_TIMEOUT_MS)
         if (!cookieSignedIn() && me.account?.id) markCookieSignedIn(me.account)
-      } catch { /* no cookie session (401), or the console could not be reached: signed out for now */ }
+        if (!me.account?.id) noteNoSession()
+      } catch (error) {
+        // No cookie session (401), or the console could not be reached: signed out for now. Only the first is an answer.
+        if (error instanceof CloudError && error.status === 401) noteNoSession()
+      }
     })()
   }
   return started
@@ -483,6 +482,14 @@ export function removeLegacyTokenKeys (): void {
 export function sessionStamp (): string | null {
   if (cookieMode()) return cookieSignedIn() ? `${STAMP_PREFIX}${sessionGeneration()}` : null
   return storedToken()
+}
+
+/**
+ * Whether it is a fact that there is no sign-in here which could give a way: none is kept, and where the console has a
+ * cookie to be asked about, it has answered that there is none (session-answer.ts).
+ */
+export function noSessionKnown (): boolean {
+  return !hasSession() && (!cookieModeEligible() || noSessionAnswered())
 }
 
 /** Whether this tab has a session: the cookie's, or a stored token. */

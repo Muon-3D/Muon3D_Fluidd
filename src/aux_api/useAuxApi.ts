@@ -2,7 +2,7 @@
 import { trackActions } from '@/services/http-actions'
 import Vue, { ref, watch } from 'vue'
 import axios from 'axios'
-import { ApApi, UpdateApi, WifiApi, DevModeApi, Configuration } from '@/aux_api'
+import { ApApi, WifiApi, DevModeApi, Configuration } from '@/aux_api'
 import consola from 'consola'
 import store from '@/store'
 import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
@@ -71,21 +71,16 @@ auxAxios.interceptors.request.use(async config => {
   return config
 })
 
-/** 1) the current basePath, and whether we can reach it */
 const basePathRef = ref<string>('/aux')
-const isReachable = ref<boolean | null>(null) // null = not yet tested
 
-/** 2) cached basePath + cached clients */
 let _cachedBasePath = basePathRef.value
 let _cachedApClient = new ApApi(new Configuration({ basePath: _cachedBasePath }), undefined, auxAxios)
-let _cachedUpdateClient = new UpdateApi(new Configuration({ basePath: _cachedBasePath }), undefined, auxAxios)
 let _cachedWifiClient = new WifiApi(new Configuration({ basePath: _cachedBasePath }), undefined, auxAxios)
 let _cachedDevModeClient = new DevModeApi(new Configuration({ basePath: _cachedBasePath }), undefined, auxAxios)
 
 /** helper to rebuild all 3 */
 function recreateClients (newPath: string) {
   _cachedApClient = new ApApi(new Configuration({ basePath: newPath }), undefined, auxAxios)
-  _cachedUpdateClient = new UpdateApi(new Configuration({ basePath: newPath }), undefined, auxAxios)
   _cachedWifiClient = new WifiApi(new Configuration({ basePath: newPath }), undefined, auxAxios)
   _cachedDevModeClient = new DevModeApi(new Configuration({ basePath: newPath }), undefined, auxAxios)
   console.debug('[useAuxApi] re-created clients for', newPath)
@@ -96,8 +91,6 @@ watch(basePathRef, (newPath) => {
   if (newPath !== _cachedBasePath) {
     _cachedBasePath = newPath
     recreateClients(newPath)
-    // 3) immediately check connectivity
-    checkReachable(newPath)
   }
 })
 
@@ -112,12 +105,10 @@ function makeProxy<T extends object> (getClient: () => T): T {
   })
 }
 
-/** 4) proxies for each api */
 const apApiProxy = makeProxy(() => _cachedApClient)
-const updateApiProxy = makeProxy(() => _cachedUpdateClient)
 const wifiApiProxy = makeProxy(() => _cachedWifiClient)
 
-/** 5) setter that components call to change the endpoint */
+/** Change the endpoint without fetching the schema. Wi-Fi asks for it only if a route appears to be missing. */
 export function setAuxApiBasePath (raw: string) {
   consola.debug('setAuxApiBasePath:', raw)
 
@@ -141,21 +132,9 @@ export function setAuxApiBasePath (raw: string) {
   }
 }
 
-/** 6) helper that tests a small GET against the new host */
-async function checkReachable (path: string) {
-  try {
-    await auxAxios.get(`${path}/openapi.json`, { timeout: 2000 })
-    isReachable.value = true
-  } catch {
-    isReachable.value = false
-  }
-}
-
-/** 7) composable that gives the 3 APIs and the reachability flag */
 export function useAuxApi () {
   return {
     ap: apApiProxy,
-    update: updateApiProxy,
     wifi: wifiApiProxy,
     /** POST /wifi/ap/change: the hotspot's name or key, applied once the person at the printer confirms. */
     apChange: (body: { ssid?: string, password?: string }) => auxAxios.post(`${basePathRef.value}/wifi/ap/change`, body),
@@ -165,7 +144,6 @@ export function useAuxApi () {
     openapi: () => auxAxios.get(`${basePathRef.value}/openapi.json`, { timeout: 5000 }),
     /** The printer this client talks to. */
     basePath: () => basePathRef.value,
-    devMode: _cachedDevModeClient,
-    isReachable
+    devMode: _cachedDevModeClient
   }
 }

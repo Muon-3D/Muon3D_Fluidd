@@ -2,7 +2,7 @@
  * A printer neither saved nor on the account, opened by its address: a reload of one opened from the list of this
  * network, or a link to it. It used to say "No printer called" for ever. The page is the hosted one; the printer the mock.
  */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import NodeSocket from 'ws'
 import { test, expect } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
@@ -232,5 +232,166 @@ test.describe('the list of this network', () => {
     await expect(page.getByTestId('stop-notice')).toContainText(/Boxwood( 367a)? stopped\./)
     await expectOnlyWho(page, { stop: true })
     expect(new URL(page.url()).pathname).toBe('/')
+  })
+})
+
+test.describe('a browser with no way to the printer (KAN-14730)', () => {
+  test.use({ signedIn: false })
+
+  const NONE = /This browser can't reach Boxwood( 367a)?\. To stop it, use its own screen or unplug it\./
+
+  test('its page says so beside the stop, and a press says at once that it did not reach', async ({ page, account }) => {
+    account.printers = []
+    // As Safari and Firefox are to this page: no local network access.
+    await lna(page, 'unsupported', IP)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    const line = page.getByTestId('stop-no-way')
+    await expect(line).toHaveText(NONE, { timeout: 30_000 })
+    await expect(headerStop(page)).toBeVisible()
+    await pressStop(page)
+    const notice = page.getByTestId('stop-notice')
+    await expect(notice).toContainText(/The stop did NOT reach Boxwood( 367a)?\./, { timeout: 1500 })
+    await expect(notice).toContainText("Stop it on the printer's screen, or unplug it.")
+    await expect(notice).toContainText('Still trying.')
+    await expect(line).toHaveCount(0)
+    await expect(notice).not.toContainText(/stopped/i)
+  })
+
+  /** The printer saved in this browser, at its plain address, before the page is loaded. */
+  const savedHere = (page: Page, name: string) => page.addInitScript(([name, id, ip]) => {
+    localStorage.setItem('appInstances', JSON.stringify([{ name, apiUrl: `http://${ip}`, socketUrl: `ws://${ip}/websocket`, active: true, endpointId: id, mdnsHost: 'muon-boxwood-367a.local' }]))
+  }, [name, ID, IP])
+
+  // As the browser would be to the page where it has, or has not, access to the local network.
+  const reachable = (page: Page, yes: boolean) => page.evaluate(yes => {
+    if (yes) Object.defineProperty(Request.prototype, 'targetAddressSpace', { value: '', configurable: true })
+    else delete (Request.prototype as any).targetAddressSpace
+  }, yes)
+
+  for (const view of ['cards', 'list']) {
+    test(`${view}: while a menu is open no row moves, whether a way appears or is lost`, async ({ page, account }) => {
+      account.printers = []
+      await lna(page, 'unsupported', IP)
+      await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+      // Entries below the stop, in both views, only for a saved printer: a card that isn't saved has its buttons on itself.
+      await savedHere(page, NAME)
+      await page.goto(`${HOSTED}/?view=${view}`)
+      const opener = page.getByRole('button', { name: /^(More actions for|Options for) Boxwood/ }).first()
+      const menu = page.locator('.menuable__content__active')
+      const line = menu.getByTestId('stop-no-way')
+      const rows = () => menu.locator('[data-action]').evaluateAll(all => all.map(el => {
+        const box = el.getBoundingClientRect()
+        return [el.getAttribute('data-action'), box.x, box.y, box.width, box.height]
+      }))
+
+      await opener.click({ timeout: 30_000 })
+      await expect(line).toBeVisible()
+      await page.waitForTimeout(700)
+      const before = await rows()
+      expect(before.length).toBeGreaterThan(1)
+      await reachable(page, true)
+      await expect(line).toHaveCount(0)
+      expect(await rows()).toEqual(before)
+      await reachable(page, false)
+      await expect(line).toBeVisible()
+      expect(await rows()).toEqual(before)
+
+      // Opened while there is a way: the last one lost shows nothing until the next opening.
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+      await reachable(page, true)
+      await opener.click()
+      await page.waitForTimeout(700)
+      const open = await rows()
+      await reachable(page, false)
+      await page.waitForTimeout(1500)
+      await expect(line).toHaveCount(0)
+      expect(await rows()).toEqual(open)
+    })
+  }
+
+  /** A saved name longer than a narrow screen; the screen shows it without its serial (KAN-14605). */
+  const LONG = 'Boxwood by the far window of the long workshop'
+
+  const WORDS = `This browser can't reach ${LONG}. To stop it, use its own screen or unplug it.`
+
+  async function keepsItsPlace (stopButton: Locator, line: Locator) {
+    // In the first frame of an opening menu it has no size yet: measured once it stands still.
+    let last = ''
+    await expect.poll(async () => { const now = JSON.stringify(await stopButton.boundingBox()); const still = now !== 'null' && now === last; last = now; return still }).toBe(true)
+    const stop = (await stopButton.boundingBox())!
+    const under = (await line.boundingBox())!
+    expect(stop.height).toBeGreaterThanOrEqual(44)
+    expect(stop.x).toBeGreaterThanOrEqual(0)
+    expect(stop.x + stop.width).toBeLessThanOrEqual(320)
+    expect(under.y).toBeGreaterThanOrEqual(stop.y + stop.height)
+    expect(under.x).toBeGreaterThanOrEqual(0)
+    expect(under.x + under.width).toBeLessThanOrEqual(320)
+    // More than one line of text.
+    expect(under.height).toBeGreaterThan(40)
+  }
+
+  for (const where of ["its card's menu", 'its row\'s menu in the list']) {
+    test(`on a narrow screen with a long name, on ${where}: the stop keeps its place and size, and the line wraps below it`, async ({ page, account }) => {
+      account.printers = []
+      await lna(page, 'unsupported', IP)
+      await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+      await savedHere(page, `${LONG} · 367a`)
+      await page.setViewportSize({ width: 320, height: 700 })
+      const menu = page.locator('.menuable__content__active')
+      await page.goto(`${HOSTED}/?view=${where === "its card's menu" ? 'cards' : 'list'}`)
+      await page.getByRole('button', { name: /^(More actions for|Options for) Boxwood/ }).first().click({ timeout: 30_000 })
+      const line = menu.getByTestId('stop-no-way')
+      await expect(line).toHaveText(WORDS, { timeout: 30_000 })
+      await keepsItsPlace(menu.locator('[data-action="estop"]'), line)
+    })
+  }
+
+  test('on a narrow screen with a long name, on its page reached from Home: the line is beside the stop, which keeps its place and size', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await savedHere(page, `${LONG} · 367a`)
+    await page.setViewportSize({ width: 320, height: 700 })
+    await page.goto(`${HOSTED}/?view=cards`)
+    const menu = page.locator('.menuable__content__active')
+    await page.getByRole('button', { name: /^(More actions for|Options for) Boxwood/ }).first().click({ timeout: 30_000 })
+    // The line in the menu says that the list of this network has been read.
+    await expect(menu.getByTestId('stop-no-way')).toHaveText(WORDS, { timeout: 30_000 })
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    // To the printer's page by the search, with nothing loaded anew.
+    await page.keyboard.press('Control+k')
+    await page.getByTestId('command-bar').locator('input').fill('boxwood')
+    await page.getByTestId(`command-printer-${SLUG}`).click()
+    await expect(page.getByTestId('printer-opening')).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe(`/${SLUG}`)
+    const line = page.getByTestId('stop-no-way')
+    await expect(line).toHaveText(WORDS, { timeout: 30_000 })
+    await keepsItsPlace(headerStop(page), line)
+  })
+
+  test('its page opened directly, the list of this network not read: no line says the printer cannot be reached, and a press sends the stop', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
+      json: { name: NAME, display: NAME, endpoint_id: ID, derived_name: 'boxwood', suffix: '367a' },
+      headers: { 'access-control-allow-origin': '*' }
+    }))
+    const arrived = await answersStop(page)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await savedHere(page, NAME)
+    const listAsked: string[] = []
+    page.on('request', request => { if (request.url().startsWith(`${CONSOLE}/v1/links/nearby`)) listAsked.push(request.url()) })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    // The page has said why it did not open the printer, and the line would have been looked at again.
+    await expect(page.getByTestId('printer-opening')).toContainText("its secure connection hasn't answered yet", { timeout: 30_000 })
+    await page.waitForTimeout(2000)
+    expect(listAsked).toEqual([])
+    await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
+    await expect(headerStop(page)).toBeVisible()
+    await pressStop(page)
+    await expectStopSent(page, arrived, IP)
   })
 })

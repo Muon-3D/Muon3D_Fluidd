@@ -132,13 +132,63 @@ export function relayLostAt (printerId: string | null | undefined): number | und
  * is later. With no failure, the list is believed.
  */
 export function relayTrusted (lostAt: number | undefined, listSentAt: number, now: number): boolean {
-  if (lostAt === undefined) return true
+  if (lostAt === undefined || lostAt > now) return true
   return listSentAt > lostAt && now - lostAt >= RELAY_HOLD_MS
 }
 
 /** How long a failed automatic Bluetooth retry waits before the next: 30 s, doubling, up to 10 min. */
 export function autoRetryDelay (failures: number): number {
   return Math.min(10 * 60_000, 30_000 * 2 ** Math.max(0, failures - 1))
+}
+
+/**
+ * KAN-14567. Time off each unsuccessful way, per printer. Trying another one, or the wait expiring, says
+ * nothing about whether this one is fixed. Only a sustained connection on that way clears its history.
+ */
+export class AutoRouteWaits {
+  private readonly waits = new Map<string, { failures: number, until: number }>()
+
+  failed (id: string, way: Route, now: number): number {
+    const name = way + ':' + key(id)
+    const failures = (this.waits.get(name)?.failures ?? 0) + 1
+    const delay = Math.min(600_000, Math.round(autoRetryDelay(failures) * (0.9 + Math.random() * 0.2)))
+    this.waits.set(name, { failures, until: now + delay })
+    return delay
+  }
+
+  waiting (id: string, way: Route, now: number): boolean {
+    return now < (this.waits.get(way + ':' + key(id))?.until ?? 0)
+  }
+
+  shift (gap: number) {
+    for (const wait of this.waits.values()) wait.until += gap
+  }
+
+  clear (id: string, way?: Route) {
+    for (const route of way ? [way] : AUTO_ORDER) this.waits.delete(route + ':' + key(id))
+  }
+}
+
+export interface AutoMove extends AbortController {
+  /** KAN-14567: once release starts, a stop or a network return cannot undo the handover. */
+  taken?: boolean
+}
+
+/** A person's Try again starts the chosen printer afresh. Never inferred from an automatic open. */
+const retryListeners = new Set<(key: string) => void>()
+
+export function onTryAgain (listener: (key: string) => void): () => void {
+  retryListeners.add(listener)
+  return () => { retryListeners.delete(listener) }
+}
+
+// KAN-14567: the mounted Auto controller owns upgrades even between socket retries.
+export function autoRunning () {
+  return retryListeners.size > 0
+}
+
+export function retryAuto (printerId?: string | null) {
+  if (printerId) retryListeners.forEach(listener => listener(key(printerId)))
 }
 
 /** The person asked to open this printer (null: one with no id, such as a bare address). */

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoA11yViolations } from '../a11y'
-import type { ResolvedTheme, ThemeMode } from '../../src/accounts/theme'
+import type { Scheme as ResolvedTheme, Mode as ThemeMode } from '../../src/services/suite/theme'
 
 const THEMES = ['dark', 'light'] as const
 

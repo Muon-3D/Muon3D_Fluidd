@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { canDraw, hasChip } from './graphics'
 import { overlay, usePrinter, PRESETS } from './printer'
+import { watchStageFrames } from './stage-frames'
 
 test.use({ webgl: true })
 test.slow()
@@ -29,6 +30,15 @@ test('a still picture of the machine stands there until the live one is drawn', 
   await expect(still(page)).toHaveAttribute('src', /m1-stage-(dark|light)[^/]*\.webp/)
   expect(await still(page).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true)
   await expect(stage(page)).toHaveAttribute('data-live', 'off')
+  // As large as the live one will be, whatever the stage's shape: as high as the stage, and its room reaches from side to side.
+  const size = page.viewportSize()!
+  for (const width of [size.width, ...size.width > 1000 ? [1024] : []]) {
+    await page.setViewportSize({ width, height: size.height })
+    await expect.poll(async () => {
+      const [on, of] = [await still(page).boundingBox(), await stage(page).boundingBox()]
+      return !!on && !!of && Math.abs(on.height - of.height) < 1 && on.x <= of.x + 0.5 && on.x + on.width >= of.x + of.width - 0.5
+    }).toBe(true)
+  }
   letGo()
   await live(page)
   await expect(still(page)).toHaveCSS('opacity', '0')
@@ -65,22 +75,25 @@ test('after an emergency stop in the middle of a print the machine stays as it w
 
 test('without a graphics chip the fine picture stays while the printer heats up', async ({ page, open }) => {
   await page.addInitScript(() => localStorage.setItem('m1soft', '1'))
-  const idle = PRESETS.idleHomed()
+  await page.addInitScript(watchStageFrames)
+  const idle = { ...PRESETS.idleHomed(), extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 23, target: 0 } }
   const printer = await usePrinter(page, idle)
   await open('/')
   test.skip(!await canDraw(page), 'no WebGL')
   await live(page)
-  const how = () => page.locator('.m1-live__canvas').getAttribute('data-how')
-  // 'over': what moves is drawn over a picture kept in full; 'quick': all of it anew, coarser.
-  await expect.poll(how, { timeout: 60_000 }).toBe('over')
-  await page.waitForTimeout(1500)
-  const seen = new Set<string | null>()
+  // data-how also says 'over' when shader warm-up finishes, before the first fine picture.
+  const frames = () => page.evaluate(() => window.stageFrames)
+  await expect.poll(async () => (await frames()).over, { timeout: 60_000 }).toBeGreaterThan(0)
+  await expect(stage(page)).toHaveAttribute('data-heat', 'cold')
+  const before = await frames()
   for (let i = 0; i < 24; i++) {
-    printer.report({ ...idle, extruder: { temperature: 100 + i, target: 160 }, heater_bed: { temperature: 23, target: 0 } })
+    printer.report({ ...idle, extruder: { temperature: 100 + i, target: 160 } })
     await page.waitForTimeout(250)
-    seen.add(await how())
   }
-  expect([...seen]).toEqual(['over'])
+  await expect(stage(page)).toHaveAttribute('data-heat', 'heating')
+  const after = await frames()
+  expect(after.over).toBeGreaterThan(before.over)
+  expect(after.quickAfterOver).toBe(0)
   expect(printer.gcode).toEqual([])
 })
 
@@ -135,4 +148,18 @@ test('the graphics taken away and given back: it is drawn again as it was, witho
   await expect.poll(() => page.evaluate(() => (window as unknown as { __was: string[] }).__was), { timeout: 30_000 }).toEqual(['off', 'on'])
   await live(page)
   expect(printer.gcode).toEqual([])
+})
+
+test('a shutdown while the studio picture stands cannot look live', async ({ page, open }, info) => {
+  const idle = PRESETS.idleHomed()
+  const printer = await usePrinter(page, idle, { ticks: false })
+  await page.route(/m1-look[^/]*\.bin/, route => route.abort())
+  await open('/')
+  await expect(still(page)).toBeVisible()
+  printer.report({ ...idle, webhooks: { state: 'shutdown', state_message: 'Emergency stop' } })
+  await expect(page.getByTestId('m1-still-status')).toHaveText('Stopped · not live')
+  await expect(stage(page)).toHaveAttribute('data-live', 'off')
+  await expect(stage(page)).toHaveClass(/stage-still--pale/)
+  await expect(page.getByTestId('overview-stage')).not.toContainText('Live')
+  await info.attach('stopped-still', { body: await stage(page).screenshot(), contentType: 'image/png' })
 })

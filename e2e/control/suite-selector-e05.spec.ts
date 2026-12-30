@@ -155,7 +155,7 @@ test.describe('cloud', () => {
     test.skip(isMobile, 'Touch devices show the chevron at rest')
     const fill = await selector(page).evaluate(el => {
       const probe = document.createElement('span')
-      probe.style.backgroundColor = 'var(--m3d-fill)'
+      probe.style.backgroundColor = 'var(--mh-fill)'
       el.append(probe)
       const colour = getComputedStyle(probe).backgroundColor
       probe.remove()
@@ -205,15 +205,14 @@ test.describe('cloud', () => {
     }
     expect(mark.size).toBe('18px')
     expect(['0px', 'normal']).toContain(mark.spacing)
-    expect(product.size).toBe('16px')
+    expect(product.size).toBe('18px')
     // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
     expect(product.weight).toBe('400')
     expect(product.transform).toBe('uppercase')
     expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
     expect(product.family).toBe(mark.family)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
-    // The product is 16 px beside MUON3D at 18 px (KAN-13411), so its capitals are that much lower.
-    expect(Math.abs(product.capHeight - mark.capHeight * 16 / 18)).toBeLessThanOrEqual(1)
+    expect(Math.abs(product.capHeight - mark.capHeight)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
     expect(Math.abs(before - 11)).toBeLessThanOrEqual(1)
     expect(Math.abs(after - 10)).toBeLessThanOrEqual(1)
@@ -242,14 +241,15 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')
     expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
-      ['control', 'library', 'slicer', 'design', 'store'].map(id => `suite-item-${id}`)
+      ['control', 'library', 'design', 'slicer', 'store'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
     await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName('Library Models to print')
-    const { width, scroll, client } = await menu(page).evaluate(el => ({
-      width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
-    }))
+    const { width, scroll, client } = await menu(page).evaluate(el => {
+      if (!(el instanceof HTMLElement)) throw new Error('Expected the product menu container')
+      return { width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth }
+    })
     expect(width).toBeLessThanOrEqual(360)
     expect(scroll).toBeLessThanOrEqual(client + 1)
     const copy = await rows.locator('.suite-menu__name, .suite-menu__description').evaluateAll(async elements => {
@@ -283,13 +283,21 @@ test.describe('cloud', () => {
     expect(context.pages()).toHaveLength(1)
   })
 
-  test('2.1b Slicer stays in this tab', async ({ page, context }) => {
+  test('Slicer follows its own site in this tab', async ({ page, context }) => {
+    const url = 'https://slicer.muon3d.com/'
+    await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '' }))
     await selector(page).click()
+    await expect(page.getByTestId('suite-item-slicer')).toHaveAttribute('href', url)
     await page.getByTestId('suite-item-slicer').click()
-    await expect(page).toHaveURL(/\/slice$/)
-    await expect(selector(page)).toHaveAccessibleName('Muon3D Slicer: switch product')
-    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
+    await expect(page).toHaveURL(url)
     expect(context.pages()).toHaveLength(1)
+  })
+
+  test('a direct Slice link still embeds the slicer within Control', async ({ page }) => {
+    await visit(page, '/slice')
+    await expect(page).toHaveURL(/\/slice$/)
+    await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
+    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
   })
 
   test('2.1b keyboard', async ({ page }) => {
@@ -419,11 +427,52 @@ test.describe('signed in', () => {
 
 test.describe('printerHosted', () => {
   test.use({ printerHosted: true })
-  test('2.1 the top bar existing controls include the printer-origin brand', async ({ page }) => {
+  test('offline Library opens separately and leaves the printer and header stop in place', async ({ page, context }) => {
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await visit(page, `${PRINTER}/jobs`)
+    const stop = page.getByTestId('header-stop')
+    await stop.click({ trial: true })
+    const original = page.url()
+    await context.route('https://library.muon3d.com/**', route => route.abort('internetdisconnected'))
+    await context.setOffline(true)
+    try {
+      await selector(page).click()
+      const library = page.getByTestId('suite-item-library')
+      await expect(menu(page).getByText('These need the internet.', { exact: true })).toBeVisible()
+      await expect(library).toHaveAttribute('target', '_blank')
+      const [tab] = await Promise.all([context.waitForEvent('page'), library.click()])
+      await expect(page).toHaveURL(original)
+      await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
+      await expect(menu(page)).toHaveCount(0)
+      await expect(page.getByText('These need the internet.', { exact: true })).toHaveCount(0)
+      await stop.click({ trial: true })
+      await tab.close()
+    } finally {
+      await context.setOffline(false)
+    }
+  })
+
+  test('2.1 the product menu opens without internet on the printer origin', async ({ page }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await visit(page)
-    await expect(page.getByTestId('header-brand')).toBeVisible()
-    await expect(selector(page)).toHaveCount(0)
+    await expect(page.getByTestId('header-brand')).toHaveCount(0)
+    await expect(selector(page)).toBeVisible()
+    await page.context().setOffline(true)
+    try {
+      await selector(page).click()
+      await expect(menu(page)).toBeVisible()
+      await expect(menu(page).getByRole('menuitem')).toHaveCount(5)
+      await expect(menu(page).getByText('These need the internet.', { exact: true })).toBeVisible()
+      await expect(page.getByTestId('suite-item-control')).toHaveAttribute('aria-current', 'page')
+      for (const id of ['library', 'design', 'slicer', 'store']) {
+        await expect(menu(page).locator(`a[data-tid="suite-item-${id}"]`)).toHaveAttribute('href', /^https:\/\//)
+      }
+      for (const id of ['fleet', 'admin', 'observability']) await expect(page.getByTestId(`suite-item-${id}`)).toHaveCount(0)
+    } finally {
+      await page.context().setOffline(false)
+    }
+    await expect(menu(page)).toBeVisible()
+    await expect(menu(page)).not.toContainText('These need the internet.')
   })
 })
 
@@ -446,17 +495,17 @@ test.describe('themes', () => {
       expect(background).not.toBe('')
       backgrounds.push(background)
       await expect(selector(page)).toBeVisible()
-      // CONTROL follows the chosen accent: as is on dark, darkened for contrast on light.
+      // The product word uses the same contrast pair as the other sites.
       const { product, ink } = await page.evaluate(() => {
         const probe = document.createElement('span')
-        probe.style.color = 'var(--m3d-accent)'
+        probe.style.color = 'var(--mh-accent)'
         document.body.append(probe)
         const ink = getComputedStyle(probe).color
         probe.remove()
         return { product: getComputedStyle(document.querySelector('.suite__product')!).color, ink }
       })
-      if (theme === 'dark') expect(product).toBe(ink)
-      else expect(product).not.toBe(ink)
+      expect(product).toBe(ink)
+      expect(product).toBe(theme === 'dark' ? 'rgb(128, 214, 209)' : 'rgb(36, 104, 100)')
       await capture(theme, '2.1')
       if (!isMobile) {
         await selector(page).hover()

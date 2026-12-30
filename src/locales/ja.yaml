@@ -1,4 +1,16 @@
 app:
+  heater_state:
+    unknown: "不明"
+    noPlate: "プレートなし"
+    hot: "高温"
+    chamber: "チャンバー"
+    "off": "オフ"
+    heating: "加熱中"
+    cooling: "冷却中"
+    holding: "設定温度"
+    old: "前回"
+    nozzle: "ノズル"
+    bed: "ベッド"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

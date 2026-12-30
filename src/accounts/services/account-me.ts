@@ -19,6 +19,7 @@ export interface AccountProfile {
   two_step?: boolean
   password_changed_at?: number | null
   deletion?: AccountDeletion | null
+  staff_suspended?: boolean
   staff_role?: string | null
 }
 

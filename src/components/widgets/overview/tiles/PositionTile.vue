@@ -88,7 +88,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
-import OverviewMixin from '@/mixins/overview'
+import { OverviewTileMixin } from '@/mixins/overview'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import { homeXYDisabledReason } from '@/services/control/home-readiness'
 import TileShell from './TileShell.vue'
@@ -101,7 +101,7 @@ import HeadToolbar from '@/components/control/HeadToolbar.vue'
  * that is not homed says so. The endstops are not in a menu here any more.
  */
 @Component({ components: { TileShell, HeadToolbar } })
-export default class PositionTile extends Mixins(OverviewMixin) {
+export default class PositionTile extends Mixins(OverviewTileMixin) {
   readonly axes = ['X', 'Y', 'Z']
   readonly offLine = MOVE_OFF_WHILE_PRINTING
   editing = ''

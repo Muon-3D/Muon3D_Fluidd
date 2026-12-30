@@ -7,26 +7,30 @@ import Components from 'unplugin-vue-components/vite'
 import { VuetifyResolver } from 'unplugin-vue-components/resolvers'
 import path from 'path'
 import content from '@originjs/vite-plugin-content'
-import monacoEditorPluginModule from 'vite-plugin-monaco-editor'
 import checker from 'vite-plugin-checker'
 import version from './vite.config.inject-version'
 import startup, { offlineSet } from './vite.config.startup'
 import dns from 'dns/promises'
-import { cpSync, realpathSync } from 'fs'
+import { cpSync, readFileSync, realpathSync } from 'fs'
+import { controlEntry } from './scripts/control-entry.mjs'
 import { muonLinkWeb } from './tools/muon-link-web'
 import { onlyUsedUtilities } from './vite.config.utility-css'
+import editor from './vite.config.editor'
 
-// Fix for incorrect typings on vite-plugin-monaco-editor
-const isObjectWithDefaultFunction = (module: unknown): module is { default: typeof monacoEditorPluginModule } => (
-  module != null &&
-  typeof module === 'object' &&
-  'default' in module &&
-  typeof module.default === 'function'
-)
-
-const monacoEditorPlugin = isObjectWithDefaultFunction(monacoEditorPluginModule)
-  ? monacoEditorPluginModule.default
-  : monacoEditorPluginModule
+// Control must mount without waiting for either of the shared assets.
+const inlineControlHeader: Plugin = {
+  name: 'inline-control-header',
+  transformIndexHtml: {
+    order: 'pre',
+    handler (html, context) {
+      if (path.resolve(context.filename) !== path.resolve(__dirname, 'index.html')) return html
+      const asset = (name: string) => readFileSync(path.join(__dirname, 'public/img/muon/v1', name), 'utf8')
+      return controlEntry(html)
+        .replace('<script src="/img/muon/v1/muon3d.theme.js"></script>', () => `<script>${asset('muon3d.theme.js')}</script>`)
+        .replace('<link rel="stylesheet" href="/img/muon/v1/header.css">', () => `<style>${asset('header.css')}</style>`)
+    }
+  }
+}
 
 // The banner's scene (KAN-9889) is loaded at run time from /vendor/muon3d-scenes/, outside the bundle graph, so the
 // build copies the pinned release beside the app: the scene code and the contours stills, not the other families.
@@ -56,7 +60,23 @@ function copyScenes (): Plugin {
   }
 }
 
+// The shutdown listener in server/actions must stay untouched. Limit the
+// production shortcut to its two named imports. Other callers get all of semver.
+const serverVersions: Plugin = {
+  name: 'server-versions',
+  apply: 'build',
+  enforce: 'pre',
+  resolveId (id, importer) {
+    if (id === 'semver' && importer === path.resolve(__dirname, 'src/store/server/actions.ts')) {
+      return path.resolve(__dirname, 'src/util/versions.ts')
+    }
+  }
+}
+
 const MDNS_NAME = 'muon-m1-serialnumberhere.local'
+
+// Rollup needs a separate frame for tree-shaking. Vite dev would serve 17 MB of icons and inline source map.
+const frameIcons = '@mdi/js/mdi.js?frame'
 
 export default defineConfig(async ({ command, mode }) => {
   const testing = mode === 'test' || !!process.env.VITEST
@@ -76,6 +96,8 @@ export default defineConfig(async ({ command, mode }) => {
 
   return {
   plugins: [
+    inlineControlHeader,
+    serverVersions,
     muonLinkWeb(),
     copyScenes(),
     VitePWA({
@@ -101,27 +123,27 @@ export default defineConfig(async ({ command, mode }) => {
         name: 'Muon3D',
         short_name: 'Muon3D',
         description: 'The web interface for your Muon3D printer',
-        theme_color: '#1A1F22',
-        background_color: '#000000',
+        theme_color: '#141414',
+        background_color: '#141414',
         icons: [
           {
-            src: 'img/icons/android-chrome-192x192.png',
+            src: 'img/icons/icon-192.png',
             sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: 'img/icons/android-chrome-512x512.png',
+            src: 'img/icons/icon-512.png',
             sizes: '512x512',
             type: 'image/png'
           },
           {
-            src: 'img/icons/android-chrome-maskable-192x192.png',
+            src: 'img/icons/icon-maskable-192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'maskable'
           },
           {
-            src: 'img/icons/android-chrome-maskable-512x512.png',
+            src: 'img/icons/icon-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable'
@@ -133,8 +155,8 @@ export default defineConfig(async ({ command, mode }) => {
             url: '/configure',
             icons: [
               {
-                src: 'img/icons/shortcut-configuration-96x96.png',
-                sizes: '96x96',
+                src: 'img/icons/icon-192.png',
+                sizes: '192x192',
                 type: 'image/png'
               }
             ]
@@ -144,8 +166,8 @@ export default defineConfig(async ({ command, mode }) => {
             url: '/settings',
             icons: [
               {
-                src: 'img/icons/shortcut-settings-96x96.png',
-                sizes: '96x96',
+                src: 'img/icons/icon-192.png',
+                sizes: '192x192',
                 type: 'image/png'
               }
             ]
@@ -162,9 +184,7 @@ export default defineConfig(async ({ command, mode }) => {
     version(),
     startup(),
     content(),
-    monacoEditorPlugin({
-      languageWorkers: ['editorWorkerService', 'json', 'css']
-    }),
+    editor(),
     // Vitest runs after the separate type-check; do not start another
     // compiler alongside its workers.
     // Not under e2e (Playwright): its overlay would sit over the page and take the clicks;
@@ -211,6 +231,7 @@ export default defineConfig(async ({ command, mode }) => {
   resolve: {
     alias: [
       { find: '@', replacement: path.resolve(__dirname, './src') },
+      ...(command === 'serve' ? [{ find: frameIcons, replacement: '@mdi/js' }] : []),
       // One Vue for everyone. A package that asks for it with require() is given another file than one that imports it,
       // so the main file carried the whole of Vue twice (KAN-13770).
       ...(testing ? [] : [{ find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm.js' }])
@@ -242,19 +263,21 @@ export default defineConfig(async ({ command, mode }) => {
   // - every page's imports are scanned up front, so opening a lazily loaded
   //   route (Console, History…) can't find a new dependency and reload;
   // - no HMR, so an edit while tests run doesn't reload them either.
-  ...(e2e ? {
-    cacheDir: `.vite-e2e/${process.env.E2E_PORT || '8090'}`,
+  ...(e2e ? { cacheDir: `.vite-e2e/${process.env.E2E_PORT || '8090'}` } : {}),
+  optimizeDeps: {
+    // Scan the bare package only. An entry under the alias itself would put '?' in the optimized filename.
+    ...(command === 'serve' ? { exclude: [frameIcons] } : {}),
     // Workers are entries too: no page imports parseGcode.worker.ts, so its shlex was only found when the
     // first test opened a file, which re-optimised and reloaded every open page (KAN-4976).
-    optimizeDeps: {
+    ...(e2e ? {
       entries: ['index.html', 'src/**/*.vue', 'src/workers/*.ts'],
       // The dev service worker (src/sw.ts) and virtual:pwa-register load workbox at runtime, and the scan can't
       // see through either. Without these, the first page that registers the worker re-optimised and reloaded
       // every open page mid-run; a spec that had imported src/ itself then held a second Vue with no $socket
       // (KAN-9149, route-bt-label-icon, upload-feedback, usb on shard 3).
       include: ['workbox-precaching', 'workbox-core', 'workbox-routing', 'workbox-strategies', 'workbox-expiration', 'workbox-recipes', 'workbox-window']
-    }
-  } : {}),
+    } : {})
+  },
 
   build: {
     // Only the printer release job needs this inventory. Hosted builds must not

@@ -8,7 +8,6 @@ All URIs are relative to *http://localhost*
 |[**apModifyWifiApModifyPost**](#apmodifywifiapmodifypost) | **POST** /wifi/ap/modify | Ap Modify|
 |[**apShowCredentialsWifiApShowGet**](#apshowcredentialswifiapshowget) | **GET** /wifi/ap/show | Ap Show Credentials|
 |[**apUpWifiApUpPost**](#apupwifiapuppost) | **POST** /wifi/ap/up | Ap Up|
-|[**countStationsWifiApCountPost**](#countstationswifiapcountpost) | **POST** /wifi/ap/count | Count Stations|
 |[**wifiStatusWifiApDeviceStatusGet**](#wifistatuswifiapdevicestatusget) | **GET** /wifi/ap/device/status | Wifi Status|
 
 # **apDownWifiApDownPost**
@@ -178,49 +177,6 @@ This endpoint does not have any parameters.
 ### Return type
 
 **any**
-
-### Authorization
-
-No authorization required
-
-### HTTP request headers
-
- - **Content-Type**: Not defined
- - **Accept**: application/json
-
-
-### HTTP response details
-| Status code | Description | Response headers |
-|-------------|-------------|------------------|
-|**200** | Successful Response |  -  |
-
-[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
-
-# **countStationsWifiApCountPost**
-> number countStationsWifiApCountPost()
-
-
-### Example
-
-```typescript
-import {
-    ApApi,
-    Configuration
-} from './api';
-
-const configuration = new Configuration();
-const apiInstance = new ApApi(configuration);
-
-const { status, data } = await apiInstance.countStationsWifiApCountPost();
-```
-
-### Parameters
-This endpoint does not have any parameters.
-
-
-### Return type
-
-**number**
 
 ### Authorization
 

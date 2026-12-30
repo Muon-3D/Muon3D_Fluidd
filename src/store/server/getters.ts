@@ -1,8 +1,8 @@
 import type { GetterTree } from 'vuex'
-import type { ServerInfo, ServerConfig, ServerState, SystemInfo, ServerSystemStat, ServiceInfo, ServiceState } from './types'
+import type { ServerInfo, ServerConfig, ServerState, SystemInfo, ServiceInfo, ServiceState } from './types'
 import type { RootState } from '../types'
 import { Globals } from '@/globals'
-import { gte, valid } from 'semver'
+import { gte, valid } from '@/util/versions'
 import { muonFromComponents } from '@/services/gates/components'
 
 export const getters: GetterTree<ServerState, RootState> = {
@@ -30,13 +30,6 @@ export const getters: GetterTree<ServerState, RootState> = {
    */
   getConfig: (state): ServerConfig => {
     return state.config
-  },
-
-  /**
-   * Return server process stats
-   */
-  getProcessStats: (state): ServerSystemStat[] => {
-    return state.moonraker_stats
   },
 
   /**

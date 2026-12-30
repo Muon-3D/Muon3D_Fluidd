@@ -37,9 +37,10 @@ printer before trusting it. This page says what holds that, and what to do when 
    - After "Stopped" by an address's word the address is asked once more, for at most a second. The notice does not wait for
      it, and nothing is sent for it. A printer's own key or secure name is not asked about. An answer to a question asked
      earlier, beside a stop or for a stop sent again, counts as well, also after that second and after "Stopped" by another
-     press's word: another printer named there takes "Stopped" back (KAN-14583).
-   - What takes "Stopped" back never ends before `mayTakeBackUntil`; a guard on `over` may stand only in front of a send or
-     a note for another press.
+     press's word: another printer named there takes "Stopped" back, until `mayTakeBackUntil` (KAN-14583; see the list of
+     what one way learns and another reads, below).
+     After a press that ended not confirmed, another printer that answers late that it took the stop is named too: words only,
+     and only on that press's own notice.
    - Only the id a press had confirms it. A printer whose id is learned meanwhile gets the stop too, and is said to have
      stopped by its own name; the one that was pressed is then "not confirmed". The same goes for another press's word.
    - A printer saved without an id is not called stopped where the one that answers has an id another saved entry holds, or
@@ -73,29 +74,107 @@ printer before trusting it. This page says what holds that, and what to do when 
      printer's own address asks on (`backThere`).
    - `savedOtherAt` (`heldThere`): of those, where a printer saved here as another one answered. The only thing that holds
      back the stop's own connection when it says nothing, and the page's connection.
-   - `tookAt` and `refusedThere`: who took or refused the stop there. `tookAt` is written by any way that got such an
-     answer; `refusedThere` only by the request way that got it. Both are read by the request ways.
-   - The shared answer of who is at an address (one second): for judging and for the words; a send waits for it nowhere,
-     and asking on always asks afresh.
+   - `tookHere` and `refusedThere`: who took or refused the stop there; each request way keeps its own, from its own answer,
+     and no other way reads them. A connection made again is judged by what it says itself (`backOnSocket`).
+   - The shared answer of who is at an address: one question an address, shared for one second after its answer
+     (`WHO_STANDS_MS`). It is asked beside each stop, never before it. A way whose stop has been answered waits for it before
+     its next try, for 1.5 s at most (`WHO_MS`): no first send waits for it, and asking on always asks afresh.
+   - The end of a press: "Stopped" by an address's word asks that address once more, for one second (`ONCE_MORE_MS`). The
+     press ends when that second is over, not when "Stopped" shows (`pressOver`, `over && onceMore !== 'open'`): after it
+     nothing is sent, and nothing is held or kept for another press, neither who was seen nor who was last named at the
+     address. "The rest of its press" means up to that end.
+   - What takes "Stopped" back never ends before `mayTakeBackUntil` (6 s after the press, 10 s where the address is asked
+     first, and at least to the end of the second asked once more); only the printer's own key, proving it, settles it
+     first. A name, or an answer that shows another printer at that address, takes it back until then, also once the press
+     is over and whichever way it came: the page's connection, the answer of who is there, a way's answer, also one that
+     came late (`withdraw`, `lateWord`). A guard on `over` may stand only in front of a send or a note for another press.
+     Where "Stopped" stands and an answer that came once the press was over names another printer that took the stop,
+     the notice names that printer beside it. Words only.
+     After a press that ended not confirmed, such a printer is named as well (`lateWord`): words only.
+   - `stoppedAt` (`printerStopped`): the printers that have said, by their own word, that they stopped, for as long as the
+     page is open. What goes by such a printer's key ends, in this press and in any other under way, and a later press goes
+     by that key only where it was kept after that. That is a proven stop of that printer, never of another.
+   - Aborts: this printer's own ways share one (`ownWays`), each kept key's ways one (`keyWays`), and an id learned in the
+     press its own. All of them, and the press's own, end when the press expires (`end`). `ownWays` also ends once this
+     printer has stopped by the word of a connection while a kept key's printer is still silent (`stoppedBeside`); a kept
+     key's once that printer has said it stopped (`keyDone`); a learned id's once it has stopped. A send by a guess the
+     address has never named has its own, ended when the guess is dropped; and a send that may wait beside a later one has
+     its own, ended when three wait and a fourth try comes (rule 5).
+   - The person's word that this is not a given printer (`notSame`, for an entry without an id; `saidNo` for a kept key):
+     a way asks the address first, and one of those printers there gets nothing; a kept key that the person said no to is
+     not tried. It holds only for that entry.
+   - The questions of who took a stop (`holding`): while one is open and no other printer has been named, a way's next try
+     waits for it, until `HOLD_MS` (1.5 s) after the press at most, all of them together. No first send waits.
    - `done`, a printer that has stopped (`late`, `needless`): a proven stop.
-   - A confirmation by another press (`addressDone`): it can come from a different id, so it is not a proven stop of this
-     printer, yet it holds back this press's address. To be changed.
+   - `addressDone`: one record per address, not per printer. Any confirmed stop at the address, by another press and
+     whatever its id, ends this press's way to that address. The other ways of the press go on.
+   - A send beside an unanswered one (no answer for 2 s): the question of who is there that went with the earlier send
+     has had its 1.5 s by then, so no next try waits for it or starts one to wait for. A "stopped" that comes after
+     the next try has gone is judged by what was asked with its own send (`told`).
    - The kept keys' marks (`dropped`, `finished`, `heldBack`, `saidNo`): each key way's own answer, or the person's word.
    - A connection left (`leftBehind`): it named a printer saved here as another one.
-   - In `stop-ways.ts`: the last printer named at an address before the press (`anotherLastAt`) asks first only where it
-     is saved here, and only for a printer with an id. A way by a printer's key does not dial an address again where its
-     own dial met another printer.
-   - In `stop-ways.ts`, still to be changed:
-     - `metAnother`: any key dial that met a printer other than this one holds back a silent own address. Who was met is
-       not checked against what is saved here.
-     - `shownAlive`: being online in the account holds back a silent own address after Try again, even where the last
-       printer named there is saved nowhere.
-     - `notKnown`: holds back a key way for ten seconds, across presses, where each press should dial afresh.
+   - In `stop-ways.ts`:
+     - the last printer named at an address before the press (`anotherLastAt`) asks first only where it is saved here, and
+       only for a printer with an id. Being online in the account or in a list holds nothing back;
+     - a forgotten entry without an id counts as a printer saved without one: silent or locked, its address gets the stop
+       (`atLostAddress`);
+     - a key way does not dial an address again where its own dial met another printer (its own answer). For the other
+       ways that counts (`metAnother`) only where the address then names a printer saved here as another one: the dial
+       itself does not say which printer it met, so the address is asked, and nothing waits for that;
+     - a key that the printer did not know holds back that way's next dial for `UNKNOWN_KEY_GAP_MS` (10 s) from the
+       refusal (`notKnown`), and only within that press: every press clears it and dials each way afresh. Over the local
+       network that wait is for the ordinary path at that one address; the stop's own path has none.
+   - In `stop-socket.ts`: one connection of the stop's own per address is shared only while it is being made (`making`).
+     Who is there is asked once it opens, so after every press that shares it has joined. A press that comes once it has
+     opened gets a connection of its own and asks afresh: nothing said before a press holds anything back in it.
+   - The report a way gets (`gone`, `needless`) reads these records too: it is listed with them, as a way's reader can sit
+     behind such a callback in another file and so be missed when the records are only looked up by name.
 5. **A lost link is tried again within the same press.** The person does not have to press twice, and a page that was
    live comes back by itself.
+   A stop that has no answer for 2 s holds back none after it (`ANSWER_WITHIN_MS`, `src/services/control/emergency-stop.ts`,
+   `go`), at an address, also a saved or listed one that the way asks itself (`asksItself`), and over a connection that is
+   open already (`open`): the way's next try goes beside it at its usual
+   time. Its answer still counts when it comes, judged by its own send, as any other answer; once the press is over it may
+   only take "Stopped" back. A way is counted as ended once, when it tries no more and nothing it sent still waits. At most
+   three of one way's sends wait at once (`AT_ONCE_PER_WAY`), so that the page's own requests to the address still find a
+   place: the next try never waits, it takes the place of the oldest that has left, which is ended. That one counts as left
+   with no answer, never as refused or not sent, and what it answers later is judged by nothing. One still on its way out,
+   such as one waiting for a grant, is never ended: where none has left, the new one goes beside them. A press of 6 s
+   reaches three tries of a way that never answers (0, 2.3 and 4.9 s); one that asks first, of 10 s, a fourth. A fresh dial
+   by a key (over the local network, through Muon3D, over Bluetooth, to an address only now listed) goes one at a time, with
+   its own limits for the whole press; the stop's own connection and the page's stay one send each (KAN-14639).
+   Every timer that can send, and what holds it back:
+   - A way's next try (`go`, 300 ms doubling to 1.2 s): the press's end, this printer's proven stop, its own answer that
+     ends it, another printer saved here at that address (asking on where it is this printer's own), a refusal there until
+     somebody names itself (`refusedThere`), the person's word that this is not a given printer, and for at most `HOLD_MS`
+     an open question of who took a stop. Before a send it looks at all of these again.
+   - The try beside an unanswered send (`ANSWER_WITHIN_MS`): the same, and the three-at-once bound above.
+   - Asking on at its own address (`backThere`): only the press's end; it waits its usual time where the answer holds it.
+   - The first send of every way (`otherWays`, at once): nothing, except a key the person said no to, or a "not this
+     printer" answer at that address.
+   - The page's connection made again (`look`, every 100 ms): the press's end, this printer's stop, a connection already
+     used or left, and a printer saved here as another one named at that address (`heldThere`).
+   - An id learned during the press (`look`, `onceLearned`): only the press's end; it opens that printer's own ways.
+   - A dropped kept key's ways sent on (`drop`): the press's end.
+   - The local network's dials (`STOP_DIAL_GAPS_MS`, 0.5, 1 and 2 s): the way's own limits for the press, a key the printer
+     did not know at that address (`notKnown`, the ordinary path), and an address where its dial met another printer.
+   - A silent own address that may go unheard (`atOtherAddress`, up to `WHO_MS` after the press): a printer saved here as
+     another one met there by a key's dial and named at the address (`metAnother`).
+   - The stop's own connection started over after hanging (`HANGS_AFTER_MS`, 1 s): only the press's end; it sends nothing
+     itself, its press's one stop goes over it.
 6. **No late loading for connecting.** What a way needs is loaded with the app, so it works with no internet and does
    not wait for a download at the moment of the press.
 7. **A way that cannot work says so.** The page gives the reason it knows, never a guess, and offers what does work.
+   Where it is a fact that nothing from this page can reach a printer (an https page with no local network access, no secure
+   name or one that has not answered in this session, no cloud, Bluetooth, held or other way), the line beside its stop says so
+   before a press, and a press says from the start that it did not reach it (KAN-14730, `noWay` in `stop-ways.ts`). In doubt
+   nothing is said. "Did NOT reach" holds only while true: once a try is answered, or leaves over an open connection or a way
+   found since, the ordinary words apply. With a sign-in kept here and not refused, or a console that has not answered that there is none since the last
+   change of network, it is in doubt. In a menu the line's room is decided as the menu opens and kept until it closes,
+   and on a printer's page it is kept once taken: no row moves under a finger. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
+   when a list shows the printer anew, or when anything answers by its id.
+   A stop is said to be sent to an address only where it was answered or went over an open connection, or, at a plain
+   address, somebody there named itself; otherwise it is not confirmed yet (`sentUnheard` in `emergency-stop.ts`).
 8. **A chosen way is kept.** A Bluetooth connection that drops while it opens is made again from the radio within the
    same press. It does not move to the cloud by itself (KAN-13413).
 9. **Nothing is taken down under a stop.** A connection is made afresh only once no stop is on its way. The stop waits
@@ -151,6 +230,19 @@ printer before trusting it. This page says what holds that, and what to do when 
     printer?" stays at searching; the Wi-Fi name in the header is not read again. A search that was ended is not taken up
     by itself. A printer saved by its name that was off can take about four minutes to show as there. Opening it waits for
     none of this.
+
+21. **Auto keeps a working connection until the preferred way has proved itself.** Three local losses in 45 s
+    can no longer keep renewing the 15 s grace (KAN-14566). Brief retries keep the shared countdown from
+    KAN-14549. A stable 15 s, a network return or a gap in the clock starts a fresh window. The page searches
+    at the first loss and at most every 30 s once the losses repeat. Only browsers reporting the exact
+    `Chromium` brand in User-Agent Client Hints may try a LAN socket beside a working connection.
+    There, a separate socket must answer `server.info` twice, 12 s apart, at a printer that answered with
+    its own key. The normal opener checks identity again. Elsewhere, including when hints are missing,
+    discovery continues and the person can choose Connect locally. Auto can open LAN once the session drops.
+    A failed way waits 30 s, doubling up to ten minutes with a little
+    spread, independently of which way worked in between (KAN-14567). The page's own reconnect and the short
+    recovery cap still apply when it is down. A chosen way starts immediately. Try again clears this printer's
+    waits. None of these waits applies to a stop, and the probe never carries one.
 
 ## The ways
 
@@ -231,6 +323,87 @@ None at the moment.
 
 Newest first.
 
+- KAN-14567 adds `beforeEach` to the Vitest import in `src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts`.
+  Its existing LAN upgrade cases now supply the Chromium hint. All assertions remain unchanged.
+
+- KAN-14567 covers WebKit holding the stop's new socket behind a cancelled trial. In `auto-settles-14567.spec.ts`
+  Chromium still exercises both short drops, cancellation and a half-open handshake. WebKit and Firefox
+  require zero local dials while cloud stays live. All three check the stop's independent socket at the
+  printer within the original two seconds, including during and after a manual local choice.
+  For those browsers that cannot trial LAN, `after-a-move.spec.ts` drops cloud before Auto opens LAN,
+  `card-connection-10439.spec.ts` chooses LAN before releasing it to Auto and `route-hold.spec.ts` checks
+  that cloud stays up until a press. The drop, fallback and route assertions and time limits stand.
+
+- KAN-14566 and KAN-14567 add `auto-14566-14567.spec.ts` and `auto-settles-14567.spec.ts` to `suite.json`.
+  In `after-a-move.spec.ts` the printer now drops the page's first local socket after its token request.
+  This keeps the drop just after activation for KAN-13917 and KAN-14549. The earlier read-only trial asks for
+  no token. The original expectations and time limits stand.
+
+- KAN-14730, `nearby-only-reload.spec.ts`, "on a narrow screen with a long name, on ${where}: …" no longer has "its page" among
+  its places: that case loaded the printer's page directly, where the list of this network is not read, so no line stands.
+  In its stead: "on a narrow screen with a long name, on its page reached from Home: the line is beside the stop, which keeps
+  its place and size" (the same checks), and "its page opened directly, the list of this network not read: no line says the
+  printer cannot be reached, and a press sends the stop". In "${view}: while a menu is open no row moves, …" the list view now
+  has the printer saved, so that its menu has rows below the stop.
+- KAN-14730, `stop-own-word.spec.ts`, "an \"ok\" at 5.9 s whose question names a printer saved here as another at 6.5 s,
+  after the press: it is named, never \"Stopped\"" expected no name at 6.4 s. It is now "an \"ok\" at 5.9 s, the address
+  naming a printer saved here as another to a try beside it: that one is named as soon as heard, never \"Stopped\"": the
+  try sent beside the first asks who is there, and what it hears is said at once.
+- KAN-14730, `stop-own-word.spec.ts`, "\"not this printer\": a retry whose question takes its time looks again before it
+  sends, and another printer named there meanwhile gets nothing" expected one send. It is now "\"not this printer\": a retry
+  whose question takes its time still sends that one try, though another printer is named there meanwhile", with two sends:
+  as the live release, nothing is looked at again between the answer and the send; no try after that one.
+- `stop-right-printer.spec.ts`, "another press is confirmed by another printer's id at its address: this press sends
+  nothing more there, also once Hazel answers" expected no send to Hazel. The page's press is not confirmed there (two names
+  that differ), and the live release sends to Hazel. It is now "another page's connection is pressed at the same address,
+  and then the address %s", four cases that follow the live release: Hazel naming herself or a silent address gets the
+  stop; Oak or nobody there, Hazel gets nothing.
+
+- KAN-14730: tests added only. `stop-no-way.spec.ts` (new, listed in `suite.json`) and `nearby-only-reload.spec.ts`: where
+  nothing from the page can reach a printer, what stands beside its stop and what a press says, with a long name on a narrow
+  screen, with no row of an open menu moving, and the ordinary words once a try was answered or left; `stop-own-word.spec.ts`:
+  a late "ok" with the address silent when asked once more stays "Stopped"; and where "sent to" an address would claim more than is known, "not confirmed yet" instead; the same sends either
+  way.
+
+- KAN-14639, `stop-table.spec.ts`, "${name}" in "so does one during which something happens, where every stop is silent",
+  the row "another printer, known here, has the address from 250 ms on": the address gets its stop at 0 and 2300 ms,
+  not at 4900. By then that printer has named itself there, so nothing goes: the same delay of one try as where every
+  stop is lost (0 and 400).
+- KAN-14639, `stop-right-printer.spec.ts`, the two tests of an id learned while the press lasts. In
+  "another printer's id: that one is said to have stopped, and never the one that was pressed (KAN-14331)" the sends were
+  'the door' and 'oak', and are now 'the door', 'oak', 'the door': the address's next try goes beside its unanswered send.
+  "opens them once, and not after the press has ended" counts its sends the same way. The learned printer still gets one,
+  and nothing goes once the press has ended.
+- KAN-14639, `stop-own-word.spec.ts`, "a try goes at every usual time until the press ends ...": its way now says that
+  each send has left, as only one that has is ended for a newer one. What is expected is unchanged.
+- KAN-14639: a way to a saved or a newly listed address that asks it itself (`asksItself` in `stop-ways.ts`) now also has its next tries
+  beside an unanswered send. `stop-table.spec.ts`, "a printer page not connected, with a saved address", is unchanged
+  and holds it. Added to `stop-right-printer.spec.ts` for a newly listed address: "gets a try at 0, 2300 and 4900, while the
+  ones before still wait" and "gets no more once a printer saved here as another names itself there".
+- KAN-14631, `page-target.spec.ts`, "without a key, its address names ${named} now, and where it was there answers: %s", the
+  rows "nothing", "another with a key", "another without one" and "two others", each with silent and with locked (eight
+  cases): the stop now goes to the old address, where before nothing went. A forgotten entry without an id counts as a
+  printer saved without one, and nothing heard before the press holds back its silent or locked address. Each case also
+  holds that the notice is never "Stopped". In the table `goes.without` is now every answer but another printer's.
+- KAN-14631, `page-target.spec.ts`, "${key} a key, forgotten and %s: only if it was the last to say who it is there":
+  now named "${key} a key, forgotten and %s: ${forgotten}". Without a key (silent and locked) it reads "also where another
+  was heard there last": after another printer was noted at the address the stop still goes there, where before nothing
+  went, for the same reason. It is never "Stopped". With a key the name and what is expected are unchanged. Added
+  beside them: "without a key, forgotten: one saved here as another printer names itself at the address during the
+  press, and nothing is sent there".
+- KAN-14639, `stop-lan.spec.ts`, "ends the session while the open connection, the address and the key ways go on, and loads no
+  page": its address and its held session never answer, so with a send that has no answer for 2 s holding back none after
+  it, both are tried again beside it. It expected one send to each; it now expects more than one, none of them ended, and
+  the rest is unchanged. The fresh dials by key still go one at a time.
+
+- KAN-14639, `stop-right-printer.spec.ts`, "opens that printer's own ways at once, beside the address, which gets no second stop":
+  the address's stop was never answered there, so it held every try after it. Now the next try goes beside it after 2 s:
+  "opens that printer's own ways at once, beside the address, whose unanswered stop is tried again beside it". The learned
+  printer still gets its stop once.
+- KAN-14639, `stop-table.spec.ts`, every row "where every stop is silent": the ways that try again now send at 0, 2300
+  and 4900 ms (or 500, 2800 and 5400 for one opened at 500 ms) instead of once. The stop's own connection and the page's
+  stay one send. No row sends less, or later, than before.
+
 - KAN-14583, `page-target.spec.ts`, "with a key, its address names the same entry now, and where it was there answers: %s":
   for the row "another" the stop now goes to the entry's old address, where before nothing went. Only this entry is saved
   there, and the printer that answers has an id saved nowhere here: at the entry's own saved address that always gets the
@@ -253,6 +426,17 @@ Newest first.
   that is not connected. By another name the notice says that a different printer is at Hazel's address; by no name or a
   default one it says plainly that the stop is not confirmed. The fourth row, an id that is known here, stays in the old
   test unchanged: that printer gets nothing.
+- KAN-14631, `stop-ways.spec.ts`, "a key the printer does not know is dialled again only after 10 s, over all presses":
+  that wait no longer outlives its press. Now "a key the printer does not know holds that way back for the rest of its
+  press only: the next press dials it afresh".
+- KAN-14631, `stop-lan.spec.ts`, "a refusal that names an unknown key holds only the ordinary path, at that address, for 10 s":
+  that wait no longer outlives its press, so the next press dials the ordinary path afresh. Now "a refusal that names an
+  unknown key holds only the ordinary path, at that address, for the rest of that press: the next press dials it afresh".
+- KAN-14631, `stop-lan.spec.ts`, "where the dial meets another printer, that address is not dialled again (KAN-14048)":
+  a dial that met a printer which does not say who it is no longer holds back the plain stop there. Split in two: "where
+  the dial meets a printer that does not say who it is, that address is not dialled again, and the plain stop still goes
+  there", and "where the dial meets a printer saved here as another one, named at that address: no plain stop goes there".
+
 - KAN-14583, `new-identity-13215.spec.ts`, "Hazel is online in the account and a stranger has her old address: her card's stop never goes to the stranger":
   split in two. Being online in the account proves nothing in a press: an id saved nowhere here that answers at the card's
   saved address now gets the stop, whatever name it gives, is never "Stopped", and by another name the notice says that a

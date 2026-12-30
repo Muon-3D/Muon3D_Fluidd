@@ -14,7 +14,10 @@ export type Theme = 'light' | 'dark'
 
 export async function useAppearance (page: Page, theme: Theme) {
   await page.addInitScript((value: string) => {
-    try { localStorage.setItem('muon3d.appearance', value) } catch { /* about:blank */ }
+    try {
+      localStorage.setItem('muon3d.theme', JSON.parse(value).mode)
+      localStorage.setItem('muon3d.appearance', value)
+    } catch { /* about:blank */ }
   }, JSON.stringify({ mode: theme }))
   // Signed in, Control takes the theme from the account (GET /v1/me/ui-preferences, KAN-6124), not this browser's
   // copy, so a signed-in page asks for the same choice there. Registered last, it answers before the account fake.

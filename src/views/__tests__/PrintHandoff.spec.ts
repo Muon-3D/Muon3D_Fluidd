@@ -249,3 +249,10 @@ describe('Print hand-off target safety', () => {
     expect(vm.busy).toBe(false)
   })
 })
+
+it.each(['library', 'publication'])('sends the %s model and version to Control for slicing without starting anything', async key => {
+  const { vm } = mount({ [key]: 'part', version: '3', file: 'file' })
+  expect(vm.sliceTo).toEqual({ path: '/slice', query: { [key]: 'part', version: '3' } })
+  expect(mocks.upload).not.toHaveBeenCalled()
+  expect(mocks.start).not.toHaveBeenCalled()
+})

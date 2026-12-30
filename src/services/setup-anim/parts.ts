@@ -1,4 +1,4 @@
-import { SETUP_STEPS, nextSetupStep, type SetupStep } from './setup-anim'
+import type { SetupStep } from './setup-anim'
 
 /**
  * Which parts the printer says are missing, as the four setup steps (KAN-6012).
@@ -42,7 +42,9 @@ function steps (codes: unknown, into: Set<SetupStep>): void {
   }
 }
 
-const inOrder = (set: Set<SetupStep>): SetupStep[] => SETUP_STEPS.filter(s => set.has(s))
+// The reasons above follow the drawing order. Only the dialog needs the canvas code.
+const stepOrder = [...new Set(Object.values(STEP_OF))]
+const inOrder = (set: Set<SetupStep>): SetupStep[] => stepOrder.filter(s => set.has(s))
 
 /** The steps `action` is missing, in the order a person does them. Empty when the printer says nothing. */
 export function missingFor (status: unknown, action: PartsAction): SetupStep[] {
@@ -61,6 +63,3 @@ export function gateMissing (status: unknown): SetupStep[] {
   if (isObject(gate)) steps(gate.missing, out)
   return inOrder(out)
 }
-
-/** The step to draw: the first of those still missing. */
-export const stepToShow = (missing: SetupStep[]): SetupStep | null => nextSetupStep(missing)

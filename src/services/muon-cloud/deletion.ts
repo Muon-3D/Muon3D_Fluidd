@@ -1,8 +1,14 @@
-import Vue from 'vue'
+import type Vue from 'vue'
+import { observeMembership } from './menu-session'
 
 /** Shared by both console clients and the UI; never part of the printer's resettable store. */
-export const deletionState = Vue.observable<{ deleteAfter: number | null }>({ deleteAfter: null })
+export const deletionState: { deleteAfter: number | null } = { deleteAfter: null }
 let revision = 0
+
+/** The session can answer before the UI loads. Vue 2 observes this same object in place. */
+export function observeDeletionState (runtime: typeof Vue): void {
+  runtime.observable(deletionState)
+}
 
 export const deletionRevision = (): number => revision
 
@@ -26,6 +32,8 @@ export function observeDeletion (method: string, path: string, status: number, b
     if (date !== null) publish(date)
   } else if (status >= 200 && status < 300) {
     if (method === 'GET' && path === '/v1/me') {
+      // Both console clients pass only the current session's successful read here.
+      observeMembership(body.account, body.staff_roles, body.staff_role)
       publish(deletionDate(body.account?.deletion?.delete_after))
     } else if (method === 'POST' && path === '/v1/me/deletion/cancel') {
       clearDeletion()

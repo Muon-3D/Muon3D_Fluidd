@@ -3,6 +3,7 @@ import type VueRouter from 'vue-router'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { CANCEL_AFTER_MS, ASKS_FOR_MS, dismissStop, sendStop, stopState, useStopRoutes } from '@/services/control/emergency-stop'
 import { forgetAddresses, noteAnotherThere, noteSeen } from '@/services/control/connection-proof'
 import { noSocketOpens } from '../../../../tests/unit/nothing-answers'
 
@@ -114,6 +115,8 @@ describe('the stop of a page that waits for its printer', () => {
 // Every case of KAN-13412's table: what the page showed, what its address names by now, and who answers where it was. A stop
 // goes out without asking only to the address that the page's own entry still holds, or to a silent or locked one whose last
 // word was this printer's, or that the entry with its key still holds and where nobody was heard.
+// A forgotten entry without an id counts as a printer saved without one: nothing heard before the press holds back its silent
+// or locked address. Nothing there is ever called stopped.
 describe('where the stop of a waiting page is sent', () => {
   const MOVED = 'http://192.168.1.60'
   const ELSEWHERE = 'http://192.168.1.70'
@@ -124,6 +127,7 @@ describe('where the stop of a waiting page is sent', () => {
   let stops: string[] = []
 
   beforeEach(() => {
+    useStopRoutes(stopRoutes)
     forgetAddresses()
     stops = []
     Object.assign(who, { [MOVED]: 'this', [ELSEWHERE]: 'another' })
@@ -139,7 +143,10 @@ describe('where the stop of a waiting page is sent', () => {
       return new Response(JSON.stringify({ result }))
     }))
   })
-  afterEach(() => { vi.unstubAllGlobals() })
+  afterEach(() => {
+    useStopRoutes(null)
+    vi.unstubAllGlobals()
+  })
 
   /** Each way once. */
   async function press (): Promise<string[]> {
@@ -147,6 +154,22 @@ describe('where the stop of a waiting page is sent', () => {
     expect(target).toBeTruthy()
     await Promise.all(stopRoutes.ways(target!).map(w => w.send(new AbortController().signal, { sent () {}, refused () {} } as never).catch((): null => null)))
     return [...new Set(stops)]
+  }
+  /** A whole press, to its end: every phase the notice went through. */
+  async function noticeOfAPress (): Promise<string[]> {
+    vi.useFakeTimers()
+    try {
+      const phases: string[] = []
+      sendStop(stopRoutes.pagePrinter() ?? null)
+      for (let at = 0; at < ASKS_FOR_MS + CANCEL_AFTER_MS; at += 100) {
+        await vi.advanceTimersByTimeAsync(100)
+        phases.push(stopState.phase)
+      }
+      return phases
+    } finally {
+      dismissStop()
+      vi.useRealTimers()
+    }
   }
   const another = (keys: Partial<InstanceConfig> = {}) => saved(NAME, ELSEWHERE, { savedAt: 9, ...keys })
   const cases: Array<[string, (e: InstanceConfig) => InstanceConfig[]]> = [
@@ -157,6 +180,8 @@ describe('where the stop of a waiting page is sent', () => {
     ['another without one', () => [another()]],
     ['two others', () => [another(), another({ endpointId: NEWT })]]
   ]
+  /** Every answer but another printer's. */
+  const NOT_ANOTHER: Answer[] = ['this', 'silent', 'locked']
   /** By case: the answers at the old address with which a stop goes there. */
   const goes: Record<'with' | 'without', Record<string, Answer[]>> = {
     // KAN-14048: silent or locked, the home address the entry itself still holds gets the stop where nobody was heard yet.
@@ -164,8 +189,9 @@ describe('where the stop of a waiting page is sent', () => {
     // (KAN-14344). Only this entry is saved at that address.
     with: { nothing: ['this'], 'the same entry': ANSWERS, 'another with a key': ['this'], 'another without one': ['this'], 'two others': ['this'] },
     // The entry still holds that address: it always gets the stop. Another entry with this very name and serial is no other
-    // printer by that: a stop goes there, though never to that entry's address or by its key.
-    without: { nothing: ['this'], 'the same entry': ANSWERS, 'another with a key': ['this'], 'another without one': ['this'], 'two others': ['this'] }
+    // printer by that: a stop goes there, though never to that entry's address or by its key. Forgotten, silent or locked, the
+    // old address gets it too.
+    without: { nothing: NOT_ANOTHER, 'the same entry': ANSWERS, 'another with a key': NOT_ANOTHER, 'another without one': NOT_ANOTHER, 'two others': NOT_ANOTHER }
   }
   for (const key of ['with', 'without'] as const) {
     for (const [named, now] of cases) {
@@ -177,10 +203,16 @@ describe('where the stop of a waiting page is sent', () => {
         who[OFFICE] = answer
         const there = named === 'the same entry, moved' ? [MOVED] : goes[key][named].includes(answer) ? [OFFICE] : []
         expect(await press()).toEqual(there)
+        if (key === 'without' && !named.startsWith('the same entry') && (answer === 'silent' || answer === 'locked')) {
+          const phases = await noticeOfAPress()
+          expect(phases).toContain('failed')
+          expect(phases).not.toContain('stopped')
+        }
       })
     }
 
-    it.each(['silent', 'locked'] as const)(`${key} a key, forgotten and %s: only if it was the last to say who it is there`, async answer => {
+    const forgotten = key === 'with' ? 'only if it was the last to say who it is there' : 'also where another was heard there last'
+    it.each(['silent', 'locked'] as const)(`${key} a key, forgotten and %s: ${forgotten}`, async answer => {
       const entry = saved(NAME, OFFICE, { savedAt: 5, ...(key === 'with' ? { endpointId: MAPLE } : { stopId: MAPLE }) })
       instances(entry)
       waitOn(entry)
@@ -190,9 +222,26 @@ describe('where the stop of a waiting page is sent', () => {
       expect(await press()).toEqual([OFFICE])
       stops = []
       noteAnotherThere(OFFICE)
-      expect(await press()).toEqual([])
+      expect(await press()).toEqual(key === 'with' ? [] : [OFFICE])
+      if (key === 'without') {
+        const phases = await noticeOfAPress()
+        expect(phases).toContain('failed')
+        expect(phases).not.toContain('stopped')
+      }
     })
   }
+
+  it('without a key, forgotten: one saved here as another printer names itself at the address during the press, and nothing is sent there', async () => {
+    const entry = saved(NAME, OFFICE, { savedAt: 5 })
+    instances(entry)
+    waitOn(entry)
+    instances(saved('Newt · EAD9', ELSEWHERE, { savedAt: 9, endpointId: NEWT }))
+    who[OFFICE] = 'another'
+    const phases = await noticeOfAPress()
+    expect(stops).toEqual([])
+    expect(phases).toContain('failed')
+    expect(phases).not.toContain('stopped')
+  })
 
   it.each([
     ['the same name', NAME, [OFFICE]],

@@ -1,3 +1,4 @@
+import { liveHeater } from '@/services/heater'
 import { Component, Mixins } from 'vue-property-decorator'
 import ControlMixin from './control'
 import DevGuardMixin from './dev-guard'
@@ -297,7 +298,6 @@ export default class MaintenanceMixin extends Mixins(ControlMixin, DevGuardMixin
       planFromSettings(settings?.mesh_min, settings?.mesh_max, probeCount(settings?.probe_count))
     ])
     const layout = meshLayout(plan ? plan.map(([x, y]) => ({ x, y })) : points)
-    const bed = this.$store.state.printer.printer.heater_bed
     return {
       points,
       plan,
@@ -308,7 +308,8 @@ export default class MaintenanceMixin extends Mixins(ControlMixin, DevGuardMixin
         total: plan ? plan.length : null,
         homingTouches: homingTouches(touches),
         homedAtStart: !(running.check?.homeFirst ?? !this.allHomed),
-        bed: bed ? { temperature: bed.temperature, target: bed.target } : null
+        bed: liveHeater(this.$store, 'heater_bed'),
+        words: this
       })
     }
   }

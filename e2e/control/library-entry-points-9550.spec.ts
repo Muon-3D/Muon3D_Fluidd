@@ -42,7 +42,8 @@ test('the /library route still loads when opened directly', async ({ page }) => 
   await page.goto('/library', { waitUntil: 'commit' })
   await ready(page)
   await expect(page).toHaveURL(/\/library$/)
-  await expect(page).toHaveTitle('Control · Library')
+  // The printer that is open is printing: its progress stands first, on every page, as it did in the tab's icon.
+  await expect(page).toHaveTitle(/^\d+% · Control · Library$/)
   await expect(page.getByTestId('library-page')).toBeVisible()
 })
 
@@ -52,7 +53,7 @@ test.describe('printer-hosted Control', () => {
   test('Printers header and signed-in account menu omit the embedded Library', async ({ page }) => {
     await page.goto('/')
     await ready(page)
-    await expect(page.getByTestId('header-brand')).toBeVisible()
+    await expect(page.getByTestId('suite-selector')).toBeVisible()
     await expect(page.locator('.app-header a[href^="/library"]')).toHaveCount(0)
     await page.getByTestId('account').click()
     await expect(page.getByTestId('account-manage')).toBeVisible()

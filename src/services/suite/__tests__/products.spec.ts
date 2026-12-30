@@ -1,22 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, suiteProducts, suiteStaffProducts } from '../products'
+import { ANDROID_STORE_URL, appLinkFor, CONTROL_ROUTES, LIBRARY_URL } from '../products'
+import { productsFor, staffProducts } from '../header'
 import list from '../muon-products.json'
 
 describe('suite products', () => {
   it('everybody gets the live products in the shared order, the Store among them', () => {
-    expect(suiteProducts('').map(p => p.id)).toEqual(['control', 'library', 'slicer', 'design', 'store'])
-    expect(suiteProducts('').find(p => p.id === 'store')).toMatchObject({ name: 'Store', kind: 'external', href: 'https://muon3d.com/' })
+    expect(productsFor().map(p => p.id)).toEqual(['control', 'library', 'design', 'slicer', 'store'])
+    expect(productsFor().find(p => p.id === 'store')).toMatchObject({ name: 'Store', address: 'https://muon3d.com/' })
   })
 
-  it('Control and Slicer are pages of Control, the others open their own sites', () => {
-    expect(suiteProducts('').filter(p => p.kind === 'route').map(p => p.href)).toEqual(['/', '/slice'])
+  it('only Control stays local, the others open their own sites', () => {
+    expect(CONTROL_ROUTES).toEqual({ control: '/' })
+    expect(productsFor().find(p => p.id === 'slicer')?.address).toBe('https://slicer.muon3d.com/')
   })
 
   it('staff products by access, and nothing that has no address yet', () => {
+    const suiteStaffProducts = (role: string | null) => productsFor(staffProducts(undefined, role)).filter(p => !productsFor().includes(p))
     expect(suiteStaffProducts(null)).toEqual([])
     expect(suiteStaffProducts('moderator').map(p => p.id)).toEqual(['admin'])
-    expect(suiteStaffProducts('admin').map(p => p.id)).toEqual(['admin', 'fleet'])
-    const offered = [...suiteProducts(''), ...suiteStaffProducts('admin')].map(p => p.id)
+    expect(suiteStaffProducts('admin').map(p => p.id)).toEqual(['fleet', 'admin', 'observability'])
+    const offered = [...productsFor(), ...suiteStaffProducts('admin')].map(p => p.id)
     for (const p of list.products.filter(p => p.address === null)) expect(offered).not.toContain(p.id)
   })
 

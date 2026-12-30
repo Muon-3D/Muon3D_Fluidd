@@ -8,28 +8,31 @@
     :data-selected="selected || ''"
     :data-view="zoomedIn ? 'screen' : topView ? 'top' : 'free'"
   >
-    <div
-      class="m1-parts__chips"
-      role="toolbar"
-      :aria-label="`${printerName}, 3D view: parts`"
-      @keydown="onKeys"
-    >
-      <button
-        v-for="(id, i) in ids"
-        :key="id"
-        ref="chips"
-        type="button"
-        class="m1-parts__chip"
-        :class="{ 'm1-parts__chip--on': selected === id }"
-        :data-tid="`m1-part-${id}`"
-        :aria-pressed="selected === id ? 'true' : 'false'"
-        :aria-label="`${names[id]}, ${facts[id]}`"
-        :tabindex="i === focusIndex ? 0 : -1"
-        @click="select(id)"
-        @focus="onChipFocus(id)"
+    <div class="m1-parts__bottom">
+      <slot name="status" />
+      <div
+        class="m1-parts__chips"
+        role="toolbar"
+        :aria-label="`${printerName}, 3D view: parts`"
+        @keydown="onKeys"
       >
-        {{ names[id] }}
-      </button>
+        <button
+          v-for="(id, i) in ids"
+          :key="id"
+          ref="chips"
+          type="button"
+          class="m1-parts__chip"
+          :class="{ 'm1-parts__chip--on': selected === id }"
+          :data-tid="`m1-part-${id}`"
+          :aria-pressed="selected === id ? 'true' : 'false'"
+          :aria-label="`${names[id]}, ${facts[id]}`"
+          :tabindex="i === focusIndex ? 0 : -1"
+          @click="select(id)"
+          @focus="onChipFocus(id)"
+        >
+          {{ names[id] }}
+        </button>
+      </div>
     </div>
 
     <!-- Looking straight down at the head: X and Y marked along the limits of its reach, in the printer's millimetres. -->
@@ -170,6 +173,7 @@
 </template>
 
 <script lang="ts">
+import { heaterText, liveHeater } from '@/services/heater'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
 import M1PartOptions from './M1PartOptions.vue'
@@ -359,13 +363,13 @@ export default class M1Parts extends Mixins(ControlMixin) {
   /** One live fact per part, as the label and the button name say it. */
   get facts (): Record<PartId, string> {
     const printer = this.$store.state.printer.printer
-    const deg = (t: unknown) => typeof t === 'number' ? `${Math.round(t)} °C` : '– °C'
+    const deg = (key: string) => heaterText(this, liveHeater(this.$store, key), 0).text
     const homed = ((printer.toolhead?.homed_axes as string | undefined) ?? '').length >= 3
     const mesh = (printer.bed_mesh?.profile_name as string | undefined) ?? ''
     const material = this.loadedMaterial
     return {
-      plate: `${deg(printer.heater_bed?.temperature)} · ${mesh ? 'mesh loaded' : 'no mesh'}`,
-      toolhead: `${deg(printer.extruder?.temperature)} · ${homed ? 'homed' : 'not homed'}`,
+      plate: `${deg('heater_bed')} · ${mesh ? 'mesh loaded' : 'no mesh'}`,
+      toolhead: `${deg('extruder')} · ${homed ? 'homed' : 'not homed'}`,
       filament: material ? material.name : 'No material loaded',
       screen: "The printer's own screen"
     }
@@ -1050,6 +1054,10 @@ export default class M1Parts extends Mixins(ControlMixin) {
     font-size: 12px;
   }
 
+  .m1-parts__bottom {
+    display: contents;
+  }
+
   .m1-parts__chips {
     position: absolute;
     left: 14px;
@@ -1094,6 +1102,38 @@ export default class M1Parts extends Mixins(ControlMixin) {
     &:focus-visible {
       outline: 2px solid #80d6d1;
       outline-offset: 2px;
+    }
+  }
+
+  @media (max-width: 599px) {
+    // Stack the stage status label above the part chips so narrow viewports and enlarged text never overlap.
+    .m1-parts--touch .m1-parts__bottom,
+    .m1-parts__bottom:has(.m1-parts__chips:focus-within) {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      pointer-events: none;
+
+      :deep(.ov-stage__chips) {
+        position: static;
+        align-self: flex-end;
+      }
+
+      .m1-parts__chips {
+        position: static;
+        max-width: 100%;
+      }
+    }
+
+    .m1-parts__chip {
+      height: auto;
+      min-height: 32px;
+      padding: 4px 12px;
     }
   }
 

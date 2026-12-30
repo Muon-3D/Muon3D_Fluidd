@@ -15,11 +15,11 @@ vi.mock('vue-router/composables', () => ({
 let shell: Wrapper<Vue>
 afterEach(() => { shell?.destroy() })
 
-async function open (staff_role?: string) {
+async function open (staff_role?: string, staff_roles?: readonly string[]) {
   const state = memberState()
   const fetch = vi.fn(async (path: string, init: RequestInit) => {
     const response = answer(state, path, init)
-    if (path === '/v1/me') return Response.json({ ...await response.json(), staff_role })
+    if (path === '/v1/me') return Response.json({ ...await response.json(), staff_role, staff_roles })
     return response
   })
   vi.stubGlobal('fetch', fetch)
@@ -31,15 +31,28 @@ async function open (staff_role?: string) {
   return { state, fetch }
 }
 
+// A missing list means an older console. An explicit empty list revokes
+// the old single role and must never put its staff links back on screen.
 it.each([
-  [undefined, []], ['staff', []], ['moderator', ['Admin']], ['admin', ['Admin', 'Fleet']]
-] as const)('uses the common product list and staff visibility for %s', async (role, more) => {
-  await open(role)
+  [undefined, undefined, []],
+  ['staff', undefined, []],
+  ['moderator', undefined, ['Admin']],
+  ['admin', undefined, ['Fleet', 'Admin', 'Observability']],
+  ['moderator', [], []],
+  ['admin', [], []],
+  ['admin', ['moderator'], ['Admin']],
+  ['admin', ['observer'], ['Admin', 'Observability']],
+  ['admin', ['staff'], ['Fleet', 'Admin', 'Observability']]
+] as const)('uses the common product list and staff visibility for %s with %j', async (role, roles, more) => {
+  await open(role, roles)
   const trigger = shell.get('[data-tid="suite-selector"]')
   await trigger.trigger('keydown', { key: 'ArrowDown', keyCode: 40 })
   const menu = shell.get('[data-tid="suite-menu"]')
   const links = menu.findAll('a')
-  expect(links.wrappers.map(link => link.get('strong').text())).toEqual(['Control', 'Library', 'Slicer', 'Design', 'Store', ...more])
+  const expected = ['Control', 'Library', 'Design', 'Slicer', 'Store', ...more]
+  expect(links.wrappers.map(link => link.get('.suite-menu__name').text())).toEqual(expected)
+  expect(links.wrappers.map(link => link.attributes('data-tid'))).toEqual(expected.map(name => 'suite-item-' + name.toLowerCase()))
+  expect(shell.findAll('[data-tid="suite-selector"]')).toHaveLength(1)
   expect(links.wrappers.every(link => link.attributes('href')!.startsWith('https://'))).toBe(true)
   expect(document.activeElement).toBe(links.at(0).element)
   await menu.trigger('keydown', { key: 'End' })

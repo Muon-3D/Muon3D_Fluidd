@@ -11,7 +11,7 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  * network what the app will need to know. The app itself (src/main.ts, many
  * times its size) is fetched beside it from the first byte of the page, and
  * the entry imports it when `muonAppMayStart` settles: after the first frame,
- * and once its styles are in. The first page's own script and styles are
+ * and once its styles have settled. The first page's own script and styles are
  * fetched along with it, by the address, instead of after the app has run.
  * Progress marks line up with loader.ts's setLoaderProgress.
  */
@@ -21,21 +21,37 @@ import type { OutputBundle, OutputChunk } from 'rollup'
  * and, through window.muonAssetRecovery, by the router's chunk-error handlers; tests evaluate this same text.
  *
  * One guarded recovery: refresh the service workers (short timeout), then reload on a cache-busting `_r` query
- * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab (it expires by itself, nothing clears it sooner); if
- * storage is unusable, or in dev, nothing reloads, so it can never loop. muonAssetRecovery returns false at once
+ * that is stripped again once the page is up. The tab must both reach handoff and wait out the 60 s stamp before
+ * another reload. If storage is unusable, or in dev, nothing reloads. muonAssetRecovery returns false at once
  * when it will not reload, else a promise (true once the reload has been issued).
  *
  * KAN-13866: `env.leave` gets the reload last of all, after the worker has had its time, so that a stop pressed meanwhile
- * counts too. The app gives it (asset-recovery.ts); the bootstrap's own `fail` has none, as no stop can run without the app.
+ * counts too. main.ts installs the same guard for bootstrap recovery as soon as app code can act.
  */
 export const assetRecoverySource = `
 var MUON_ASSET_KEY = 'muon.assetReload'
+var MUON_STARTUP_KEY = 'muon.startupReload'
 var MUON_ASSET_WINDOW_MS = 60000
+/* A download or Stay can leave this page here after beforeunload. A page in the back-forward cache waits for pageshow. */
+var MUON_LEAVE_MS = 5000
+var muonLeavingUntil = 0
+var muonPageHidden = false
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('beforeunload', function () { muonLeavingUntil = Date.now() + MUON_LEAVE_MS })
+  window.addEventListener('pagehide', function () { muonPageHidden = true })
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) { muonPageHidden = false; muonLeavingUntil = 0 }
+  })
+}
 function muonAssetRecovery (env) {
-  if (env.dev) return false
+  function wanted () {
+    return !muonPageHidden && Date.now() >= muonLeavingUntil && (!env.wanted || env.wanted())
+  }
+  if (env.dev || !wanted()) return false
   var now = env.now()
   try {
     var storage = env.getStorage()
+    if (storage.getItem(MUON_STARTUP_KEY)) return false
     var last = Number(storage.getItem(MUON_ASSET_KEY))
     if (last && Math.abs(now - last) < MUON_ASSET_WINDOW_MS) return false
     storage.setItem(MUON_ASSET_KEY, String(now))
@@ -59,16 +75,27 @@ function muonAssetRecovery (env) {
     var gone = false
     var go = function () {
       try {
+        if (!wanted()) return
         /* It may have waited: the 60 s count from the reload. */
-        env.getStorage().setItem(MUON_ASSET_KEY, String(env.now()))
+        var tab = env.getStorage()
+        tab.setItem(MUON_ASSET_KEY, String(env.now()))
+        /* A clean URL or a slow manual retry must not buy another automatic reload. */
+        tab.setItem(MUON_STARTUP_KEY, '1')
+        if (tab.getItem(MUON_STARTUP_KEY) !== '1') return
         var url = new URL(env.location.href)
         url.searchParams.set('_r', String(now))
         env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
         env.location.reload()
         gone = true
+        if (env.reloaded) env.reloaded()
       } catch (e) {}
     }
-    return Promise.resolve(env.leave ? env.leave(go) : go()).then(function () { return gone })
+    return Promise.resolve(env.leave ? env.leave(go, wanted) : go()).then(function () {
+      try {
+        if (!gone && storage.getItem(MUON_ASSET_KEY) === String(now)) storage.removeItem(MUON_ASSET_KEY)
+      } catch (e) {}
+      return gone
+    })
   })
 }
 function muonStripCacheBust (env) {
@@ -88,10 +115,21 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
 (function () {
   ${assetRecoverySource}
   var realEnv = function (leave) {
-    return { leave: leave, dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: navigator.serviceWorker, location: window.location, history: window.history, timeoutMs: 3000 }
+    var worker
+    try { worker = navigator.serviceWorker } catch (e) {}
+    return { leave: leave, dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: worker, location: window.location, history: window.history, timeoutMs: 3000 }
   }
-  window.muonAssetRecovery = function (leave) { return muonAssetRecovery(realEnv(leave)) }
-  muonStripCacheBust(realEnv())
+  /* Late main can install the router's preloadError listener before throwing.
+     With a loader, only fail() may recover until the handoff to Vue. Keep the
+     hook present so the router cannot fall back to its old reload path. */
+  var mounted = false
+  var startupReloadIssued = false
+  window.muonAssetRecovery = function (leave) {
+    if (startupReloadIssued || (loader && !mounted)) return false
+    return muonAssetRecovery(realEnv(leave))
+  }
+  /* A second stalled load can outlast the 60 s stamp. Remember how this document arrived. */
+  var recovered = muonStripCacheBust(realEnv())
   var ENTRY = ${JSON.stringify(entry)}
   var CSS = ${JSON.stringify(styles)}
   var PAGES = ${JSON.stringify(pages)}
@@ -117,18 +155,132 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
     var l = document.getElementById('muon-loader')
     if (l) l.classList.add('muon-loader--failed')
   }
-  function fail () {
-    var r = window.muonAssetRecovery()
-    if (r) { r.then(function (ok) { if (!ok) showError() }); return }
-    showError()
+  var root = document.getElementById('app')
+  var loader = document.getElementById('muon-loader')
+  /* Offering a retry does not cancel an import. Only handoff, exhausted
+     init or an issued reload closes this document to the arriving app. */
+  var waiting = true
+  /* The entry scrubs a sign-in return before main can use it. Remember only
+     that fact, so an automatic reload cannot discard the pending exchange. */
+  function signInReturn () {
+    var query = new URL(window.location.href).searchParams
+    return query.has('state') && query.has('code')
   }
+  var returning = loader && signInReturn()
+  var attempted = false
+  var resumed = false
+  var watchdog
+  /* Native imports and preloads expose completion, not byte events. The largest
+     raw module takes ~55 s at 256 kbit/s. Count silence between real milestones. */
+  function advance () {
+    if (!pending()) return
+    if (attempted) { resumed = true; return }
+    clearTimeout(watchdog)
+    watchdog = setTimeout(function () { fail(true) }, 60000)
+  }
+  function ownsPage () {
+    return window.muonStartup === startup && root && root === document.getElementById('app') &&
+      loader && loader === document.getElementById('muon-loader')
+  }
+  /* Only recovery waits out beforeunload. A one-shot import or sheet cannot wait. */
+  function pending () { return !!(waiting && !muonPageHidden && ownsPage()) }
+  /* The advice and retry link are siblings of the loader. Observe the whole
+     document through the worker/leave wait. Never handle the press itself. */
+  /* The loader can paint while the last part of the HTML is still in flight. */
+  var pressed = !!(navigator.userActivation && navigator.userActivation.hasBeenActive)
+  var inputs = ['pointerdown', 'touchstart', 'mousedown', 'keydown', 'click']
+  function onPress () { pressed = true; stopListening() }
+  function stopListening () {
+    inputs.forEach(function (type) { document.removeEventListener(type, onPress, true) })
+  }
+  /* A cached startup can still succeed offline. Only a reload needs a connection. */
+  var notice = document.querySelector('.muon-stuck__offline')
+  function networkChanged () {
+    if (notice && ownsPage()) notice.hidden = navigator.onLine !== false
+  }
+  function finish () {
+    if (!pending()) return false
+    waiting = false
+    clearTimeout(watchdog)
+    return true
+  }
+  var startup = window.muonStartup = {
+    pending: pending,
+    progress: advance,
+    mount: function () {
+      if (!finish()) return false
+      mounted = true
+      if (attempted) {
+        loader.classList.remove('muon-loader--failed')
+        var guidance = document.querySelector('.muon-stuck')
+        if (guidance) guidance.remove()
+      }
+      try { window.sessionStorage.removeItem(MUON_STARTUP_KEY) } catch (e) {}
+      stopListening()
+      if (notice) {
+        window.removeEventListener('offline', networkChanged)
+        window.removeEventListener('online', networkChanged)
+        notice.hidden = true
+      }
+      return true
+    },
+    giveUp: function () { if (finish()) manual() }
+  }
+  function manual () {
+    stopListening()
+    networkChanged()
+    if (ownsPage()) showError()
+  }
+  function fail (idle) {
+    if (!pending() || attempted) return
+    attempted = true
+    clearTimeout(watchdog)
+    if (recovered || returning || pressed) { manual(); return }
+    var href = window.location.href
+    var env = realEnv(function (go, wanted) {
+      /* Look up the guard after the worker wait, even if main arrived late. */
+      return startup.leave ? startup.leave(go, wanted) : go()
+    })
+    /* A real milestone during the worker or departure wait ends the silence.
+       A rejected import still needs recovery. */
+    env.wanted = function () {
+      return pending() && !(idle === true && resumed) && !pressed && navigator.onLine !== false && href === window.location.href
+    }
+    env.reloaded = function () {
+      startupReloadIssued = true
+      waiting = false
+      /* reload() can return without leaving. Allow late work after the same
+         grace period, with manual retry for a missed import. Keep attempted set. */
+      var retry = setTimeout(function () {
+        if (muonPageHidden || !ownsPage()) return
+        waiting = true
+        manual()
+      }, MUON_LEAVE_MS)
+      window.addEventListener('pagehide', function () { clearTimeout(retry) }, { once: true })
+    }
+    var r = muonAssetRecovery(env)
+    if (r) { r.then(function (ok) { if (!ok && pending()) manual() }); return }
+    manual()
+  }
+  if (pending()) inputs.forEach(function (type) { document.addEventListener(type, onPress, { capture: true, passive: true }) })
+  if (notice && pending()) {
+    window.addEventListener('offline', networkChanged)
+    window.addEventListener('online', networkChanged)
+    networkChanged()
+  }
+  advance()
+  /* The head now includes exactly the hints for this page. Ignore subsequent
+     background activity, including API retries and the loader animations. */
+  var hints = document.head.querySelectorAll('link[rel="modulepreload"], link[rel="preload"]')
+  for (var j = 0; j < hints.length; j++) hints[j].addEventListener('load', advance, { once: true })
+  if (window.__muonHostConfig) window.__muonHostConfig.then(function (config) { if (config) advance() })
   var boot = function () {}
   window.muonAppMayStart = new Promise(function (resolve) { boot = resolve })
   window.muonStartFailed = fail
-  import(ENTRY).catch(fail)
+  import(ENTRY).then(advance, fail)
   var went = false
   function go () {
-    if (went) return
+    if (went || !pending()) return
     went = true
     progress(0.15)
     if (!CSS.length) { progress(0.5); boot(); return }
@@ -138,10 +290,12 @@ const bootstrap = (entry: string, styles: string[], pages: FirstPage[]) => `<scr
       l.rel = 'stylesheet'
       l.crossOrigin = 'anonymous'
       var next = function () {
-        if (++done === CSS.length) { progress(0.5); boot() }
+        l.onload = l.onerror = null
+        advance()
+        if (pending() && ++done === CSS.length) { progress(0.5); boot() }
       }
-      l.onload = next
-      l.onerror = next
+      /* Wait for the sheet, but a definite error must not keep the app away. */
+      l.onload = l.onerror = next
       l.href = href
       document.head.appendChild(l)
     })

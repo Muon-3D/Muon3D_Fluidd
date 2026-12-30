@@ -2,8 +2,10 @@ import type { Page, Request, Route } from '@playwright/test'
 
 const PREFIX = '/v1/help'
 const REQUEST_ID = 'hr_aaaaaaaaaaaaaaaa'
-const NOW = '2026-12-02T10:00:00Z'
-const VERIFIED_ON = '2026-11-21'
+const start = Date.now()
+const NOW = new Date(start).toISOString()
+const VERIFIED_ON = new Date(start - 11 * 86_400_000).toISOString().slice(0, 10)
+const due = new Date(start + 7 * 86_400_000)
 const SESSION_ID = 'as_workshop'
 const CLAIM_ID = 'W-7K2QD'
 const CLUSTER_ID = 'wifi'
@@ -24,7 +26,7 @@ const printer = {
   name: 'Workshop M1',
   model: 'M1',
   serial: 'M1-0417',
-  covered_until: '2027-03-14',
+  covered_until: new Date(start + 102 * 86_400_000).toISOString().slice(0, 10),
   in_warranty: true,
   open_claim_id: null as string | null
 }
@@ -152,17 +154,19 @@ const message = {
   at: NOW
 }
 
+const claimSteps = (assessing: boolean) => [
+  { key: 'received', at: NOW },
+  { key: 'assessing', at: assessing ? NOW : null },
+  { key: 'repair_or_replace', at: null, decision: null },
+  { key: 'shipped', at: null, tracking_url: null }
+]
+
 const claim = {
   id: CLAIM_ID,
   state: 'assessing',
   printer: { name: printer.name, serial: printer.serial, covered_until: printer.covered_until },
   created_at: NOW,
-  steps: [
-    { key: 'received', at: NOW },
-    { key: 'assessing', at: NOW },
-    { key: 'repair_or_replace', at: null, decision: null },
-    { key: 'shipped', at: null, tracking_url: null }
-  ],
+  steps: claimSteps(true),
   waiting: null as { question: string, asked_at: string } | null,
   closed: null as { at: string, reason: string } | null
 }
@@ -173,7 +177,7 @@ const adminClaim = {
   printer: { id: printer.printer_id, name: printer.name, serial_masked: 'M1-••17' },
   state: claim.state,
   waiting: false,
-  sla: { due_at: '2026-12-09T17:00:00Z', state: 'ok', label: 'Due 9 Dec' },
+  sla: { due_at: due.toISOString(), state: 'ok', label: 'Due ' + due.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) },
   created_at: claim.created_at
 }
 
@@ -360,7 +364,7 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
         ...state.claim,
         state: 'received',
         created_at: NOW,
-        steps: claim.steps.map(step => ({ ...step, at: step.key === 'received' ? NOW : null })),
+        steps: claimSteps(false),
         waiting: null,
         closed: null
       }

@@ -6,6 +6,10 @@ import { Globals } from '@/globals'
 import type { ConsoleEntry, ConsoleFilter, ConsoleState, PromptDialogItemButton, PromptDialogItem } from './types'
 import { compileFilter as compileExpression } from '@/services/console/settings'
 
+// Readers watch the log for appends and replacements. Recorded lines never change.
+// Freeze a copy so Vue skips their individual fields and the sender still owns its data.
+const recorded = (entry: ConsoleEntry) => Object.freeze({ ...entry })
+
 export const mutations: MutationTree<ConsoleState> = {
   /**
    * Reset state
@@ -25,7 +29,7 @@ export const mutations: MutationTree<ConsoleState> = {
     while (state.console.length >= Globals.CONSOLE_HISTORY_RETENTION) {
       state.console.shift()
     }
-    state.console.push(entry)
+    state.console.push(recorded(entry))
   },
 
   /**
@@ -33,7 +37,7 @@ export const mutations: MutationTree<ConsoleState> = {
    */
   setAllEntries (state, payload: ConsoleEntry[]) {
     state.consoleEntryCount = payload.length
-    state.console = payload
+    state.console = payload.map(recorded)
   },
 
   setResetPromptDialog (state, payload: string) {
@@ -63,7 +67,7 @@ export const mutations: MutationTree<ConsoleState> = {
    * Defines the list of available commands
    */
   setGcodeHelp (state, payload) {
-    Vue.set(state, 'gcodeHelp', payload)
+    Vue.set(state, 'gcodeHelp', Object.freeze({ ...payload }))
   },
 
   /**

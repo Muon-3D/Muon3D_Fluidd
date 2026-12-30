@@ -1,3 +1,5 @@
+import { beginDownload, cancelDownload } from '@/services/gcode-preview/download'
+import { currentPrinterGeneration } from '@/services/printer-pages/generation'
 import type { AppFile, FilesUpload, AppFileThumbnail, KlipperFileMeta } from '@/store/files/types'
 import Vue from 'vue'
 import { Component } from 'vue-property-decorator'
@@ -110,30 +112,40 @@ export default class FilesMixin extends Vue {
     )
   }
 
-  /**
-   * Loads a gcode file and parses for the gcode-viewer.
-   */
+  beforeDestroy () {
+    this.cancelGcodeDownload()
+  }
+
+  cancelGcodeDownload () {
+    cancelDownload(this.$store?.state.gcodePreview, this)
+  }
+
+  /** The selected file takes priority over the live view, including while confirming. */
   async getGcode (file: AppFile) {
-    const sizeInMB = file.size / 1024 / 1024
-
-    const result = (
-      sizeInMB < 100 ||
-      await this.$confirm(
-        this.$t('app.gcode.msg.confirm', {
-          filename: file.filename,
-          size: this.$filters.getReadableFileSizeString(file.size)
-        }).toString(), {
-          title: 'Load a large file?',
-          buttonTrueText: 'Load it'
-        })
-    )
-
-    if (result) {
+    const api = this.apiUrl
+    const generation = currentPrinterGeneration()
+    this.$store.dispatch('gcodePreview/terminateParserWorker')
+    const { request, finish } = beginDownload(this.$store.state.gcodePreview, this)
+    const current = () => !request.signal.aborted && generation === currentPrinterGeneration() && this.apiUrl === api
+    try {
+      if (file.size >= 100 * 1024 * 1024) {
+        const ok = await this.$confirm(
+          this.$t('app.gcode.msg.confirm', {
+            filename: file.filename,
+            size: this.$filters.getReadableFileSizeString(file.size)
+          }).toString(), {
+            title: 'Load a large file?',
+            buttonTrueText: 'Load it'
+          })
+        if (!ok || !current()) return
+      }
       const path = file.path ? `gcodes/${file.path}` : 'gcodes'
-      return await this.getFile<string>(file.filename, path, file.size, {
-        responseType: 'text',
-        transformResponse: [v => v]
-      })
+      const response = await this.getFile<ArrayBuffer>(file.filename, path, file.size, { responseType: 'arraybuffer' }, request)
+      if (current()) return response
+    } catch (error) {
+      if (current()) throw error
+    } finally {
+      finish()
     }
   }
 
@@ -142,13 +154,12 @@ export default class FilesMixin extends Vue {
    * @param filename The filename to retrieve
    * @param path The path to the file
    */
-  async getFile<T = any> (filename: string, path: string, size = 0, options?: AxiosRequestConfig) {
+  async getFile<T = any> (filename: string, path: string, size = 0, options?: AxiosRequestConfig, controller?: AbortController) {
+    const abortController = controller ?? new AbortController()
     // Sort out the filepath
     const filepath = path ? `${path}/${filename}` : filename
 
     try {
-      const abortController = new AbortController()
-
       // Add an entry to vuex indicating we're downloading a file.
       this.$store.dispatch('files/updateFileDownload', {
         filepath,
@@ -159,40 +170,44 @@ export default class FilesMixin extends Vue {
         abortController
       })
 
-      const response = await httpClientActions.serverFilesGet<T>(filepath, {
-        ...options,
-        signal: abortController.signal,
-        onDownloadProgress: (event: AxiosProgressEvent) => {
-          if (abortController.signal.aborted) {
-            return
+      const report = (event: Pick<AxiosProgressEvent, 'loaded' | 'progress' | 'rate' | 'total'>) => {
+        if (abortController.signal.aborted) return
+        const progress = event.progress ?? (size > 0 ? event.loaded / size : 0)
+        if (event.total) size = event.total
+        this.$store.dispatch('files/updateFileDownload', {
+          filepath, loaded: event.loaded, size, percent: Math.round(progress * 100), speed: event.rate ?? 0
+        })
+      }
+      const config = { ...options, signal: abortController.signal, onDownloadProgress: report }
+      if (controller && isTransportApiUrl(this.apiUrl)) {
+        // Keep the authenticated adapter and its refusal handling. Request a
+        // stream so its progress shim doesn't join a second copy on the page.
+        const response = await httpClientActions.serverFilesGet<ReadableStream<Uint8Array>>(filepath, { ...config, responseType: 'stream' })
+        const start = performance.now()
+        let last = start
+        let loaded = 0
+        const update = () => report({ loaded, rate: loaded * 1000 / Math.max(1, performance.now() - start) })
+        const stream = response.data.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+          transform (chunk, output) {
+            loaded += chunk.length
+            if (performance.now() - last >= 100) {
+              last = performance.now()
+              update()
+            }
+            output.enqueue(chunk)
           }
-
-          const progress = event.progress ?? (
-            size > 0
-              ? event.loaded / size
-              : 0
-          )
-
-          const payload: any = {
-            filepath,
-            loaded: event.loaded,
-            percent: Math.round(progress * 100),
-            speed: event.rate ?? 0
-          }
-
-          if (event.total) {
-            size = payload.size = event.total
-          }
-
-          this.$store.dispatch('files/updateFileDownload', payload)
-        }
-      })
-
-      abortController.abort()
+        }), { signal: controller.signal })
+        const data = await new Response(stream).arrayBuffer()
+        update()
+        return { ...response, data: data as T }
+      }
+      const response = await httpClientActions.serverFilesGet<T>(filepath, config)
+      if (!controller) abortController.abort()
 
       return response
     } finally {
-      this.$store.dispatch('files/removeFileDownload')
+      const active = this.$store.state.files?.download?.abortController
+      if (!active || active === abortController) this.$store.dispatch('files/removeFileDownload')
     }
   }
 

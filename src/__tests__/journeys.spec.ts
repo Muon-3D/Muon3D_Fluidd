@@ -70,10 +70,12 @@ function seedPrinter () {
   })
 }
 
+const connection = Vue.observable({ page: true, stale: false, banner: null as string | null, screen: null })
+
 const MountedApp = Vue.extend({
   extends: App,
   computed: {
-    connection: () => ({ page: true, stale: false, banner: null, screen: null }),
+    connection: () => connection,
     otherPrinterRoute: () => false,
     foreignPrinterRoute: () => false,
     deletionCloudView: () => false,
@@ -165,6 +167,43 @@ describe.sequential('Muon3D M1 journeys through the application router', () => {
     expect(palette.goCommands.find((command: any) => command.id === 'go-files').keys).toEqual(['G', 'F'])
     await go(`/${slug}/console`, '[data-tid="console-page"]', wrapper)
     await go(`/${slug}/configure`, '[data-tid="files-page"]', wrapper)
+  })
+
+  it('isolates the shell, keeping the header, reconnect line and camera exit outside the stale controls', async () => {
+    await go(`/${slug}/camera/toolhead`, '[data-tid="camera-stage"]', wrapper)
+    const root = document.documentElement
+    const change = (value: Element | null) => {
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value })
+      document.dispatchEvent(new Event('fullscreenchange'))
+    }
+    Object.defineProperty(root, 'requestFullscreen', { configurable: true, value: async () => change(root) })
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: async () => change(null) })
+    const toggle = '[data-tid="camera-stage-fullscreen"]'
+    const inert = (selector: string) => !!wrapper.get(selector).element.closest('[inert]')
+    const behind = ['.app-rail', '.app-page-header', '.footer']
+    try {
+      await wrapper.get(toggle).trigger('click')
+      await flush()
+      for (const selector of behind) expect(inert(selector), selector).toBe(true)
+      Object.assign(connection, { stale: true, banner: 'reconnecting' })
+      await flush()
+      expect(inert('.camera-stage__item')).toBe(true)
+      expect(inert('[data-tid="header-stop"]')).toBe(false)
+      expect(inert('[data-tid="connection-reconnecting"]')).toBe(false)
+      expect(inert(toggle)).toBe(false)
+      await wrapper.get(toggle).trigger('click')
+      await flush()
+      expect(inert('.camera-page')).toBe(true)
+      for (const selector of behind) expect(inert(selector), selector).toBe(false)
+    } finally {
+      change(null)
+      Object.assign(connection, { stale: false, banner: null })
+      Reflect.deleteProperty(root, 'requestFullscreen')
+      Reflect.deleteProperty(document, 'fullscreenElement')
+      Reflect.deleteProperty(document, 'exitFullscreen')
+      await flush()
+    }
+    expect(inert('.camera-page')).toBe(false)
   })
 
   it('refuses every viewer action on a managed printer without hiding capabilities', async () => {

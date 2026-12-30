@@ -78,6 +78,7 @@ const PRINTER_LIST = /^\/v1\/printers\/([^/]+)\/(shares|invites|links)$/
 
 /** The console's answer to one request: also used where a test serves the console at another address. */
 export async function answerConsole (route: Route, state: ConsoleState) {
+  const now = Math.floor(Date.now() / 1000)
   const request = route.request()
   const url = new URL(request.url())
   state.seen.push(`${request.method()} ${url.pathname}`)
@@ -102,7 +103,6 @@ export async function answerConsole (route: Route, state: ConsoleState) {
     }
   }
   if (request.method() === 'DELETE' && url.pathname === '/v1/me' && state.account.deletion !== undefined) {
-    const now = Math.floor(Date.now() / 1000)
     state.account.deletion = { requested_at: now, delete_after: now + 14 * 86_400 }
     return json(route, { ok: true, delete_after: state.account.deletion.delete_after })
   }
@@ -116,7 +116,7 @@ export async function answerConsole (route: Route, state: ConsoleState) {
       const body = request.postDataJSON() as { declared_age?: number, identity_public?: boolean }
       if (body.declared_age !== undefined) {
         const age = body.declared_age
-        state.identity = { ...state.identity, declared_age: age, declared_at: 1_790_000_000, can_community: true, can_public: age >= 18 }
+        state.identity = { ...state.identity, declared_age: age, declared_at: now, can_community: true, can_public: age >= 18 }
       }
       if (body.identity_public !== undefined) state.identity = { ...state.identity, identity_public: body.identity_public, revision: state.identity.revision + 1, projection_pending: true }
     }
@@ -135,8 +135,8 @@ export async function answerConsole (route: Route, state: ConsoleState) {
       approve_each: !!body.approve_each,
       max_uses: body.max_uses ?? null,
       uses: 0,
-      expires_at: secs[body.lifetime] ? 1_790_000_000 + secs[body.lifetime] : null,
-      created_at: 1_790_000_000,
+      expires_at: secs[body.lifetime] ? now + secs[body.lifetime] : null,
+      created_at: now,
       url: `https://muon3d.com/j/E2E-${body.lifetime}-${body.role}`
     }
     state.links[id] = [...(state.links[id] ?? []), made]
@@ -151,7 +151,7 @@ export async function answerConsole (route: Route, state: ConsoleState) {
   if (shareRoute && request.method() === 'POST') {
     const id = decodeURIComponent(shareRoute[1])
     const body = request.postDataJSON() as { email: string, role: string, ends_at: number | null }
-    const made = { id: `share-${body.email}`, printer_id: id, email: body.email, role: body.role, ends_at: body.ends_at ?? null, created_at: 1 }
+    const made = { id: `share-${body.email}`, printer_id: id, email: body.email, role: body.role, ends_at: body.ends_at ?? null, created_at: now }
     state.shares[id] = [...((state.shares[id] as Array<{ email: string }> | undefined) ?? []).filter(x => x.email !== body.email), made]
     return json(route, { share: made })
   }
@@ -165,7 +165,7 @@ export async function answerConsole (route: Route, state: ConsoleState) {
   if (inviteRoute && !inviteRoute[2] && request.method() === 'POST') {
     const id = decodeURIComponent(inviteRoute[1])
     const body = request.postDataJSON() as { email: string, role: string, ends_at: number | null }
-    const made = { id: `invite-${body.email}`, printer_id: id, email: body.email, role: body.role, ends_at: body.ends_at ?? null, created_at: 1 }
+    const made = { id: `invite-${body.email}`, printer_id: id, email: body.email, role: body.role, ends_at: body.ends_at ?? null, created_at: now }
     state.invites[id] = [...((state.invites[id] as Array<{ email: string }> | undefined) ?? []).filter(x => x.email !== body.email), made]
     return json(route, { invite: made }, 201)
   }
@@ -201,7 +201,8 @@ export async function answerConsole (route: Route, state: ConsoleState) {
       account: { ...state.account, display_name: state.account.name },
       endpoint_id: null,
       ...(state.staffRole === undefined ? {} : { staff_role: state.staffRole }),
-      staff_roles: [],
+      // as the console does it: both fields say the same (muon-console staff.rs, staff_roles_json)
+      staff_roles: state.staffRole === 'admin' ? ['staff'] : state.staffRole === 'moderator' ? ['moderator'] : [],
       beta: { member: false, since: null },
       orgs: [],
       passkey_prompt: 'hidden',

@@ -93,13 +93,25 @@ export async function declareFiles (request: SaveRequest): Promise<{ body: Versi
   return { body: { origin: request.origin, summary: request.summary, files }, bytes }
 }
 
+/**
+ * The item a save goes to. One with an editable design (Muon3D Design's) takes
+ * no version from the slicer: that version would hold only the 3MF, and the
+ * design could no longer be edited. The save is then a new item, made from it.
+ */
+async function saveTarget (client: LibraryClient, item: string | null): Promise<{ item: string | null, source: string | null }> {
+  if (!item) return { item: null, source: null }
+  const target = await client.item(item)
+  return target.cad_source_file_id || target.origin === 'design' ? { item: null, source: item } : { item, source: null }
+}
+
 /** Saves `request`: a new print, or a version of `request.item`. Progress counts only the bytes sent. */
 export async function saveToLibrary (client: LibraryClient, request: SaveRequest, onProgress?: (progress: SaveProgress) => void): Promise<Saved> {
   if (request.consent) await client.consent(request.consent)
+  const { item, source } = await saveTarget(client, request.item)
   const { body, bytes } = await declareFiles(request)
-  const created: Created = request.item
-    ? await client.createVersion(request.item, body)
-    : await client.createPrint({ name: cleanName(request.name), ...body })
+  const created: Created = item
+    ? await client.createVersion(item, body)
+    : await client.createPrint({ name: cleanName(request.name), ...body, ...(source ? { source_item: source } : {}) })
 
   const uploads = created.uploads ?? []
   const total = uploads.reduce((sum, u) => sum + (bytes.get(u.sha256)?.byteLength ?? 0), 0)

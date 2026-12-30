@@ -39,12 +39,7 @@ const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const two = (n: number) => String(n).padStart(2, '0')
 
 /** One initial for an avatar, from the name or the address. */
-export function initialsOf (name: string | null | undefined, email?: string | null): string {
-  const source = (name || '').trim() || (email || '').split('@')[0] || '?'
-  const words = source.split(/[\s._-]+/).filter(Boolean)
-  if (!words.length) return '?'
-  return Array.from(words[0])[0].toUpperCase()
-}
+export { initials as initialsOf } from '../suite/header'
 
 /** "11 Oct", with the year when it isn't this one. */
 export function dayText (seconds: number, now: number = Date.now()): string {

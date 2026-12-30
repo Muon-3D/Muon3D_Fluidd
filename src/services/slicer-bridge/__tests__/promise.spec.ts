@@ -65,3 +65,15 @@ describe('the Library promise and the slicer', () => {
     expect(service.calls.filter(call => call.path === '/v1/library/consent')).toEqual([])
   })
 })
+
+it('refuses a saved project larger than its listing and tells the page', async () => {
+  const service = fakeService()
+  store.setLibraryClient(service.client())
+  const readFailed = vi.fn()
+  const host = createFluiddLibrary({ showsWords: () => true, browse: vi.fn(), readFailed })
+  const saved = await host.save(save(null), { signal, onStep: vi.fn() })
+  const file = service.items.get(saved.item)!._versions[0].files[0]
+  service.stored.set(file.sha256, new Uint8Array(file.size_bytes + 1))
+  await expect(host.get(saved.item, saved.version, signal)).rejects.toBeDefined()
+  expect(readFailed).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('too large') }))
+})

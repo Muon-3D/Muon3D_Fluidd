@@ -189,12 +189,20 @@ describe('the base\'s screen', () => {
 
   it('says what the printer is doing, a print first', () => {
     expect(screenFrom(facts).status).toBe('idle')
+    expect(screenFrom({ ...facts, bed: { temperature: -25, target: 0 } })).toMatchObject({ status: 'idle', bedTemp: null })
+    expect(screenFrom({ ...facts, bed: { temperature: null, target: null, progress: 0, status: 'noPlate' } })).toMatchObject({ status: 'idle', bedTemp: null })
     expect(screenFrom({ ...facts, nozzle: { temperature: 100, target: 215 } }).status).toBe('heating')
     expect(screenFrom({ ...facts, homing: true, nozzle: { temperature: 100, target: 215 } }).status).toBe('homing')
     expect(screenFrom({ ...facts, probing: true, homing: true }).status).toBe('probing')
     expect(screenFrom({ ...facts, updating: true }).status).toBe('updating')
     expect(screenFrom({ ...facts, printState: 'printing', probing: true }).status).toBe('printing')
     expect(screenFrom({ ...facts, printState: 'paused' }).status).toBe('paused')
+  })
+
+  it('shows cooling on the home screen and never heats a missing reading from zero', () => {
+    expect(screenFrom({ ...facts, nozzle: { temperature: 51, target: 0 } }).status).toBe('cooling')
+    expect(screenFrom({ ...facts, bed: { temperature: NaN, target: 60 } })).toMatchObject({ status: 'unknown', bedTemp: null })
+    expect(screenFrom({ ...facts, nozzle: { target: 220 } }).status).toBe('unknown')
   })
 
   it('carries the job, its progress and the temperatures', () => {

@@ -7,10 +7,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  CloudError, REFRESH_KEY, TOKEN_KEY, bffLogout, bffSession, cloudApi, cookieModeEligible, ensureCookieMode, hasSession,
+  CloudError, REFRESH_KEY, TOKEN_KEY, bffLogout, bffSession, cloudApi, cookieModeEligible, ensureCookieMode, hasSession, noSessionKnown,
   resetCloudSessionStart, resetRefreshBackoff, sessionStamp, startCloudSession, storeRefreshToken, storeToken, storedRefreshToken, storedToken
 } from '../api'
 import { checkCentralSession } from '../centralLogin'
+import { forgetSessionAnswer } from '../session-answer'
 import { announceToOtherTabs, cookieMode, cookieSignedIn, markCookieSignedIn, markCookieSignedOut, resetCookieSession, sessionGeneration, setCookieMode } from '../session'
 import { confirmToken, confirmedAccountId, announceAccount, identityOf, SIGNED_OUT } from '../account-events'
 import { createAssertionCache } from '@/services/library/assertion'
@@ -65,6 +66,7 @@ beforeEach(() => {
   resetCookieSession()
   resetCloudSessionStart()
   resetRefreshBackoff()
+  forgetSessionAnswer()
   window.history.replaceState(null, '', '/')
 })
 afterEach(() => {
@@ -487,5 +489,32 @@ describe('start of a page', () => {
     expect(localStorage.getItem(REFRESH_KEY)).toBe(LEGACY.refresh)
     expect(storedToken()).toBe(LEGACY.access)
     expect(sessionStamp()).toBe(LEGACY.access)
+  })
+})
+
+describe('whether it is known that there is no sign-in here (KAN-14730)', () => {
+  const refused = () => json({ error: 'unauthorized' }, 401)
+  const offline = () => { throw new TypeError('Failed to fetch') }
+
+  it('answered "no session": it is known', async () => {
+    routes({ '/bff/capabilities': CAPABLE, '/v1/me': refused })
+    await startCloudSession()
+    expect(noSessionKnown()).toBe(true)
+  })
+
+  it.each([
+    ['the check of the session', { '/bff/capabilities': CAPABLE, '/v1/me': offline }],
+    ['the first question of all', { '/bff/capabilities': offline }]
+  ])('failed for lack of network at %s: in doubt', async (_, table) => {
+    routes(table)
+    await startCloudSession()
+    expect(noSessionKnown()).toBe(false)
+  })
+
+  it('answered before a change of network, and not asked since: in doubt', async () => {
+    routes({ '/bff/capabilities': CAPABLE, '/v1/me': refused })
+    await startCloudSession()
+    window.dispatchEvent(new Event('online'))
+    expect(noSessionKnown()).toBe(false)
   })
 })
