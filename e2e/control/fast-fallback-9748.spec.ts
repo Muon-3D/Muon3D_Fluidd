@@ -204,7 +204,11 @@ test('KAN-14835: the working relay survives a stale name and one address check',
   await expect.poll(() => calls.length).toBe(1)
   const before = page.url()
   await page.evaluate(() => { document.documentElement.dataset.continuity = 'same' })
-  await page.clock.fastForward(50000)
+  // Second by second, as it passes: a jump would leave the relay silent, and a relay that is lost ends the wait (KAN-14760).
+  for (let s = 0; s < 50; s++) {
+    await page.clock.runFor(1000)
+    await page.evaluate(() => 0)
+  }
   expect(probes).toHaveLength(0)
   await expect(temperature(page)).toBeVisible()
   await expect(page.getByTestId('connection-offline')).toHaveCount(0)
