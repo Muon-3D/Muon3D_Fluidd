@@ -1271,11 +1271,13 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     })
   })
 
-  it('knows that a print is not known while Klipper is not ready or says no state', () => {
-    const unknown = (klippyReady: boolean, state: string) => computed.printUnknown.get.call({ klippyReady, $store: { state: { printer: { printer: { print_stats: { state } } } } } })
+  it('knows that a print is not known while Klipper is not ready or says no state, and that a halted Klipper runs none', () => {
+    const unknown = (klippyReady: boolean, state: string, klippyFailure: string | null = null) =>
+      computed.printUnknown.get.call({ klippyReady, klippyFailure, $store: { state: { printer: { printer: { print_stats: { state } } } } } })
     expect(unknown(false, 'standby')).toBe(true)
     expect(unknown(true, '')).toBe(true)
     expect(unknown(true, 'standby')).toBe(false)
+    expect(unknown(false, 'printing', 'Klipper reports shutdown.')).toBe(false)
   })
 
   it.each([

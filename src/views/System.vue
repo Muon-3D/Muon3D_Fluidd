@@ -1028,9 +1028,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return null
   }
 
-  /** It isn't known whether a print is on the printer. */
+  /**
+   * It isn't known whether a print is on the printer. A Klipper that has halted (error or shutdown) runs no print: what
+   * it was printing is lost already, so that is known, and the restart that clears it asks nothing about a print.
+   */
   get printUnknown (): boolean {
-    return !this.klippyReady || !this.$store.state.printer?.printer?.print_stats?.state
+    if (!this.klippyReady) return !this.klippyFailure
+    return !this.$store.state.printer?.printer?.print_stats?.state
   }
 
   /** A print is known to be running or paused. */
