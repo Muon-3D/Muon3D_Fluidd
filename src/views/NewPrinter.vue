@@ -403,8 +403,11 @@ export default class NewPrinter extends Vue {
     if (this.normalPage) {
       if (await this.saysItself() && this.normalPage) this.$router.replace(this.normalPage).catch(() => undefined)
     } else if (this.route?.kind === 'origin') {
+      const lookup = this.lookup
       this.asking = true
-      this.asking = await moveToNormalPage()
+      const state = await this.readAgain()
+      const still = lookup === this.lookup && !lookup?.signal.aborted
+      this.asking = still && state?.state === 'complete' && await moveToNormalPage()
     }
   }
 

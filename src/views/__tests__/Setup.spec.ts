@@ -141,6 +141,36 @@ describe('the /setup page shell', () => {
     wrapper.destroy()
   })
 
+  it('the state came from the printer Control has open, and this one is not set up: the page stays', async () => {
+    client.get.mockImplementation(async () => { setupState.state = copy(newState); return setupState.state })
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+
+    expect(client.get).toHaveBeenCalledTimes(1)
+    expect(move).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('app.muon.setup.set_up.title')
+    expect(button(wrapper)).toBe(false)
+  })
+
+  it('it says nothing when it is asked once more: the page stays', async () => {
+    client.get.mockImplementation(async () => null)
+    setupState.state = copy(completeWithSkips)
+    await mount()
+    expect(client.get).toHaveBeenCalledTimes(1)
+    expect(move).not.toHaveBeenCalled()
+  })
+
+  it('a page left while the printer is asked does not move', async () => {
+    let answer!: (state: unknown) => void
+    client.get.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+    wrapper.destroy()
+    answer(copy(completeWithSkips))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(move).not.toHaveBeenCalled()
+  })
+
   describe('who is at the address, which the steps ask before a Wi-Fi password', () => {
     const says = (identity: object | null) => vi.stubGlobal('fetch', vi.fn(async () => {
       if (!identity) throw new TypeError('Failed to fetch')

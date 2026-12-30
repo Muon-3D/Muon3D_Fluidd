@@ -586,6 +586,35 @@ describe('a printer that is set up already', () => {
   const stop = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="setup-estop"]').exists()
   afterEach(() => { listed.page = null; hosted.route = null; client.get.mockImplementation(async () => null) })
 
+  describe('at the page\'s own address the printer is asked once more too', () => {
+    const own = { kind: 'origin', suffix: '8987' }
+    beforeEach(() => { setupState.local.droveSetup = false })
+
+    it('the state came from the printer Control has open, and this one is not set up: the page stays', async () => {
+      const fresh = { state: 'new', driver: null, printer: { name: 'Mallow', display: 'Mallow · 8987' } }
+      const { wrapper } = await open(own, done(), async () => { setupState.state = fresh as never; return fresh as never })
+      expect(listed.moves).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-tid="new-printer-rows"]').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="new-printer-moving"]').exists()).toBe(false)
+    })
+
+    it('it says nothing: the page stays', async () => {
+      const { wrapper } = await open(own, done(), async () => null as never)
+      expect(listed.moves).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-tid="new-printer-moving"]').exists()).toBe(false)
+    })
+
+    it('a page left meanwhile does not move', async () => {
+      const answers: Array<(state: unknown) => void> = []
+      const { wrapper } = await open(own, done(), () => new Promise<never>(resolve => { answers.push(resolve as never) }))
+      wrapper.destroy()
+      answers.forEach(answer => answer(done()))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(answers.length).toBeGreaterThan(1)
+      expect(listed.moves).not.toHaveBeenCalled()
+    })
+  })
+
   it('at the page\'s own address: moves to its own page', async () => {
     listed.moves.mockImplementationOnce(() => new Promise<boolean>(() => {}))
     const { wrapper } = await open({ kind: 'origin', suffix: '8987' })

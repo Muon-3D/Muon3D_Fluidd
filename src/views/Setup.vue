@@ -226,7 +226,9 @@ export default class Setup extends Vue {
     // Set up, and not by this visit: the page is no set-up's, and the printer's own page takes its place.
     if (this.visitIs === 'set-up-already' && !this.leaving) {
       this.leaving = true
-      this.leaving = await moveToNormalPage()
+      // The state is shared with the printer Control has open: this address says it once more before the page moves.
+      const state = await this.client.get()
+      this.leaving = !this.gone && state?.state === 'complete' && await moveToNormalPage()
     }
   }
 
@@ -241,6 +243,7 @@ export default class Setup extends Vue {
 
   /** Who answered at this address when the page opened. */
   private opened: Promise<Who> | null = null
+  private gone = false
 
   /**
    * Who is at this address now, asked before a Wi-Fi password: every printer has the same address on its own Wi-Fi. Where
@@ -369,6 +372,7 @@ export default class Setup extends Vue {
   }
 
   destroyed () {
+    this.gone = true
     document.removeEventListener('visibilitychange', this.comeBack)
     setupClient().stop()
     if (this.ticker !== null) window.clearInterval(this.ticker)
