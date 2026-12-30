@@ -579,20 +579,18 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await page.route(url => !url.href.startsWith(HOSTED), route => route.abort())
       await pressStop(page)
       const notice = page.getByTestId('stop-notice')
-      // Which of the words for a stop that is not confirmed, or did not go out, depends on how far the browser let it get.
-      const unsure = /The stop did NOT reach Boxwood( 367a)?\.|Boxwood( 367a)?'s stop is not confirmed\.|Boxwood( 367a)?: (not confirmed yet|nothing sent yet)\.|Couldn't send the stop to Boxwood( 367a)?\./
-      await expect(notice).toContainText(unsure, { timeout: 4000 })
+      // After 2 s: on its way, and what to do already.
+      await expect(notice).toContainText(/(nothing sent yet|not confirmed yet)\. Still trying\./i, { timeout: 4000 })
       await expect(notice).toContainText("Stop it on the printer's screen, or unplug it.")
-      // Past the longest a press is followed.
-      await page.waitForTimeout(11_000)
-      await expect(notice).toContainText(unsure)
-      await expect(notice).toContainText("Stop it on the printer's screen, or unplug it.")
+      await expect(notice).not.toContainText(/stopped/i)
+      // After 6 s: given up, in words.
+      await expect(notice).toContainText(/The stop did NOT reach Boxwood( 367a)?\./, { timeout: 12_000 })
+      await expect(notice).toContainText('Control has given up on this stop. It will not be sent later.')
       await expect(notice).not.toContainText(/stopped/i)
     } finally {
       release()
     }
   })
-
 })
 
 // KAN-14831: hold the real route across the first paint. Measure help separately from the eventual open.
