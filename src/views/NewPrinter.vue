@@ -15,8 +15,8 @@
       <!-- While the Bluetooth sheet is up, the sheet holds it. -->
       <setup-stop
         v-if="!btOpen"
-        class="new-printer__stop"
         :key="id"
+        class="new-printer__stop"
         :button="heldHere"
         :client="wayClient"
         :printer-id="wayId"
