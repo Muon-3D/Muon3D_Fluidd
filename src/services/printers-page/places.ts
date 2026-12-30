@@ -153,7 +153,10 @@ export function keepPlaces (shown: PrintersPage, now: PrintersPage, byState = fa
     const by = first.find(t => t.entry.key === tile.entry.key && is(t)) ?? first.find(is) ?? everywhere.find(is)
     if (!by || (pressed && !sameKind(tile, by, byState))) return tile
     const was = placed(tile)
-    return { ...by, key: tile.key, entry: withOlder(by.entry, tile.entry), ...(sameKind(was, by, byState) ? {} : { as: was }) }
+    // Expiry changes filter membership, even though the last reported state is unchanged.
+    // Keep the place, but let the label and action gate update under a press.
+    const sameFilter = !byState || !!was.stale === !!by.stale
+    return { ...by, key: tile.key, entry: withOlder(by.entry, tile.entry), ...(sameFilter && sameKind(was, by, byState) ? {} : { as: was }) }
   })
   return {
     ...shown,

@@ -135,7 +135,8 @@ describe('routes for a printer you do not own', () => {
     expect(directory.cloud).toEqual([])
     expect(directory.found.map(e => [e.name, e.health, e.linkedTo])).toEqual([
       ['Boxwood', 'online', 'other'],
-      ['Sloe', 'available', 'other']
+      // KAN-14831: the advert proves Bluetooth proximity, not a Wi-Fi response. Both routes remain offered.
+      ['Sloe', 'nearby', 'other']
     ])
     for (const found of directory.found) {
       const actions = methods.foundActions.call({ askAction: methods.askAction }, found) as CardAction[]
@@ -208,7 +209,10 @@ describe('a known printer is on the network before it is opened (KAN-2487)', () 
   }) as unknown as Parameters<typeof printerDirectory>[0]
 
   it('a saved printer the service finds beside this browser is on this network, not "Not found"', () => {
-    const [e] = printerDirectory(sources({ cloudNearby: [{ printerId: 'sloe-id', name: 'Sloe', model: 'M1', linked: true, localAddrs: ['192.168.1.30'] }] })).local
+    // KAN-14831: an address is a candidate until its identity answers.
+    const row = { printerId: 'sloe-id', name: 'Sloe', model: 'M1', linked: true, localAddrs: ['192.168.1.30'] }
+    expect(printerDirectory(sources({ cloudNearby: [row] })).local[0]).toMatchObject({ health: 'unconfirmed', detail: 'Not checked yet' })
+    const [e] = printerDirectory(sources({ cloudNearby: [{ ...row, identityAt: Date.now(), identityCheck: 'answered' }] })).local
     expect(e.health).toBe('available')
     expect(e.detail).toBe('On this network')
   })

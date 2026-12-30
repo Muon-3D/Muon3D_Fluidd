@@ -76,6 +76,11 @@ export interface LanLinkStatus {
 
 /** A printer the Muon3D service sees behind this browser's public address. */
 export interface CloudNearbyPrinter {
+  /** Only the local identity check writes this, for the lifetime of this list. */
+  identityAt?: number;
+  identityCheck?: 'checking' | 'answered' | 'silent';
+  /** Only from a matching printer identity, never inferred from account membership. */
+  setup?: string;
   access?: 'open' | 'locked' | 'yours';
   printerId: string;
   name: string;
@@ -93,6 +98,7 @@ export interface CloudNearbyPrinter {
 }
 
 export interface LanPrinter {
+  setup?: string;
   /** Identity for matching a LAN reply when older firmware omits the endpoint ID. */
   serial?: string;
   /** Duration of this search up to the first answer, never a later health refresh. */
@@ -179,6 +185,7 @@ export const discoveryState = Vue.observable({
   startedAt: 0,
   /** Last LAN answers survive the loss of a route, only for this browser session. */
   lastContact: {} as Record<string, number>,
+  lastJob: {} as Record<string, { idle: boolean, at: number }>,
   /** The network being swept now, for the progress line. */
   network: '' as string,
   /** How far the sweep of the networks is: addresses asked, of how many so far known to be asked. */
@@ -243,10 +250,17 @@ export function sameLanPrinter (lan: LanPrinter, printerId: string, name: string
 let nearbyAccount = 0
 /** Moves when the network changes, so a read begun on the old network is not taken for the new one. */
 let nearbyEpoch = 0
+// A saved page can use a read already under way. Explicit refreshes always start their own.
+let nearbyReads = 0
+// A saved page must never overwrite a later explicit refresh, even if the latter finishes first.
+let explicitRead = 0
 
 onAccountCleared(() => {
   const account = ++nearbyAccount
+  nearbyReads = 0
+  discoveryState.cloudFailed = false
   discoveryState.lastContact = {}
+  discoveryState.lastJob = {}
   discoveryState.cloud = []
   discoveryState.lastListed = []
   discoveryState.cloudAt = 0
@@ -262,11 +276,12 @@ export const NEARBY_WAIT_MS = 5000
 const watcher = new Vue()
 
 /** Resolves once the service's nearby list has been read, or after `ms`: a slow service never holds the page for good. */
-export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
-  if (discoveryState.cloudChecked) return Promise.resolve()
+export function nearbyKnown (ms = NEARBY_WAIT_MS, enough = () => false): Promise<void> {
+  const ready = () => discoveryState.cloudChecked || enough()
+  if (ready()) return Promise.resolve()
   return new Promise(resolve => {
     const done = () => { stop(); clearTimeout(timer); resolve() }
-    const stop = watcher.$watch(() => discoveryState.cloudChecked, checked => { if (checked) done() })
+    const stop = watcher.$watch(ready, checked => { if (checked) done() })
     const timer = setTimeout(done, ms)
   })
 }
@@ -330,16 +345,23 @@ function keepListed (rows: CloudNearbyPrinter[]) {
  * Asks the Muon3D service which printers, linked or not, share this browser's network, over IPv4 and, best effort,
  * IPv6 (KAN-9651). The IPv4 rows are shown as they arrive; the IPv6 ones are added when they do.
  */
-export async function refreshCloudNearby () {
+export async function refreshCloudNearby ({ ifUnknown = false } = {}) {
+  if (ifUnknown && (discoveryState.cloudChecked || nearbyReads)) return
+  nearbyReads++
+  const read = ifUnknown ? explicitRead : ++explicitRead
   const account = nearbyAccount
   // An answer that was on its way when the network changed describes the old network: it is dropped.
   const epoch = nearbyEpoch
-  const current = () => account === nearbyAccount && epoch === nearbyEpoch
+  const sameNetwork = () => account === nearbyAccount && epoch === nearbyEpoch
+  const current = () => sameNetwork() && (!ifUnknown || read === explicitRead)
   const over6 = nearbyOverIpv6()
   let rows4: NearbyRow[] = []
   try {
     const { printers } = await cloudApi.nearby()
-    if (!current()) return
+    if (!current()) {
+      if (sameNetwork()) nearbyReads--
+      return
+    }
     rows4 = printers
     discoveryState.cloud = printers.map(toCloudNearby)
     keepListed(discoveryState.cloud)
@@ -353,15 +375,21 @@ export async function refreshCloudNearby () {
       discoveryState.cloudFailed = true
     }
   } finally {
-    if (account === nearbyAccount) discoveryState.cloudChecked = true
+    if (current() && !ifUnknown) discoveryState.cloudChecked = true
   }
   const rows6 = await over6
-  if (!current() || !rows6.length) return
-  const known = new Set(discoveryState.cloud.map(p => p.printerId))
-  discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
-  keepListed(discoveryState.cloud)
-  discoveryState.cloudAt = Date.now()
-  for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
+  if (sameNetwork()) nearbyReads--
+  if (!current()) return
+  if (rows6.length) {
+    const known = new Set(discoveryState.cloud.map(p => p.printerId))
+    discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
+    keepListed(discoveryState.cloud)
+    discoveryState.cloudAt = Date.now()
+    for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
+  }
+  // KAN-14760: the saved page can use a route at once, but cannot rule one out on a
+  // failed read or while the second answer is still on its way.
+  if (ifUnknown && !discoveryState.cloudFailed) discoveryState.cloudChecked = true
 }
 
 /**
@@ -631,6 +659,14 @@ export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal): Prom
   }
 }
 
+/** A setup look uses the same slots and deadlines as every other identity read. */
+export async function setupIdentity (origin: string, signal?: AbortSignal): Promise<{ endpoint_id?: unknown, suffix?: unknown, setup?: unknown } | null | undefined> {
+  const ask = await untilAsk(new URL(origin).hostname, { signal, patience: PROBE_TIMEOUT_MS })
+  // No slot means no attempt. Reserve null for a failed request.
+  if (!ask) return undefined
+  return getJson(`${origin}/server/muon/identity`, ask, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }, PROBE_TIMEOUT_MS, signal).catch(() => null)
+}
+
 /** Asks one address whether it is a Muon3D printer. */
 export async function probe (at: Ask | string, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<LanPrinter | null> {
   const ask = typeof at === 'string' ? await untilAsk(at, { signal, patience: PROBE_TIMEOUT_MS }) : at
@@ -662,7 +698,7 @@ async function describe (host: string, identity: any, signal?: AbortSignal): Pro
   if (signal?.aborted) return null
   if (health) noteReading(endpointId, health.status?.state, health.checkedAt)
   const entry = identity.entry === 'open' ? 'open' as const : undefined
-  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), health: health ?? undefined }
+  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), ...(typeof identity.setup === 'string' ? { setup: identity.setup } : {}), health: health ?? undefined }
 }
 
 /**
@@ -839,8 +875,18 @@ export function lanAddresses (printer: LanPrinter): string[] {
   return printer.aliases?.length ? printer.aliases : [printer.host]
 }
 
+// Only a printer's explicit job state can support advice about interrupting power.
+function noteHealth (printer: LanPrinter, health: LanHealth) {
+  Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, health.checkedAt)
+  const id = printer.endpointId?.toLowerCase()
+  if (!id || discoveryState.lastJob[id]?.at > health.checkedAt) return
+  const state = health.status?.state
+  const idle = health.state === 'ready' && (state === 'standby' || state === 'idle')
+  Vue.set(discoveryState.lastJob, id, { idle, at: health.checkedAt })
+}
+
 function remember (printer: LanPrinter, sweep?: AbortController) {
-  if (printer.health) Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, printer.health.checkedAt)
+  if (printer.health) noteHealth(printer, printer.health)
   // One row per printer: the same EndpointId at another address is the same
   // printer, and keeps both addresses.
   const i = discoveryState.found.findIndex(p =>
@@ -1403,7 +1449,7 @@ export async function refreshSavedSecure (): Promise<void> {
       if (i >= 0) {
         // Every successful read refreshes the remembered last seen, which outlives the record if a later read fails.
         const known = discoveryState.found[i]
-        Vue.set(discoveryState.lastContact, known.endpointId || known.apiUrl, health.checkedAt)
+        noteHealth(known, health)
         discoveryState.found.splice(i, 1, { ...known, health })
         return
       }
@@ -1454,7 +1500,7 @@ export function refreshLanStatus (): Promise<void> {
   readingStatus = Promise.all(discoveryState.found.map(async p => {
     const health = await printerHealth(p.apiUrl)
     if (!health) return
-    Vue.set(discoveryState.lastContact, p.endpointId || p.apiUrl, health.checkedAt)
+    noteHealth(p, health)
     const i = discoveryState.found.findIndex(f => f.apiUrl === p.apiUrl)
     if (i >= 0) discoveryState.found.splice(i, 1, { ...discoveryState.found[i], health })
   })).then(() => {}).finally(() => { readingStatus = null })
@@ -1579,6 +1625,7 @@ export function lanLinkAvailability (link: LanLinkStatus, id?: string | null, em
  */
 export function invalidateCloudNearby () {
   nearbyEpoch++
+  nearbyReads = 0
   discoveryState.cloud = []
   discoveryState.lastListed = []
   discoveryState.cloudAt = 0

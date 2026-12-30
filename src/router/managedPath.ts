@@ -8,6 +8,8 @@
 const MANAGED_CONSOLE_PATHS = new Set<string>([
   '/admin',
   '/setup',
+  '/setup/find',
+  '/new',
   '/type',
   '/sign-in',
   '/sign-out',

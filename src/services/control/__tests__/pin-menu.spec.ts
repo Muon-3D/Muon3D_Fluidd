@@ -53,6 +53,22 @@ describe('where an open menu is held', () => {
     expect(place()).toEqual([70, 200, 236, 272])
   })
 
+  it('with no tall menu beside, below or above, it is a short one on the roomier side, never half over the dots', () => {
+    vi.stubGlobal('innerHeight', 420)
+    // The page's own rules hold the menu at 120 and more, so the room above is counted from there.
+    vi.stubGlobal('getComputedStyle', () => ({ top: '120px' }))
+    for (const at of [214, 262]) {
+      drawn(348, 120, 216, 240)
+      pinMenu(menu, { least: 72, avoid: [dots(402, at)] })
+      const [, top, , room] = place()
+      const shown = Math.max(top, 120)
+      const bottom = top + room
+      expect(bottom - shown).toBeGreaterThanOrEqual(96)
+      expect(shown >= at + 44 + 8 || bottom <= at - 8).toBe(true)
+      expect(bottom).toBeLessThanOrEqual(408)
+    }
+  })
+
   it('with no room to keep off, Emergency stop is still whole and on the screen', () => {
     drawn(70, 500, 236, 300)
     pinMenu(menu, { below: 100, least: 72, avoid: [dots(170, 460)] })

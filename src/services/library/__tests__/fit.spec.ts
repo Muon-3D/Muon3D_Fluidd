@@ -192,3 +192,10 @@ describe('when, and what happened last', () => {
     expect(versionLine({ summary: null, files: [] })).toBe('')
   })
 })
+
+it('KAN-14835: a retained print in the Library picker never says it is printing now', () => {
+  const reading = 'Paused 43%, 2 min. ago'
+  const row = targetRow({ id: 'p', name: 'M1', slug: 'p', active: false }, [setup()], m1(), { busy: 'part', reading })
+  expect(row.detail).toBe(reading)
+  expect(row.action).toBe('queue')
+})

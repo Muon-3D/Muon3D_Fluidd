@@ -32,11 +32,27 @@
       />
     </div>
     <div class="hcard__meta">
+      <div
+        v-if="tile.stale && !noAccess"
+        class="hcard__reading"
+      >
+        <tone-pill
+          :tone="pill.tone"
+          data-tid="card-state-pill"
+        >
+          {{ pill.label }}
+        </tone-pill>
+        <span
+          v-for="line in tile.heaterLines"
+          :key="line"
+        >{{ line }}</span>
+      </div>
       <div class="hcard__title">
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
         <tone-pill
+          v-if="!tile.stale || noAccess"
           :tone="pill.tone"
           data-tid="card-state-pill"
         >
@@ -64,7 +80,7 @@
           :facts="facts"
           :printer-key="tile.key"
           :hotspot-route="hotspotRoute"
-          :hide-offline-label="offline || tile.state === 'here'"
+          :hide-offline-label="offline || tile.state === 'here' || tile.state === 'unconfirmed'"
           @connect="connectIcon"
         />
       </div>
@@ -207,7 +223,8 @@ import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowAct
 import type Printers from '@/views/Printers.vue'
 import { sessionGone } from '@/services/connection/view'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
-import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { currentReading } from '@/util/last-reading'
+import { canResume, canStart, jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
@@ -226,6 +243,15 @@ function homeCardPath (entry: DirectoryEntry) {
   return entry.cloud ? printerPath(slugForCloudPrinter(entry.cloud)) : '/'
 }
 
+// Older firmware can answer without print stats. Start only opens the file list.
+function canOpenJobs (tile: PrinterTile) {
+  if (canStart(tile)) return true
+  if (tile.state !== 'ready' || tile.stale || tile.lastPrint || tile.job) return false
+  const { lan, cloud } = tile.entry
+  const status = lan?.health?.status ?? (cloud && cloudState.status[cloud.id])
+  return !!status?.reachable && !status.state
+}
+
 function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
   const entry = tile.entry
   const status = entry.cloud && cloudState.status[entry.cloud.id]
@@ -235,8 +261,8 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
   const facts = { ...connectionFacts }
   // Hosted Control can offer a secure LAN name even without a discovered host.
-  // That name is only evidence while a probe or the service's recent list says this browser is beside the printer.
-  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure' && (!!entry.beside || hasLiveLocalEvidence(entry))) connectionFacts.onThisNetwork = true
+  // A listing supplies a route to try, not a local answer.
+  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure' && hasLiveLocalEvidence(entry)) connectionFacts.onThisNetwork = true
   const live = liveRouteOf(entry)
   if (offline) {
     // The Connection menu reads connectionFacts: an Offline card offers no live relay or network route there either.
@@ -244,11 +270,12 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     Object.assign(facts, none)
     Object.assign(connectionFacts, none)
   }
+  const print = tile.state === 'printing' || tile.state === 'paused' ? tile.state : undefined
+  const current = offline ? 'offline' : print ?? (canOpenJobs(tile) ? 'idle' : 'offline')
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
-    state: offline || noAccess
-      ? 'offline'
-      : tile.state === 'printing' || tile.state === 'paused' ? tile.state : tile.state === 'ready' ? 'idle' : 'offline',
+    state: noAccess ? 'offline' : tile.lastPrint ?? current,
+    resumeBlocked: offline || !canResume(tile),
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
     hasConnection: true,
@@ -305,26 +332,107 @@ function cardMenuContext (
   const actions = entry.section === 'found' ? view.foundActions(entry) : view.actionsFor(entry)
   return {
     ...menuContext,
+    resumeBlocked: busy || menuContext.resumeBlocked,
     canAsk: actions.some(action => action.id === 'ask'),
     canReconnectBluetooth: !busy && !!id && card.facts.bluetoothSupported && !menuContext.bleLinkOpen && (
       card.facts.bluetoothPaired || !!rememberedName(id) ||
       actions.some(action => action.id === 'retry-bluetooth' && !action.disabled)
     ),
-    state: busy ? 'offline' : menuContext.state
+    state: busy && menuContext.state === 'idle' ? 'offline' : menuContext.state
   }
 }
 
-async function homePrint (tile: PrinterTile, action: 'pause' | 'resume' | 'cancel') {
+// Only this request expires. The connection may be shared with other commands.
+async function homePrint (view: CardActionHandlers, tile: PrinterTile, action: 'pause' | 'resume' | 'cancel') {
   const { lan, cloud } = tile.entry
   const path = `/printer/print/${action}`
-  const options = { method: 'POST' }
+  const local = lan && !tile.remote
+  const resume = action === 'resume'
+  const account = cloudState.account?.id
+  const started = Date.now()
+  const steady = performance.now()
+  const controller = new AbortController()
+  const { signal } = controller
+  let sent = false
+  let warned = false
+  let givenUp = false
+  const unconfirmed = `Resume for ${tile.name} is not confirmed. Check the printer.`
+  const sentLine = `${action === 'pause' ? 'Pause' : 'Cancel'} sent to ${tile.name}.`
+  const dropped = `Resume was not sent to ${tile.name}. Check the printer and try again.`
+  const tooLate = () => Date.now() - started >= 3000 || performance.now() - steady >= 3000
+  const valid = () => {
+    if (!resume) return true
+    if (signal.aborted || Date.now() < started || tooLate() ||
+        view.openingKey === tile.key || cloudState.account?.id !== account) return false
+    const status = local ? lan.health?.status : cloud && cloudState.status[cloud.id]
+    if (cloud) {
+      const current = cloudState.printers.find(p => p.id === cloud.id)
+      if (!current || cloudControlBlocked(current) || (status?.via === 'relay' && !current.online)) return false
+    }
+    return status?.state === 'paused' && status.reachable && currentReading(status.updatedAt)
+  }
+  const check = () => {
+    if (!valid()) {
+      controller.abort()
+      signal.throwIfAborted()
+    }
+  }
+  const sending = () => {
+    // The relay itself can still be dialling after cloudPrinterConnection resolves.
+    // Recheck here even if a suspended tab has not run its timer yet.
+    check()
+    sent = true
+    // On this network the browser may still be holding the request, so its deadline stays.
+    if (local) return
+    clearTimeout(timer)
+    if (!resume && tooLate()) warned = true
+    if (warned) view.notice = sentLine
+  }
+  let timer: ReturnType<typeof setTimeout>
+  const expired = new Promise<null>(resolve => {
+    timer = setTimeout(() => {
+      if (sent && !local) return
+      if (resume) {
+        givenUp = true
+        controller.abort()
+        resolve(null)
+      } else {
+        warned = true
+        view.notice = `Not sent yet, ${tile.name} isn't answering. Look at the printer.`
+      }
+    }, 3000)
+  })
+  const send = async () => {
+    check()
+    const options = { method: 'POST', signal }
+    if (local) {
+      sending()
+      return lanFetch(`${lan.apiUrl}${path}`, options)
+    }
+    if (!cloud) return null
+    const connection = await cloudPrinterConnection(cloud.id)
+    check()
+    return connection.fetch(path, options, undefined, sending)
+  }
   try {
-    const response = lan && !tile.remote
-      ? await lanFetch(`${lan.apiUrl}${path}`, options)
-      : cloud ? await (await cloudPrinterConnection(cloud.id)).fetch(path, options) : null
-    if (response?.ok) return null
-  } catch { /* report the same message when the route is unavailable */ }
-  return `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
+    const response = await Promise.race([send(), expired])
+    if (response?.ok) {
+      if (!warned) view.notice = null
+      else if (local) view.notice = sentLine
+      return
+    }
+    // The printer answered and refused: that much is known.
+    if (response) givenUp = false
+    else if (local && sent) givenUp = true
+  } catch {
+    // Report below. Without an answer, a request on this network may or may not have arrived.
+    if (local && sent) givenUp = true
+  } finally {
+    clearTimeout(timer!)
+  }
+  view.notice = resume && !sent
+    ? dropped
+    : resume && givenUp ? unconfirmed : `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
 }
 
 function confirmHomeRemoval (tile: PrinterTile, confirm: Vue['$confirm']) {
@@ -363,7 +471,7 @@ export interface HomeCardAction {
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'unlinking' | 'noticeLink' | 'account' | 'accountDialog' | 'notice' | 'detailsTile' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
+  'socketConnected' | 'printerPaused' | 'preferCardRoute' | 'openingKey' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntry, name = entry.name, printing = false) {
   const account = view.account
@@ -414,7 +522,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
   }
   switch (action.id) {
     case 'open': return view.openCardEntry(entry)
-    case 'start': return view.openCardEntry(entry, 'jobs')
+    case 'start': return canOpenJobs(tile) && view.openCardEntry(entry, 'jobs')
     case 'link':
       if (!tile.sharedBy && printerLinkState(entry) === 'link') return view.onFoundAction(entry, 'link')
       return
@@ -424,9 +532,13 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'resume': {
       if (cloudControlBlocked(entry.cloud)) return
       const command = action.id
+      if (command === 'resume' && !canResume(tile, view.openingKey === tile.key, view)) {
+        view.notice = `Resume was not sent to ${tile.name}. Try again once the printer answers.`
+        return
+      }
       return view.control(async () => {
         if (entry.active) return command === 'pause' ? view.pausePrint() : view.resumePrint()
-        view.notice = await homePrint(tile, command)
+        await homePrint(view, tile, command)
       })
     }
     case 'stop':
@@ -442,7 +554,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
           const current = cloudState.printers.find(p => p.id === entry.cloud?.id)
           if (!current || cloudControlBlocked(current)) return
         }
-        view.notice = await homePrint(tile, 'cancel')
+        await homePrint(view, tile, 'cancel')
       })
     case 'move':
       if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
@@ -619,6 +731,8 @@ export default class HomeCard extends Vue {
 
   get pill (): { label: string, tone: TileTone } {
     if (this.noAccess) return { label: 'No access', tone: 'warn' }
+    if (this.tile.stale) return cardStatePill(this.tile)
+    if (this.tile.state === 'unconfirmed') return cardStatePill(this.tile)
     if (this.busy) return { label: 'Connecting', tone: 'run' }
     if (this.offline) return { label: 'Offline', tone: 'off' }
     if (this.tile.state === 'unreachable') return unreachablePill(this.tile, this.reportedAt)
@@ -633,6 +747,7 @@ export default class HomeCard extends Vue {
   }
 
   get detail () {
+    if (this.tile.stale && !this.noAccess) return this.tile.detail
     return this.baseDetail + this.percentSuffix
   }
 
@@ -646,6 +761,7 @@ export default class HomeCard extends Vue {
   }
 
   get baseDetail () {
+    if (this.tile.state === 'unconfirmed') return this.tile.detail === this.tile.label ? '' : this.tile.detail
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) {
       const age = formatLastSeenAge(lastSeenSeconds(this.tile))
@@ -806,6 +922,30 @@ export default class HomeCard extends Vue {
       letter-spacing: -0.01em;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+  }
+
+  // In the bottom of the picture well so a dated reading never moves the next card.
+  .hcard__reading {
+    position: absolute;
+    top: 218px;
+    left: 14px;
+    right: 14px;
+    transform: translateY(-100%);
+    display: grid;
+    justify-items: start;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--m3d-surface);
+    color: var(--m3d-text-muted);
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+
+    .tone-pill {
+      height: auto;
+      min-height: 24px;
+      white-space: normal;
     }
   }
 

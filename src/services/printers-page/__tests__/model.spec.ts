@@ -701,3 +701,14 @@ it('uses the plate report on polled cards before the M1 temperature fallback', a
   expect(read('other')).toBe('Bed -25° Off')
   expect(STATUS_QUERY).toContain('m1_machine=faults,conditions')
 })
+
+it.each(['printing', 'paused', 'error'] as const)('KAN-14760: a new printer that reports %s shows that, not set-up', health => {
+  const found = entry('found:r', {
+    section: 'found',
+    health,
+    row: { key: 'r', name: 'Rowan', host: null, meta: '', status: '', linked: false, canLink: false, action: 'set-up' }
+  })
+  const page = printersPage(sources({ directory: { cloud: [], local: [], found: [found] } }))
+  expect(page.found[0].state).toBe(health)
+  expect(page.printingNow).toHaveLength(health === 'error' ? 0 : 1)
+})

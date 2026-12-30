@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "全新安装的 MuonOS {build} 可能会拒绝此更新。请使用 USB 闪存盘更新或联系 Muon3D 获取帮助。"
+    try: "仍要尝试"
+    usb: "建议通过 USB 更新"
+  last_state:
+    printing: "打印中"
+    paused: "已暂停"
+    ready: "空闲"
+    error: "错误"
+    reading: "{state}，{age}"
+  listing:
+    moved: "打印机可能更换了 Wi-Fi。"
+    restartIdle: "仅当打印机仍处于空闲状态时，才可关机后再开机。"
+    internet: "通过互联网在线，不在此网络中"
+    unchecked: "尚未检查"
+    checking: "正在检查"
+    silent: "从这里无法连接"
+    blocked: "本地访问被阻止"
+    permission: "需要授权"
+    unsupported: "此浏览器无法检查"
+    unsaved: "未保存的打印机"
+    title: "从这里无法连接到 {name}。"
+    hotspot: "打印机可能连接到了本设备尚未加入的热点。"
+    help: "将本设备连接到与打印机相同的 Wi-Fi。或者，在打印机屏幕上选择本设备使用的 Wi-Fi。也可以将打印机关联到你的帐户，随时随地打开它。"
   heater_state:
     unknown: "未知"
     noPlate: "无打印板"

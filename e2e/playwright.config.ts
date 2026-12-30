@@ -25,7 +25,7 @@ export default defineConfig({
   outputDir: '../test-results',
   timeout: 90_000,
   expect: { timeout: 15_000 },
-  // CI runs --shard=N/9 (8 Dec, KAN-9202; N/7 from 30 Nov, KAN-7507; N/6 from 14 Nov, KAN-2755), which cuts the test list into nine runs of equal COUNT
+  // CI runs --shard=N/11 (30 Dec, KAN-14842: at N/9 the last one was cut at 37 min with 46 tests not run; N/9 from 8 Dec, KAN-9202; N/7 from 30 Nov, KAN-7507; N/6 from 14 Nov, KAN-2755), which cuts the test list into eleven runs of equal COUNT
   // in file order (skipped tests count too), not equal time: the list is the desktop project then the phone project, each
   // in path order, so shard 4 now holds the end of desktop and the start of phone. Playwright first buckets tests by their worker options
   // (a worker-scoped test.use such as launchOptions puts a whole file in a bucket of its own, and every file with the same

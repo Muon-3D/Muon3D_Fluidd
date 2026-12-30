@@ -168,7 +168,7 @@ const mountApp = () => {
 // The router has already turned an old /#/setup address into /setup.
 // /type (KAN-9320) is bare the same way when the printer serves it (first-run set-up, before any sign-in); on the
 // console it needs the restored session for the encrypted route to the printer, so it runs the full init.
-if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?:\/|$)/.test(window.location.pathname) && !isHostedControl(window.location.hostname))) {
+if (/^\/(?:setup|new|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?:\/|$)/.test(window.location.pathname) && !isHostedControl(window.location.hostname))) {
   Vue.use(SocketPlugin, { url: '', store })
   mountApp()
 } else {

@@ -5,7 +5,7 @@ import list from './muon-products.json' with { type: 'json' }
 import menu from './staff-products.json' with { type: 'json' }
 import type { Mode } from './theme'
 
-export type Product = 'control' | 'account' | 'library' | 'design' | 'slicer' | 'admin' | 'fleet' | 'observability'
+export type Product = 'control' | 'account' | 'library' | 'discover' | 'design' | 'slicer' | 'admin' | 'fleet' | 'observability'
 export type Destination = Exclude<Product, 'account'> | 'store' | 'app'
 type Action = () => void
 interface Command { label: string, action: Action | string, id?: string }
@@ -35,10 +35,11 @@ export interface HeaderOptions {
   theme?: Mode
   choose?: (mode: Mode) => void
   share?: { action: Action, waiting: number }
-  /** A dormant phone app listing can show a scan target on a computer. */
+  /** The phone app listing can show a scan target on a computer. */
   scan?: (url: string) => void
 }
 
+const { library } = list
 const STAFF = menu.map(p => p.id)
 
 // Discovery only. A list supplied by a limited session is already filtered
@@ -93,6 +94,10 @@ function button (id: string, cls = '', ...children: (Node | string)[]) {
   b.type = 'button'
   b.dataset.tid = id
   return b
+}
+
+function copy (name: string, description: string) {
+  return el('span', 'mh-copy', el('b', 'suite-menu__name', name), ' ', el('small', 'suite-menu__description', description))
 }
 
 function row (id: string, label: string, href?: string) {
@@ -196,16 +201,17 @@ type Close = (back?: boolean) => void
 export function accountRows (host: HTMLElement, o: HeaderOptions, close: Close) {
   const { links, settings, shortcuts } = o
   let body = host
-  function item (id: string, label: string, path: string, to: string | Action) {
+  function item (id: string, label: string, path: string, to: string | Action, description = '') {
     const link = typeof to === 'string'
-    const r = row(id, label, link ? to : undefined)
+    const caption = description ? label + ' ' + description : label
+    const r = row(id, caption, link ? to : undefined)
     if (host.classList.contains('mh-rows')) r.tabIndex = 0
-    r.append(icon(path), el('span', '', label))
+    r.append(icon(path), description ? copy(label, description) : el('span', '', label))
     if (link && to === location.pathname) r.setAttribute('aria-current', 'page')
-    if (link && /^https?:/.test(to) && new URL(to).origin !== location.origin) away(r, label)
+    if (link && /^https?:/.test(to) && new URL(to).origin !== location.origin) away(r, caption)
     r.onclick = () => {
       if (!link) { close(); to() } else {
-        protect(r, label, o)
+        protect(r, caption, o)
         setTimeout(() => close(false))
       }
     }
@@ -214,7 +220,10 @@ export function accountRows (host: HTMLElement, o: HeaderOptions, close: Close) 
   }
 
   const control = list.products.find(p => p.id === 'control')!
-  const library = list.products.find(p => p.id === 'library')!
+  // Library owns its sign-in and continuation. Keep this destination fixed,
+  // including for signed-out visitors and hosts with their own models route.
+  const files = item('account-library', library.name, library.icon, library.address, library.description)
+  files.setAttribute('rel', 'noopener noreferrer')
   if (o.person) {
     if (o.person.expired && o.signIn) item('account-reconnect', 'Sign in again', paths.user, () => o.signIn?.())
     item('account-profile', 'My account', paths.user, links?.account || 'https://accounts.muon3d.com/account')
@@ -370,7 +379,7 @@ export function mountHeader (start: HTMLElement | null, end: HTMLElement | null,
         const link = !o.routes?.[key] && !scan
         const label = p.name + ' ' + p.description
         const r = row('suite-item-' + key, label, link ? href : undefined)
-        r.append(el('span', 'suite-menu__tile', icon(p.icon)), el('span', 'mh-copy', el('b', 'suite-menu__name', p.name), ' ', el('small', 'suite-menu__description', p.description)))
+        r.append(el('span', 'suite-menu__tile', icon(p.icon)), copy(p.name, p.description))
         if (current) {
           r.setAttribute('aria-current', 'page')
           r.append(icon(paths.check))
@@ -425,15 +434,17 @@ export function mountHeader (start: HTMLElement | null, end: HTMLElement | null,
     }
 
     function drawAccount (menu: HTMLElement) {
-      const p = o.person!
-      const name = el('b', '', p.name || p.email || 'Your account')
-      name.dataset.tid = 'account-card-name'
-      const card = el('div', 'mh-card', face(p), el('div', '', name, el('small', '', p.name ? p.email || '' : '')))
-      if (p.plan?.trim()) name.parentElement!.append(el('small', '', p.plan))
-      card.dataset.tid = 'account-card'
-      menu.append(card)
-      off = accountRows(menu, o, close).destroy
-      if (o.signOut) {
+      const p = o.person
+      if (p) {
+        const name = el('b', '', p.name || p.email || 'Your account')
+        name.dataset.tid = 'account-card-name'
+        const card = el('div', 'mh-card', face(p), el('div', '', name, el('small', '', p.name ? p.email || '' : '')))
+        if (p.plan?.trim()) name.parentElement!.append(el('small', '', p.plan))
+        card.dataset.tid = 'account-card'
+        menu.append(card)
+      }
+      off = accountRows(menu, p ? o : { product: o.product }, close).destroy
+      if (p && o.signOut) {
         const out = row('account-sign-out', 'Sign out')
         out.append(icon(paths.out), el('span', '', 'Sign out'))
         out.onclick = () => { leave(out) }
@@ -497,7 +508,7 @@ export function mountHeader (start: HTMLElement | null, end: HTMLElement | null,
       close(false)
       host.replaceChildren()
       if (products) {
-        const name = list.products.find(p => p.id === o.product)?.name || 'Account'
+        const name = o.product === 'library' ? library.name : list.products.find(p => p.id === o.product)?.name || 'Account'
         const lock = el('span', 'suite__lockup', el('span', 'suite__mark', 'MUON3D'), ' ', el('span', 'suite__rule'), el('span', 'suite__product', name))
         const arrow = icon(paths.down)
         arrow.classList.add('suite__chevron')
@@ -511,16 +522,17 @@ export function mountHeader (start: HTMLElement | null, end: HTMLElement | null,
         opener.dataset.account = 'signed-in'
         opener.setAttribute('aria-label', 'Account')
       } else {
-        if (o.person === null && o.signIn) {
-          opener = button('topbar-sign-in', 'mh-in', o.signingIn ? 'Signing in…' : 'Sign in')
-          opener.dataset.signIn = ''
-          opener.dataset.account = 'signed-out'
-          opener.disabled = !!o.signingIn
-          opener.onclick = () => o.signIn?.()
-          host.append(opener)
-          if (focused) opener.focus()
+        if (o.person !== null) return
+        if (o.signIn) {
+          const sign = button('topbar-sign-in', 'mh-in', o.signingIn ? 'Signing in…' : 'Sign in')
+          sign.dataset.signIn = ''
+          sign.dataset.account = 'signed-out'
+          sign.disabled = !!o.signingIn
+          sign.onclick = () => o.signIn?.()
+          host.append(sign)
         }
-        return
+        opener = button('topbar-more', 'mh-open', icon(paths.down))
+        opener.setAttribute('aria-label', 'Account menu')
       }
       opener.setAttribute('aria-haspopup', 'menu')
       opener.setAttribute('aria-expanded', 'false')

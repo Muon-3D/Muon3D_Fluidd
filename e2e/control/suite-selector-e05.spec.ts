@@ -241,11 +241,11 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')
     expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
-      ['control', 'library', 'design', 'slicer', 'store'].map(id => `suite-item-${id}`)
+      ['control', 'discover', 'design', 'slicer', 'app', 'store'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
-    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName('Library Models to print')
+    await expect(page.getByTestId('suite-item-discover')).toHaveAccessibleName('Discover Models to print')
     const { width, scroll, client } = await menu(page).evaluate(el => {
       if (!(el instanceof HTMLElement)) throw new Error('Expected the product menu container')
       return { width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth }
@@ -256,7 +256,7 @@ test.describe('cloud', () => {
       await document.fonts.ready
       return elements.map(el => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth }))
     })
-    expect(copy).toHaveLength(10)
+    expect(copy).toHaveLength(12)
     for (const { text, scroll, client } of copy) {
       expect(scroll, `Menu text fits: ${text}`).toBeLessThanOrEqual(client + 1)
     }
@@ -268,18 +268,18 @@ test.describe('cloud', () => {
       console.log(`Suite menu open: ${duration.toFixed(2)} ms`)
       expect(duration).toBeLessThan(100)
     }
-    // The phone app has no working address yet, so it isn't offered.
-    await expect(page.getByTestId('suite-item-app')).toHaveCount(0)
+    await expect(page.getByTestId('suite-item-app')).toHaveAccessibleName('Phone app Your printers on iPhone and Android')
+    await expect(page.getByTestId('suite-item-library')).toHaveCount(0)
     await expect(page.getByTestId('suite-item-store')).toHaveAttribute('href', 'https://muon3d.com/')
     await page.mouse.click(12, 500)
     await expect(menu(page)).toBeHidden()
   })
 
-  test('2.1b Library opens in this tab', async ({ page, context }) => {
+  test('2.1b Discover opens in this tab', async ({ page, context }) => {
     await context.route('https://library.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
     await selector(page).click()
-    await page.getByTestId('suite-item-library').click()
-    await expect(page).toHaveURL(/^https:\/\/library\.muon3d\.com\/?$/)
+    await page.getByTestId('suite-item-discover').click()
+    await expect(page).toHaveURL(/^https:\/\/library\.muon3d\.com\/discover$/)
     expect(context.pages()).toHaveLength(1)
   })
 
@@ -305,7 +305,7 @@ test.describe('cloud', () => {
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('suite-item-control')).toBeFocused()
     await page.keyboard.press('ArrowDown')
-    await expect(page.getByTestId('suite-item-library')).toBeFocused()
+    await expect(page.getByTestId('suite-item-discover')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(menu(page)).toBeHidden()
     await expect(selector(page)).toBeFocused()
@@ -427,7 +427,7 @@ test.describe('signed in', () => {
 
 test.describe('printerHosted', () => {
   test.use({ printerHosted: true })
-  test('offline Library opens separately and leaves the printer and header stop in place', async ({ page, context }) => {
+  test('offline Discover opens separately and leaves the printer and header stop in place', async ({ page, context }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await visit(page, `${PRINTER}/jobs`)
     const stop = page.getByTestId('header-stop')
@@ -437,7 +437,7 @@ test.describe('printerHosted', () => {
     await context.setOffline(true)
     try {
       await selector(page).click()
-      const library = page.getByTestId('suite-item-library')
+      const library = page.getByTestId('suite-item-discover')
       await expect(menu(page).getByText('These need the internet.', { exact: true })).toBeVisible()
       await expect(library).toHaveAttribute('target', '_blank')
       const [tab] = await Promise.all([context.waitForEvent('page'), library.click()])
@@ -461,10 +461,10 @@ test.describe('printerHosted', () => {
     try {
       await selector(page).click()
       await expect(menu(page)).toBeVisible()
-      await expect(menu(page).getByRole('menuitem')).toHaveCount(5)
+      await expect(menu(page).getByRole('menuitem')).toHaveCount(6)
       await expect(menu(page).getByText('These need the internet.', { exact: true })).toBeVisible()
       await expect(page.getByTestId('suite-item-control')).toHaveAttribute('aria-current', 'page')
-      for (const id of ['library', 'design', 'slicer', 'store']) {
+      for (const id of ['discover', 'design', 'slicer', 'store']) {
         await expect(menu(page).locator(`a[data-tid="suite-item-${id}"]`)).toHaveAttribute('href', /^https:\/\//)
       }
       for (const id of ['fleet', 'admin', 'observability']) await expect(page.getByTestId(`suite-item-${id}`)).toHaveCount(0)

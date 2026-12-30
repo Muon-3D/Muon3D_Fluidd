@@ -26,6 +26,7 @@ export interface TargetRow extends PrintTarget {
 }
 
 export interface RowState {
+  reading?: string;
   /** It was asked what it has loaded and didn't answer. */
   unread?: boolean;
   /** It is printing (or paused) now: what it is printing. */
@@ -57,7 +58,7 @@ export function targetRow (target: PrintTarget, setups: ItemSetup[], facts: Prin
         ? `Sliced for ${setupLine(fit.setup)}. It didn't say what it has loaded.`
         : loaded ? `${loaded}. Sliced for exactly this.` : `Sliced for ${setupLine(fit.setup)}.`
       if (state.busy) {
-        return { ...base, fit, status: 'Queue', detail: `Printing ${state.busy} now`, note: 'Queued prints start once the plate has been emptied.', action: 'queue', tone: 'run' }
+        return { ...base, fit, status: 'Queue', detail: state.reading ?? `Printing ${state.busy} now`, note: 'Queued prints start once the plate has been emptied.', action: 'queue', tone: 'run' }
       }
       return { ...base, fit, status: 'Ready', detail, note: printFacts(fit.setup), action: 'print', tone: 'ok' }
     }

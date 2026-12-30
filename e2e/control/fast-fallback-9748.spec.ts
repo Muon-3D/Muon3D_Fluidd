@@ -157,3 +157,145 @@ for (const shape of ['fails at once', 'hangs'] as const) {
     })
   })
 }
+
+// KAN-14835: measure actual paint, one request and a real handoff, including
+// the engines where a speculative socket can delay a stop on the same host.
+test('KAN-14835: the working relay survives a stale name and one address check', async ({ page, account, browserName }, info) => {
+  await useAllRoutes(page, account, { printer: BEHIND_RELAY })
+  Object.assign(account.printers[0], { secure_name: SECURE })
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await relayReachesMock(page)
+  const name = await hosted(page, 'fails at once')
+  const calls: number[] = []
+  const probes: number[] = []
+  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'POST' }
+  await page.route(`${CONSOLE}/v1/printers/${ROUTE_PRINTER.id}/address-check`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postData()).toBeNull()
+    calls.push(await page.evaluate(() => Date.now()))
+    await route.fulfill({ json: { result: 'asked' }, headers })
+  })
+  await page.route(`https://${SECURE}/**`, async route => {
+    if (!calls.length) return route.fallback()
+    probes.push(await page.evaluate(() => Date.now()))
+    const url = new URL(route.request().url())
+    if (url.pathname === '/server/muon/identity') return route.fulfill({ json: { result: { endpoint_id: ROUTE_PRINTER.id } }, headers })
+    const response = await route.fetch({ url: `http://localhost:${MOCK_PORT}${url.pathname}${url.search}` })
+    await route.fulfill({ response, headers: { ...response.headers(), ...headers } })
+  })
+  let local = 0
+  await page.routeWebSocket(`wss://${SECURE}/websocket**`, socket => {
+    local++
+    const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
+    const waiting: Array<string | Buffer> = []
+    server.on('open', () => { for (const message of waiting.splice(0)) server.send(message) })
+    server.on('message', data => socket.send(idle(data.toString())))
+    server.on('close', () => { socket.close().catch(() => {}) })
+    server.on('error', () => { socket.close().catch(() => {}) })
+    socket.onMessage(message => { if (server.readyState === NodeSocket.OPEN) server.send(message); else waiting.push(message) })
+    socket.onClose(() => server.close())
+  })
+  await page.clock.install()
+  await page.goto(`${HOSTED}/${SLUG}`)
+  await timeToTemperature(page, name, 'KAN-14835')
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  info.annotations.push({ type: 'relay-temperature-paint-ms', description: String(Date.now() - name.askedAt) })
+  await expect.poll(() => calls.length).toBe(1)
+  const before = page.url()
+  await page.evaluate(() => { document.documentElement.dataset.continuity = 'same' })
+  // Second by second, as it passes: a jump would leave the relay silent, and a relay that is lost ends the wait (KAN-14760).
+  for (let s = 0; s < 50; s++) {
+    await page.clock.runFor(1000)
+    await page.evaluate(() => 0)
+  }
+  expect(probes).toHaveLength(0)
+  await expect(temperature(page)).toBeVisible()
+  await expect(page.getByTestId('connection-offline')).toHaveCount(0)
+  await page.clock.runFor(11000)
+  await expect.poll(() => probes.length).toBeGreaterThan(0)
+  expect(probes[0] - calls[0]).toBeGreaterThanOrEqual(60000)
+  if (browserName === 'chromium') {
+    await expect.poll(() => page.evaluate(async () => {
+      const actions = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+      return actions.where()
+    }), { timeout: 25000 }).toMatchObject({ apiUrl: 'https://' + SECURE, socketOpen: true })
+    expect(local).toBeGreaterThanOrEqual(2)
+    await expect(temperature(page)).toBeVisible()
+  } else expect(local).toBe(0)
+  expect(calls).toHaveLength(1)
+  expect(page.url()).toBe(before)
+  expect(await page.locator('html').getAttribute('data-continuity')).toBe('same')
+})
+
+// KAN-14835: keep the menu open across the boundary. A later poll cannot renew this sample.
+for (const width of [390, 1280]) {
+  test(`KAN-14835: relay readings age in place without replacing print controls at ${width}`, async ({ page, account }, info) => {
+    await page.setViewportSize({ width, height: 800 })
+    await useAllRoutes(page, account, { printer: BEHIND_RELAY })
+    await hosted(page, 'fails at once')
+    const tile = page.getByTestId('printer-tile-cloud:' + ROUTE_PRINTER.id)
+    const pill = tile.getByTestId('card-state-pill')
+    const rows = page.locator('.home-card-menu__item:visible')
+    const read = (state: string, age: number) => page.evaluate(async ({ id, state, age }) => {
+      const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
+      const start = performance.now()
+      cloudState.status = { ...cloudState.status, [id]: {
+        reachable: true, via: 'relay', updatedAt: Date.now() - age, lastContactAt: Date.now() - age, state, filename: 'part.gcode', progress: 0.43,
+        extruder: { temperature: 200, target: 205 }, bed: { temperature: 60, target: 60 }
+      } }
+      return new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start))))
+    }, { id: ROUTE_PRINTER.id, state, age })
+    // Hold the background poll while the test supplies readings to the same store.
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await page.route(BEHIND_RELAY + '/**', async route => {
+      await gate
+      await route.abort().catch(() => {})
+    })
+    try {
+      await page.goto(HOSTED + '/?view=grid')
+      await expect(tile).toBeVisible()
+      await read('printing', 0)
+      await expect(pill).toHaveText('Printing')
+      // Both the initial tile and the full card have .printer-more. Only the latter has the print menu.
+      await tile.getByTestId('home-card-more-cloud:' + ROUTE_PRINTER.id).click()
+      await expect(rows.first()).toHaveAttribute('data-action', 'estop')
+      const stop = await rows.first().boundingBox()
+      for (const state of ['printing', 'paused']) {
+        const ms = await read(state, 120000)
+        info.annotations.push({ type: 'two-frames-ms', description: String(ms) })
+        await expect(pill).toHaveText(state === 'printing' ? /Printing 43%, 2 min\.? ago/ : /Paused 43%, 2 min\.? ago/)
+        await expect(tile).toContainText('Old 200°')
+        await expect(tile).toContainText('Old 60°')
+        await expect(rows.nth(2)).toHaveAttribute('data-action', state === 'printing' ? 'pause' : 'resume')
+        if (state === 'paused') {
+          await expect(rows.nth(2)).toHaveAttribute('aria-disabled', 'true')
+          await expect(page.getByTestId('card-menu')).toContainText('once the printer answers')
+        }
+        await expect(rows.nth(3)).toHaveAttribute('data-action', 'stop')
+        await expect(page.getByTestId('card-menu-start')).toHaveCount(0)
+        expect(await rows.first().boundingBox()).toEqual(stop)
+      }
+      await read('standby', 30000)
+      await expect(pill).toHaveText(/Idle, .*ago/)
+      await expect(page.locator('[data-action="start"]:not([aria-disabled="true"])')).toHaveCount(0)
+      await expect(rows.first()).toHaveAttribute('data-action', 'estop')
+      await read('standby', 0)
+      await expect(pill).toHaveText('Idle')
+      await expect(page.getByTestId('card-menu-start')).toBeEnabled()
+      await page.keyboard.press('Escape')
+      await read('printing', 0)
+      await page.getByTestId('strip-printing').click()
+      await page.evaluate(() => {
+        Object.defineProperty(Intl, 'RelativeTimeFormat', { configurable: true, get () { throw new RangeError() } })
+      })
+      await read('printing', 120000)
+      await expect(pill).toHaveText('Printing 43%, 2 min ago')
+      await expect(page.getByTestId('strip-printing')).toHaveAttribute('aria-pressed', 'true')
+      await tile.getByTestId('home-card-more-cloud:' + ROUTE_PRINTER.id).click()
+      await expect(rows.first()).toHaveAttribute('data-action', 'estop')
+      await expect(rows.first()).toBeEnabled()
+    } finally { release() }
+  })
+}

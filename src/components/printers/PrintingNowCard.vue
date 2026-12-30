@@ -61,7 +61,7 @@
       </div>
 
       <div class="now__numbers">
-        <span class="now__percent">{{ percentText }}</span>
+        <span :class="tile.stale ? 'now__dated' : 'now__percent'">{{ percentText }}</span>
         <span
           v-if="leftText"
           class="now__figure"
@@ -125,17 +125,17 @@
             type="button"
             class="now__btn"
             :class="{ 'now__btn--square': variant === 'card' }"
-            :aria-label="paused ? 'Resume' : 'Pause'"
-            :title="paused ? 'Resume' : 'Pause'"
+            :aria-label="actionLabel"
+            :title="actionLabel"
             data-tid="printing-now-pause"
-            :disabled="busy"
+            :disabled="busy || resumeBlocked"
             @click="$emit(paused ? 'resume' : 'pause')"
           >
             <v-icon small>
               {{ paused ? '$resume' : '$pause' }}
             </v-icon>
             <template v-if="variant === 'wide'">
-              {{ paused ? 'Resume' : 'Pause' }}
+              {{ actionLabel }}
             </template>
           </button>
           <button
@@ -179,7 +179,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import type { PrinterTile, TileJob } from '@/services/printers-page/model'
+import { canResume, type PrinterTile, type TileJob } from '@/services/printers-page/model'
 import { shortDuration } from '@/util/short-duration'
 import { colourName } from '@/services/control/model'
 import PrinterStage from './PrinterStage.vue'
@@ -212,12 +212,23 @@ export default class PrintingNowCard extends Vue {
   @Prop({ type: Boolean })
   readonly busy?: boolean
 
+  @Prop({ type: Boolean })
+  readonly opening?: boolean
+
+  get resumeBlocked (): boolean {
+    return this.paused && !canResume(this.tile, this.opening)
+  }
+
+  get actionLabel (): string {
+    return this.resumeBlocked ? 'Resume once the printer answers' : this.paused ? 'Resume' : 'Pause'
+  }
+
   get job (): TileJob | null {
     return this.tile.job
   }
 
   get paused (): boolean {
-    return this.tile.state === 'paused'
+    return (this.tile.lastPrint ?? this.tile.state) === 'paused'
   }
 
   get file (): string | null {
@@ -230,6 +241,7 @@ export default class PrintingNowCard extends Vue {
   }
 
   get percentText (): string {
+    if (this.tile.stale) return this.tile.label
     if (this.paused) return 'Paused'
     return this.job?.progress != null ? `${this.job.progress}%` : 'Printing'
   }
@@ -447,6 +459,11 @@ export default class PrintingNowCard extends Vue {
     align-items: baseline;
     gap: 24px;
     font-variant-numeric: tabular-nums;
+  }
+
+  .now__dated {
+    font-size: 14px;
+    color: inherit;
   }
 
   .now__percent {

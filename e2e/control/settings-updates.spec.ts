@@ -138,8 +138,9 @@ test('no restart is offered when automatic updates are off: the update installs 
 test.describe('the update hero (ST-09b, KAN-1927)', () => {
   const READY = {
     state: 'idle',
-    current_version: '20261030120000-aaaaaaa',
-    target_version: '20261106120000-bbbbbbb',
+    // KAN-14835: use fixed builds to exercise the normal update flow.
+    current_version: '20261225120000-aaaaaaa',
+    target_version: '20261228120000-bbbbbbb',
     update_available: true,
     last_checked: new Date().toISOString(),
     release_notes: 'Smoother Edit mode, the filament panel opens straight away, a fix for "Verifying an update" staying on screen.',
@@ -154,8 +155,8 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await printerChoices(page, { ...READY, channel: 'test' })
     await open('/settings#versions')
     await expect(page.getByTestId('software-state')).toHaveText('Update ready')
-    await expect(page.getByTestId('software-hero-title')).toHaveText('MuonOS 6 November 2026')
-    await expect(page.getByTestId('software-hero-sub')).toContainText('You have 30 October 2026 · checked')
+    await expect(page.getByTestId('software-hero-title')).toHaveText('MuonOS 28 December 2026')
+    await expect(page.getByTestId('software-hero-sub')).toContainText('You have 25 December 2026 · checked')
     await expect(page.getByTestId('software-whats-new')).toContainText('Smoother Edit mode')
     await expect(page.getByTestId('software-how-long')).toContainText('10 to 40 minutes')
     await expect(hero(page).getByTestId('software-install')).toHaveCount(1)
@@ -175,7 +176,7 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await printerChoices(page, { ...READY, target_version: null, update_available: false, release_notes: null })
     await open('/settings#versions')
     await expect(page.getByTestId('software-state')).toHaveText('Up to date')
-    await expect(page.getByTestId('software-hero-title')).toHaveText('MuonOS 30 October 2026')
+    await expect(page.getByTestId('software-hero-title')).toHaveText('MuonOS 25 December 2026')
     await expect(page.getByTestId('software-hero-sub')).toContainText('Up to date · checked')
     await expect(page.getByTestId('software-install')).toHaveCount(0)
     await expect(page.getByTestId('software-check')).toBeEnabled()
@@ -362,7 +363,7 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await open('/settings#versions')
     await page.getByTestId('software-install').click()
     const dialog = page.getByTestId('software-install-dialog')
-    await expect(dialog).toContainText('Install MuonOS 6 November 2026?')
+    await expect(dialog).toContainText('Install MuonOS 28 December 2026?')
     await expect(dialog.getByTestId('software-install-now')).toHaveAttribute('aria-checked', 'true')
     await expect(dialog.getByTestId('software-install-after')).toBeDisabled()
     await expect(dialog.getByTestId('software-install-after')).toContainText('Nothing is printing.')

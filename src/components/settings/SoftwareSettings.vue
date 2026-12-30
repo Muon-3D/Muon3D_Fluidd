@@ -96,7 +96,14 @@
         </details>
 
         <p
-          v-if="restartReady"
+          v-if="recovery && !active"
+          class="soft__note"
+          data-tid="software-recovery"
+        >
+          {{ recovery }}
+        </p>
+        <p
+          v-else-if="restartReady"
           class="soft__note"
           data-tid="software-staged"
         >
@@ -136,7 +143,16 @@
           class="soft__actions"
         >
           <button
-            v-if="restartReady"
+            v-if="recovery"
+            type="button"
+            class="cbtn cbtn--ghost"
+            data-tid="software-try-anyway"
+            @click="acceptedBuild = snapshot()"
+          >
+            {{ tryAnyway }}
+          </button>
+          <button
+            v-else-if="restartReady"
             type="button"
             class="cbtn cbtn--primary soft__go"
             :disabled="starting || !!restartWhy"
@@ -163,7 +179,7 @@
             data-tid="software-restart-why"
           >{{ restartWhy }}</span>
           <span
-            v-else-if="!restartReady && askBlocked"
+            v-else-if="!recovery && !restartReady && askBlocked"
             class="soft__why"
             data-tid="software-install-why"
           >{{ askBlocked }}</span>
@@ -395,7 +411,7 @@
       max-width="460"
     >
       <div
-        v-if="installDialog"
+        v-if="installDialog && !recovery"
         class="soft__dialog"
         data-tid="software-install-dialog"
       >
@@ -458,7 +474,8 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { SocketActions } from '@/api/socketActions'
-import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, channelSourceOf, commitPending, installEstimate, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
+import i18n from '@/plugins/i18n'
+import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, channelSourceOf, commitPending, installEstimate, isStaged, stagedUnverified, updateRecovery, versionLabel } from '@/services/updates/model'
 import { awaitLegacyStart, legacyPending } from '@/services/updates/legacy'
 import { currentOutcome, installStarted, poll, updateWatch } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
@@ -525,6 +542,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   saving = ''
   installDialog = false
   when: When | null = null
+  acceptedBuild: InstallSnapshot | null = null
   pending: InstallSnapshot | null = null
 
   /** The printer's own list from /update/history, for firmware that does not put it on /update/status. */
@@ -571,6 +589,16 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       this.fetchedHistory = list
       this.historyNote = note
     }
+  }
+
+  @Watch('recovery')
+  onRecovery (line: string) {
+    if (!line) return
+    this.acceptedBuild = null
+    this.installDialog = false
+    this.pending = null
+    this.clearKnob()
+    this.installRefusal = ''
   }
 
   @Watch('active')
@@ -635,6 +663,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   /** Install… opens: everything but "printing", which offers "after this print" instead. */
   get askBlocked (): string {
+    if (this.recovery) return this.recovery
     if (this.waitingForStart) return this.waitingForStart
     if (this.printerJobRunning && this.available && this.commandControlAvailable && this.klippyConnected && !this.active) return ''
     return this.installBlocked
@@ -681,7 +710,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     else if (!this.printerJobRunning) this.installRefusal = 'The print has ended: install it now instead.'
     else if (this.askBlocked) this.installRefusal = `Not kept. ${this.askBlocked}`
     if (this.installRefusal) return
-    queueAfterPrint(this.watchedPrinter, { from: pending.from, to: pending.to, file: this.printFile, at: Date.now() })
+    queueAfterPrint(this.watchedPrinter, { ...(updateRecovery(this.status) ? { triedAnyway: true } : {}), from: pending.from, to: pending.to, file: this.printFile, at: Date.now() })
   }
 
   cancelQueued () {
@@ -735,6 +764,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get autoText (): string {
+    if (this.recovery) return `Automatic updates: ${this.autoInstall ? 'On' : 'Off'}. ${this.chip.text}.`
     return this.autoInstall ? AUTO_ON_TEXT : AUTO_OFF_TEXT
   }
 
@@ -771,7 +801,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   /** Staged, checked, and the printer installs it on its next restart. */
   get restartReady (): boolean {
-    return !!this.autoInstall && this.available && stagedReady(this.status)
+    return !this.recovery && !!this.autoInstall && this.available && stagedReady(this.status)
   }
 
   get stagedText (): string {
@@ -788,6 +818,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get restartWhy (): string {
+    if (this.recovery) return this.recovery
     if (this.waitingForStart) return this.waitingForStart
     return restartBlocked({
       status: this.status,
@@ -877,6 +908,20 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   get progress (): number | null {
     const p = this.remembered?.progress ?? this.status?.progress ?? null
     return typeof p === 'number' ? Math.round(Math.max(0, Math.min(100, p))) : null
+  }
+
+  get recovery (): string {
+    const build = this.available && updateRecovery(this.status)
+    if (!build) return ''
+    const accepted = this.acceptedBuild
+    const now = this.snapshot()
+    if (accepted && accepted.target === now.target && accepted.component === now.component &&
+      accepted.from === now.from && accepted.to === now.to) return ''
+    return i18n.t('app.recovery.warning', { build }).toString()
+  }
+
+  get tryAnyway (): string {
+    return i18n.t('app.recovery.try').toString()
   }
 
   get available (): boolean {
@@ -1031,6 +1076,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     if (phase === 'rebooting') return { text: 'Restarting', tone: 'busy' }
     if (phase === 'verifying' || commitPending(this.status as never)) return { text: 'Checking the update', tone: 'busy' }
     // Staged on the spare slot and waiting for a person: a quiet badge, never "checking".
+    if (this.recovery) return { text: i18n.t('app.recovery.usb').toString(), tone: 'warn' }
     if (this.restartReady) return { text: STAGED_TEXT, tone: 'warn' }
     if (isStaged(this.status as never)) return { text: 'Update ready to install', tone: 'warn' }
     if (this.available) return { text: 'Update ready', tone: 'warn' }
@@ -1047,6 +1093,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get installBlocked (): string {
+    if (this.recovery) return this.recovery
     if (this.waitingForStart) return this.waitingForStart
     if (!this.commandControlAvailable) return this.noControlReason
     if (!this.klippyConnected) return 'Klipper is not connected.'
@@ -1074,6 +1121,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   /** Install now. From the Install dialog its snapshot is the confirmation; called alone, it asks first. */
   async install (asked?: InstallSnapshot) {
+    if (this.recovery) return
     this.installRefusal = this.installBlocked
     if (!this.canInstall) return
     this.installRefusal = ''

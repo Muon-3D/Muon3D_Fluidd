@@ -2,6 +2,8 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { InstanceConfig } from '@/store/config/types'
 import { entryAt } from '@/store/config/entry-at'
 import type { CloudPrinter } from '@/services/muon-cloud/api'
+import { datedStatus, watchReadingAge } from '@/services/muon-cloud/dated-status'
+import { presenceClock } from '@/services/muon-cloud/local-presence'
 import { cloudState } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { activeSlug, knownPrinters } from '@/services/printer-pages'
@@ -33,6 +35,10 @@ export default class PrinterRowsMixin extends Vue {
 
   /** What each other printer has, as it answered: undefined while asked, null when it didn't. */
   loaded: Record<string, Loaded | null> = {}
+
+  mounted () {
+    this.$once('hook:beforeDestroy', watchReadingAge(() => cloudState.status))
+  }
 
   @Watch('item', { immediate: true })
   onItemForRows (item: Pick<LibraryItem, 'id' | 'name' | 'setups' | 'version'> | null, before?: Pick<LibraryItem, 'id' | 'name' | 'setups' | 'version'> | null) {
@@ -88,6 +94,7 @@ export default class PrinterRowsMixin extends Vue {
       const target = { id: printer.id, name: printerNameParts(printer.name).name, slug: this.slugOf(printer, active), active }
       return targetRow(target, item.setups ?? [], this.factsOf(printer, active), {
         unread: !active && this.loaded[printer.id] === null,
+        reading: active ? undefined : datedStatus(cloudState.status[printer.id], presenceClock(), !printer.online)?.label,
         busy: this.busyWith(printer, active)
       })
     })

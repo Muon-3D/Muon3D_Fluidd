@@ -436,7 +436,8 @@ test('KAN-12453 a cloud card shown Offline leaves Online while a local printer s
   await expect(relay.getByTestId('card-state-pill')).toHaveText('Idle')
   await expect(online).toHaveText('2 online')
   await page.context().setOffline(true)
-  await expect(relay.getByTestId('card-state-pill')).toHaveText('Offline')
+  // Ruled on 29 December (KAN-14835): the last state stays with its time where the printer is not reached.
+  await expect(relay.getByTestId('card-state-pill')).toHaveText(/^\s*Offline · Idle, \d+ sec\. ago\s*$/)
   await expect(online).toHaveText('1 online')
   await online.click()
   await expect(relay).toHaveCount(0)
@@ -704,7 +705,8 @@ test('nearby locked printers offer a permission request and no way to connect, i
   })
   await home(page)
   const nearby = page.getByTestId('found')
-  await expect(nearby).toContainText('Nearby, not saved')
+  // KAN-14831: "'On this network' and 'Nearby' are only said where a way has answered."
+  await expect(nearby).toContainText('Unsaved printers')
   await expect(nearby).toContainText('Open Workshop')
   const locked = nearby.locator('article').filter({ hasText: 'Locked Studio' })
   // Request access, Details (KAN-12447), whose link it is, which is off (KAN-12457), and the menu with the emergency

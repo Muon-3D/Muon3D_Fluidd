@@ -446,9 +446,11 @@ export default vitePluginStartup
  */
 const MONACO = /^(?:monacoeditorwork\/|assets\/(?:setupMonaco|onigasm|codicon|jsonMode|cssMode|htmlMode|tsMode))/
 const NEVER = /^(?:licenses\/|LICENSE|licences\.html|robots\.txt|build-info\.json|release_info\.json|config\.json|manifest\.webmanifest|sw\.js)/
+// The pictures on the cards of All printers are fetched when the cards show them, and stay in the runtime cache then.
+const WHEN_SHOWN = /^assets\/print-cards-/
 const OFFLINE_ROOTS = /^(?:index\.html$|assets\/|fonts\/|img\/|logo_[^/]+\.svg$|favicon\.ico$|editor\.theme\.json$)/
 
-export const isOffline = (url: string) => OFFLINE_ROOTS.test(url) && !MONACO.test(url) && !NEVER.test(url) && !url.endsWith('.map')
+export const isOffline = (url: string) => OFFLINE_ROOTS.test(url) && !MONACO.test(url) && !NEVER.test(url) && !WHEN_SHOWN.test(url) && !url.endsWith('.map')
 
 export const offlineSet = () => (entries: Array<{ url: string }>) => ({
   manifest: entries.filter(e => isOffline(e.url)),

@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "Após uma instalação limpa, o MuonOS {build} pode recusar esta atualização. Use uma pen USB ou peça ajuda à Muon3D."
+    try: "Tentar mesmo assim"
+    usb: "Recomenda-se atualizar por USB"
+  last_state:
+    printing: "A imprimir"
+    paused: "Em pausa"
+    ready: "Inativa"
+    error: "Erro"
+    reading: "{state}, {age}"
+  listing:
+    moved: "A impressora pode ter mudado de rede Wi-Fi."
+    restartIdle: "Desligue-a e volte a ligá-la apenas se ainda estiver inativa."
+    internet: "Online pela Internet, fora desta rede"
+    unchecked: "Ainda não verificado"
+    checking: "A verificar"
+    silent: "Inacessível daqui"
+    blocked: "Acesso local bloqueado"
+    permission: "É necessária permissão"
+    unsupported: "Este navegador não consegue verificar"
+    unsaved: "Impressoras não guardadas"
+    title: "Não é possível aceder a {name} daqui."
+    hotspot: "A impressora pode estar ligada a um hotspot que este dispositivo não está a utilizar."
+    help: "Ligue este dispositivo à mesma rede Wi-Fi que a impressora. Ou escolha a rede Wi-Fi deste dispositivo no ecrã da impressora. Ou associe a impressora à sua conta para aceder a partir de qualquer lugar."
   heater_state:
     unknown: "Sem dados"
     noPlate: "Sem placa"

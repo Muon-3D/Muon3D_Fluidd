@@ -42,7 +42,7 @@ export default class PrinterDetailsDialog extends Vue {
     return {
       Name: [name, suffix].filter(Boolean).join(' · '),
       Model: cloud?.model?.trim() || beside?.model?.trim(),
-      Status: entry.section === 'found' ? 'Nearby, not saved' : 'Saved',
+      Status: this.tile.state === 'unconfirmed' ? this.tile.label : entry.section === 'found' ? 'Nearby, not saved' : 'Saved',
       'Last seen': Number.isFinite(seen) ? formatLastSeenAge(seen) : null,
       'Found via': sources.join(', '),
       Firmware: cloud?.version?.trim()

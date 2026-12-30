@@ -184,7 +184,7 @@ export function weakLine (label: string): string {
 
 /** Said from the end of the name's head start while nothing has opened the printer yet (KAN-9748). */
 export function stillTryingLine (label: string): string {
-  return `Still trying to reach ${label}. This can take up to 30 seconds.`
+  return `Still trying to reach ${label} by its secure name. Check that the printer is on and both devices are on the same network.`
 }
 
 /** Chrome or Edge on a computer: the only browsers with a Secure DNS setting worth naming. */

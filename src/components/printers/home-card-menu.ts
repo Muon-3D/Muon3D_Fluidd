@@ -12,6 +12,7 @@ export interface HomeCardMenuContext {
    * Leave unset for a LAN-only or Bluetooth-only entry, which this gate does not touch (KAN-9761, KAN-9771).
    */
   controlBlocked?: boolean
+  resumeBlocked?: boolean
   linkState?: PrinterLinkState
   canUnlink?: boolean
   canLeave?: boolean
@@ -83,7 +84,12 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
       })
     } else if (!(ctx.controlBlocked && running)) {
       // A cloud entry without an operator or owner role can watch a print but not pause, resume or stop it.
-      rows.push({ ...printActions[ctx.state] })
+      const action = { ...printActions[ctx.state] }
+      if (action.id === 'resume' && ctx.resumeBlocked) {
+        action.disabled = true
+        action.hint = 'once the printer answers'
+      }
+      rows.push(action)
       if (running) rows.push({ id: 'stop', icon: 'x', label: 'stop', danger: true })
     }
     if (ctx.kind === 'own') {

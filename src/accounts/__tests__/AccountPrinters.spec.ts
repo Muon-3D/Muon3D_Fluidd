@@ -24,12 +24,12 @@ const last = Math.floor(Date.now() / 1000)
 function printers () {
   const state = memberState()
   state.printers = [
-    { id: 'a', name: 'Printer A', last_route: 'cloud', job: { state: 'standby' } },
-    { id: 'b', name: 'Printer B', last_route: 'lan', job: { state: 'printing', filename: 'parts/Stand.gcode', progress: 0.5, print_duration: 3700 } },
-    { id: 'c', name: 'Printer C', last_route: 'cloud', job: { state: 'paused', filename: 'Frame.gcode', progress: 0.6, print_duration: 3720 } },
-    { id: 'd', name: 'Printer D', last_route: 'ble', job: { state: 'standby' } },
-    { id: 'e', name: 'Printer E', online: false, job: { state: 'standby' } },
-    { id: 'f', name: 'Printer F', shared: true, role: 'viewer', job: { state: 'standby' } },
+    { id: 'a', name: 'Printer A', last_route: 'cloud', job: { read_at: Date.now() / 1000, state: 'standby' } },
+    { id: 'b', name: 'Printer B', last_route: 'lan', job: { read_at: Date.now() / 1000, state: 'printing', filename: 'parts/Stand.gcode', progress: 0.5, print_duration: 3700 } },
+    { id: 'c', name: 'Printer C', last_route: 'cloud', job: { read_at: Date.now() / 1000, state: 'paused', filename: 'Frame.gcode', progress: 0.6, print_duration: 3720 } },
+    { id: 'd', name: 'Printer D', last_route: 'ble', job: { read_at: Date.now() / 1000, state: 'standby' } },
+    { id: 'e', name: 'Printer E', online: false, job: { read_at: Date.now() / 1000, state: 'standby' } },
+    { id: 'f', name: 'Printer F', shared: true, role: 'viewer', job: { read_at: Date.now() / 1000, state: 'standby' } },
     { id: 'g', name: 'Printer G', online: true }
   ].map((p, i) => ({ last_used_at: last - i * 600, linked_at: last - 86400, ...p }))
   return state
@@ -128,7 +128,7 @@ describe('All printers (6.1″ and 6.5)', () => {
 
   it('shows a reported zero percent without predicting a finish time', async () => {
     const state = printers()
-    state.printers = [{ id: 'a', name: 'Printer A', job: { state: 'printing', progress: 0 } }]
+    state.printers = [{ id: 'a', name: 'Printer A', job: { read_at: Date.now() / 1000, state: 'printing', progress: 0 } }]
     const { page } = await memberPage(AccountPrintersPage, state)
     expect(page.get('.pc-progress').text()).toBe('0%')
     expect(page.find('[data-tid="printer-timer"]').exists()).toBe(false)
@@ -178,4 +178,17 @@ describe('All printers (6.1″ and 6.5)', () => {
     const next = await memberPage(AccountPrintersPage, printers())
     expect(next.page.findAll(row)).toHaveLength(7)
   })
+})
+
+it('KAN-14835: a list left open dates the job when the reading expires', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+  try {
+    const state = printers()
+    state.printers = [{ id: 'p', name: 'M1', job: { state: 'printing', progress: 0.43, print_duration: 90, read_at: Date.now() / 1000 } }]
+    const { page } = await memberPage(AccountPrintersPage, state)
+    expect(page.find('[data-tid="printer-timer"]').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(page.text()).toContain('Printing 43%, 30 sec. ago')
+    expect(page.find('[data-tid="printer-timer"]').exists()).toBe(false)
+  } finally { vi.useRealTimers() }
 })

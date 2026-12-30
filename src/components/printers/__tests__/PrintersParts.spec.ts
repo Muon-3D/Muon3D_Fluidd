@@ -211,6 +211,16 @@ describe('the Add printer sheet', () => {
   })
 })
 
+// A LAN discovery is ready for setup even with no Bluetooth advertisement.
+it('KAN-14760: the network card names its setup action and keeps the selected row', async () => {
+  const tile = found({ state: 'new', entry: { row: { action: 'set-up', cloudId: 'ab'.repeat(32) } } })
+  const w = shallowMount(FoundList, { propsData: { tiles: [tile], cards: true, actionsFor: () => [] } })
+  const button = w.find('[data-tid="found-set-up"]')
+  expect(button.text()).toBe('Set up')
+  await button.trigger('click')
+  expect(w.emitted('action')![0]).toEqual([tile, 'set-up'])
+})
+
 it('shows textual heater states on print cards, discovered rows and offline rows', () => {
   const heaterLines = ['Nozzle 75° Cooling', 'Bed — Unknown']
   const tile = found({ state: 'printing', job: { progress: 10, nozzle: 75, bed: null }, heaterLines })
@@ -221,4 +231,37 @@ it('shows textual heater states on print cards, discovered rows and offline rows
     expect(w.text()).toContain(heaterLines[1])
     w.destroy()
   }
+})
+
+it('puts the filters right of the view and Bluetooth buttons (KAN-14843) and keeps the summary last', () => {
+  const w = shallowMount(PrintersHeader, {
+    propsData: { showView: true, bluetoothSearch: true },
+    slots: { default: '<div data-tid="printers-strip" />' }
+  })
+  expect(w.get('.phead__bar').findAll('[data-tid]').wrappers.map(item => item.attributes('data-tid')))
+    .toEqual(['page-title', 'view-grid', 'view-list', 'connect-bluetooth', 'printers-strip', 'printers-summary'])
+})
+
+it('reserves the view switch space before counts without offering hidden actions', async () => {
+  const w = shallowMount(PrintersHeader)
+  const grid = w.get('[data-tid=view-grid]')
+  expect(grid.attributes('disabled')).toBeDefined()
+  expect(w.get('.phead__reserve').attributes('aria-hidden')).toBe('true')
+  await w.setProps({ showView: true })
+  expect(w.get('.seg [data-tid=view-grid]').element).toBe(grid.element)
+  expect(grid.attributes('disabled')).toBeUndefined()
+})
+
+it('KAN-14835: an offline list row and Printing now show the same dated pause', () => {
+  const label = 'Offline · Paused 43%, 2 min. ago'
+  const tile = found({ stale: true, state: 'offline', lastPrint: 'paused', lastContactAt: Date.now() - 120000, label })
+  const propsData = { tile, tiles: [tile], variant: 'wide', controllable: true, actionsFor: () => [] }
+  const list = shallowMount(OfflineList, { propsData })
+  const card = shallowMount(PrintingNowCard, { propsData, stubs: { 'v-icon': true } })
+  expect(list.get('[data-tid="offline-reason"]').text()).toContain(label)
+  expect(card.text()).toContain(label)
+  expect(card.get('[data-tid="printing-now-pause"]').attributes('aria-label')).toBe('Resume once the printer answers')
+  expect(card.get('[data-tid="printing-now-pause"]').text()).toBe('$resume  Resume once the printer answers')
+  expect(card.get('[data-tid="printing-now-pause"]').attributes('disabled')).toBeDefined()
+  expect(card.get('[data-tid="printing-now-stop"]').attributes('disabled')).toBeUndefined()
 })

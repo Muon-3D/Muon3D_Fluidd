@@ -292,7 +292,7 @@
 import TileActions from './TileActions.vue'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
-import { needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { canResume, quickStart, needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import {
   cardStatePill,
   finishClockData,
@@ -397,24 +397,29 @@ export default class PrinterTileCard extends Vue {
    * Start and a non-cloud (LAN or Bluetooth) entry are untouched (KAN-9761, KAN-9771).
    */
   get primaryHidden (): boolean {
-    return (this.tile.state === 'printing' || this.tile.state === 'paused') && cloudControlBlocked(this.tile.entry?.cloud)
+    return this.tile.lastPrint || this.isPrintingVisual ? cloudControlBlocked(this.tile.entry?.cloud) : !quickStart(this.tile)
   }
 
   get primaryAction (): { id: 'pause' | 'resume' | 'start', label: string, disabled: boolean } {
-    if (this.tile.state === 'printing') {
+    const state = this.tile.lastPrint ?? this.tile.state
+    if (state === 'printing') {
       return { id: 'pause', label: 'Pause', disabled: this.controlBusy }
     }
-    if (this.tile.state === 'paused') {
-      return { id: 'resume', label: 'Resume', disabled: this.controlBusy }
+    if (state === 'paused') {
+      const allowed = canResume(this.tile, this.busy)
+      return { id: 'resume', label: allowed ? 'Resume' : 'Resume once the printer answers', disabled: !allowed || this.controlBusy }
     }
     return {
       id: 'start',
       label: 'Start',
-      disabled: this.tile.state === 'offline' || this.tile.state === 'unreachable'
+      disabled: !quickStart(this.tile)
     }
   }
 
   get detailText (): string {
+    if (this.tile.stale) return this.variant === 'card' ? this.tile.detail : this.tile.label
+    // The card has the state in its pill already.
+    if (this.tile.state === 'unconfirmed') return this.variant === 'card' && this.tile.detail !== this.tile.label ? this.tile.detail : rowDetail(this.tile, !!this.busy)
     if (this.busy) return 'Connecting…'
     if (this.disabledReason) return this.disabledReason
     if (this.variant !== 'card') return rowDetail(this.tile, !!this.busy)

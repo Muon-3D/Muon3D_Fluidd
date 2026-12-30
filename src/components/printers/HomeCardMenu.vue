@@ -66,6 +66,7 @@
                 class="v-list-item home-card-menu__item"
                 :class="{ 'home-card-menu__item--open': row.id === 'open', 'home-card-menu__item--danger': row.danger, 'home-card-menu__item--estop': row.id === 'estop', 'v-list-item--disabled': row.disabled }"
                 :data-action="row.id"
+                :data-stop-row="row.id === 'estop' ? '' : undefined"
                 :data-tid="`card-menu-${row.id}`"
                 :aria-label="locked(row) ? text('account_needed', { action: label(row) }) : label(row)"
                 :aria-disabled="row.disabled ? 'true' : undefined"
@@ -122,6 +123,7 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
@@ -214,9 +216,13 @@ export default class HomeCardMenu extends Vue {
   }
 
   mounted () {
+    this.holdOpen = closeOnStop(() => this.value, () => { this.$emit('input', false) })
     this.bindOpener(this.opener)
     this.onValue(this.value)
   }
+
+  /** Told of a press on this menu's stop: the menu closes a moment after the last one (close-on-stop.ts). */
+  holdOpen: (after?: () => void) => void = () => {}
 
   /** Lets the page be as long as its content again. */
   release: (() => void) | null = null
@@ -435,15 +441,19 @@ export default class HomeCardMenu extends Vue {
     event.preventDefault()
   }
 
-  /** The menu closes as the stop goes, and a hurried second press opens nothing that lay under it. */
+  /** The menu stays for a second press of its stop, and closes a moment after the last one. */
   aim (event: Event) {
     const send = this.aimStop()
     const entry = (event.currentTarget as HTMLElement).getBoundingClientRect()
     return Object.assign(() => {
-      const sent = send()
-      dropPressAt(entry)
-      this.close()
-      return sent
+      try {
+        const sent = send()
+        // Closed by hand right away, a hurried second press opens nothing that lay under it.
+        dropPressAt(entry)
+        return sent
+      } finally {
+        this.holdOpen(() => this.close())
+      }
     }, { printer: send.printer })
   }
 

@@ -97,11 +97,11 @@ it('confirms sign-in and keeps all three next steps separate from the original h
     expect(wrapper.find('.auth-form--dense').exists()).toBe(false)
     const tiles = wrapper.findAll('.welcome-tiles a').wrappers
     expect(tiles.map(link => link.get('b').text().split(' (opens')[0].replace(' ↗', ''))).toEqual([
-      'Add a printer', 'Browse the Library', 'Get the app'
+      'Add a printer', 'Discover models', 'Get the app'
     ])
     expect(tiles[0].text()).toContain('Find one on this network')
     expect(tiles[2].text()).toContain('Scan with your phone')
-    expect(tiles.map(link => link.attributes('href'))).toEqual([FIND_PRINTER_URL, 'https://library.muon3d.com', APP_LANDING_URL])
+    expect(tiles.map(link => link.attributes('href'))).toEqual([FIND_PRINTER_URL, 'https://library.muon3d.com/discover', APP_LANDING_URL])
     for (const tile of tiles) {
       expect(tile.attributes('rel')).toBe('noopener')
       expect(tile.attributes('target')).toBe('_blank')

@@ -147,6 +147,7 @@ header[data-muon-bar] > .suite-switcher { flex-shrink:0 }
 }
 @media (max-width:379px) {
   header[data-muon-bar] { --mh-size:11px }
+  header[data-muon-bar]:has(.mh-in) { --mh-size:10px; --mh-pad:4px }
   .mh-slot .mh-in { padding-inline:9px }
   .suite__rule { margin:0 4px }
 }

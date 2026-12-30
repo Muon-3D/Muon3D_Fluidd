@@ -24,3 +24,9 @@ describe('the new-printer start page (KAN-9303)', () => {
     expect(isManagedConsolePath(path)).toBe(false)
   })
 })
+
+// The hosted link must reach setup without the ordinary printer shell trying to open a saved printer.
+it('KAN-14760: both the setup shortcut and the finding page are independent', () => {
+  expect(isManagedConsolePath('/setup/find')).toBe(true)
+  expect(isManagedConsolePath('/new')).toBe(true)
+})

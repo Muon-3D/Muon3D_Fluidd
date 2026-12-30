@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "Tiszta telepítés után a MuonOS {build} elutasíthatja ezt a frissítést. Használj USB-meghajtót, vagy kérj segítséget a Muon3D-től."
+    try: "Próba mégis"
+    usb: "USB-s frissítés javasolt"
+  last_state:
+    printing: "Nyomtatás"
+    paused: "Szüneteltetve"
+    ready: "Tétlen"
+    error: "Hiba"
+    reading: "{state}, {age}"
+  listing:
+    moved: "Lehet, hogy a nyomtató másik Wi-Fi-hálózatra váltott."
+    restartIdle: "Csak akkor kapcsold ki, majd be, ha még mindig tétlen."
+    internet: "Az interneten elérhető, ezen a hálózaton nem"
+    unchecked: "Még nincs ellenőrizve"
+    checking: "Ellenőrzés"
+    silent: "Innen nem érhető el"
+    blocked: "Helyi hozzáférés tiltva"
+    permission: "Engedély szükséges"
+    unsupported: "A böngésző nem tudja ellenőrizni"
+    unsaved: "Nem mentett nyomtatók"
+    title: "{name} innen nem érhető el."
+    hotspot: "Lehet, hogy a nyomtató olyan hotspothoz csatlakozik, amelyhez ez az eszköz nem."
+    help: "Csatlakoztassa ezt az eszközt a nyomtató Wi-Fi-hálózatához. Vagy a nyomtató képernyőjén válassza ki ennek az eszköznek a Wi-Fi-hálózatát. Vagy kapcsolja a nyomtatót a fiókjához, hogy bárhonnan elérhesse."
   heater_state:
     unknown: "Ismeretlen"
     noPlate: "Nincs lap"

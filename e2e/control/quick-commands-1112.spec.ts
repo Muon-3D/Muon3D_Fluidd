@@ -81,14 +81,17 @@ test.describe('OV-29: Quick commands grows with its size', () => {
     await usePrinter(page, withCommands())
     await open('/')
     const box = (id: string) => page.locator(`[data-cell="${id}"]`).evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y + window.scrollY, w: r.width, h: r.height } })
-    const grid = await page.locator('.overview__grid').evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.x, w: r.width } })
-    const [m, j, t, l] = [await box('macros'), await box('jog'), await box('trackpad'), await box('lighting')]
-    expect(Math.abs(m.x - grid.x)).toBeLessThan(2)
-    expect(Math.abs(m.x + m.w - (grid.x + grid.w))).toBeLessThan(2)
-    expect(m.y).toBeGreaterThanOrEqual(t.y + t.h - 2)
-    // The Trackpad column ends level with Jog and Lighting stacked on its right.
-    expect(Math.abs(t.y + t.h - (l.y + l.h))).toBeLessThan(2)
-    expect(j.y).toBeLessThan(l.y)
+    // The tiles grow while their contents arrive, and the boxes are read one after another: looked at until it has settled.
+    await expect(async () => {
+      const grid = await page.locator('.overview__grid').evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.x, w: r.width } })
+      const [m, j, t, l] = [await box('macros'), await box('jog'), await box('trackpad'), await box('lighting')]
+      expect(Math.abs(m.x - grid.x)).toBeLessThan(2)
+      expect(Math.abs(m.x + m.w - (grid.x + grid.w))).toBeLessThan(2)
+      expect(m.y).toBeGreaterThanOrEqual(t.y + t.h - 2)
+      // The Trackpad column ends level with Jog and Lighting stacked on its right.
+      expect(Math.abs(t.y + t.h - (l.y + l.h))).toBeLessThan(2)
+      expect(j.y).toBeLessThan(l.y)
+    }).toPass({ timeout: 15_000 })
   })
 })
 

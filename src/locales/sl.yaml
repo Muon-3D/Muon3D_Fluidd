@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "Po čisti namestitvi lahko MuonOS {build} zavrne to posodobitev. Uporabite ključ USB ali prosite Muon3D za pomoč."
+    try: "Vseeno poskusi"
+    usb: "Priporočena je posodobitev prek USB"
+  last_state:
+    printing: "Tiskanje"
+    paused: "Začasno ustavljeno"
+    ready: "V mirovanju"
+    error: "Napaka"
+    reading: "{state}, {age}"
+  listing:
+    moved: "Tiskalnik je morda zamenjal omrežje Wi-Fi."
+    restartIdle: "Izklopite in znova vklopite tiskalnik le, če še vedno miruje."
+    internet: "Povezan prek interneta, zunaj tega omrežja"
+    unchecked: "Še ni preverjeno"
+    checking: "Preverjanje"
+    silent: "Od tu ni dosegljiv"
+    blocked: "Lokalni dostop blokiran"
+    permission: "Potrebno je dovoljenje"
+    unsupported: "Brskalnik ne more preveriti"
+    unsaved: "Neshranjeni tiskalniki"
+    title: "Tiskalnik {name} od tu ni dosegljiv."
+    hotspot: "Tiskalnik je morda povezan z dostopno točko, ki je ta naprava ne uporablja."
+    help: "To napravo povežite z istim omrežjem Wi-Fi kot tiskalnik. Ali pa na zaslonu tiskalnika izberite omrežje Wi-Fi te naprave. Tiskalnik lahko tudi povežete z računom in ga odprete od koder koli."
   heater_state:
     unknown: "Neznano"
     noPlate: "Brez plošče"

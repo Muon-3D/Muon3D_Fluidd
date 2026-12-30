@@ -9,6 +9,7 @@ const LABELS: Record<TileState, string> = {
   paused: 'Paused',
   error: 'Error',
   offline: 'Offline',
+  unconfirmed: 'Not reachable from here',
   unreachable: 'Unreachable',
   connecting: 'Connecting',
   reconnecting: 'Reconnecting…',
@@ -61,6 +62,11 @@ const EXPECTED: Record<TileState, Record<PickIntent, { ok: boolean, reason: stri
     print: { ok: false, reason: 'Offline' },
     queue: { ok: false, reason: 'Offline' },
     upload: { ok: false, reason: 'Offline' }
+  },
+  unconfirmed: {
+    print: { ok: false, reason: 'Not reachable from here' },
+    queue: { ok: false, reason: 'Not reachable from here' },
+    upload: { ok: false, reason: 'Not reachable from here' }
   },
   unreachable: {
     print: { ok: false, reason: 'Unreachable' },

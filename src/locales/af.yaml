@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "MuonOS {build} kan ná ’n nuwe installasie hierdie opdatering weier. Gebruik ’n USB-stokkie of vra Muon3D vir hulp."
+    try: "Probeer tog"
+    usb: "USB-opdatering aanbeveel"
+  last_state:
+    printing: "Druk tans"
+    paused: "Onderbreek"
+    ready: "Ledig"
+    error: "Fout"
+    reading: "{state}, {age}"
+  listing:
+    moved: "Die drukker het dalk van Wi-Fi verander."
+    restartIdle: "Skakel dit net af en weer aan as dit steeds ledig is."
+    internet: "Aanlyn via die internet, nie op hierdie netwerk nie"
+    unchecked: "Nog nie nagegaan nie"
+    checking: "Kontroleer tans"
+    silent: "Nie van hier af bereikbaar nie"
+    blocked: "Plaaslike toegang geblokkeer"
+    permission: "Toestemming nodig"
+    unsupported: "Dié blaaier kan nie kyk nie"
+    unsaved: "Ongestoorde drukkers"
+    title: "{name} kan nie van hier af bereik word nie."
+    hotspot: "Die drukker is dalk aan ’n warmkol gekoppel waarby dié toestel nie aangesluit het nie."
+    help: "Koppel dié toestel aan dieselfde Wi-Fi as die drukker. Of kies dié toestel se Wi-Fi op die drukker se skerm. Of koppel die drukker aan jou rekening om dit van enige plek af oop te maak."
   heater_state:
     unknown: "Onbekend"
     noPlate: "Geen plaat"

@@ -1,3 +1,5 @@
+import type { StopFailure, stopState } from '@/services/control/emergency-stop'
+
 /**
  * The notice's words that are the same in the phone app (KAN-13215, KAN-13216): for a stop that landed, and for one that
  * may not have. StopNotice has its own for everything else.
@@ -70,6 +72,38 @@ export function otherAtAddress (name: string, there = ''): string {
 export const STRANGER_THERE = 'Another printer answered at its address too.'
 
 const capital = (text: string) => text && text[0].toUpperCase() + text.slice(1)
+
+// Only this printer's own confirmation may say Stopped. Keep the table
+// exhaustive, including the phases whose full words come from StopNotice.
+const verdicts = {
+  sending: 'Sending',
+  stopped: 'Stopped',
+  none: 'Not sent',
+  unreachable: 'NOT reached',
+  unreached: 'NOT reached',
+  taken: 'NOT stopped',
+  unconfirmed: 'Not confirmed',
+  refused: 'NOT stopped',
+  elsewhere: 'NOT stopped',
+  unproven: 'Not confirmed',
+  denied: 'NOT stopped',
+  unsettled: 'Not confirmed',
+  withheld: 'Not sent',
+  unsent: 'Not sent'
+} satisfies Record<StopFailure | Exclude<typeof stopState.phase, 'idle' | 'failed'>, string>
+
+export function stripVerdict (state: typeof stopState): string {
+  const { phase, why, noWay, nothingSent } = state
+  if (phase === 'idle') return ''
+  if (noWay && (phase === 'sending' || (phase === 'failed' && why !== 'elsewhere'))) return 'NOT reached'
+  if (phase !== 'failed') return verdicts[phase]
+  // Same precedence as agreedWords, even when another printer stopped.
+  if (why === 'unproven' && (state.stranger || typeof state.learnedStopped === 'string')) return 'Not confirmed'
+  if (why === 'elsewhere' && (state.setUpAfresh || state.newIdentity || state.newKnown)) return 'Not confirmed'
+  if (savedThereNow(state) && why !== 'taken') return nothingSent ? 'NOT stopped' : 'Not confirmed'
+  if (why === 'unconfirmed' && state.trying && nothingSent) return 'Not sent'
+  return why ? verdicts[why] : 'NOT reached'
+}
 
 export function agreedWords ({ phase, printerName: name, why, trying, offline, otherPrinter, there, nothingSent, learnedStopped, stranger, setUpAfresh, signIn, savedThere, newIdentity, newKnown, newName, noWay }: Said): { title: string, detail: string } | null {
   const Name = capital(name)

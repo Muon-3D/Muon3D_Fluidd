@@ -71,8 +71,8 @@ test.describe('pairing this browser', () => {
     await expect(page).toHaveURL(/\/$/)
     await expect(page.locator('.printers')).toBeAttached()
     if (isMobile) {
-      const box = await sheet.boundingBox()
-      expect(box!.width).toBeGreaterThan(370)
+      // At its full width once it has opened: it grows into place.
+      await expect.poll(async () => (await sheet.boundingBox())!.width).toBeGreaterThan(370)
     }
     await page.screenshot({ path: `test-results/ble-pair-find-${isMobile ? 'phone' : 'desktop'}.png` })
 
@@ -100,8 +100,8 @@ test.describe('setting a printer up over Bluetooth', () => {
     await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 1 of 3')
     await expect(sheet.getByTestId('ble-sas')).toHaveAttribute('aria-label', 'F 6 Q T D H')
     if (isMobile) {
-      const box = await sheet.boundingBox()
-      expect(box!.width).toBeGreaterThan(370)
+      // At its full width once it has opened: it grows into place.
+      await expect.poll(async () => (await sheet.boundingBox())!.width).toBeGreaterThan(370)
     }
     await page.screenshot({ path: `test-results/ble-setup-code-${isMobile ? 'phone' : 'desktop'}.png` })
 

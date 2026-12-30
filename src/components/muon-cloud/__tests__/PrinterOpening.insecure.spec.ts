@@ -29,6 +29,7 @@ vi.mock('@/services/printer-pages', async () => {
   const { default: Vue } = await import('vue')
   page.state = Vue.observable({ missing: null, notOpened: null as unknown, reason: null, refused: null, choices: null, looking: null })
   return {
+    unsavedFor: () => ({ id: 'a1'.repeat(32), name: 'M1' }),
     openPrinterAt: page.open,
     openChosen: vi.fn(),
     printerPagesState: page.state,
@@ -64,7 +65,7 @@ const show = () => mount(PrinterOpening, { localVue, vuetify: new Vuetify(), pro
 const whole = (because: string) => `${because[0].toUpperCase()}${because.slice(1)}.`
 const tid = (w: ReturnType<typeof show>, id: string) => w.find(`[data-tid="${id}"]`)
 const said = (w: ReturnType<typeof show>, id: string) => tid(w, id).text().replace(/\s+/g, ' ')
-const name = async (reach: SecureReach) => { noteNameTry(ID, Promise.resolve(reach)); await new Promise(resolve => setTimeout(resolve)) }
+const name = async (reach: SecureReach) => { noteNameTry(ID, Promise.resolve(reach), NAME); await new Promise(resolve => setTimeout(resolve)) }
 
 beforeEach(() => {
   forgetTries()
@@ -339,4 +340,181 @@ describe('KAN-13799: printers that go by the name of the address', () => {
     expect(w.text()).toContain('More than one printer here is called maple-e5ca')
     expect(w.findAll('[data-tid="printer-opening-choice"]').wrappers.map(b => b.text())).toEqual(['Maple · E5CA at 192.168.2.7', 'Maple · E5CA at 192.168.2.8 (locked)'])
   })
+})
+
+// KAN-14831: a hotspot range is only a clue. No timer, address or consent is needed to explain the next steps.
+it('KAN-14831: an unsaved page helps from the first render through silence, until a way answers', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  discoveryState.lanAccess = 'granted'
+  page.target = null as never
+  page.state.notOpened = null
+  const w = show()
+  try {
+    const help = () => w.find('h2').text() + ' ' + said(w, 'listing-help')
+    expect(w.find('h2').text()).toBe('Not checked yet')
+    expect(help()).not.toContain("can't be reached from here")
+    expect(help()).toContain('hotspot')
+    expect(help()).toMatch(/same Wi-Fi.*screen.*link.*account.*anywhere/i)
+    expect(help()).not.toContain(row().localAddrs[0])
+    expect(help()).not.toContain('is on another network')
+    discoveryState.cloud = [row({ localAddrs: [] })]
+    page.state.notOpened = { slug: 'maple-e5ca', line: 'Old network guess', ask: false }
+    await Vue.nextTick()
+    expect(help()).not.toContain('hotspot')
+    expect(w.text()).not.toContain('Old network guess')
+    offer({ reach: 'no' })
+    await Vue.nextTick()
+    expect(help()).toContain("M1 can't be reached from here.")
+    expect(tid(w, 'printer-opening-anyway').exists()).toBe(false)
+    noteHere(ID, 'yes')
+    await Vue.nextTick()
+    expect(tid(w, 'listing-help').exists()).toBe(false)
+  } finally {
+    w.destroy()
+    page.target = before
+    discoveryState.lanAccess = access
+    page.state.notOpened = null
+  }
+})
+
+// KAN-14831: following a direct link skips Home's permission check. Do not infer silence or hide an identity error.
+it('KAN-14831: a fresh link checks browser access without asking to connect', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  const query = vi.fn(async () => ({ state: 'denied' }))
+  vi.stubGlobal('navigator', { onLine: true, permissions: { query } })
+  page.target = null as never
+  page.state.notOpened = null
+  discoveryState.lanAccess = null
+  const w = show()
+  try {
+    expect(w.text()).not.toContain("can't be reached from here")
+    await new Promise(resolve => setTimeout(resolve))
+    expect(query).toHaveBeenCalledOnce()
+    expect(w.find('h2').text()).toBe('Local access blocked')
+    expect(page.open).not.toHaveBeenCalled()
+    activationState.error = 'This address now reaches a different printer.'
+    await Vue.nextTick()
+    expect(w.text()).toContain(activationState.error)
+  } finally {
+    w.destroy()
+    vi.unstubAllGlobals()
+    page.target = before
+    discoveryState.lanAccess = access
+    activationState.error = null
+  }
+})
+
+// KAN-14835: an old list, a refusal or an unanswered permission question cannot establish a move.
+it('KAN-14835: power cycling is suggested only for a fresh unlinked listing with a failed name', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  discoveryState.lanAccess = 'granted'
+  page.target = null as never
+  page.state.notOpened = null
+  const w = show()
+  Vue.set(cloudState.status, ID, { state: 'standby', reachable: false, lastContactAt: Date.now(), updatedAt: Date.now() })
+  const words = 'It may have changed its Wi-Fi. Switch it off and on again only if it is still idle.'
+  try {
+    for (const reach of ['answered', 'blocked', 'unreachable', 'late'] as const) {
+      await name(reach)
+      expect(w.text().includes(words)).toBe(['unreachable', 'late'].includes(reach))
+    }
+    discoveryState.lanAccess = 'denied'
+    await Vue.nextTick()
+    expect(w.text()).not.toContain(words)
+    discoveryState.lanAccess = 'granted'
+    discoveryState.cloudAt -= 100000
+    await Vue.nextTick()
+    expect(w.text()).not.toContain(words)
+    discoveryState.cloudAt = Date.now()
+    cloudState.printers = [{ id: ID } as never]
+    await Vue.nextTick()
+    expect(w.text()).not.toContain(words)
+  } finally {
+    w.destroy()
+    page.target = before
+    cloudState.printers = []
+    Vue.delete(cloudState.status, ID)
+    discoveryState.lanAccess = access
+  }
+})
+
+// KAN-14835: a saved link can skip Home. Read permission without prompting,
+// and never diagnose a move from a failure for an unknown or previous name.
+it('KAN-14835: a saved link needs permission and a failure for its current name', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  const query = vi.fn(async () => ({ state: 'granted' }))
+  vi.stubGlobal('navigator', { onLine: true, permissions: { query } })
+  discoveryState.lanAccess = null
+  page.target = { ...before, instance: { endpointId: ID } }
+  page.state.notOpened = null
+  const w = show()
+  try {
+    for (const probed of [undefined, 'other', NAME]) {
+      noteNameTry(ID, Promise.resolve('late'), probed)
+      await new Promise(resolve => setTimeout(resolve))
+      expect(w.text().includes('It may have changed its Wi-Fi.')).toBe(probed === NAME)
+      expect(w.text()).not.toContain('Switch it off and on again')
+    }
+    expect(query).toHaveBeenCalledOnce()
+    expect(page.open).not.toHaveBeenCalled()
+  } finally {
+    w.destroy()
+    vi.unstubAllGlobals()
+    page.target = before
+    discoveryState.lanAccess = access
+  }
+})
+
+// KAN-14835: a silent name cannot prove a move, and missing status cannot rule out a job.
+it.each(['printing', 'paused', 'error', 'unknown', 'standby', 'idle'])('KAN-14835: Wi-Fi guidance after %s', async state => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  discoveryState.lanAccess = 'granted'
+  page.target = null as never
+  page.state.notOpened = null
+  if (state !== 'unknown') Vue.set(cloudState.status, ID, { state, reachable: false, lastContactAt: Date.now(), updatedAt: Date.now() })
+  await name('late')
+  const w = show()
+  try {
+    expect(w.text()).toContain('It may have changed its Wi-Fi.')
+    expect(w.text().includes('Switch it off and on again')).toBe(['standby', 'idle'].includes(state))
+  } finally {
+    w.destroy()
+    Vue.delete(cloudState.status, ID)
+    page.target = before
+    discoveryState.lanAccess = access
+  }
+})
+
+it('KAN-14835: newer local work vetoes an older idle observation and vice versa', async () => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  page.target = null as never
+  page.state.notOpened = null
+  discoveryState.lanAccess = 'granted'
+  await name('unreachable')
+  const w = show()
+  try {
+    const now = Date.now()
+    Vue.set(discoveryState.lastJob, ID, { idle: true, at: now - 500 })
+    await Vue.nextTick()
+    expect(w.text()).toContain('Switch it off and on again')
+    Vue.set(cloudState.status, ID, { state: 'paused', reachable: false, lastContactAt: now, updatedAt: now })
+    await Vue.nextTick()
+    expect(w.text()).not.toContain('Switch it off and on again')
+    Vue.set(discoveryState.lastJob, ID, { idle: false, at: now })
+    Vue.set(cloudState.status, ID, { state: 'idle', reachable: false, lastContactAt: now - 500, updatedAt: now })
+    await Vue.nextTick()
+    expect(w.text()).not.toContain('Switch it off and on again')
+  } finally {
+    w.destroy()
+    Vue.delete(cloudState.status, ID)
+    if (discoveryState.lastJob) Vue.delete(discoveryState.lastJob, ID)
+    page.target = before
+    discoveryState.lanAccess = access
+  }
 })

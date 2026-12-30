@@ -289,15 +289,17 @@
           v-stop-press="aim"
           type="button"
           class="acct-menu__item acct-menu__stop"
+          :aria-label="stopWords"
           role="menuitem"
           data-tid="estop"
+          data-stop-row
           @keydown.enter="$event.repeat && $event.preventDefault()"
           @mousedown.prevent
         >
           <frame-icon
             name="estop"
             small
-          />{{ stopWords }}
+          /><span class="acct-menu__title">{{ stopWords }}</span>
         </button>
         <sign-in-card
           @sign-in="menu = false; openDialog('sign-in')"
@@ -324,6 +326,7 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { type Shot } from '@/directives/stop-press'
 import { BESIDE_DOTS_PX, openingPress } from '@/services/control/card-stop'
@@ -371,13 +374,15 @@ export default class CloudAccountMenu extends Vue {
   /** Beside `stopNameOf`: the send for the printer of this moment, taken as the entry is pressed (stop-press.ts). */
   @Prop({ type: Function, default: null }) readonly aimStop!: (() => Shot) | null
 
-  /** The menu closes only as the stop goes. */
+  /** The menu closes a moment after the last press on its stop. */
   aim () {
     const send = this.aimStop!()
     return Object.assign(() => {
-      const sent = send()
-      this.menu = false
-      return sent
+      try {
+        return send()
+      } finally {
+        this.holdOpen()
+      }
     }, { printer: send.printer })
   }
 
@@ -510,7 +515,11 @@ export default class CloudAccountMenu extends Vue {
     return reachState.reachable
   }
 
+  /** Told of a press on the stop (close-on-stop.ts). */
+  holdOpen: () => void = () => {}
+
   created () {
+    this.holdOpen = closeOnStop(() => this.menu, () => { this.menu = false })
     this.loadPhoto()
     // Signed out: is there a Muon3D service to sign in to?
     if (!this.account) this.stopWatching = watchCloudReachable()

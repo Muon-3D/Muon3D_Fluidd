@@ -165,11 +165,13 @@ test.describe('the banner is left out where it does not belong', () => {
     await expect(banner(page)).toHaveCount(0)
   })
 
+  // Where an address ends up, if not at itself. This build has Design switched off, so /design is the Overview (KAN-14840).
+  const moved: Record<string, string> = { '/settings/macros/0': '/settings#macros', '/design': '' }
   for (const path of [...PRINTER_PAGE_PATHS, '/print', '/library/example', '/settings/macros/0']) {
     test(`no banner on hosted ${PRINTER}${path}`, async ({ page, open }) => {
       await usePrinter(page, PRESETS.idleHomed())
       await open(`${PRINTER}${path}`)
-      await expect(page).toHaveURL(`${PRINTER}${path === '/settings/macros/0' ? '/settings#macros' : path}`)
+      await expect(page).toHaveURL(`${PRINTER}${moved[path] ?? path}`)
       await expect(banner(page)).toHaveCount(0)
     })
   }

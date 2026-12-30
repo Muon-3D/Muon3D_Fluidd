@@ -1,3 +1,4 @@
+import { noteStopPressed } from '@/services/print-start/interrupt'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
@@ -57,6 +58,15 @@ describe('HomeCardMenu for a cloud entry without operator or owner role (KAN-976
 })
 
 describe('HomeCardMenu', () => {
+  it('releases the pinned menu after a stop elsewhere', async () => {
+    const wrapper = mountMenu()
+    noteStopPressed()
+    expect(wrapper.emitted('input')).toBeUndefined()
+    await Promise.resolve()
+    expect(wrapper.emitted('input')).toEqual([[false]])
+    wrapper.destroy()
+  })
+
   it('menu keyboard', async () => {
     const wrapper = mountMenu()
     try {

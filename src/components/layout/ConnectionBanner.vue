@@ -16,7 +16,8 @@
       class="conn-bar__icon"
     />
     <div class="conn-bar__text">
-      <strong>{{ title }}</strong>
+      <strong v-if="reporting">{{ checking }}</strong>
+      <strong v-else>{{ title }}</strong>
       <span>{{ detail }}</span>
     </div>
     <button
@@ -33,6 +34,8 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
+import { listingText } from '@/services/muon-cloud/listing'
+import { reportingAgain } from '@/services/muon-cloud/address-check'
 import ReconnectMixin from '@/mixins/reconnect'
 import { retryIn } from '@/services/connection/view'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
@@ -77,6 +80,16 @@ export default class ConnectionBanner extends Mixins(ReconnectMixin) {
     return knownPrinter(mismatch.foundId)
       ? `${error} ${mismatch.foundName || 'That one'} is under All printers.`
       : `${error} If ${this.printerName} was installed afresh, reload this page.`
+  }
+
+  /** A check of the address names itself in the title of a drop. What the page says of its view, and Try now, stay. */
+  get reporting (): boolean {
+    return this.kind !== 'quiet' && !this.switchingToBluetooth && !this.deviceOffline && !activationState.mismatch &&
+      reportingAgain(cloudState.activePrinterId)
+  }
+
+  get checking (): string {
+    return listingText('checking')
   }
 
   get title (): string {

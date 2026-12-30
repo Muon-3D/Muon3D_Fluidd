@@ -2,12 +2,14 @@
  * What counts as "on this network" (KAN-12454, KAN-12455).
  *
  * A printer is on this network only on live evidence: this page's own LAN probe answered (`entry.lan`), a local
- * session is open (`active === 'local'`), a secure name this browser reached lately (`knownReachable`), or the
- * service's same-network list, read lately. The last is the one that goes stale (it is read, not asked of the
+ * session is open (`active === 'local'`), a secure name this browser reached lately (`knownReachable`), or a
+ * reply to a listed address. The list itself is just a hint and goes stale (it is read, not asked of the
  * printer), so it lapses after {@link CLOUD_NEARBY_TTL_MS} and is read again every {@link CLOUD_NEARBY_REFRESH_MS}
  * (`presence-watch.ts`), and emptied when the network changes.
  */
 import Vue from 'vue'
+import { listingAnswered } from './listing'
+import type { CloudNearbyPrinter } from './discovery'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
 
 /** How often the service's same-network list is read again while someone is looking at the page, ms. */
@@ -55,7 +57,7 @@ interface PresenceEntry {
   active: 'local' | 'cloud' | null;
   route?: string;
   cloud?: { secure_name?: unknown };
-  beside?: { secureName?: string | null };
+  beside?: Partial<CloudNearbyPrinter>;
 }
 
 /**
@@ -63,7 +65,7 @@ interface PresenceEntry {
  * session, or a secure name this browser reached lately. Never the service's list, which the internet supplies.
  */
 export function hasLiveLocalEvidence (entry: PresenceEntry, now = Date.now()): boolean {
-  if (entry.lan || entry.active === 'local') return true
+  if (entry.lan || entry.active === 'local' || (entry.beside && listingAnswered(entry.beside, now))) return true
   const name = secureNameOf(entry.cloud) ?? secureNameOf({ secure_name: entry.beside?.secureName })
   return !!name && knownReachable(name, now)
 }

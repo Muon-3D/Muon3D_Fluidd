@@ -16,7 +16,7 @@ forEachTheme(() => {
     await expect(header).toHaveCount(1)
     await expect(header.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
     await header.getByRole('button', { name: 'Muon3D Account: switch product' }).click()
-    await expect(header.getByRole('menuitem')).toHaveCount(5)
+    await expect(header.getByRole('menuitem')).toHaveCount(6)
     await page.keyboard.press('Escape')
     await expect(header.getByRole('menu')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1, name: 'Page not found', exact: true })).toBeVisible()

@@ -222,6 +222,16 @@ describe('typed G-code that starts a print', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  it('KAN-14835: a sleeping search tab cannot use a late paused answer to send M24', async () => {
+    vi.useFakeTimers()
+    answer('paused')
+    const send = vi.fn()
+    const result = sendTypedStart('M24', send, options())
+    vi.setSystemTime(Date.now() + 4000)
+    await expect(result).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('checks M23 with M24 as a new start', async () => {
     const send = vi.fn()
     answer('paused')

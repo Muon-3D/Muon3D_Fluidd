@@ -2,6 +2,7 @@
  * Pure domain models & formatters for the account pages on `accounts.muon3d.com`
  * (V3-SPEC §6, E04-SPEC). Zero Vue / Vuetify / store dependencies.
  */
+import { currentReading, lastReading, readingState } from '@/util/last-reading'
 import { buildYear, type YearDay } from '@/services/history/year'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { CONTROL_URL } from './links'
@@ -181,7 +182,13 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
   let subLine = 'Ready'
   let note = ''
 
-  if (shared && !online) {
+  const at = typeof job?.read_at === 'number' ? job.read_at * 1000 : undefined
+  const kind = readingState(job?.state)
+  if (kind && (!online || !currentReading(at, now))) {
+    pill = online ? 'unknown' : 'offline'
+    subLine = lastReading(kind, job?.progress, at, now)
+    note = subLine
+  } else if (shared && !online) {
     subLine = `Shared by ${sharedBy} · not answering`
     note = printer.last_seen ? `seen ${shortAgo(printer.last_seen, now).toLowerCase()}` : ''
   } else if (!online) {

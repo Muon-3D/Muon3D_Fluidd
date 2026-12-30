@@ -44,3 +44,27 @@ export async function pressStopOnTop (page: Page) {
   const box = await stopBox(page)
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
 }
+
+/**
+ * Waits until every menu on the page has either settled open (no transition under way, and the same box and opacity two
+ * animation frames apart) or is gone. A menu that is still fading in or out matches `:visible`, so whether to open it again
+ * may only be decided after this.
+ */
+export async function menuSettled (page: Page) {
+  await expect.poll(() => page.evaluate(async () => {
+    const shown = () => [...document.querySelectorAll<HTMLElement>('.v-menu__content')]
+      .filter(el => el.isConnected && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0)
+    const menus = shown()
+    if (!menus.length) return true
+    const moving = (el: HTMLElement) => /-(enter|leave)(-active|-to)?(\s|$)/.test(el.className) ||
+      el.getAnimations().some(animation => animation.playState === 'running')
+    if (menus.some(moving)) return false
+    const look = () => shown().map(el => {
+      const r = el.getBoundingClientRect()
+      return `${r.x},${r.y},${r.width},${r.height},${getComputedStyle(el).opacity}`
+    }).join('|')
+    const before = look()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return before === look()
+  })).toBe(true)
+}
