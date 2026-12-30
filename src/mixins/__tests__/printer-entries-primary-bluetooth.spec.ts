@@ -106,3 +106,16 @@ describe('a found printer that is not set up', () => {
     expect(press(suffix)).not.toHaveBeenCalled()
   })
 })
+
+describe('the line about a failed open', () => {
+  it('is not drawn while it is the one not to be shown', async () => {
+    const { activationState } = await import('@/services/muon-cloud/activate')
+    const drawn = () => (PrinterEntriesMixin as unknown as { options: { computed: { activationError: { get: () => string | null } } } })
+      .options.computed.activationError.get.call({ routeProblem: null })
+    Object.assign(activationState, { choose: null, error: 'Could not connect to Walnut.', quietError: 'Could not connect to Walnut.' })
+    expect(drawn()).toBeNull()
+    activationState.error = 'Another line.'
+    expect(drawn()).toBe('Another line.')
+    Object.assign(activationState, { error: null, quietError: null })
+  })
+})

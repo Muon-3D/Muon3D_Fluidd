@@ -10,7 +10,7 @@
 import Vue from 'vue'
 import store from '@/store'
 import { spokenName } from '@/services/control/real-name'
-import { waitsForSetup } from '@/services/muon-setup/waiting'
+import { saidNotSetUp } from '@/services/muon-setup/waiting'
 import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
 import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
@@ -54,6 +54,11 @@ export { MANAGED_API_URL, MANAGED_SOCKET_URL }
 export const activationState = Vue.observable({
   switching: null as string | null,
   error: null as string | null,
+  /**
+   * The words of `error` while they are not to be shown: an open nobody asked for that failed on a printer not set up
+   * yet, whose card says so. For the places that draw the line only: what opens or asks again reads `error`.
+   */
+  quietError: null as string | null,
   /**
    * The printer that refused this browser's key over Bluetooth as a stranger
    * (KAN-1253). Set only by that refusal, never by the console, so the offer
@@ -656,9 +661,10 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
     move?.signal.addEventListener('abort', cancel)
     timer = setTimeout(() => {
       if (mine === generation) {
-        if (!unasked && !(move && waitsForSetup(instance.apiUrl, openingId))) {
+        if (!unasked) {
           activationState.error = `${instance.name || instance.apiUrl} didn't open within ${LOCAL_OPEN_TIMEOUT_MS / 1000} seconds. ` +
             'The printer may be restarting: wait a moment, then try again.'
+          activationState.quietError = move && saidNotSetUp(openingId) ? activationState.error : null
         }
         // The open still waits on the printer: at its next step it finds it was replaced.
         ++generation
@@ -680,12 +686,16 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   const superseded = () => mine !== generation || !!move?.signal.aborted
   const clearLines = () => {
     activationState.error = null
+    activationState.quietError = null
     activationState.choose = null
     activationState.mismatch = null
   }
-  // Nobody asked for it, and the printer is known not to be set up yet: its card says that, and no failed open does.
-  const quiet = () => (unasked || !!move) && waitsForSetup(instance.apiUrl, printerId ?? instance.endpointId)
-  const say = (line: string) => { if (!unasked && !quiet()) activationState.error = line }
+  const quiet = () => (unasked || !!move) && saidNotSetUp(printerId ?? instance.endpointId)
+  const failed = (line: string, hidden = quiet()) => {
+    activationState.error = line
+    activationState.quietError = hidden ? line : null
+  }
+  const say = (line: string, hidden?: boolean) => { if (!unasked) failed(line, hidden) }
   if (!unasked) {
     // A cloud switch this one replaces no longer says it is opening.
     activationState.switching = null
@@ -738,7 +748,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     // tells them apart at a plain address, so it is not taken for this printer's "no access" or sign-in (KAN-12442), and
     // the printer is looked for again.
     if (verdict.verdict === 'refused') {
-      say(`Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first.${lookingAgain(name)}`)
+      say(`Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first.${lookingAgain(name)}`, false)
       discoverPrinters(true).catch(() => {})
       return false
     }
@@ -749,7 +759,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       if (stopRunning()) {
         if (!await stopsOver(() => !superseded())) {
           if (superseded()) throw new SwitchSuperseded()
-          say(STOP_STILL_SENT)
+          say(STOP_STILL_SENT, false)
           return false
         }
         if (mayTakeOver && !mayTakeOver()) throw new SwitchSuperseded()
@@ -780,11 +790,11 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
         if (config.localRefusal) {
           localSession.instance = null
           // Nobody waits for the page's own search, so nobody else would say it.
-          if (unasked && !quiet()) activationState.error = `Could not connect to ${spokenName(instance.name, instance.ownName)}.`
+          if (unasked) failed(`Could not connect to ${spokenName(instance.name, instance.ownName)}.`)
           throw new PrinterAccessRefused()
         }
         // A dropped network is not the printer's doing (KAN-9446).
-        if (!quiet()) activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${spokenName(instance.name, instance.ownName)}.`
+        failed(deviceOffline() ? offlineLine() : `Could not connect to ${spokenName(instance.name, instance.ownName)}.`)
         localSession.instance = null
       } else if (unasked) clearLines()
       return connected

@@ -497,7 +497,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // The way on is on the printer's own page, not on a list of them (KAN-13413).
     if (activationState.choose) return null
     // Said once: with its buttons, where it has some.
-    return this.routeProblem?.access || this.routeProblem?.line === activationState.error ? null : activationState.error
+    const { error, quietError } = activationState
+    return this.routeProblem?.access || this.routeProblem?.line === error || error === quietError ? null : error
   }
 
   /** The printer that refused this browser over Bluetooth: Control can pair with it (KAN-1253). */

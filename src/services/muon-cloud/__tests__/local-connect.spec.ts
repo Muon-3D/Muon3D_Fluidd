@@ -246,27 +246,42 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     }
   })
 
-  it.each([
-    ['one still running when the person goes to All printers', true, false],
-    ['one the automatic move made', false, true]
-  ])('says nothing for an open nobody asked for of a printer not set up: %s', async (_which, unasked, moved) => {
-    const { installSetupFirst, noteFoundNew, printerIsReady } = await import('@/services/muon-setup/waiting')
-    servedOver('https:')
-    browserSays('answers')
-    moonraker(false)
-    const router = { push: vi.fn(async () => {}), onReady: vi.fn(), afterEach: vi.fn(), currentRoute: { path: '/printers/new/367a' } }
-    installSetupFirst({ router: router as never, apiUrl: () => printer.apiUrl, suffixAt: async () => '367a' })
-    noteFoundNew(printer.apiUrl, '367a')
-    activationState.error = null
-    try {
-      const open = activateLocalPrinter(printer, null, undefined, undefined, unasked, moved ? { signal: new AbortController().signal, taken: false } : undefined)
-      // "Not now", while it is still under way.
-      router.currentRoute.path = '/'
-      expect(await open).toBe(false)
-      expect(activationState.error).toBeNull()
-    } finally {
-      printerIsReady(printer.apiUrl)
+  describe('a failed open of a printer not set up', () => {
+    const ID = 'ab'.repeat(32)
+    const line = 'Could not connect to Muon-boxwood-367a.'
+    const open = async (o: { id?: string, says?: string, unasked?: boolean, moved?: boolean }) => {
+      const { noteFoundNew, printerIsReady } = await import('@/services/muon-setup/waiting')
+      servedOver('http:')
+      browserSays('answers')
+      moonraker(false)
+      noteFoundNew(printer.apiUrl, '367a', o.says ?? ID)
+      try {
+        expect(await activateLocalPrinter({ ...printer, endpointId: o.id }, null, undefined, undefined, !!o.unasked,
+          o.moved ? { signal: new AbortController().signal, taken: false } : undefined)).toBe(false)
+      } finally {
+        printerIsReady(printer.apiUrl, o.says ?? ID)
+      }
     }
+
+    it.each([{ unasked: true }, { moved: true }])('that nobody asked for keeps its line for what asks again, not to be shown: %o', async how => {
+      await open({ id: ID, ...how })
+      expect(activationState.error).toBe(line)
+      expect(activationState.mismatch).toBeFalsy()
+      expect(activationState.quietError).toBe(line)
+      // Any other line is shown.
+      activationState.error = 'The emergency stop is still being sent. Try again once that is done.'
+      expect(activationState.quietError).not.toBe(activationState.error)
+    })
+
+    it.each([
+      ['pressed', { id: ID }],
+      ['with no known id', { moved: true }],
+      ['said of another id', { id: ID, says: 'cd'.repeat(32), moved: true }]
+    ])('is shown: %s', async (_which, how) => {
+      await open(how)
+      expect(activationState.error).toBe(line)
+      expect(activationState.quietError).toBeFalsy()
+    })
   })
 
   it.each([

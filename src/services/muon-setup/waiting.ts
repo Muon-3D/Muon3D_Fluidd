@@ -163,6 +163,10 @@ export function noteNormalAnswer (apiUrl: string, path: string) {
 export const waitsForSetup = (apiUrl: string, id?: string | null): boolean =>
   !!apiUrl && notYet.reason !== null && isThat(apiUrl, setupPrinterId(apiUrl, id))
 
+/** Whether the printer of this id itself said lately that it is not set up. By the two full ids only, never by an address. */
+export const saidNotSetUp = (id: string | null | undefined): boolean =>
+  !!id && notYet.reason !== null && notYet.id === id.toLowerCase()
+
 /** Whether it is new, by its own set-up state: nothing is printing on it, and it has no pages to use. */
 export const isNewPrinter = (apiUrl: string, id?: string | null): boolean => notYet.brandNew && waitsForSetup(apiUrl, id)
 

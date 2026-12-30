@@ -1769,6 +1769,7 @@ src/services/muon-cloud/__tests__/local-connect.spec.ts :: connects and reports 
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: does not ask from a plain-HTTP page, where nothing is mixed content
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: has nothing to offer for a printer that reported no address
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: is false when the browser blocks the request as mixed content
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: is shown: %s
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: keeps other 10.x networks, which are ordinary home and office LANs
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: leaves Fluidd where it was, and offers no printer address, when the browser blocks it
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: never calls a printer by the apps' own word: %o
@@ -1777,11 +1778,11 @@ src/services/muon-cloud/__tests__/local-connect.spec.ts :: offers no page for th
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports a failed open even if the printer was new
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports failure, with no printer page to offer, when Moonraker never answers
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports success for a printer that wants a password, so its login page shows
-src/services/muon-cloud/__tests__/local-connect.spec.ts :: says nothing for an open nobody asked for of a printer not set up: %s
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: says the printer is not answering, and offers no page, when the browser let the request out
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: skips the printer's own hotspot address, which sorts first
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: takes a request that waits out the time limit as unanswered, unless the prompt is still open
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: tells a block from an address nobody answers on
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: that nobody asked for keeps its line for what asks again, not to be shown: %o
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: throws a refusal for an anonymous 403 so the caller tries the account, and shows no "no access" itself
 src/services/muon-cloud/__tests__/local-presence.spec.ts :: clears it on a network switch, which empties the list until it is read again
 src/services/muon-cloud/__tests__/local-presence.spec.ts :: clears it once the list is older than its lifetime: moved off the LAN, nothing refreshed
