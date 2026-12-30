@@ -1,6 +1,7 @@
 import { isNewPrinter, noteFoundNew, openSetup, setupPage } from '@/services/muon-setup/waiting'
 import Vue from 'vue'
 import { deferred } from '@/services/muon-cloud/deferred-open'
+import { spokenName } from '@/services/control/real-name'
 import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import consola from 'consola'
@@ -1650,7 +1651,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // KAN-12575: the printer's own 403 carried no Muon3D session, so it says nothing about this person's access: the
         // account may still hold the printer online. Only a refusal of that route (it carries the session) is "no access".
         if (!e.cloud?.online) {
-          activationState.error = `Could not connect to ${e.name} at its own address.`
+          activationState.error = `Could not connect to ${spokenName(e.name)} at its own address.`
           return false
         }
         // The 'lan' just held was a choice of this network, which cannot be opened: Auto again, so a later drop still fails over.

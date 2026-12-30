@@ -639,6 +639,7 @@ export default class BluetoothSetupDialog extends Vue {
 
   theyMatch () {
     this.link.compared = true
+    this.client?.keepToken()
     this.waits(false)
     this.phase = 'setup'
   }

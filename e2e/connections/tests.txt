@@ -1771,6 +1771,7 @@ src/services/muon-cloud/__tests__/local-connect.spec.ts :: has nothing to offer 
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: is false when the browser blocks the request as mixed content
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: keeps other 10.x networks, which are ordinary home and office LANs
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: leaves Fluidd where it was, and offers no printer address, when the browser blocks it
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: never calls a printer by the apps' own word: %o
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: offers no address when the hotspot is the only one reported
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: offers no page for the printer's own hotspot address, which nobody on the home network reaches
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: reports a failed open even if the printer was new

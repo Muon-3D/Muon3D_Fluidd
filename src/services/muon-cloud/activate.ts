@@ -9,6 +9,7 @@
  */
 import Vue from 'vue'
 import store from '@/store'
+import { spokenName } from '@/services/control/real-name'
 import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
 import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
@@ -776,11 +777,11 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
         if (config.localRefusal) {
           localSession.instance = null
           // Nobody waits for the page's own search, so nobody else would say it.
-          if (unasked) activationState.error = `Could not connect to ${name}.`
+          if (unasked) activationState.error = `Could not connect to ${spokenName(instance.name, instance.ownName)}.`
           throw new PrinterAccessRefused()
         }
         // A dropped network is not the printer's doing (KAN-9446).
-        activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${name}.`
+        activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${spokenName(instance.name, instance.ownName)}.`
         localSession.instance = null
       } else if (unasked) clearLines()
       return connected
@@ -882,7 +883,7 @@ async function openLanPrinter (
     if (superseded()) throw new SwitchSuperseded()
     if (verdict.verdict !== 'match') {
       if (verdict.verdict === 'mismatch') noteDifferentPrinter(o.label, o.printerId, dialled.addr ?? '', verdict.foundId, verdict.foundName)
-      else activationState.error = `Could not connect to ${o.label}.`
+      else activationState.error = `Could not connect to ${spokenName(o.label)}.`
       transport.close()
       return false
     }
@@ -943,7 +944,7 @@ async function openLanPrinter (
       return true
     })
     if (!connected) {
-      activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${o.label}.`
+      activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${spokenName(o.label)}.`
       await letGoAfterStops(async () => {
         await releaseCurrent()
         localSession.instance = null

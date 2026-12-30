@@ -246,6 +246,18 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     }
   })
 
+  it.each([
+    [{ name: 'fluidd' }, 'the printer'],
+    [{ name: 'fluidd', ownName: 'Walnut' }, 'Walnut']
+  ])('never calls a printer by the apps\' own word: %o', async (names, said) => {
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(false)
+
+    expect(await activateLocalPrinter({ ...printer, ...names })).toBe(false)
+    expect(activationState.error).toBe(`Could not connect to ${said}.`)
+  })
+
   it('reports failure, with no printer page to offer, when Moonraker never answers', async () => {
     servedOver('https:')
     browserSays('answers')

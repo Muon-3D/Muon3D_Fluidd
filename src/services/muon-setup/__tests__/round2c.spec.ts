@@ -55,10 +55,13 @@ describe('the claim token', () => {
     await one.client.get()
     await one.client.claimDriver()
     expect(one.posts[0]).not.toHaveProperty('driver_token')
-    // What this connection was just given goes back at once.
+    // What this connection was just given goes back at once, and is not filed yet.
     await one.client.claimDriver()
     expect(one.posts[1].driver_token).toBe('real')
+    expect(setupState.local.tokens).toEqual({ [`link:${ONE}`]: 'earlier' })
     same = true
+    one.client.keepToken()
+    expect(setupState.local.tokens).toEqual({ [`link:${ONE}`]: 'real' })
     await one.client.claimDriver()
     expect(one.posts[2].driver_token).toBe('real')
     one.client.forgetToken()
@@ -66,6 +69,21 @@ describe('the claim token', () => {
     same = false
     await one.client.claimDriver()
     expect(one.posts[3]).not.toHaveProperty('driver_token')
+  })
+
+  it('dies with its connection: neither a stopped one nor a new one sends it before a new comparison', async () => {
+    const first = link(ONE, 'real', () => false)
+    await first.client.get()
+    await first.client.claimDriver()
+    first.client.stop()
+    first.client.keepToken()
+    await first.client.claimDriver().catch(() => null)
+    expect(first.posts.slice(1).filter(body => 'driver_token' in body)).toEqual([])
+    const second = link(ONE, 'next', () => false)
+    await second.client.get()
+    await second.client.claimDriver()
+    expect(second.posts[0]).not.toHaveProperty('driver_token')
+    expect(setupState.local.tokens).toEqual({})
   })
 })
 
