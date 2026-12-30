@@ -106,7 +106,7 @@
                   :disabled="!!refusal(row.id) || rowBusy(row.id)"
                   :aria-label="row.title"
                   :data-tid="rowTid(row.id)"
-                  @click="runRow(row.id)"
+                  @click="aimed($event) && runRow(row.id)"
                 >
                   {{ row.button }}
                 </button>
@@ -146,7 +146,7 @@
                   type="button"
                   class="cbtn cbtn--sm cbtn--danger"
                   data-tid="system-shutdown-now"
-                  @click="shutdownNow"
+                  @click="aimed($event) && shutdownNow()"
                 >
                   Shut down now
                 </button>
@@ -163,7 +163,7 @@
                   type="button"
                   class="cbtn cbtn--sm"
                   data-tid="system-try-boards"
-                  @click="runRow('boards')"
+                  @click="aimed($event) && runRow('boards')"
                 >
                   Try boards too
                 </button>
@@ -408,7 +408,7 @@
                       class="sys__menu-item"
                       :aria-label="`Restart ${service.name}`"
                       :data-tid="`system-svc-restart-${service.name}`"
-                      @click="restart(service.name)"
+                      @click="aimed($event) && restart(service.name)"
                     >
                       <frame-icon
                         name="refresh"
@@ -437,7 +437,7 @@
                       class="sys__menu-item sys__menu-item--danger"
                       :aria-label="`Stop ${service.name}`"
                       :data-tid="`system-svc-stop-${service.name}`"
-                      @click="stop(service.name)"
+                      @click="aimed($event) && stop(service.name)"
                     >
                       <frame-icon
                         name="x"
@@ -479,7 +479,7 @@
                   type="button"
                   class="cbtn cbtn--sm cbtn--danger"
                   data-tid="system-shutdown-now"
-                  @click="shutdownNow"
+                  @click="aimed($event) && shutdownNow()"
                 >
                   Shut down now
                 </button>
@@ -496,7 +496,7 @@
                   type="button"
                   class="cbtn cbtn--sm"
                   data-tid="system-try-boards"
-                  @click="runRow('boards')"
+                  @click="aimed($event) && runRow('boards')"
                 >
                   Try boards too
                 </button>
@@ -751,6 +751,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   questionAbout: { name: string, target: string, way: string, wait: CoolingWait | null } = { name: '', target: '', way: '', wait: null }
   /** When that question appeared, by the clock a press is stamped with. */
   shownAt = 0
+  /** When the rows last moved, by the same clock. */
+  movedAt = -Infinity
   /** The page looks at its question every second; when it last did. */
   questionTimer = 0
   questionLookAt = 0
@@ -956,14 +958,42 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return false
   }
 
+  /** When it was pressed, not when a busy page got to it. */
+  pressTime (press?: { timeStamp: number }): number {
+    const now = performance.now()
+    return press && press.timeStamp > 0 && press.timeStamp <= now ? press.timeStamp : now
+  }
+
+  /** Everything that moves the rows: a question, their lines, Advanced. Not the temperature that a line counts down. */
+  get rowsNow (): string {
+    const rows = this.layout.main.concat(this.advancedOpen ? this.layout.advanced : [])
+    return JSON.stringify([
+      this.question && [this.question.title, this.question.text],
+      rows.map(row => [row.id, this.refusal(row.id)]),
+      Object.keys(this.runs).map(key => [key, this.runs[key].phase, this.runs[key].line]),
+      !!this.offAt
+    ])
+  }
+
+  @Watch('rowsNow')
+  onRowsMoved () {
+    this.movedAt = performance.now()
+  }
+
+  /**
+   * A finger presses what was there when it set out. For as long as the yes takes nothing after it appears, no button that
+   * restarts, shuts down, stops or calls off takes a press after the rows have moved: another one may lie there now.
+   */
+  aimed (press: { timeStamp: number }): boolean {
+    return this.pressTime(press) - this.movedAt >= YES_WAITS_MS
+  }
+
   answerQuestion (yes: boolean, press?: { timeStamp: number }) {
     // A phone that wakes can press before the page has looked.
     if (yes && this.questionSlept()) return
-    const now = performance.now()
-    // When it was pressed, not when a busy page got to it.
-    const pressedAt = press && press.timeStamp > 0 && press.timeStamp <= now ? press.timeStamp : now
+    const pressedAt = this.pressTime(press)
     // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
-    if (yes && pressedAt - this.shownAt < YES_WAITS_MS && yesInTime(pressedAt, now)) return
+    if (yes && pressedAt - this.shownAt < YES_WAITS_MS && yesInTime(pressedAt)) return
     if (yes) this.yesAt = pressedAt
     const answer = this.answerer
     this.answerer = null

@@ -1433,6 +1433,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
     for (const name of Object.keys(reads)) Object.defineProperty(ctx, name, { get: reads[name], configurable: true })
     Object.assign(ctx, {
       question: null,
+      movedAt: -Infinity,
       updateHeld: null,
       refusal: methods.refusal.bind(ctx),
       inlineQuestion: methods.inlineQuestion.bind(ctx),
@@ -2030,6 +2031,48 @@ describe('KAN-15200: a yes is for what its question said', () => {
       await wait(1_000)
       expect(p.ctx.question).toBeNull()
       expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('a press where the rows have just moved', () => {
+    /** What the page tells of its rows, and what it does when that changes. */
+    const rows = (ctx: any) => (computed.rowsNow as any).get.call(ctx)
+    const press = (at: number) => ({ timeStamp: at })
+
+    it('takes none for 600 ms, by the time it was made, then takes one', () => {
+      const p = printerPage()
+      vi.advanceTimersByTime(5_000)
+      expect(p.ctx.aimed(press(performance.now()))).toBe(true)
+      p.ctx.onRowsMoved()
+      const moved = performance.now()
+      vi.advanceTimersByTime(5_000)
+      // A busy page gets to them late.
+      expect(p.ctx.aimed(press(moved - 50))).toBe(false)
+      expect(p.ctx.aimed(press(moved + 200))).toBe(false)
+      expect(p.ctx.aimed(press(moved + 700))).toBe(true)
+    })
+
+    it('they move when a question comes or goes, a line comes or changes, and Advanced opens; not with each degree', async () => {
+      const p = printerPage()
+      Object.defineProperty(p.ctx, 'layout', { get: () => computed.layout.get.call({ canControlHost: true }) })
+      p.ctx.advancedOpen = false
+      const seen = [rows(p.ctx)]
+      const moved = () => { seen.push(rows(p.ctx)); return seen.at(-1) !== seen.at(-2) }
+      p.reports(HOT)
+      expect(moved()).toBe(false)
+      const done = p.ctx.runRow('shutdown')
+      expect(moved()).toBe(true)
+      yes(p.ctx)
+      expect(moved()).toBe(true)
+      await done
+      expect(moved()).toBe(true)
+      p.reports({ extruder: { temperature: 180 } })
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown.title).toContain('180')
+      expect(moved()).toBe(false)
+      p.ctx.advancedOpen = true
+      expect(moved()).toBe(true)
+      p.ctx.untrack('shutdown')
     })
   })
 
