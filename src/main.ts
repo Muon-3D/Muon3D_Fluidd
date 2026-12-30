@@ -51,7 +51,7 @@ import {
 import { isTransportApiUrl } from './services/muon-cloud/origin'
 import { httpClientActions } from './api/httpClientActions'
 import type { SetupState } from './services/muon-setup/types'
-import { installSetupFirst } from './services/muon-setup/waiting'
+import { holdsFirstPage, installSetupFirst } from './services/muon-setup/waiting'
 import { readIdentity } from './services/muon-setup/route'
 import type { InitConfig } from './store/config/types'
 
@@ -316,7 +316,7 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
           // every printer.
           await learnActiveIdentity()
           const slug = activeSlug()
-          if (slug && stayed() && router.currentRoute.name === 'Printers') router.replace(`/${slug}`).catch(() => {})
+          if (slug && !holdsFirstPage(store.state.config.apiUrl) && stayed() && router.currentRoute.name === 'Printers') router.replace(`/${slug}`).catch(() => {})
         }
       }))
     })

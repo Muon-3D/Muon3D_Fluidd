@@ -1317,6 +1317,7 @@ src/services/muon-ble/__tests__/setup.spec.ts :: an unrecognised value that neve
 src/services/muon-ble/__tests__/setup.spec.ts :: calls a printer whose radio went away unreachable
 src/services/muon-ble/__tests__/setup.spec.ts :: carries the cap across redials: a redial never restarts it
 src/services/muon-ble/__tests__/setup.spec.ts :: counts the time the reads take, not only the sleeps
+src/services/muon-ble/__tests__/setup.spec.ts :: counts those 15 seconds from the first such answer, across redials
 src/services/muon-ble/__tests__/setup.spec.ts :: hangs up on a connection with no comparison value to check (before muon-link#33)
 src/services/muon-ble/__tests__/setup.spec.ts :: is carried plain and shown grouped
 src/services/muon-ble/__tests__/setup.spec.ts :: knows a set-up printer from its state too
@@ -1333,6 +1334,7 @@ src/services/muon-ble/__tests__/setup.spec.ts :: says the connection dropped whe
 src/services/muon-ble/__tests__/setup.spec.ts :: says the console's connection cannot use Bluetooth yet, and touches no radio
 src/services/muon-ble/__tests__/setup.spec.ts :: stops waiting and hangs up at once when aborted
 src/services/muon-ble/__tests__/setup.spec.ts :: switches to the pending cap when pending arrives during the unknown window
+src/services/muon-ble/__tests__/setup.spec.ts :: takes it as complete at once when its language turns done, at the first read after 5 seconds
 src/services/muon-ble/__tests__/setup.spec.ts :: treats HTTP %i as the specific set-up refusal and hangs up
 src/services/muon-ble/__tests__/setup.spec.ts :: waits up to 12 minutes for pending, not 30 s
 src/services/muon-ble/__tests__/setupOffer.spec.ts :: connects first when no advertisement was heard, as for a Chrome chooser pick

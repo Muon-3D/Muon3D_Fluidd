@@ -166,6 +166,13 @@ export const waitsForSetup = (apiUrl: string, id?: string | null): boolean =>
 /** Whether it is new, by its own set-up state: nothing is printing on it, and it has no pages to use. */
 export const isNewPrinter = (apiUrl: string, id?: string | null): boolean => notYet.brandNew && waitsForSetup(apiUrl, id)
 
+/**
+ * Whether the first page is not to be left for this printer's own page: it says it is new, or that nobody has pressed its
+ * knob, so it is its set-up that the first page goes on to.
+ */
+export const holdsFirstPage = (apiUrl: string): boolean =>
+  waitsForSetup(apiUrl) && (notYet.brandNew || notYet.reason === 'nobody_pressed_yet')
+
 /** The page of its set-up. Null where there is none to name: the website's own address is no printer's. */
 export function setupPage (): RawLocation | null {
   if (notYet.suffix) return `/printers/new/${notYet.suffix.toLowerCase()}`

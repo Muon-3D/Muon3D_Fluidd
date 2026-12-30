@@ -3,7 +3,7 @@ import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import Vue from 'vue'
 import VueRouter from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { installSetupFirst, isNewPrinter, noteNormalAnswer, notePrinterNotYet, noteSetupState, notYet, notYetReason, printerIsReady, setupPage, waitsForSetup } from '../waiting'
+import { holdsFirstPage, installSetupFirst, isNewPrinter, noteNormalAnswer, notePrinterNotYet, noteSetupState, notYet, notYetReason, printerIsReady, setupPage, waitsForSetup } from '../waiting'
 import { NewPrinter, SETUP } from './new-printer'
 
 Vue.use(VueRouter)
@@ -53,6 +53,13 @@ describe('the way to its set-up', () => {
     await settled()
     expect(router.currentRoute.path).toBe('/')
     expect(isNewPrinter(HERE)).toBe(true)
+  })
+
+  it('keeps the first page for the set-up while nobody has pressed, and lets an open printer have its own', () => {
+    notePrinterNotYet(HERE, 'nobody_pressed_yet')
+    expect(holdsFirstPage(HERE)).toBe(true)
+    printerIsReady(HERE)
+    expect(holdsFirstPage(HERE)).toBe(false)
   })
 
   it('does not take a return to the list for the first page', async () => {

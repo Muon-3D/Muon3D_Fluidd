@@ -213,7 +213,8 @@ describe('a page and a new printer', () => {
     const said = printer.ask({ method: 'GET', path: SETUP }).body
     expect(said.state).toBe('complete')
     expect(isUndecidedState(said)).toBe(true)
-    expect(isPendingState(said)).toBe(true)
+    // Not the long wait of `pending`: it is believed after its own short time.
+    expect(isPendingState(said)).toBe(false)
     expect(applyState(said, { fromGet: true })).toBe(false)
   })
 })

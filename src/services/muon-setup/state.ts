@@ -7,7 +7,7 @@
  * state through the main socket.
  */
 import Vue from 'vue'
-import { isPendingState, isUndecidedState, settleDeadline } from './types'
+import { isPendingState, isUndecidedAt, settleDeadline } from './types'
 import type { Security, SetupState, StepId } from './types'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting'
@@ -192,10 +192,10 @@ const writeArrived = (state: SetupState, step: StepId | null) => {
  * reset, or a different printer, gets through. Nothing local is ever replayed
  * over it (01 §5). Returns whether it was taken.
  */
-export const applyState = (next: SetupState | null | undefined, opts: { fromGet?: boolean, acceptComplete?: boolean } = {}): boolean => {
+export const applyState = (next: SetupState | null | undefined, opts: { fromGet?: boolean, completeWaitedMs?: number } = {}): boolean => {
   // `pending`, `unknown` or an unrecognised phase: not a state to hold or to
   // draw a screen from. The caller asks again; `undecidedSince` times it out.
-  if (isUndecidedState(next) && !(opts.acceptComplete && next?.state === 'complete')) {
+  if (isUndecidedAt(next, opts.completeWaitedMs ?? 0)) {
     const now = Date.now()
     setupState.undecidedSince ??= now
     if (isPendingState(next)) setupState.pendingSince ??= now

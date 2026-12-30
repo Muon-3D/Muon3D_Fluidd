@@ -35,9 +35,14 @@ export const isUndecidedState = (doc: unknown): boolean => {
 
 /** The printer is still finding out whether it is new: it is preparing, not failing. */
 export const isPendingState = (doc: unknown): boolean =>
-  !!doc && typeof doc === 'object' && ((doc as { state?: unknown }).state === 'pending' || saysCompleteTooEarly(doc))
+  !!doc && typeof doc === 'object' && (doc as { state?: unknown }).state === 'pending'
 
+/** How long `complete` with a pending language is not believed, from the first such answer. */
 export const COMPLETE_GRACE_MS = 15000
+
+/** Whether `doc` is still undecided, `waitedMs` after the first `complete` with a pending language. */
+export const isUndecidedAt = (doc: unknown, waitedMs: number): boolean =>
+  isUndecidedState(doc) && !(waitedMs >= COMPLETE_GRACE_MS && saysCompleteTooEarly(doc as SetupState))
 
 /** How often to ask again while the state is undecided. */
 export const SETTLE_INTERVAL_MS = 2000

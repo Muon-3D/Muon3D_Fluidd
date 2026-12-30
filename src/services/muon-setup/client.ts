@@ -21,7 +21,7 @@ import { CONSOLE_ORIGINS } from '@/services/muon-cloud/api'
 import type { StopAnswer, StopTarget, StopWay } from '@/services/control/emergency-stop'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { unencrypted } from '@/services/wifi/plain-send'
-import { COMPLETE_GRACE_MS, isUndecidedState, saysCompleteTooEarly, settleIntervalFor } from './types'
+import { COMPLETE_GRACE_MS, isUndecidedAt, isUndecidedState, saysCompleteTooEarly, settleIntervalFor } from './types'
 import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
 export const SETUP_PATH = '/server/muon/setup'
@@ -250,24 +250,28 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
 
   let completeTimer: ReturnType<typeof setTimeout> | null = null
   let pendingComplete: SetupState | null = null
-  let accepted = false
+  let completeFrom: number | null = null
   const clearComplete = () => {
     if (completeTimer !== null) clearTimeout(completeTimer)
     completeTimer = null
     pendingComplete = null
-    accepted = false
+    completeFrom = null
   }
 
   const receive = (state: SetupState, fromGet = false) => {
     // Older printers can say complete briefly while deciding. Keep the latest answer until the grace period ends.
     if (state && saysCompleteTooEarly(state)) {
       pendingComplete = state
-      completeTimer ??= setTimeout(() => {
-        accepted = true
-        if (pendingComplete) receive(pendingComplete, true)
-      }, COMPLETE_GRACE_MS)
+      completeFrom ??= Date.now()
     } else clearComplete()
-    const applied = applyState(state, { fromGet, acceptComplete: accepted })
+    const completeWaitedMs = completeFrom === null ? 0 : Date.now() - completeFrom
+    if (completeFrom !== null && isUndecidedAt(state, completeWaitedMs)) {
+      completeTimer ??= setTimeout(() => {
+        completeTimer = null
+        if (pendingComplete) receive(pendingComplete, true)
+      }, COMPLETE_GRACE_MS - completeWaitedMs)
+    }
+    const applied = applyState(state, { fromGet, completeWaitedMs })
     if (applied && state.state === 'complete' && (!options.transport || knownId())) printerIsReady(origin, knownId())
     return applied
   }

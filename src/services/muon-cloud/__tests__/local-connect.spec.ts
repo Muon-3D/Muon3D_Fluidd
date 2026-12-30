@@ -228,14 +228,19 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
   })
 
   it('reports a failed open even if the printer was new', async () => {
-    const { noteFoundNew, printerIsReady } = await import('@/services/muon-setup/waiting')
+    const { installSetupFirst, noteFoundNew, printerIsReady } = await import('@/services/muon-setup/waiting')
     servedOver('https:')
     browserSays('answers')
     moonraker(false)
-    noteFoundNew(printer.apiUrl, '')
+    // The page it is pressed on: a failed open leaves it there.
+    const router = { push: vi.fn(async () => {}), onReady: vi.fn(), afterEach: vi.fn(), currentRoute: { path: '/printers' } }
+    installSetupFirst({ router: router as never, apiUrl: () => printer.apiUrl, suffixAt: async () => '367a' })
+    noteFoundNew(printer.apiUrl, '367a')
     try {
       expect(await activateLocalPrinter(printer)).toBe(false)
       expect(activationState.error).toBe(`Could not connect to ${printer.name}.`)
+      expect(router.push).not.toHaveBeenCalled()
+      expect(router.currentRoute.path).toBe('/printers')
     } finally {
       printerIsReady(printer.apiUrl)
     }

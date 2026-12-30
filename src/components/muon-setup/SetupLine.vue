@@ -19,8 +19,9 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
-import { isActiveSlug } from '@/services/printer-pages'
+import { Component, Vue, Watch } from 'vue-property-decorator'
+import { isActiveSlug, learnActiveIdentity } from '@/services/printer-pages'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { notYet, setupPage, waitsForSetup } from '@/services/muon-setup/waiting'
 import { notYetMessage } from '@/services/muon-setup/refused'
 
@@ -29,6 +30,21 @@ export default class SetupLine extends Vue {
   get shows (): boolean {
     const slug = this.$route.params.printer
     return !!slug && isActiveSlug(slug) && waitsForSetup(this.$store.state.config.apiUrl)
+  }
+
+  /**
+   * A page opened by its address can name this printer before the printer has said who it is: it is asked, and the line
+   * comes where the page's name is its own.
+   */
+  get unnamed (): string {
+    const slug = this.$route.params.printer
+    const apiUrl = this.$store.state.config.apiUrl
+    return slug && !isTransportApiUrl(apiUrl) && waitsForSetup(apiUrl) && !isActiveSlug(slug) ? `${apiUrl} ${slug}` : ''
+  }
+
+  @Watch('unnamed', { immediate: true })
+  onUnnamed (unnamed: string) {
+    if (unnamed) learnActiveIdentity().catch(() => {})
   }
 
   get words (): string {
