@@ -241,7 +241,7 @@ test.describe('the list of this network', () => {
 test.describe('a browser with no way to the printer (KAN-14730)', () => {
   test.use({ signedIn: false })
 
-  const NONE = /This browser can't reach Boxwood( 367a)?\. To stop it, use its own screen or unplug it\./
+  const NONE = /This browser can't reach Boxwood( 367a)?\. To stop it, use the stop on its own screen if it shows one, or switch it off at the power\./
 
   test('its page says so beside the stop, and a press says at once that it did not reach', async ({ page, account }) => {
     account.printers = []
@@ -255,7 +255,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     await pressStop(page)
     const notice = page.getByTestId('stop-notice')
     await expect(notice).toContainText(/The stop did NOT reach Boxwood( 367a)?\./, { timeout: 1500 })
-    await expect(notice).toContainText("Stop it on the printer's screen, or unplug it.")
+    await expect(notice).toContainText("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     await expect(notice).toContainText('Still trying.')
     await expect(line).toHaveCount(0)
     await expect(notice).not.toContainText(/stopped/i)
@@ -317,7 +317,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
   /** A saved name longer than a narrow screen; the screen shows it without its serial (KAN-14605). */
   const LONG = 'Boxwood by the far window of the long workshop'
 
-  const WORDS = `This browser can't reach ${LONG}. To stop it, use its own screen or unplug it.`
+  const WORDS = `This browser can't reach ${LONG}. To stop it, use the stop on its own screen if it shows one, or switch it off at the power.`
 
   async function keepsItsPlace (stopButton: Locator, line: Locator) {
     // In the first frame of an opening menu it has no size yet: measured once it stands still.
@@ -581,10 +581,10 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       const notice = page.getByTestId('stop-notice')
       // After 2 s: on its way, and what to do already.
       await expect(notice).toContainText(/(nothing sent yet|not confirmed yet)\. Still trying\./i, { timeout: 4000 })
-      await expect(notice).toContainText("Stop it on the printer's screen, or unplug it.")
+      await expect(notice).toContainText("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
       await expect(notice).not.toContainText(/stopped/i)
       // After 6 s: given up, in words. Where the browser cannot tell whether anything left, it is "not confirmed".
-      await expect(notice).toContainText(/(The stop did NOT reach Boxwood( 367a)?|Boxwood( 367a)?'s stop is not confirmed)\. Stop it on the printer's screen, or unplug it\./, { timeout: 12_000 })
+      await expect(notice).toContainText(/(The stop did NOT reach Boxwood( 367a)?|Boxwood( 367a)?'s stop is not confirmed)\. Use the stop on the printer's screen if it shows one, or switch it off at the power\./, { timeout: 12_000 })
       await expect(notice).toContainText('Control has given up on this stop. It will not be sent later.')
       await expect(notice).not.toContainText(/stopped/i)
     } finally {

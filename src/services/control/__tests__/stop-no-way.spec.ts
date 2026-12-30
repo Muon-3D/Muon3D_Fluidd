@@ -420,7 +420,7 @@ describe('the line beside a stop', () => {
     let none = true
     useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, noWay: () => none, whoIsAt: async () => ({ who: 'unknown' as const }), ways: () => [] })
     const wrapper = mount(NoWayLine, { propsData: { target: () => target(), name: 'Hazel' } })
-    expect(wrapper.text()).toBe("This browser can't reach Hazel. To stop it, use its own screen or unplug it.")
+    expect(wrapper.text()).toBe("This browser can't reach Hazel. To stop it, use the stop on its own screen if it shows one, or switch it off at the power.")
     sendStop(target())
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).toBe('')

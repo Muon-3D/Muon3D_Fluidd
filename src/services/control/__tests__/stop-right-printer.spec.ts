@@ -1609,7 +1609,7 @@ describe('another printer that is known here named itself last at the open addre
     expect(stopState).toMatchObject({ phase: 'failed', why: 'taken', trying: true, printerName: 'hazel' })
     expect(words()).toEqual({
       title: 'NOT stopped: nothing was sent to hazel',
-      detail: 'oak was the last to answer at hazel\'s address, and has its own stop under All printers. Stop hazel on its own screen, or unplug it.'
+      detail: 'oak was the last to answer at hazel\'s address, and has its own stop under All printers. To stop hazel, use the stop on its own screen if it shows one, or switch it off at the power.'
     })
     await run(8000)
     expect(w.stops).toEqual([])
@@ -3627,7 +3627,7 @@ describe('another printer answers at its address for a while, during one press',
     expect(stopState).toMatchObject({ phase: 'failed', trying: true, savedThere: true })
     expect(agreedWords({ ...stopState })).toEqual({
       title: 'Hazel: not confirmed.',
-      detail: 'A different printer is at Hazel\'s address. Stop it on the printer\'s screen, or unplug it.'
+      detail: 'A different printer is at Hazel\'s address. Use the stop on the printer\'s screen if it shows one, or switch it off at the power.'
     })
     await run(2000)
     expect(stopState).toMatchObject({ phase: 'failed', trying: true, savedThere: true })
