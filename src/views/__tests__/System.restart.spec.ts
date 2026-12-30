@@ -2076,6 +2076,69 @@ describe('KAN-15200: a yes is for what its question said', () => {
     })
   })
 
+  describe('a shut down that waits, and a change of mind', () => {
+    async function hotWait () {
+      const p = printerPage()
+      p.reports(HOT)
+      await under('shutdown', p, () => {})
+      return p
+    }
+    const COLD = { extruder: { temperature: 24, target: 0 } }
+
+    it('nothing goes off while another question stands; on its no the wait goes on', async () => {
+      const p = await hotWait()
+      const done = p.ctx.runRow('computer')
+      p.reports(COLD)
+      await wait(5_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.answerQuestion(false)
+      await done
+      await wait(1_000)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([true, false])('the yes to Restart ends the wait first, whether the restart is taken or not (%s)', async taken => {
+      const p = await hotWait()
+      if (!taken) p.ctx.hostReboot = vi.fn((refused: any) => refused({ code: 403 }))
+      const done = p.ctx.runRow('computer')
+      yes(p.ctx)
+      await done
+      expect(p.ctx.hostReboot).toHaveBeenCalledTimes(1)
+      expect(p.ctx.coolingFor).toBeNull()
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: "You chose Restart, so Walnut wasn't shut down." })
+      p.reports(COLD)
+      await wait(60_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+
+    it('"Keep it on" calls the wait off', async () => {
+      const p = await hotWait()
+      p.ctx.keepItOn()
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: 'You called it off, so Walnut stays on.' })
+      p.reports(COLD)
+      await wait(60_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+
+    it('takes "Shut down now?" with it, without another word', async () => {
+      const p = await hotWait()
+      const done = p.ctx.shutdownNow()
+      p.ctx.keepItOn()
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(words()).toEqual([])
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(p.ctx.runs.shutdown.line).toBe(RESTART_WORDS.calledOff('Walnut'))
+    })
+
+    it('a printer that was asked already may be going off: it says that', async () => {
+      const p = await hotWait()
+      p.ctx.shutdownAsking = true
+      p.ctx.keepItOn()
+      expect(p.ctx.runs.shutdown.line).toBe(RESTART_WORDS.askedAlready('Walnut'))
+    })
+  })
+
   describe('"Shut down now" while the printer cools and is busy', () => {
     async function busyWait () {
       const p = printerPage()

@@ -142,6 +142,15 @@
               </div>
               <span class="srow__act">
                 <button
+                  v-if="runs[row.id].phase === 'cooling'"
+                  type="button"
+                  class="cbtn cbtn--sm"
+                  data-tid="system-keep-on"
+                  @click="aimed($event) && keepItOn()"
+                >
+                  {{ keepItOnWords }}
+                </button>
+                <button
                   v-if="runs[row.id].phase === 'cooling' && !checksItself"
                   type="button"
                   class="cbtn cbtn--sm cbtn--danger"
@@ -1144,11 +1153,15 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return { klipper: 'system-restart-klipper', boards: 'system-firmware-restart', computer: 'system-reboot', shutdown: 'system-shutdown' }[id]
   }
 
-  /** Klipper is running something, a print or not: the rule updates use. Only a Klipper that is ready says so. */
   get keepOpenLine (): string {
     return this.coolingFor ? RESTART_WORDS.keepOpen(this.coolingFor.name) : ''
   }
 
+  get keepItOnWords (): string {
+    return RESTART_WORDS.keepItOn
+  }
+
+  /** Klipper is running something, a print or not: the rule updates use. Only a Klipper that is ready says so. */
   get atWork (): boolean {
     if (!this.klippyReady) return false
     const printer = this.$store.state.printer?.printer
@@ -1388,6 +1401,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // It went on trial under the question: that is asked first.
     if (!trial && (this.updateHeld as string | null) === 'trial') return this.restartPrinter()
     if (!this.mayGo()) return
+    // One or the other: a shut down that still waited would switch off the printer that is to come back.
+    this.endWait(RESTART_WORDS.restartInstead)
     const say = (phase: RowRun['phase'], title: string, line: string) => {
       this.$set(this.runs, 'computer', { phase, title, line, startedAt: Date.now() })
     }
@@ -1525,8 +1540,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       }
       // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.
       const ready = read && !hot && !read.heating && !this.atWork && !printing
-      // Nothing is sent while it is asked whether to switch off now; the row goes on showing how it is.
-      if (ready && !this.askingNow) {
+      // Nothing is sent while a question stands: it may be the one that ends this. The row goes on showing how it is.
+      if (ready && !this.question) {
         if (this.checksItself) this.shutdownWhenCool()
         else this.shutdownNow()
         return
@@ -1547,6 +1562,20 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.lastLookAt = Date.now()
     cooling()
     if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
+  }
+
+  /** The person ends the wait: the printer stays on. One that was asked already may be going off all the same. */
+  endWait (words: (name: string) => string) {
+    const waiting = this.coolingFor
+    if (!waiting) return
+    this.coolingFor = null
+    this.untrack('shutdown')
+    this.sayShutdown('failed', RESTART_WORDS.notOff, (this.shutdownAsking ? RESTART_WORDS.askedAlready : words)(waiting.name))
+  }
+
+  keepItOn () {
+    if (this.askingNow) this.answerQuestion(false)
+    this.endWait(RESTART_WORDS.calledOff)
   }
 
   /** The printer whose shut down this page is still waiting to send; it is lost with the page. */
@@ -2290,6 +2319,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     padding: 10px 12px;
     border-radius: 12px;
     background: var(--m3d-surface-2);
+  }
+
+  .sys__run .srow__act {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
   }
 
   .sys__run--back .sys__run-ico {
