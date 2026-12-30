@@ -1635,18 +1635,18 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       (this.heatNow() ? null : this.unsentWords(bound, RESTART_WORDS.unreadable(bound.name)))
   }
 
-  /** Being busy is asked about once more, never refused: what it does was said to go on until it has finished, and the heat to go first. */
+  /** A busy or hot printer is asked about once more, never refused: it was said to finish first, and to cool. */
   async shutdownNow () {
     if (this.endIfAsleep()) return
     this.leaveChosenAt = 0
     const bound = this.coolingFor
     let why = bound ? this.nowEnds(bound) : null
-    if (bound && !why && this.atWork) {
+    if (bound && !why && (this.atWork || needsCooling(this.nozzleNow()))) {
       if (this.question) return this.sayQuestionStands()
       let yes = false
       this.askingNow = true
       const said = this.goingOn()
-      const text = [BUSY_WARNING, said.heating ? HEATING_WARNING : '', hotShutdownLine(this.nozzleNow())].filter(Boolean).join(' ')
+      const text = [said.busy ? BUSY_WARNING : '', said.heating ? HEATING_WARNING : '', hotShutdownLine(this.nozzleNow())].filter(Boolean).join(' ')
       try {
         yes = await this.askSaid(said, text, `Shut down ${bound.name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
       } finally {

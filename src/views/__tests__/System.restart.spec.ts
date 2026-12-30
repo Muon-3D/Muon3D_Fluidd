@@ -819,6 +819,9 @@ describe('the heat is read again after the yes to Shut down', () => {
     expect(ctx.sendGcode).not.toHaveBeenCalled()
     ctx.$store.getters['printer/getHeaters'] = [heater(210)]
     await ctx.shutdownNow()
+    // Hot: asked about once more, after the question that began the wait.
+    expect(ctx.$confirm).toHaveBeenCalledTimes(2)
+    expect(ctx.$confirm.mock.calls[1][0]).toContain('The nozzle is still at 200 °C.')
     expect(ctx.sendGcode).toHaveBeenCalledWith('TURN_OFF_HEATERS')
     expect(ctx.sendGcode.mock.invocationCallOrder[0]).toBeLessThan(ctx.hostShutdown.mock.invocationCallOrder[0])
   })
@@ -2000,6 +2003,34 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(sent(p.ctx)).toBe(0)
       expect(words()).toEqual([RESTART_WORDS.unseenNow])
     }
+  })
+
+  describe('"Shut down now" on a printer that is only hot', () => {
+    async function hotWait () {
+      const p = printerPage()
+      p.reports(HOT)
+      await under('shutdown', p, () => {})
+      expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+      return p
+    }
+
+    it('asks once more, names the nozzle and its fan, and does not call it busy', async () => {
+      const p = await hotWait()
+      const done = p.ctx.shutdownNow()
+      expect(p.ctx.question?.text).toBe('The nozzle is still at 230 °C. Its cooling fan can stop when the printer shuts down.')
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      yes(p.ctx)
+      await done
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes off by itself once it is cool, and asks nothing for that', async () => {
+      const p = await hotWait()
+      p.reports({ extruder: { temperature: 24 } })
+      await wait(1_000)
+      expect(p.ctx.question).toBeNull()
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('"Shut down now" while the printer cools and is busy', () => {
