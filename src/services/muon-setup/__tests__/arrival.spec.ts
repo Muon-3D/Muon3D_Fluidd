@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SetupVisit, moveToNormalPage, normalPageFor } from '../arrival'
+import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage } from '../arrival'
 import { atWork } from '../waiting'
 import type { SetupLocal } from '../state'
 import type { SetupState } from '../types'
@@ -106,5 +106,33 @@ describe('a printer at work', () => {
   it('idle with every heater off, or nothing read, is not', () => {
     expect(atWork({ print_stats: { state: 'standby' }, extruder: { target: 0 } })).toBe(false)
     expect(atWork(undefined)).toBe(false)
+  })
+})
+
+describe('whether the printer in set-up may be moving', () => {
+  const at = (cursor: string, op: unknown = null, state = 'in_progress') => said(state, { cursor, op })
+  const item = { kind: 'ready_item', item: 'self_test' }
+
+  it('is while one of its ready items runs, on any screen', () => {
+    expect(mayBeMoving(at('ready', item), false)).toBe(true)
+    expect(mayBeMoving(at('finish', item, 'complete'), false)).toBe(true)
+  })
+
+  it('is while set-up is at that step and the printer cannot be read', () => {
+    expect(mayBeMoving(at('ready'), true)).toBe(true)
+    expect(mayBeMoving(at('ready'), false)).toBe(false)
+    expect(mayBeMoving(at('network'), true)).toBe(false)
+  })
+
+  it('is not for other work, nor for a printer nothing was read from', () => {
+    expect(mayBeMoving(at('network', { kind: 'join' }), false)).toBe(false)
+    expect(mayBeMoving(at('update', { kind: 'update_install' }), false)).toBe(false)
+    expect(mayBeMoving(null, true)).toBe(false)
+  })
+
+  it('opens the printer\'s own page so that Back leads to the set-up again', () => {
+    const location = { href: 'http://10.42.0.1/printers/new/8a7f', assign: vi.fn() }
+    openOwnPage(location)
+    expect(location.assign).toHaveBeenCalledWith('http://10.42.0.1/')
   })
 })

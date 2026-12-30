@@ -51,6 +51,12 @@
           {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: knownSuffix.toUpperCase() }) }}
         </p>
 
+        <setup-moving
+          v-if="moving"
+          :can-open="canOpenPrinterPage"
+          @open="openPrinterPage"
+        />
+
         <!-- Set up already: on the way to its own page. Nothing is claimed about it meanwhile. -->
         <v-progress-circular
           v-if="leaving"
@@ -202,8 +208,9 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
+import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, moveToNormalPage, normalPageFor, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
 import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
 import { lanFetch } from '@/services/muon-cloud/discovery'
@@ -240,7 +247,7 @@ interface NewPrinterStep {
  * (KAN-9302): the first row then reads "Join the printer's hotspot".
  */
 @Component({
-  components: { FrameIcon, SetupOwnWifi, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
+  components: { FrameIcon, SetupMoving, SetupOwnWifi, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
   metaInfo () {
     return { title: this.$t('app.muon.new_printer.title').toString() }
   }
@@ -295,11 +302,30 @@ export default class NewPrinter extends Vue {
   }
 
   /** Where the list would open it, for a printer this page did not come from. Null where nothing here can. */
-  get normalPage (): string | null {
+  get listPage (): string | null {
     const route = this.route
-    if (!this.notASetup || route?.kind === 'origin') return null
-    const apiUrl = route?.kind === 'lan' ? route.origin : route?.kind === 'bluetooth' ? route.lan?.origin ?? '' : ''
+    if (!route || route.kind === 'origin') return null
+    const apiUrl = route.kind === 'lan' ? route.origin : route.kind === 'bluetooth' ? route.lan?.origin ?? '' : ''
     return normalPageFor({ id: this.wanted, suffix: this.id, apiUrl })
+  }
+
+  get normalPage (): string | null {
+    return this.notASetup ? this.listPage : null
+  }
+
+  /** While the Bluetooth sheet is up, the sheet says it. */
+  get moving (): boolean {
+    return !this.heldHere && !this.leaving && !this.btOpen && !this.mismatch && !this.otherThere &&
+      mayBeMoving(setupState.state, setupState.unreachable || setupState.disconnectedSince !== null)
+  }
+
+  get canOpenPrinterPage (): boolean {
+    return this.route?.kind === 'origin' || !!this.listPage
+  }
+
+  openPrinterPage () {
+    if (this.route?.kind === 'origin') openOwnPage()
+    else if (this.listPage) this.$router.push(this.listPage).catch(() => undefined)
   }
 
   get leaving (): boolean {

@@ -571,3 +571,28 @@ describe('a printer that is set up already', () => {
     wrapper.destroy()
   })
 })
+
+describe('while the printer in set-up calibrates', () => {
+  const busy = () => ({ state: 'in_progress', cursor: 'ready', driver: null, op: { kind: 'ready_item', item: 'self_test' }, printer: { name: 'Mallow' } }) as never
+  const open = async (route: unknown) => {
+    vi.clearAllMocks()
+    resetSetupState()
+    hosted.route = route
+    const wrapper = mountPage()
+    await settled(wrapper)
+    setupState.state = busy()
+    await settled(wrapper)
+    return wrapper
+  }
+  afterEach(() => { listed.page = null; hosted.route = null; resetSetupState() })
+
+  it.each([
+    ['at the printer\'s own address', { kind: 'origin', suffix: '8987' }, true],
+    ['with no way to its page', { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }, false]
+  ])('%s: the line, and the way to its page only where there is one', async (_, route, way) => {
+    const wrapper = await open(route)
+    expect(wrapper.find('[data-tid="setup-moving"]').text()).toContain('The printer is moving.')
+    expect(wrapper.find('[data-tid="setup-moving-open"]').exists()).toBe(way)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+  })
+})

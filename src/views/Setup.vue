@@ -47,6 +47,13 @@
       class="muon-setup__body"
       :class="{ 'is-framed': framed }"
     >
+      <setup-moving
+        v-if="moving"
+        class="muon-setup__moving"
+        can-open
+        @open="openPrinterPage"
+      />
+
       <!-- The printer answered, but its software has no phone setup. -->
       <setup-step-card
         v-if="unavailable"
@@ -144,8 +151,9 @@ import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
+import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, moveToNormalPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { SetupVisit, mayBeMoving, moveToNormalPage, openOwnPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
 /** The reconnect banner shows after 2 s without the printer (05 §4)... */
@@ -156,7 +164,7 @@ const CHECK_SCREEN_AFTER_MS = 30000
 const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
-  components: { SetupStepCard, SetupStepList, SetupStop, SetupWifiSteps },
+  components: { SetupMoving, SetupStepCard, SetupStepList, SetupStop, SetupWifiSteps },
   metaInfo () {
     return {
       title: this.$t('app.muon.setup.title', { name: this.printerName }).toString()
@@ -217,6 +225,14 @@ export default class Setup extends Vue {
       this.leaving = true
       this.leaving = await moveToNormalPage()
     }
+  }
+
+  get moving (): boolean {
+    return !this.heldHere && !this.leaving && mayBeMoving(setupState.state, setupState.unreachable || setupState.disconnectedSince !== null)
+  }
+
+  openPrinterPage () {
+    openOwnPage()
   }
 
   /** Set up already, and this address cannot open its page: said here, with the stop. */
@@ -349,6 +365,10 @@ export default class Setup extends Vue {
   min-height: 44px;
   color: inherit;
   background: transparent;
+}
+
+.muon-setup__moving {
+  grid-column: 1 / -1;
 }
 
 .muon-setup__stop {

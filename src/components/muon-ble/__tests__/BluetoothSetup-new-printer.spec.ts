@@ -290,6 +290,22 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
+  it('says the printer is moving while it calibrates, with no page to open over Bluetooth alone and no stop button', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, tid, settle } = open(printer)
+    await settle()
+    await settle()
+    await tid('ble-sas-match').trigger('click')
+    await settle()
+    expect(tid('setup-moving').exists()).toBe(false)
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: { kind: 'ready_item', item: 'self_test' } as never }
+    await settle()
+    expect(tid('setup-moving').text()).toContain('The printer is moving.')
+    expect(tid('setup-moving-open').exists()).toBe(false)
+    expect(tid('setup-estop').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
   it('sends nothing to a device whose characters differ', async () => {
     const printer = new NewPrinter()
     const { wrapper, settle } = open(printer)

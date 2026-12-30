@@ -16,6 +16,11 @@
       :active="open"
       :name="shortName"
     />
+    <setup-moving
+      v-if="moving"
+      :can-open="!!listPage"
+      @open="openPrinterPage"
+    />
     <!-- setup-ble-connecting -->
     <div
       v-if="phase === 'connecting'"
@@ -373,8 +378,10 @@ import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import SetupGateCard from '@/components/muon-setup/SetupGateCard.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupScreenPicture from '@/components/muon-setup/SetupScreenPicture.vue'
+import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { suffixOf } from '@/services/muon-setup/route'
+import { SetupVisit, mayBeMoving, normalPageFor, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
@@ -401,7 +408,7 @@ const SLOW_AFTER_MS = 15000
  * the printer and checks the code, step 2 is setup's own steps over the same
  * connection, step 3 is the printer set up.
  */
-@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
+@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupMoving, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
 export default class BluetoothSetupDialog extends Vue {
   @VModel({ type: Boolean })
     open!: boolean
@@ -460,6 +467,28 @@ export default class BluetoothSetupDialog extends Vue {
 
   get setUpAlready (): boolean {
     return (this.phase === 'failed' && this.failure === 'set-up') || (this.phase === 'setup' && this.visitIs === 'set-up-already')
+  }
+
+  /** Of the printer this window reached: nothing is carried over from one looked at before. */
+  get moving (): boolean {
+    if (this.setUpAlready || !['compare', 'gate', 'no-code', 'setup', 'lost', 'failed'].includes(this.phase) || !this.reached) return false
+    return mayBeMoving(setupState.state, this.phase === 'lost' || this.phase === 'failed' || setupState.unreachable)
+  }
+
+  /** This window has read this printer's state. */
+  reached = false
+
+  /** The printer's normal page, where this browser already knows a way to it. Null over Bluetooth alone. */
+  get listPage (): string | null {
+    const name = this.printer.localName || this.printer.display
+    return normalPageFor({ id: this.printer.endpointId ?? '', suffix: suffixOf(name), apiUrl: '' })
+  }
+
+  openPrinterPage () {
+    const page = this.listPage
+    if (!page) return
+    this.open = false
+    this.$router.push(page).catch(() => undefined)
   }
 
   /** What the stop is told: the last connection that was open. */
@@ -609,6 +638,7 @@ export default class BluetoothSetupDialog extends Vue {
     setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
     this.visit = new SetupVisit()
     applyState(session.state, { fromGet: true })
+    this.reached = true
     if (setupState.undecidedSince === null) {
       this.settle = { from: null, pending: false }
     } else {

@@ -2,6 +2,7 @@ import { enableAutoDestroy, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Setup from '../Setup.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import type { SetupState } from '@/services/muon-setup/types'
@@ -25,7 +26,8 @@ const client = vi.hoisted(() => ({
 vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client }))
 
 const move = vi.hoisted(() => vi.fn(async () => false))
-vi.mock('@/services/muon-setup/arrival', async importOriginal => ({ ...await importOriginal<object>(), moveToNormalPage: move }))
+const openOwn = vi.hoisted(() => vi.fn())
+vi.mock('@/services/muon-setup/arrival', async importOriginal => ({ ...await importOriginal<object>(), moveToNormalPage: move, openOwnPage: openOwn }))
 
 const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
 vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: loadLocale }))
@@ -144,6 +146,29 @@ describe('the /setup page shell', () => {
     expect(move).not.toHaveBeenCalled()
     expect(button(wrapper)).toBe(false)
     wrapper.destroy()
+  })
+
+  const calibrating = () => ({ ...copy(networkPhone), cursor: 'ready', op: { kind: 'ready_item', item: 'self_test', id: 'op', started: 1 } }) as SetupState
+
+  it('while the printer calibrates, says so, with its page to open and no stop button', async () => {
+    setupState.state = calibrating()
+    const wrapper = await mount()
+
+    const moving = wrapper.findComponent(SetupMoving)
+    expect(moving.props('canOpen')).toBe(true)
+    expect(button(wrapper)).toBe(false)
+    moving.vm.$emit('open')
+    expect(openOwn).toHaveBeenCalledTimes(1)
+  })
+
+  it('says it too when the printer cannot be read at that step, and not otherwise', async () => {
+    setupState.state = { ...calibrating(), op: null }
+    const wrapper = await mount()
+    expect(wrapper.findComponent(SetupMoving).exists()).toBe(false)
+
+    setupState.unreachable = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent(SetupMoving).exists()).toBe(true)
   })
 
   it('offers no link in the middle of setup', async () => {

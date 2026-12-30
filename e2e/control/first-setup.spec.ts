@@ -342,3 +342,26 @@ test.describe('a set-up page\'s address, typed or bookmarked', () => {
     })
   }
 })
+
+test.describe('while the printer in set-up calibrates', () => {
+  for (const path of ['/setup', '/printers/new/8a7f']) {
+    test(`${path} says it is moving, shows no stop of its own, and opens the printer's page with the stop`, async ({ page }) => {
+      const printer = new NewPrinter()
+      printer.ask({ who: 'phone', method: 'POST', path: `${SETUP}/language`, args: { code: 'en', rev: 1 } })
+      printer.press()
+      // Somebody started the self-test at the printer's screen.
+      Object.assign(printer.doc, { cursor: 'ready', op: { kind: 'ready_item', item: 'self_test', id: 'op_1', started: 1, phase: 'running', progress: null } })
+      await servedByNewPrinter(page, printer)
+      await page.goto(`${HOTSPOT}${path}`)
+      await ready(page)
+      await expect(page.getByTestId('setup-moving')).toContainText("The printer is moving. To stop it, use the stop on the printer's screen.")
+      await expect(page.getByTestId('setup-estop')).toHaveCount(0)
+      await shot(page, `9-moving${path.replace(/\//g, '-')}`)
+      await page.getByTestId('setup-moving-open').click()
+      await expect(page).toHaveURL(/mallow-8a7f/, { timeout: 30_000 })
+      await ready(page)
+      await expect(page.locator('[data-tid="estop"]:visible').first()).toBeVisible()
+      await expect(page).toHaveURL(/mallow-8a7f/)
+    })
+  }
+})

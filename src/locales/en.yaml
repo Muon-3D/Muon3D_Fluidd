@@ -928,6 +928,9 @@ app:
       generic: Couldn't send
     setup:
       title: Set up {name}
+      moving:
+        line: The printer is moving. To stop it, use the stop on the printer's screen.
+        open: Open printer page
       stop:
         button: Emergency stop
         label: Emergency stop {name}

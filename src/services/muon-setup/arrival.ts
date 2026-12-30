@@ -39,6 +39,23 @@ export class SetupVisit {
   }
 }
 
+/**
+ * Whether the printer being set up may be calibrating, homing, moving or heating: it says one of its ready items runs, or
+ * set-up is at that step and the printer can't be read just now.
+ */
+export function mayBeMoving (state: SetupState | null, unreadable: boolean): boolean {
+  if (!state) return false
+  return state.op?.kind === 'ready_item' || (unreadable && state.cursor === 'ready' && state.state !== 'complete')
+}
+
+/** The front page of the printer this page came from, which is its normal page with its stop. */
+const ownHome = (href: string) => new URL(import.meta.env.BASE_URL || '/', href)
+
+/** Goes there at once: Back leads back to the set-up. */
+export function openOwnPage (location: Pick<Location, 'href' | 'assign'> = window.location) {
+  location.assign(ownHome(location.href).href)
+}
+
 /** The page the list opens for this printer, by its full id, its address, or else the one known printer with its four characters. */
 export function normalPageFor (printer: { id: string, suffix: string, apiUrl: string }): string | null {
   const id = printer.id.toLowerCase()
@@ -63,7 +80,7 @@ export async function moveToNormalPage (
   location: Pick<Location, 'href' | 'replace'> = window.location,
   ask: typeof fetch = (input, init) => window.fetch(input, init)
 ): Promise<boolean> {
-  const home = new URL(import.meta.env.BASE_URL || '/', location.href)
+  const home = ownHome(location.href)
   try {
     const answer = await ask(new URL('server/info', home).href, { cache: 'no-store', signal: AbortSignal.timeout?.(5000) })
     if (!answer.ok) return false
