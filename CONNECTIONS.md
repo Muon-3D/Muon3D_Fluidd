@@ -348,8 +348,11 @@ Newest first.
 - KAN-14952 (with KAN-14760), `found-14760.spec.ts`, "KAN-14760: just the new printer offers setup and its card starts
   that printer": the card's set-up now opens the set-up page of that printer with its full id along
   (`/printers/new/cdcd?p=<full id>`), where it opened `/printers/new/cdcd` alone. After the press the set-up page may READ
-  the chosen printer's state; `written()` lets through only GET and OPTIONS to exactly that one address, and nothing else
-  may be asked, so no set-up write leaves. Before the press nothing is asked at all, as before.
+  the chosen printer's state; `written()` lets through only a GET to exactly that one address and its preflight when the
+  preflight asks for GET (the preflight's access-control-request-method is recorded; one that asks for another method, or
+  names none, is counted as a write). There is no other set-up request, so no set-up write leaves, also where a write would
+  be stopped at its preflight. Only /server/muon/setup on the two printer addresses is recorded, as before. Before the
+  press no set-up request is made at all, as before.
 - KAN-14952 (with KAN-14760), `SetupFind-14760.spec.ts`, "KAN-14760: Set up here preserves the link and only the finding
   page hands over the one verified printer": the hand-over now carries the chosen printer's full id
   (`{ path: '/printers/new/1a2b', query: { p: <full id> } }` where it was the path alone), and the case also checks that
