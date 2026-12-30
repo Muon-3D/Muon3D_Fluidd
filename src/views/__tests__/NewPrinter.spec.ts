@@ -5,6 +5,8 @@ import Vue from 'vue'
 import NewPrinter from '../NewPrinter.vue'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
 import en from '@/locales/en.yaml'
+import { dismissStop, stopState } from '@/services/control/emergency-stop'
+import { setupStopForKey } from '@/services/muon-setup/stop-key'
 
 const client = vi.hoisted(() => ({
   start: vi.fn(),
@@ -37,6 +39,7 @@ const t = (key: string, params: Record<string, string> = {}): string => {
 }
 
 Vue.use(VueRouter)
+afterEach(() => { dismissStop() })
 
 const mountPage = (props: Record<string, unknown> = { id: '8987' }) => mount(NewPrinter, {
   propsData: props,
@@ -182,19 +185,23 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     hosted.route = route
     const wrapper = mountPage()
     await settled(wrapper)
-    await wrapper.find('[data-tid="setup-estop"]').trigger('click')
+    setupStopForKey()!.stop()
     await settled(wrapper)
     expect(client.stopTarget).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-tid="setup-estop-said"]').text()).toContain('Not sent')
+    expect(stopState.why).toBe('unsent')
     wrapper.destroy()
   })
 
-  it('has the stop at every step, also before Start and before a Bluetooth link', async () => {
+  it('shows no stop, and keeps the stop key at every step, also before Start and before a Bluetooth link', async () => {
     hosted.route = { kind: 'bluetooth', printer: null }
     const wrapper = mountPage()
-    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+    expect(setupStopForKey()).toBeDefined()
     await settled(wrapper)
-    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Emergency stop')
+    expect(setupStopForKey()).toBeDefined()
+    wrapper.destroy()
   })
 
   it('a reloaded page goes on with the set-up it holds', async () => {
@@ -407,11 +414,11 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
       await wrapper.vm.$nextTick()
       expect(row(wrapper).text()).toContain('Looking for printer 8987')
       expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
-      expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
       await wrapper.setProps({ id: '9a7c' })
       await wrapper.vm.$nextTick()
       expect(row(wrapper).text()).toContain('Looking for printer 9A7C')
-      expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
       wrapper.destroy()
     })
 

@@ -22,8 +22,8 @@
           >{{ language.endonym }}</option>
         </select>
       </label>
-      <setup-stop
-        class="muon-setup__stop"
+      <!-- Draws nothing: what Ctrl+Shift+E presses here. -->
+      <setup-stop-key
         :client="client"
         :name="state ? state.printer.name : ''"
       />
@@ -143,7 +143,7 @@ import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
-import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import SetupStopKey from '@/components/muon-setup/SetupStopKey.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
 /** The reconnect banner shows after 2 s without the printer (05 §4)... */
@@ -154,7 +154,7 @@ const CHECK_SCREEN_AFTER_MS = 30000
 const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
-  components: { SetupStepCard, SetupStepList, SetupStop, SetupWifiSteps },
+  components: { SetupStepCard, SetupStepList, SetupStopKey, SetupWifiSteps },
   metaInfo () {
     return {
       title: this.$t('app.muon.setup.title', { name: this.printerName }).toString()
@@ -321,15 +321,6 @@ export default class Setup extends Vue {
   min-height: 44px;
   color: inherit;
   background: transparent;
-}
-
-.muon-setup__stop {
-  margin-left: auto;
-  align-self: center;
-}
-
-.muon-setup__language + .muon-setup__stop {
-  margin-left: 0;
 }
 
 .muon-setup__visually-hidden {

@@ -1,4 +1,4 @@
-/** Ctrl+Shift+E during a set-up is the stop on the page: the page's stop says here that it is there. */
+/** Ctrl+Shift+E on a set-up's page stops the printer being set up. No stop is drawn there: its holder says here that it is there. */
 interface KeyStop {
   /** False while it is not on screen: a closed sheet. */
   active: boolean;

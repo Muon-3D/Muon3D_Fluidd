@@ -6,6 +6,8 @@ import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import { NewPrinter, SETUP } from '@/services/muon-setup/__tests__/new-printer'
 import messages from '@/locales/en.yaml'
+import { dismissStop, stopState } from '@/services/control/emergency-stop'
+import { setupStopForKey } from '@/services/muon-setup/stop-key'
 
 /** Set-up over Bluetooth, from the first word to the last, with a printer that keeps the real one's rules. */
 const MALLOW: NearbyPrinter = { deviceId: 'dev', device: {} as NearbyPrinter['device'], localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: null, advert: null, heardAt: 1 }
@@ -16,7 +18,7 @@ const said = (key: string, values: Record<string, unknown> = {}): string => {
 }
 
 const Btn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
-const Slot = { render (this: any, h: any) { return h('div', [this.$slots.stop, this.$slots.default]) } }
+const Slot = { render (this: any, h: any) { return h('div', this.$slots.default) } }
 
 function open (printer: NewPrinter, props: Record<string, unknown> = {}) {
   const transport = {
@@ -46,7 +48,7 @@ beforeEach(() => {
   resetSetupState()
   setLocal({ droveSetup: false, changingWifi: false, joinRev: null, claimed: false, tokens: {} })
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { dismissStop(); vi.useRealTimers() })
 
 describe('a chosen printer over Bluetooth', () => {
   it('another full id at the other end gets nothing: no claim, and the page is told', async () => {
@@ -231,7 +233,7 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
-  it('sends the stop over the link while the printer is still preparing', async () => {
+  it('sends the stop key over the link while the printer is still preparing', async () => {
     const fetch = vi.fn(async () => new Response('{"result":"ok"}'))
     const connector = vi.fn((_printer: unknown, options: { onTransport?: (t: object, id: string) => void }) => {
       options.onTransport?.({ fetch }, 'ab'.repeat(32))
@@ -244,39 +246,46 @@ describe('a new printer over Bluetooth', () => {
     })
     await vi.advanceTimersByTimeAsync(10)
     expect(connector).toHaveBeenCalled()
-    await wrapper.find('[data-tid="setup-estop"]').trigger('click')
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+    setupStopForKey()!.stop()
     await vi.advanceTimersByTimeAsync(100)
     expect(fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }))
     wrapper.destroy()
   })
 
-  it('has the emergency stop in the sheet at every moment, and sends it at once', async () => {
+  it('shows no emergency stop in the sheet at any moment, and the stop key still sends at once', async () => {
     const printer = new NewPrinter()
     const { wrapper, tid, settle } = open(printer)
-    expect(tid('setup-estop').exists()).toBe(true)
+    const noStop = () => {
+      expect(tid('setup-estop').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Emergency stop')
+    }
+    noStop()
     await settle()
     await settle()
-    await tid('setup-estop').trigger('click')
+    noStop()
+    setupStopForKey()!.stop()
     await settle(7000)
     // Sent, as a person who presses stands beside a printer; not "Stopped" before the characters were compared.
     expect(printer.asked.some(a => a.path === '/printer/emergency_stop' && a.status === 200)).toBe(true)
-    expect(tid('setup-estop-said').text()).toBe(said('app.muon.setup.stop.not_confirmed'))
+    expect(stopState.phase).not.toBe('stopped')
     await tid('ble-sas-match').trigger('click')
     await settle()
-    await tid('setup-estop').trigger('click')
+    noStop()
+    setupStopForKey()!.stop()
     await settle()
-    expect(tid('setup-estop-said').text()).toBe('Stopped')
+    expect(stopState.phase).toBe('stopped')
     wrapper.destroy()
   })
 
   it('sends nothing to a device whose characters differ', async () => {
     const printer = new NewPrinter()
-    const { wrapper, tid, settle } = open(printer)
+    const { wrapper, settle } = open(printer)
     await settle()
     await settle()
     await (wrapper.vm as any).theyDiffer()
     const before = printer.asked.length
-    await tid('setup-estop').trigger('click')
+    setupStopForKey()!.stop()
     await settle(7000)
     expect(printer.asked.slice(before).filter(a => a.path === '/printer/emergency_stop')).toHaveLength(0)
     wrapper.destroy()

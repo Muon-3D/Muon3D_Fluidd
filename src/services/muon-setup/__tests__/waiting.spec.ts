@@ -76,6 +76,20 @@ describe('the way to its set-up', () => {
     expect(router.currentRoute.path).toMatch(/^\/printers\/new\//)
   })
 
+  // main.ts says "printing" for a print under way, a paused one and a heater that is on.
+  it('leaves the first page alone while a print or a heater is on, whatever the set-up state says', async () => {
+    const half = new NewPrinter()
+    half.doc.state = 'complete'
+    half.doc.steps.language.status = 'done'
+    for (const said of [brandNew(), half.ask({ via: 'lan', method: 'GET', path: SETUP }).body]) {
+      const router = await routerAt('/')
+      install(router, true)
+      noteSetupState(HERE, said)
+      await settled()
+      expect(router.currentRoute.path).toBe('/')
+    }
+  })
+
   it('does not take a return to the list for the first page', async () => {
     const router = await routerAt('/setup')
     install(router)

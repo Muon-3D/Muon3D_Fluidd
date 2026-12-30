@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import App from '@/App.vue'
-import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import SetupStopKey from '@/components/muon-setup/SetupStopKey.vue'
 
 // KAN-12607: Ctrl+Shift+E stops the printer once a press, on a stale page too, and never again for being held down.
 const press = (context: object, repeat = false) => {
@@ -45,9 +45,9 @@ describe('KAN-13219 nothing takes the key before the stop', () => {
   })
 })
 
-// The printer switcher's Bluetooth sheet mounts this stop, active while it is open, over whatever page is below.
+// The printer switcher's Bluetooth sheet holds the set-up's stop key, active while it is open, over whatever page is below.
 it('with that sheet open over another printer\'s page, the key goes to that page\'s printer only', () => {
-  const sheet = mount(SetupStop, { propsData: { client: null, active: true }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
+  const sheet = mount(SetupStopKey, { propsData: { client: null, active: true } })
   const stop = vi.spyOn(sheet.vm as any, 'stop').mockImplementation(() => {})
   const context = (path: string) => ({ $route: { path }, foreignPrinterRoute: false, emergencyStop: vi.fn() })
 

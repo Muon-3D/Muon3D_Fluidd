@@ -24,20 +24,24 @@ async function noComplaint (page: Page) {
   await expect(page.locator('.v-snack__content, [role="alert"]').filter({ hasText: /\S/ })).toHaveCount(0)
 }
 
-/** The stop is on the page, nothing lies over it, and the printer gets it. */
-async function stopWorks (page: Page, printer: NewPrinter, said: string | RegExp = 'Stopped') {
-  const before = printer.asked.filter(a => a.path === '/printer/emergency_stop').length
-  const stop = page.getByTestId('setup-estop').last()
-  await expect(stop).toBeVisible()
-  // Once a sheet has come up.
-  await expect.poll(() => stop.evaluate(el => {
-    const box = el.getBoundingClientRect()
-    return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
-  })).toBe(true)
-  await stop.click()
-  await expect(page.getByTestId('setup-estop-said').last()).toHaveText(said)
-  // By every way there is, so not only once.
-  expect(printer.asked.filter(a => a.path === '/printer/emergency_stop').length).toBeGreaterThan(before)
+/** No stop is drawn in set-up, at any step. */
+async function noStop (page: Page) {
+  await expect(page.getByTestId('setup-estop')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /emergency stop/i })).toHaveCount(0)
+}
+
+/** And on a set-up's own page Ctrl+Shift+E still reaches the printer that is being set up. */
+async function noStopButKey (page: Page, printer: NewPrinter) {
+  await noStop(page)
+  const sent = () => printer.asked.filter(a => a.path === '/printer/emergency_stop').length
+  const before = sent()
+  await page.keyboard.press('Control+Shift+E')
+  await expect.poll(sent).toBeGreaterThan(before)
+  const notice = page.getByTestId('stop-notice')
+  await expect(notice).toBeVisible()
+  // What became of it, then away, so that the next press says its own.
+  await page.getByTestId('stop-close').click()
+  await expect(notice).toHaveCount(0)
 }
 
 async function chooseWifi (page: Page, options: { plain: boolean }) {
@@ -66,7 +70,7 @@ async function nameAndFinish (page: Page) {
 }
 
 test.describe('over the printer\'s hotspot', () => {
-  test('its address opens the set-up by itself, says nothing in red, and has the stop', async ({ page }) => {
+  test('its address opens the set-up by itself, says nothing in red, and shows no stop', async ({ page }) => {
     const { printer } = await servedByNewPrinter(page)
     await page.goto(`${HOTSPOT}/`)
     await ready(page)
@@ -74,7 +78,7 @@ test.describe('over the printer\'s hotspot', () => {
     await expect(page.getByTestId('new-printer-connection')).toContainText('Connected on this network')
     await noComplaint(page)
     await shot(page, '1-start')
-    await stopWorks(page, printer)
+    await noStopButKey(page, printer)
     // The page has claimed nothing yet: whoever presses Start sets it up.
     expect(printer.posts).toEqual([])
   })
@@ -129,7 +133,7 @@ test.describe('over the printer\'s hotspot', () => {
     await ready(page)
     await page.getByTestId('new-printer-start').click()
     await chooseWifi(page, { plain: true })
-    await stopWorks(page, printer)
+    await noStopButKey(page, printer)
     await nameAndFinish(page)
 
     // It is set up, and opens with the first press of its knob.
@@ -138,7 +142,7 @@ test.describe('over the printer\'s hotspot', () => {
     await expect(page.getByTestId('setup-press-waiting')).toBeVisible()
     await shot(page, '4-press-the-knob')
     await expect(page.getByTestId('new-printer-open')).toHaveCount(0)
-    await stopWorks(page, printer)
+    await noStopButKey(page, printer)
     await noComplaint(page)
     printer.press()
     await expect(title(page)).toHaveText('Mallow is set up')
@@ -158,7 +162,7 @@ test.describe('over the printer\'s hotspot', () => {
     await page.getByTestId('setup-start').click()
     await expect(title(page)).toHaveText('Choose Wi-Fi')
     expect(printer.posts[0]).toBe('driver')
-    await stopWorks(page, printer)
+    await noStopButKey(page, printer)
     // Loaded again in the middle: the same device, and no question at the printer.
     await page.reload()
     await ready(page)
@@ -244,13 +248,13 @@ test.describe('from Control on the web', () => {
     expect(printer.onScreen).toMatch(/^.{8}$/)
     expect((await question.getAttribute('aria-label'))!.replace(/\s/g, '')).toBe(printer.onScreen)
     await shot(page, '2-characters')
-    // Before the characters were compared its answer proves nothing.
-    await stopWorks(page, printer, /^Not confirmed/)
+    // The sheet is over the list here, not on a set-up's page: the key is not the sheet's, as before.
+    await noStop(page)
     expect(printer.doc.state).toBe('new')
     await sheet.getByTestId('ble-sas-match').click()
     await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 2 of 3')
     await chooseWifi(page, { plain: false })
-    await stopWorks(page, printer)
+    await noStop(page)
     await nameAndFinish(page)
     await expect(title(page)).toHaveText("Press Mallow's knob once")
     await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 3 of 3')
@@ -288,7 +292,7 @@ test.describe('from Control on the web', () => {
     await ready(page)
     await expect(page.getByTestId('setup-own-wifi')).toContainText('Muon-mallow-8a7f')
     await expect(page.getByTestId('new-printer-start')).toHaveCount(0)
-    await stopWorks(page, printer)
+    await noStopButKey(page, printer)
     // Nothing of a set-up was posted, which the printer would have refused.
     expect(printer.posts).toEqual([])
   })

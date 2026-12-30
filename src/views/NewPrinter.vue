@@ -5,7 +5,6 @@
   >
     <header class="new-printer__top">
       <span class="muon-wordmark">MUON3D</span>
-      <!-- At every step. While the Bluetooth sheet is up it stands there, with that connection. -->
       <p
         v-if="otherThere"
         role="alert"
@@ -13,9 +12,9 @@
       >
         {{ $t('app.muon.setup.stop.other_there') }}
       </p>
-      <setup-stop
+      <!-- Draws nothing: what Ctrl+Shift+E presses here. While the Bluetooth sheet is up, the sheet holds it. -->
+      <setup-stop-key
         v-if="!btOpen"
-        class="new-printer__stop"
         :key="id"
         :client="wayClient"
         :printer-id="wayId"
@@ -193,7 +192,7 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
-import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import SetupStopKey from '@/components/muon-setup/SetupStopKey.vue'
 import type { SetupClient } from '@/services/muon-setup/client'
 import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
 import { lanFetch } from '@/services/muon-cloud/discovery'
@@ -230,7 +229,7 @@ interface NewPrinterStep {
  * (KAN-9302): the first row then reads "Join the printer's hotspot".
  */
 @Component({
-  components: { FrameIcon, SetupOwnWifi, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
+  components: { FrameIcon, SetupOwnWifi, SetupStopKey, SetupWifiSteps, BluetoothSetupDialog },
   metaInfo () {
     return { title: this.$t('app.muon.new_printer.title').toString() }
   }
@@ -542,10 +541,6 @@ export default class NewPrinter extends Vue {
   display: flex;
   align-items: center;
   padding: 16px 24px;
-}
-
-.new-printer__stop {
-  margin-left: auto;
 }
 
 .new-printer__body {

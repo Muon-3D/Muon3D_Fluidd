@@ -7,15 +7,14 @@
     close-tid="ble-setup-close"
     @close="open = false"
   >
-    <template #stop>
-      <setup-stop
-        :client="stopClient"
-        :lan="lan"
-        :printer-id="differed ? '' : printer.endpointId || ''"
-        :active="open"
-        :name="shortName"
-      />
-    </template>
+    <!-- No stop is drawn in set-up: this holds what Ctrl+Shift+E presses on a set-up's page. -->
+    <setup-stop-key
+      :client="stopClient"
+      :lan="lan"
+      :printer-id="differed ? '' : printer.endpointId || ''"
+      :active="open"
+      :name="shortName"
+    />
     <!-- setup-ble-connecting -->
     <div
       v-if="phase === 'connecting'"
@@ -373,7 +372,7 @@ import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import SetupGateCard from '@/components/muon-setup/SetupGateCard.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupScreenPicture from '@/components/muon-setup/SetupScreenPicture.vue'
-import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import SetupStopKey from '@/components/muon-setup/SetupStopKey.vue'
 import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
@@ -400,7 +399,7 @@ const SLOW_AFTER_MS = 15000
  * the printer and checks the code, step 2 is setup's own steps over the same
  * connection, step 3 is the printer set up.
  */
-@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
+@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStopKey, SetupWifiSteps } })
 export default class BluetoothSetupDialog extends Vue {
   @VModel({ type: Boolean })
     open!: boolean
