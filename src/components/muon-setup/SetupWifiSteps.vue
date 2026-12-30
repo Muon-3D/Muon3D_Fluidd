@@ -1423,6 +1423,11 @@ export default class SetupWifiSteps extends Vue {
   /** Start's claim got no answer: it is made again until one comes. A claim twice does no harm. */
   private claimAgain: ReturnType<typeof setTimeout> | null = null
 
+  /** It takes its set-up only from a page at its own address: not under another name, nor from another page. */
+  private isElsewhere (error: unknown): boolean {
+    return error instanceof SetupHttpError && error.status === 403 && /is not this printer/.test(error.message)
+  }
+
   /** Posts a write, and says why it was refused. Resolves to whether it went through. */
   async write (path: string, body: Record<string, unknown> = {}, opts?: PostOptions): Promise<boolean> {
     if (this.busy) return false
@@ -1442,7 +1447,9 @@ export default class SetupWifiSteps extends Vue {
     } catch (error) {
       this.writeError = !(error instanceof SetupHttpError)
         ? String((error as Error)?.message ?? error)
-        : GATEWAY_STATUSES.includes(error.status) ? this.cannotReach : `${this.name} refused that: ${error.message}`
+        : this.isElsewhere(error)
+          ? this.$t('app.muon.setup.start.wrong_page').toString()
+          : GATEWAY_STATUSES.includes(error.status) ? this.cannotReach : `${this.name} refused that: ${error.message}`
       return false
     } finally {
       this.busy = false
@@ -1469,9 +1476,7 @@ export default class SetupWifiSteps extends Vue {
       // The clock and time zone: only this page knows the owner's (02 §5.4). Nothing waits for it.
       else if (claimed.ok) this.client.postClock()
     } catch (error) {
-      // It takes its set-up only from a page at its own address: not under another name, nor from another page.
-      const elsewhere = error instanceof SetupHttpError && error.status === 403 && /is not this printer/.test(error.message)
-      this.writeError = elsewhere ? this.$t('app.muon.setup.start.wrong_page').toString() : String((error as Error)?.message ?? error)
+      this.writeError = this.isElsewhere(error) ? this.$t('app.muon.setup.start.wrong_page').toString() : String((error as Error)?.message ?? error)
     } finally {
       this.busy = false
     }

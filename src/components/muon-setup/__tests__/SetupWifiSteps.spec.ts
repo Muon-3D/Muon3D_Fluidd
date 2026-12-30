@@ -5,7 +5,7 @@ import SetupStepCard from '../SetupStepCard.vue'
 import SetupGateCard from '../SetupGateCard.vue'
 import { joinErrorCopy, validPsk } from '@/services/muon-setup/wifiCopy'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
-import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
+import { createSetupClient, SetupHttpError, type SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import networkPhone from '@/services/muon-setup/__tests__/fixtures/state.02-network-phone-driver.json'
@@ -63,6 +63,18 @@ beforeEach(() => {
 })
 
 afterEach(() => { vi.restoreAllMocks() })
+
+describe('a write from a page that is not at the printer\'s own address', () => {
+  it('says where the set-up is, not the printer\'s own sentence', async () => {
+    setupState.state = copy(networkPhone)
+    const { client } = fakeClient()
+    client.post.mockImplementation(async () => { throw new SetupHttpError(403, 'muon_setup: Host is not this printer') })
+    const wrapper = mount(client)
+    await (wrapper.vm as any).write('name', { name: 'Mallow' })
+    expect((wrapper.vm as any).writeError).toBe('app.muon.setup.start.wrong_page')
+    wrapper.destroy()
+  })
+})
 
 describe('a printer that cannot be reached', () => {
   afterEach(() => { vi.useRealTimers() })
