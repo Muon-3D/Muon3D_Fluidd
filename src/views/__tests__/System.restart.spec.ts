@@ -7,7 +7,7 @@ import { ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotR
 import { SocketActions } from '@/api/socketActions'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
-import { updateWatch } from '@/services/updates/watch'
+import { stopWatching, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_WORDS } from '@/services/system/printer-restart'
 import { actions as socketNotices } from '@/store/socket/actions'
 import { actions as serverActions } from '@/store/server/actions'
@@ -1426,7 +1426,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       printerPrinting: () => ctx.printerState === 'printing',
       printerPaused: () => ctx.printerState === 'paused'
     }
-    for (const name of ['printUnknown', 'atWork', 'hotNow', 'heatUnknown', 'unknownNow', 'hotendTemp', 'klippyFailure', 'updateWriting']) reads[name] = () => computed[name]?.get.call(ctx)
+    for (const name of ['printUnknown', 'atWork', 'hotNow', 'heatUnknown', 'unknownNow', 'hotendTemp', 'klippyFailure', 'updateNow', 'updateWriting']) reads[name] = () => computed[name]?.get.call(ctx)
     for (const name of Object.keys(reads)) Object.defineProperty(ctx, name, { get: reads[name], configurable: true })
     Object.assign(ctx, {
       question: null,
@@ -1868,6 +1868,69 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(sent(p.ctx)).toBe(0)
       expect(words()).toEqual([RESTART_WORDS.startedSomething])
     })
+  })
+
+  it('an update that starts while the printer cools ends the wait, with a word; one that was said does not', async () => {
+    const writing = () => Object.assign(updateWatch, { printer: 'walnut', answered: true, problem: null, status: { state: 'installing' } })
+    const p = printerPage()
+    p.reports(HOT)
+    await under('shutdown', p, () => {})
+    writing()
+    await wait(1_000)
+    expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: "An update has started, so Walnut wasn't shut down. Press Shut down again if you still want to." })
+    p.reports({ extruder: { temperature: 24 } })
+    await wait(10_000)
+    expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+
+    const known = printerPage()
+    known.reports(HOT)
+    await under('shutdown', known, () => {})
+    await wait(1_000)
+    expect(known.ctx.runs.shutdown.phase).toBe('cooling')
+    known.ctx.untrack('shutdown')
+  })
+
+  describe('Shut down while an update is on trial', () => {
+    const trial = () => Object.assign(updateWatch, { printer: 'walnut', answered: true, problem: null, status: { state: 'idle', requires_commit: true } })
+    const LINE = "This update isn't confirmed yet. If you shut down now, Walnut may go back to the old version."
+
+    it('says so, and the yes counts', async () => {
+      trial()
+      const p = printerPage()
+      const question = await under('shutdown', p, () => {})
+      expect(question.text).toContain(LINE)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('that began under the question: it asks again and says so', async () => {
+      const p = printerPage()
+      const done = p.ctx.runRow('shutdown')
+      expect(p.ctx.question.text).not.toContain(LINE)
+      trial()
+      yes(p.ctx)
+      await wait(0)
+      expect(p.ctx.question.text).toContain(LINE)
+      expect(sent(p.ctx)).toBe(0)
+      p.ctx.answerQuestion(false)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+    })
+  })
+
+  it('the update watch is read anew when a question opens, unless the printer has refused that', async () => {
+    const get = vi.fn(async () => ({ status: 200, data: { state: 'idle' } }))
+    watchUpdates('walnut', get as any)
+    await wait(0)
+    const p = printerPage()
+    p.ctx.runRow('shutdown')
+    expect(get).toHaveBeenCalledTimes(2)
+    p.ctx.answerQuestion(false)
+    await wait(0)
+    updateWatch.problem = { kind: 'refused' }
+    p.ctx.runRow('shutdown')
+    expect(get).toHaveBeenCalledTimes(2)
+    p.ctx.answerQuestion(false)
+    stopWatching()
   })
 
   describe('"Shut down now" while the printer cools and is busy', () => {

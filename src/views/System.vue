@@ -700,7 +700,7 @@ import { HOT_C } from '@/services/updates/policy'
 import { heatOf, heatersHot, printerAtWork } from '@/services/updates/after-print'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { klipperShutdowns } from '@/services/control/emergency-stop'
-import { updateHold } from '@/services/updates/watch'
+import { poll as readUpdateStatus, updateHold, updateWatch } from '@/services/updates/watch'
 
 /** An icon and a line for the services people know; any other has neither. */
 function serviceLook (name: string): { icon: string, line: string } {
@@ -900,6 +900,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const shutdowns = klipperShutdowns()
     this.questionAbout = { name, target, way: this.way, wait: this.askingNow ? this.coolingFor : null }
     this.yesAt = 0
+    this.lookForUpdate()
     if (!(await this.inlineQuestion(text, { title, buttonTrueText: button, danger, ...(cancel ? { buttonFalseText: cancel } : {}) }))) return false
     // A stop pressed while the question was open: its yes is no longer meant.
     if (stops !== this.stopCount) this.warn(this.questionAbout.wait ? RESTART_WORDS.stopped(name) : RESTART_WORDS.stoppedNotSent)
@@ -1126,9 +1127,19 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return this.hostWay === 'tell' ? updateHold(this.openSlug ?? '') : null
   }
 
+  /** The same for every printer: what the question to shut down says. */
+  get updateNow (): 'installing' | 'trial' | null {
+    return updateHold(this.openSlug ?? '')
+  }
+
   /** An update is being written to the printer now, whichever way it is restarted. */
   get updateWriting (): boolean {
-    return updateHold(this.openSlug ?? '') === 'installing'
+    return this.updateNow === 'installing'
+  }
+
+  /** At rest the watch looks once a minute. A question asks it to look now; a printer that has refused that is left alone. */
+  lookForUpdate () {
+    if (!updateWatch.problem || updateWatch.problem.kind === 'no-answer') readUpdateStatus()
   }
 
   /** What calls off a restart or shut down altogether: the way. A print does not, it is asked about. */
@@ -1362,7 +1373,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return [shutdownHeatLine(reading.temperature), warnings].filter(Boolean).join(' ')
   }
 
-  async shutDown () {
+  async shutDown (): Promise<void> {
     // With Klipper down or the connection new, what is held is no reading.
     const temp = !this.klippyReady || this.$store.state?.printer?.printer?.readingsStale ? null : this.hotendTemp
     const unseen = this.unknownNow
@@ -1370,11 +1381,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const askedAboutPrint = this.printAtStake()
     const busy = !askedAboutPrint && said.busy
     const updating = this.updateWriting
+    const trial = this.updateNow === 'trial'
     // Hot and busy: the question says that it waits, so it does, even if it has cooled by the time of the yes.
     const saidItWaits = busy && (needsCooling(temp) || !!this.heatNow()?.heating)
     const text = [
       'It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.',
-      updating ? UPDATE_STOPS_WARNING : '',
+      updating ? UPDATE_STOPS_WARNING : trial ? RESTART_WORDS.onTrialOff(this.printerName) : '',
       this.shutdownHeatWords(),
       busy ? (saidItWaits ? BUSY_COOLING_WARNING : BUSY_WARNING) : '',
       unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''
@@ -1385,6 +1397,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       : this.askSaid(said, text, `Shut down ${this.printerName}?`, 'Shut down', undefined, stopped)))) return
     if (this.refusal('shutdown')) return
     if (this.updateWriting && !updating) return this.warn(RESTART_WORDS.startedSomething)
+    // It went on trial under the question: that is asked first, as for Restart.
+    if (!trial && (this.updateNow as string | null) === 'trial') return this.shutDown()
     if (this.tooLate()) return
     // The print the yes was to stop, if it is still there: cancelled as Control's own Cancel does it.
     const cancelled = askedAboutPrint && this.socketConnected && this.printNow() ? this.printMark() : null
@@ -1437,7 +1451,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       if (!printing && !this.printUnknown) bound.gone = true
       // Asked about switching off now, the person may still say yes to that.
       const goesOn = printing && !this.askingNow && !this.silent() && Date.now() - startedAt > PRINT_STOPS_WITHIN_MS
-      const blocked = this.wayRefusal() ?? (other ? this.unsentWords(bound, RESTART_WORDS.otherPrint, true) : goesOn ? RESTART_WORDS.notStopping : null)
+      const blocked = this.wayRefusal() ?? (other ? this.unsentWords(bound, RESTART_WORDS.otherPrint, true) : goesOn ? RESTART_WORDS.notStopping : null) ??
+        // An update that began since was not part of what was asked.
+        (this.updateWriting && !updating ? RESTART_WORDS.updateStarted(bound.name) : null)
       if (blocked) {
         this.untrack('shutdown')
         this.coolingFor = null
