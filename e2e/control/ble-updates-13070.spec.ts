@@ -135,8 +135,8 @@ test('a question that names a printer is only for that printer: if another is op
     const { cloudState } = await import(/* @vite-ignore */ new URL('/src/services/muon-cloud/state.ts', location.origin).href)
     cloudState.activePrinterId = 'another-printer'
   })
-  await page.waitForTimeout(700)
-  await dialog.getByTestId('system-question-yes').click()
+  // The question goes with its printer, so there is no yes left to press (KAN-15200).
+  await expect(dialog).toHaveCount(0)
   // The page's own words for it since KAN-13065: the connection, or the printer, changed under the question.
   await expect(page.getByText(/so nothing was sent/)).toBeVisible()
   expect(asked).toEqual([])

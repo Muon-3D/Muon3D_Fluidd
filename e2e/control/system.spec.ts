@@ -45,6 +45,16 @@ const HOT = { extruder: { temperature: 210, target: 210 }, heater_bed: { tempera
 const sent = (printer: Awaited<ReturnType<typeof system>>) =>
   printer.calls.filter(c => /^(machine\.(reboot|shutdown|services\.)|printer\.(firmware_)?restart|server\.restart)/.test(c.method)).map(c => c.method)
 
+/** Klipper stops and stays stopped: the page goes on holding what it said last. */
+async function haltKlipper (page: import('@playwright/test').Page, printer: Awaited<ReturnType<typeof system>>) {
+  const message = 'Shutdown due to webhooks request'
+  printer.state.results['server.info'] = { klippy_state: 'shutdown', klippy_connected: true, state_message: message }
+  printer.state.results['printer.info'] = { state: 'shutdown', state_message: message }
+  printer.report({ ...printer.state.status, webhooks: { state: 'shutdown', state_message: message } })
+  printer.notify('notify_klippy_shutdown')
+  await expect(page.getByTestId('recovery-banner')).toBeVisible()
+}
+
 const PRINTING = {
   idle_timeout: { state: 'Printing' },
   print_stats: { state: 'printing', filename: 'M1_bracket.gcode', message: '' },
@@ -388,7 +398,133 @@ test.describe('System', () => {
         await expect.poll(() => sent(printer)).toEqual(['machine.reboot'])
       })
     }
+
+    test(`KAN-15200: a press on the yes itself, 200 ms after it appears, at ${width}x${height} sends nothing, a later one sends once`, async ({ page, open }) => {
+      await page.setViewportSize({ width, height })
+      const printer = await system(page, PRINTING)
+      await open('/system')
+      const restart = page.getByTestId('system-reboot')
+      const yes = page.getByTestId('system-question-yes')
+      const middle = async (of: typeof yes) => {
+        const box = (await of.boundingBox())!
+        return [box.x + box.width / 2, box.y + box.height / 2] as const
+      }
+      // Asked once to learn where the yes is, so that the press needs no look at the page.
+      await restart.click()
+      await expect(page.getByTestId('system-question-no')).toBeFocused()
+      await cancel(page)
+      await expect(dialog(page)).toHaveCount(0)
+      await restart.click()
+      await expect(page.getByTestId('system-question-no')).toBeFocused()
+      const place = await middle(yes)
+      await cancel(page)
+      await expect(dialog(page)).toHaveCount(0)
+
+      // What the page saw: when the yes was there, and what was pressed when, by its own clock.
+      await page.evaluate(() => {
+        const seen = { shown: 0, presses: [] as Array<{ on: string | undefined, at: number }> }
+        ;(window as any).__seen = seen
+        new MutationObserver(() => {
+          if (!seen.shown && document.querySelector('[data-tid=system-question-yes]')) seen.shown = performance.now()
+        }).observe(document.body, { childList: true, subtree: true })
+        window.addEventListener('click', event => {
+          seen.presses.push({ on: (event.target as HTMLElement).closest<HTMLElement>('[data-tid]')?.dataset.tid, at: event.timeStamp })
+        }, true)
+      })
+      await page.mouse.click(...await middle(restart))
+      await page.waitForTimeout(200)
+      await page.mouse.click(...place)
+      const seen = await page.evaluate(() => (window as any).__seen)
+      expect(seen.presses.map((p: any) => p.on)).toEqual(['system-reboot', 'system-question-yes'])
+      expect(seen.presses[1].at - seen.shown, 'pressed while the yes takes nothing').toBeLessThan(600)
+
+      await expect(dialog(page)).toBeVisible()
+      expect(sent(printer)).toEqual([])
+      await page.waitForTimeout(700)
+      await page.mouse.click(...place)
+      await expect.poll(() => sent(printer)).toEqual(['machine.reboot'])
+    })
   }
+
+  for (const row of ['system-reboot', 'system-shutdown']) {
+    test(`KAN-15200: the printer starts something under the question (${row}): the yes sends nothing, and the page says so`, async ({ page, open }) => {
+      const printer = await system(page)
+      await open('/system')
+      await page.getByTestId(row).click()
+      await expect(dialog(page)).toBeVisible()
+      await expect(dialog(page)).not.toContainText('busy')
+      printer.report({ ...printer.state.status, idle_timeout: { state: 'Printing' }, ...HOT })
+      await ok(page)
+      await expect(dialog(page)).toHaveCount(0)
+      await expect(page.getByText('The printer started something, so nothing was sent. Press it again.')).toBeVisible()
+      expect(sent(printer)).toEqual([])
+      expect(printer.gcode).toEqual([])
+      // Pressed again, the question says what goes on.
+      await page.getByTestId(row).click()
+      await expect(dialog(page)).toContainText('The printer is busy.')
+    })
+  }
+
+  test('KAN-15200: the connection drops under the question: it closes, says that nothing was sent, and nothing is', async ({ page, open }) => {
+    const printer = await system(page, PRINTING)
+    await open('/system')
+    await page.getByTestId('system-shutdown').click()
+    await expect(dialog(page)).toBeVisible()
+    await printer.dropSocket()
+    await expect(page.getByText(/so nothing was sent/)).toBeVisible()
+    await expect(dialog(page)).toHaveCount(0)
+    await expect.poll(() => printer.socketOpens).toBeGreaterThan(1)
+    expect(sent(printer)).toEqual([])
+    expect(printer.called('printer.print.cancel')).toEqual([])
+  })
+
+  test('KAN-15200: Klipper has halted in the middle of a print: Shut down speaks of no print and goes', async ({ page, open }) => {
+    const printer = await system(page, { ...PRINTING, ...HOT })
+    await open('/system')
+    await haltKlipper(page, printer)
+    await page.getByTestId('system-shutdown').click()
+    await expect(dialog(page).getByRole('heading', { name: /^Shut down .+\?$/ })).not.toContainText('print')
+    await expect(dialog(page)).toContainText("Control can't see how hot it is.")
+    await expect(dialog(page)).not.toContainText('M1_bracket')
+    await ok(page)
+    await expect.poll(() => sent(printer)).toEqual(['machine.shutdown'])
+    expect(printer.called('printer.print.cancel')).toEqual([])
+    await expect(page.getByTestId('system-run-shutdown')).toContainText('Shut down sent')
+  })
+
+  test('KAN-15200: "Shut down now" on a printer that cools and is busy asks once more, then goes', async ({ page, open }) => {
+    const printer = await system(page, { idle_timeout: { state: 'Printing' }, extruder: { temperature: 210, target: 0 } })
+    await open('/system')
+    await page.getByTestId('system-shutdown').click()
+    await ok(page)
+    await page.getByTestId('system-shutdown-now').click()
+    await expect(dialog(page)).toContainText("The printer is busy. What it's doing now stops.")
+    await expect(page.getByTestId('system-question-no')).toHaveText('Keep waiting')
+    await page.waitForTimeout(1500)
+    expect(sent(printer)).toEqual([])
+    await page.getByTestId('system-question-yes').click()
+    await expect.poll(() => sent(printer)).toEqual(['machine.shutdown'])
+  })
+
+  test('KAN-15200: a question asked for from the services, far down the page, comes into view, and a second row points to it', async ({ page, open }) => {
+    const printer = await system(page, PRINTING)
+    await open('/system')
+    await page.getByTestId('system-svc-menu-klipper').click()
+    await page.getByTestId('system-svc-restart-klipper').click()
+    const no = page.getByTestId('system-question-no')
+    const inReach = () => page.evaluate(() => ['system-question', 'system-question-no', 'system-question-yes'].every(tid => {
+      const box = document.querySelector(`[data-tid=${tid}]`)!.getBoundingClientRect()
+      return [box.top + 2, box.bottom - 2].every(y => document.elementFromPoint(box.left + box.width / 2, y)?.closest('[data-tid=system-question]'))
+    }))
+    await expect(no).toBeFocused()
+    await expect.poll(inReach).toBe(true)
+    await page.waitForTimeout(700)
+    await page.getByTestId('system-shutdown').click()
+    await expect(page.getByText('Answer the question first.')).toBeVisible()
+    await expect(no).toBeFocused()
+    await cancel(page)
+    expect(sent(printer)).toEqual([])
+  })
 
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
