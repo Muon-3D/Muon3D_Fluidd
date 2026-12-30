@@ -42,7 +42,7 @@
         </router-link>
 
         <p
-          v-if="mismatch && !route.other"
+          v-if="mismatch && !route?.other"
           class="new-printer__mismatch"
           role="alert"
           data-tid="new-printer-mismatch"

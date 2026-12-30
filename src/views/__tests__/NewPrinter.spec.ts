@@ -399,6 +399,22 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
 
     const row = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="new-printer-connection"]')
 
+    it('with no route yet, or none any more, the page shows its waiting line and keeps the stop', async () => {
+      // `route` is null on first paint, while the look runs, and again when the page turns to another printer.
+      hosted.route = null
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+      const wrapper = mountPage({ id: '8987', printer: 'a'.repeat(64) })
+      await wrapper.vm.$nextTick()
+      expect(row(wrapper).text()).toContain('Looking for printer 8987')
+      expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+      await wrapper.setProps({ id: '9a7c' })
+      await wrapper.vm.$nextTick()
+      expect(row(wrapper).text()).toContain('Looking for printer 9A7C')
+      expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+      wrapper.destroy()
+    })
+
     it('while the look is still running the row says it is looking, with no tick', async () => {
       hosted.route = null
       vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))

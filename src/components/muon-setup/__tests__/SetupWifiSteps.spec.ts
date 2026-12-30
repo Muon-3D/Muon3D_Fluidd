@@ -667,7 +667,7 @@ describe('a printer that keeps its owner\u2019s email to itself (KAN-12833)', ()
 describe('a printer another device holds, on a page that does not go on by itself', () => {
   const held = (phase: 'new' | 'in_progress', pressStart: boolean) => {
     const base = copy(newState)
-    setupState.state = { ...base, state: phase, capabilities: { ...base.capabilities, app_setup: true }, driver: { kind: 'phone', client_id: 'another', since: 1, renewed: 1, device: 'iphone', lapsed: false } }
+    setupState.state = { ...base, state: phase, capabilities: { ...base.capabilities, app_setup: 1 }, driver: { kind: 'phone', client_id: 'another', since: 1, renewed: 1, device: 'iphone', lapsed: false } }
     return shallowMount(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart }, stubs: { SetupStepCard }, mocks: { $t: (k: string) => k } })
   }
 
