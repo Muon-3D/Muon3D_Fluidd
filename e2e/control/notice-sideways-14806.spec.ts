@@ -363,7 +363,10 @@ for (const [width, height] of [[568, 160], [568, 320], [667, 188], [667, 375], [
               else requestAnimationFrame(look)
             }
             look()
+            document.documentElement.setAttribute('data-stop-watched', '')
           }))
+          // The key can be faster than the watching: it is pressed once that runs.
+          await expect(page.locator('html[data-stop-watched]')).toHaveCount(1)
           if (layer === 'search') await page.keyboard.press('Control+k')
           else await page.getByTestId('printer-switch').first().tap()
           expect((await watched).slice(0, 5)).toEqual([])
