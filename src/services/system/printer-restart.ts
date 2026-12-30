@@ -5,8 +5,11 @@
  *
  * A `muon_restart` component is planned; printers today do not have it, and
  * their `machine.reboot` and `machine.shutdown` do not look at a print. If it is
- * built, it refuses only while an update is being written, and says so in one
- * sentence that Control shows. Everything else is Control's question.
+ * built, it refuses while an update is being written, and says so in one
+ * sentence that Control shows. A print is Control's question.
+ * HEAT is a check it must make itself before it ships: where Control can't read
+ * the temperature, System.vue (`restartPrinter`, `shutDown`) leaves that to a
+ * printer that lists the component, so one that doesn't look would go off hot.
  *
  * A printer that has it lists `muon_restart` among the components in
  * `server.info`, which every page reads over every route. One without it:
@@ -136,6 +139,9 @@ export const PROOF_WITHIN_MS = 30_000
 /** The hot end was cool enough for Control and not yet for the printer, which knows its heat sink: ask again after this. */
 export const COOLING_AGAIN_MS = 20_000
 
+/** A print that was told to stop and still goes on after this: the shut down that waits for it ends, and says so. */
+export const PRINT_STOPS_WITHIN_MS = 30_000
+
 /** Longer than this between two looks of the cooling wait, and the page was asleep. */
 export const ASLEEP_AFTER_MS = 5000
 
@@ -160,13 +166,18 @@ export const RESTART_WORDS = {
   connectedAgainLine: "This page can't tell whether it restarted. Look at the printer.",
   busy: 'Not while the printer is busy. Wait until it has finished.',
   unseen: "Control can't see how hot it is. It may still be hot.",
-  unseenNow: 'Control can no longer see how hot it is, so nothing was sent. Press it again.',
+  unseenNow: 'Control can no longer see what the printer is doing or how hot it is, so nothing was sent. Press it again.',
+  startedSomething: 'The printer started something, so nothing was sent. Press it again.',
+  questionStands: 'Answer the question first.',
   stopped: (name: string) => `You pressed stop, so ${name} was not shut down.`,
   stoppedNotSent: 'You pressed stop, so nothing was sent.',
+  hasStopped: (name: string) => `${name} has stopped, so nothing was sent. Press it again if you still want to.`,
   hasStoppedNotOff: (name: string) => `${name} has stopped, so it wasn't switched off. Press Shut down again if you still want to.`,
   hasStoppedNotRestarted: (name: string) => `${name} has stopped, so it wasn't restarted. Press Restart again if you still want to.`,
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
+  cancelledNotOff: (name: string) => `The print was told to stop. ${name} wasn't shut down.`,
+  notStopping: "The print hasn't stopped. Look at the printer.",
   keepOpen: (name: string) => `Keep this page open until ${name} has shut down.`,
   leaveCancels: (name: string, heat: string) => `Leaving cancels the shut-down of ${name}. ${heat} Leave anyway?`,
   leaveAsked: (name: string) => `${name} was already asked to shut down. Leave anyway?`,

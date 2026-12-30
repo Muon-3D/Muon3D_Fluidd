@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine
+  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine, notSaid, samePrint, type GoingOn
 } from '../restart'
 import { RESTART_WORDS } from '../printer-restart'
 
@@ -36,6 +36,47 @@ describe('System restart rows', () => {
     expect(hotRestartLine(49.9)).toBe('')
     expect(hotRestartLine(null)).toBe('')
     expect(hotRestartLine(Number.NaN)).toBe('')
+    expect(hotRestartLine(210, 'Klipper')).toBe('The nozzle is still at 210 °C. Its cooling fan can stop while Klipper restarts.')
+  })
+
+  it('KAN-15200: tells a print from the same file started again by how long it has run', () => {
+    const then = { file: 'a.gcode', ran: 600, at: 1000 }
+    const later = (ran: number | null, s: number, file = 'a.gcode') => ({ file, ran, at: 1000 + s * 1000 })
+    expect(samePrint(then, later(640, 40))).toBe(true)
+    // What is held may be a little old.
+    expect(samePrint(then, later(600, 50))).toBe(true)
+    expect(samePrint(then, later(590, 5))).toBe(false)
+    expect(samePrint(then, later(650, 700))).toBe(false)
+    expect(samePrint(then, later(640, 40, 'b.gcode'))).toBe(false)
+    expect(samePrint(then, later(null, 40))).toBe(true)
+  })
+
+  describe('KAN-15200: what is true at the yes and the question did not say', () => {
+    const REST: GoingOn = { print: false, printUnknown: false, mark: { file: null, ran: null, at: 0 }, busy: false, hot: false, heating: false, heatUnknown: false }
+    const is = (more: Partial<GoingOn>): GoingOn => ({ ...REST, ...more })
+    const A = is({ print: true, busy: true, hot: true, heating: true, mark: { file: 'a.gcode', ran: null, at: 0 } })
+    const B = { ...A, mark: { ...A.mark, file: 'b.gcode' } }
+
+    it.each([
+      ['nothing has changed', REST, REST, null],
+      ['it became busy', REST, is({ busy: true }), 'started'],
+      ['the nozzle became hot', REST, is({ hot: true }), 'started'],
+      ['a heater was set', is({ busy: true, hot: true }), is({ busy: true, hot: true, heating: true }), 'started'],
+      ['a print started', is({ busy: true, hot: true, heating: true }), A, 'started'],
+      ['it came to rest', is({ busy: true, hot: true, heating: true }), REST, null],
+      ['the heat was not seen, and was said so', is({ heatUnknown: true }), is({ hot: true, heating: true }), null],
+      ['the heat was not seen, and it became busy', is({ heatUnknown: true }), is({ busy: true }), 'started'],
+      ['the print goes on', A, A, null],
+      ['the print ended, still hot and moving', A, { ...A, print: false }, null],
+      ['another print is on', A, B, 'otherPrint'],
+      ['the print can no longer be told', A, is({ printUnknown: true }), 'unseen'],
+      ['rest can no longer be told', REST, is({ printUnknown: true }), 'unseen'],
+      ['a possible print was one', is({ printUnknown: true, heatUnknown: true }), A, null],
+      ['a possible print was another file than the one held', is({ printUnknown: true, mark: B.mark }), A, 'otherPrint'],
+      ['it still can not be told', is({ printUnknown: true }), is({ printUnknown: true }), null]
+    ] as const)('%s', (_, said, now, why) => {
+      expect(notSaid(said, now)).toBe(why)
+    })
   })
 
   it('KAN-15200: a yes is sent within 3 s or not at all', () => {

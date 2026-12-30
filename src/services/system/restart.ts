@@ -46,7 +46,8 @@ export const YES_WAITS_MS = 600
 /** How long a yes stays good: it is sent within this, or not at all. */
 export const YES_LASTS_MS = 3000
 
-export function yesInTime (yesAt: number, now = Date.now()): boolean {
+/** Both by the clock a press is stamped with (`event.timeStamp`), which nobody can set back. */
+export function yesInTime (yesAt: number, now = performance.now()): boolean {
   return now - yesAt <= YES_LASTS_MS
 }
 
@@ -60,10 +61,56 @@ export const BUSY_WARNING = "The printer is busy. What it's doing now stops."
 /** A hot printer's shut down waits for what it is doing: the cooling wait does. */
 export const BUSY_COOLING_WARNING = 'The printer is busy. It shuts down once it has finished and the nozzle has cooled.'
 
-/** Restart's line for a hot nozzle: its fan stops with Klipper. */
-export function hotRestartLine (temp: number | null): string {
+export const HEATING_WARNING = 'The heaters are on. They turn off.'
+
+export const UPDATE_STOPS_WARNING = 'An update is being installed. Shutting down stops it, and it has to start again later.'
+
+/** A restart's line for a hot nozzle: its fan stops with Klipper, whichever of them restarts. */
+export function hotRestartLine (temp: number | null, what = 'the printer'): string {
   if (temp === null || !needsCooling(temp)) return ''
-  return `The nozzle is still at ${Math.round(temp)} °C. Its cooling fan can stop while the printer restarts.`
+  return `The nozzle is still at ${Math.round(temp)} °C. Its cooling fan can stop while ${what} restarts.`
+}
+
+/** What tells one print from another: its file, how long it has run (s), and when that was read (ms, as `performance.now`). */
+export interface PrintMark { file: string | null, ran: number | null, at: number }
+
+/** The time held can be this old before the page notices that nothing arrives any more (over Bluetooth, the slowest). */
+const PRINT_LAG_S = 60
+
+/** The same file can be started again: that print has run for less than the first would have by now. Paused or not, its time goes on. */
+export function samePrint (then: PrintMark, now: PrintMark): boolean {
+  if (then.file !== now.file) return false
+  if (then.ran === null || now.ran === null) return true
+  return now.ran >= then.ran && now.ran >= then.ran + (now.at - then.at) / 1000 - PRINT_LAG_S
+}
+
+/** What goes on at the printer, as far as a question speaks of it. */
+export interface GoingOn {
+  print: boolean
+  /** It can't be told whether a print is on. */
+  printUnknown: boolean
+  mark: PrintMark
+  /** Klipper is running something, a print or not. */
+  busy: boolean
+  /** The nozzle is hot. */
+  hot: boolean
+  /** A heater is set. */
+  heating: boolean
+  heatUnknown: boolean
+}
+
+/**
+ * A yes is for what its question said. Null when that still covers what is going on, otherwise why nothing is sent.
+ * A question about a print, known or only possible, said that it is lost: its heat and its motion are part of that, also
+ * when it has ended since, because less is lost then.
+ */
+export function notSaid (said: GoingOn, now: GoingOn): 'unseen' | 'otherPrint' | 'started' | null {
+  if (now.printUnknown && !said.printUnknown) return 'unseen'
+  if (now.print && (said.print || (said.printUnknown && said.mark.file)) && !samePrint(said.mark, now.mark)) return 'otherPrint'
+  if (said.print || said.printUnknown) return null
+  const started = now.print || (now.busy && !said.busy) ||
+    (!said.heatUnknown && ((now.hot && !said.hot) || (now.heating && !said.heating)))
+  return started ? 'started' : null
 }
 
 /** A restart or shut down during a print stops it: what the question says. */
