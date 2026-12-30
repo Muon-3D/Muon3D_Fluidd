@@ -10,7 +10,7 @@ import { NewPrinter, SETUP, type Via } from './new-printer'
 const clients: SetupClient[] = []
 const LINK_ID = 'ab'.repeat(32)
 
-function connect (printer: NewPrinter, via: Via = 'hotspot', who = 'laptop', printerId?: string) {
+function connect (printer: NewPrinter, via: Via = 'hotspot', who = 'laptop', printerId?: string, compared?: () => boolean) {
   const transport: SetupTransport = {
     async fetch (path, init) {
       const url = new URL(path, 'http://printer.invalid')
@@ -18,7 +18,7 @@ function connect (printer: NewPrinter, via: Via = 'hotspot', who = 'laptop', pri
       return new Response(JSON.stringify(status === 200 ? { result: body } : body), { status })
     }
   }
-  const client = createSetupClient({ transport, printerId, overBluetooth: true })
+  const client = createSetupClient({ transport, printerId, compared, overBluetooth: true })
   clients.push(client)
   return client
 }
@@ -57,6 +57,13 @@ describe('a page and a new printer', () => {
     await client.claimDriver()
     expect(setupState.state?.driver?.client_id).toBeNull()
     expect(screen()).toBe('S3')
+  })
+
+  it('gets the characters over Bluetooth before they were compared', async () => {
+    const client = connect(new NewPrinter(), 'bluetooth', 'laptop', LINK_ID, () => false)
+    await client.get()
+    await client.claimDriver()
+    expect((await client.compare({ printer: LINK_ID, page: LINK_ID })).ok).toBe(true)
   })
 
   it('is the same device after a reload, over the same Bluetooth link', async () => {

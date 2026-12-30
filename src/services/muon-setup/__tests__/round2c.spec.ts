@@ -48,18 +48,24 @@ describe('the claim token', () => {
     expect(setupState.local.tokens).toEqual({ [`link:${ONE}`]: 'real', [`link:${TWO}`]: 'other' })
   })
 
-  it('does not go over a link before the characters are compared, and is dropped where they differ', async () => {
+  it('does not go from storage over a link before the characters are compared, and is dropped where they differ', async () => {
     let same = false
+    setLocal({ tokens: { [`link:${ONE}`]: 'earlier' } })
     const one = link(ONE, 'real', () => same)
     await one.client.get()
     await one.client.claimDriver()
+    expect(one.posts[0]).not.toHaveProperty('driver_token')
+    // What this connection was just given goes back at once.
     await one.client.claimDriver()
-    expect(one.posts[1]).not.toHaveProperty('driver_token')
+    expect(one.posts[1].driver_token).toBe('real')
     same = true
     await one.client.claimDriver()
     expect(one.posts[2].driver_token).toBe('real')
     one.client.forgetToken()
     expect(setupState.local.tokens).toEqual({})
+    same = false
+    await one.client.claimDriver()
+    expect(one.posts[3]).not.toHaveProperty('driver_token')
   })
 })
 

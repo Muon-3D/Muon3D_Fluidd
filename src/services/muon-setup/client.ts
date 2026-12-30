@@ -205,6 +205,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   const tokenName = () => options.transport
     ? options.printerId ? `link:${options.printerId.toLowerCase()}` : ''
     : `${origin || window.location.origin}|${setupState.state?.printer?.hostname || ''}`
+  /** What the printer gave this very connection for its claim: it may go back the same way at once. */
+  let given: string | undefined
   /** A stop was handed to the link and not turned back: it may have arrived, though nothing says so. */
   let mayHaveStop = false
   const dropStops = () => [...stops.values()].forEach(answer => answer('lost'))
@@ -521,8 +523,9 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     // The printer stopped giving a usable state while this one is held: the
     // held state may be stale, so don't write over it (KAN-1504).
     if (undecidedExpired()) throw new SetupHttpError(503, 'The printer is not answering its setup yet.')
-    // Over a link no token goes before the characters were compared.
-    const token = options.transport && !compared() ? undefined : driverToken(tokenName())
+    // Over a link no stored token goes before the characters were compared: only the one this connection was just given,
+    // without which the printer takes its own claimant for another device and shows no characters.
+    const token = options.transport && !compared() ? given : driverToken(tokenName())
     const payload = {
       ...body,
       ...(opts.rev === false || 'rev' in body ? {} : { rev: setupState.state?.rev ?? 0 }),
@@ -592,7 +595,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
 
   const claimDriver = async () => {
     const result = await post('driver', { kind: driverKind, app_setup: 1, device: thisDevice() }, { rev: false })
-    if (result?.driver_token) keepDriverToken(tokenName(), result.driver_token)
+    if (result?.driver_token) keepDriverToken(tokenName(), given = result.driver_token)
     if (result?.ok) {
       setupState.gate = null
       setLocal({ claimed: true, droveSetup: true })
@@ -712,7 +715,10 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
 
     mayHaveStop: () => mayHaveStop,
 
-    forgetToken: () => dropDriverToken(tokenName()),
+    forgetToken: () => {
+      given = undefined
+      dropDriverToken(tokenName())
+    },
 
     postClock () {
       let tz: string | undefined
