@@ -65,7 +65,7 @@ describe('the page the list opens for a printer', () => {
     ]
     expect(normalPageFor({ id: ID, suffix: '8a7f', apiUrl: '' })).toBe('/mallow-8a7f')
     expect(normalPageFor({ id: '', suffix: '8A7F', apiUrl: '' })).toBe('/mallow-8a7f')
-    expect(normalPageFor({ id: '', suffix: '0000', apiUrl: 'http://192.168.1.9' })).toBe('/oak-1111')
+    expect(normalPageFor({ id: '', suffix: '1111', apiUrl: 'http://192.168.1.9' })).toBe('/oak-1111')
   })
 
   it('is none for a printer nothing here knows, for another id, or where two share the characters', () => {
@@ -76,7 +76,23 @@ describe('the page the list opens for a printer', () => {
     expect(normalPageFor({ id: '', suffix: '8a7f', apiUrl: '' })).toBeNull()
   })
 
+  it('is not another printer\'s entry that has this address now', () => {
+    known.list = [{ kind: 'local', slug: 'boxwood-367a', instance: { apiUrl: 'http://192.168.1.20', endpointId: ID } }]
+    expect(normalPageFor({ id: '', suffix: '8a7f', apiUrl: 'http://192.168.1.20' })).toBeNull()
+    known.list = [{ kind: 'local', slug: 'boxwood-367a', instance: { apiUrl: 'http://192.168.1.20' } }]
+    expect(normalPageFor({ id: ID, suffix: '8a7f', apiUrl: 'http://192.168.1.20' })).toBeNull()
+  })
+
   const at = () => ({ href: 'http://10.42.0.1/setup', replace: vi.fn() })
+
+  it('does not move somebody who has gone to another page while the printer was asked', async () => {
+    const location = at()
+    expect(await moveToNormalPage(location, async () => {
+      location.href = 'http://10.42.0.1/walnut'
+      return new Response('{}')
+    })).toBe(false)
+    expect(location.replace).not.toHaveBeenCalled()
+  })
 
   it('on the page\'s own address takes this page\'s place, so Back does not return to it', async () => {
     const location = at()

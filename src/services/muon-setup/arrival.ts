@@ -65,7 +65,9 @@ export function normalPageFor (printer: { id: string, suffix: string, apiUrl: st
   const found = known.filter(target => {
     const its = target.kind === 'cloud' ? target.printerId : target.kind === 'local' ? target.instance.endpointId ?? '' : ''
     if (id && its) return its.toLowerCase() === id
-    if (address && target.kind === 'local' && target.instance.apiUrl.replace(/\/+$/, '').toLowerCase() === address) return true
+    // An address can have passed to another printer: not by it alone where the four characters differ.
+    if (address && target.kind === 'local' && target.instance.apiUrl.replace(/\/+$/, '').toLowerCase() === address &&
+      (!suffix || (slugSuffix(target.slug)?.toLowerCase() ?? suffix) === suffix)) return true
     return !id && slugSuffix(target.slug)?.toLowerCase() === suffix
   })
   const slugs = [...new Set(found.map(target => target.slug))]
@@ -74,19 +76,23 @@ export function normalPageFor (printer: { id: string, suffix: string, apiUrl: st
 
 /**
  * The page of the printer this page came from: its address's front page, loaded afresh, in this page's place in the
- * history. False, and nothing moves, where the printer does not answer this browser there (nobody is signed in).
+ * history. False, and nothing moves, where the printer does not answer this browser there (nobody is signed in), or where
+ * the person has gone to another page meanwhile.
  */
 export async function moveToNormalPage (
   location: Pick<Location, 'href' | 'replace'> = window.location,
   ask: typeof fetch = (input, init) => window.fetch(input, init)
 ): Promise<boolean> {
-  const home = ownHome(location.href)
+  const from = location.href
+  const home = ownHome(from)
   try {
     const answer = await ask(new URL('server/info', home).href, { cache: 'no-store', signal: AbortSignal.timeout?.(5000) })
     if (!answer.ok) return false
   } catch {
     return false
   }
+  // Still on this page?
+  if (location.href !== from) return false
   location.replace(home.href)
   return true
 }
