@@ -929,7 +929,10 @@ app:
     setup:
       title: Set up {name}
       moving:
-        line: The printer is moving. To stop it, open the printer page.
+        line: The printer may move and heat up now.
+        open_page: To stop it, open the printer page.
+        key: "To stop it, press Ctrl+Shift+E, or use the stop on the printer's screen if it shows one, or switch it off at the power."
+        hand: "To stop it, use the stop on the printer's screen if it shows one, or switch it off at the power."
         open: Open printer page
       stop:
         button: Emergency stop

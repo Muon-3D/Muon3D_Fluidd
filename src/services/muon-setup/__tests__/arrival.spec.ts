@@ -129,21 +129,20 @@ describe('whether the printer in set-up may be moving', () => {
   const at = (cursor: string, op: unknown = null, state = 'in_progress') => said(state, { cursor, op })
   const item = { kind: 'ready_item', item: 'self_test' }
 
-  it('is while one of its ready items runs, on any screen', () => {
-    expect(mayBeMoving(at('ready', item), false)).toBe(true)
-    expect(mayBeMoving(at('finish', item, 'complete'), false)).toBe(true)
+  it('may, for the whole step of the calibrations, whether or not an item says it runs', () => {
+    expect(mayBeMoving(at('ready', item))).toBe(true)
+    expect(mayBeMoving(at('ready'))).toBe(true)
   })
 
-  it('is while set-up is at that step and the printer cannot be read', () => {
-    expect(mayBeMoving(at('ready'), true)).toBe(true)
-    expect(mayBeMoving(at('ready'), false)).toBe(false)
-    expect(mayBeMoving(at('network'), true)).toBe(false)
+  it('may while a ready item runs, on any screen', () => {
+    expect(mayBeMoving(at('finish', item, 'complete'))).toBe(true)
   })
 
-  it('is not for other work, nor for a printer nothing was read from', () => {
-    expect(mayBeMoving(at('network', { kind: 'join' }), false)).toBe(false)
-    expect(mayBeMoving(at('update', { kind: 'update_install' }), false)).toBe(false)
-    expect(mayBeMoving(null, true)).toBe(false)
+  it('is not at another step, after the set-up, or for a printer nothing was read from', () => {
+    expect(mayBeMoving(at('network', { kind: 'join' }))).toBe(false)
+    expect(mayBeMoving(at('update', { kind: 'update_install' }))).toBe(false)
+    expect(mayBeMoving(at('ready', null, 'complete'))).toBe(false)
+    expect(mayBeMoving(null)).toBe(false)
   })
 
   it('opens the printer\'s own page so that Back leads to the set-up again', () => {

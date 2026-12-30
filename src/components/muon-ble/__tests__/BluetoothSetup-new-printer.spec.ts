@@ -278,19 +278,36 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
-  it('draws the stop on a printer that turns out to be set up already', async () => {
+  it.each([
+    ['with another way on this network: draws the stop', { lan: { stopTarget: () => null, mayHaveStop: () => false } }, true],
+    ['with no connection left: names the power instead', {}, false]
+  ])('on a printer that turns out to be set up already, %s', async (_, props, drawn) => {
     const wrapper = mount(BluetoothSetupDialog, {
-      propsData: { value: true, printer: MALLOW, connector: async (): Promise<BleSetupResult> => ({ ok: false, reason: 'set-up', message: '' }) },
+      propsData: { value: true, printer: MALLOW, connector: async (): Promise<BleSetupResult> => ({ ok: false, reason: 'set-up', message: '' }), ...props },
       stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
       mocks: { $t: said }
     })
     await vi.dynamicImportSettled()
     await vi.advanceTimersByTimeAsync(0)
-    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(drawn)
+    expect(wrapper.text().includes('switch it off at the power')).toBe(!drawn)
     wrapper.destroy()
   })
 
-  it('says the printer is moving while it calibrates, with no page to open over Bluetooth alone and no stop button', async () => {
+  // App.vue gives a window's stop the key over any page: App.stop-key-12607.spec.ts.
+  it('holds the stop key over the page while it is open, and lets it go once closed', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, settle } = open(printer)
+    await settle()
+    await settle()
+    expect(setupStopForKey()?.overPage).toBe(true)
+    await wrapper.setProps({ value: false })
+    expect(setupStopForKey()).toBeUndefined()
+    wrapper.destroy()
+  })
+
+  it('says for the whole calibration step that the printer may move, naming the key only while it has a way', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
     const printer = new NewPrinter()
     const { wrapper, tid, settle } = open(printer)
     await settle()
@@ -298,11 +315,24 @@ describe('a new printer over Bluetooth', () => {
     await tid('ble-sas-match').trigger('click')
     await settle()
     expect(tid('setup-moving').exists()).toBe(false)
-    setupState.state = { ...setupState.state!, cursor: 'ready', op: { kind: 'ready_item', item: 'self_test' } as never }
+    // No item runs: loading filament shows none.
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: null }
     await settle()
-    expect(tid('setup-moving').text()).toContain('The printer is moving.')
+    expect(tid('setup-moving').text()).toContain('The printer may move and heat up now.')
+    expect(tid('setup-moving').text()).toContain('press Ctrl+Shift+E')
     expect(tid('setup-moving-open').exists()).toBe(false)
     expect(tid('setup-estop').exists()).toBe(false)
+    const before = printer.asked.length
+    setupStopForKey()!.stop()
+    await settle(7000)
+    expect(printer.asked.slice(before).some(a => a.path === '/printer/emergency_stop')).toBe(true)
+    // The printer's own state has been read again since: back to the step, unanswered.
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: null }
+    setupState.unreachable = true
+    await settle()
+    expect(tid('setup-moving').text()).not.toContain('Ctrl+Shift+E')
+    expect(tid('setup-moving').text()).toContain('switch it off at the power')
+    vi.unstubAllGlobals()
     wrapper.destroy()
   })
 

@@ -1,11 +1,11 @@
 <template>
-  <!-- Set-up never starts a calibration: the printer does, at its screen. Its stop is there, and on its normal page. -->
+  <!-- Set-up never starts a calibration: the printer does, at its screen. This says how it can be stopped from here. -->
   <div
     class="setup-moving"
-    role="alert"
+    role="status"
     data-tid="setup-moving"
   >
-    <p>{{ $t('app.muon.setup.moving.line') }}</p>
+    <p>{{ $t('app.muon.setup.moving.line') }} {{ $t(`app.muon.setup.moving.${how}`) }}</p>
     <button
       v-if="canOpen"
       type="button"
@@ -23,9 +23,21 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 
 @Component({})
 export default class SetupMoving extends Vue {
-  /** False where this page has no way to the printer's normal page. */
+  /** There is a page of this printer to open from here, and the printer answers. */
   @Prop({ type: Boolean })
   readonly canOpen?: boolean
+
+  /** Ctrl+Shift+E reaches this printer now. */
+  @Prop({ type: Boolean })
+  readonly keyOpen?: boolean
+
+  /** A mouse or trackpad as the main pointer: there is a keyboard with it. A phone or tablet is not told of a key. */
+  private keyboard = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false
+
+  get how (): 'open_page' | 'key' | 'hand' {
+    if (this.canOpen) return 'open_page'
+    return this.keyOpen && this.keyboard ? 'key' : 'hand'
+  }
 }
 </script>
 

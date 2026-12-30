@@ -161,14 +161,50 @@ describe('the /setup page shell', () => {
     expect(openOwn).toHaveBeenCalledTimes(1)
   })
 
-  it('says it too when the printer cannot be read at that step, and not otherwise', async () => {
+  it('says it for the whole step; unanswered, it names no page and no key', async () => {
     setupState.state = { ...calibrating(), op: null }
     const wrapper = await mount()
-    expect(wrapper.findComponent(SetupMoving).exists()).toBe(false)
+    const moving = wrapper.findComponent(SetupMoving)
+    expect([moving.props('canOpen'), moving.props('keyOpen')]).toEqual([true, true])
 
     setupState.unreachable = true
     await wrapper.vm.$nextTick()
-    expect(wrapper.findComponent(SetupMoving).exists()).toBe(true)
+    expect([moving.props('canOpen'), moving.props('keyOpen')]).toEqual([false, false])
+  })
+
+  it('has the stop button where the printer\'s software has no phone set-up', async () => {
+    setupState.unavailable = true
+    const wrapper = await mount()
+    expect(button(wrapper)).toBe(true)
+  })
+
+  const comeBack = async (wrapper: Awaited<ReturnType<typeof mount>>) => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.vm.$nextTick()
+  }
+
+  it('coming back to the page it finished on reads again, and moves to the printer\'s own page', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    client.get.mockClear()
+
+    await comeBack(wrapper)
+    expect(client.get).toHaveBeenCalled()
+    expect(move).toHaveBeenCalledTimes(1)
+  })
+
+  it('coming back in the middle of a set-up keeps the visit', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    await comeBack(wrapper)
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    expect(move).not.toHaveBeenCalled()
   })
 
   it('offers no link in the middle of setup', async () => {

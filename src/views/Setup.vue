@@ -24,7 +24,7 @@
       </label>
       <setup-stop
         class="muon-setup__stop"
-        :button="heldHere"
+        :button="heldHere || unavailable"
         :client="client"
         :name="state ? state.printer.name : ''"
       />
@@ -50,7 +50,8 @@
       <setup-moving
         v-if="moving"
         class="muon-setup__moving"
-        can-open
+        :can-open="answers"
+        :key-open="answers"
         @open="openPrinterPage"
       />
 
@@ -228,7 +229,20 @@ export default class Setup extends Vue {
   }
 
   get moving (): boolean {
-    return !this.heldHere && !this.leaving && mayBeMoving(setupState.state, setupState.unreachable || setupState.disconnectedSince !== null)
+    return !this.heldHere && !this.leaving && mayBeMoving(setupState.state)
+  }
+
+  /** The printer is heard just now. */
+  get answers (): boolean {
+    return !setupState.unreachable && setupState.disconnectedSince === null
+  }
+
+  /** Back on a page left open: its state is read again. */
+  async comeBack () {
+    if (document.visibilityState === 'hidden') return
+    this.visit.again(setupState.local)
+    await this.client.get()
+    await this.onVisitFacts()
   }
 
   openPrinterPage () {
@@ -331,9 +345,11 @@ export default class Setup extends Vue {
     setupClient().learnPrinter?.()
     this.loadLanguages()
     this.ticker = window.setInterval(() => { this.now = Date.now() }, 1000)
+    document.addEventListener('visibilitychange', this.comeBack)
   }
 
   destroyed () {
+    document.removeEventListener('visibilitychange', this.comeBack)
     setupClient().stop()
     if (this.ticker !== null) window.clearInterval(this.ticker)
   }

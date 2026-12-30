@@ -7,18 +7,30 @@
     close-tid="ble-setup-close"
     @close="open = false"
   >
-    <!-- No button in a first set-up. A printer that is set up already is none: the stop is drawn for it. -->
+    <!--
+      No button in a first set-up. A printer that is set up already is none: the stop is drawn for it, while this window
+      has a way to it. The stop key is this window's while it is open.
+    -->
     <setup-stop
-      :button="setUpAlready"
+      over-page
+      :button="setUpAlready && stopConnected"
       :client="stopClient"
       :lan="lan"
       :printer-id="differed ? '' : printer.endpointId || ''"
       :active="open"
       :name="shortName"
     />
+    <p
+      v-if="setUpAlready && !stopConnected"
+      class="muon-ble-setup__body"
+      data-tid="ble-stop-by-hand"
+    >
+      {{ $t('app.muon.setup.moving.hand') }}
+    </p>
     <setup-moving
       v-if="moving"
-      :can-open="!!listPage"
+      :can-open="answers && !!listPage"
+      :key-open="answers && !!stopClient"
       @open="openPrinterPage"
     />
     <!-- setup-ble-connecting -->
@@ -469,10 +481,20 @@ export default class BluetoothSetupDialog extends Vue {
     return (this.phase === 'failed' && this.failure === 'set-up') || (this.phase === 'setup' && this.visitIs === 'set-up-already')
   }
 
+  /** A connection to the printer is there now: this window's, or the page's on this network. */
+  get stopConnected (): boolean {
+    return !!this.lan || (this.phase === 'setup' && !!this.session)
+  }
+
   /** Of the printer this window reached: nothing is carried over from one looked at before. */
   get moving (): boolean {
-    if (this.setUpAlready || !['compare', 'gate', 'no-code', 'setup', 'lost', 'failed'].includes(this.phase) || !this.reached) return false
-    return mayBeMoving(setupState.state, this.phase === 'lost' || this.phase === 'failed' || setupState.unreachable)
+    if (this.setUpAlready || this.phase === 'mismatch' || !this.reached) return false
+    return mayBeMoving(setupState.state)
+  }
+
+  /** The printer is heard over this window's connection just now. */
+  get answers (): boolean {
+    return ['compare', 'gate', 'no-code', 'setup'].includes(this.phase) && !!this.session && !setupState.unreachable
   }
 
   /** This window has read this printer's state. */

@@ -248,13 +248,10 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(true)
   })
 
-  it('a set-up printer does not show its done card before the identity matches, or for another printer', async () => {
+  it('a set-up printer does not show its done card for another printer', async () => {
     completeState()
-    let wrapper = mountPage()
-    await settled(wrapper)
-    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(false)
     identityOk('367a')
-    wrapper = mountPage()
+    const wrapper = mountPage()
     await settled(wrapper)
     expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(false)
     expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(true)
@@ -555,6 +552,21 @@ describe('a printer that is set up already', () => {
     wrapper.destroy()
   })
 
+  it('at its own address whose identity did not answer: moves on, and nothing offers a set-up', async () => {
+    listed.moves.mockImplementationOnce(() => new Promise<boolean>(() => {}))
+    const { wrapper } = await open({ kind: 'origin', suffix: '' })
+    expect(listed.moves).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('at its own address without identity and nobody signed in: the stop, over that address', async () => {
+    const { wrapper } = await open({ kind: 'origin', suffix: '' })
+    expect(stop(wrapper)).toBe(true)
+    expect(wrapper.findComponent({ name: 'SetupStop' }).props('client')).toBeTruthy()
+    wrapper.destroy()
+  })
+
   it('that the list can open: the page replaces itself with that one', async () => {
     listed.page = '/mallow-8987'
     const { wrapper, replace } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })
@@ -569,6 +581,53 @@ describe('a printer that is set up already', () => {
     expect(replace).not.toHaveBeenCalled()
     expect(stop(wrapper)).toBe(true)
     wrapper.destroy()
+  })
+})
+
+describe('a page whose software has no phone set-up', () => {
+  it.each([
+    ['its own address', { kind: 'origin', suffix: '8987' }],
+    ['its own address, identity silent', { kind: 'origin', suffix: '' }]
+  ])('%s: has the stop', async (_, route) => {
+    vi.clearAllMocks()
+    resetSetupState()
+    hosted.route = route
+    const wrapper = mountPage()
+    await settled(wrapper)
+    setupState.unavailable = true
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(true)
+    hosted.route = null
+    resetSetupState()
+  })
+})
+
+describe('the start page left open on the local network', () => {
+  afterEach(() => { vi.useRealTimers(); hosted.route = null; resetSetupState() })
+
+  it.each([
+    ['the printer\'s own address', { kind: 'origin', suffix: '8987' }, client.get],
+    ['its address on the network', { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }, hosted.lan.get]
+  ])('%s: reads every few seconds until Start, and not after it is left', async (_, route, get) => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    resetSetupState()
+    hosted.route = route
+    const wrapper = mountPage()
+    await vi.advanceTimersByTimeAsync(0)
+    get.mockClear()
+    await vi.advanceTimersByTimeAsync(11000)
+    expect(get.mock.calls.length).toBeGreaterThanOrEqual(2)
+
+    get.mockClear()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(get).toHaveBeenCalledTimes(1)
+
+    wrapper.destroy()
+    get.mockClear()
+    await vi.advanceTimersByTimeAsync(11000)
+    expect(get).not.toHaveBeenCalled()
   })
 })
 
@@ -591,7 +650,7 @@ describe('while the printer in set-up calibrates', () => {
     ['with no way to its page', { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }, false]
   ])('%s: the line, and the way to its page only where there is one', async (_, route, way) => {
     const wrapper = await open(route)
-    expect(wrapper.find('[data-tid="setup-moving"]').text()).toContain('The printer is moving.')
+    expect(wrapper.find('[data-tid="setup-moving"]').text()).toContain('The printer may move and heat up now.')
     expect(wrapper.find('[data-tid="setup-moving-open"]').exists()).toBe(way)
     expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
   })

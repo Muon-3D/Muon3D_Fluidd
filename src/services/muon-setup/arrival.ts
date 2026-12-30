@@ -37,15 +37,20 @@ export class SetupVisit {
     if (changing) return 'open'
     return this.ours && local.droveSetup ? 'finished-here' : 'set-up-already'
   }
+
+  /** The page was left and come back to. A set-up it had seen end is over: the next look is as a new visit's. */
+  again (local: SetupLocal) {
+    if (this.sawComplete && !local.changingWifi) this.ours = false
+  }
 }
 
 /**
- * Whether the printer being set up may be calibrating, homing, moving or heating: it says one of its ready items runs, or
- * set-up is at that step and the printer can't be read just now.
+ * Whether the printer being set up may move or heat: during the whole step of the calibrations (not every one of them
+ * shows as a running item, loading filament does not), and while such an item runs.
  */
-export function mayBeMoving (state: SetupState | null, unreadable: boolean): boolean {
+export function mayBeMoving (state: SetupState | null): boolean {
   if (!state) return false
-  return state.op?.kind === 'ready_item' || (unreadable && state.cursor === 'ready' && state.state !== 'complete')
+  return state.op?.kind === 'ready_item' || (state.cursor === 'ready' && state.state !== 'complete')
 }
 
 /** The front page of the printer this page came from, which is its normal page with its stop. */
