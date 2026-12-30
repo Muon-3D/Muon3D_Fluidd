@@ -1,3 +1,9 @@
+/**
+ * How long a waiting spinner stands before its screen also says something (KAN-15084). Only the words: whatever is being
+ * tried goes on, and the page opens by itself if the printer answers.
+ */
+export const WAIT_SAYS_MS = 20_000
+
 /** Where Fluidd stands with the printer it is on. */
 export interface ConnectionFacts {
   socketConnected: boolean;

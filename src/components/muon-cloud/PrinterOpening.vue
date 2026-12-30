@@ -44,7 +44,7 @@
       </v-btn>
     </template>
 
-    <template v-else-if="looking">
+    <template v-else-if="looking && !slow">
       <v-progress-circular
         indeterminate
         size="40"
@@ -293,7 +293,7 @@
       >We've stopped trying the secure connection. "Try again" starts anew.</span>
     </template>
 
-    <template v-else-if="error">
+    <template v-else-if="error || slow">
       <v-icon
         x-large
         class="mb-4 printer-opening__icon"
@@ -315,7 +315,7 @@
         class="printer-opening__text"
         :data-tid="listingHelp ? 'listing-help' : undefined"
       >
-        {{ listingHelp ? listingHelp.line : error }}
+        {{ listingHelp ? listingHelp.line : error || slowLine }}
       </p>
       <div class="printer-opening__actions">
         <bluetooth-way
@@ -346,7 +346,7 @@
           Pair this browser
         </v-btn>
         <v-btn
-          v-if="!chooseAgain || !bluetoothHere"
+          v-if="!slow && (!chooseAgain || !bluetoothHere)"
           :text="!ask"
           :color="ask ? 'primary' : undefined"
           data-tid="printer-opening-retry"
@@ -414,6 +414,8 @@ import BluetoothWay from './BluetoothWay.vue'
 import PrinterRouteProblem from './PrinterRouteProblem.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
+import { WAIT_SAYS_MS } from '@/services/connection/view'
+import { stillTryingLine } from '@/services/muon-cloud/ways-in'
 import { activationState } from '@/services/muon-cloud/activate'
 import { retryAuto } from '@/services/muon-cloud/route-choice'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -590,12 +592,51 @@ export default class PrinterOpening extends Vue {
     this.longTimer = this.spinning ? setTimeout(() => { this.takesLong = true }, PAGE_AFTER_MS) : null
   }
 
+  /** KAN-15084: the wait for the words is over, and they have been said. */
+  waited = false
+  said = false
+  saysTimer: ReturnType<typeof setTimeout> | null = null
+
+  get waiting (): boolean {
+    return this.overBluetooth || (!this.unreadable && this.looking) || this.spinning
+  }
+
+  /** From when this page started waiting, for this address. */
+  @Watch('waiting', { immediate: true })
+  @Watch('slug')
+  countWait () {
+    if (this.saysTimer) clearTimeout(this.saysTimer)
+    this.waited = this.said = false
+    this.saysTimer = this.waiting ? setTimeout(() => { this.waited = true }, WAIT_SAYS_MS) : null
+  }
+
+  /** Never over a Bluetooth choice under way. Once said, they stay for this wait. */
+  get wordsDue (): boolean {
+    return this.waited && !this.overBluetooth && bluetoothWay.phase === null
+  }
+
+  @Watch('wordsDue')
+  onWordsDue (due: boolean) {
+    if (due) this.said = true
+  }
+
+  /** The waiting page says it is still trying; the open or the search goes on. "Reconnecting…" says its own. */
+  get slow (): boolean {
+    return this.said && !this.overBluetooth && (this.looking || (this.spinning && (!!this.listingHelp || this.presence !== 'reconnecting')))
+  }
+
+  get slowLine (): string {
+    if (this.checking) return this.checkingText
+    // The secure-name line names this network: only true where the page tries the printer on it.
+    return resolveSlug(this.slug)?.kind === 'cloud' ? `No answer from ${this.short} yet. Still trying.` : stillTryingLine(this.short)
+  }
+
   /**
    * A loading page to the top bar (KAN-15082): the waiting branches of the template, in its order, except "Reconnecting…".
    */
   get loading (): boolean {
     if (this.overBluetooth) return true
-    if (this.unreadable) return false
+    if (this.unreadable || this.slow) return false
     if (this.looking) return true
     if (this.choices || this.missing || this.refusal || (this.plain && !this.noNetwork) || this.error) return false
     return !!this.listingHelp || this.presence !== 'reconnecting'
@@ -608,13 +649,14 @@ export default class PrinterOpening extends Vue {
 
   beforeDestroy () {
     if (this.longTimer) clearTimeout(this.longTimer)
+    if (this.saysTimer) clearTimeout(this.saysTimer)
     openingStands.now = false
     setLoadingPage(this, false)
   }
 
   get errorTitle (): string {
     if (this.offline) return this.offlineText
-    if (this.notOpened?.trying) return `Opening ${this.name}…`
+    if (this.notOpened?.trying || (this.slow && this.presence !== 'offline')) return `Opening ${this.name}…`
     if (this.notOpened?.action) return this.name
     if (this.chooseAgain) return `${this.short} isn't connected`
     if (this.presence === 'offline') return 'Offline'

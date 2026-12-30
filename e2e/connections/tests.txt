@@ -373,6 +373,10 @@ src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: waits longer 
 src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts :: waits out the doubled step after a failure
 src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts :: KAN-13413: Bluetooth is the first button on "Can't reach", and a press opens the browser's list for this printer
 src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts :: KAN-13413: not in the first seconds, nor for a printer nobody can tell from another; then "Try again" stays the main button
+src/components/layout/__tests__/ConnectingScreen.waiting-15084.spec.ts :: KAN-15084: a Bluetooth choice under way is not written over
+src/components/layout/__tests__/ConnectingScreen.waiting-15084.spec.ts :: KAN-15084: a refused token says so at once, and "Try again" asks for a new one
+src/components/layout/__tests__/ConnectingScreen.waiting-15084.spec.ts :: KAN-15084: nothing being tried is stopped, and a printer that answers at 25 s opens by itself
+src/components/layout/__tests__/ConnectingScreen.waiting-15084.spec.ts :: KAN-15084: the bar turns until 20 s, then "Can't reach" with the stop in the top bar in the same step
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: closes the switcher after any local stop and stops listening on teardown
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: follows the page at once
 src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts :: says the page's printer is being opened
@@ -497,6 +501,11 @@ src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: several a
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: shows while the secure ways are still at work, and covers nothing else
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: shows without the internet, which is a reason of its own; not without any network
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: with nothing more than the reason known, "Try again" stays, and no button without words
+src/components/muon-cloud/__tests__/PrinterOpening.waiting-15084.spec.ts :: KAN-15084: %s turns until 20 s, then says it is still trying, with the stop in the top bar in the same step
+src/components/muon-cloud/__tests__/PrinterOpening.waiting-15084.spec.ts :: KAN-15084: another address starts its own 20 s
+src/components/muon-cloud/__tests__/PrinterOpening.waiting-15084.spec.ts :: KAN-15084: nothing is given up, and a printer that answers at 25 s opens by itself
+src/components/muon-cloud/__tests__/PrinterOpening.waiting-15084.spec.ts :: KAN-15084: opening over Bluetooth is not written over
+src/components/muon-cloud/__tests__/PrinterOpening.waiting-15084.spec.ts :: KAN-15084: the browser's Bluetooth list, opened from the spinner, stays until it is answered
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and keeps its stop first
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: an active card rechecks the live pause at dispatch
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: keeps old %s readings and controls together

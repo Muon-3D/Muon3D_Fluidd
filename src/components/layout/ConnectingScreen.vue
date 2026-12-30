@@ -1,7 +1,7 @@
 <template>
   <div
     class="conn-screen"
-    :data-tid="`connection-${state}`"
+    :data-tid="`connection-${shown}`"
   >
     <div
       v-if="refusal"
@@ -27,11 +27,11 @@
       <printer-still
         size="cut"
         clear
-        :offline="state === 'unreachable'"
+        :offline="shown === 'unreachable'"
         eager
       />
       <h1 class="conn-screen__title">
-        {{ offline ? offlineText : state === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
+        {{ offline ? offlineText : shown === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
       </h1>
       <p
         v-if="address"
@@ -48,7 +48,7 @@
       </p>
 
       <div
-        v-if="state === 'connecting'"
+        v-if="shown === 'connecting'"
         class="conn-screen__bar"
         role="progressbar"
         aria-label="Connecting"
@@ -57,7 +57,7 @@
       </div>
 
       <p
-        v-if="state === 'connecting' && retryInMs !== null && !offline"
+        v-if="shown === 'connecting' && retryInMs !== null && !offline"
         class="conn-screen__line"
       >
         No answer yet. Trying again in {{ retryText }}.
@@ -126,7 +126,9 @@ import { connectedEndpointId } from '@/services/people-access/identity'
 import { noteSeen } from '@/services/control/connection-proof'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import ReconnectMixin from '@/mixins/reconnect'
-import { retryIn } from '@/services/connection/view'
+import { retryIn, WAIT_SAYS_MS } from '@/services/connection/view'
+import { tokenRefused } from '@/services/connection/token-refused'
+import { bluetoothWay } from '@/services/muon-cloud/bluetooth-way'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activeSlug, printerPagesState } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -151,6 +153,47 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
 
   shownAt = Date.now()
   reportedId: string | null = null
+
+  /** KAN-15084: the wait for the words is over, and they have been said. */
+  waited = false
+  said = false
+  saysTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** Counted from the first time the screen shows "Connecting"; the tries between do not start it over. */
+  @Watch('state', { immediate: true })
+  countWait () {
+    if (this.state !== 'connecting' || this.waited || this.saysTimer) return
+    this.saysTimer = setTimeout(() => { this.waited = true }, WAIT_SAYS_MS)
+  }
+
+  /** Another printer: its own wait. */
+  get waitingFor (): string | undefined {
+    return this.activeInstance?.endpointId ?? this.activeInstance?.apiUrl
+  }
+
+  @Watch('waitingFor')
+  onWaitingFor () {
+    if (this.saysTimer) clearTimeout(this.saysTimer)
+    this.saysTimer = null
+    this.waited = this.said = false
+    this.countWait()
+  }
+
+  /** Time for the words, but never over a choice the person has under way. Once said, they stay. */
+  get wordsDue (): boolean {
+    const stopped = tokenRefused.now && this.$store.state.socket.connecting
+    return (this.waited || stopped) && bluetoothWay.phase === null
+  }
+
+  @Watch('wordsDue', { immediate: true })
+  onWordsDue (due: boolean) {
+    if (due) this.said = true
+  }
+
+  /** What the screen presents: "Can't reach" once it is time to say something, while the trying goes on. */
+  get shown (): 'connecting' | 'unreachable' {
+    return this.said ? 'unreachable' : this.state
+  }
 
   get refusal () {
     return localSession.refused?.apiUrl === this.activeInstance?.apiUrl ? localSession.refused : null
@@ -181,12 +224,12 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   }
 
   get showHelp (): boolean {
-    return this.state === 'unreachable' || this.now - this.shownAt >= HELP_AFTER_MS
+    return this.shown === 'unreachable' || this.now - this.shownAt >= HELP_AFTER_MS
   }
 
   /** A loading page to the top bar (KAN-15082): connecting, with no refusal. */
   get loading (): boolean {
-    return this.state === 'connecting' && !this.refusal
+    return this.shown === 'connecting' && !this.refusal
   }
 
   @Watch('loading', { immediate: true })
@@ -195,6 +238,7 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   }
 
   beforeDestroy () {
+    if (this.saysTimer) clearTimeout(this.saysTimer)
     setLoadingPage(this, false)
   }
 
