@@ -72,7 +72,6 @@ declare module 'vue' {
     PrePrintChecklist: typeof import('./src/components/ui/PrePrintChecklist.vue')['default']
     PrinterSwitchButton: typeof import('./src/components/layout/PrinterSwitchButton.vue')['default']
     PrinterThumb: typeof import('./src/components/ui/PrinterThumb.vue')['default']
-    ProductSwitcher: typeof import('./src/components/layout/ProductSwitcher.vue')['default']
     ProtectedNotice: typeof import('./src/components/common/ProtectedNotice.vue')['default']
     QuickActionsMenu: typeof import('./src/components/layout/QuickActionsMenu.vue')['default']
     RecoveryBanner: typeof import('./src/components/layout/RecoveryBanner.vue')['default']

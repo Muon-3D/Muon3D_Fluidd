@@ -6,6 +6,7 @@
  * never innerHTML.
  */
 
+import { lastReading, readingState } from '@/util/last-reading'
 import { heaterText, heaterTile, heaterWord, type Translator } from '@/services/heater'
 import { slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
@@ -18,6 +19,8 @@ const MAX_STRING = 120
 export interface SnapshotPrinter {
   name: string;
   slug: string | null;
+  savedAt?: number;
+  progress?: number | null;
   state: string;
   label: string;
   detail: string;
@@ -71,10 +74,12 @@ export const slugForEntry = (e: DirectoryEntry): string | null => {
 }
 
 /** What one tile keeps for next time's load. */
-export const snapshotPrinter = (tile: { name: string; state: string; label: string; detail: string; entry: DirectoryEntry }): SnapshotPrinter => ({
+export const snapshotPrinter = (tile: { observedAt?: number; lastState?: string; stale?: boolean; job?: { progress: number | null } | null; name: string; state: string; label: string; detail: string; entry: DirectoryEntry }): SnapshotPrinter => ({
   name: trunc(tile.name),
   slug: slugForEntry(tile.entry),
-  state: trunc(tile.state),
+  state: trunc(tile.lastState ?? tile.state),
+  progress: tile.job?.progress,
+  savedAt: tile.observedAt ?? (tile.stale ? undefined : Date.now()),
   label: trunc(tile.label),
   detail: trunc(tile.detail)
 })
@@ -120,10 +125,15 @@ const connectingBar = (doc: Document): HTMLElement => {
   return bar
 }
 
+function cachedLabel (p: SnapshotPrinter | SnapshotStatus): string {
+  const kind = readingState(p.state)
+  return kind ? lastReading(kind, p.progress == null ? null : p.progress / 100, p.savedAt, Date.now()) : p.label
+}
+
 const printerRow = (doc: Document, p: SnapshotPrinter): HTMLElement => {
   const row = el(doc, 'div', 'muon-loader__printer')
   row.appendChild(el(doc, 'span', 'muon-loader__printer-name', p.name))
-  row.appendChild(el(doc, 'span', `muon-loader__pill muon-loader__pill--${p.state}`, p.label))
+  row.appendChild(el(doc, 'span', `muon-loader__pill muon-loader__pill--${p.state}`, cachedLabel(p)))
   if (p.detail) row.appendChild(el(doc, 'span', 'muon-loader__printer-detail', p.detail))
   return row
 }
@@ -132,7 +142,7 @@ const drawStatus = (doc: Document, slot: HTMLElement, slug: string, st: Snapshot
   const box = el(doc, 'div', 'muon-loader__status')
   const head = el(doc, 'div', 'muon-loader__printer')
   head.appendChild(el(doc, 'span', 'muon-loader__printer-name', st.name))
-  head.appendChild(el(doc, 'span', `muon-loader__pill muon-loader__pill--${st.state}`, st.label))
+  head.appendChild(el(doc, 'span', `muon-loader__pill muon-loader__pill--${st.state}`, cachedLabel(st)))
   box.appendChild(head)
   if (st.file) box.appendChild(el(doc, 'div', 'muon-loader__status-file', st.file))
   if (st.progress != null) {

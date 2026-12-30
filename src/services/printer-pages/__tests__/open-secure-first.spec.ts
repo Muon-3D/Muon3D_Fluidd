@@ -10,6 +10,7 @@ import type { InstanceConfig } from '@/store/config/types'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { running } from '@/services/control/stop-running'
 
 const inPlace = vi.hoisted(() => ({ connect: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: inPlace.connect }))
@@ -104,6 +105,23 @@ describe('openPrinterAt on the https page', () => {
     beside(NAME)
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(inPlace.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('KAN-14760: a list that lands while a stop is running opens the page once the stop has ended', async () => {
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = true
+    onPage(slugForInstance(stale()))
+    await openPrinterAt(slugForInstance(stale()))
+    const press = {}
+    running.add(press)
+    try {
+      beside(NAME)
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(inPlace.connect).not.toHaveBeenCalled()
+    } finally { running.delete(press) }
+    await new Promise(resolve => setTimeout(resolve, 700))
+    expect(inPlace.connect).toHaveBeenCalledTimes(1)
+    expect(pendingNearbyRetries()).toBe(0)
   })
 
   it('still refuses the stale http address when the service has no secure name for it', async () => {

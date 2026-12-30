@@ -123,7 +123,7 @@
             name="wifi"
             small
           />
-          Found on this network
+          {{ found.some(f => f.unconfirmed) ? $t('app.listing.unsaved') : 'Found on this network' }}
           <v-progress-circular
             v-if="searching"
             indeterminate
@@ -396,6 +396,7 @@ export interface FoundChoice {
   key: string;
   name: string;
   detail: string;
+  unconfirmed?: boolean;
 }
 
 /**

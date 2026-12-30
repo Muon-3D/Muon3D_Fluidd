@@ -8,6 +8,7 @@ import { fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 const fake = vi.hoisted(() => ({
   down: false,
   status: 200,
+  partial: false,
   dials: 0,
   closes: 0,
   sockets: [] as any[],
@@ -32,7 +33,7 @@ vi.mock('../iroh', async () => {
             status: fake.status,
             headers: [],
             body: new TextEncoder().encode(JSON.stringify({
-              result: { status: { webhooks: { state: 'ready' }, print_stats: { state: 'printing', filename: 'part.gcode' }, virtual_sdcard: { progress: 0.42 } } }
+              result: { status: { webhooks: { state: 'ready' }, print_stats: fake.partial ? {} : { state: 'printing', filename: 'part.gcode' }, virtual_sdcard: { progress: 0.42 } } }
             }))
           }
         },
@@ -82,6 +83,7 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-10-13T12:00:00Z'))
   fake.down = false
+  fake.partial = false
   fake.status = 200
   fake.dials = fake.closes = 0
   fake.sockets = []
@@ -198,4 +200,32 @@ it('still surfaces failed reads over Bluetooth even if the radio is carrying pac
   // window depends on microtask timing, so step forward a second at a time, for at most 30 s, until the card says so.
   for (let i = 0; i < 30 && state.cloudState.status.boxwood?.error !== 'offline'; i++) await vi.advanceTimersByTimeAsync(1000)
   expect(state.cloudState.status.boxwood).toMatchObject({ reachable: false, error: 'offline' })
+})
+
+it('KAN-14835: a same-account session refresh and refused first poll preserve the known print', async () => {
+  await vi.advanceTimersByTimeAsync(3000)
+  const before = { ...state.cloudState.status[printer.id] }
+  expect(before.state).toBe('printing')
+  fake.status = 403
+  await state.initCloud()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(state.cloudState.status[printer.id]).toEqual(before)
+})
+
+it('KAN-14835: a poll without a job state cannot erase or renew a known print', async () => {
+  await vi.advanceTimersByTimeAsync(3000)
+  const before = state.cloudState.status[printer.id]
+  expect(before.state).toBe('printing')
+  fake.partial = true
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(state.cloudState.status[printer.id]).toMatchObject({ state: 'printing', lastContactAt: before.lastContactAt })
+})
+
+it('KAN-14835: a silent in-flight query cannot undo a newer reading', async () => {
+  fake.fetchPause = new Promise<void>(() => {})
+  await vi.advanceTimersByTimeAsync(3000)
+  const sample = { state: 'printing', reachable: true, updatedAt: Date.now(), via: 'relay' as const }
+  state.cloudState.status = { [printer.id]: sample }
+  await vi.advanceTimersByTimeAsync(state.STATUS_TIMEOUT_MS)
+  expect(state.cloudState.status[printer.id]).toEqual(sample)
 })

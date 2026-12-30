@@ -350,7 +350,6 @@ export async function useAllRoutes (page: Page, account: ConsoleState, { lan = f
       linkEvents: [],
       refused: [] as string[],
       links: new Set(),
-      linkEvents: [],
       live: new Set(),
       chooserAsks: 0,
       network: {

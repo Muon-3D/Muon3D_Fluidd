@@ -23,7 +23,7 @@ import type { SearchRow } from './searchRows'
  *   in the last 30 s, so it is here and Bluetooth can open it (KAN-2528).
  */
 export type PrinterHealth =
-  'online' | 'printing' | 'paused' | 'connecting' | 'reconnecting' | 'searching' | 'offline' | 'error' | 'locked' | 'available' | 'nearby'
+  'online' | 'printing' | 'paused' | 'connecting' | 'reconnecting' | 'searching' | 'offline' | 'error' | 'locked' | 'available' | 'nearby' | 'unconfirmed'
 
 export type DirectorySection = 'cloud' | 'local' | 'found' | 'foreign'
 
@@ -39,6 +39,12 @@ export interface DirectoryEntry {
   name: string;
   endpointId: string | null;
   health: PrinterHealth;
+  dated?: boolean;
+  /**
+   * The console has lost it and its advert is heard: Bluetooth is the first way in (KAN-2528). `health` is what the card says
+   * and follows the evidence. What a press does first does not change with the card's words (KAN-14760).
+   */
+  radioFirst?: boolean;
   /** The line under the name. */
   detail: string;
   /** Its address on this network now, when it answered on one. */

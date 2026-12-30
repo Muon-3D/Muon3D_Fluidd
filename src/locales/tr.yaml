@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "Temiz kurulumdan sonra MuonOS {build} bu güncellemeyi reddedebilir. USB bellek kullanın veya Muon3D’den yardım isteyin."
+    try: "Yine de dene"
+    usb: "USB ile güncelleme önerilir"
+  last_state:
+    printing: "Yazdırılıyor"
+    paused: "Duraklatıldı"
+    ready: "Boşta"
+    error: "Hata"
+    reading: "{state}, {age}"
+  listing:
+    moved: "Yazıcı Wi-Fi ağını değiştirmiş olabilir."
+    restartIdle: "Yalnızca hâlâ boştaysa kapatıp tekrar açın."
+    internet: "İnternet üzerinden çevrimiçi, bu ağda değil"
+    unchecked: "Henüz kontrol edilmedi"
+    checking: "Kontrol ediliyor"
+    silent: "Buradan erişilemiyor"
+    blocked: "Yerel erişim engellendi"
+    permission: "İzin gerekiyor"
+    unsupported: "Tarayıcı kontrol edemiyor"
+    unsaved: "Kaydedilmemiş yazıcılar"
+    title: "{name} adlı yazıcıya buradan erişilemiyor."
+    hotspot: "Yazıcı, bu cihazın bağlı olmadığı bir erişim noktasına bağlı olabilir."
+    help: "Bu cihazı yazıcıyla aynı Wi-Fi ağına bağlayın. Veya yazıcının ekranında bu cihazın Wi-Fi ağını seçin. Yazıcıyı her yerden açabilmek için hesabınıza da bağlayabilirsiniz."
   heater_state:
     unknown: "Bilinmiyor"
     noPlate: "Plaka yok"

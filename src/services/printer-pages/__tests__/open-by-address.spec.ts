@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type VueRouter from 'vue-router'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
+import { cloudApi } from '@/services/muon-cloud/api'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { directFailure } from '@/services/muon-cloud/direct-address'
@@ -181,12 +182,18 @@ describe('an unlinked printer does not wait for a service it does not need', () 
   it('signed out, with a service that never answers: after a moment, not ten seconds', async () => {
     vi.useFakeTimers()
     discoveryState.cloudChecked = false
+    // The page now asks for the list itself. Neither family answers.
+    const read = vi.spyOn(cloudApi, 'nearby').mockReturnValue(new Promise(() => {}))
+    const other = vi.spyOn(cloudApi, 'nearby6').mockReturnValue(new Promise(() => {}))
     const opening = openPrinterAt(SLUG)
     await vi.advanceTimersByTimeAsync(NEARBY_WAIT_PLAIN_MS - 100)
     expect(byAddress).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(200)
     expect(byAddress).toHaveBeenCalledOnce()
     expect(await opening).toBe(true)
+    expect(read).toHaveBeenCalledOnce()
+    read.mockRestore()
+    other.mockRestore()
     vi.useRealTimers()
   })
 })

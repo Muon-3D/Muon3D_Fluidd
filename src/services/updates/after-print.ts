@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import type { AuxUpdateStatus } from './model'
+import { updateRecovery, type AuxUpdateStatus } from './model'
 import { currentAccount } from '@/services/muon-cloud/account-events'
 import { needsCooling } from '@/services/system/restart'
 
@@ -11,6 +11,7 @@ import { needsCooling } from '@/services/system/restart'
  * open. That yes is for one print and one version (afterPrintDue).
  */
 export interface QueuedInstall {
+  triedAnyway?: boolean;
   from: string | null;
   to: string | null;
   /** The print it waits for, as the person saw it. */
@@ -164,6 +165,8 @@ export function afterPrintDue (queued: QueuedInstall | null, printerState: strin
   if (!queued) return 'wait'
   if (queued.account !== accountKey()) return 'drop'
   if (!status) return 'wait'
+  // A queued exception is only for the exact build pair the person saw.
+  if (updateRecovery(status) && !(queued.triedAnyway && queued.from === status.current_version && queued.to === status.target_version)) return 'drop'
   if (!status.update_available || !status.target_version || status.current_version === queued.to) return 'drop'
   const state = printerState.toLowerCase()
   const job = (ctx.job || state).toLowerCase()

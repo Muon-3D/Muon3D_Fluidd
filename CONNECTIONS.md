@@ -256,6 +256,19 @@ printer before trusting it. This page says what holds that, and what to do when 
 | The printer's hotspot | By address, on the hotspot | by address only |
 | Unencrypted | Only after a yes, where the browser can | yes, Chromium only |
 
+## Saved links and first setup (KAN-14760)
+
+A saved printer's page asks for the nearby list after first paint if nobody has started that read.
+A usable name or pinned WebTransport route can arrive before the second network answer. Check the
+saved endpoint, the current page and any work in progress before taking a late route. A failed
+lookup leaves reachability unknown. Explicit reads stay independent.
+
+On Home, a missing account link alone says nothing about setup. Use the identity's setup state.
+Automatic checks require local permission already granted. The hosted setup link opens the finder
+on request. Its QR hint only filters candidates. Even one match waits for a press showing the name and
+last four characters of its ID. Check the whole endpoint ID and origin again before starting setup.
+Ask before using an unencrypted connection. The printer's own setup page stays local.
+
 ## The suite
 
 ```
@@ -322,6 +335,30 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- “KAN-14760: Set up here finds the only new printer on a mixed network” now checks both widths, zero setup requests before choosing and the same verified target after the press. The directed card also waits for a named choice.
+- “KAN-14835: a freshly listed printer with a silent secure name explains a power cycle” now tests the conditional wording at both widths and keeps the header stop and request checks. “KAN-14835: a saved link needs permission and a failure for its current name” requires uncertainty and rules out power advice without an idle reading.
+- “KAN-14835: no online claim or last job from a stale or failed relay” now requires retention of the dated job without a running estimate. The failed read without any dated success still supplies no job. Neither counts as online.
+- “KAN-14831: an unconfirmed listing is only in All and keeps its opening route” and “a saved Open printer with no id and the service listing it beside this browser are one row, on this network” now require Checking before an attempt. Separate checks require the failure words after silence.
+- “KAN-14831: a matching route replaces uncertainty immediately, even after silence”, “shows it while the list is recent” and “comes back when the list is read again” now date the successful reply on the clock used by the listing. The new boundary cases also reject expired replies.
+- “KAN-14831: all 21 languages carry the listing and opening words” requires a separate twelfth string for the idle-only instruction. KAN-14835 checks the four state words and age template in each language.
+- “KAN-14831: an unsaved page helps from the first render through silence, until a way answers” requires Checking while the attempt is still pending and the named failure after a negative result. Wi-Fi instructions still appear immediately.
+- KAN-14835 adds the Home card and quick-action tests to the connections suite. KAN-14831 adds the signed-out view tests. No browser, deadline or delivery requirement changed.
+
+- KAN-14760 adds route, setup and installed-version tests to the suite and fault ledger.
+  `found-14760.spec.ts` covers a mixed network, a directed link and update recovery. The saved-page
+  cases in `nearby-only-reload.spec.ts` also check identity before a socket and instructions while
+  the name is silent. Both files run in Chromium, WebKit and Firefox. The local forwarder sends
+  Vite its own Host so Firefox can load the fixture. WebTransport with real pins still needs a printer.
+
+- KAN-14760, `nearby-only-reload.spec.ts`, "its page opened directly, the list of this network not read: no line says
+  the printer cannot be reached, and a press sends the stop". A saved page now asks once, so the test holds the answer
+  through the press. It checks one request instead of zero, zero replies before and after delivery, and the same words,
+  visible button and delivery with the original time limits.
+- KAN-14760 adds `saved-nearby-14760.spec.ts` to `suite.json` and covers a saved card with and without local access in
+  `printer-entries-plain-only.spec.ts` and `nearby-only-reload.spec.ts`. In `open-by-address.spec.ts`, "signed out, with
+  a service that never answers: after a moment, not ten seconds" now holds both requests open to simulate that silence.
+  The test also checks that the page asked once. The wait and its assertions are unchanged.
 
 - KAN-14567 adds `beforeEach` to the Vitest import in `src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts`.
   Its existing LAN upgrade cases now supply the Chromium hint. All assertions remain unchanged.
@@ -566,3 +603,65 @@ Newest first.
   says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.
+
+## Reachability of listed printers (KAN-14831)
+
+The service can see two different networks behind one internet connection. Its list supplies candidates for opening
+and for the emergency stop. The list alone never proves that a printer is ready or even reachable. A local identity
+reply establishes presence. Only a status reading establishes the job state. A timeout, refusal or another printer's
+reply cannot distinguish a separate hotspot from devices kept apart on one network. The page gives Wi-Fi and linking
+steps while the normal secure attempts continue. Plain access still requires the existing consent.
+
+The following expectations now distinguish the list from a reply, with no change to deadlines or delivery tests.
+
+- KAN-14831 “says On this network for an account printer the service finds beside this browser” checks Connecting before the local answer and local presence after it.
+- KAN-14831 “a saved Open printer with no id and the service listing it beside this browser are one row, on this network” checks the same single joined identity and its unconfirmed state.
+- KAN-14831 “shows it while the list is recent” checks both an unanswered listing and an identity reply.
+- KAN-14831 “comes back when the list is read again” requires fresh evidence before restoring local presence.
+- KAN-14831 “offers both nearby routes and keeps discovered printers reachable” retains both actions for all three account states. Only Bluetooth has answered.
+- KAN-14831 “a saved printer the service finds beside this browser” and “recognises independent evidence” check the same local route before and after an identity reply.
+
+## KAN-14835 · A printer moved to another Wi-Fi network
+
+- KAN-14835 keeps “the relay starts after the head start, and no plain request is made” as it was. “KAN-14835: an online Auto route starts after the head start of a silent name, sooner the second time” holds the two waits, 700 and 250 ms.
+- KAN-14835 extends “KAN-14831: all 21 languages carry the listing and opening words” to require two more distinct translations.
+- KAN-14835 extends “KAN-14760: an affected installed version cannot start a queued update” with earlier builds and the last second before the fix. An explicit exception belongs to one build pair.
+- KAN-14835 registers address-check.spec.ts in suite.json. The console enforces the shared rate limit. Control asks only for the open printer with a working relay after the matching secure name fails.
+- The stop keeps every route during the check and DNS wait. A press and its final identity check hold off the address check, which is new. When Auto changes over is not changed by them: a running stop holds every change of way, as before. The browser restrictions in KAN-14567 still apply.
+
+## KAN-14760 · When Control connects, falls back and holds a way is as before
+
+What a page shows of a printer follows the evidence. What it does to reach it does not change with that. The first version of
+KAN-14835 changed four things there, each now as it was:
+
+- Auto stayed on the way it had for as long as a print ran, and for 11 s after a press on the stop. A print runs in the printer:
+  no connection carries it. A page opened during a print stayed on the internet, or on Bluetooth, for hours.
+- The relay went ahead of the secure name, however fast that answered. Every linked printer in the same room was opened over the
+  internet. In Safari and Firefox, where Auto makes no trial beside a working way (KAN-14567), it stayed there.
+- A lost local connection was given up at the first relay reading, without its 15 s.
+- An account printer the console had lost, heard over Bluetooth, was not opened over Bluetooth first when its card said more.
+
+The one new hold in Auto is the minute after an address check, in which the name still has the old address, and only while the
+relay carries the page, or is in the 15 s in which a lost connection is waited for.
+
+- KAN-14760 “KAN-14835: Auto defers a live upgrade while %s” becomes “KAN-14760: Auto makes a live upgrade while %s at the usual time”, with an idle printer beside the printing and the paused one.
+- KAN-14760 “KAN-14835: a %s during the named trial keeps its cloud socket” is about an upload and a stop. A print has its own test, “KAN-14760: a print begun during the trial does not keep the page on the relay”.
+- KAN-14760 “KAN-14835: a silent stop socket reconnects to the relay, and the next trial costs it nothing” names the time of the next trial. “KAN-14760: no trial starts beside a stop that is still being sent, and one starts once it has ended” holds what protects the press.
+- KAN-14760 “KAN-14835: a dropped name and a %s answer on the open page” requires the grace after each of the three answers, and the return of the local socket in it.
+- KAN-14760 “KAN-14835: an outstanding name probe on the relay does not hold the trial up” replaces “KAN-14835: no parallel trial during an outstanding name probe on the relay”.
+- KAN-14760 takes out “KAN-14835: the deferred pinned route is tried once when the relay cannot carry the printer”. The pinned address is tried beside the name again, before the relay, by the tests above it in `wt-open-paths.spec.ts`.
+- KAN-14760 “KAN-14835: keeps the last job in filters and dates it on every row when %s” takes a printer that is called Offline out of Online again, as KAN-12453 wants it. It stays under Printing and among the running prints.
+- KAN-14760 “a permission refusal never moves the chosen route” waits for the page's own first look at the update status before it counts the refusals. The numbers it expects stay.
+- KAN-14831 “KAN-13413: a printer that can't be reached here is said to be that, with Bluetooth and no "Connect anyway"” expects “Maple can't be reached from here.” The service lists the printer behind the same internet connection. That does not put it on this network, and the words come only after a real try. Its other expectations and its time limit stay.
+
+## KAN-14760 · Listing checks and the last printer reading
+
+- KAN-14831 “KAN-14831: an unsaved page helps from the first render through silence, until a way answers” requires “Not checked yet” before the first attempt.
+- KAN-14831 “KAN-14831: signed out HTTPS shows Checking without trying the listing” now checks the untried label and keeps the assertion that no request went out.
+- KAN-14831 “KAN-14831: an unconfirmed listing is only in All and keeps its opening route” checks the untried wording on both rows, including while opening.
+- KAN-14831 “KAN-14831: a matching route replaces uncertainty immediately, even after silence” checks a running attempt. In “KAN-14831: Only a failed check turns Checking into Not reachable from here”, both an untried route and a missing route now say “Not checked yet”.
+- KAN-14831 “a saved Open printer with no id and the service listing it beside this browser are one row, on this network” retains one row and checks the untried label.
+- KAN-14831 “KAN-14831: all 21 languages carry the listing and opening words” requires a thirteenth distinct word for an untried listing.
+- KAN-14835 “KAN-14835: no online claim from stale or failed relay, only dated jobs” keeps the printer in the Online filter with its age and muted tone. “KAN-14835: keeps the dated %s reading at the relay boundary” also retains Online membership and the menu after 30 seconds.
+- KAN-14835 “KAN-14835: a failed poll retains the last successful %s observation” checks state, percentage and age together with Offline.
+- KAN-14835 “goes online, offline, online again: the card and the offline count agree each time” now checks the dated idle reading alongside Offline. Both count assertions remain.

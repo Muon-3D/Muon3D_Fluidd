@@ -7,8 +7,8 @@ const onQuickAction = (Printers as unknown as { options: { methods: { onQuickAct
 // The flag-off tile card's Pause/Resume event is refused for a role that is not operator or owner (KAN-10019), whatever the button shows.
 function run (role: string | null | undefined, action: 'pause' | 'resume' | 'start', cloud = true) {
   const control = vi.fn()
-  const ctx = { control, pausePrint: vi.fn(), resumePrint: vi.fn(), openEntry: vi.fn(), $router: { push: vi.fn(() => Promise.resolve()) } }
-  const tile = { entry: { active: 'cloud', ...(cloud ? { cloud: { id: 'hazel', role } } : {}) } }
+  const ctx = { socketConnected: true, printerPaused: true, control, pausePrint: vi.fn(), resumePrint: vi.fn(), openEntry: vi.fn(), $router: { push: vi.fn(() => Promise.resolve()) } }
+  const tile = { state: action === 'resume' ? 'paused' : 'ready', entry: { active: 'cloud', ...(cloud ? { cloud: { id: 'hazel', role } } : {}) } }
   onQuickAction.call(ctx, tile, action)
   return { control, ctx }
 }
@@ -38,4 +38,24 @@ describe('Printers onQuickAction role gate (KAN-10019)', () => {
     const { ctx } = run('viewer', 'start')
     expect(ctx.$router.push).toHaveBeenCalled()
   })
+})
+
+it('KAN-14835: a late Start event cannot open Jobs after the reading expires', () => {
+  const openEntry = vi.fn()
+  const $router = { push: vi.fn(() => Promise.resolve()) }
+  for (const active of ['cloud', null]) {
+    for (const state of ['ready', 'printing', 'paused']) {
+      onQuickAction.call({ $router, openEntry }, { state, stale: true, entry: { active } }, 'start')
+    }
+  }
+  expect(openEntry).not.toHaveBeenCalled()
+  expect($router.push).not.toHaveBeenCalled()
+})
+
+it('KAN-14835: a pending open or a last reading cannot dispatch quick Resume', () => {
+  for (const [state, stale, openingKey] of [['paused', true, null], ['ready', false, null], ['paused', false, 'p']] as const) {
+    const control = vi.fn()
+    onQuickAction.call({ control, openingKey }, { key: 'p', state, stale, entry: { active: 'local' } }, 'resume')
+    expect(control).not.toHaveBeenCalled()
+  }
 })

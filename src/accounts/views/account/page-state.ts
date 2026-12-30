@@ -239,3 +239,11 @@ export function useAccountPage (): AccountPageState {
   if (!state) throw new Error('useAccountPage outside the account shell')
   return state
 }
+
+/** Re-evaluate the age of the account snapshot while the list stays open. */
+export function useReadingClock () {
+  const now = ref(Date.now())
+  const timer = window.setInterval(() => { now.value = Date.now() }, 1000)
+  onBeforeUnmount(() => window.clearInterval(timer))
+  return () => Math.max(now.value, Date.now())
+}

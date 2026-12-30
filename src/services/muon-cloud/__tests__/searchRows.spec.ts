@@ -198,3 +198,23 @@ describe('a printer held over Bluetooth (KAN-5974)', () => {
     expect(rows({ nearby: [sighting] })[0].meta).toBe('nearby')
   })
 })
+
+// An unlinked printer can be completely set up. Only its own identity can say it is new.
+it('KAN-14760: only the new printer has setup on a mixed network', () => {
+  const fresh = { ...lan('New', undefined, WALNUT), setup: 'new' }
+  const done = { ...lan('Saved', 'saved.local', BOXWOOD), setup: 'complete' }
+  const listed = { printerId: WALNUT, name: fresh.name, linked: false, model: 'M1', localAddrs: [] }
+  expect(rows({ found: [fresh, done] }).map(r => r.action)).toEqual(['set-up', 'open'])
+  expect(rows({ found: [fresh, done], cloud: [listed] }).map(r => r.action)).toEqual(['set-up', 'open'])
+  expect(rows({ found: [fresh], cloud: [{ ...listed, linked: true }] })[0].action).toBe('open')
+  expect(rows({ found: [{ ...fresh, endpointId: null }] })[0].action).toBe('open')
+})
+
+it.each(['printing', 'paused', 'error'] as const)('KAN-14760: a new printer that reports %s opens, with or without its advert', state => {
+  const fresh = { ...lan('New', undefined, WALNUT), setup: 'new', health: { state, checkedAt: 1 } }
+  const [row] = rows({ found: [fresh] })
+  expect(row.action).toBe('open')
+  expect(row.meta).not.toContain('not set up yet')
+  const sighting = heard({ advert: { unclaimed: true, busy: false, endpointPrefix: WALNUT.slice(0, 16) } })
+  expect(rows({ found: [fresh], nearby: [sighting] })[0].action).toBe('open')
+})

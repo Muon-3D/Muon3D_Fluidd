@@ -73,6 +73,10 @@
 import Vue from 'vue'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { AddressChecks } from '@/services/muon-cloud/address-check'
+import { cloudApi } from '@/services/muon-cloud/api'
+import { triesOf, noteNameTry } from '@/services/muon-cloud/secure-tries'
+import { probeSecureApi } from '@/services/muon-cloud/connect-in-place'
 import { canTrialLanBesideLive } from '@/services/muon-cloud/auto-local'
 import { cloudState } from '@/services/muon-cloud/state'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
@@ -732,6 +736,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   moveNotBefore: Record<string, number> = {}
   stopNetworkWatch: (() => void) | null = null
   stopOpenWatch: (() => void) | null = null
+  /** Until when a press on the stop holds off the address check, and only that. */
+  proofUntil = 0
+  stopProofWatch: (() => void) | null = null
   stopRetryWatch: (() => void) | null = null
 
   /** A press clears this printer's waits, including a trial which must not later put one back. */
@@ -926,6 +933,34 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
   }
 
+  private readonly checks = new AddressChecks(id => cloudApi.addressCheck(id))
+  private nextProbe = new Map<string, number>()
+
+  // KAN-14835: only a ready, managed session for the same account printer
+  // proves the relay. Neither its online flag nor a Bluetooth socket counts.
+  checkAddress (id: string, now: number) {
+    const state = this.$store.state
+    if (!state.socket.ready || !isManagedApiUrl(state.config.apiUrl) || !this.accountId ||
+        switchBusy() || document.visibilityState === 'hidden') return
+    const printer = cloudState.printers.find(p => p.id.toLowerCase() === id)
+    const entry = this.entryFor(id)
+    const local = entry && this.localRouteFor(entry)
+    if (!printer || local?.kind !== 'secure') return
+    const tried = triesOf(id)
+    if (tried.name === 'asking' || this.checks.waiting(id)) return
+    if (tried.probed === local.name && tried.completed && now - tried.completed < 60000) {
+      if (tried.name === 'unreachable' || tried.name === 'late') {
+        this.checks.failed(id, printer.role)
+      } else if (tried.name === 'reached') this.checks.answered(id)
+      return
+    }
+    // On engines where WebSocket trials could obstruct a stop, only
+    // recheck HTTP. Also refresh evidence during Auto's longer backoffs.
+    if (now < (this.nextProbe.get(id) ?? 0)) return
+    this.nextProbe.set(id, now + 60000)
+    noteNameTry(id, probeSecureApi(local.name), local.name)
+  }
+
   autoTick () {
     autoRetry.current = null
     this.noticeClockGap(Date.now())
@@ -954,6 +989,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const now = Date.now()
     const key = id.toLowerCase()
+    if (route === 'cloud' && now >= this.proofUntil) this.checkAddress(key, now)
+    if (route === 'lan') this.checks.answered(key)
     if (route) this.settleMove(id, route)
     this.expireMoves(now)
     this.judgeTrial(id, now)
@@ -990,6 +1027,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
     const awaited = this.awaited(route)
     const available = this.availability(id)
+    // The only thing of the address check that Auto sees (KAN-14835): the printer was asked to say its address again, its name
+    // keeps the old one for a minute, and the relay carries it meanwhile, a short gap of its own included. Once that way is
+    // really gone the local one is as open as ever: in everything else Auto changes over, waits and falls back as before (KAN-14760).
+    if (current === 'cloud' && this.checks.waiting(key)) available.lan = false
     // KAN-14567: a long upgrade wait protects a working page only. Recovery keeps its short cap.
     if (route) {
       for (const way of AUTO_ORDER) {
@@ -1136,6 +1177,10 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.cancelRemake?.()
       this.moving?.cancel()
     }, true)
+    // KAN-14835: the stop can still hear a conflicting identity after its last send. No address check through the longest
+    // press (10 s) and its final identity read (1 s). The route itself is held by nothing but a running stop (switchBusy)
+    // and never by a print (KAN-14760): when Auto changes over is not for the check to decide.
+    this.stopProofWatch = onStopPressed(() => { this.proofUntil = Date.now() + 11000 })
     this.stopRetryWatch = onTryAgain(this.tryAgain)
     this.stopNetworkWatch = onNetworkBack(() => {
       if (this.moving?.controller.taken) return
@@ -1155,6 +1200,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (this.autoTimer) clearInterval(this.autoTimer)
     this.stopNetworkWatch?.()
     this.stopOpenWatch?.()
+    this.stopProofWatch?.()
     this.stopRetryWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)
   }

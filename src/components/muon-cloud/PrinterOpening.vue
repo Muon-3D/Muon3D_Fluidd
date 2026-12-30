@@ -135,8 +135,15 @@
         class="printer-opening__title printer-opening__title--long"
         data-tid="printer-opening-insecure"
       >
-        {{ head.title }}
+        {{ listingHelp ? listingHelp.title : head.title }}
       </h2>
+      <p
+        v-if="listingHelp"
+        class="printer-opening__line"
+        data-tid="listing-help"
+      >
+        {{ listingHelp.line }}
+      </p>
       <p
         v-if="plain.reach === 'asking'"
         class="printer-opening__line"
@@ -146,7 +153,7 @@
         {{ askingText }}
       </p>
       <p
-        v-else-if="head.line"
+        v-else-if="!listingHelp && head.line"
         class="printer-opening__line"
         data-tid="printer-opening-line"
       >
@@ -170,7 +177,7 @@
       >
         <p>{{ head.reason }}</p>
         <p
-          v-if="plain.said && !elsewhere"
+          v-if="plain.said && !elsewhere && !listingHelp"
           data-tid="printer-opening-plain-said"
         >
           {{ plain.said.line }}
@@ -294,7 +301,7 @@
         $alertCircle
       </v-icon>
       <h2 class="printer-opening__title">
-        {{ errorTitle }}
+        {{ listingHelp ? listingHelp.title : errorTitle }}
       </h2>
       <p
         v-if="offline"
@@ -306,8 +313,9 @@
       <p
         v-else
         class="printer-opening__text"
+        :data-tid="listingHelp ? 'listing-help' : undefined"
       >
-        {{ error }}
+        {{ listingHelp ? listingHelp.line : error }}
       </p>
       <div class="printer-opening__actions">
         <bluetooth-way
@@ -370,8 +378,16 @@
         class="mb-4"
       />
       <h2 class="printer-opening__title">
-        {{ presence === 'reconnecting' ? 'Reconnecting…' : `Opening ${name}…` }}
+        {{ listingHelp ? listingHelp.title : presence === 'reconnecting' ? 'Reconnecting…' : `Opening ${name}…` }}
       </h2>
+      <p
+        v-if="listingHelp"
+        class="printer-opening__text"
+        data-tid="listing-help"
+        role="status"
+      >
+        {{ listingHelp.line }}
+      </p>
       <p
         v-if="checking"
         class="printer-opening__text"
@@ -412,8 +428,10 @@ import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { pageHead, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords, type PageHead } from '@/services/muon-cloud/why-not-secure'
 import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
-import { PAGE_AFTER_MS } from '@/services/muon-cloud/secure-tries'
-import { discoveryState } from '@/services/muon-cloud/discovery'
+import { hotspotPossible, listingFailed, listingLabel, listingLimit, listingText, type LocalAccess } from '@/services/muon-cloud/listing'
+import { CLOUD_NEARBY_TTL_MS, hasLiveLocalEvidence, presenceClock } from '@/services/muon-cloud/local-presence'
+import { PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
+import { discoveryState, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { openPrinter, type StopTarget } from '@/services/control/emergency-stop'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
 
@@ -460,6 +478,59 @@ export default class PrinterOpening extends Vue {
     const listed = target ? null : unsavedFor(this.slug)
     // Nobody here knows it: its address still says its name, `wellie-c120`.
     return target ? null : listed ? { id: listed.id, name: listed.name } : { id: null, name: this.slug }
+  }
+
+  // A direct link can arrive before Home has queried the permission. Reading it never raises a prompt.
+  linkAccess: LocalAccess = null
+
+  get needsLinkAccess (): boolean {
+    if (discoveryState.lanAccess != null || this.linkAccess !== null) return false
+    if (this.listingHelp) return true
+    const id = this.wanted?.id?.toLowerCase()
+    if (!id) return false
+    const tried = triesOf(id)
+    return (tried.name === 'late' || tried.name === 'unreachable') &&
+      discoveryState.cloud.some(row => !row.linked && row.printerId.toLowerCase() === id && !!row.secureName && row.secureName === tried.probed)
+  }
+
+  @Watch('needsLinkAccess', { immediate: true })
+  async checkLinkAccess () {
+    if (this.needsLinkAccess) {
+      this.linkAccess = await localNetworkPermission()
+    }
+  }
+
+  // Saved and unsaved printers can both change network. Keep the existing routing, retry, permission and consent decisions independent of this text.
+  get listingHelp (): { title: string, line: string } | null {
+    if ((activationState.error && !this.plain) || this.noNetwork || this.plain?.reach === 'yes' || activationState.mismatch) return null
+    const listed = printerOnPage(this.slug) ? null : unsavedFor(this.slug)
+    const id = (listed?.id ?? this.wanted?.id)?.toLowerCase()
+    if (!id) return null
+    const row = discoveryState.cloud.find(p => p.printerId.toLowerCase() === id)
+    if (!row || row.linked || row.access === 'locked' || row.access === 'yours' ||
+        discoveryState.found.some(p => p.endpointId?.toLowerCase() === id) ||
+        hasLiveLocalEvidence({ active: null, beside: row }) || bluetoothLinkUp(id) || cloudState.status[id]?.reachable) return null
+    const access = discoveryState.lanAccess ?? this.linkAccess
+    const tried = triesOf(id)
+    const now = presenceClock()
+    if (access === 'granted' && !discoveryState.cloudFailed && discoveryState.cloudChecked && discoveryState.cloudAt &&
+        now - discoveryState.cloudAt < CLOUD_NEARBY_TTL_MS && !cloudState.printers.some(p => p.id.toLowerCase() === id) &&
+        row.secureName && tried.probed === row.secureName && tried.completed && now - tried.completed < CLOUD_NEARBY_TTL_MS &&
+        (tried.name === 'late' || tried.name === 'unreachable')) {
+      const local = discoveryState.lastJob[id]
+      const status = cloudState.status[id]
+      // A failed poll advances updatedAt. Only lastContactAt dates the retained state.
+      const at = status?.lastContactAt
+      const idle = status?.state === 'standby' || status?.state === 'idle'
+      const lastIdle = !status ? local?.idle : !!at && (!local || at > local.at ? idle : local.idle && (local.at > at || idle))
+      const line = lastIdle ? [listingText('moved'), listingText('restartIdle')].join(' ') : listingText('moved')
+      return { title: listingText('title', this.short), line }
+    }
+    if (!listed) return null
+    const failed = this.plain?.reach === 'no' || listingFailed(row)
+    const title = listingLimit(id, access) ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
+    const hint = hotspotPossible(row.localAddrs) ? listingText('hotspot') : ''
+    return { title, line: [hint, listingText('help')].filter(Boolean).join(' ') }
   }
 
   get short (): string {

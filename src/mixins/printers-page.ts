@@ -126,6 +126,7 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
       groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
       status: cloudState.status,
       activeJob: this.activeJob,
+      activePaused: this.socketConnected && this.printerPaused,
       activeTemps: this.activeTemps,
       heaterHistory: this.heaterHistory,
       words: this,

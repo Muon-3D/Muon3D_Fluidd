@@ -448,3 +448,58 @@ describe('no secure way in, and no "Connect anyway" pressed (KAN-13413)', () => 
     expect(resolveSlug(slug)).toMatchObject({ kind: 'local', instance: { apiUrl: 'http://192.168.2.77' } })
   })
 })
+
+describe('a saved card on Home', () => {
+  function home () {
+    const c = component()
+    c.$router = { push: vi.fn(async () => {}) }
+    c.$route = { params: {} }
+    c.$emit = vi.fn()
+    return c
+  }
+
+  for (const why of ['unsupported', 'unencrypted'] as const) {
+    it(`KAN-14760: a saved card goes to its page when the address is ${why}`, async () => {
+      direct.mockResolvedValue({ ok: false, why })
+      const c = home()
+      await c.openEntry(entry())
+      expect(c.$router.push).toHaveBeenCalledOnce()
+      expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
+      expect(c.routeProblem).toBeNull()
+      expect(c.askMuonLocal).toBe(false)
+      expect(plainChosen(plainKey(FERRET, null))).toBe(false)
+    })
+  }
+
+  it('KAN-14760: without local access the saved card tries Bluetooth before going to its page', async () => {
+    direct.mockResolvedValue({ ok: false, why: 'unsupported' })
+    const c = home()
+    c.connectOverBluetooth = vi.fn(async () => false)
+    await c.openEntry(entry({ nearby: {} as never }))
+    expect(c.connectOverBluetooth).toHaveBeenCalledOnce()
+    expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
+    expect(c.connectOverBluetooth.mock.invocationCallOrder[0]).toBeLessThan(c.$router.push.mock.invocationCallOrder[0])
+  })
+})
+
+// KAN-14760: a new printer on Wi-Fi has no Bluetooth device for the old handler to open.
+it('KAN-14760: a network setup action takes only the selected identity to the finder', () => {
+  const push = vi.fn(async () => {})
+  methods.openFoundEntry.call({ $router: { push } }, { row: { action: 'set-up', cloudId: FERRET } })
+  expect(push).toHaveBeenCalledWith({ path: '/setup/find', query: { p: FERRET } })
+})
+
+// KAN-14831: a card press used to wait for every local failure before reaching the printer page.
+it('KAN-14831: an unconfirmed card goes straight to its keyed page without waiting or choosing plain access', () => {
+  const c = component()
+  c.$router = { push: vi.fn(async () => {}) }
+  c.$route = { params: {} }
+  c.$emit = vi.fn()
+  c.connectLocal = vi.fn()
+  discoveryState.cloud = [beside]
+  const card = entry({ section: 'found', health: 'unconfirmed', beside, saved: [], host: beside.localAddrs[0], row: { action: 'open', cloudId: FERRET } as never })
+  c.openEntry(card)
+  expect(c.$router.push).toHaveBeenCalledWith('/ferret-80ed')
+  expect(c.connectLocal).not.toHaveBeenCalled()
+  expect(plainChosen(plainKey(FERRET, null))).toBe(false)
+})

@@ -54,7 +54,7 @@ describe('home card print control', () => {
       const pausePrint = vi.fn()
       const resumePrint = vi.fn()
       const control = vi.fn(async (run: () => unknown) => run())
-      const view = { pausePrint, resumePrint, cancelPrint: vi.fn(), control }
+      const view = { socketConnected: true, printerPaused: true, pausePrint, resumePrint, cancelPrint: vi.fn(), control }
       const printer = activePrintTile(state, role, role !== 'LAN-only')
       await homeCardActions.activate(view as unknown as Parameters<typeof homeCardActions.activate>[0], printer, { id })
       expect(control).toHaveBeenCalledTimes(allowed ? 1 : 0)
@@ -62,7 +62,7 @@ describe('home card print control', () => {
       expect(view[method === 'pausePrint' ? 'resumePrint' : 'pausePrint']).not.toHaveBeenCalled()
     })
 
-    it.each(['viewer', undefined])('refuses ' + id + ' before dispatch for a non-active card with role %s', async role => {
+    it.each(['viewer', undefined])(`refuses ${id} before dispatch for a non-active card with role %s`, async role => {
       const control = vi.fn()
       const printer = activePrintTile(state, role)
       printer.entry.active = null
@@ -398,4 +398,268 @@ describe('home card menu routes agree with Offline (KAN-12491)', () => {
       stop()
     }
   })
+})
+
+// KAN-14831: remove both false route labels without losing the first menu action.
+it('KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and keeps its stop first', () => {
+  const printer = tile('unconfirmed')
+  Object.assign(printer, { label: 'Not reachable from here', detail: 'Not reachable from here', tone: 'off' })
+  Object.assign(printer.entry, { section: 'found', host: 'candidate', beside: { printerId: EID }, row: { action: 'open' } })
+  const model = homeCardActions.homeCardModel(printer, false, true, false, false)
+  expect(model.connectionFacts.onThisNetwork).toBe(false)
+  expect(homeCardMenuRows(model.menuContext)[0].id).toBe('estop')
+  const card = mountCard(printer)
+  expect(card.find('route-icons-stub').attributes('hideofflinelabel')).toBe('true')
+  expect(card.text()).toContain('Not reachable from here')
+  expect(card.text()).not.toMatch(/Offline|Nearby|Ready|Idle/)
+  card.destroy()
+})
+
+// KAN-14835: the read has aged even when someone opens the printer.
+it.each(['printing', 'paused', 'ready'] as const)('KAN-14835: keeps old %s readings and controls together', async state => {
+  const printer = { ...tile(state), stale: true, label: '2 min. ago', heaterLines: ['Old 200°', 'Old 60°'] }
+  const card = mountCard(printer)
+  expect(card.text()).toContain('2 min. ago')
+  expect(card.text()).toContain('Old 200°')
+  expect(card.text()).toContain('Old 60°')
+  const model = homeCardActions.homeCardModel(printer, true, true, false, false)
+  const context = homeCardActions.cardMenuContext({ actionsFor: () => [] } as never, model, true)
+  for (const menu of [model.menuContext, context]) {
+    const rows = homeCardMenuRows(menu)
+    expect(rows[0].id).toBe('estop')
+    if (state === 'ready') expect(rows.some(row => row.id === 'start' && !row.disabled)).toBe(false)
+    else {
+      expect(rows.map(row => row.id).slice(3, 5)).toEqual([state === 'paused' ? 'resume' : 'pause', 'stop'])
+      expect(rows.map(row => row.id)).not.toContain('start')
+    }
+  }
+  const openCardEntry = vi.fn()
+  await homeCardActions.activate({ openCardEntry } as never, printer, { id: 'start' })
+  expect(openCardEntry).not.toHaveBeenCalled()
+})
+
+it.each(['printing', 'paused'] as const)('KAN-14835: loss after a %s report keeps print actions and the offline detail', state => {
+  const printer = { ...tile('offline'), lastPrint: state, lastContactAt: Date.now() - 180000 }
+  const model = homeCardActions.homeCardModel(printer, true, true, false, false)
+  const rows = homeCardMenuRows(model.menuContext)
+  expect(rows.map(row => row.id).slice(0, 5)).toEqual(['estop', 'separator', 'open', state === 'printing' ? 'pause' : 'resume', 'stop'])
+  expect(mountCard(printer, true).text()).toContain('Last seen 3 min ago')
+})
+
+describe('KAN-14835: print commands at the card', () => {
+  async function pending (id: 'resume' | 'pause' | 'stop', inside = false) {
+    vi.useFakeTimers()
+    const state = await import('@/services/muon-cloud/state')
+    const printer = activePrintTile(id === 'resume' ? 'paused' : 'printing', 'operator')
+    printer.entry.active = null
+    const cloud = printer.entry.cloud!
+    const previous = { printers: state.cloudState.printers, status: state.cloudState.status }
+    state.cloudState.printers = [cloud]
+    const sample = { reachable: true, via: 'relay' as const, updatedAt: Date.now(), state: printer.state }
+    state.cloudState.status = { [cloud.id]: sample }
+    let release!: () => void
+    const dial = new Promise<void>(resolve => { release = resolve })
+    const sent = vi.fn()
+    const connection = vi.spyOn(state, 'cloudPrinterConnection').mockImplementation(async () => {
+      if (!inside) await dial
+      return {
+        async fetch (path, init, progress, sending) {
+          if (inside) await dial
+          init?.signal?.throwIfAborted()
+          sending?.()
+          sent(path)
+          return new Response()
+        },
+        openWebSocket: vi.fn(),
+        close: vi.fn()
+      }
+    })
+    const view = { control: (run: () => unknown) => run(), notice: '', $confirm: async () => true }
+    const press = () => homeCardActions.activate(view as never, printer, { id })
+    const result = press()
+    await vi.advanceTimersByTimeAsync(0)
+    return {
+      result,
+      release,
+      sent,
+      view,
+      sample,
+      press,
+      printer,
+      end () {
+        release()
+        connection.mockRestore()
+        Object.assign(state.cloudState, previous)
+        vi.useRealTimers()
+      }
+    }
+  }
+
+  it.each([4000, 60000, 600000])('drops a Resume still waiting after %i ms on each press', async ms => {
+    const p = await pending('resume')
+    try {
+      await vi.advanceTimersByTimeAsync(3000)
+      expect.soft(p.view.notice).toMatch(/Resume was not sent/)
+      await vi.advanceTimersByTimeAsync(ms - 3000)
+      p.release()
+      await p.result
+      expect(p.sent).not.toHaveBeenCalled()
+    } finally { p.end() }
+  })
+
+  it('a second press on a restored connection never revives the first Resume', async () => {
+    const p = await pending('resume')
+    try {
+      await vi.advanceTimersByTimeAsync(4000)
+      const second = p.press()
+      p.release()
+      await Promise.all([p.result, second])
+      expect(p.sent).toHaveBeenCalledTimes(1)
+    } finally { p.end() }
+  })
+
+  it.each([false, true])('checks elapsed wall time after sleep even before the timer runs (relay dial %s)', async inside => {
+    const p = await pending('resume', inside)
+    try {
+      vi.setSystemTime(Date.now() + 4000)
+      p.release()
+      await p.result
+      expect(p.sent).not.toHaveBeenCalled()
+      expect(p.view.notice).toContain('Resume was not sent')
+    } finally { p.end() }
+  })
+
+  it.each(['expired', 'changed', 'offline', 'current'])('rechecks a %s paused reading at the relay', async kind => {
+    const p = await pending('resume', true)
+    try {
+      if (kind === 'expired') p.sample.updatedAt -= 29000
+      if (kind === 'changed') p.sample.state = 'printing'
+      if (kind === 'offline') p.printer.entry.cloud!.online = false
+      await vi.advanceTimersByTimeAsync(1200)
+      p.release()
+      await p.result
+      expect(p.sent).toHaveBeenCalledTimes(kind === 'current' ? 1 : 0)
+    } finally { p.end() }
+  })
+
+  it.each(['pause', 'stop'] as const)('reports a waiting and later sent %s without cancelling', async id => {
+    const p = await pending(id, true)
+    try {
+      await vi.advanceTimersByTimeAsync(2999)
+      expect(p.view.notice).toBe('')
+      await vi.advanceTimersByTimeAsync(1)
+      expect.soft(p.view.notice).toBe(`Not sent yet, ${p.printer.name} isn't answering. Look at the printer.`)
+      await vi.advanceTimersByTimeAsync(60000)
+      p.release()
+      await p.result
+      expect(p.sent).toHaveBeenCalledWith('/printer/print/' + (id === 'stop' ? 'cancel' : id))
+      expect(p.view.notice).toContain('sent to ' + p.printer.name)
+    } finally { p.end() }
+  })
+
+  it('reports Pause sent after sleep even if the warning timer has not run', async () => {
+    const p = await pending('pause')
+    try {
+      vi.setSystemTime(Date.now() + 60000)
+      p.release()
+      await p.result
+      expect(p.sent).toHaveBeenCalledTimes(1)
+      expect(p.view.notice).toBe('Pause sent to ' + p.printer.name + '.')
+    } finally { p.end() }
+  })
+
+  it.each(['aged', 'lost', 'opening'])('disables Resume in place when %s', async kind => {
+    const printer = kind === 'lost' ? { ...tile('reconnecting'), lastPrint: 'paused' as const } : { ...tile('paused'), stale: kind === 'aged' }
+    const model = homeCardActions.homeCardModel(printer, true, true, false, false)
+    const context = homeCardActions.cardMenuContext({ actionsFor: () => [] } as never, model, kind === 'opening')
+    const rows = homeCardMenuRows(context)
+    expect(rows[0].id).toBe('estop')
+    expect(rows[3]).toMatchObject({ id: 'resume', disabled: true, hint: 'once the printer answers' })
+    expect(rows[4]).toMatchObject({ id: 'stop' })
+  })
+})
+
+describe('KAN-14760: print commands at the card on this network', () => {
+  async function local (id: 'resume' | 'pause' | 'stop') {
+    vi.useFakeTimers()
+    const printer = activePrintTile(id === 'resume' ? 'paused' : 'printing', 'operator')
+    printer.entry.active = null
+    printer.entry.cloud = undefined
+    printer.remote = false
+    printer.entry.lan = { apiUrl: 'http://192.168.1.20', health: { status: { reachable: true, state: printer.state, updatedAt: Date.now() } } } as never
+    let answer!: (response: Response) => void
+    let fail!: (error: Error) => void
+    let signal: AbortSignal | undefined
+    const request = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+      signal = init?.signal ?? undefined
+      answer = resolve
+      fail = reject
+      signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    }))
+    vi.stubGlobal('fetch', request)
+    const view = { control: (run: () => unknown) => run(), notice: '', $confirm: async () => true }
+    const result = homeCardActions.activate(view as never, printer, { id })
+    await vi.advanceTimersByTimeAsync(0)
+    return {
+      result,
+      request,
+      view,
+      name: printer.name,
+      signal: () => signal,
+      answer: (response: Response) => answer(response),
+      fail: (error: Error) => fail(error),
+      end () { vi.unstubAllGlobals(); vi.useRealTimers() }
+    }
+  }
+
+  it('gives up a Resume with no answer after the deadline and does not call it done', async () => {
+    const p = await local('resume')
+    try {
+      await vi.advanceTimersByTimeAsync(3000)
+      await p.result
+      expect(p.signal()?.aborted).toBe(true)
+      expect(p.view.notice).toBe(`Resume for ${p.name} is not confirmed. Check the printer.`)
+    } finally { p.end() }
+  })
+
+  it('a Resume whose request fails is not confirmed either', async () => {
+    const p = await local('resume')
+    try {
+      p.fail(new TypeError('Failed to fetch'))
+      await p.result
+      expect(p.view.notice).toBe(`Resume for ${p.name} is not confirmed. Check the printer.`)
+    } finally { p.end() }
+  })
+
+  it.each(['pause', 'stop'] as const)('keeps trying %s and says it is not sent yet', async id => {
+    const p = await local(id)
+    try {
+      expect(p.request).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(p.view.notice).toBe(`Not sent yet, ${p.name} isn't answering. Look at the printer.`)
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(p.signal()?.aborted).toBe(false)
+      p.answer(new Response())
+      await p.result
+      expect(p.view.notice).toBe(`${id === 'pause' ? 'Pause' : 'Cancel'} sent to ${p.name}.`)
+    } finally { p.end() }
+  })
+})
+
+it('KAN-14835: missing print stats on an answering printer still allow browsing Jobs', async () => {
+  const printer = { ...tile('ready'), startBlocked: true }
+  printer.entry.lan = { health: { status: { reachable: true, updatedAt: Date.now() } } } as never
+  const openCardEntry = vi.fn()
+  await homeCardActions.activate({ openCardEntry } as never, printer, { id: 'start' })
+  expect(openCardEntry).toHaveBeenCalledWith(printer.entry, 'jobs')
+})
+
+it('KAN-14835: an active card rechecks the live pause at dispatch', async () => {
+  const printer = activePrintTile('paused', 'operator')
+  for (const [socketConnected, printerPaused] of [[false, true], [true, false]]) {
+    const view = { control: (run: () => void) => run(), socketConnected, printerPaused, resumePrint: vi.fn(), notice: '' }
+    await homeCardActions.activate(view as never, printer, { id: 'resume' })
+    expect(view.resumePrint).not.toHaveBeenCalled()
+    expect(view.notice).toContain('Resume was not sent')
+  }
 })

@@ -331,3 +331,8 @@ it('keeps the three main filters together and gives changing numbers their own s
   expect(counts()).toEqual(['10', '10', '10'])
   expect(w.find('[data-tid=strip-offline]').exists()).toBe(false)
 })
+
+it.each(['cloud', 'local'] as const)('KAN-14760: a saved printer not checked yet (%s) stays under Online and Offline', section => {
+  const tile = makeTile('s', 'Saved M1', 'unconfirmed', { entry: makeEntry('s', { section, health: 'unconfirmed', detail: 'Not checked yet' }), label: 'Not checked yet' })
+  expect(['online', 'offline', 'idle', 'printing', 'attention'].filter(f => matchesStatusFilter(tile, f as never))).toEqual(['online', 'offline'])
+})

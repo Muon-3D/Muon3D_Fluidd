@@ -11,6 +11,7 @@
  * Imports only the pure filament-record reader (no store, no network), so both callers can use it without a cycle.
  */
 
+import { currentReading } from '@/util/last-reading'
 import { plateState } from '@/services/plate/reading'
 import { readFilamentRecord } from '@/services/control/filament-record'
 
@@ -43,6 +44,17 @@ export interface PrinterStatus {
   /** Last successful read, retained when a later poll fails. */
   lastContactAt?: number;
   updatedAt: number;
+}
+
+/**
+ * Whether this network's reading of a printer counts before the relay's: it is the newer of the two, by the times they
+ * carry. A reading without a time never beats one with a current time; equal or both unknown, the relay's stays.
+ */
+export function localIsNewer (relay: PrinterStatus | undefined, local: PrinterStatus | undefined, now = Date.now()): boolean {
+  if (!local?.reachable) return false
+  if (!relay?.reachable) return true
+  if (!local.updatedAt) return false
+  return relay.updatedAt ? local.updatedAt > relay.updatedAt : currentReading(local.updatedAt, now)
 }
 
 /** The loaded filament as the printer keeps it: `muon_material` and its colour. */

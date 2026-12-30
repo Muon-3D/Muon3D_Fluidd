@@ -5,7 +5,7 @@
  * about muon3d.local, all in the same tab. A route the person PICKED is held strictly: when it fails it says so and
  * offers the others as buttons; nothing switches by itself.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin from '../printer-entries'
 import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
 import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
@@ -47,6 +47,9 @@ const component = (outcome: boolean | undefined = true, exec = true) => ({
   connectLocal: vi.fn(),
   connectOverBluetooth: vi.fn()
 })
+
+const withBluetooth = () => Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => ({}) } })
+afterEach(() => { delete (navigator as any).bluetooth })
 
 beforeEach(() => {
   forgetSecureReach()
@@ -119,7 +122,15 @@ describe('a picked route is held strictly', () => {
     expect(c.askMuonLocal).toBe(false)
   })
 
+  // Safari and Firefox: the other ways are offered, Bluetooth isn't, as a press on it could do nothing.
+  it('KAN-14831: a browser without Web Bluetooth is not offered Bluetooth', async () => {
+    const c = component(false, false)
+    await methods.connectCloud.call(c, entry(), 'relay')
+    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['local', 'muon-local'])
+  })
+
   it('picked Muon3D that fails: still Muon3D, told plainly, Bluetooth and this network offered', async () => {
+    withBluetooth()
     const c = component(false, false)
     await methods.connectCloud.call(c, entry(), 'relay')
     expect(routeMode('p1')).toBe('cloud')

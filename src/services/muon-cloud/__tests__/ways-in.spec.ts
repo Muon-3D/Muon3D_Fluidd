@@ -117,3 +117,17 @@ describe('the other ways, by browser (KAN-14059)', () => {
     expect(weakLine('Ferret')).toContain('answers slowly, or this network keeps devices apart')
   })
 })
+
+// KAN-14831: timeouts do not locate the printer.
+it('KAN-14831: a late reply never proves this network', () => {
+  expect(weakLine('M1')).not.toContain('is on this network')
+})
+
+// KAN-14831: common sharing ranges give a hint only, never a diagnosis or a displayed address.
+it('KAN-14831: the four sharing ranges are distinct from a normal LAN or malformed input', async () => {
+  const { hotspotPossible } = await import('../listing')
+  const v4 = (...prefix: number[]) => [...prefix, 7].join('.')
+  for (const network of [137, 43, 2]) expect(hotspotPossible([v4(192, 168, network)])).toBe(true)
+  expect(hotspotPossible([v4(172, 20, 10)])).toBe(true)
+  expect(hotspotPossible([v4(192, 168, 20), v4(172, 20, 100), v4(192, 168, 2) + 'x'])).toBe(false)
+})

@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "Po čisté instalaci může MuonOS {build} tuto aktualizaci odmítnout. Použijte USB flash disk nebo požádejte Muon3D o pomoc."
+    try: "Přesto zkusit"
+    usb: "Doporučujeme aktualizaci přes USB"
+  last_state:
+    printing: "Tiskne"
+    paused: "Pozastaveno"
+    ready: "Nečinná"
+    error: "Chyba"
+    reading: "{state}, {age}"
+  listing:
+    moved: "Tiskárna možná změnila síť Wi-Fi."
+    restartIdle: "Vypněte ji a znovu zapněte, jen pokud je stále nečinná."
+    internet: "Online přes internet, mimo tuto síť"
+    unchecked: "Zatím neověřeno"
+    checking: "Ověřování"
+    silent: "Odtud nedostupná"
+    blocked: "Místní přístup blokován"
+    permission: "Je třeba povolení"
+    unsupported: "Prohlížeč nemůže ověřit přístup"
+    unsaved: "Neuložené tiskárny"
+    title: "Tiskárna {name} není odsud dostupná."
+    hotspot: "Možná je připojená k hotspotu, ke kterému toto zařízení připojené není."
+    help: "Připojte toto zařízení ke stejné Wi-Fi jako tiskárnu. Nebo na displeji tiskárny vyberte Wi-Fi tohoto zařízení. Nebo tiskárnu propojte se svým účtem a otevřete ji odkudkoli."
   heater_state:
     unknown: "Neznámá"
     noPlate: "Bez podložky"

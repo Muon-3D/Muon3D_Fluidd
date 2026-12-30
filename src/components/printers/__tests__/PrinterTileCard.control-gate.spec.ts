@@ -41,3 +41,34 @@ describe('the flag-off tile card Pause/Resume is an allow-list (KAN-10019)', () 
     expect(primary(w).text()).toBe(label)
   })
 })
+
+// KAN-14835: quick Start opens a list of files.
+it.each(['connecting', 'reconnecting', 'here', 'unconfirmed', 'offline', 'unreachable'])('KAN-14835: no Start action when %s', state => {
+  expect(primary(mount(state, undefined)).exists()).toBe(false)
+})
+
+it('KAN-14835: no quick Start for an aged idle reading', async () => {
+  const card = mount('ready', undefined)
+  await card.setProps({ tile: { name: 'M1', state: 'ready', stale: true, entry: {} } })
+  expect(primary(card).exists()).toBe(false)
+})
+
+it.each(['nearby', 'locked', 'error', 'new'])('KAN-14835: quick Start opens files when %s', async state => {
+  const card = mount(state, undefined)
+  await primary(card).trigger('click')
+  expect(card.emitted('quick-action')).toEqual([['start']])
+})
+
+it('KAN-14835: quick Start remains for a current answer without print stats', async () => {
+  const card = mount('ready', undefined)
+  await card.setProps({ tile: { name: 'M1', state: 'ready', startBlocked: true, entry: {} } })
+  await primary(card).trigger('click')
+  expect(card.emitted('quick-action')).toEqual([['start']])
+})
+
+it('KAN-14835: quick Resume stays disabled for the last pause', async () => {
+  const card = mount('paused', undefined)
+  await card.setProps({ tile: { name: 'M1', state: 'paused', stale: true, entry: {} } })
+  expect(primary(card).attributes('disabled')).toBeDefined()
+  expect(primary(card).text()).toContain('once the printer answers')
+})

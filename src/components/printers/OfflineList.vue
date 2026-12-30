@@ -107,6 +107,7 @@ export default class OfflineList extends Vue {
   reason (tile: PrinterTile): string {
     const seen = lastSeenSeconds(tile)
     const group = tile.groupName ? ` · ${tile.groupName}` : ''
+    if (tile.stale) return tile.label + group
     if (seen && seen > 0) return `Last seen ${this.ago(Date.now() / 1000 - seen)}${group}`
     return `${tile.detail}${group}`
   }

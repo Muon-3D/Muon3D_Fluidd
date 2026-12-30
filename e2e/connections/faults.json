@@ -832,5 +832,499 @@
         "title": "KAN-14567: after Connect locally the stop reaches the printer on its own socket"
       }
     ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A saved page opened directly kept waiting for a list it never requested, missing both the explanation and a secure way in.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a fresh saved page reads once after paint and explains an empty list"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a saved page takes the secure name when the list answers after the wait"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a service error on a saved page leaves reachability unknown"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a failed nearby read explains the service failure and proves no absence"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a slow list leaves the page usable and corrects its words when finally empty"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: after the wait a late route stays off a different page"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: an in-flight Home read suffices and a namesake alone opens nothing"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: late ${way} opens only the saved id among two printers with one name"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: leaving the page during the read prevents a late open or explanation"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: saved page ${session} reads once after paint and explains an empty list"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: the first answer can open the saved printer before the second one arrives"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: the first empty answer does not rule out a WebTransport way still being read"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "Pressing a saved card in a browser without local network access left the person on Home instead of showing the printer page and its next steps.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: pressing a saved card opens its page with local access ${mode}"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+        "title": "KAN-14760: a saved card goes to its page when the address is ${why}"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+        "title": "KAN-14760: without local access the saved card tries Bluetooth before going to its page"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A signed-out page missed a replacement secure name or pinned route, or kept saying it was waiting after the route failed.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a hidden secure name leaves instructions without waiting for a timeout"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: a mismatched secure identity on a saved link gets no socket"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14760: signed out, the unlinked printer proves its identity before the first secure socket"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a failed late secure name replaces the waiting explanation"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a hidden name on a signed-out saved page falls through to the listed pins for this id"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a replacement arriving during a saved name probe is not lost"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a replacement secure name for the same open printer wins after the saved one fails"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: an older background list cannot erase a newer route"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: unusable WebTransport is explained at once without promising another answer"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: while the secure name hangs the page names the attempt and a next step immediately"
+      },
+      {
+        "file": "src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts",
+        "title": "KAN-14760: a late ${way} gets its own check while the saved name is still silent"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A flashed build before the first fixed release on 24 December may refuse an update.",
+    "tests": [
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: update recovery follows the reported version, affected ${affected}"
+      },
+      {
+        "file": "src/components/settings/__tests__/OneLayoutSettings.spec.ts",
+        "title": "KAN-14760: a late version closes the install question and removes contradictory update advice"
+      },
+      {
+        "file": "src/components/settings/__tests__/OneLayoutSettings.spec.ts",
+        "title": "KAN-14760: only the affected running version replaces install and restart with recovery instructions"
+      },
+      {
+        "file": "src/services/updates/__tests__/after-print.spec.ts",
+        "title": "KAN-14760: an affected installed version cannot start a queued update"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A new printer on the network had no setup button and the public setup link looked for a printer on the site itself.",
+    "tests": [
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: Set up here waits for a named choice at ${width}"
+      },
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: just the new printer offers setup and its card starts that printer"
+      },
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: the QR link never starts setup on a mismatched printer"
+      },
+      {
+        "file": "src/components/printers/__tests__/PrintersParts.spec.ts",
+        "title": "KAN-14760: the network card names its setup action and keeps the selected row"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+        "title": "KAN-14760: a network setup action takes only the selected identity to the finder"
+      },
+      {
+        "file": "src/router/__tests__/managed-path.spec.ts",
+        "title": "KAN-14760: both the setup shortcut and the finding page are independent"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/searchRows.spec.ts",
+        "title": "KAN-14760: only the new printer has setup on a mixed network"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: a locally discovered setup card rechecks its private address without a service row"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: a public setup link checks each secure identity and takes just the new printer"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: a second new printer leaves the choice open and a changed identity loses its setup action"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: setup rejects another endpoint even with the same prefix and never probes a locked or foreign name"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: the setup suffix and the endpoint must agree in the same reply"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: Set up here preserves the link and only the finding page starts the one verified printer"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: a malformed suffix cannot start the only other printer"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: setup waits for consent on a plain route and rechecks before starting"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: Home checks only unsaved candidates, once per list and only with permission"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14760: a network change while another identity is pending discards the whole setup choice"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14831",
+    "saw": "A printer sharing only the public internet connection appeared idle and ready. Opening it left the person waiting for a timeout before giving misleading advice.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14831: first paint and late secure reply at width ${width}"
+      },
+      {
+        "file": "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+        "title": "KAN-14831: a fresh link checks browser access without asking to connect"
+      },
+      {
+        "file": "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+        "title": "KAN-14831: an unsaved page helps from the first render through silence, until a way answers"
+      },
+      {
+        "file": "src/mixins/__tests__/printer-entries-plain-only.spec.ts",
+        "title": "KAN-14831: an unconfirmed card goes straight to its keyed page without waiting or choosing plain access"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: a Bluetooth session or status read beats a listing, without inventing Wi-Fi"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: a blocked prompt wins over an unfinished local check"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: a locked listing has no online or attention count"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: a matching route replaces uncertainty immediately, even after silence"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: all 21 languages carry the listing and opening words"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: an unconfirmed listing is only in All and keeps its opening route"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: identity alone stays distinct from idle, and a later list needs fresh evidence"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: live account readings take precedence over a locked discovery record"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: permission and browser limits are different from a silent printer"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/reachable.spec.ts",
+        "title": "KAN-14831: a listing alone does not confirm a saved route"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ways-in.spec.ts",
+        "title": "KAN-14831: a late reply never proves this network"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/ways-in.spec.ts",
+        "title": "KAN-14831: the four sharing ranges are distinct from a normal LAN or malformed input"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14831: a live identity check belongs only to the listed endpoint and the current list"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14835",
+    "saw": "Cards lost the print when a relay reading expired. A failed name alone led to advice to switch off.",
+    "tests": [
+      {
+        "file": "e2e/control/fast-fallback-9748.spec.ts",
+        "title": "KAN-14835: relay readings age in place without replacing print controls at ${width}"
+      },
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14835: a silent name only suggests a power cycle after idle at ${width}"
+      },
+      {
+        "file": "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+        "title": "KAN-14835: Wi-Fi guidance after %s"
+      },
+      {
+        "file": "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
+        "title": "KAN-14835: newer local work vetoes an older idle observation and vice versa"
+      },
+      {
+        "file": "src/components/printers/__tests__/HomeCard.spec.ts",
+        "title": "KAN-14835: keeps old %s readings and controls together"
+      },
+      {
+        "file": "src/components/printers/__tests__/HomeCard.spec.ts",
+        "title": "KAN-14835: loss after a %s report keeps print actions and the offline detail"
+      },
+      {
+        "file": "src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts",
+        "title": "KAN-14835: no Start action when %s"
+      },
+      {
+        "file": "src/components/printers/__tests__/PrinterTileCard.control-gate.spec.ts",
+        "title": "KAN-14835: no quick Start for an aged idle reading"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: a failed poll retains the last successful %s observation"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: each language names the four last states with a place for age"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: idle eligibility ends at thirty seconds between page ticks"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: keeps the dated %s reading at the relay boundary"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: missing state and invalid dates never imply idle"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: neither a stale idle read nor a connection without job status permits printing"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: no online claim from stale or failed relay, only dated jobs"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14835: relay progress and both old heaters survive without a filename"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/saved-secure-status.spec.ts",
+        "title": "KAN-14835: loss keeps only the last explicit idle evidence for its printer"
+      },
+      {
+        "file": "src/services/printers-page/__tests__/places.spec.ts",
+        "title": "KAN-14835: a relay expiry updates the label while holding its filter position"
+      },
+      {
+        "file": "src/views/__tests__/Printers.quickActionGate.spec.ts",
+        "title": "KAN-14835: a late Start event cannot open Jobs after the reading expires"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14831",
+    "saw": "An untried listing claimed failure, hid the offline time and could reuse old local answers.",
+    "tests": [
+      {
+        "file": "e2e/control/nearby-only-reload.spec.ts",
+        "title": "KAN-14831: Checking until the identity request fails at ${width}"
+      },
+      {
+        "file": "src/components/printers/__tests__/HomeCard.spec.ts",
+        "title": "KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and keeps its stop first"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: Offline with last seen survives a same-internet listing and local silence"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: Only a failed check turns Checking into Not reachable from here"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14831: a %s reply expires in five minutes even on a refreshed listing"
+      },
+      {
+        "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",
+        "title": "KAN-14831: no room for a local request does not count as a failed check"
+      },
+      {
+        "file": "src/views/__tests__/SignedOut.spec.ts",
+        "title": "KAN-14831: signed out HTTPS shows Checking without trying the listing"
+      },
+      {
+        "file": "src/views/__tests__/SignedOut.spec.ts",
+        "title": "KAN-14831: the signed-out list never claims local presence from an address alone"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "The finder started the only new printer without a named choice.",
+    "tests": [
+      {
+        "file": "e2e/connections/found-14760.spec.ts",
+        "title": "KAN-14760: Set up here waits for a named choice at ${width}"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: a changed identity cannot inherit a press for the same name and origin"
+      },
+      {
+        "file": "src/views/__tests__/SetupFind-14760.spec.ts",
+        "title": "KAN-14760: names and suffixes precede setup for %i secure candidates"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A page opened over the internet or Bluetooth stayed there for as long as the printer printed.",
+    "tests": [
+      {
+        "file": "e2e/connections/auto-settles-14567.spec.ts",
+        "title": "KAN-14567: repeated local drops never end a working cloud session in Auto"
+      },
+      {
+        "file": "src/components/layout/__tests__/auto-14566-14567.spec.ts",
+        "title": "KAN-14760: LAN proves itself beside the relay and takes the page over at the same moment"
+      },
+      {
+        "file": "src/components/layout/__tests__/auto-14566-14567.spec.ts",
+        "title": "KAN-14760: Bluetooth goes back to the relay when that is there again"
+      },
+      {
+        "file": "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
+        "title": "KAN-14760: Auto makes a live upgrade while %s at the usual time"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A linked printer in the same room was opened over the internet although its secure name answered at once.",
+    "tests": [
+      {
+        "file": "src/services/printer-pages/__tests__/open-fast-fallback.spec.ts",
+        "title": "KAN-14760: a name that answers after %i ms opens the printer here, however ready the relay is"
+      },
+      {
+        "file": "e2e/control/connect-direct-address-6283.spec.ts",
+        "title": "Auto, the name blocked and Muon3D there: Muon3D carries it, and the plain address is never asked (KAN-12442)"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A printer the console had lost was no longer opened over Bluetooth first once its card had something else to say.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14760: opens over Bluetooth first whatever its card has to say of it"
+      }
+    ]
+  },
+  {
+    "ticket": "KAN-14760",
+    "saw": "A saved printer that had not answered stayed at \"Not checked yet\", and one the browser must first be asked for no longer said to open it.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14760: a saved printer that did not answer at %s is not reachable from here, and not before"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14760: a saved printer still says to open it while the browser has not been asked"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/directory-nearby.spec.ts",
+        "title": "KAN-14760: a saved printer listed as locked is not called offline before anything has been tried"
+      }
+    ]
   }
 ]

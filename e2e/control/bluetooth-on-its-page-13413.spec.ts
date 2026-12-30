@@ -134,7 +134,9 @@ test('KAN-13413: a browser without Bluetooth offers the next best way first, and
 
 test('KAN-13413: a printer that can\'t be reached here is said to be that, with Bluetooth and no "Connect anyway"', async ({ page }) => {
   await onItsPage(page, MAPLE, { here: false })
-  await expect(page.getByTestId('printer-opening-insecure')).toHaveText("Maple can't be reached on this network", { timeout: 40_000 })
+  // KAN-14831, 29 Dec 2026: a printer the service lists behind the same internet connection is not said to be on this network.
+  // It "can't be reached from here", and only once this browser has tried.
+  await expect(page.getByTestId('printer-opening-insecure')).toHaveText("Maple can't be reached from here.", { timeout: 40_000 })
   await expect(page.getByTestId('bluetooth-way-connect')).toBeVisible()
   await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
   await expect(page.getByTestId('printer-opening-risk')).toHaveCount(0)

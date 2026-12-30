@@ -107,7 +107,7 @@ function tileVerdict (tile: PrinterTile, facts: QuietFacts): Verdict {
   }
   // Its own socket speaks for the printer this tab is on: see openVerdict.
   if (entry.active) return facts.open.connected ? 'idle' : 'unknown'
-  const status = statusFor(entry, facts.cloud)
+  const status = statusFor(entry, facts.cloud, facts.now)
   if (!status?.reachable || !(facts.now - status.updatedAt <= FRESH_MS)) return 'unknown'
   if (status.state && BUSY.includes(status.state)) return 'busy'
   const heat = heaters([status.extruder?.target, status.bed?.target])
