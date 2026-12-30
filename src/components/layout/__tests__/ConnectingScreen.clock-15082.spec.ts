@@ -22,8 +22,8 @@ import { bar, hasStop } from './waiting-bar'
 const page = vi.hoisted(() => ({ state: null as any }))
 vi.mock('@/services/printer-pages', async () => {
   const { default: Vue } = await import('vue')
-  page.state = Vue.observable({ active: null as string | null, missing: null, notOpened: null as unknown, reason: null, refused: null, choices: null, looking: null as string | null })
-  const target = (slug: string) => ({ kind: 'cloud', printerId: slug === 'oak-1a2b' ? 'p2' : 'p1' })
+  page.state = Vue.observable({ active: null as string | null, missing: null, notOpened: null as unknown, reason: null, refused: null, choices: null, looking: null as string | null, targetOf: null as null | ((slug: string) => unknown) })
+  const target = (slug: string) => page.state.targetOf ? page.state.targetOf(slug) : ({ kind: 'cloud', printerId: slug === 'oak-1a2b' ? 'p2' : 'p1' })
   return {
     activeSlug: () => page.state.active,
     isForeignSlug: () => false,
@@ -51,17 +51,18 @@ const SLUG = 'maple-e5ca'
 const LAN = 'https://maple.local'
 const mounted: Array<{ destroy: () => void }> = []
 
-function opening () {
-  const wrapper = shallowMount(PrinterOpening, { vuetify: new Vuetify(), propsData: { slug: SLUG } })
+function opening (slug = SLUG) {
+  const wrapper = shallowMount(PrinterOpening, { vuetify: new Vuetify(), propsData: { slug } })
   mounted.push(wrapper)
   return wrapper
 }
-function connecting () {
-  cloudState.activePrinterId = 'p1'
+function connecting (at?: { route: string, id: string | null }) {
+  cloudState.activePrinterId = at ? at.id : 'p1'
   page.state.active = SLUG
   const wrapper = shallowMount(ConnectingScreen, {
     propsData: { state: 'connecting' },
     mocks: {
+      ...(at ? { $route: { params: { printer: at.route } } } : {}),
       $store: {
         getters: { 'config/getCurrentInstance': { apiUrl: LAN }, 'config/getDisplayName': 'Maple' },
         state: Vue.observable({ socket: { connecting: true }, files: {}, config: { apiUrl: LAN } })
@@ -83,7 +84,7 @@ const advance = async (ms: number) => {
 }
 
 function reset () {
-  Object.assign(page.state, { active: null, missing: null, notOpened: null, reason: null, refused: null, choices: null, looking: null })
+  Object.assign(page.state, { active: null, missing: null, notOpened: null, reason: null, refused: null, choices: null, looking: null, targetOf: null })
   Object.assign(bluetoothWay, { key: null, phase: null })
   cloudState.printers = [] as never
   cloudState.status = {}
@@ -110,6 +111,23 @@ afterEach(() => {
 })
 
 describe('KAN-15082 one clock per open', () => {
+  it('KAN-15082: a saved printer without an id, opened by an alias: looking 10 s + connecting 10 s = the stop at 20 s', async () => {
+    const ALIAS = 'printer-192-168-1-40'
+    // Saved here, no id yet: the alias resolves to it, and the connecting screen knows it by its own slug and address.
+    page.state.targetOf = (slug: string) => slug === ALIAS || slug === SLUG ? { kind: 'local', slug: SLUG, instance: { apiUrl: LAN } } : null
+    page.state.looking = ALIAS
+    const first = opening(ALIAS)
+    const top = topBar()
+    await advance(10_000)
+    expect(hasStop(top)).toBe(false)
+    first.destroy()
+    connecting({ route: ALIAS, id: null })
+    await advance(9_900)
+    expect(hasStop(top)).toBe(false)
+    await advance(100)
+    expect(hasStop(top)).toBe(true)
+  })
+
   it('KAN-15082: looking 8 s + opening 8 s + connecting 4 s = the stop at 20 s', async () => {
     page.state.looking = SLUG
     const first = opening()

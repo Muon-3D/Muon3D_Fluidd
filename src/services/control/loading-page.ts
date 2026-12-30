@@ -19,8 +19,6 @@ export const loadingPage = Vue.observable({ count: 0, pageStands: false, waitedO
  * count left over by a screen that never cleared what it said cannot take the stop away from that page.
  */
 export function onLoadingPage (): boolean {
-  // To keep the stop away while the Bluetooth spinner turns, the last term would be:
-  // (!loadingPage.waitedOut || bluetoothWay.phase === 'connecting')
   return loadingPage.count > 0 && !loadingPage.pageStands && !loadingPage.waitedOut
 }
 

@@ -435,6 +435,7 @@ import { PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
 import { discoveryState, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { openPrinter, type StopTarget } from '@/services/control/emergency-stop'
 import { setLoadingPage, waitedFor } from '@/services/control/loading-page'
+import { printerNames } from '@/services/control/printer-names'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
 
 /**
@@ -595,10 +596,10 @@ export default class PrinterOpening extends Vue {
   said = false
 
   /** The printer, by each name this page has for it: the loading page's clock is for that printer. */
-  get clockNames (): Array<string | null | undefined> {
+  get clockNames (): string[] {
     const target = printerOnPage(this.slug)
     const id = target?.kind === 'cloud' ? target.printerId : target?.kind === 'local' ? target.instance.endpointId : null
-    return [id, this.slug]
+    return printerNames(this.slug, target?.kind === 'local' ? target.instance.apiUrl : null, id)
   }
 
   get told (): string {

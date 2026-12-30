@@ -134,6 +134,7 @@ import { activeSlug, printerPagesState } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { setLoadingPage, waitedFor } from '@/services/control/loading-page'
+import { printerNames } from '@/services/control/printer-names'
 import type { WantedPrinter } from '@/services/muon-cloud/bluetooth-way'
 import BluetoothWay from '@/components/muon-cloud/BluetoothWay.vue'
 
@@ -158,8 +159,10 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   said = false
 
   /** The printer, by each name this screen has for it: the loading page's clock is for that printer. */
-  get clockNames (): Array<string | null | undefined> {
-    return [cloudState.activePrinterId, this.activeInstance?.endpointId, activeSlug() ?? this.activeInstance?.apiUrl]
+  get clockNames (): string[] {
+    // The page's own slug first: it is the one the opening page had, whatever this printer has learned to be called since.
+    const routed = this.$route?.params?.printer
+    return printerNames(routed ?? activeSlug(), this.activeInstance?.apiUrl, cloudState.activePrinterId, this.activeInstance?.endpointId, activeSlug())
   }
 
   /**
