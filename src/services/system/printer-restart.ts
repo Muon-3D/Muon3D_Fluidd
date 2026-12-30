@@ -9,7 +9,7 @@
  * sentence that Control shows. A print is Control's question.
  * HEAT is a check it must make itself before it ships: where Control can't read
  * the temperature, System.vue (`restartPrinter`, `shutDown`) leaves that to a
- * printer that lists the component, so one that doesn't look would go off hot.
+ * printer that lists the component.
  *
  * A printer that has it lists `muon_restart` among the components in
  * `server.info`, which every page reads over every route. One without it:
@@ -164,7 +164,6 @@ export const RESTART_WORDS = {
   noAnswerLine: 'Look at the printer before you try again: it may have done it all the same.',
   connectedAgain: 'Connected again',
   connectedAgainLine: "This page can't tell whether it restarted. Look at the printer.",
-  busy: 'Not while the printer is busy. Wait until it has finished.',
   unseen: "Control can't see how hot it is. It may still be hot.",
   unseenNow: 'Control can no longer see what the printer is doing or how hot it is, so nothing was sent. Press it again.',
   startedSomething: 'The printer started something, so nothing was sent. Press it again.',
