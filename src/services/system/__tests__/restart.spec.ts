@@ -144,12 +144,19 @@ describe('System restart rows', () => {
 
 describe('a restart asked for outside the System page (KAN-13065)', () => {
   it('is taken up once, and not by a page that is opened later for something else', () => {
-    askOnSystemPage('computer', 1000)
-    expect(takeAsked(2000)).toBe('computer')
-    expect(takeAsked(2000)).toBeNull()
-    askOnSystemPage('shutdown', 1000)
-    expect(takeAsked(12_000)).toBeNull()
-    expect(takeAsked(1001)).toBeNull()
+    const walnut = (slug: string) => slug === 'walnut'
+    askOnSystemPage('computer', 'walnut', 1000)
+    expect(takeAsked(walnut, 2000)).toBe('computer')
+    expect(takeAsked(walnut, 2000)).toBeNull()
+    askOnSystemPage('shutdown', 'walnut', 1000)
+    expect(takeAsked(walnut, 12_000)).toBeNull()
+    expect(takeAsked(walnut, 1001)).toBeNull()
+    // Meant for one printer: with another one open it is dropped, not kept for later.
+    askOnSystemPage('shutdown', 'boxwood', 1000)
+    expect(takeAsked(walnut, 1001)).toBeNull()
+    expect(takeAsked(slug => slug === 'boxwood', 1002)).toBeNull()
+    askOnSystemPage('shutdown', null, 1000)
+    expect(takeAsked(() => true, 1001)).toBeNull()
   })
 })
 

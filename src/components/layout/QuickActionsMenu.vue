@@ -167,7 +167,7 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
   /** Restart asks first: on the System page while the printer is busy, otherwise in sendTypedGcode. When it is refused, say why. */
   async restart () {
     if (this.restartAsksOnSystem) {
-      askOnSystemPage('klipper')
+      askOnSystemPage('klipper', activeSlug())
       this.$router.push(scopedPath('/system', activeSlug())).catch(() => {})
       return
     }

@@ -556,7 +556,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       ? 'Not sent. The selected printer changed. Try again.'
       : this.commandControlAvailable ? '' : `Not sent. ${this.noControlReason}`
     if (this.commandRefusal) return false
-    askOnSystemPage(row)
+    askOnSystemPage(row, activeSlug())
     this.go(scopedPath('/system', activeSlug()))
     return true
   }

@@ -795,7 +795,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   @Watch('askedElsewhere', { immediate: true })
   onAskedElsewhere () {
-    const id = takeAsked()
+    const id = takeAsked(isActiveSlug)
     if (!id) return
     if (id === 'klipper' || id === 'boards') this.advancedOpen = true
     this.$nextTick(() => this.runRow(id, true))

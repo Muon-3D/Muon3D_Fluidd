@@ -6,6 +6,8 @@ import { takeAsked } from '@/services/system/restart'
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))
 
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'walnut' }))
+
 const flash = vi.hoisted(() => vi.fn())
 vi.mock('@/eventBus', () => ({ EventBus: { $emit: flash, bus: { $on: vi.fn(), $off: vi.fn(), $emit: vi.fn() } } }))
 
@@ -188,7 +190,7 @@ describe('restart', () => {
     await item(w, 'restart').trigger('click')
     await flush()
     expect(push).toHaveBeenCalledWith(expect.stringMatching(/\/system$/))
-    expect(takeAsked()).toBe('klipper')
+    expect(takeAsked(slug => slug === 'walnut')).toBe('klipper')
     expect(calls.sendTypedGcode).not.toHaveBeenCalled()
   })
 

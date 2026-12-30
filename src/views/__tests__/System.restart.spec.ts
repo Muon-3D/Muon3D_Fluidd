@@ -2209,7 +2209,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
   it.each([['klipper', 'restartKlippy'], ['boards', 'firmwareRestartKlippy']] as const)('%s asked for from elsewhere always asks here, also at rest, with its row in sight', async (row, sends) => {
     const p = printerPage()
     p.ctx.advancedOpen = false
-    askOnSystemPage(row)
+    askOnSystemPage(row, 'walnut')
     p.ctx.onAskedElsewhere()
     expect(p.ctx.advancedOpen).toBe(true)
     expect(p.ctx.question?.text).toBe('Klipper reloads its settings.')
@@ -2412,6 +2412,14 @@ describe('KAN-15200: a yes is for what its question said', () => {
         expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
       })
     })
+  })
+
+  it('what was asked for elsewhere for one printer is dropped when another one is open', () => {
+    const p = printerPage()
+    askOnSystemPage('shutdown', 'boxwood')
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.question).toBeNull()
+    expect(hostPower.asked).toBeNull()
   })
 
   describe('"Shut down now" while the printer cools and is busy', () => {

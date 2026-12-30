@@ -268,7 +268,7 @@ describe('palette command safety', () => {
     for (const command of [stale, (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!]) {
       expect(await command.run()).toBe(true)
       expect(go.mock.calls.at(-1)![0]).toMatch(/\/system$/)
-      expect(takeAsked()).toBe(row)
+      expect(takeAsked(slug => slug === 'hazel-1234')).toBe(row)
     }
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
     for (const sent of [SocketActions.printerRestart, SocketActions.printerFirmwareRestart, SocketActions.machineReboot, SocketActions.machineShutdown]) expect(sent).not.toHaveBeenCalled()
@@ -319,15 +319,15 @@ describe('palette command safety', () => {
     expect(await command.run()).toBe(true)
     expect(go).toHaveBeenCalledTimes(1)
     expect(go.mock.calls[0][0]).toMatch(/\/system$/)
-    expect(takeAsked()).toBe(row)
-    expect(takeAsked(), 'asked for once').toBeNull()
+    expect(takeAsked(slug => slug === 'hazel-1234')).toBe(row)
+    expect(takeAsked(() => true), 'asked for once').toBeNull()
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
     expect(SocketActions.machineReboot).not.toHaveBeenCalled()
     expect(SocketActions.machineShutdown).not.toHaveBeenCalled()
     // The right to control it went since the list was drawn.
     wrapper.vm.$store.getters['auth/getAuthenticated'] = false
     expect(await command.run()).toBe(false)
-    expect(takeAsked()).toBeNull()
+    expect(takeAsked(() => true)).toBeNull()
     wrapper.destroy()
   })
 })
