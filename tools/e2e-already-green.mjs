@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-export const SHARDS = 9
+export const SHARDS = 11
 export const SUMMARY = 'Playwright (desktop + phone)'
 
 /** `get(path)`: the repository's API. Returns { skip, line }. Throws when an answer cannot be read. */

@@ -72,6 +72,8 @@ for (const [width, height] of sizes) {
       await whole(stop)
       await stop.tap()
       await expect(page.getByTestId('stop-notice')).toBeVisible()
+      // The menu stays open for a moment after a stop (close-on-stop.ts), and the notice makes its room between two menus.
+      await expect(stop).toBeHidden()
       await enlarge(page)
       await dots.tap()
       await whole(stop)

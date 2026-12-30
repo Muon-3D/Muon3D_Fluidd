@@ -87,7 +87,7 @@ it.each([1, 2])('KAN-14760: names and suffixes precede setup for %i secure candi
   const choices = [fresh, { ...fresh, id: 'cd'.repeat(32) }].slice(0, count)
   find.mockResolvedValueOnce(choices)
   const page = shallowMount(SetupFind, {
-    mocks: { $route: { name: 'setup-find', fullPath: '/setup/find', query: {} } }
+    mocks: { $route: { name: 'setup-find', fullPath: '/setup/find', query: {} }, $router: { push } }
   })
   await flush()
   expect(push).not.toHaveBeenCalled()

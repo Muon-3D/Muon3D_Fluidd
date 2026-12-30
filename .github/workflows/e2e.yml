@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Cheap gate (PRs only): the nine shards below start only after lint and the type check pass, so a
-  # PR that does not lint or compile no longer spends nine runners (lint added in KAN-10047). Skipped on develop pushes (the
+  # Cheap gate (PRs only): the eleven shards below start only after lint and the type check pass, so a
+  # PR that does not lint or compile no longer spends eleven runners (lint added in KAN-10047). Skipped on develop pushes (the
   # shards still run there exactly as before) and on draft PRs.
   gate:
     name: Lint and type check (E2E gate)
@@ -73,7 +73,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   e2e:
-    name: Playwright shard ${{ matrix.shard }}/9
+    name: Playwright shard ${{ matrix.shard }}/11
     needs: [gate, tree]
     # Draft PRs skip. On a develop push the gate is skipped, which counts as fine here.
     if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.tree.outputs.skip != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
       NODE_OPTIONS: --experimental-websocket
       PYTHON: python3
@@ -130,8 +130,8 @@ jobs:
             timeout 300 npx playwright install --with-deps chromium
           fi
 
-      - name: Run e2e (shard ${{ matrix.shard }}/9)
-        run: npx playwright test -c e2e/playwright.config.ts --shard=${{ matrix.shard }}/9 --reporter=blob,github
+      - name: Run e2e (shard ${{ matrix.shard }}/11)
+        run: npx playwright test -c e2e/playwright.config.ts --shard=${{ matrix.shard }}/11 --reporter=blob,github
 
       - name: Upload blob report
         if: always()
