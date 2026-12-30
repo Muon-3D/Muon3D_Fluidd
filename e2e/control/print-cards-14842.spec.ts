@@ -125,6 +125,46 @@ for (const width of [320, 390, 768, 1440]) {
   })
 }
 
+test('a low page gets the row of links, keeps it while only the height changes, and chooses again at a new width', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the sizes are set here')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await printers(page)
+  await open(page)
+  const links = page.locator('.print-card')
+  /** All four, each high enough for a finger, and nothing over it. */
+  const reachable = async () => {
+    await expect(links).toHaveCount(4)
+    for (const link of await links.all()) {
+      await link.scrollIntoViewIfNeeded()
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      expect(await link.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      })).toBe(true)
+    }
+    await page.evaluate(() => window.scrollTo(0, 0))
+  }
+  const size = async (width: number, height: number, small: boolean) => {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(300)
+    await expect(page.locator('.print-cards[data-small]')).toHaveCount(small ? 1 : 0)
+  }
+  const heading = () => page.getByTestId('page-title').boundingBox()
+
+  await size(320, 568, true)
+  await expect(page.getByTestId('links-size')).toHaveCount(0)
+  await reachable()
+  const before = await heading()
+  await size(320, 800, true)
+  expect(await heading()).toEqual(before)
+
+  await size(390, 844, false)
+  await expect(page.getByTestId('links-size')).toBeVisible()
+  await reachable()
+  await size(844, 390, true)
+  await size(844, 800, true)
+})
+
 test('the pictures take their place without moving the page, play once, and then ask for no frame', async ({ page }) => {
   await countFrames(page)
   await printers(page)

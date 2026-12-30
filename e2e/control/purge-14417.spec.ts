@@ -54,12 +54,17 @@ for (const [width, height] of [[1180, 620], [390, 844]]) {
     await page.goto('/src/dev/m1-stage/index.html?play=nothing&bare=1&loop=0')
     await page.evaluate(() => window.m1Stage.ready)
 
-    /** Pixels in the colour of the filament, teal, on a short stretch across the two passes at each place. */
-    const teal = async () => {
+    const segments = () => page.evaluate(() => window.m1Stage.sync.trace.count)
+    /**
+     * Pixels in the colour of the filament, teal, on a short stretch across the two passes at each place, in one picture,
+     * which is returned too. `taken` is read as soon as the picture is taken, before the pixels are counted.
+     */
+    const teal = async <T = undefined>(taken?: () => Promise<T>) => {
       const spots = await page.evaluate(() => [150, 160, 170, 180].flatMap(x => [0.9, 1.7, 2.5].map(y =>
         window.m1Stage.viewer.project({ x: x - 100, y: -69.5 - 0.45, z: y - 90 }))))
-      const shot = (await page.screenshot()).toString('base64')
-      return page.evaluate(async ({ shot, spots }) => {
+      const picture = await page.screenshot()
+      const at = await taken?.() as T
+      const pixels = await page.evaluate(async ({ shot, spots }) => {
         const image = new Image()
         image.src = `data:image/png;base64,${shot}`
         await image.decode()
@@ -76,30 +81,31 @@ for (const [width, height] of [[1180, 620], [390, 844]]) {
           for (let i = 0; i < d.length; i += 4) if (d[i + 1] - d[i] > 45 && d[i + 2] - d[i] > 30) n++
         }
         return n
-      }, { shot, spots })
+      }, { shot: picture.toString('base64'), spots })
+      return { pixels, picture, at }
     }
 
     await expect.poll(() => page.evaluate(() => window.m1Stage.frames())).toBeGreaterThan(0)
     await page.waitForTimeout(1500)
-    const segments = () => page.evaluate(() => window.m1Stage.sync.trace.count)
     const before = await teal()
     expect(await segments()).toBe(0)
-    await info.attach('before', { body: await page.screenshot(), contentType: 'image/png' })
+    await info.attach('before', { body: before.picture, contentType: 'image/png' })
     await page.evaluate(() => window.m1Stage.play('purge'))
     await expect.poll(() => page.evaluate(() => window.m1Stage.look()?.watch?.amount ?? 0), { timeout: 30_000 }).toBeGreaterThan(0.95)
     // During it: both wide passes are down, and the head is still under them.
     await expect.poll(segments, { timeout: 30_000 }).toBeGreaterThan(80)
-    expect(await page.evaluate(() => window.m1Stage.sync.clips.last?.purging)).toBe(true)
-    await info.attach('during', { body: await page.screenshot(), contentType: 'image/png' })
-    // Looked at once, not waited for: when the head has left, the line shows however it is drawn.
-    const during = await teal()
-    expect(await segments(), 'the purge was still going on').toBeLessThan(218)
-    expect(during).toBeGreaterThan(before + 30)
+    // Looked at once, not waited for: when the head has left, the line shows however it is drawn. One picture, and what
+    // says that the purge was still going on is read right after it: without a graphics chip the purge is soon over.
+    const during = await teal(() => page.evaluate(() => ({ segments: window.m1Stage.sync.trace.count, purging: window.m1Stage.sync.clips.last?.purging })))
+    await info.attach('during', { body: during.picture, contentType: 'image/png' })
+    expect(during.at.purging).toBe(true)
+    expect(during.at.segments, 'the purge was still going on').toBeLessThan(218)
+    expect(during.pixels).toBeGreaterThan(before.pixels + 30)
     // After it: back where it looked from before, and the line stays.
     await expect.poll(() => page.evaluate(() => window.m1Stage.look()?.watch ?? null), { timeout: 60_000 }).toBeNull()
     await page.waitForTimeout(1500)
     await info.attach('after', { body: await page.screenshot(), contentType: 'image/png' })
-    await expect.poll(teal, { timeout: 15_000 }).toBeGreaterThan(before + 30)
+    await expect.poll(async () => (await teal()).pixels, { timeout: 15_000 }).toBeGreaterThan(before.pixels + 30)
     expect(await segments()).toBeGreaterThan(100)
   })
 }

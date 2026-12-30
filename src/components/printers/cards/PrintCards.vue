@@ -284,6 +284,7 @@ export default class PrintCards extends Vue {
     }
 
     .print-card {
+      min-height: 44px;
       align-items: center;
       justify-content: center;
       gap: 8px;

@@ -8,6 +8,8 @@ export interface SetupTarget {
   id: string
   name: string
   origin: string
+  /** The four characters its own set-up page is named by, '' when it said none. */
+  suffix: string
 }
 
 /** KAN-14760: the QR prefix narrows the search. Only the full id and setup state from the same reply qualify. */
@@ -51,7 +53,8 @@ export async function findNewPrinters (prefix: string, signal?: AbortSignal, suf
     }
     if (suffix && (typeof identity?.suffix !== 'string' || identity.suffix.toLowerCase() !== suffix.toLowerCase())) return null
     Vue.set(p, 'setup', setup)
-    return { id, name: p.name, origin }
+    const said = typeof identity?.suffix === 'string' && /^[0-9a-f]{4}$/i.test(identity.suffix) ? identity.suffix.toLowerCase() : ''
+    return { id, name: p.name, origin, suffix: said }
   }))
   // Another identity may have kept us waiting through a network or account change.
   if (signal?.aborted || list !== discoveryState.cloud) return []

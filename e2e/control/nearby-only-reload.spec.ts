@@ -504,7 +504,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
 
   // A card opens its own page with or without browser support for a local address.
   for (const mode of ['unsupported', 'granted'] as const) {
-    test(`KAN-14760: pressing a saved card opens its page with local access ${mode}`, async ({ page, account }) => {
+    test(`KAN-14760: pressing a saved card opens its page with local access ${mode}`, async ({ page, account, browserName }) => {
+      test.skip(mode === 'granted' && browserName !== 'chromium', 'Only Chromium has a plain address from https')
       account.printers = []
       if (mode === 'granted') await atItsAddress(page)
       else await lna(page, mode, IP)
@@ -528,7 +529,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     })
   }
 
-  test('its page opened directly, the list of this network not read: no line says the printer cannot be reached, and a press sends the stop', async ({ page, account }) => {
+  test('its page opened directly, the list of this network not read: no line says the printer cannot be reached, and a press sends the stop', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
     account.printers = []
     await lna(page, 'unsupported', IP)
     await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
@@ -556,6 +558,35 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await pressStop(page)
       await expectStopSent(page, arrived, IP)
       expect(replies).toEqual([])
+    } finally {
+      release()
+    }
+  })
+  // In every browser: the same page, where nothing at all gets out. The press must be answered in words, never "stopped".
+  test('KAN-14760: its page opened directly and nothing can leave: a press never says Stopped, and says what to do', async ({ page, account }) => {
+    account.printers = []
+    await lna(page, 'unsupported', IP)
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0, held })
+    await savedHere(page, NAME)
+    await page.routeWebSocket(new RegExp(`^wss?://(${IP.replace(/\./g, '\\.')}|${SECURE.replace(/\./g, '\\.')})[:/]`), socket => socket.close())
+    try {
+      await page.goto(`${HOSTED}/${SLUG}`)
+      await expect(headerStop(page)).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByTestId('printer-opening')).toContainText("its secure connection hasn't answered yet", { timeout: 30_000 })
+      // From here only the page's own files are served: nothing reaches a printer or the service.
+      await page.route(url => !url.href.startsWith(HOSTED), route => route.abort())
+      await pressStop(page)
+      const notice = page.getByTestId('stop-notice')
+      // After 2 s: on its way, and what to do already.
+      await expect(notice).toContainText(/(nothing sent yet|not confirmed yet)\. Still trying\./i, { timeout: 4000 })
+      await expect(notice).toContainText("Stop it on the printer's screen, or unplug it.")
+      await expect(notice).not.toContainText(/stopped/i)
+      // After 6 s: given up, in words.
+      await expect(notice).toContainText(/The stop did NOT reach Boxwood( 367a)?\./, { timeout: 12_000 })
+      await expect(notice).toContainText('Control has given up on this stop. It will not be sent later.')
+      await expect(notice).not.toContainText(/stopped/i)
     } finally {
       release()
     }

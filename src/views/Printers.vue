@@ -105,7 +105,8 @@
       <print-cards
         v-if="v3"
         :page="page"
-        :small="linksSmall"
+        :small="linksSmall || lowPage"
+        :class="{ 'print-cards--low': lowPage }"
       />
 
       <printers-header
@@ -116,7 +117,7 @@
         :bluetooth-off="bluetoothOff"
         :connecting="bluetoothBusy"
         :bluetooth-why="bluetoothWhy"
-        :links="v3 ? (linksSmall ? 'small' : 'full') : ''"
+        :links="v3 && !lowPage ? (linksSmall ? 'small' : 'full') : ''"
         @toggle-links="setLinksSmall(!linksSmall)"
         @update:view="setView"
         @connect-bluetooth="onConnectOverBluetooth"
@@ -572,6 +573,8 @@ const CLOUD_LIST_GRACE_MS = 1500
 const VIEW_KEY = 'muon3d.printers.view'
 /** 'small' once the person has shrunk the cards above the printers to a row of links. */
 const LINKS_KEY = 'muon3d.printers.links'
+/** A page lower than this has no room for the cards: its printers' menus, and their stop, would start below the fold. */
+const LOW_PAGE_PX = 600
 
 function readLinksSmall (): boolean {
   try {
@@ -635,6 +638,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   unlinking = false
   view: View = readView()
   linksSmall = readLinksSmall()
+  /**
+   * Read once as the page opens, and again only when its width changes (a phone turned). A browser bar that slides away
+   * or a keyboard changes the height alone, and must not move things under a finger.
+   */
+  lowPage = window.innerHeight < LOW_PAGE_PX
+  private pageWidth = window.innerWidth
   stopPresence: (() => void) | null = null
   skeletonDelayPassed = false
   /**
@@ -707,7 +716,14 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return typeof id === 'string' && /^[0-9a-f]{64}$/i.test(id) ? id.toLowerCase() : null
   }
 
+  onPageResize () {
+    if (window.innerWidth === this.pageWidth) return
+    this.pageWidth = window.innerWidth
+    this.lowPage = window.innerHeight < LOW_PAGE_PX
+  }
+
   created () {
+    window.addEventListener('resize', this.onPageResize)
     const queryView = parseViewQuery(this.$route?.query?.view)
     if (queryView) this.view = queryView
     if (this.v3) {
@@ -736,6 +752,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   beforeDestroy () {
     this.gone = true
+    window.removeEventListener('resize', this.onPageResize)
     window.clearTimeout(this.skeletonDelay)
     window.clearTimeout(this.holdTimer)
     window.clearTimeout(this.foundTimeout)
@@ -1456,6 +1473,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     padding: 12px 0 40px;
     color: var(--m3d-text);
   }
+
+  // On a low page the row of links takes as little from the printers below it as it can.
+  .printers > .print-cards--low { margin: -12px 0 -24px; }
 
   .printers--holding ::v-deep [data-tid^="printer-tile-"],
   .printers--holding ::v-deep [data-tid="printing-now"],

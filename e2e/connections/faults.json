@@ -1031,7 +1031,7 @@
       },
       {
         "file": "src/views/__tests__/SetupFind-14760.spec.ts",
-        "title": "KAN-14760: Set up here preserves the link and only the finding page starts the one verified printer"
+        "title": "KAN-14760: Set up here preserves the link and only the finding page hands over the one verified printer"
       },
       {
         "file": "src/views/__tests__/SetupFind-14760.spec.ts",
@@ -1039,7 +1039,7 @@
       },
       {
         "file": "src/views/__tests__/SetupFind-14760.spec.ts",
-        "title": "KAN-14760: setup waits for consent on a plain route and rechecks before starting"
+        "title": "KAN-14760: the finder hands over, and no set-up request ever leaves it (%s)"
       },
       {
         "file": "src/services/muon-setup/__tests__/find-14760.spec.ts",

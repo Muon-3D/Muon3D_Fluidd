@@ -266,8 +266,9 @@ lookup leaves reachability unknown. Explicit reads stay independent.
 On Home, a missing account link alone says nothing about setup. Use the identity's setup state.
 Automatic checks require local permission already granted. The hosted setup link opens the finder
 on request. Its QR hint only filters candidates. Even one match waits for a press showing the name and
-last four characters of its ID. Check the whole endpoint ID and origin again before starting setup.
-Ask before using an unencrypted connection. The printer's own setup page stays local.
+last four characters of its ID. Check the whole endpoint ID and origin again, then hand over to
+`/printers/new/<four characters>`. The finder sends no set-up request. A printer heard over Bluetooth
+opens the Bluetooth sheet instead, where the characters are compared. The printer's own setup page stays local.
 
 ## The suite
 
@@ -335,6 +336,19 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-14760, `nearby-only-reload.spec.ts`, allowed by h-cos: "KAN-14760: pressing a saved card opens its page with local access ${mode}"
+  (the granted case) and "its page opened directly, the list of this network not read: no line says the printer cannot be
+  reached, and a press sends the stop" now run in Chromium only, as only Chromium has a plain address from https. The skip
+  has the words of the file's neighbours; the guard reads it as also naming "a printer with no certificate: its address only
+  when the button is pressed", which is unchanged. In exchange a new case runs in every browser: the same page where
+  nothing can leave answers a press with words that it is not confirmed or did not go out, the advice for the printer's
+  own screen, and never "stopped".
+
+- KAN-14760, `found-14760.spec.ts`, "just the new printer offers setup and its card starts that printer" and "Set up here
+  waits for a named choice", allowed by h-cos: "the finder hands over, zero set-up requests from it". Both now end on
+  `/printers/new/<four characters>` with no set-up request, where they expected setup requests to the secure name. The
+  unit cases in `SetupFind-14760.spec.ts` follow; the unencrypted consent case goes, as the finder sends nothing.
 
 - KAN-14952 (with KAN-14924), `bluetooth-signed-out.spec.ts`, "Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi
   setup for a new printer" and "a printer that has never been set up opens the Bluetooth sheet and its code check, signed
