@@ -487,7 +487,8 @@ describe('a chosen printer', () => {
     const wrapper = mountPage({ id: '8987', printer: CHOSEN })
     await settled(wrapper)
     await settled(wrapper)
-    expect(wrapper.find('[data-tid="new-printer-other-there"]').exists()).toBe(true)
+    // The link names the other printer: the words are about the link, not about the address.
+    expect(wrapper.find('[data-tid="new-printer-other-there"]').text()).toBe("This link is for another printer. Open the set-up from the printer's own card or screen.")
     expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
     expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
     expect((wrapper.vm as any).wayClient).toBeNull()

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
 import PrintCards from '../PrintCards.vue'
 import PrintersHeader from '../../PrintersHeader.vue'
@@ -8,7 +8,10 @@ import { isOffline } from '../../../../../vite.config.startup'
 
 const draw = () => shallowMount(PrintCards, { propsData: { page: {} }, mocks: { $vuetify: { theme: { dark: true } } } })
 
-afterEach(() => localStorage.clear())
+afterEach(() => {
+  localStorage.clear()
+  vi.unstubAllGlobals()
+})
 
 describe('the cards at the top of All printers', () => {
   it('Discover, Design, Slice, Library, no Store, each a plain link that opens in a new tab', () => {
@@ -42,6 +45,23 @@ describe('the cards at the top of All printers', () => {
     const small = mount(PrintersHeader, { propsData: { links: 'small' } })
     expect(small.find('[data-tid="links-size"]').attributes('aria-label')).toBe('Expand links')
     expect(mount(PrintersHeader).find('[data-tid="links-size"]').exists()).toBe(false)
+  })
+
+  it('a zoom that changes the width chooses nothing again; a turn of the phone does, once it is not zoomed', () => {
+    const { methods } = (Printers as unknown as { options: { methods: Record<string, (this: object) => void> } }).options
+    const page = { pageWidth: 390, lowPage: false }
+    const now = (width: number, height: number, scale: number) => {
+      vi.stubGlobal('innerWidth', width)
+      vi.stubGlobal('innerHeight', height)
+      vi.stubGlobal('visualViewport', { scale })
+      methods.onPageResize.call(page)
+    }
+    now(260, 560, 1.5)
+    expect(page).toEqual({ pageWidth: 390, lowPage: false })
+    now(844, 390, 1.5)
+    expect(page).toEqual({ pageWidth: 390, lowPage: false })
+    now(844, 390, 1)
+    expect(page).toEqual({ pageWidth: 844, lowPage: true })
   })
 
   it('shrunk stays shrunk at the next visit', () => {
