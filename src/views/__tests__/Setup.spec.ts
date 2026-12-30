@@ -162,7 +162,7 @@ describe('the /setup page shell', () => {
     const wrapper = await mount()
 
     const moving = wrapper.findComponent(SetupMoving)
-    expect(moving.props('canOpen')).toBe(true)
+    expect([moving.props('canOpen'), moving.props('keyToo')]).toEqual([true, true])
     expect(button(wrapper)).toBe(false)
     moving.vm.$emit('open')
     expect(openOwn).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })

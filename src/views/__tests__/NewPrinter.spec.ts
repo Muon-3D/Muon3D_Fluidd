@@ -756,6 +756,7 @@ describe('while the printer in set-up calibrates', () => {
   ])('%s: the line, and the way to its page only where there is one', async (_, route, way) => {
     const wrapper = await open(route)
     expect(wrapper.find('[data-tid="setup-moving"]').text()).toContain('The printer may move and heat up now.')
+    expect(wrapper.find('[data-tid="setup-moving"]').text()).toContain('or switch it off at the power.')
     expect(wrapper.find('[data-tid="setup-moving-open"]').exists()).toBe(way)
     expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
   })

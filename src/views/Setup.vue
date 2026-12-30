@@ -52,6 +52,7 @@
         class="muon-setup__moving"
         :can-open="answers && !!itsPage"
         :key-open="answers"
+        key-too
         @open="openPrinterPage"
       />
 

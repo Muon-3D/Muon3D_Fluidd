@@ -474,7 +474,9 @@ test.describe('while the printer in set-up calibrates', () => {
       await servedByNewPrinter(page, printer, origin)
       await page.goto(from)
       await ready(page)
-      await expect(page.getByTestId('setup-moving')).toContainText('The printer may move and heat up now. To stop it, open the printer page.')
+      // A phone is told of no key.
+      const key = test.info().project.name === 'phone' ? '' : ' or press Ctrl+Shift+E,'
+      await expect(page.getByTestId('setup-moving')).toContainText(`The printer may move and heat up now. To stop it, open the printer page,${key} or switch it off at the power.`)
       await expect(page.getByTestId('setup-estop')).toHaveCount(0)
       await shot(page, `9-moving${path.replace(/\//g, '-')}`)
       const wide = page.viewportSize()!

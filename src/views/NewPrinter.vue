@@ -55,6 +55,7 @@
           v-if="moving"
           :can-open="answers && canOpenPrinterPage"
           :key-open="answers && !!(wayClient || wayId)"
+          key-too
           @open="openPrinterPage"
         />
 
