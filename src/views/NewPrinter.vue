@@ -43,12 +43,12 @@
         </router-link>
 
         <p
-          v-if="mismatch && !route?.other && (knownSuffix || statedSuffix)"
+          v-if="mismatch && !route?.other && thereSuffix"
           class="new-printer__mismatch"
           role="alert"
           data-tid="new-printer-mismatch"
         >
-          {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: (knownSuffix || statedSuffix).toUpperCase() }) }}
+          {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: thereSuffix.toUpperCase() }) }}
         </p>
 
         <setup-moving
@@ -474,7 +474,23 @@ export default class NewPrinter extends Vue {
   /** The link is for another printer than the one that answered. */
   get mismatch (): boolean {
     return !!this.route?.other || (this.knownSuffix !== '' && this.knownSuffix.toLowerCase() !== this.id.trim().toLowerCase()) ||
-      (this.originSilent && !!setupState.state && !this.ownUnnamed)
+      this.anotherAnswers || (this.originSilent && !!setupState.state && !this.ownUnnamed)
+  }
+
+  /** At this page's own address the state names another printer, whoever said there who it is before: the address can pass on. */
+  get anotherAnswers (): boolean {
+    return this.route?.kind === 'origin' && this.statedSuffix !== '' && !sameSuffix(this.statedSuffix, this.id)
+  }
+
+  /** Or it is news of the printer Control has open. The address itself says which. */
+  @Watch('anotherAnswers')
+  onAnotherAnswers (another: boolean) {
+    if (another) this.readAgain()
+  }
+
+  /** The four characters of the printer that answered. */
+  get thereSuffix (): string {
+    return this.anotherAnswers ? this.statedSuffix : this.knownSuffix
   }
 
   get hotspotSsid (): string {
@@ -545,7 +561,7 @@ export default class NewPrinter extends Vue {
   get wayClient (): SetupClient | null {
     const route = this.route
     // Another printer answers at that address: no stop from this page goes there.
-    if (!route || this.otherThere) return null
+    if (!route || this.otherThere || this.mismatch) return null
     if (route.kind === 'bluetooth') return route.lan ? setupClientFor({ kind: 'lan', ...route.lan }) : null
     // This page's own address, and the state names this printer: its stop goes there.
     if (this.ownUnnamed) return this.client
@@ -609,6 +625,8 @@ export default class NewPrinter extends Vue {
   }
 
   created () {
+    // Left by the set-up of another printer before this page: nothing at this address said it.
+    if (this.statedSuffix && !sameSuffix(this.statedSuffix, this.id)) resetSetupState()
     document.addEventListener('visibilitychange', this.comeBack)
     this.reader = window.setInterval(() => { if (!this.started) this.readAgain() }, READ_AGAIN_MS)
     return this.look()

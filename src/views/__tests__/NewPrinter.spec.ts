@@ -166,9 +166,9 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
       expect(canStart(wrapper)).toBe(true)
     })
 
-    it('a renamed printer is no mismatch: the display name is not read', async () => {
+    it('a renamed printer is no mismatch: of the name only the four characters after it count', async () => {
       vi.stubGlobal('fetch', identity({ result: { suffix: '8987', name: 'Lab 2024' } }))
-      setupState.state = { printer: { display: 'Lab 2024' }, hotspot: { ssid: 'x' } } as never
+      setupState.state = { printer: { name: 'Lab 2024', display: 'Lab 2024 · 8987' }, hotspot: { ssid: 'x' } } as never
       const wrapper = mountPage({ id: '8987' })
       await settle(wrapper)
       expect(mismatch(wrapper)).toBe(false)
@@ -741,6 +741,49 @@ describe('a state that is another printer\'s', () => {
     await settled(wrapper)
     expect(wrapper.find('[data-tid="setup-moving"]').exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'SetupStop' }).props('name')).toBe('Mallow')
+  })
+
+  // Its own address said that it is this printer, and the address passed on since.
+  it('read at the page\'s own address: says who is there, gives the stop no way, asks again, and is over when this one answers', async () => {
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    const wrapper = mountPage()
+    await settled(wrapper)
+    client.stopTarget.mockClear()
+    client.get.mockClear()
+    setupState.state = boxwood({ state: 'complete', needs_press: false })
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').text()).toMatch(/8987.*367A/)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+    setupStopForKey()!.stop()
+    expect(client.stopTarget).not.toHaveBeenCalled()
+    expect(stopState.why).toBe('unsent')
+    expect(client.get).toHaveBeenCalledTimes(1)
+
+    setupState.state = { state: 'new', driver: null, printer: { name: 'Mallow', display: 'Mallow · 8987' } } as never
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+    setupStopForKey()!.stop()
+    expect(client.stopTarget).toHaveBeenCalled()
+  })
+
+  it('left from before this page: takes nothing from it, and the stop has its way at once', async () => {
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    setupState.state = boxwood({ state: 'complete', needs_press: false })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+    expect((wrapper.vm as any).wayClient).toBe(client)
+  })
+
+  it('while this one is reached on this network: its stop keeps its way', async () => {
+    hosted.route = WAYS[1][1]
+    const wrapper = mountPage()
+    await settled(wrapper)
+    setupState.state = boxwood({ state: 'complete', needs_press: false })
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+    expect((wrapper.vm as any).wayClient).toBe(hosted.lan)
   })
 
   it('does not make this one set up already', async () => {
