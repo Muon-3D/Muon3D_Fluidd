@@ -167,7 +167,7 @@ e2e/control/nearby-only-reload.spec.ts :: KAN-14835: a silent name only suggests
 e2e/control/nearby-only-reload.spec.ts :: a locked printer says it is locked, and nothing of it is asked
 e2e/control/nearby-only-reload.spec.ts :: a printer with no certificate: its address only when the button is pressed
 e2e/control/nearby-only-reload.spec.ts :: fails: the old page, which goes away by itself when the list names it later
-e2e/control/nearby-only-reload.spec.ts :: its page opened directly, the list of this network not read: no line says the printer cannot be reached, and a press sends the stop
+e2e/control/nearby-only-reload.spec.ts :: its page opened directly, the list of this network not read: with no local network access the line says so at once, and a press still sends the stop
 e2e/control/nearby-only-reload.spec.ts :: its page opens it from the list of this network, and again after a reload, without saving it
 e2e/control/nearby-only-reload.spec.ts :: its page says so beside the stop, and a press says at once that it did not reach
 e2e/control/nearby-only-reload.spec.ts :: not open in this browser: a printer that answers the stop with an error got it, and is never said to have stopped (KAN-13413)
@@ -818,10 +818,15 @@ src/services/control/__tests__/stop-no-way.spec.ts :: "did NOT reach" holds only
 src/services/control/__tests__/stop-no-way.spec.ts :: %s for an id, as damaged saved data may give: noting who is there throws nothing, and the send goes
 src/services/control/__tests__/stop-no-way.spec.ts :: %s: "not confirmed yet", never "sent to", and it sends the same
 src/services/control/__tests__/stop-no-way.spec.ts :: %s: in doubt
+src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 %s: a plain address, the list not read yet: the line stands on first paint
+src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 a press still waits for the list: what it says and sends is as before
+src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 by ability, not by name: an older Chrome without local network access shows the line early too
+src/services/control/__tests__/stop-no-way.spec.ts :: KAN-15010 the list then gives a secure name: the words go and their room stays
 src/services/control/__tests__/stop-no-way.spec.ts :: a change of network forgets what was tried, and a question still open from before it writes nothing
 src/services/control/__tests__/stop-no-way.spec.ts :: a failure is in doubt again when the list shows the printer anew, or anything answers by its id
 src/services/control/__tests__/stop-no-way.spec.ts :: a judgement that throws costs no send: the same, at the same moments
 src/services/control/__tests__/stop-no-way.spec.ts :: a name heard by a try ends "did NOT reach"
+src/services/control/__tests__/stop-no-way.spec.ts :: a secure name already known, or a failed read: no line, also early
 src/services/control/__tests__/stop-no-way.spec.ts :: a secure name is a way until it has not answered in this session
 src/services/control/__tests__/stop-no-way.spec.ts :: a try that only asks, with no answer, does not end it
 src/services/control/__tests__/stop-no-way.spec.ts :: an answer naming its own id ends "did NOT reach", with nothing sent again

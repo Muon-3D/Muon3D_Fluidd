@@ -52,7 +52,8 @@ export default class NoWayLine extends Vue {
     if (this.looked < 0) return false
     try {
       const target = this.target()
-      return !!target && stopHasNoWay(target)
+      // Early: the line need not wait for this network's list where no plain address can be reached (KAN-15010).
+      return !!target && stopHasNoWay(target, true)
     } catch (error) {
       console.error('Emergency stop: the line beside it could not be judged', error)
       return false

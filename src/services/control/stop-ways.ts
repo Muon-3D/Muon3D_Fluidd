@@ -29,6 +29,7 @@ import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
 import { forgetFailed, triesOf } from '@/services/muon-cloud/secure-tries'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
+import { pageBlocksPrinter } from '@/util/page-blocks-printer'
 import { compareIdentity, verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { noSessionKnown } from '@/services/muon-cloud/api'
 import { postOnce } from '@/services/muon-cloud/iroh'
@@ -948,20 +949,25 @@ function wtMayWork (id: string): boolean {
 /**
  * Whether it is a fact that nothing from this page can reach `target` (KAN-14730). In doubt it is not: whatever might still get
  * there, or has not been tried, or is not known yet, says no. For words only: what is sent, and when, does not depend on it.
+ * `early`: asked for the line beside the stop only. A press never asks so, and always waits for the list of this network.
  */
-function noWay (target: StopTarget): boolean {
+function noWay (target: StopTarget, early = false): boolean {
   if (location.protocol !== 'https:' || lnaSupported() || cloudState.account) return false
   // A sign-in kept here and not refused may yet give a way, and so may one the console has not yet answered about.
   if (!cloudState.ready || !noSessionKnown()) return false
   // Until the list of this network has been read, the printer's secure name may not be known here. A read that failed, or one
   // from before the network changed, is none (KAN-14760).
-  if (!discoveryState.cloudChecked || discoveryState.cloudFailed || !discoveryState.cloudAt) return false
+  const listRead = discoveryState.cloudChecked && !!discoveryState.cloudAt
+  // Beside the stop, a browser without local network access (lnaSupported above, the check the connecting code uses) can never
+  // send from this page to a plain address, so the line need not wait for the list where every known address is plain
+  // (KAN-15010). The list corrects the line when it comes.
+  if (discoveryState.cloudFailed || (!listRead && !early)) return false
   const key = String(target.id || target.alsoBy || '')
   const id = key ? cloudState.printers.find(p => idText(p.id) === idText(key))?.id ?? key : ''
   if (id && (cloudRouteOpen(id) || backgroundBluetoothFor(id) || wantsBluetoothFor(id) || heldConnection(id) || heldLanSession(id) || wtMayWork(id))) return false
   const urls = [target.apiUrl, ...(id ? [...otherAddresses(target, id), ...listedAddresses(id)] : [])].filter(url => !!url)
   // With no address at all nothing says which ways it has.
-  return !!urls.length && urls.every(url => shutFromHere(url, id))
+  return !!urls.length && urls.every(url => (listRead || pageBlocksPrinter(url)) && shutFromHere(url, id))
 }
 
 export const stopRoutes: StopRoutes = {
