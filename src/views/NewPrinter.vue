@@ -236,6 +236,7 @@ import { lanFetch } from '@/services/muon-cloud/discovery'
 import { USE_BLUETOOTH, type EncryptedWay } from '@/services/wifi/plain-send'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
 import { holdsSetup } from '@/services/muon-setup/screen'
+import { statedSuffix } from '@/services/muon-setup/waiting'
 import { lookNearby, type NearbyPrinter } from '@/services/muon-ble/nearby'
 
 /** How often the start page asks a printer on this network again, until Start. */
@@ -310,15 +311,23 @@ export default class NewPrinter extends Vue {
   /** This page's own address is being asked whether it opens its printer's page. */
   asking = false
 
+  /**
+   * The state held, where it is this printer's: every set-up of this tab shares it, and so does the printer Control has open.
+   * One that gives no name counts where the way here has said that it leads to this printer.
+   */
+  get itsState (): SetupState | null {
+    return (this.statedSuffix ? sameSuffix(this.statedSuffix, this.id) : sameSuffix(this.knownSuffix, this.id)) ? setupState.state : null
+  }
+
   /** What of the printer's state the visit is judged by. */
   get visitFacts (): string {
-    const state = setupState.state
+    const state = this.itsState
     return `${state?.state} ${state?.needs_press} ${state?.driver?.client_id} ${setupState.local.changingWifi}`
   }
 
   @Watch('visitFacts', { immediate: true })
   onVisitFacts () {
-    this.visitIs = this.visit.see(setupState.state, setupState.local)
+    this.visitIs = this.visit.see(this.itsState, setupState.local)
   }
 
   /** This printer is set up, and not by this visit: the page is no set-up's. */
@@ -341,7 +350,7 @@ export default class NewPrinter extends Vue {
   /** While the Bluetooth sheet is up, the sheet says it. */
   get moving (): boolean {
     return !this.heldHere && !this.leaving && !this.btOpen && !this.mismatch && !this.otherThere &&
-      mayBeMoving(setupState.state)
+      mayBeMoving(this.itsState)
   }
 
   /** The printer is heard just now. */
@@ -359,10 +368,9 @@ export default class NewPrinter extends Vue {
     return this.route?.kind === 'origin' && !this.route.suffix
   }
 
-  /** The four characters in the name the state just read gives, '' where it gives none. */
+  /** The four characters in the name the state held gives, '' where it gives none. */
   get statedSuffix (): string {
-    const named = setupState.state?.printer
-    return suffixOf(named?.display) || suffixOf(named?.hostname)
+    return statedSuffix(setupState.state)
   }
 
   /**
@@ -384,7 +392,7 @@ export default class NewPrinter extends Vue {
 
   /** The printer of this link. */
   get itself (): SetupPrinter {
-    return { name: setupState.state?.printer?.name, suffix: this.id }
+    return { name: this.itsState?.printer?.name, suffix: this.id }
   }
 
   openPrinterPage () {
@@ -420,7 +428,7 @@ export default class NewPrinter extends Vue {
 
   /** The printer says its set-up is complete: nothing to start, only the way on. */
   get complete (): boolean {
-    return setupState.state?.state === 'complete'
+    return this.itsState?.state === 'complete'
   }
 
   /** The walkthrough shows: set-up started here, or the printer is already set up. */
@@ -437,7 +445,7 @@ export default class NewPrinter extends Vue {
   }
 
   get printerName (): string {
-    return (this.mismatch ? undefined : setupState.state?.printer?.name) ?? this.serial
+    return (this.mismatch ? undefined : this.itsState?.printer?.name) ?? this.serial
   }
 
   /** The printer's own page: a plain link that loads Control fresh, as /setup's "Open" does. */
@@ -674,8 +682,8 @@ export default class NewPrinter extends Vue {
   /** A page that was reloaded goes on where it was; and one set up, with only the first press of its knob missing, listens. */
   waitForPress () {
     if (this.lookup?.signal.aborted || this.started || this.route?.kind !== 'origin' || !(this.identityMatches || this.ownUnnamed)) return
-    const mine = !this.complete && holdsSetup(setupState.state, setupState.local)
-    if (!mine && !(this.complete && setupState.state?.needs_press)) return
+    const mine = !this.complete && holdsSetup(this.itsState, setupState.local)
+    if (!mine && !(this.complete && this.itsState?.needs_press)) return
     this.started = true
     this.client.start()
   }

@@ -718,3 +718,37 @@ describe('while the printer in set-up calibrates', () => {
     expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
   })
 })
+
+// One state for the whole tab: a set-up before this one leaves its last, and the printer Control has open sends its news there.
+describe('a state that is another printer\'s', () => {
+  const boxwood = (patch: object) => ({ driver: null, op: null, printer: { name: 'Boxwood', display: 'Boxwood · 367A', hostname: 'Muon-boxwood-367a' }, ...patch }) as never
+  const WAYS = [
+    ['over Bluetooth, which reads none before Start', { kind: 'bluetooth', printer: null }],
+    ['on this network', { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }]
+  ] as const
+  beforeEach(() => { vi.clearAllMocks(); resetSetupState() })
+  afterEach(() => { hosted.route = null; resetSetupState() })
+
+  it.each(WAYS)('%s: does not say that this one may move, and does not name its stop', async (_, route) => {
+    hosted.route = route
+    setupState.state = boxwood({ state: 'in_progress', cursor: 'ready' })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-moving"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'SetupStop' }).props('name')).toBe('8987')
+
+    setupState.state = { ...boxwood({ state: 'in_progress', cursor: 'ready' }) as object, printer: { name: 'Mallow', display: 'Mallow · 8987' } } as never
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-moving"]').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'SetupStop' }).props('name')).toBe('Mallow')
+  })
+
+  it('does not make this one set up already', async () => {
+    hosted.route = WAYS[1][1]
+    setupState.state = boxwood({ state: 'complete', needs_press: false })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+  })
+})

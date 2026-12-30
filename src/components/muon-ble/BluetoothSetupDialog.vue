@@ -393,7 +393,8 @@ import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupScreenPicture from '@/components/muon-setup/SetupScreenPicture.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { suffixOf } from '@/services/muon-setup/route'
+import { sameSuffix, suffixOf } from '@/services/muon-setup/route'
+import { statedSuffix } from '@/services/muon-setup/waiting'
 import { SetupVisit, mayBeMoving, normalPageFor, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -401,7 +402,7 @@ import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
 import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
 import { groupedCharacters } from '@/services/muon-setup/compare'
 import { applyState, resetSetupState, setLocal, setupState, type SetupGate } from '@/services/muon-setup/state'
-import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS } from '@/services/muon-setup/types'
+import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, type SetupState } from '@/services/muon-setup/types'
 
 type Phase = 'connecting' | 'gate' | 'compare' | 'no-code' | 'mismatch' | 'failed' | 'hotspot' | 'setup' | 'lost'
 
@@ -467,15 +468,25 @@ export default class BluetoothSetupDialog extends Vue {
   private visit = new SetupVisit()
   visitIs: SetupVisitIs = 'open'
 
+  /**
+   * The state held, where it is this printer's: every set-up of this tab shares it, and so does the printer Control has open.
+   * One that gives no name counts once this window has read the printer itself.
+   */
+  get itsState (): SetupState | null {
+    const stated = statedSuffix(setupState.state)
+    const its = suffixOf(this.printer.localName) || suffixOf(this.printer.display)
+    return (stated && its ? sameSuffix(stated, its) : this.reached) ? setupState.state : null
+  }
+
   /** What of the printer's state the visit is judged by. */
   get visitFacts (): string {
-    const state = setupState.state
+    const state = this.itsState
     return `${state?.state} ${state?.needs_press} ${state?.driver?.client_id} ${setupState.local.changingWifi}`
   }
 
   @Watch('visitFacts')
   onVisitFacts () {
-    this.visitIs = this.visit.see(setupState.state, setupState.local)
+    this.visitIs = this.visit.see(this.itsState, setupState.local)
   }
 
   get setUpAlready (): boolean {
@@ -490,7 +501,7 @@ export default class BluetoothSetupDialog extends Vue {
   /** Of the printer this window reached: nothing is carried over from one looked at before. */
   get moving (): boolean {
     if (this.setUpAlready || this.phase === 'mismatch' || !this.reached) return false
-    return mayBeMoving(setupState.state)
+    return mayBeMoving(this.itsState)
   }
 
   /** The printer is heard over this window's connection just now. */
@@ -533,12 +544,12 @@ export default class BluetoothSetupDialog extends Vue {
   private abort: AbortController | null = null
 
   get printerName (): string {
-    return setupState.state?.printer?.display || this.printer.display || this.printer.localName || 'Printer'
+    return this.itsState?.printer?.display || this.printer.display || this.printer.localName || 'Printer'
   }
 
   /** "Walnut", as the screens say it. */
   get shortName (): string {
-    return setupState.state?.printer?.name || this.printerName.split(' · ')[0]
+    return this.itsState?.printer?.name || this.printerName.split(' · ')[0]
   }
 
   get shownCode (): string {

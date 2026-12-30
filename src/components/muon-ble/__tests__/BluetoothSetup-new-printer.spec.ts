@@ -336,6 +336,24 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
+  it('takes no name and no "may move" from another printer\'s state', async () => {
+    const boxwood = { state: 'in_progress', cursor: 'ready', op: null, driver: null, rev: 9, printer: { name: 'Boxwood', display: 'Boxwood · 367A' } } as never
+    // Left by the set-up before this one.
+    setupState.state = boxwood
+    const { wrapper, tid, settle } = open(new NewPrinter())
+    const name = () => wrapper.findComponent({ name: 'SetupStop' }).props('name')
+    expect(name()).toBe('M1')
+    await settle()
+    await settle()
+    expect(name()).toBe('Mallow')
+    // News of the printer Control has open.
+    setupState.state = boxwood
+    await wrapper.vm.$nextTick()
+    expect(name()).toBe('M1')
+    expect(tid('setup-moving').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
   it('has the page form of the line name the key too', async () => {
     const printer = new NewPrinter()
     const { wrapper, settle } = open(printer)
