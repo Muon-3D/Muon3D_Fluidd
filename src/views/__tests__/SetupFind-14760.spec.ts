@@ -8,6 +8,9 @@ import { appStores } from '@/services/muon-setup/scan'
 import { findNewPrinters } from '@/services/muon-setup/find'
 import { refreshCloudNearby } from '@/services/muon-cloud/discovery'
 
+const client = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), post: vi.fn(), get: vi.fn(), claimDriver: vi.fn() }))
+vi.mock('@/services/muon-setup/route', () => ({ setupClientFor: () => client }))
+vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client, createSetupClient: () => client }))
 const ble = vi.hoisted(() => ({ supported: false, look: vi.fn(), available: vi.fn() }))
 vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: ble.look, nearbyState: { printers: [], radio: 'unknown' } }))
 vi.mock('@/services/muon-ble/webBluetooth', () => ({ bluetoothSupport: () => ({ supported: ble.supported }), bluetoothAvailable: ble.available }))
@@ -35,6 +38,8 @@ const start = async (query: object = {}) => {
   await flush()
   return page
 }
+/** Nothing of a set-up left the page: no client of its own, so no claim and no write. */
+const sentNothing = () => Object.values(client).forEach(call => expect(call).not.toHaveBeenCalled())
 beforeEach(() => {
   vi.clearAllMocks()
   ble.supported = false
@@ -124,7 +129,7 @@ it('gives three Wi-Fi steps and copies the address without claiming a connection
   expect(steps.length).toBe(3)
   expect(steps.at(0).text()).toContain("Open your phone's Wi-Fi settings")
   expect(steps.at(1).text()).toContain('the network that starts with Muon- and ends with 85ca')
-  expect(steps.at(1).text()).toContain("It's on the printer's screen")
+  expect(steps.at(1).text()).toContain("Join it only if the printer's screen shows this name. A new printer has no password. If yours asks for one, it's on the screen.")
   expect(steps.at(2).text()).toContain("Set-up opens by itself. If it doesn't, open 10.42.0.1")
   await steps.at(2).get('button').trigger('click')
   expect(writeText).toHaveBeenCalledWith('10.42.0.1')
@@ -133,44 +138,100 @@ it('gives three Wi-Fi steps and copies the address without claiming a connection
   page.destroy()
 })
 
-it.each(['http://printer.local', 'https://printer.invalid'])('rechecks the one network answer before handoff (%s)', async origin => {
-  find.mockResolvedValue([{ ...fresh, origin }])
-  const page = await start({ p, id: '85ca' })
+it('KAN-14760: Set up here preserves the link and only the finding page hands over the one verified printer', async () => {
+  const page = mount({ p, id: '85ca' })
+  expect(page.text()).toContain('Set up in this browser')
+  expect(find).not.toHaveBeenCalled()
+  find.mockResolvedValue([fresh])
+  await page.get(browser).trigger('click')
+  await flush()
   expect(find).toHaveBeenCalledWith(p, expect.any(AbortSignal), '85ca')
+  expect(push).not.toHaveBeenCalled()
   expect(page.get('h1').text()).toBe('Set up Osprey')
   expect(page.text()).toContain('Join Muon-osprey-85ca')
   expect(page.text()).not.toContain('Which one')
-  expect(push).not.toHaveBeenCalled()
   expect(page.get(lan).text()).toBe("It's already on your network: go on")
   await page.get(lan).trigger('click')
   await flush()
+  // The set-up page is told where it answered and by which full id, before it is opened.
   expect(find).toHaveBeenLastCalledWith(fresh.id, expect.any(AbortSignal))
-  expect(note.mock.calls).toEqual([[origin, fresh.suffix, fresh.id]])
+  expect(note.mock.calls).toEqual([[fresh.origin, fresh.suffix, fresh.id]])
   expect(push.mock.calls).toEqual([[{ path: '/printers/new/85ca', query: { p: fresh.id } }]])
   expect(note.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0])
   page.destroy()
 })
 
-it('asks which printer only for multiple answers and respects the choice', async () => {
-  const second = { ...fresh, name: 'Walnut', id: 'cd'.repeat(32), suffix: '1234' }
-  find.mockResolvedValueOnce([fresh, second]).mockResolvedValueOnce([second])
-  const page = await start()
-  expect(page.text()).toContain('Which one is yours?')
-  const choices = page.findAll('[data-tid="setup-choice"]')
-  expect(choices.length).toBe(2)
-  expect(choices.at(1).text()).toContain('Walnut')
-  await choices.at(1).trigger('click')
+it.each(['http://printer.local', 'https://printer.invalid'])('KAN-14760: the finder hands over, and no set-up request ever leaves it (%s)', async origin => {
+  find.mockResolvedValue([{ ...fresh, origin }])
+  const page = await start({ p })
+  expect(page.text()).not.toContain('without encryption')
+  await page.get(lan).trigger('click')
   await flush()
-  expect(push).toHaveBeenCalledWith({ path: '/printers/new/1234', query: { p: second.id } })
+  expect(push).toHaveBeenCalledOnce()
+  expect(note).toHaveBeenCalledWith(origin, fresh.suffix, fresh.id)
+  expect(page.findComponent({ name: 'SetupWifiSteps' }).exists()).toBe(false)
+  sentNothing()
+  page.destroy()
+  sentNothing()
+})
+
+it.each([{}, { id: 'bad', p }, { id: '6666' }])('names a printer the code does not name only on its own button (%j)', async query => {
+  find.mockResolvedValue([{ ...fresh, name: 'Walnut', suffix: '6666' }])
+  const page = await start(query)
+  expect(page.get('h1').text()).toBe('Set up your M1')
+  expect(page.get(lan).text()).toBe('Walnut · 6666 is on your network: go on')
+  const join = page.findAll('ol li').at(1).text()
+  expect(join).not.toMatch(/walnut/i)
+  expect(join.includes('ends with 6666')).toBe('id' in query && query.id === '6666')
+  await page.get(lan).trigger('click')
+  await flush()
+  expect(push).toHaveBeenCalledWith({ path: '/printers/new/6666', query: { p: fresh.id } })
   page.destroy()
 })
 
-it('keeps the hotspot way when the printer names no setup page', async () => {
+it('writes a name in a choice only when it is a printer\'s name', async () => {
+  find.mockResolvedValue([{ ...fresh, name: 'Osprey · 85CA (yours)', suffix: '6666' }, { ...fresh, id: 'cd'.repeat(32), name: 'walnut', suffix: '1234' }])
+  const page = await start()
+  expect(page.findAll('[data-tid="setup-choice"]').wrappers.map(choice => choice.text())).toEqual(['M1 · 6666', 'Walnut · 1234'])
+  page.destroy()
+})
+
+it.each([1, 2])('KAN-14760: names and suffixes precede setup for %i secure candidates', async count => {
+  const choices = [fresh, { ...fresh, name: 'Walnut', id: 'cd'.repeat(32), suffix: '1234' }].slice(0, count)
+  find.mockResolvedValueOnce(choices)
+  const page = await start()
+  expect(push).not.toHaveBeenCalled()
+  expect(page.text().includes('Which one is yours?')).toBe(count > 1)
+  const buttons = page.findAll(count > 1 ? '[data-tid="setup-choice"]' : lan)
+  expect(buttons.length).toBe(count)
+  choices.forEach((target, i) => expect(buttons.at(i).text()).toContain(target.name + ' · ' + target.suffix.toUpperCase()))
+  const chosen = choices[count - 1]
+  find.mockResolvedValueOnce([chosen])
+  await buttons.at(count - 1).trigger('click')
+  await flush()
+  expect(find).toHaveBeenLastCalledWith(chosen.id, expect.any(AbortSignal))
+  expect(push.mock.calls).toEqual([[{ path: '/printers/new/' + chosen.suffix, query: { p: chosen.id } }]])
+  page.destroy()
+})
+
+it('KAN-14760: a printer that names no set-up page is set up on its own Wi-Fi', async () => {
   find.mockResolvedValue([{ ...fresh, suffix: '' }])
   const page = await start({ p })
   expect(page.find(lan).exists()).toBe(false)
   expect(page.text()).toContain('the network that starts with Muon-')
   expect(push).not.toHaveBeenCalled()
+  sentNothing()
+  page.destroy()
+})
+
+// Never widen a directed link into an automatic choice of whoever is nearby.
+it('KAN-14760: a malformed suffix cannot start the only other printer', async () => {
+  find.mockResolvedValue([fresh])
+  const page = await start({ id: 'bad' })
+  expect(push).not.toHaveBeenCalled()
+  expect(page.get('h1').text()).toBe('Set up your M1')
+  expect(page.get(lan).text()).toBe('Osprey · 85CA is on your network: go on')
+  sentNothing()
   page.destroy()
 })
 
@@ -185,14 +246,14 @@ it.each([{ id: 'bad', p }, { id: ['abcd'] }, { id: 'abcd', p: 'unknown' }, { p: 
   page.destroy()
 })
 
-it.each([{ id: 'ef'.repeat(32) }, { suffix: '1234' }])('never hands over a changed identity %j', async change => {
+it.each([{ id: 'ef'.repeat(32) }, { suffix: '1234' }])('KAN-14760: a changed identity cannot inherit a press for the same name and origin', async change => {
   find.mockResolvedValueOnce([fresh]).mockResolvedValueOnce([{ ...fresh, ...change }])
   const page = await start({ p })
   await page.get(lan).trigger('click')
   await flush()
   expect(push).not.toHaveBeenCalled()
   expect(note).not.toHaveBeenCalled()
-  expect(page.text()).toContain('Try again')
+  expect(page.text()).toContain("Couldn't reach the same printer. Try again.")
   page.destroy()
 })
 
@@ -205,6 +266,42 @@ it('uses the one matching recent Bluetooth sighting without a chooser', async ()
   await page.get(browser).trigger('click')
   expect(ble.look).not.toHaveBeenCalled()
   expect(page.getComponent({ name: 'BluetoothSetupDialog' }).props('wanted')).toBe(fresh.id)
+  page.destroy()
+})
+
+// What the radio says of a printer, in the names it uses today: whole, or cut short.
+it.each([
+  ['muon-m1-maple-85ca', 'Maple · 85ca', { p }, 'Set up Maple'],
+  ['muon-m1-mal85ca', 'M1 · 85ca', { p }, 'Set up your M1'],
+  ['muon-m1-maple-85ca', 'Maple · 85ca', { id: '85ca' }, 'Set up your M1']
+])('heard as %s: the title may say its name, the Wi-Fi step only its four characters', async (localName, display, query, title) => {
+  ble.supported = true
+  nearbyState.printers.push({ endpointId: fresh.id, localName, display, heardAt: Date.now() } as NearbyPrinter)
+  const page = await start(query)
+  expect(page.get('h1').text()).toBe(title)
+  const dialog = page.getComponent({ name: 'BluetoothSetupDialog' })
+  dialog.vm.$emit('input', false)
+  await flush()
+  const join = page.findAll('ol li').at(1).text()
+  expect(join).toContain('starts with Muon- and ends with 85ca')
+  expect(join).not.toMatch(/maple/i)
+  page.destroy()
+})
+
+it('takes no name from a device whose characters were not the same', async () => {
+  ble.supported = true
+  nearbyState.printers.push({ endpointId: fresh.id, localName: 'muon-m1-maple-85ca', display: 'Maple · 85ca', heardAt: Date.now() } as NearbyPrinter)
+  const page = await start({ p })
+  const dialog = page.getComponent({ name: 'BluetoothSetupDialog' })
+  dialog.vm.$emit('differed', dialog.props('printer'))
+  dialog.vm.$emit('input', false)
+  await flush()
+  expect(page.get('[role="alert"]').text()).toContain('different printer')
+  ble.look.mockResolvedValue(null)
+  await page.get('[data-tid="setup-retry"]').trigger('click')
+  await flush()
+  expect(page.get('h1').text()).toBe('Set up your M1')
+  expect(page.findAll('ol li').at(1).text()).not.toContain('85ca')
   page.destroy()
 })
 

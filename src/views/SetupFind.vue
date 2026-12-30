@@ -71,7 +71,7 @@
               data-tid="setup-choice"
               @click="choose(printer)"
             >
-              {{ $t('app.muon.setup.scan.choice', { name: printer.name, id: printer.suffix.toUpperCase() }) }}
+              {{ label(printer) }}
             </button>
           </template>
           <button
@@ -81,7 +81,7 @@
             data-tid="setup-network"
             @click="choose(target)"
           >
-            {{ $t('app.muon.setup.scan.network') }}
+            {{ proven ? $t('app.muon.setup.scan.network') : $t('app.muon.setup.scan.network_named', { printer: label(target) }) }}
           </button>
           <button
             v-if="problem"
@@ -139,7 +139,8 @@
       v-model="open"
       :printer="printer"
       :wanted="wanted"
-      @another="problem = 'different'"
+      @another="onDiffered(printer)"
+      @differed="onDiffered"
       @finished="close"
     />
   </main>
@@ -180,27 +181,43 @@ export default class SetupFind extends Vue {
   get hotspot () { return this.browsing && !this.choosing }
   get target () { return this.choices.length === 1 ? this.choices[0] : null }
 
+  /** The one answer on this network, where it has the id in the code. Any other is nobody's until the person chooses it. */
+  get proven () { return this.code.p ? this.target : null }
+
+  /** Devices that turned out to be another printer: chosen again they may be, by themselves they are no more. */
+  differed: string[] = []
+
+  onDiffered (printer: NearbyPrinter) {
+    this.problem = 'different'
+    if (printer.endpointId) this.differed.push(printer.endpointId)
+  }
+
   get heard () {
     const { p, id } = this.code
-    if ((!p && !id) || this.problem === 'different') return null
+    if (!p && !id) return null
     const matches = nearbyState.printers.filter(printer =>
-      heardRecently(printer, nearbyState.now) && this.matches(printer))
+      heardRecently(printer, nearbyState.now) && this.matches(printer) && !this.differed.includes(printer.endpointId!))
     return matches.length === 1 ? matches[0] : null
+  }
+
+  private suffixOfHeard (printer: NearbyPrinter) {
+    return suffixOf(printer.localName) || suffixOf(printer.display)
   }
 
   private matches (printer: NearbyPrinter) {
     const { p, id } = this.code
     const endpoint = printer.endpointId?.toLowerCase() ?? ''
-    const suffix = suffixOf(printer.localName) || suffixOf(printer.display)
+    const suffix = this.suffixOfHeard(printer)
     return /^[0-9a-f]{64}$/.test(endpoint) && endpoint.startsWith(p) && (!id || id === suffix)
   }
 
   // On arrival use only an identity already checked here. No discovery until the browser choice.
+  // The name comes with the id in the code, or not at all.
   get knownName () {
     const { p, id } = this.code
-    if (this.target) return setupName(this.target.name, this.target.suffix)
-    if (this.heard) return setupName(this.heard.localName, id || suffixOf(this.heard.localName))
     if (!p) return ''
+    if (this.proven) return setupName(this.proven.name, this.proven.suffix)
+    if (this.heard) return setupName(this.heard.display || this.heard.localName, this.suffixOfHeard(this.heard))
     const matches = discoveryState.cloud.filter(row => !row.linked && row.access !== 'locked' &&
       row.access !== 'yours' && row.identityCheck === 'answered' &&
       (row.setup === 'new' || row.setup === 'in_progress') && row.printerId.toLowerCase().startsWith(p) &&
@@ -213,9 +230,17 @@ export default class SetupFind extends Vue {
     return this.knownName ? this.$t('app.muon.setup.title', { name: this.knownName }) : this.$t('app.muon.setup.scan.title')
   }
 
+  /** The Wi-Fi's name as far as it is known: whole from the network, and from the code or Bluetooth its four characters. */
   get hint () {
-    const suffix = this.target?.suffix || this.code.id || suffixOf(this.heard?.localName)
-    return this.knownName && suffix ? `${this.knownName}-${suffix}` : suffix
+    const { p, id } = this.code
+    if (this.proven) return this.knownName ? `${this.knownName}-${this.proven.suffix}` : this.proven.suffix
+    return id || (p && this.heard ? this.suffixOfHeard(this.heard) : '')
+  }
+
+  label (printer: SetupTarget) {
+    const name = setupName(printer.name, printer.suffix)
+    const id = printer.suffix.toUpperCase()
+    return name ? this.$t('app.muon.setup.scan.choice', { name, id }) : this.$t('app.muon.setup.scan.choice_unnamed', { id })
   }
 
   mounted () {
@@ -399,8 +424,9 @@ export default class SetupFind extends Vue {
     letter-spacing: -0.03em;
     text-align: center;
     text-wrap: balance;
-    outline: none;
   }
+  // Where the reading starts when the page opens (tabindex -1, never tabbed to): no ring, or it reads as a field.
+  h1[tabindex]:focus, h1[tabindex]:focus-visible { outline: none; }
   h2 { font-size: 1.15rem; }
   p { color: var(--muted); }
   [role="alert"] { color: var(--ink); }

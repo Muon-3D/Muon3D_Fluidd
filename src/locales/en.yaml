@@ -949,7 +949,9 @@ app:
         close: Close set-up
         nearby: Which one is yours?
         choice: "{name} · {id}"
+        choice_unnamed: "M1 · {id}"
         network: "It's already on your network: go on"
+        network_named: "{printer} is on your network: go on"
         checking: Checking the printer…
         lost: Couldn't reach the same printer. Try again.
         bluetooth: Choose your M1 in the Bluetooth list.
@@ -969,7 +971,7 @@ app:
         other_there: "Another printer answers at that address."
       start:
         lost: "That didn't reach {name}. Try again."
-        wrong_page: Join the printer's own Wi-Fi and open set-up there.
+        wrong_page: Join the printer's own Wi-Fi, then open 10.42.0.1 there.
         hotspot: Open the set-up at 10.42.0.1
         open: Open set-up
       device:
@@ -1035,7 +1037,7 @@ app:
         join: Join {ssid}
         join_like: Join the network that starts with Muon- and ends with {end}
         join_any: Join the network that starts with Muon-
-        password: "Password: It's on the printer's screen"
+        password: "Join it only if the printer's screen shows this name. A new printer has no password. If yours asks for one, it's on the screen."
         opens: Set-up opens by itself. If it doesn't, open
         copy: Copy
         copied: Copied
