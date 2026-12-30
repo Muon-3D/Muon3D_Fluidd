@@ -45,8 +45,8 @@ describe('nearby printer state after signing out', () => {
     expect(w.get('[aria-label="Muon3D home"]').text()).toBe('Back to Control')
     expect(header.find('[data-tid=account]').exists()).toBe(false)
     await header.get('[data-tid=suite-selector]').trigger('click')
-    expect(header.findAll('[role=menuitem]').length).toBe(5)
-    expect(header.get('[data-tid=suite-item-library]').attributes('target')).toBe('_blank')
+    expect(header.findAll('[role=menuitem]').length).toBe(6)
+    expect(header.get('[data-tid=suite-item-discover]').attributes('target')).toBe('_blank')
     expect(header.get('[data-tid=suite-item-slicer]').attributes()).toMatchObject({
       href: 'https://slicer.muon3d.com/', target: '_blank', rel: 'noopener noreferrer'
     })
@@ -144,4 +144,27 @@ describe('the line after the console ended the session (KAN-2509)', () => {
     expect(readSignedOut(at + 14 * 60 * 1000)?.reason).toBe('password_changed')
     expect(readSignedOut(at + 16 * 60 * 1000)).toBeNull()
   })
+})
+
+// KAN-14831: the hosted signed-out view also gets candidates from the public connection.
+it('KAN-14831: the signed-out list never claims local presence from an address alone', async () => {
+  vi.stubGlobal('location', { protocol: 'https:', hostname: 'control.invalid' })
+  try {
+    const w = open(true)
+    await settle()
+    expect(w.get('[data-tid="signed-out-nearby"]').text()).not.toMatch(/on this network|127\./i)
+    expect(w.get('[data-tid="nearby-status"]').text()).toBe("This browser can't check")
+    w.destroy()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('KAN-14831: signed out HTTPS shows Checking without trying the listing', async () => {
+  const discovery = await import('@/services/muon-cloud/discovery')
+  const secure = vi.spyOn(discovery, 'pageIsSecure').mockReturnValue(true)
+  const permission = vi.spyOn(discovery, 'localNetworkPermission').mockResolvedValue('granted')
+  const w = open(true)
+  try {
+    await settle()
+    expect(w.get('[data-tid="nearby-status"]').text()).toBe('Not checked yet')
+  } finally { w.destroy(); secure.mockRestore(); permission.mockRestore() }
 })

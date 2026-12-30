@@ -37,7 +37,9 @@
           v-stop-on-landing
           v-stop-press="aimStop"
           class="stop-menu__stop"
+          :aria-label="words"
           data-tid="estop"
+          data-stop-row
           @click="enterPress"
           @mousedown.native.prevent
         >
@@ -59,6 +61,7 @@
 </template>
 
 <script lang="ts">
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { enterPress, type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue } from 'vue-property-decorator'
@@ -83,16 +86,23 @@ export default class StopMenu extends Vue {
 
   open = false
 
+  /** Told of a press on the stop: the menu closes a moment after the last one (close-on-stop.ts). */
+  holdOpen: () => void = () => {}
+
+  created () { this.holdOpen = closeOnStop(() => this.open, () => { this.open = false }) }
+
   /** The menu opens beside its button, not over it: the stop is never under the press that opened it (KAN-13215). */
   readonly BESIDE = BESIDE_DOTS_PX
 
-  /** The menu closes only as the stop goes: no press beside the entry closes it with nothing sent. */
+  /** The menu closes only after the stop has gone: no press beside the entry closes it with nothing sent. */
   aimStop () {
     const send = this.aim()
     return Object.assign(() => {
-      const sent = send()
-      this.open = false
-      return sent
+      try {
+        return send()
+      } finally {
+        this.holdOpen()
+      }
     }, { printer: send.printer })
   }
 

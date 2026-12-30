@@ -2,7 +2,7 @@
   <div
     v-if="state.phase !== 'idle'"
     class="stop-notice"
-    :class="[`stop-notice--${loud ? 'failed' : state.phase}`, { 'stop-notice--beside': beside }]"
+    :class="[`stop-notice--${loud ? 'failed' : state.phase}`, { 'stop-notice--beside': beside, 'stop-notice--fallback': !verdict }]"
     :role="loud ? 'alert' : 'status'"
     :aria-live="loud ? 'assertive' : 'polite'"
     data-tid="stop-notice"
@@ -16,7 +16,11 @@
       :name="state.phase === 'stopped' && !beside ? 'check' : 'alert'"
       class="stop-notice__icon"
     />
-    <div class="stop-notice__text">
+    <div
+      ref="words"
+      class="stop-notice__text"
+      :class="{ 'stop-notice__text--paired': verdict }"
+    >
       <strong>{{ said.title }}</strong>
       <span
         v-if="beside"
@@ -29,6 +33,24 @@
         data-tid="stop-also"
       >{{ also }}</span>
       <span v-if="after">{{ after }}</span>
+    </div>
+    <div
+      hidden
+      aria-hidden="true"
+      class="stop-notice__more"
+    >
+      <small v-if="secondLine">{{ secondLine }}</small>
+      <span>↕ More</span>
+    </div>
+    <div
+      v-if="verdict"
+      hidden
+      aria-hidden="true"
+      class="stop-notice__strip"
+    >
+      <b>{{ verdict }}</b>
+      <bdi v-if="state.phase !== 'none'">{{ state.printerName }}</bdi>
+      <small v-if="secondLine">{{ secondLine }}</small>
     </div>
     <button
       v-if="failed && state.why !== 'unsent'"
@@ -68,9 +90,10 @@
 <script lang="ts">
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress from '@/directives/stop-press'
+import { watchEffect } from 'vue'
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/services/control/emergency-stop'
-import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress, savedThereNow } from './stop-words'
+import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress, savedThereNow, stripVerdict } from './stop-words'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { allowsCredentialsTo } from '@/services/printer-credentials'
 
@@ -83,6 +106,7 @@ const SHOWS_MS = 6000
  */
 @Component({ directives: { stopOnLanding, stopPress } })
 export default class StopNotice extends Vue {
+  private stopWatchingRoom?: () => void
   state = stopState
   timer: number | null = null
 
@@ -98,6 +122,16 @@ export default class StopNotice extends Vue {
   /** This one has stopped, and another one its entry was once taken for has not answered (KAN-13412). */
   get beside (): boolean {
     return this.state.phase === 'stopped' && this.state.silentOther
+  }
+
+  get secondLine (): string {
+    if (this.loud) return 'Use its screen or unplug'
+    return this.beside ? 'Another printer: no answer' : ''
+  }
+
+  // A missing strip leaves the original notice text in place.
+  get verdict (): string {
+    try { return stripVerdict(this.state) } catch { return '' }
   }
 
   get title (): string {
@@ -204,7 +238,61 @@ export default class StopNotice extends Vue {
     if (this.state.phase === 'stopped' || this.state.phase === 'none') this.timer = window.setTimeout(dismissStop, SHOWS_MS)
   }
 
+  mounted () {
+    // Detached menus live under the shell. Observe only a pending change,
+    // until Vuetify releases the last layer or the notice reverses it.
+    const shell = this.$el.parentElement?.closest('.muon-shell')
+    this.watchRoom()
+    if (!shell) return
+    watchEffect(cleanup => {
+      const present = this.state.phase !== 'idle'
+      if (shell.hasAttribute('data-notice-room') === present) return
+      const pending = new MutationObserver(sync)
+      function sync () {
+        if (shell?.querySelector('.v-dialog--active, .menuable__content__active, .home-card-menu[data-pinned]')) return
+        pending.disconnect()
+        shell?.toggleAttribute('data-notice-room', present)
+      }
+      cleanup(() => pending.disconnect())
+      pending.observe(shell, { subtree: true, childList: true, attributeFilter: ['class', 'data-pinned'] })
+      sync()
+    })
+  }
+
+  updated () { this.watchRoom() }
+
+  @Watch('$route.fullPath')
+  onPageChange () {
+    if (this.$refs.words) (this.$el as HTMLElement).style.removeProperty('--notice-space')
+    this.watchRoom()
+  }
+
+  watchRoom () {
+    this.stopWatchingRoom?.()
+    this.stopWatchingRoom = undefined
+    const words = this.$refs.words as HTMLElement | undefined
+    if (!words || typeof ResizeObserver === 'undefined') return
+    const notice = this.$el as HTMLElement
+    const fit = () => {
+      if (getComputedStyle(notice).display !== 'grid') return
+      // Use the page position so scrolling doesn't move the buttons under a press.
+      const first = Array.from(document.querySelectorAll('.printers .printer-more')).find(el => el.getBoundingClientRect().width)
+      const top = first?.getBoundingClientRect().top
+      notice.style.setProperty('--notice-space', top == null ? '' : Math.floor(top + window.scrollY - notice.getBoundingClientRect().top - 4) + 'px')
+      if (words.scrollHeight > words.clientHeight) notice.setAttribute('data-overflow', '')
+    }
+    const observer = new ResizeObserver(fit)
+    document.querySelectorAll('.muon-main, .printers').forEach(el => observer.observe(el))
+    for (const line of Array.from(words.children)) observer.observe(line)
+    window.addEventListener('resize', fit)
+    this.stopWatchingRoom = () => {
+      window.removeEventListener('resize', fit)
+      observer.disconnect()
+    }
+  }
+
   beforeDestroy () {
+    this.stopWatchingRoom?.()
     this.clear()
   }
 

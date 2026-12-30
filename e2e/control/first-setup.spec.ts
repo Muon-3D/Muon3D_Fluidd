@@ -270,11 +270,11 @@ test.describe('from Control on the web', () => {
     expect(printer.ask({ who: 'the same laptop on its Wi-Fi', method: 'POST', path: `${SETUP}/driver`, args: { kind: 'phone', client_id: 'x', app_setup: 1 } }).body.ok).toBe(true)
   })
 
-  test('a new printer that is heard has one entry, in its card, and one button: Set up', async ({ page }) => {
+  test('a new printer that is heard has one entry, in its card, and one button: Set up Wi-Fi', async ({ page }) => {
     await nearby(page, { advertise: true })
     const list = page.getByTestId('found-list')
     await expect(list.locator('.nearby-card')).toHaveCount(1)
-    await expect(list.locator('.nearby-card').getByTestId('found-set-up')).toHaveText('Set up')
+    await expect(list.locator('.nearby-card').getByTestId('found-set-up')).toHaveText('Set up Wi-Fi')
     await expect(list.locator('.nearby-card').locator('button.btn')).toHaveCount(1)
   })
 

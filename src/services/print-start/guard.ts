@@ -204,6 +204,8 @@ export async function guardedStart<T> (options: StartOptions<T>): Promise<StartO
     if (!held) held = await queue
     // Pressed since the start was asked for: whatever the answer says, it is older than the press.
     if (mark !== false && interruptMark() !== mark) return { kind: 'held', why: 'interrupted', message: INTERRUPTED_MESSAGE, filename: '' }
+    // A paused reply can authorise a typed M24. A suspended tab may see the reply before the timeout.
+    if (held?.why === 'paused' && late()) return { kind: 'held', why: 'unchecked', message: LATE_MESSAGE, filename: '', cause: new Error('Expired pause reading') }
     if (held) return held.why === 'printing' && options.running ? { ...held, message: options.running } : held
     if (options.still && !options.still()) {
       return { kind: 'held', why: 'changed', message: 'Nothing was started: the printer changed.', filename: '' }

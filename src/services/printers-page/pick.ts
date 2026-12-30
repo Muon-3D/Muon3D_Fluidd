@@ -23,6 +23,7 @@ export function pickable (tile: PrinterTile, intent: PickIntent = 'print'): Pick
       return { ok: false, reason: 'Connect over Bluetooth first' }
     }
   }
+  if (tile.stale || (intent === 'print' && tile.startBlocked)) return { ok: false, reason: tile.label }
   switch (tile.state) {
     case 'ready':
       return { ok: true, reason: null }
@@ -36,6 +37,7 @@ export function pickable (tile: PrinterTile, intent: PickIntent = 'print'): Pick
         : { ok: false, reason: 'Paused: choose Queue' }
     case 'error':
     case 'offline':
+    case 'unconfirmed':
     case 'unreachable':
       return { ok: false, reason: tile.label }
     case 'connecting':

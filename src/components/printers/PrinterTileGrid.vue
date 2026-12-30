@@ -238,7 +238,7 @@
       <printers-section
         v-else-if="block.found"
         :key="block.id"
-        :title="block.id === 'late' ? 'Just found nearby' : 'Nearby, not saved'"
+        :title="foundTitle(block.found, block.id === 'late')"
         :count="block.count"
         :style="sectionStyles[block.id]"
         :data-tid="block.id === 'late' ? 'found-late' : 'found'"
@@ -380,6 +380,7 @@
 </template>
 
 <script lang="ts">
+import { listingText } from '@/services/muon-cloud/listing'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { AsyncComponent } from 'vue'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -707,6 +708,11 @@ export default class PrinterTileGrid extends Vue {
 
   get homeCardsOn (): boolean {
     return this.homeGrid && !this.isPick
+  }
+
+  foundTitle ({ cards, locked, rows }: FoundParts, late: boolean) {
+    if ([...cards, ...locked, ...rows].some(t => t.entry.beside && !t.entry.lan)) return listingText('unsaved')
+    return late ? 'Just found nearby' : 'Nearby, not saved'
   }
 
   /** Found printers by how each is drawn. */

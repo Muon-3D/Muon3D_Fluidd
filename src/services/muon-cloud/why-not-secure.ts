@@ -6,6 +6,7 @@
 import { discoveryState } from './discovery'
 import { cloudState } from './state'
 import { secureNameOf } from '@/services/secure-origin/hosted'
+import { wtTargetById } from './wt-route'
 import { triesOf } from './secure-tries'
 
 export type WhyNotSecure =
@@ -22,6 +23,7 @@ export type WhyNotSecure =
    * any of its addresses: behind another router or a hotspot, or on a network that keeps devices apart.
    */
   | 'elsewhere'
+  | 'no-address'
   | 'no-certificate'
   /** The service lists no way without the name for it, and its name does not answer here. */
   | 'old-software'
@@ -39,8 +41,8 @@ export function whyNotSecure (id: string | null | undefined): WhyNotSecure {
   const want = id.toLowerCase()
   const row = discoveryState.cloud.find(p => p.printerId.toLowerCase() === want)
   if (!row) {
-    if (!discoveryState.cloudChecked) return 'pending'
     if (discoveryState.cloudFailed) return 'no-service'
+    if (!discoveryState.cloudChecked) return 'pending'
     // Emptied and not read again yet: the network has just changed.
     return discoveryState.cloudAt ? 'not-here' : 'pending'
   }
@@ -52,6 +54,7 @@ export function whyNotSecure (id: string | null | undefined): WhyNotSecure {
   if (name === 'asking' || lan === 'asking') return 'pending'
   if (row.wt) {
     if (typeof window === 'undefined' || !('WebTransport' in window)) return 'old-browser'
+    if (!wtTargetById(want)) return 'no-address'
     if (lan === 'missing') return 'page-part'
     if (!lan) return 'pending'
     return name === 'unreachable' || name === 'late' ? 'neither' : 'unknown'
@@ -100,6 +103,10 @@ export function whyWords (id: string | null | undefined, name: string): WhyWords
       fix: `Connect this device to the same network as ${name}, or use Bluetooth near the printer${orLink}.`
     }
     // Why it holds none is not known here: it may never have had one, or it could not be renewed.
+    case 'no-address': return {
+      because: 'the printer reports no usable local address for the second secure connection on this network',
+      fix: 'Connect both devices to the same network, then try again.'
+    }
     case 'no-certificate': return {
       because: 'it has no certificate for a secure connection',
       fix: 'Connect the printer to the internet, then try again.'

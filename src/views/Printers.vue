@@ -102,6 +102,12 @@
     </printers-welcome>
 
     <template v-else-if="!showWelcome">
+      <print-cards
+        v-if="v3"
+        :page="page"
+        :small="linksSmall"
+      />
+
       <printers-header
         :summary="summary"
         :view="view"
@@ -110,14 +116,17 @@
         :bluetooth-off="bluetoothOff"
         :connecting="bluetoothBusy"
         :bluetooth-why="bluetoothWhy"
+        :links="v3 ? (linksSmall ? 'small' : 'full') : ''"
+        @toggle-links="setLinksSmall(!linksSmall)"
         @update:view="setView"
         @connect-bluetooth="onConnectOverBluetooth"
-      />
-      <printers-status-strip
-        v-if="page.counts.printers || page.found.length"
-        v-model="statusFilter"
-        :items="statusStrip.items"
-      />
+      >
+        <printers-status-strip
+          v-if="page.counts.printers || page.found.length"
+          v-model="statusFilter"
+          :items="statusStrip.items"
+        />
+      </printers-header>
 
       <p
         v-if="blockedByPage"
@@ -152,6 +161,7 @@
           :thumbnail="thumbnailFor(printingNow[0])"
           :controllable="canControlPrintingNow(printingNow[0])"
           :busy="controlBusy"
+          :opening="openingKey === printingNow[0].key"
           @open="openEntry(printingNow[0].entry)"
           @pause="controlPrintingNow(printingNow[0], pausePrint)"
           @resume="controlPrintingNow(printingNow[0], resumePrint)"
@@ -169,6 +179,7 @@
             :thumbnail="thumbnailFor(tile)"
             :controllable="canControlPrintingNow(tile)"
             :busy="controlBusy"
+            :opening="openingKey === tile.key"
             @open="openEntry(tile.entry)"
             @pause="controlPrintingNow(tile, pausePrint)"
             @resume="controlPrintingNow(tile, resumePrint)"
@@ -416,7 +427,7 @@
       :network="scanNetwork || ''"
       :unfinished="unfinishedSearch"
       :whole="searchesWhole"
-      :found="page.found.length"
+      :found="page.counts.found"
       @look-nearby="addSheetOpen = false; onLookNearby()"
       @rescan="rescan"
       @address="addSheetOpen = false; instanceDialogOpen = true"
@@ -491,6 +502,7 @@ import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { sessionStamp } from '@/services/muon-cloud/api'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
+import { checkNewPrinters } from '@/services/muon-setup/find'
 import { abortSweep, discoverPrinters, discoveryState, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
@@ -502,6 +514,8 @@ import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { sinceAllPrinters } from '@/services/printer-pages/generation'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
+  canResume,
+  quickStart,
   type PrinterTile,
   type TileGroup
 } from '@/services/printers-page/model'
@@ -538,6 +552,7 @@ import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import { controlHomeV3 } from '@/services/flags'
 import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
 import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
+import PrintCards from '@/components/printers/cards/PrintCards.vue'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
@@ -555,6 +570,16 @@ const HOLD_CARDS_MS = 2000
 const FOUND_OUTLINE_MS = 6000 // SPEC 4.4
 const CLOUD_LIST_GRACE_MS = 1500
 const VIEW_KEY = 'muon3d.printers.view'
+/** 'small' once the person has shrunk the cards above the printers to a row of links. */
+const LINKS_KEY = 'muon3d.printers.links'
+
+function readLinksSmall (): boolean {
+  try {
+    return localStorage.getItem(LINKS_KEY) === 'small'
+  } catch {
+    return false
+  }
+}
 
 /**
  * The full cards, once this tab has had them: a page opened again begins with them. Waiting again, as after the press that
@@ -599,7 +624,8 @@ function readView (): View {
     PrinterDetailsDialog,
     PrinterTileGrid,
     FindPrinterPopup: () => import('@/components/printers/find/FindPrinterPopup.vue'),
-    PrintingNowCard
+    PrintingNowCard,
+    PrintCards
   }
 })
 export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
@@ -608,6 +634,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   controlBusy = false
   unlinking = false
   view: View = readView()
+  linksSmall = readLinksSmall()
   stopPresence: (() => void) | null = null
   skeletonDelayPassed = false
   /**
@@ -932,6 +959,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     }
   }
 
+  get nearbyList () {
+    return discoveryState.cloud
+  }
+
+  @Watch('nearbyList', { immediate: true })
+  onNearbyList () {
+    checkNewPrinters(this.savedInstances.map(p => p.endpointId ?? '')).catch(() => {})
+  }
+
   @Watch('page.found', { immediate: true })
   onDiscoveredCards (tiles: PrinterTile[], previous?: PrinterTile[]) {
     if (!this.v3) return
@@ -1144,6 +1180,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   controlPrintingNow (tile: PrinterTile, action: () => unknown) {
     if (!this.canControlPrintingNow(tile)) return
+    if (action === this.resumePrint && !canResume(tile, this.openingKey === tile.key, this)) return
     this.control(action)
   }
 
@@ -1160,6 +1197,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   onViewQueryChange (raw: unknown) {
     const parsed = parseViewQuery(raw)
     if (parsed && parsed !== this.view) this.view = parsed
+  }
+
+  setLinksSmall (small: boolean) {
+    this.linksSmall = small
+    try {
+      localStorage.setItem(LINKS_KEY, small ? 'small' : 'full')
+    } catch {
+      // The choice holds for this visit.
+    }
   }
 
   setView (view: View) {
@@ -1183,10 +1229,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       return this.openEntry(tile.entry)
     }
     if (action === 'resume') {
+      if (!canResume(tile, !!this.openingKey && this.openingKey === tile.key, this)) return
       if (tile.entry.active) return this.control(this.resumePrint)
       return this.openEntry(tile.entry)
     }
     if (action === 'start') {
+      if (!quickStart(tile)) return
       if (tile.entry.active) {
         const home = printerHomePath()
         this.$router.push(home === '/' ? '/' : `${home}/jobs`).catch(() => {})
@@ -1228,7 +1276,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   choicesFor (tiles: PrinterTile[]): FoundChoice[] {
     return tiles
       .filter(t => t.entry.row?.action === 'open' && !!t.entry.host)
-      .map(t => ({ key: t.key, name: t.name, detail: t.entry.host ?? t.detail }))
+      .map(t => t.entry.beside && !t.entry.lan && t.state !== 'here'
+        ? { key: t.key, name: t.name, detail: t.label, unconfirmed: true }
+        : { key: t.key, name: t.name, detail: t.entry.host ?? t.detail })
   }
 
   /** The popup's search: the scan, or the nearby list still being read (all there is on the hosted page). */

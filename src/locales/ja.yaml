@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "新規インストールした MuonOS {build} では、この更新が拒否されることがあります。USB メモリーを使用するか、Muon3D にお問い合わせください。"
+    try: "それでも試す"
+    usb: "USB での更新を推奨"
+  last_state:
+    printing: "印刷中"
+    paused: "一時停止中"
+    ready: "待機中"
+    error: "エラー"
+    reading: "{state}，{age}"
+  listing:
+    moved: "プリンターの Wi-Fi が変わった可能性があります。"
+    restartIdle: "まだ待機中の場合のみ、電源を切ってから入れ直してください。"
+    internet: "このネットワーク外からインターネット経由で接続中"
+    unchecked: "未確認"
+    checking: "確認中"
+    silent: "ここから接続できません"
+    blocked: "ローカルアクセスがブロックされています"
+    permission: "許可が必要です"
+    unsupported: "このブラウザーでは確認できません"
+    unsaved: "未保存のプリンター"
+    title: "ここから {name} に接続できません。"
+    hotspot: "プリンターが、この端末では使用していないアクセスポイントに接続している可能性があります。"
+    help: "この端末をプリンターと同じ Wi-Fi に接続してください。または、プリンターの画面でこの端末の Wi-Fi を選択してください。プリンターをアカウントにリンクすると、どこからでも開けます。"
   heater_state:
     unknown: "不明"
     noPlate: "プレートなし"

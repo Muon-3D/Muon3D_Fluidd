@@ -35,7 +35,7 @@ test('the eight headers, selector drawings and account menu stay aligned', async
   })
   await info.attach('open to next animation frame (ms)', { body: String(elapsed), contentType: 'text/plain' })
   const tiles = first.locator('.suite-menu__tile')
-  await expect(tiles).toHaveCount(8)
+  await expect(tiles).toHaveCount(9)
   for (const tile of await tiles.all()) {
     await tile.hover()
     const box = (await tile.boundingBox())!
@@ -47,6 +47,8 @@ test('the eight headers, selector drawings and account menu stay aligned', async
   }
   await info.attach('products', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
   await first.getByTestId('account').click()
+  await expect(first.getByTestId('account-library')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(first.getByTestId('account-profile')).toBeFocused()
   await info.attach('account', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
   await page.keyboard.press('ArrowDown')
@@ -61,7 +63,7 @@ test('the eight headers, selector drawings and account menu stay aligned', async
   await expect(page.getByTestId('topbar-sign-in')).toHaveCount(8)
   await first.getByTestId('suite-selector').press('ArrowDown')
   await expect(first.getByTestId('suite-item-control')).toBeFocused()
-  await expect(first.getByRole('menuitem')).toHaveCount(5)
+  await expect(first.getByRole('menuitem')).toHaveCount(6)
   await page.keyboard.press('Escape')
   await first.getByTestId('topbar-sign-in').click()
   await expect(page.getByTestId('account')).toHaveCount(8)
@@ -106,7 +108,7 @@ test('later site styles leave keyboard focus and hovered links consistent', asyn
   ` })
   const trigger = first.getByTestId('account')
   await trigger.press('ArrowDown')
-  const link = first.getByTestId('account-profile')
+  const link = first.getByTestId('account-library')
   await expect(link).toBeFocused()
   await expect(link).toHaveCSS('outline-offset', '-2px')
   await link.hover()

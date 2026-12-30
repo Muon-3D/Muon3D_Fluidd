@@ -9,14 +9,14 @@
       title="Estimated time remaining"
     >{{ time }} <small>left<template v-if="finish"> · done {{ finish }}</template></small></span>
     <span
-      v-else-if="row.note"
+      v-else-if="row.note && (card || row.note !== row.subLine)"
       class="printer-state__note"
     >{{ row.note }}</span>
   </span>
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, onBeforeUnmount, ref, watch, type PropType } from 'vue'
+import { computed, defineComponent, type PropType } from 'vue'
 import { doneClock, type PrinterDisplayRow } from '../../services/account-models'
 import AStatePill from '../../ui/AStatePill.vue'
 
@@ -25,30 +25,8 @@ export default defineComponent({
   components: { AStatePill },
   props: { card: Boolean, row: { type: Object as PropType<PrinterDisplayRow>, required: true } },
   setup (props) {
-    const left = ref(0)
-    let timer: ReturnType<typeof setInterval> | undefined
-
-    function stop () {
-      clearInterval(timer)
-      timer = undefined
-    }
-
-    watch(() => props.row, row => {
-      stop()
-      left.value = row.leftSeconds ?? 0
-      if (row.pill !== 'printing' || !left.value) return
-      const end = row.observedAt + left.value * 1000
-      function tick () {
-        left.value = Math.ceil((end - Date.now()) / 1000)
-        if (left.value <= 0) stop()
-      }
-      tick()
-      if (left.value > 0) timer = setInterval(tick, 1000)
-    }, { immediate: true })
-    onBeforeUnmount(stop)
-
     const time = computed(() => {
-      const s = left.value
+      const s = props.row.leftSeconds ?? 0
       if (s <= 0) return ''
       const minutes = Math.floor(s % 3600 / 60)
       return `${Math.floor(s / 3600)}:${String(minutes).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`

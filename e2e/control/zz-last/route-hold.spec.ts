@@ -176,6 +176,8 @@ test('Bluetooth coming back tries again by itself', async ({ page }) => {
 
 test('a permission refusal never moves the chosen route', async ({ page, isMobile }) => {
   await onBluetooth(page)
+  // The page's own first look at the update status is refused as well. It comes a moment after the socket: before the count, not in it.
+  await expect.poll(() => routeCounts(page).then(c => c.refused)).toContain('RPC machine.update.status')
   const before = await routeCounts(page)
   const answer = await page.evaluate(async () => {
     const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))

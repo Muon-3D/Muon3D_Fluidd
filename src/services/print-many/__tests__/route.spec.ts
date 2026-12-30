@@ -268,6 +268,19 @@ describe('resolveRoute', () => {
     expect(fallback).toBe(cloud)
   })
 
+  // KAN-14760: the console has lost it and it is heard: over Bluetooth, whatever its card says of it meanwhile.
+  it.each([{ health: 'nearby' }, { health: 'available', radioFirst: true }] as const)('KAN-14760: a lost printer heard over Bluetooth is not asked over the cloud ($health)', async over => {
+    const ble = stubRoute('bluetooth')
+    const cloudRoute = vi.fn(() => stubRoute('cloud'))
+    const entry = makeEntry({
+      ...over,
+      cloud: { id: ID_A, name: 'Walnut', model: 'Muon3D M1', version: '1.0.0', linked_at: 1, last_seen: 2, online: false, online_since: null, role: 'operator' },
+      nearby: { deviceId: 'ble-1', endpointId: ID_A, device: {} as any, display: 'Walnut', localName: 'Walnut', advert: null, heardAt: Date.now() }
+    })
+    expect(await resolveRoute(entry, { cloudRoute, bluetoothRoute: () => ble })).toBe(ble)
+    expect(cloudRoute).not.toHaveBeenCalled()
+  })
+
   it('throws offline RouteError when no route exists', async () => {
     const entry = makeEntry({ cloud: undefined, lan: undefined, nearby: undefined, saved: [] })
     await expect(resolveRoute(entry, {})).rejects.toBeInstanceOf(RouteError)

@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "Na een schone installatie kan MuonOS {build} deze update weigeren. Gebruik een USB-stick of vraag Muon3D om hulp."
+    try: "Toch proberen"
+    usb: "USB-update aanbevolen"
+  last_state:
+    printing: "Bezig met printen"
+    paused: "Gepauzeerd"
+    ready: "Inactief"
+    error: "Fout"
+    reading: "{state}, {age}"
+  listing:
+    moved: "De printer is mogelijk van wifinetwerk veranderd."
+    restartIdle: "Zet de printer alleen uit en weer aan als die nog steeds inactief is."
+    internet: "Online via internet, buiten dit netwerk"
+    unchecked: "Nog niet gecontroleerd"
+    checking: "Controleren"
+    silent: "Vanaf hier niet bereikbaar"
+    blocked: "Lokale toegang geblokkeerd"
+    permission: "Toestemming nodig"
+    unsupported: "Deze browser kan dit niet controleren"
+    unsaved: "Niet-opgeslagen printers"
+    title: "{name} is vanaf hier niet bereikbaar."
+    hotspot: "De printer is mogelijk verbonden met een hotspot die dit apparaat niet gebruikt."
+    help: "Verbind dit apparaat met dezelfde wifi als de printer. Of kies op het scherm van de printer de wifi van dit apparaat. Of koppel de printer aan je account om hem overal te openen."
   heater_state:
     unknown: "Onbekend"
     noPlate: "Geen plaat"

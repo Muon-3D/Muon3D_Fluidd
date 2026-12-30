@@ -4,6 +4,7 @@
  * KAN-5459: Control connects to a printer on this network in place, over its secure name, from the hosted page.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HEAD_START_MS, REMEMBERED_HEAD_START_MS } from '../secure-head-start'
 import store from '@/store'
 
 const activate = vi.hoisted(() => ({
@@ -374,4 +375,35 @@ describe('moveSavedTo (KAN-9478)', () => {
     moveSavedTo(secure, PRINTER)
     expect(dispatch).not.toHaveBeenCalled()
   })
+})
+
+// KAN-14835: a vanished address holds the relay up for the name's head start, once in full and then for a quarter of a second.
+it('KAN-14835: an online Auto route starts after the head start of a silent name, sooner the second time', async () => {
+  vi.useFakeTimers()
+  try {
+    const pending = vi.fn(() => new Promise<Response>(() => {}))
+    vi.stubGlobal('fetch', pending)
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    for (const wait of [HEAD_START_MS, REMEMBERED_HEAD_START_MS]) {
+      activate.cloud.mockClear()
+      const opened = openOnNetwork({ name: NAME, label: 'M1', printerId: 'p1' })
+      await vi.advanceTimersByTimeAsync(wait - 1)
+      expect(activate.cloud).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(activate.cloud).toHaveBeenCalledTimes(1)
+      expect(activate.cloud).toHaveBeenCalledWith('p1')
+      expect(await opened).toMatchObject({ opened: true, line: null })
+    }
+  } finally { vi.useRealTimers() }
+})
+
+// KAN-14835: only the signed-in console receives the request. No network data goes with it.
+it('KAN-14835: the address check is a bodyless POST scoped to one printer', async () => {
+  const { cloudApi } = await import('../api')
+  const send = vi.fn<[string, RequestInit], Promise<Response>>().mockResolvedValue(Response.json({ result: 'asked' }))
+  vi.stubGlobal('fetch', send)
+  expect(await cloudApi.addressCheck('p/1')).toEqual({ result: 'asked' })
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send.mock.calls[0][0]).toMatch(/\/v1\/printers\/p%2F1\/address-check$/)
+  expect(send.mock.calls[0][1]).toMatchObject({ method: 'POST', body: undefined })
 })

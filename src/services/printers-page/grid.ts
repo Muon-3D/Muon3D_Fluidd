@@ -1,4 +1,5 @@
 import { shortDuration } from '@/util/short-duration'
+import { listingText } from '@/services/muon-cloud/listing'
 import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
 import type { PrintersPage, PrinterTile, TileJob, TileTone } from './model'
 
@@ -46,6 +47,8 @@ export function answeredLabel (ms?: number): string {
 }
 
 export function rowDetail (tile: PrinterTile, busy: boolean): string {
+  if (tile.stale) return tile.label
+  if (tile.state === 'unconfirmed') return tile.detail && tile.detail !== tile.label ? `${tile.label} · ${tile.detail}` : tile.label
   if (busy) return 'Connecting…'
   if (tile.state === 'printing') return tile.label === 'Printing' ? 'Printing' : `Printing · ${tile.label}`
   return tile.state === 'ready' && tile.detail ? `Ready · ${tile.detail}` : tile.detail
@@ -71,7 +74,7 @@ export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
 
 /** Keep the strip and card in sync when the browser loses its cloud connection: the same rule as the card (local-presence.ts, KAN-12454). */
 export function isCardOffline ({ state, entry }: PrinterTile, browserOnline: boolean): boolean {
-  return state === 'offline' || offlineForBrowser(entry, browserOnline)
+  return state === 'offline' || (state !== 'unconfirmed' && offlineForBrowser(entry, browserOnline))
 }
 
 /**
@@ -140,6 +143,20 @@ export function matchesStatusFilter (
   browserOnline = true
 ): boolean {
   if (filter === 'all') return true
+  // A filter keeps the printer and its menu. The dated pill distinguishes it from live readings.
+  if (tile.lastState && filter !== 'offline') {
+    // A card that says Offline is not counted as online beside it (KAN-12453). It stays under its last state, with its stop.
+    if (filter === 'online') return !isCardOffline(tile, browserOnline)
+    if (filter === 'printing') return tile.lastState === 'printing'
+    if (filter === 'attention') return isNeedsAttention({ state: tile.lastState })
+    if (filter === 'idle') return tile.lastState === 'ready'
+    return false
+  }
+  // A saved printer that has not been checked yet may be either, so it stays under both until that is known.
+  if (tile.state === 'unconfirmed' && tile.entry.section !== 'found' && tile.entry.detail !== listingText('silent')) {
+    return filter === 'online' || filter === 'offline'
+  }
+  if ((tile.stale && !tile.lastState) || tile.state === 'unconfirmed' || (tile.entry.section === 'found' && tile.entry.beside?.access === 'locked')) return false
   if (isCardOffline(tile, browserOnline)) return filter === 'offline'
   switch (filter) {
     // A pending connection alone doesn't confirm a live printer; one on this network is there, read yet or not.
@@ -181,6 +198,7 @@ export function everyTile (page: Parameters<typeof stripCandidateTiles>[0] & Pic
 
 /** State pill copy & tone for the §1.6 card. */
 export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): { label: string, tone: TileTone } {
+  if (tile.stale) return { label: tile.label, tone: 'off' }
   switch (tile.state) {
     case 'printing': return { label: 'Printing', tone: 'run' }
     case 'ready': return { label: 'Idle', tone: 'ok' }

@@ -246,6 +246,16 @@ describe('a printer on the account', () => {
     expect(at('plain asked')).toBeUndefined()
   })
 
+  // KAN-14760: "for somebody whose printers all answer, as on live". With the relay first, every linked printer in the same room
+  // was opened over the internet, and in Safari and Firefox stayed there: Auto makes no trial beside a working way in them.
+  it.each([0, 50, 600])('KAN-14760: a name that answers after %i ms opens the printer here, however ready the relay is', async ms => {
+    secure = ms
+    onAccount()
+    await expect(open()).resolves.toBe(true)
+    expect(at('opened secure')).toBeLessThan(HEAD_START_MS)
+    expect(at('opened relay')).toBeUndefined()
+  })
+
   it('in Safari too, in both shapes', async () => {
     safari()
     onAccount()

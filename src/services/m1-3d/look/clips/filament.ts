@@ -60,7 +60,16 @@ export const filament: Clip<S, { way: number }> = {
     const spool = known && to === 'loaded' && around.now.change === 'spool' && (around.now.colour !== around.was.colour || around.now.material !== around.was.material) ? SPOOL_MS : 0
     return spool ? { name: 'load', ms: FILAMENT_IN_MS, wait: spool } : to === 'loaded' ? { name: 'load', ms: around.drawn.way < -0.5 ? FILAMENT_IN_MS + SPOOL_OFF_MS : FILAMENT_IN_MS, ...(around.drawn.way < 0 ? ontoSpine(around) : {}) } : to === 'unknown' ? { name: 'unsure', ms: 400 } : { name: 'unload', ms: FILAMENT_OUT_MS }
   },
-  show: ({ way }, look, { filament: now, folded }) => {
+  show: ({ way }, look, { filament: now, folded }, was, machine) => {
+    // Flow shows a loaded strand even without a sensor. Keep the reported state and never overrule a run-out.
+    if (machine.extruding && !folded && !machine.runOut && now !== 'empty') {
+      look.loaded = 1
+      const angle = look.reel
+      thread(look, 1, 'loaded')
+      // The sensor did not report a load. Adding a strand must not add a loading turn.
+      if (now !== 'loaded') look.reel = angle
+      return
+    }
     look.spoolOff = Math.max(0, -way)
     besideSpool(look, Math.min(look.spoolOff, 1 - look.spoolOff) * 4)
     look.loaded = Math.max(0, way)

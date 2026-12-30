@@ -12,6 +12,7 @@
  * `/server/muon/identity` once it answers, so an address made before that
  * (from a saved IP, say) is corrected to the printer's real one.
  */
+import { afterFirstPaint } from '@/services/startup/idle'
 import { normalId } from '@/services/muon-cloud/ids'
 import Vue from 'vue'
 import { gateRefusal, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
@@ -640,23 +641,55 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   cancelNearbyRetry(slug)
   if (!id || generation !== currentOpenGeneration()) return
   let unwatch: (() => void) | null = null
+  let waiting: ReturnType<typeof setTimeout> | undefined
   const stop = () => {
     unwatch?.()
+    clearTimeout(waiting)
     clearTimeout(timer)
     if (nearbyWatchers.get(slug) === stop) nearbyWatchers.delete(slug)
   }
   nearbyWatchers.set(slug, stop)
-  unwatch = watcher.$watch(() => besideSecureName(id), name => {
-    if (!name) return
+  // This watcher replaces the WebTransport-only one for the same slug. Keep both ways.
+  const before = printerOnNow()
+  const original = besideSecureName(id)
+  // A router can hide a saved name. A replacement name or newly listed pinned route can still work.
+  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
+  const open = () => {
+    if (!isCurrent() || isActiveSlug(slug) || printerOnNow() !== before) return stop()
+    // A stop, an upload or a command is under way, and not all of that can be watched: look again shortly.
+    if (switchBusy()) {
+      waiting = setTimeout(open, 500)
+      return
+    }
     stop()
-    const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
-    if (!isCurrent() || isActiveSlug(slug)) return
-    openOverSecureName(id, label, isCurrent)
+    const standing = printerPagesState.notOpened
+    const mayTakeOver = () => isCurrent() && printerOnNow() === before && !switchBusy()
+    beginOpen()
+    openOverSecureName(id, label, isCurrent, { mayTakeOver })
       // Held on "Connect locally": it stays on this network and says so, never moved onto Muon3D by a late list.
       .then(opened => opened === 'refused' ? (heldLocal(id) ? (isCurrent() ? stayedLocal(label, slug) : false) : openViaAccount(id, isCurrent)) : opened)
+      .then(opened => {
+        if (opened === true && isCurrent()) tookOff(true)
+        else if (opened === false && mayTakeOver() && standing && standing === printerPagesState.notOpened &&
+          !standing.plain && besideSecureName(id) && secureNameOnlyBrowser() && unlinkedId(id)) {
+          // The late name was tried. Don't leave the old "hasn't answered yet" message on screen.
+          standing.line = printerPagesState.reason = noWayHereLine(label)
+          standing.muonLocal = asksMuonLocal(id)
+        }
+      })
       .catch(error => {
         if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
       })
+      .finally(endOpen)
+  }
+  unwatch = watcher.$watch(() => {
+    const name = besideSecureName(id)
+    return (name && name !== original) || !!wtTargetById(id)
+  }, available => {
+    if (!available) return
+    unwatch?.()
+    unwatch = null
+    open()
   })
   const timer = setTimeout(stop, 60_000)
 }
@@ -709,6 +742,12 @@ function heldLocal (id: string | null | undefined): boolean {
 async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolean, o: { plain: boolean, pressed?: boolean, slug?: string }): Promise<boolean | 'stale'> {
   const slug = o.slug ?? slugForInstance(instance)
   plainHostsFor(instance)
+  // Start only the missing read, alongside the existing bounded wait. A known name never waits for it.
+  if (o.slug && !instance.temporary && !discoveryState.cloudChecked) {
+    afterFirstPaint(() => {
+      if (isCurrent() && !isActiveSlug(slug)) refreshCloudNearby({ ifUnknown: true }).catch(() => {})
+    })
+  }
   if (o.pressed) {
     const byAddress = await openByAddress(instance, isCurrent, slug)
     if (byAddress !== false || printerPagesState.notOpened) return byAddress
@@ -737,13 +776,20 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
   // name one; a service that is slow or blocked then no longer holds up the only way in.
   const account = hasSession() || sessionUnknown() ? accountKnown() : Promise.resolve()
   const known = !!besideSecureName(id)
-  if (!known) await nearbyKnown(plain ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
+  if (!known) {
+    await nearbyKnown(plain ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS,
+      () => discoveryState.cloudFailed || !!besideSecureName(id) || !!wtTargetById(id))
+  }
   if (!isCurrent()) return 'stale'
-  const viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true, temporary: instance.temporary })
+  const firstName = besideSecureName(id)
+  let viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true, temporary: instance.temporary })
+  // KAN-14760: the list can replace the saved name while its probe is out. No watcher is installed yet.
+  if (viaName === false && firstName && besideSecureName(id) !== firstName && isCurrent() && !switchBusy()) {
+    viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true, temporary: instance.temporary, mayTakeOver: () => isCurrent() && !switchBusy() })
+  }
   if (viaName === true || viaName === 'stale') return viaName
   // Still unanswered after its head start: the next routes start beside it (KAN-9748).
   const slow = typeof viaName === 'object' ? viaName : null
-  const secureAgain = () => openOverSecureName(id, instance.name, isCurrent, { probe: slow?.slow, temporary: instance.temporary })
   // Said from the end of the head start, unless Muon3D is about to carry it.
   const stillTrying = () => { if (slow && isCurrent()) sayStillTrying(instance.name, slug, id) }
   if (!cloudState.printers.some(p => p.id === id && p.online)) stillTrying()
@@ -785,7 +831,20 @@ async function openByWays (instance: InstanceConfig, isCurrent: () => boolean, p
   }
   // Nothing else opened it: the name gets the rest of its time.
   stillTrying()
-  const late = await secureAgain()
+  // KAN-14760: a saved name can stay silent through both network answers. Wait only for
+  // that probe OR a replacement route. Never use the old name's answer to open a new name.
+  const replacement = () => besideSecureName(id) !== slow.name || (!slow.hadPins && !!wtTargetById(id))
+  if (!replacement()) {
+    let off: () => void
+    const changed = new Promise<void>(resolve => {
+      off = watcher.$watch(replacement, ready => { if (ready) resolve() })
+    })
+    await Promise.race([slow.slow, changed]).finally(() => off())
+  }
+  if (!isCurrent()) return 'stale'
+  const late = await openOverSecureName(id, instance.name, isCurrent, replacement()
+    ? { pinnedOnly: besideSecureName(id) === slow.name, temporary: instance.temporary, mayTakeOver: () => isCurrent() && !switchBusy() }
+    : { probe: slow.slow, temporary: instance.temporary })
   if (late === 'stale') return late
   if (late !== true && printerPagesState.reason !== weakLine(instance.name)) {
     // The wait is over: its line goes.
@@ -869,10 +928,20 @@ async function sayWhy (instance: InstanceConfig, slug: string, isCurrent: () => 
   if (lnaSupported()) return offerPlain(instance, slug, isCurrent)
   if (printerPagesState.notOpened || !isCurrent()) return
   const id = instance.endpointId ?? null
-  const line = `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine(linkedAs(id))}`
-  printerPagesState.reason ??= line
+  const line = () => `${insecureLine(id, instance.name, false)} This browser can't connect without one from ${location.host}. ${otherWaysLine(linkedAs(id))}`
+  const held = { slug, line: line(), ask: false, link: unlinkedId(id), muonLocal: asksMuonLocal(id) }
+  printerPagesState.reason ??= held.line
   keepStopAddresses(instance)
-  printerPagesState.notOpened = { slug, line, ask: false, link: unlinkedId(id), muonLocal: asksMuonLocal(id) }
+  printerPagesState.notOpened = held
+  // A late list can change the explanation even when it offers no route. Leave a newer answer alone.
+  if (id && !discoveryState.cloudChecked && !discoveryState.cloudFailed) {
+    nearbyKnown(60_000, () => discoveryState.cloudFailed).then(() => {
+      if (!isCurrent() || printerPagesState.notOpened !== held) return
+      const previous = held.line
+      held.line = line()
+      if (printerPagesState.reason === previous) printerPagesState.reason = held.line
+    })
+  }
 }
 
 /** Between two looks at whether a printer is on this network, where the service's list has not named it yet. */
@@ -1097,7 +1166,16 @@ function isOffered (offer: NotOpened | null, id: string, entry?: InstanceConfig)
 }
 
 /** The secure name's probe, still running after its head start (connect-in-place's 'slow'). */
-interface SlowName { slow: Promise<SecureReach> }
+interface SlowName { slow: Promise<SecureReach>, name: string | null, hadPins: boolean }
+
+interface SecureOpenOptions {
+  headStart?: boolean
+  probe?: Promise<SecureReach>
+  pinnedOnly?: boolean
+  temporary?: boolean
+  quiet?: boolean
+  mayTakeOver?: () => boolean
+}
 
 /**
  * On the https page, a printer the service puts beside this browser opens in place over its secure name (KAN-9478).
@@ -1105,8 +1183,8 @@ interface SlowName { slow: Promise<SecureReach> }
  * 'stale' when another open or a removal came while it waited: it then touches nothing, and takes back only a line it set.
  */
 async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean | 'stale' | 'refused'>
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent: (() => boolean) | undefined, o: { headStart?: boolean, probe?: Promise<SecureReach>, temporary?: boolean, quiet?: boolean, mayTakeOver?: () => boolean }): Promise<boolean | 'stale' | 'refused' | SlowName>
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean, o: { headStart?: boolean, probe?: Promise<SecureReach>, temporary?: boolean, quiet?: boolean, mayTakeOver?: () => boolean } = {}): Promise<boolean | 'stale' | 'refused' | SlowName> {
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent: (() => boolean) | undefined, o: SecureOpenOptions): Promise<boolean | 'stale' | 'refused' | SlowName>
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean, o: SecureOpenOptions = {}): Promise<boolean | 'stale' | 'refused' | SlowName> {
   const owner = ++reasonOwner
   const current = () => !isCurrent || isCurrent()
   const say = (line: string | null) => {
@@ -1115,7 +1193,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
     printerPagesState.reason = line
     reasonOwner = owner
   }
-  const name = besideSecureName(id)
+  const name = o.pinnedOnly ? null : besideSecureName(id)
   // KAN-9628: with no name, this network's WebTransport way, through the same shared open.
   const nameless = !name && !o.probe && !!wtTargetById(id)
   if (!current()) return 'stale'
@@ -1157,7 +1235,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   }
   if (result.why === 'slow' && result.probe) {
     say(null)
-    return { slow: result.probe }
+    return { slow: result.probe, name, hadPins: !!wtTargetById(id) }
   }
   const line = name ? c.openFailureLine({ why: result.why, printerId: id, label, secureName: name }) : null
   say(line)
@@ -1349,6 +1427,9 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
     if (named) {
       if (accepted) allowPlain(choiceKey(named))
       const opened = await openSavedPlain(named, isCurrent, { plain: plainChosen(choiceKey(named)), pressed: accepted, slug: target.slug })
+      if (!opened && isCurrent() && !discoveryState.cloudChecked && pageRouter?.currentRoute?.params?.printer === target.slug) {
+        retryWhenNearbyLands(target.slug, named.endpointId, named.name, generation)
+      }
       return opened === true
     }
     if (target.kind === 'local') {

@@ -320,3 +320,19 @@ it('reports same-tick discoveries without a misleading zero or stale timing', ()
   expect(answeredLabel(60_000)).toBe('')
   expect(answeredLabel()).toBe('')
 })
+
+it('keeps the three main filters together and gives changing numbers their own space', async () => {
+  const items = buildStatusStrip([makeTile('a', 'A', 'ready'), makeTile('b', 'B', 'offline')]).items
+  const w = mount(PrintersStatusStrip, { propsData: { items } })
+  expect(w.findAll('button').wrappers.map(b => b.text())).toEqual(['All · 2', '1 online', '1 offline', '1 idle'])
+  const counts = () => w.findAll('.pstrip__count').wrappers.map(c => c.text())
+  expect(counts()).toEqual(['2', '1', '1', '1'])
+  await w.setProps({ items: buildStatusStrip(Array.from({ length: 10 }, (_, i) => makeTile(String(i), 'A', 'ready'))).items })
+  expect(counts()).toEqual(['10', '10', '10'])
+  expect(w.find('[data-tid=strip-offline]').exists()).toBe(false)
+})
+
+it.each(['cloud', 'local'] as const)('KAN-14760: a saved printer not checked yet (%s) stays under Online and Offline', section => {
+  const tile = makeTile('s', 'Saved M1', 'unconfirmed', { entry: makeEntry('s', { section, health: 'unconfirmed', detail: 'Not checked yet' }), label: 'Not checked yet' })
+  expect(['online', 'offline', 'idle', 'printing', 'attention'].filter(f => matchesStatusFilter(tile, f as never))).toEqual(['online', 'offline'])
+})

@@ -119,6 +119,12 @@ export function inAccountList (
     !answering.some(l => !!l.endpointId && l.host.toLowerCase() === host && !owns(l.endpointId))
 }
 
+/** Printing, paused and error come before set-up: a printer that reports one of them is opened. */
+function atWork (lan: LanPrinter | undefined): boolean {
+  const state = lan?.health?.state
+  return state === 'printing' || state === 'paused' || state === 'error'
+}
+
 export function searchRows (sources: SearchSources): SearchRow[] {
   const { found, cloud, nearby, account } = sources
   const isMine = (id: string) => account.some(p => p.id === id)
@@ -153,10 +159,12 @@ export function searchRows (sources: SearchSources): SearchRow[] {
 
   // KAN-14760: "unlinked" alone says nothing about setup. A name-only join is not an identity.
   for (const row of rows) {
-    if (row.linked || row.lan?.link.phase === 'linked' || (row.cloudId && isMine(row.cloudId))) continue
-    const setup = row.lan?.setup
-    // In the middle of its set-up it is used as ever; and a print or a fault is said before 'new'.
-    if (setup === 'new' && !['printing', 'paused', 'error'].includes(row.lan?.health?.state ?? '')) {
+    const id = row.lan?.endpointId ?? row.cloudId
+    if (!id || row.linked || isMine(id) || row.lan?.link.phase === 'linked' || atWork(row.lan)) continue
+    const listed = cloud.find(c => c.printerId === id)
+    if (listed?.access === 'locked' || (row.cloudId && row.cloudId !== id)) continue
+    const setup = row.lan?.endpointId ? row.lan.setup ?? listed?.setup : listed?.setup
+    if (setup === 'new' || setup === 'in_progress') {
       row.action = 'set-up'
       row.canLink = false
       row.meta = row.status = 'not set up yet'
@@ -173,15 +181,10 @@ export function searchRows (sources: SearchSources): SearchRow[] {
       if (!same.nearby) {
         same.nearby = p
         same.meta = `${same.meta} · nearby`
-        if (same.action === 'set-up') {
-          same.meta = 'not set up yet · nearby'
-          continue
-        }
         // A reset printer may already be back on Wi-Fi. Offer setup only
         // with an unclaimed advert matched by identity, never by name alone.
         const id = same.cloudId ?? same.lan?.endpointId
-        if (id && !same.linked && !isMine(id) && p.advert?.unclaimed && isPrinter(p, id) &&
-          !['printing', 'paused', 'error'].includes(same.lan?.health?.state ?? '')) {
+        if (id && !same.linked && !isMine(id) && !atWork(same.lan) && p.advert?.unclaimed && isPrinter(p, id)) {
           same.action = 'set-up'
           same.status = 'not set up yet'
         }

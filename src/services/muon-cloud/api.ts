@@ -1049,6 +1049,9 @@ export function forgetSessionId () {
 export const ME_TIMEOUT_MS = 8000
 
 export const cloudApi = {
+  // No body and no automatic replay after an account change.
+  addressCheck: (id: string) => request<import('./address-check').AddressAnswer>(
+    'POST', `/v1/printers/${encodeURIComponent(id)}/address-check`, undefined, sessionStamp(), false),
   config: async () => {
     const config = await request<CloudConfig>('GET', '/v1/config')
     rememberRelayUrl(config.relay_url)

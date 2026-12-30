@@ -408,3 +408,16 @@ export function installEstimate (status: AuxUpdateStatus | null, printerName: st
   }
   return `Writing the update takes 10 to 40 minutes over Wi-Fi while ${printerName} keeps working; then it restarts for a few minutes. Not while printing.`
 }
+
+// KAN-14835: only a complete installed build counts. A fresh flash and an upgrade
+// to that build can behave differently, so return the build to warn about.
+export function updateRecovery (status: AuxUpdateStatus | null): string {
+  const version = status?.current_version
+  if (typeof version !== 'string') return ''
+  const build = version.trim()
+  const stamp = build.slice(0, 14)
+  if (stamp >= '20261224012020') return ''
+  const { date } = versionLabel(build)
+  // Date.UTC normalises impossible dates and times.
+  return date?.toISOString().replace(/\D/g, '').slice(0, 14) === stamp ? build : ''
+}

@@ -493,7 +493,7 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   }
   const started = Date.now()
   const probe = o.probe ?? probeTwice(o.name!, o.move?.signal)
-  if (id && !o.probe && !o.move) noteNameTry(id, probe)
+  if (id && !o.probe && !o.move) noteNameTry(id, probe, printerName(o.name) ?? undefined)
   let reach = o.headStart ? await headStart(o.name!, probe, id) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }

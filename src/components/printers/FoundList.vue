@@ -25,10 +25,7 @@
           :key="line"
           class="heater-line"
         >{{ line }}</span>
-        <span
-          v-if="host(tile)"
-          class="row__sub mono"
-        >{{ host(tile) }}</span>
+        <span class="row__sub mono">{{ host(tile) }}</span>
         <span
           v-if="about(tile)"
           class="row__sub"
@@ -62,7 +59,7 @@
         />
       </div>
       <tone-pill
-        v-else-if="tile.state !== 'new' && tile.state !== 'ready'"
+        v-else-if="tile.state !== 'new' && tile.state !== 'ready' && tile.state !== 'unconfirmed'"
         :tone="tile.tone"
       >
         {{ tile.label }}
@@ -185,7 +182,7 @@
           >Connecting over Bluetooth… {{ steps(tile) }}</span>
         </div>
         <tone-pill
-          v-if="tile.state !== 'new' && tile.state !== 'ready'"
+          v-if="tile.state !== 'new' && tile.state !== 'ready' && tile.state !== 'unconfirmed'"
           :tone="tile.tone"
         >
           {{ tile.label }}
@@ -344,14 +341,15 @@ export default class FoundList extends Vue {
   }
 
   host (tile: PrinterTile): string {
-    if (tile.state === 'new') return ''
+    if (tile.state === 'unconfirmed') return ''
     return tile.entry.lan?.host ?? tile.entry.host ?? ''
   }
 
   /** An action with no id when the printer offers nothing to do. */
   primary (tile: PrinterTile): CardAction {
     if (tile.entry.row?.action === 'set-up' && tile.entry.row.checkFirst) return { id: 'set-up', label: 'Connect over Bluetooth', icon: '$bluetooth' }
-    if (tile.state === 'new') return { id: 'set-up', label: 'Set up', icon: '' }
+    if (tile.state === 'new' && (tile.entry.row?.cloudId || tile.entry.row?.lan?.endpointId)) return { id: 'set-up', label: 'Set up', icon: '' }
+    if (tile.state === 'new') return { id: 'set-up', label: this.cards ? 'Set up Wi-Fi' : 'Set it up', icon: '' }
     if (tile.entry.row?.action === 'nearby-info') {
       // Set up already: this browser can pair with it over Bluetooth, signed in or not.
       return tile.entry.row.nearby?.endpointId
@@ -393,6 +391,7 @@ export default class FoundList extends Vue {
   }
 
   about (tile: PrinterTile): string {
+    if (tile.state === 'unconfirmed') return tile.label
     if (tile.state === 'new') return 'Not set up yet. Setup takes a few minutes: Wi-Fi, a name and a test print.'
     if (namesAnotherAccount(tile.entry)) return 'Linked to another account. Use it on this network, or ask its owner to share it.'
     if (tile.state === 'locked') return 'It wants to know who you are before it lets this browser in.'

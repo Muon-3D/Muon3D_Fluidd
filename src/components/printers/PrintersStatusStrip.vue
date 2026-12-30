@@ -6,7 +6,7 @@
     aria-label="Filter printers by status"
     data-tid="printers-strip"
   >
-    <template v-for="(item, index) in items">
+    <template v-for="(item, index) in filters">
       <span
         v-if="index > 0"
         :key="`sep-${item.id}`"
@@ -30,7 +30,7 @@
           class="pstrip__dot"
           aria-hidden="true"
         />
-        <span>{{ item.label }}</span>
+        <span>{{ item.before }}<span class="pstrip__count">{{ item.count }}</span>{{ item.after }}</span>
       </button>
     </template>
   </div>
@@ -53,6 +53,18 @@ export default class PrintersStatusStrip extends Vue {
   @Prop({ type: String, default: 'all' })
   readonly value!: GridFilter
 
+  get filters () {
+    // The optional job filters can come and go without moving Offline.
+    const items = [...this.items]
+    const offline = items.findIndex(item => item.id === 'offline')
+    if (offline > 2) items.splice(2, 0, ...items.splice(offline, 1))
+    return items.map(item => {
+      const count = String(item.count)
+      const at = item.label.indexOf(count)
+      return { ...item, before: item.label.slice(0, at), after: item.label.slice(at + count.length) }
+    })
+  }
+
   onSelect (id: GridFilter) {
     const next: GridFilter = id !== 'all' && this.value === id ? 'all' : id
     this.$emit('input', next)
@@ -67,7 +79,8 @@ export default class PrintersStatusStrip extends Vue {
     gap: 6px;
     // One line, whatever the printers report: a second one would push them down under a finger (KAN-13648). What has no
     // room is a swipe away. The padding leaves room for the ring of a focused filter.
-    margin: -4px;
+    min-width: 0;
+    margin: -4px 0;
     padding: 4px;
     overflow-x: auto;
     scrollbar-width: none;
@@ -86,7 +99,7 @@ export default class PrintersStatusStrip extends Vue {
     flex: none;
     align-items: center;
     gap: 7px;
-    height: 30px;
+    min-height: 30px;
     padding: 0 12px;
     border: 1px solid transparent;
     border-radius: 999px;
@@ -110,6 +123,12 @@ export default class PrintersStatusStrip extends Vue {
       outline: 2px solid var(--m3d-accent);
       outline-offset: 2px;
     }
+  }
+
+  .pstrip__count {
+    display: inline-block;
+    min-width: 3ch;
+    text-align: center;
   }
 
   .pstrip__item--active {

@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "Nach einer Neuinstallation kann MuonOS {build} dieses Update ablehnen. Verwende einen USB-Stick oder bitte Muon3D um Hilfe."
+    try: "Trotzdem versuchen"
+    usb: "USB-Update empfohlen"
+  last_state:
+    printing: "Druckt"
+    paused: "Pausiert"
+    ready: "Im Leerlauf"
+    error: "Fehler"
+    reading: "{state}, {age}"
+  listing:
+    moved: "Der Drucker hat möglicherweise das WLAN gewechselt."
+    restartIdle: "Schalte ihn nur aus und wieder ein, wenn er noch im Leerlauf ist."
+    internet: "Über das Internet online, nicht in diesem Netzwerk"
+    unchecked: "Noch nicht geprüft"
+    checking: "Wird geprüft"
+    silent: "Von hier nicht erreichbar"
+    blocked: "Lokaler Zugriff blockiert"
+    permission: "Erlaubnis erforderlich"
+    unsupported: "Browser kann Zugriff nicht prüfen"
+    unsaved: "Nicht gespeicherte Drucker"
+    title: "{name} ist von hier aus nicht erreichbar."
+    hotspot: "Der Drucker ist möglicherweise mit einem Hotspot verbunden, den dieses Gerät nicht nutzt."
+    help: "Verbinde dieses Gerät mit demselben WLAN wie den Drucker. Oder wähle auf dem Druckerdisplay das WLAN dieses Geräts aus. Oder verknüpfe den Drucker mit deinem Konto, um ihn von überall aus zu öffnen."
   heater_state:
     unknown: "Unbekannt"
     noPlate: "Keine Platte"

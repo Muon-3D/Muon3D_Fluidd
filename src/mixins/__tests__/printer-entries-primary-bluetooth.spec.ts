@@ -92,18 +92,12 @@ describe('the primary Bluetooth action', () => {
 
 describe('a found printer that is not set up', () => {
   const open = (PrinterEntriesMixin as unknown as { options: { methods: { openFoundEntry: (this: unknown, e: unknown) => void } } }).options.methods.openFoundEntry
-  const press = (suffix: string) => {
+
+  it('opens the finder by its full id, with no address made from the four characters it says', () => {
     const push = vi.fn(async () => {})
-    open.call({ $router: { push } }, { key: 'found:a', row: { action: 'set-up', lan: { suffix, setup: true, apiUrl: 'http://printer.invalid', endpointId: null } } })
-    return push
-  }
-
-  it('puts its four hex letters into the address', () => {
-    expect(press('A1b2')).toHaveBeenCalledWith('/printers/new/a1b2')
-  })
-
-  it.each(['../x', 'a1b', 'a1b2c', 'a1b2/..', 'g1b2'])('takes no other letters into an address: %s', suffix => {
-    expect(press(suffix)).not.toHaveBeenCalled()
+    const id = 'ab'.repeat(32)
+    open.call({ $router: { push } }, { key: 'found:a', row: { action: 'set-up', lan: { suffix: '../x', setup: 'new', apiUrl: 'http://printer.invalid', endpointId: id } } })
+    expect(push.mock.calls).toEqual([[{ path: '/setup/find', query: { p: id } }]])
   })
 })
 

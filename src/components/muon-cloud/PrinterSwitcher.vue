@@ -148,7 +148,7 @@
       data-tid="switcher-found"
     >
       <div class="muon-switcher__heading">
-        <span class="muon-switcher__caps">Found on this network</span>
+        <span class="muon-switcher__caps">{{ foundEntries.some(e => e.beside && !e.lan) ? $t('app.listing.unsaved') : 'Found on this network' }}</span>
         <span
           v-if="searching"
           class="muon-switcher__scan"
@@ -311,6 +311,7 @@
 
 <script lang="ts">
 import { visibleInterval } from '@/util/visible-interval'
+import { watchReadingAge } from '@/services/muon-cloud/dated-status'
 import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
@@ -399,7 +400,12 @@ export default class PrinterSwitcher extends Mixins(PrinterEntriesMixin) {
     startNearby().catch(() => {})
     if (discoveryState.finishedAt) refreshKnownPrinters().catch(() => {})
     this.timer = visibleInterval(() => { refreshKnownPrinters().catch(() => {}) }, HEALTH_EVERY_MS)
-    this.stopPresence = watchPresence()
+    const stopPresence = watchPresence()
+    const stopAge = watchReadingAge(() => cloudState.status)
+    this.stopPresence = () => {
+      stopPresence()
+      stopAge()
+    }
   }
 
   stopTimer () {

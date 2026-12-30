@@ -1,11 +1,17 @@
 # Muon3D header
 
-The left button opens the product selector. Control, Library, Design, Slicer
-and Store are public. A divider separates Fleet, Admin and Observability
+The left button opens the product selector. Control, Discover, Design,
+Slicer, Phone app and Store are public. Discover opens
+[models to print](https://library.muon3d.com/discover). A divider separates Fleet, Admin and Observability
 when the current session permits them. Account belongs in the right menu.
 A product with a null address stays hidden.
 
-The right button identifies the session. The common actions are My account,
+The right button identifies the session. [Library](https://library.muon3d.com/)
+appears first below the account card, with the description “Your files and
+projects”. Signed out, open the menu beside Sign in to reach the same
+destination. Library handles signing in and returning to your files.
+
+The other common actions are My account,
 My models, My printers, Theme, Help centre, Keyboard shortcuts, Settings and
 Sign out. My models opens the owner's Library. My printers opens Control.
 My account always opens the accounts site.

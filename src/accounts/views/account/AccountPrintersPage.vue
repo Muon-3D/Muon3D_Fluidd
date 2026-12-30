@@ -518,13 +518,14 @@ import ASegmented from '../../ui/ASegmented.vue'
 import ASheet from '../../ui/ASheet.vue'
 import PrinterState from './PrinterState.vue'
 import { showToast } from '../../ui/toast'
-import { useAccountPage } from './page-state'
+import { useAccountPage, useReadingClock } from './page-state'
 
 export default defineComponent({
   name: 'AccountPrintersPage',
   components: { AccountInvites: () => import('./AccountInvites.vue'), AButton, ACard, ADialog, AEmpty, AIcon, AMenu, ASegmented, ASheet, PrinterState, AuthField },
   setup () {
     const page = useAccountPage()
+    const now = useReadingClock()
     const route = useRoute()
     const router = useRouter()
 
@@ -556,7 +557,7 @@ export default defineComponent({
     const ready = computed(() => page.printersLoaded.value)
     // Keep the reference time of a list response stable across sorting and filtering.
     const reportedRows = computed(() => page.printers.value.map(printer => {
-      const row = formatPrinterRow(printer)
+      const row = formatPrinterRow(printer, now())
       if (!row.hasJobState) {
         row.pill = 'unknown'
         row.subLine = row.shareLine

@@ -1,20 +1,25 @@
 import i18n from '@/plugins/i18n'
 import { isNewPrinter } from '@/services/muon-setup/waiting'
+import { currentReading, CURRENT_MS, type ReadingState } from '@/util/last-reading'
+import { datedStatus } from '@/services/muon-cloud/dated-status'
 import { plateState } from '@/services/plate/reading'
 import { foreignTemperature } from '@/services/foreign-printers/temperatures'
 import { HeaterHistory, heaterText, heaterWord, noPlate, type HeaterTile, type Translator } from '@/services/heater'
 import type { Directory, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { keyOf } from '@/services/muon-cloud/new-key'
 import type { PrinterStatus } from '@/services/muon-cloud/state'
+import { localIsNewer } from '@/services/muon-cloud/status'
 import { printerNameParts } from '@/util/printer-name'
 import { entryRouteLabel } from '@/services/hotspot/model'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import type { ForeignStatus } from '@/services/foreign-printers/types'
-import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
+import { listingText, readFailed } from '@/services/muon-cloud/listing'
+import { triesOf } from '@/services/muon-cloud/secure-tries'
+import { hasLiveLocalEvidence, offlineForBrowser } from '@/services/muon-cloud/local-presence'
 
 /** What a printer is doing, in the words the page uses. */
-export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'offline' | 'nearby' | 'here' | 'new'
+export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'unconfirmed' | 'offline' | 'nearby' | 'here' | 'new'
 
 /** The colour a state is shown in: teal running, green ready, amber needs you, red fault, grey off, blue new. */
 export type TileTone = 'run' | 'ok' | 'warn' | 'err' | 'off' | 'info'
@@ -46,6 +51,14 @@ export interface TileTemps {
 }
 
 export interface PrinterTile {
+  /** A dated observation, excluded from current status and finish estimates. */
+  stale?: boolean;
+  startBlocked?: boolean;
+  resumeBlocked?: boolean;
+  lastState?: ReadingState;
+  observedAt?: number;
+  /** Keep print actions in place when a failed read changes the connection label. */
+  lastPrint?: 'printing' | 'paused';
   lastContactAt?: number;
   key: string;
   entry: DirectoryEntry;
@@ -109,6 +122,7 @@ export interface PageSources {
   status: Record<string, PrinterStatus>;
   /** The print on the printer Fluidd is on now, from its own socket. */
   activeJob: TileJob | null;
+  activePaused?: boolean;
   /** Heater temperatures of the printer Fluidd is on now, even while idle. */
   activeTemps?: TileTemps | null;
   signedIn: boolean;
@@ -139,6 +153,17 @@ export const CONNECTING_LIMIT_MS = 20000
  */
 export class ConnectingWatch {
   private since = new Map<string, number>()
+  private relayDue: number | null = null
+
+  /** Reuse the page's one timer when a reading will expire between presence ticks. */
+  watchRelay (due: number) {
+    this.relayDue = Math.min(this.relayDue ?? due, due)
+  }
+
+  beginPage () {
+    this.relayDue = null
+  }
+
   /** The keys read since the last sweep. */
   private touched = new Set<string>()
 
@@ -168,13 +193,14 @@ export class ConnectingWatch {
 
   /** Forgets everything, as when the signed-in account changes. */
   reset (): void {
+    this.relayDue = null
     this.since.clear()
     this.touched.clear()
   }
 
   /** Ms until the next waiting tile runs out, or null when none is waiting. */
   nextDue (now: number): number | null {
-    let next: number | null = null
+    let next = this.relayDue === null ? null : Math.max(0, this.relayDue - now)
     for (const at of this.since.values()) {
       const left = at + CONNECTING_LIMIT_MS - now
       if (left > 0 && (next === null || left < next)) next = left
@@ -209,24 +235,14 @@ export class RouteLabelHold {
   }
 }
 
-/** Whether the last status read of a saved printer of this entry failed (https page). */
-function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolean {
-  if (!unread) return false
-  // A printer with only a plain address is marked by its id: two can be saved at one address (KAN-12442).
-  if (e.endpointId && e.endpointId.toLowerCase() in unread) return true
-  return (e.saved ?? []).some(s => {
-    try { return new URL(s.apiUrl).host in unread } catch { return false }
-  })
-}
-
 function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>, online = true): { state: TileState, stalled: boolean } {
   const state = baseState(e, status)
-  if (e.foreign) return { state, stalled: false }
+  if (e.foreign || state === 'unconfirmed') return { state, stalled: false }
   // No network here: what the service last said (on this network, ready, printing) cannot be checked, so it is not shown.
   if (offlineForBrowser(e, online, now)) return { state: 'offline', stalled: false }
   // On this network, but its own status read failed: not reachable from this browser, not still reading.
   if (state === 'here' && !e.active && readFailed(e, unread)) return { state: 'unreachable', stalled: true }
-  if (!watch) return { state, stalled: false }
+  if (!watch || (state === 'here' && e.section === 'found' && e.beside)) return { state, stalled: false }
   // Waiting on nothing: no answering status row (none, or one that says unreachable), no LAN record, no socket.
   // "On this network" with nothing read waits the same way, so an unread printer cannot sit there for ever. One that
   // the browser keeps this page from asking is not waiting on anything but the person's click (KAN-12442).
@@ -239,10 +255,12 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     const state = e.foreign.status?.state ?? 'connecting'
     return state === 'idle' ? 'ready' : state === 'offline' ? 'offline' : state
   }
+  if (e.health === 'unconfirmed') return 'unconfirmed'
   if (e.elsewhere) return 'unreachable'
-  if (e.section === 'found' && e.row?.action === 'set-up') return e.row.checkFirst ? 'nearby' : 'new'
+  const atWork = e.health === 'printing' || e.health === 'paused' || e.health === 'error'
+  if (e.section === 'found' && e.row?.action === 'set-up' && !atWork) return e.row.checkFirst ? 'nearby' : 'new'
   // It said just now that it is new. A print, a pause or a fault is said before that.
-  if (!['printing', 'paused', 'error'].includes(e.health) && (e.saved ?? []).some(s => isNewPrinter(s.apiUrl, s.endpointId))) return 'new'
+  if (!atWork && (e.saved ?? []).some(s => isNewPrinter(s.apiUrl, s.endpointId))) return 'new'
   // Online at the service, but this browser could not reach it: the way in
   // failed, not the printer, so it is not one that needs you.
   // Only when its health came from that way in: a printer Fluidd is on
@@ -258,9 +276,10 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     case 'offline': return 'offline'
     case 'nearby': return 'nearby'
     case 'reconnecting': return 'reconnecting'
-    // A printer the service puts beside this browser, not read yet, is on this network, not still connecting. One with
-    // no sign of being here (an account printer online at the service only) keeps waiting, and ends in Not reachable.
-    case 'available': return e.section === 'found' ? 'ready' : e.detail.startsWith('On this network') ? 'here' : 'connecting'
+    // A matching identity alone says nothing about a job or readiness.
+    case 'available':
+      if (e.section === 'found') return e.beside ? 'here' : 'ready'
+      return e.detail.startsWith('On this network') ? 'here' : 'connecting'
     default: return 'connecting'
   }
 }
@@ -274,6 +293,7 @@ const TONES: Record<TileState, TileTone> = {
   connecting: 'off',
   reconnecting: 'warn',
   unreachable: 'off',
+  unconfirmed: 'off',
   offline: 'off',
   nearby: 'info',
   here: 'off',
@@ -287,14 +307,15 @@ export function needsYou (state: TileState): boolean {
 
 /** A print from a printer's status read: through Muon3D, or on this network (status.ts). */
 function statusJob (s: PrinterStatus | undefined): TileJob | null {
-  if (!s || (!s.reachable && s.error !== 'reconnecting') || !s.filename) return null
+  if (!s || (!s.reachable && s.error !== 'reconnecting' && !s.lastContactAt)) return null
+  if (!s.filename && s.state !== 'printing' && s.state !== 'paused') return null
   const progress = typeof s.progress === 'number' ? Math.floor(s.progress * 100) : null
   const elapsed = s.printDuration ?? 0
   const secondsLeft = s.progress && s.progress > 0 && elapsed > 0
     ? Math.max(0, elapsed / s.progress - elapsed)
     : null
   return {
-    file: s.filename,
+    file: s.filename ?? null,
     progress,
     secondsLeft,
     layer: s.layer ?? null,
@@ -311,10 +332,11 @@ function statusJob (s: PrinterStatus | undefined): TileJob | null {
  * The status read that says most about an entry that Fluidd is not on: the
  * service's, while it reaches the printer; else the one this network gave.
  */
-function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): PrinterStatus | undefined {
-  const cloud = e.cloud ? status[e.cloud.id] : undefined
+export function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>, now: number): PrinterStatus | undefined {
+  if (e.health === 'unconfirmed' || (e.section === 'found' && e.beside?.access === 'locked')) return undefined
+  const cloud = e.cloud ? status[e.cloud.id] : e.beside && status[e.beside.printerId]
   const lan = e.lan?.health?.status
-  return cloud?.reachable ? cloud : lan ?? cloud
+  return cloud?.reachable && !localIsNewer(cloud, lan, now) ? cloud : lan ?? cloud
 }
 
 // A polled status can outlive a connection. Match the LAN discovery freshness window.
@@ -330,7 +352,7 @@ function statusTemps (s?: PrinterStatus): TileTemps | null {
   }
 }
 
-function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, temps: TileTemps | null, status: PrinterStatus | undefined, now: number): string[] {
+function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, temps: TileTemps | null, status: PrinterStatus | undefined, now: number, dated: boolean): string[] {
   if (!temps || state === 'locked') return []
   const words = src.words ?? {}
   if (e.foreign) {
@@ -338,7 +360,7 @@ function heaterLines (src: PageSources, e: DirectoryEntry, state: TileState, tem
     return status ? status.temps.map(t => `${heaterWord(words, t.id)} ${foreignTemperature(words, record, status, t, now)}`) : []
   }
   const polled = !e.active
-  const stale = ['offline', 'unreachable', 'reconnecting', 'connecting'].includes(state) ||
+  const stale = dated || ['offline', 'unreachable', 'reconnecting', 'connecting'].includes(state) ||
     (polled && (!status?.reachable || status.state?.startsWith('klipper ') || !Number.isFinite(status.updatedAt) || now - status.updatedAt >= HEATER_FRESH_MS))
   let history = src.heaterHistory?.get(e.key)
   if (!history) {
@@ -366,15 +388,47 @@ export function jobName (file: string | null): string | null {
   return base.replace(/\.(gcode|g|gco|bgcode)$/i, '')
 }
 
+export function canStart (tile: PrinterTile): boolean {
+  return tile.state === 'ready' && !tile.stale && !tile.startBlocked
+}
+
+// The alternate card's shortcut only opens files. Print eligibility remains stricter.
+export function quickStart (tile: PrinterTile): boolean {
+  return !tile.stale && !tile.lastPrint && ['ready', 'error', 'locked', 'new', 'nearby'].includes(tile.state)
+}
+
+export function canResume (tile: PrinterTile, opening = false, live?: { socketConnected: boolean, printerPaused: boolean }): boolean {
+  if (tile.entry.active && live && (!live.socketConnected || !live.printerPaused)) return false
+  return !opening && !tile.resumeBlocked && !tile.lastPrint && !tile.stale && tile.state === 'paused' &&
+    (tile.observedAt === undefined || currentReading(tile.observedAt))
+}
+
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
   const now = src.now ?? Date.now()
+  // KAN-14835: a retained selection does not renew an old relay read.
+  // Keep a real local session or live Bluetooth job independent of that read.
+  const last = e.cloud && src.status[e.cloud.id]
   const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
+  const lan = e.lan?.health?.status
+  const local = localIsNewer(last || undefined, lan, now)
+  const relay = last?.via === 'relay' && last.reachable && !local && e.active !== 'local' && !e.route
+  const lost = state === 'offline' || state === 'reconnecting' || state === 'unreachable'
+  const dated = e.active !== 'local' && !e.route && !local
+    ? datedStatus(last, now, lost)
+    : undefined
+  // A local reading that took the relay's place keeps its own age: Resume goes by it.
+  const observedAt = relay ? last.updatedAt : local && last && last.reachable ? lan?.updatedAt : dated?.at
+  const stale = !!dated || (relay && !currentReading(observedAt, now))
+  if (relay && !stale) src.connecting?.watchRelay(last.updatedAt + CURRENT_MS)
+  const lastPrint = (dated?.state === 'printing' || dated?.state === 'paused') ? dated.state : undefined
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
-  const status = statusFor(e, src.status)
+  const status = statusFor(e, src.status, now)
+  const startBlocked = state === 'ready' && e.active !== 'local' && !foreign &&
+    (!status?.reachable || !['idle', 'standby', 'complete', 'cancelled', 'ready'].includes(status.state ?? '') || !!(e.active && src.activeJob))
   const nozzle = foreign?.temps.find(t => t.id === 'nozzle')
   const bed = foreign?.temps.find(t => t.id === 'bed')
   const foreignTemps = { nozzle: nozzle?.actual ?? null, nozzleTarget: nozzle?.target ?? null, bed: bed?.actual ?? null, bedTarget: bed?.target ?? null }
-  const job = foreign
+  let job = foreign
     ? {
         file: foreign.file,
         progress: foreign.progress === null ? null : Math.floor(foreign.progress * 100),
@@ -383,8 +437,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
         layers: null,
         ...foreignTemps
       }
-    : e.active ? src.activeJob : statusJob(status)
-  const temps = foreign ? (foreign.temps.length ? foreignTemps : null) : e.active ? src.activeTemps ?? job : statusTemps(status)
+    : stale ? statusJob(last) : e.active ? src.activeJob : statusJob(status)
+  if (stale && job) job = { ...job, secondsLeft: null }
+  const temps = foreign ? (foreign.temps.length ? foreignTemps : null) : e.active ? src.activeTemps ?? (stale ? statusTemps(status) : null) ?? job : statusTemps(status)
   const parts = printerNameParts(e.name)
   const viaBluetooth = e.route === 'bluetooth'
   // A held Bluetooth route that is not carrying (not connected, or up and waiting) is still Bluetooth, never Muon3D (KAN-7832).
@@ -395,6 +450,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   switch (state) {
     case 'printing': label = job?.progress != null ? `${job.progress}%` : 'Printing'; break
     case 'paused': label = 'Paused'; break
+    case 'unconfirmed': label = e.detail; break
     case 'ready': label = 'Ready'; break
     case 'error': label = 'Error'; break
     case 'locked': label = 'Wants access'; break
@@ -408,22 +464,32 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   }
   let detail: string
   const waits = state === 'new' && e.section !== 'found'
-  if ((state === 'printing' || state === 'paused') && job?.file) {
+  if (stale) {
+    const reading = dated?.label ?? listingText('unchecked')
+    label = lost ? `${state === 'unreachable' ? 'Not reachable' : label} · ${reading}` : reading
+    detail = jobName(job?.file ?? null) ?? ''
+  } else if (state === 'unconfirmed') {
+    // The state says that the browser's question is still open. What to do about it stays said beside it (KAN-12442).
+    detail = e.unasked && e.unasked !== 'denied' ? 'Open it to connect' : e.detail
+  } else if ((state === 'printing' || state === 'paused') && job?.file) {
     detail = jobName(job.file) ?? e.detail
   } else if (state === 'ready') {
     const relayUp = !!(e.cloud && src.status[e.cloud.id]?.reachable)
-    const line = viaBluetooth ? 'Via Bluetooth' : heldBluetooth ? remoteRouteLabel(heldId) : remote ? (relayUp ? 'Remote, over the cloud' : 'Not connected') : (e.active === 'local' && [e.host, ...(e.saved ?? []).map(s => s.apiUrl)].map(byAddressLabel).find(Boolean)) || entryRouteLabel(e.active, e.host)
+    const tried = e.cloud && triesOf(e.cloud.id)
+    const internet = relayUp && status?.via === 'relay' && (tried?.name === 'late' || tried?.name === 'unreachable') &&
+      !hasLiveLocalEvidence(e, now)
+    const line = internet ? listingText('internet') : viaBluetooth ? 'Via Bluetooth' : heldBluetooth ? remoteRouteLabel(heldId) : remote ? (relayUp ? 'Remote, over the cloud' : 'Not connected') : (e.active === 'local' && [e.host, ...(e.saved ?? []).map(s => s.apiUrl)].map(byAddressLabel).find(Boolean)) || entryRouteLabel(e.active, e.host)
     // A route is carrying when Bluetooth is bound, the LAN has an address, or the relay or a local socket is the one Fluidd is on.
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
   } else if (state === 'here') {
-    detail = e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
+    detail = e.section === 'found' ? '' : e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
   } else if (e.elsewhere) {
-    detail = 'Same internet connection, another network'
+    detail = e.detail
   } else if (stalled) {
     detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
-    detail = "Online, but this browser can't reach it"
+    detail = listingText('silent')
   } else {
     detail = waits ? i18n.t('app.muon.setup.not_set_up.card').toString() : e.detail
   }
@@ -441,13 +507,19 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     name: parts.name,
     suffix: parts.suffix,
     state,
-    tone: TONES[state],
+    stale,
+    startBlocked,
+    resumeBlocked: !!e.active && src.activePaused === false,
+    observedAt,
+    lastState: dated?.state,
+    lastPrint,
+    tone: stale ? 'off' : TONES[state],
     label,
     detail,
     remote,
     job,
     temps,
-    heaterLines: heaterLines(src, e, state, temps, status, now),
+    heaterLines: heaterLines(src, e, state, temps, status, now, stale),
     groupName,
     stalled
   }
@@ -456,7 +528,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
 /** "1 printing · 2 ready", or "All ready", or "1 needs you" first when any do. */
 export function groupSummary (tiles: PrinterTile[]): { text: string, tone: TileTone } {
   if (!tiles.length) return { text: 'Empty', tone: 'off' }
-  const count = (f: (t: PrinterTile) => boolean) => tiles.filter(f).length
+  const count = (f: (t: PrinterTile) => boolean) => tiles.filter(t => !t.stale && f(t)).length
   const needing = count(t => needsYou(t.state))
   const printing = count(t => t.state === 'printing')
   const ready = count(t => t.state === 'ready')
@@ -486,6 +558,7 @@ function group (id: string, name: string, tiles: PrinterTile[], editable: boolea
 export function printersPage (src: PageSources): PrintersPage {
   const groups: TileGroup[] = []
   const offline: PrinterTile[] = []
+  src.connecting?.beginPage()
   const all: PrinterTile[] = []
 
   // I-133: a printer in one of your groups keeps its place there when it goes
@@ -547,8 +620,8 @@ export function printersPage (src: PageSources): PrintersPage {
   const allKnown = [...all, ...other]
   // A printer found on this network that is printing leads too: it is
   // printing now, whoever's it is.
-  const printingNow = [...all, ...found].filter(t => t.state === 'printing' || t.state === 'paused')
-  const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(f).length
+  const printingNow = [...all, ...found].filter(t => t.lastPrint || t.state === 'printing' || t.state === 'paused')
+  const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(t => !t.stale && f(t)).length
   src.connecting?.sweep()
 
   return {
@@ -562,8 +635,8 @@ export function printersPage (src: PageSources): PrintersPage {
       printing: count(t => t.state === 'printing'),
       ready: count(t => t.state === 'ready'),
       needsYou: count(t => needsYou(t.state)),
-      offline: count(t => t.state === 'offline'),
-      found: found.filter(t => !t.entry.elsewhere).length
+      offline: allKnown.filter(t => t.state === 'offline').length,
+      found: found.filter(t => !t.entry.elsewhere && t.state !== 'unconfirmed' && (!t.entry.beside || !!t.entry.lan || t.state === 'here' || t.state === 'new')).length
     },
     welcome: !allKnown.length && !found.length && !src.signedIn
   }

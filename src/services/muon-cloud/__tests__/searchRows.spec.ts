@@ -63,14 +63,15 @@ describe('one list: this network and nearby', () => {
 
   it('lists a new printer once, found on this network and heard nearby, with its set-up as the one thing to do', () => {
     const fresh = { ...lan('Mallow · 8A7F'), setup: 'new' }
-    // Known by its id; and by its name as the radio cuts it, before it has an id.
-    for (const [found, sighting] of [
-      [{ ...fresh, endpointId: WALNUT }, heard({ localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: WALNUT })],
-      [{ ...fresh, endpointId: null }, heard({ localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: null })]
+    // Known by its id; and by its name as the radio cuts it, before it has an id. Without an id nothing says which
+    // printer a set-up would be for, so that row is listed once and not marked.
+    for (const [found, sighting, expected] of [
+      [{ ...fresh, endpointId: WALNUT }, heard({ localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: WALNUT }), { action: 'set-up', canLink: false, meta: 'not set up yet · nearby' }],
+      [{ ...fresh, endpointId: null }, heard({ localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: null }), { action: 'open' }]
     ] as const) {
       const list = rows({ found: [found], nearby: [sighting] })
       expect(list).toHaveLength(1)
-      expect(list[0]).toMatchObject({ name: 'Mallow · 8A7F', action: 'set-up', canLink: false, meta: 'not set up yet · nearby' })
+      expect(list[0]).toMatchObject({ name: 'Mallow · 8A7F', ...expected })
     }
     // Another one with the same four characters is another one.
     expect(rows({ found: [{ ...fresh, endpointId: null }], nearby: [heard({ localName: 'muon-m1-wal8a7f', display: 'M1 · 8a7f', endpointId: null })] })).toHaveLength(2)
@@ -219,4 +220,24 @@ describe('a printer held over Bluetooth (KAN-5974)', () => {
     sighting.held = false
     expect(rows({ nearby: [sighting] })[0].meta).toBe('nearby')
   })
+})
+
+// An unlinked printer can be completely set up. Only its own identity can say it is new.
+it('KAN-14760: only the new printer has setup on a mixed network', () => {
+  const fresh = { ...lan('New', undefined, WALNUT), setup: 'new' }
+  const done = { ...lan('Saved', 'saved.local', BOXWOOD), setup: 'complete' }
+  const listed = { printerId: WALNUT, name: fresh.name, linked: false, model: 'M1', localAddrs: [] }
+  expect(rows({ found: [fresh, done] }).map(r => r.action)).toEqual(['set-up', 'open'])
+  expect(rows({ found: [fresh, done], cloud: [listed] }).map(r => r.action)).toEqual(['set-up', 'open'])
+  expect(rows({ found: [fresh], cloud: [{ ...listed, linked: true }] })[0].action).toBe('open')
+  expect(rows({ found: [{ ...fresh, endpointId: null }] })[0].action).toBe('open')
+})
+
+it.each(['printing', 'paused', 'error'] as const)('KAN-14760: a new printer that reports %s opens, with or without its advert', state => {
+  const fresh = { ...lan('New', undefined, WALNUT), setup: 'new', health: { state, checkedAt: 1 } }
+  const [row] = rows({ found: [fresh] })
+  expect(row.action).toBe('open')
+  expect(row.meta).not.toContain('not set up yet')
+  const sighting = heard({ advert: { unclaimed: true, busy: false, endpointPrefix: WALNUT.slice(0, 16) } })
+  expect(rows({ found: [fresh], nearby: [sighting] })[0].action).toBe('open')
 })

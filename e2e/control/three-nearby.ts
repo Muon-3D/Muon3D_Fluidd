@@ -17,15 +17,15 @@ export const NEARBY = [
  * went is read from the printers themselves: nothing else on the page ever posts one. `sent` has the addresses, one for
  * each stop that arrived.
  */
-export async function threeNearby (page: Page, view: string) {
+export async function threeNearby (page: Page, view: string, nearby = NEARBY) {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.answers['printer.emergency_stop'] = 'ok'
   const sent: string[] = []
   await page.route('**/v1/links/nearby', route => route.fulfill({
     headers: CORS,
-    json: { printers: NEARBY.map(p => ({ printer_id: p.id, name: p.name, model: 'M1', linked: false, access: 'open', local_addrs: [p.at] })) }
+    json: { printers: nearby.map(p => ({ printer_id: p.id, name: p.name, model: 'M1', linked: false, access: 'open', local_addrs: [p.at] })) }
   }))
-  for (const p of NEARBY) {
+  for (const p of nearby) {
     await page.route(`http://${p.at}/**`, route => {
       const path = new URL(route.request().url()).pathname
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
@@ -37,7 +37,7 @@ export async function threeNearby (page: Page, view: string) {
   }
   await page.goto(`/?view=${view}`)
   await ready(page)
-  for (const p of NEARBY) await expect(page.getByRole('button', { name: new RegExp(`^(More actions for|Options for) ${p.name}$`) }).first()).toBeAttached()
+  for (const p of nearby) await expect(page.getByRole('button', { name: new RegExp(`^(More actions for|Options for) ${p.name}$`) }).first()).toBeAttached()
   await expect(page.getByText(/Looking for it on this network/)).toHaveCount(0)
   await cardsStill(page)
   return { printer, sent }

@@ -87,3 +87,9 @@ describe('Printers details dialog', () => {
     expect(onFoundRow).toHaveBeenCalledWith(found, 'pair-bluetooth')
   })
 })
+
+// KAN-14831: a candidate remains openable from search without displaying its private address.
+it('KAN-14831: search offers an unconfirmed printer with its current state', () => {
+  const candidate = { key: 'candidate', name: 'M1', state: 'unconfirmed', label: 'Checking', entry: { row: { action: 'open' }, host: 'private', beside: {} } }
+  expect(options.methods.choicesFor.call({}, [candidate])).toEqual([{ key: 'candidate', name: 'M1', detail: 'Checking', unconfirmed: true }])
+})

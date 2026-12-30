@@ -38,7 +38,7 @@
       </a>
       <a
         class="welcome-tile"
-        :href="libraryUrl"
+        :href="discoverUrl"
         target="_blank"
         rel="noopener"
       >
@@ -49,7 +49,7 @@
           height="26"
           aria-hidden="true"
         ><path :d="libraryIcon" /></svg>
-        <b>Browse the Library ↗<span class="auth-visually-hidden"> (opens in a new tab)</span></b>
+        <b>Discover models ↗<span class="auth-visually-hidden"> (opens in a new tab)</span></b>
         <span>Models that print well on an M1</span>
       </a>
       <a
@@ -112,8 +112,8 @@ import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import { getPendingSession, retryHandoff, signInIssue, type AuthIssue } from '../services/session'
 import { firstName, takeWelcomeNotice } from '../services/signup'
 import { APP_LANDING_URL, APP_STORE_URL, PLAY_STORE_URL } from '@/services/suite/app-links'
+import { DISCOVER_URL } from '@/services/suite/products'
 
-const LIBRARY_URL = 'https://library.muon3d.com'
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
 
@@ -183,7 +183,7 @@ export default defineComponent({
       help: HELP_URL,
       issue,
       libraryIcon: mdiBookOpenPageVariantOutline,
-      libraryUrl: LIBRARY_URL,
+      discoverUrl: DISCOVER_URL,
       notice,
       offlineCopy,
       first,

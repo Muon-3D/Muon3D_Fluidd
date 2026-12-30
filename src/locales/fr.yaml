@@ -1,4 +1,28 @@
 app:
+  recovery:
+    warning: "Après une nouvelle installation, MuonOS {build} peut refuser cette mise à jour. Utilisez une clé USB ou demandez de l’aide à Muon3D."
+    try: "Essayer quand même"
+    usb: "Mise à jour par USB recommandée"
+  last_state:
+    printing: "Impression"
+    paused: "En pause"
+    ready: "Au repos"
+    error: "Erreur"
+    reading: "{state}, {age}"
+  listing:
+    moved: "L’imprimante a peut-être changé de réseau Wi-Fi."
+    restartIdle: "Éteignez-la et rallumez-la uniquement si elle est toujours au repos."
+    internet: "En ligne par Internet, hors de ce réseau"
+    unchecked: "Pas encore vérifié"
+    checking: "Vérification"
+    silent: "Inaccessible d’ici"
+    blocked: "Accès local bloqué"
+    permission: "Autorisation requise"
+    unsupported: "Vérification impossible avec ce navigateur"
+    unsaved: "Imprimantes non enregistrées"
+    title: "{name} est inaccessible d’ici."
+    hotspot: "L’imprimante utilise peut-être un partage de connexion auquel cet appareil n’est pas connecté."
+    help: "Connectez cet appareil au même réseau Wi-Fi que l’imprimante. Ou choisissez le Wi-Fi de cet appareil sur l’écran de l’imprimante. Ou associez l’imprimante à votre compte pour y accéder de partout."
   heater_state:
     unknown: "Inconnue"
     noPlate: "Sans plateau"

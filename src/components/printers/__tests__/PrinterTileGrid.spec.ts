@@ -76,6 +76,7 @@ function makeTile (key: string, name: string, state: TileState = 'ready', over: 
     reconnecting: 'Reconnecting…',
     locked: 'Wants access',
     nearby: 'Nearby',
+    unconfirmed: 'Not reachable from here',
     here: 'On this network',
     new: 'New'
   }

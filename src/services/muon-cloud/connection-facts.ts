@@ -1,3 +1,4 @@
+import { hasLiveLocalEvidence } from './local-presence'
 import { heardRecently } from '@/services/muon-ble/heard'
 import { wasJustUnlinked } from './just-unlinked'
 import {
@@ -90,7 +91,7 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
     signedIn: sources.signedIn,
     linkedMine,
     shared,
-    onThisNetwork: entry.active === 'local' || !!entry.host || knownLocal,
+    onThisNetwork: entry.beside ? hasLiveLocalEvidence(entry, now) : entry.active === 'local' || !!entry.host || knownLocal,
     relayReachable: (linkedMine || shared) && relayRouteReachable(entry.cloud, sessionUp, sources.cloudReachable, now),
     relaySessionUp: sessionUp,
     bluetoothSupported: sources.bluetoothSupported ?? bluetoothSupport().supported,

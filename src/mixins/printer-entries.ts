@@ -1,4 +1,4 @@
-import { isNewPrinter, noteFoundNew, openSetup, setupPage } from '@/services/muon-setup/waiting'
+import { isNewPrinter, openSetup, setupPage } from '@/services/muon-setup/waiting'
 import Vue from 'vue'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { spokenName } from '@/services/control/real-name'
@@ -614,7 +614,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // 0 until its search was through). On an https page the service's list is all there is to look in.
       looked: !this.deletionPending && (!!discoveryState.finishedAt || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
         (cloudState.printersAsOf > 0 || (!!cloudState.ready && !hasSession())),
-      lanAccess: discoveryState.lanAccess
+      lanAccess: discoveryState.lanAccess,
+      unread: discoveryState.unread
     })
   }
 
@@ -1099,7 +1100,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (e.cloud) chooseRouteMode(e.cloud.id, 'auto')
       // Heard over Bluetooth and out of every other reach: the cloud says it is offline, so Bluetooth is the way in.
       // An automatic move, not a choice: it records no held route.
-      if (e.health === 'nearby' && e.nearby && e.cloud) return this.connectOverBluetooth(e, e.nearby, true)
+      if ((e.radioFirst || e.health === 'nearby') && e.nearby && e.cloud) return this.connectOverBluetooth(e, e.nearby, true)
       // On the hosted page, the printer's own secure address is the way in on this network.
       const name = secureNameOf(e.cloud) ?? secureNameOf({ secure_name: (e.beside ?? (e.cloud ? nearbyOf(e.cloud.id) : undefined))?.secureName })
       // The secure name's probe, where it had not answered by the end of its head start (KAN-9748).
@@ -1204,7 +1205,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const onNetwork = why === 'rebinding' || (why === 'blocked' && !!besideAddrs(idOf(e)).length)
     if (asks && lnaSupported() && plainWaysOf(e).length) choices.push({ id: 'plain', label: 'Connect anyway' })
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
-    const webBluetooth = !(onNetwork || own?.nothingLeft) || bluetoothSupport().supported
+    // Never a button the browser can't do: Safari and Firefox have no Web Bluetooth (KAN-14831).
+    const webBluetooth = bluetoothSupport().supported
     if (picked === 'bluetooth' && idOf(e)) {
       choices.push({ id: 'search-bluetooth', label: 'Try again' })
     }
@@ -1399,7 +1401,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    */
   async connectLocalFromHostedPage (e: DirectoryEntry, route: LocalRoute, picked = true, hold = picked): Promise<boolean | undefined> {
     this.holdKey = e.key
-    this.chainWanted = sinceAllPrinters()
+    const wanted = this.chainWanted = sinceAllPrinters()
     try {
       const id = e.cloud?.id ?? e.endpointId
       let result: InPlaceResult = { ok: false, why: 'unreachable' }
@@ -1452,6 +1454,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       let own = null as (RouteWords & { line: string }) | null
       // The question's words, read again when more is known.
       let ask = null as (() => { line: string, detail?: string } | null) | null
+      let unsupported = false
       const plain = async (): Promise<boolean | undefined> => {
         const direct = await this.connectByAddressFor(e, id)
         if (this.refusedKey === e.key) return false
@@ -1461,6 +1464,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         }
         if (this.notice === LNA_PREPROMPT) this.notice = null
         if (direct.why === 'stale') return
+        unsupported = direct.why === 'unsupported'
         if (direct.why === 'blocked') why = 'blocked'
         // The secure name has its own words for the router blocking it; without one, this was the whole attempt.
         // "Connect anyway" is asked with its own reason, whatever became of the name (KAN-13413).
@@ -1517,6 +1521,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         this.notice = null
         return true
       }
+      // A saved card still has a page when this browser cannot use its address. Only after Auto's other ways.
+      if (unsupported && e.section === 'local' && e.saved.length && wanted() && this.goToItsPage(e)) return
       // Never the sign-in page from here (KAN-6283): another network gets its own line and the routes that are there.
       if (own && (own.asks || why !== 'weak')) {
         this.notice = null
@@ -1630,7 +1636,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (!instance) {
       // The service found it beside this browser but gave no address to use
       // (only the printer's own hotspot): there is nothing to open here.
-      this.notice = `${e.name} is on this network, but Muon3D doesn't know its address here. ` +
+      this.notice = `Muon3D doesn't know the local address for ${e.name}. ` +
         'Search again, or add it by the IP address its screen shows under System.'
       return
     }
@@ -1686,6 +1692,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (!row) return
     switch (row.action) {
       case 'open': {
+        // KAN-14831: let the keyed page explain the choices while its normal background routes run.
+        if (e.health === 'unconfirmed' && e.beside && !e.beside.linked && mayTrySecureName() && this.goToItsPage(e)) return
         const way = foundOpenFor(e, cloudState.printers, !!cloudState.account)
         // KAN-9628: this network, encrypted, is before Muon3D.
         if (way.kind === 'relay' && !(e.cloud?.online && wtTargetById(way.printerId))) {
@@ -1698,12 +1706,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // connects, elsewhere it says the printer isn't here and offers the routes that are.
         return this.connectLocal(e, false, false)
       }
-      case 'set-up':
-        // Found on this network: its set-up page knows the way there, Bluetooth included.
-        // The device's own word goes into a path: four hex characters or nothing.
-        if (row.lan?.suffix && row.lan.setup && /^[0-9a-f]{4}$/i.test(row.lan.suffix)) {
-          noteFoundNew(row.lan.apiUrl, row.lan.suffix, row.lan.endpointId)
-          this.$router.push(`/printers/new/${row.lan.suffix.toLowerCase()}`).catch(() => undefined)
+      case 'set-up': {
+        const id = row.lan?.endpointId ?? row.cloudId
+        if (id && !row.checkFirst && (!row.nearby || row.lan?.setup || e.beside?.setup)) {
+          this.$router.push({ path: '/setup/find', query: { p: id } }).catch(() => undefined)
           return
         }
         if (!row.nearby) return
@@ -1711,6 +1717,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         this.setupPrinter = row.nearby
         this.setupDialog = true
         return
+      }
       case 'nearby-info':
         // Set up, and not on this network or an account: still this browser's to pair with over Bluetooth, signed in or not.
         if (row.nearby?.endpointId) return this.pairNearby(e)

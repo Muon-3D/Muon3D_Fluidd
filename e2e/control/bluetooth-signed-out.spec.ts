@@ -57,7 +57,7 @@ test('Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi setup for a ne
   if (isMobile) await icon.tap()
   else await icon.hover()
   await expect(card.getByRole('tooltip')).toContainText('Nearby over Bluetooth')
-  await card.getByRole('button', { name: 'Set up', exact: true }).click()
+  await card.getByRole('button', { name: 'Set up Wi-Fi' }).click()
   await expect(page.getByTestId('ble-sheet').getByTestId('setup-ble-compare')).toContainText("Look at the printer's screen")
 })
 

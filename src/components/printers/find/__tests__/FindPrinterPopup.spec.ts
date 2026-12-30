@@ -54,3 +54,16 @@ describe('printer discovery popup', () => {
     }
   })
 })
+
+// KAN-14831: the summary above the result must not contradict the printer.
+it('KAN-14831: a listing alone never claims this network in search', () => {
+  const found = [{ key: 'candidate', name: 'M1', detail: 'Not reachable from here', unconfirmed: true }]
+  const w = mount(FindPrinterPopup, {
+    propsData: { value: true, found },
+    mocks: { $vuetify: { breakpoint: { xsOnly: true } } },
+    stubs: ['v-dialog', 'v-progress-circular']
+  })
+  expect(w.get('[data-tid=find-status]').text()).not.toContain('On this network')
+  expect(w.get('[data-tid=find-found]').text()).toContain(found[0].detail)
+  w.destroy()
+})

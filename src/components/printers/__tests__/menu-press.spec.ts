@@ -6,6 +6,7 @@ import i18n from '@/plugins/i18n'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import * as stop from '@/services/control/emergency-stop'
 import StopMenu from '@/components/layout/StopMenu.vue'
+import { STOP_HOLD_MS } from '@/components/layout/close-on-stop'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import TileActions from '../TileActions.vue'
 
@@ -28,7 +29,8 @@ const elsewhere = () => {
   return { clientX: spot, clientY: 300 }
 }
 
-const frames = () => new Promise(resolve => setTimeout(resolve, 60))
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+const frames = () => wait(60)
 
 interface Menu {
   /** Opens the menu and gives its Emergency stop. */
@@ -102,11 +104,48 @@ describe.each([['a card\'s menu', card], ['a list row\'s menu', row], ['the top 
     expect(send).not.toHaveBeenCalled()
     mouse(entry, 'mousedown')
     expect(names()).toEqual(['Oak'])
-    await nextTick()
-    expect(menu.isOpen()).toBe(false)
     mouse(entry, 'mouseup')
     mouse(entry, 'click')
     expect(names()).toEqual(['Oak'])
+    // Still there for a second press, and gone a moment after it.
+    await wait(STOP_HOLD_MS - 200)
+    expect(menu.isOpen()).toBe(true)
+    await wait(400)
+    expect(menu.isOpen()).toBe(false)
+  })
+
+  it.each(['mouse', 'touch', 'Enter'])('takes a second press by %s: a second stop of the same printer, then closes', async way => {
+    const menu = make()
+    const entry = await menu.open()
+    const press = async () => {
+      if (way === 'mouse') {
+        for (const type of ['mousedown', 'mouseup', 'click']) mouse(entry, type)
+      } else if (way === 'touch') {
+        const one = { identifier: 1, target: entry, clientX: 5, clientY: 5 }
+        for (const [type, down] of [['touchstart', [one]], ['touchend', []]] as const) {
+          const event = new Event(type, { bubbles: true, cancelable: true })
+          Object.defineProperties(event, { changedTouches: { value: [one] }, touches: { value: down } })
+          entry.dispatchEvent(event)
+        }
+      } else {
+        entry.focus()
+        const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+        Object.defineProperty(enter, 'keyCode', { value: 13 })
+        entry.dispatchEvent(enter)
+      }
+      await wait(0)
+    }
+    await press()
+    await wait(150)
+    expect(menu.isOpen()).toBe(true)
+    await press()
+    expect(names()).toEqual(['Oak', 'Oak'])
+    // Counted from the last press.
+    await wait(STOP_HOLD_MS - 200)
+    expect(menu.isOpen()).toBe(true)
+    await wait(400)
+    expect(menu.isOpen()).toBe(false)
+    expect(names()).toEqual(['Oak', 'Oak'])
   })
 
   it('goes to the printer it named as the button went down, never to the one the list puts there meanwhile', async () => {

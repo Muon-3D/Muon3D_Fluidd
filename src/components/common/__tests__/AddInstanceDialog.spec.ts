@@ -246,3 +246,13 @@ describe('AddInstanceDialog', () => {
     expect(wrapper.emitted('input')).toEqual([[false]])
   })
 })
+
+// KAN-14831: keep the printer selectable without claiming that its address answered.
+it('KAN-14831: the add dialog distinguishes a listing from a LAN reply', async () => {
+  const found = [{ key: 'candidate', name: 'M1', detail: 'Checking', unconfirmed: true }]
+  const w = shallowMount(AddInstanceDialog, { mocks, propsData: { value: true, found }, stubs: { M3Dialog: { template: '<div><slot /></div>' } } })
+  expect(w.get('[data-tid=add-printer-found]').text()).not.toContain('Found on this network')
+  await w.get('[data-tid=add-printer-found-candidate]').trigger('click')
+  expect(w.emitted('pick')).toEqual([['candidate']])
+  w.destroy()
+})

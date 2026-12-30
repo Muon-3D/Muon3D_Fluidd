@@ -549,7 +549,7 @@ export async function resolveRoute (
   }
 
   // Auto 2: Cloud (account printer).
-  const cloudOnlyOfflineNearby = entry.cloud?.online === false && entry.health === 'nearby' && !!deps.bluetoothRoute
+  const cloudOnlyOfflineNearby = entry.cloud?.online === false && (entry.radioFirst || entry.health === 'nearby') && !!deps.bluetoothRoute
   if (entry.cloud && deps.cloudRoute && !cloudOnlyOfflineNearby) {
     const cloud = await deps.cloudRoute(entry.cloud.id, entry)
     if (cloud) return cloud

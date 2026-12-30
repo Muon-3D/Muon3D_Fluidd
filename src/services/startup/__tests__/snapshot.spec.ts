@@ -64,7 +64,7 @@ describe('renderCachedState', () => {
     expect(renderCachedState(el, snap(), '/')).toBe(true)
     expect(el.querySelectorAll('.muon-loader__printer')).toHaveLength(1)
     expect(el.querySelector('.muon-loader__printer-name')?.textContent).toBe('Boxwood')
-    expect(el.querySelector('.muon-loader__pill')?.textContent).toBe('Ready')
+    expect(el.querySelector('.muon-loader__pill')?.textContent).toBe('State unknown, time unknown')
     expect(el.querySelector('.muon-loader__connecting')).not.toBeNull()
     expect(el.getAttribute('aria-busy')).toBe('true')
   })
@@ -101,4 +101,15 @@ describe('renderCachedState', () => {
     expect(el.querySelector('img')).toBeNull()
     expect(el.querySelector('.muon-loader__printer-name')?.textContent).toBe(evil)
   })
+})
+
+it('KAN-14835: a cached print always carries its observation time', () => {
+  const el = slot()
+  const savedAt = Date.now() - 120000
+  const cached = snap({ savedAt, printers: [{ ...status, slug: null, detail: '', savedAt }], status: { p: { ...status, savedAt } } })
+  for (const path of ['/', '/p']) {
+    el.replaceChildren()
+    renderCachedState(el, cached, path)
+    expect(el.querySelector('.muon-loader__pill')?.textContent).toBe('Printing 42%, 2 min. ago')
+  }
 })
