@@ -331,11 +331,12 @@ test.describe('from Control on the web', () => {
     await keyStops(page, printer)
   })
 
-  test('its screen is dark: the way over its own Wi-Fi, by its real name, and nobody is asked there', async ({ page }) => {
+  test('its screen is dark: the way over its own Wi-Fi, by its four characters, and nobody is asked there', async ({ page }) => {
     const printer = await nearby(page)
     await page.getByTestId('found-set-up').click()
     await page.getByTestId('ble-sas-dark').click()
-    await expect(page.getByTestId('setup-ble-hotspot')).toContainText('Muon-mallow-8a7f')
+    await expect(page.getByTestId('setup-own-wifi-name')).toContainText('starts with Muon- and ends with 8a7f')
+    await expect(page.getByTestId('setup-own-wifi-name')).not.toContainText(/mallow/i)
     await shot(page, '3-dark-screen')
     await expect(page.getByTestId('setup-own-wifi-open')).toHaveAttribute('href', `${HOTSPOT}/setup`)
     await expect.poll(() => printer.doc.driver).toBeNull()
