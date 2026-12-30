@@ -95,8 +95,9 @@ describe('the claim token', () => {
 
 describe('the rest', () => {
   it('takes the key for the set-up only on its own pages', () => {
-    expect(['/setup', '/printers/new/8987'].every(isSetupPage)).toBe(true)
-    expect(['/', '/printers', '/boxwood-367a', '/boxwood-367a/jobs'].some(isSetupPage)).toBe(false)
+    // By the route's name, however the address was typed.
+    expect(['setup', 'new-printer'].every(isSetupPage)).toBe(true)
+    expect(['home', 'setup-find', 'printer-page', undefined].some(isSetupPage)).toBe(false)
   })
 
   it('names a set-up page only for four hex characters', () => {
