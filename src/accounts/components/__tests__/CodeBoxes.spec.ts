@@ -39,7 +39,10 @@ describe('CodeBoxes', () => {
   })
 
   it('limits the first box to one typed digit while accepting a whole code pasted there', async () => {
-    expect(boxes[0].element.maxLength).toBe(1)
+    expect(boxes[0].element.maxLength).toBe(6)
+    expect(boxes.slice(1).every(box => box.element.maxLength === 1)).toBe(true)
+    await boxes[0].setValue('12')
+    expect(boxes[0].element.value).toBe('2')
     boxes[0].element.focus()
     await boxes[0].trigger('paste', { clipboardData: { getData: () => '123456' } })
     expect(boxes.map(box => box.element.value)).toEqual(['1', '2', '3', '4', '5', '6'])
@@ -122,4 +125,11 @@ describe('CodeBoxes', () => {
       other.destroy()
     }
   })
+})
+
+it('accepts a whole autofill value even when replacing the same first digit', async () => {
+  await boxes[0].setValue('0')
+  await boxes[0].setValue('012345')
+  expect(boxes.map(box => box.element.value)).toEqual(['0', '1', '2', '3', '4', '5'])
+  expect(wrapper.emitted('complete')).toEqual([['012345']])
 })

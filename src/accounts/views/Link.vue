@@ -180,7 +180,7 @@ import { HELP_URL } from '../services/links'
 import { setCancelTicket } from '../services/link-cancel'
 import { parseReturn, safeReturn } from '../services/return'
 import {
-  finishSignIn, signInIssue, type AuthIssue, type MfaBack, type SignInSession
+  clearPendingSession, finishSignIn, handoffEnded, signInIssue, type AuthIssue, type MfaBack, type SignInSession
 } from '../services/session'
 
 interface LinkInfo {
@@ -350,16 +350,24 @@ export default defineComponent({
       if (!session || busy.value) return
       busy.value = true
       issue.value = null
+      const continueTo = safeReturn(continuePath, info.value?.client_id ?? null)
       try {
-        const registered = info.value?.client_id ?? null
         await finishSignIn(session, 'link', {
           go,
-          next: safeReturn(continuePath, registered),
+          active: () => mounted,
+          next: continueTo,
           stepUp: false,
           verify: () => { vm.$router.push('/signup/verify') }
         })
       } catch (error) {
-        if (mounted) fail(error)
+        if (!mounted) return
+        if (handoffEnded(error)) {
+          session = null
+          clearPendingSession()
+          vm.$router.push({ name: 'SignIn', params: { continueTo }, query: { error: 'handoff_expired' } })
+          return
+        }
+        fail(error)
       } finally {
         busy.value = false
       }

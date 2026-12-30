@@ -84,7 +84,7 @@ it.each(['code', 'recovery'])('offers the existing %s entry with the same challe
     expect(rows.length).toBe(3)
     await rows.at(method === 'code' ? 1 : 2).trigger('click')
     if (method === 'code') {
-      expect(page.get('h1').text()).toBe('Enter your code')
+      expect(page.get('h1').text()).toBe('Enter your authenticator code')
       page.findComponent({ name: 'CodeBoxes' }).vm.$emit('complete', '123456')
     } else {
       expect(page.get('h1').text()).toBe('Enter a recovery code')
@@ -175,12 +175,12 @@ it.each([{}, { number: '1', expires_at: 9000000000 }, { number: '12', expires_at
       ? Response.json({ mfa_token: 'fixture', app_approval: offer }, { status: 403 })
       : answer(state, path, init)
   })
-  try { expect(page.get('h1').text()).toBe('Enter your code') } finally { page.destroy() }
+  try { expect(page.get('h1').text()).toBe('Enter your authenticator code') } finally { page.destroy() }
 })
 
 it.each<Record<string, string>>([{ client: 'admin', other: '1' }, { client: 'fluidd', prompt: 'login' }])('keeps codes for staff and step-up requests', async query => {
   const { page } = await passwordChallenge({ query })
-  try { expect(page.get('h1').text()).toBe('Enter your code') } finally { page.destroy() }
+  try { expect(page.get('h1').text()).toBe('Enter your authenticator code') } finally { page.destroy() }
 })
 
 it.each([{ state: 'approved' }, { state: 'unknown' }, { state: 'approved', session: { token: 'fixture', account: {} } }])('requires a complete approval response', async body => {

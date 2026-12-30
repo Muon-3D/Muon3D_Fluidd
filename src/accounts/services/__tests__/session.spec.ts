@@ -97,3 +97,13 @@ describe('MFA attempt', () => {
     expect(fetchMock).toHaveBeenCalledTimes(5)
   })
 })
+
+it.each(['passkey', 'password'] as const)('remembers only a passkey sign-in by account id after %s', async method => {
+  const key = 'muon.accounts.passkey.a'
+  localStorage.removeItem(key)
+  fetchMock.mockResolvedValueOnce(json({ account: { id: 'a' } }))
+    .mockImplementation(async () => json({ code: 'fixture' }))
+  await finishSignIn(session, method, options())
+  expect(localStorage.getItem(key)).toBe(method === 'passkey' ? 'yes' : null)
+  localStorage.removeItem(key)
+})

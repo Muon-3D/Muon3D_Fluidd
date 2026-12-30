@@ -219,7 +219,7 @@ if (directory) {
         await expect(page.locator('.account-chip__email')).toHaveText(account.email)
         await capture(page, '2-4', theme)
         await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-        await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Enter your authenticator code' })).toBeVisible()
         await expect(page.locator('.account-chip__email')).toHaveText(account.email)
         await page.getByLabel('Digit 1 of 6').focus()
         await page.keyboard.type('4829')

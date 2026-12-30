@@ -84,6 +84,9 @@ export class AccountsFake {
   confirmationAt = 0
   spentCodes = new Set<string>()
   reauthPending = false
+  /** The ways a refused passkey save names (KAN-14875). Unset: a server without the list. */
+  possibleProofs?: string[]
+  proofsLater?: Array<{ proof: string, from: string }>
   creationPending = false
   /** Opt in separately from the browser switch. Both simulated devices share this clock. */
   phoneApproval?: {
@@ -519,6 +522,13 @@ function confirmChange (state: AccountsFake, call: string, body: Record<string, 
   const fresh = Date.now() - (temporary ? state.confirmationAt : Date.parse(state.signedInAt)) < 600000
   const staff = me.staff && !call.startsWith('PATCH') && call !== 'DELETE /v1/me'
   let checked = false
+  if (call === 'POST /v1/me/passkeys' && state.possibleProofs) {
+    const byPasskey = !temporary && state.lastPasskeyAt && Date.now() - Date.parse(state.lastPasskeyAt) < 600000
+    // A listed password takes an authenticator code here, never a recovery code.
+    if (byPasskey || (state.possibleProofs.includes('password_app_code') && me.password === body.password &&
+      body.code === '123456' && spendCode(state, body.code))) return
+    return json(403, { error: 'confirm it is you', reauth_required: true, possible_proofs: state.possibleProofs, proofs_later: state.proofsLater })
+  }
   if (staff && (temporary || !state.lastPasskeyAt || Date.now() - Date.parse(state.lastPasskeyAt) >= 600000)) {
     if (me.passkeys.length) return refuse('confirm with a passkey it had before you signed in')
     if (!me.twoStep) return json(403, { error: 'ask a custodian' })
@@ -526,7 +536,8 @@ function confirmChange (state: AccountsFake, call: string, body: Record<string, 
     if (!checked) return refuse('enter a current code from your authenticator app')
   }
   if (body.password === undefined && (call !== 'PUT /v1/me/password' || !me.password) && fresh) return
-  if (!me.password || me.password !== body.password) return refuse('enter your password to confirm it is you')
+  if (!me.password) return refuse('sign in again to confirm it is you')
+  if (me.password !== body.password) return refuse('enter your password to confirm it is you')
   if (me.twoStep && !checked && !spendCode(state, body.code)) return refuse('enter a current code from your authenticator app')
 }
 
@@ -558,6 +569,11 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
   if (authorization === 'Bearer fixture-confirmation' && path.startsWith('/v1/me/passkeys') &&
     Date.now() - state.confirmationAt >= 600000) {
     return errorResponse(false, 401, 'unauthorized', 'Confirmation expired')
+  }
+  // Before any proof is looked at: nothing is spent for a page that shows another account.
+  const writer = state.bearerAccount ?? state.signedIn
+  if (call === 'POST /v1/me/passkeys' && data.account_id !== undefined && writer && data.account_id !== accountProfile(writer).id) {
+    return errorResponse(false, 409, 'account_changed', 'Another account is signed in')
   }
   if (['POST /v1/me/passkeys', 'PUT /v1/me/password', 'PUT /v1/me/email', 'DELETE /v1/me'].includes(call) ||
     /^(PATCH|DELETE) \/v1\/me\/passkeys\//.test(call)) {
@@ -797,6 +813,10 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/me/passkeys/options':
       state.creationPending = true
       return json(200, {
+        // Only a session that still needs a proof is told the ways.
+        ...(state.possibleProofs && !(state.lastPasskeyAt && Date.now() - Date.parse(state.lastPasskeyAt) < 600000)
+          ? { possible_proofs: state.possibleProofs, proofs_later: state.proofsLater }
+          : {}),
         ceremony_id: 'create',
         options: {
           publicKey: {
@@ -823,7 +843,17 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/me/reauth/passkey/options':
       if (!state.signedIn?.passkeys.length) return json(409, { error: 'No passkeys' })
       state.reauthPending = true
-      return json(200, { ceremony_id: 'fixture-reauth', options: { publicKey: { challenge: 'Zm9v', rpId: 'muon3d.com', userVerification: 'required' } }, expires_at: Math.floor(Date.now() / 1000) + 300 })
+      return json(200, {
+        ceremony_id: 'fixture-reauth',
+        options: {
+          publicKey: {
+            challenge: 'Zm9v',
+            userVerification: 'required',
+            allowCredentials: state.signedIn.passkeys.map(({ id }) => ({ id, type: 'public-key' }))
+          }
+        },
+        expires_at: Math.floor(Date.now() / 1000) + 300
+      })
     case 'POST /v1/me/reauth/passkey': {
       const pending = state.reauthPending
       state.reauthPending = false

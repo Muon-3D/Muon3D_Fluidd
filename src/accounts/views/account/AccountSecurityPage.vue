@@ -124,6 +124,18 @@
             Passkey added
           </p>
           <p
+            v-if="isStaff"
+            class="pk-added__note"
+            data-tid="passkey-next-sign-in"
+          >
+            {{ words.nextSignIn }}
+            <a
+              v-if="!twoStepOn"
+              href="/account/security"
+              @click.prevent="openTwoStep"
+            >{{ words.setUpApp }}</a>
+          </p>
+          <p
             v-if="othersSignedOut"
             class="pk-added__note"
             data-tid="others-signed-out"
@@ -430,6 +442,7 @@
     <!-- Two-step dialog -->
     <ADialog
       :open="twoStepOpen"
+      :persistent="totpBusy"
       :title="recoveryCodes.length ? 'Save your recovery codes' : twoStepOn ? 'Two-step verification' : 'Turn on two-step verification'"
       @close="closeTwoStep"
     >
@@ -531,7 +544,8 @@
           </AButton>
           <AButton
             data-dialog-cancel
-            @click="twoStepOpen = false"
+            :disabled="totpBusy"
+            @click="closeTwoStep"
           >
             Close
           </AButton>
@@ -539,7 +553,8 @@
         <template v-else>
           <AButton
             data-dialog-cancel
-            @click="twoStepOpen = false"
+            :disabled="totpBusy"
+            @click="closeTwoStep"
           >
             Cancel
           </AButton>
@@ -594,6 +609,9 @@ import CodeBoxes from '../../components/CodeBoxes.vue'
 import AuthField from '../../components/AuthField.vue'
 import ProviderMark from '../../components/ProviderMark.vue'
 import { clearTokensNow } from '../../services/api'
+import { forgetPasskey } from '../../services/passkey-hint'
+import { hasStaffRole } from '../../services/confirmation'
+import { words } from '../../services/words'
 import { accountView } from '../../services/shown-account'
 import { phoneApprovalEnabled } from '../../services/phone-feature'
 import { getProviders, providerIds, providerNames, startProvider, type Provider, type ProviderId } from '../../services/providers'
@@ -601,6 +619,8 @@ import {
   accountsApi,
   ApiProblem,
   confirmationMessage,
+  changeMessage,
+  isReauthRequired,
   isMissingEndpoint,
   isUnauthorized,
   redirectToSignIn,
@@ -652,6 +672,7 @@ export default defineComponent({
     const showPhones = ref(false)
     const phones = computed(() => page.me.value?.sign_in?.approvers ? approverPanel : null)
     const passkeys = ref<AccountPasskey[]>([])
+    const isStaff = computed(() => hasStaffRole(page.me.value))
     const identities = ref<AccountIdentity[]>([])
     const providers = ref<Provider[]>([])
     const loadError = ref(false)
@@ -815,9 +836,7 @@ export default defineComponent({
       } catch (err) {
         if (isUnauthorized(err) && redirectToSignIn()) return
         othersConfirmOpen.value = false
-        othersError.value = err instanceof ApiProblem
-          ? (err.title || err.detail || "Couldn't sign out other devices.")
-          : "Couldn't sign out other devices."
+        othersError.value = changeMessage(err)
       } finally {
         signingOutOthers.value = false
       }
@@ -849,7 +868,7 @@ export default defineComponent({
         showToast({ kind: 'success', text: 'Passkey renamed.' })
         await load()
       } catch (err) {
-        renameError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't rename passkey."
+        renameError.value = changeMessage(err)
       } finally {
         savingRename.value = false
       }
@@ -862,12 +881,13 @@ export default defineComponent({
       try {
         const res = await page.withReauth(reauth => accountsApi.removePasskey(target.id, reauth), 'Confirm it’s you to remove this passkey.', 'method')
         if (!res) return
+        forgetPasskey(page.me.value?.account.id)
         removeTarget.value = null
         if (res.signed_out) return signInAfter('passkey_removed')
         showToast({ kind: 'success', text: 'Passkey removed.' })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
-        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't remove passkey." })
+        showToast({ kind: 'error', text: changeMessage(err) })
       } finally {
         removingPasskey.value = false
       }
@@ -894,13 +914,14 @@ export default defineComponent({
         showToast({ kind: 'success', text: 'Password changed.' })
         await page.refreshMe()
       } catch (err) {
-        passwordError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't change password."
+        passwordError.value = changeMessage(err)
       } finally {
         savingPassword.value = false
       }
     }
 
     async function openTwoStep () {
+      if (totpBusy.value || twoStepOpen.value) return
       totpCode.value = ''
       totpError.value = ''
       recoveryCodes.value = []
@@ -915,14 +936,42 @@ export default defineComponent({
             twoStepOpen.value = false
             return
           }
+          if (res.signed_out) {
+            twoStepOpen.value = false
+            return signInAfter('two_step_off')
+          }
           totpSecret.value = res.secret
           totpUrl.value = res.otpauth_url
         } catch (err) {
-          totpError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't start two-step setup."
+          twoStepOpen.value = false
+          showToast({ kind: 'error', text: changeMessage(err) })
+          if (err instanceof ApiProblem && err.status === 409) await page.refreshMe()
         } finally {
           totpBusy.value = false
         }
       }
+    }
+
+    async function submitAuthenticator<T> (send: (code: string) => Promise<T>) {
+      const code = totpCode.value.trim()
+      try {
+        return await send(code)
+      } catch (err) {
+        if (isUnauthorized(err)) {
+          page.reportFirstLoadError(err)
+          return
+        }
+        if (!isReauthRequired(err) || !page.me.value?.sign_in?.passkeys ||
+          !(err instanceof ApiProblem) || !/passkey it had/i.test(err.detail)) throw err
+        return page.withReauth(() => send(code), 'Confirm with an existing passkey.', 'passkey')
+      }
+    }
+
+    function rejectAuthenticator (err: unknown) {
+      totpRejections.value++
+      if (err instanceof ApiProblem && [403, 429].includes(err.status)) totpError.value = confirmationMessage(err)
+      else if (err instanceof ApiProblem && err.status === 400) totpError.value = 'That code didn’t work. Enter a new code and try again.'
+      else totpError.value = changeMessage(err)
     }
 
     async function confirmTwoStep () {
@@ -930,13 +979,11 @@ export default defineComponent({
       totpBusy.value = true
       totpError.value = ''
       try {
-        const res = await accountsApi.totpConfirm(totpCode.value.trim())
+        const res = await submitAuthenticator(accountsApi.totpConfirm)
+        if (!res) return
         await showCodes(res, 'two_step_on')
       } catch (err) {
-        totpRejections.value++
-        totpError.value = err instanceof ApiProblem && [403, 429].includes(err.status)
-          ? confirmationMessage(err)
-          : 'That code didn’t work. Enter a new code and try again.'
+        rejectAuthenticator(err)
       } finally {
         totpBusy.value = false
       }
@@ -947,11 +994,14 @@ export default defineComponent({
      * of it until the person says the codes are saved: any request would answer 401 and take the codes off the screen.
      */
     async function showCodes (res: { recovery_codes: string[], signed_out?: boolean }, done: DoneKind) {
+      totpSecret.value = totpUrl.value = totpCode.value = ''
       recoveryCodes.value = res.recovery_codes ?? []
       afterCodes = res.signed_out ? done : null
       // Now, not when the codes are saved: by then another tab may have signed in, and its tokens are not ours to drop.
-      if (res.signed_out) clearTokensNow()
-      else await page.refreshMe()
+      if (res.signed_out) {
+        accountView()?.forgetPasskey()
+        clearTokensNow()
+      } else await page.refreshMe()
     }
 
     async function copyCodes () {
@@ -971,10 +1021,13 @@ export default defineComponent({
 
     // Escape or a press beside the box must not lose the codes: only "I've saved them" does.
     function closeTwoStep () {
-      if (!recoveryCodes.value.length) twoStepOpen.value = false
+      if (recoveryCodes.value.length || totpBusy.value) return
+      twoStepOpen.value = false
+      totpSecret.value = totpUrl.value = totpCode.value = ''
     }
 
     async function renewCodes () {
+      if (totpBusy.value) return
       totpBusy.value = true
       totpError.value = ''
       try {
@@ -982,7 +1035,13 @@ export default defineComponent({
         if (!res) return
         await showCodes(res, 'recovery_codes')
       } catch (err) {
-        totpError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't generate recovery codes."
+        totpRejections.value++
+        totpError.value = changeMessage(err)
+        if (err instanceof ApiProblem && err.status === 409) {
+          twoStepOpen.value = false
+          showToast({ kind: 'error', text: totpError.value })
+          await page.refreshMe()
+        }
       } finally {
         totpBusy.value = false
       }
@@ -993,16 +1052,14 @@ export default defineComponent({
       totpBusy.value = true
       totpError.value = ''
       try {
-        const res = await accountsApi.totpOff(totpCode.value.trim())
+        const res = await submitAuthenticator(accountsApi.totpOff)
+        if (!res) return
         twoStepOpen.value = false
         if (res.signed_out) return signInAfter('two_step_off')
         showToast({ kind: 'success', text: 'Two-step verification turned off.' })
         await page.refreshMe()
       } catch (err) {
-        totpRejections.value++
-        totpError.value = err instanceof ApiProblem && [403, 429].includes(err.status)
-          ? confirmationMessage(err)
-          : 'That code didn’t work. Enter a new code and try again.'
+        rejectAuthenticator(err)
       } finally {
         totpBusy.value = false
       }
@@ -1058,7 +1115,7 @@ export default defineComponent({
         showToast({ kind: 'success', text: `${target.name} unlinked.` })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
-        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't unlink provider." })
+        showToast({ kind: 'error', text: changeMessage(err) })
       } finally {
         unlinking.value = false
       }
@@ -1100,6 +1157,8 @@ export default defineComponent({
       phones,
       showPhones,
       passkeys,
+      isStaff,
+      words,
       loadError,
       canPasskeys,
       addingPasskey,

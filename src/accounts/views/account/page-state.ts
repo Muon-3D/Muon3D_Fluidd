@@ -13,15 +13,21 @@ import {
 import { startAccountView, takeAccountChange } from '../../services/shown-account'
 import { clearGeneration, TOKEN_KEY } from '../../services/api'
 import { showToast } from '../../ui/toast'
+import { confirmationChoices, hasStaffRole, possibleProofs, type ConfirmationMode, type LaterProof } from '../../services/confirmation'
+import { words } from '../../services/words'
 
-type ConfirmationMode = 'passkey' | 'password-only' | 'password-code' | 'enroll' | 'code' | 'password' | 'method' | 'normal'
-
-export function hasStaffRole (me: AccountMe | null) {
-  return Boolean(me?.staff_roles?.length || me?.staff_role || me?.account.staff_role)
+function requiresSecondFactor (error: unknown) {
+  return error instanceof ApiProblem && isReauthRequired(error) &&
+    (error.code === 'second_factor_required' || error.ext.code === 'second_factor_required')
 }
 
 export interface ReauthPrompt {
   open: boolean
+  accountId?: string
+  staff?: boolean
+  listed?: boolean
+  later?: LaterProof[]
+  allowRecovery?: boolean
   needsCode: boolean
   codeOnly?: boolean
   recentOnly?: boolean
@@ -47,7 +53,7 @@ export interface AccountPageState {
   retry: () => void
   refreshMe: () => Promise<void>
   refreshPrinters: () => Promise<void>
-  withReauth: <T>(fn: (reauth: ReauthBody) => Promise<T>, reason?: string, mode?: ConfirmationMode) => Promise<T | undefined>
+  withReauth: <T>(fn: (reauth: ReauthBody) => Promise<T>, reason?: string, mode?: ConfirmationMode, answer?: Record<string, unknown>) => Promise<T | undefined>
   submitReauth: (body: ReauthBody) => void
   cancelReauth: () => void
 }
@@ -126,19 +132,12 @@ export function provideAccountPage (): AccountPageState {
     refreshPrinters()
   }
 
-  function askReauth (reason: string, mode: ConfirmationMode): Promise<ReauthBody | null> {
-    const signIn = me.value?.sign_in
-    const hasPassword = signIn ? Boolean(signIn.password ?? me.value?.account.has_password) : true
-    const hasPasskey = (signIn?.passkeys ?? 0) > 0
+  function askReauth (reason: string, mode: ConfirmationMode, answer?: Record<string, unknown>): Promise<ReauthBody | null> {
     if (reauth.value.open) return Promise.resolve(null)
     return new Promise(resolve => {
       reauth.value = {
         open: true,
-        needsCode: mode === 'password-code' || (mode !== 'password-only' && Boolean(signIn?.two_step)),
-        hasPassword: mode !== 'passkey' && mode !== 'code' && hasPassword,
-        hasPasskey: !['password', 'password-code', 'password-only', 'code'].includes(mode) && hasPasskey,
-        codeOnly: mode === 'code',
-        recentOnly: mode === 'enroll' && !hasPassword && !hasPasskey,
+        ...confirmationChoices(me.value, mode, answer),
         reason,
         resolve
       }
@@ -160,41 +159,53 @@ export function provideAccountPage (): AccountPageState {
   async function withReauth<T> (
     fn: (body: ReauthBody) => Promise<T>,
     reason = 'Confirm it’s you to continue.',
-    mode: ConfirmationMode = 'normal'
+    mode: ConfirmationMode = 'normal',
+    answer?: Record<string, unknown>
   ): Promise<T | undefined> {
     const account = me.value
     const generation = clearGeneration()
     const methods = account?.sign_in
     const staff = hasStaffRole(account)
-    const needsPasskey = mode === 'passkey' || (staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode))
+    // Adding a passkey, with the server's own list of ways: one dialog, no rule of ours.
+    const listed = mode === 'enroll' && Boolean(possibleProofs(answer))
+    const needsPasskey = !listed && (mode === 'passkey' || (staff && Boolean(methods?.passkeys) && ['enroll', 'method', 'password'].includes(mode)))
     const needsPassword = mode === 'password-only' || mode === 'password-code' || (mode === 'password' && methods?.password)
     try {
-      if (mode === 'enroll' && staff && !methods?.passkeys && !methods?.two_step) {
-        showToast({ kind: 'error', text: 'Ask your account administrator to help you add a first passkey.' })
+      if (!listed && ['enroll', 'password', 'method'].includes(mode) && staff && !methods?.passkeys && !methods?.two_step) {
+        showToast({ kind: 'error', text: words.adminHelp })
         return
       }
-      if (needsPasskey && !await askReauth('Confirm with a passkey you had before signing in.', 'passkey')) return
+      if (needsPasskey && !await askReauth(mode === 'enroll' ? words.strictKey : words.existingKey, 'passkey')) return
       let body: ReauthBody | null = {}
       if (needsPassword || mode === 'code' || (mode === 'enroll' && !needsPasskey)) {
-        body = await askReauth(reason, mode)
+        body = await askReauth(reason, mode, answer)
       } else if (!needsPasskey) {
         // Existing recent sessions can perform ordinary changes without a prompt.
         try {
           return await fn({})
         } catch (err) {
           if (!isReauthRequired(err)) throw err
-          const secondFactor = err instanceof ApiProblem &&
-            (err.code === 'second_factor_required' || err.ext.code === 'second_factor_required')
+          const secondFactor = requiresSecondFactor(err)
           if (secondFactor && !methods?.two_step) {
             showToast({ kind: 'error', text: 'Turn on two-step verification in Sign-in & security and try again.' })
             return
           }
-          const codeOnly = secondFactor || (mode === 'method' && staff && !methods?.password && methods?.two_step)
-          body = await askReauth(reason, codeOnly ? 'code' : 'normal')
+          const codeOnly = secondFactor || (['method', 'password'].includes(mode) && staff && !methods?.password && methods?.two_step)
+          body = await askReauth(reason, codeOnly ? 'code' : 'normal', err instanceof ApiProblem ? err.ext : undefined)
         }
       }
-      if (!body || writesDisabled.value || generation !== clearGeneration() || account?.account.id !== me.value?.account.id) return
-      return await fn(body)
+      const current = () => !writesDisabled.value && generation === clearGeneration() && account?.account.id === me.value?.account.id
+      if (!body || !current()) return
+      try {
+        return await fn(body)
+      } catch (err) {
+        // For a sensitive token, the server can require a code even after
+        // passkey reauthentication. Never replay a password or a spent code.
+        if (mode !== 'normal' || body.password || body.code || !methods?.passkeys ||
+            !methods.two_step || !requiresSecondFactor(err) || !current()) throw err
+        const second = await askReauth(reason, 'code')
+        if (second?.code && current()) return await fn({ code: second.code })
+      }
     } catch (err) {
       if (mode !== 'enroll' && isUnauthorized(err)) {
         reportFirstLoadError(err)
