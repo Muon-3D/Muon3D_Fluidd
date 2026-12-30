@@ -583,8 +583,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await expect(notice).toContainText(/(nothing sent yet|not confirmed yet)\. Still trying\./i, { timeout: 4000 })
       await expect(notice).toContainText("Stop it on the printer's screen, or unplug it.")
       await expect(notice).not.toContainText(/stopped/i)
-      // After 6 s: given up, in words.
-      await expect(notice).toContainText(/The stop did NOT reach Boxwood( 367a)?\./, { timeout: 12_000 })
+      // After 6 s: given up, in words. Where the browser cannot tell whether anything left, it is "not confirmed".
+      await expect(notice).toContainText(/(The stop did NOT reach Boxwood( 367a)?|Boxwood( 367a)?'s stop is not confirmed)\. Stop it on the printer's screen, or unplug it\./, { timeout: 12_000 })
       await expect(notice).toContainText('Control has given up on this stop. It will not be sent later.')
       await expect(notice).not.toContainText(/stopped/i)
     } finally {
