@@ -521,6 +521,22 @@ describe('a chosen printer', () => {
   })
 })
 
+describe('the check who is at the address, which the steps ask before a Wi-Fi password', () => {
+  afterEach(() => { hosted.route = null; vi.unstubAllGlobals() })
+
+  it.each([
+    ['origin', '8987', 'match'], ['origin', '367a', 'mismatch'], ['origin', '', 'match'],
+    ['lan', '8987', 'match'], ['lan', '367a', 'mismatch'], ['lan', '', 'unknown']
+  ])('at the address of the %s, which says "%s": %s', async (kind, says, expected) => {
+    resetSetupState()
+    hosted.route = { kind, origin: 'http://192.168.1.20', suffix: '8987' }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: { suffix: says } }))))
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(await (wrapper.vm as any).checkPrinter()).toBe(expected)
+  })
+})
+
 describe('a printer that is set up already', () => {
   const done = (display = 'Mallow · 8987') => ({ state: 'complete', needs_press: false, driver: null, printer: { name: 'Mallow', display } }) as never
   const open = async (route: unknown, state: unknown = done()) => {

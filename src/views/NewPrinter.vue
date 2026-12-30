@@ -561,7 +561,7 @@ export default class NewPrinter extends Vue {
   }
 
   /** Who answers where the password would go. The page's own origin is the printer that served it. */
-  checkPrinter = async (): Promise<'match' | 'mismatch' | 'unknown'> => {
+  async checkPrinter (): Promise<'match' | 'mismatch' | 'unknown'> {
     if (this.route?.kind === 'origin') {
       // Asked again of the page's own printer: the address can have become another's since the page loaded.
       const own = await readWho('')
