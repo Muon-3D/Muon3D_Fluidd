@@ -751,6 +751,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   questionAbout: { name: string, target: string, way: string, wait: CoolingWait | null } = { name: '', target: '', way: '', wait: null }
   /** When that question appeared, by the clock a press is stamped with. */
   shownAt = 0
+  /** The page looks at its question every second; when it last did. */
+  questionTimer = 0
+  questionLookAt = 0
   /** When the last yes was pressed, by the same clock; 0 when what is being done asked nothing. */
   yesAt = 0
 
@@ -934,6 +937,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.answerer = resolve
       this.shownAt = performance.now()
       window.addEventListener('keydown', this.onQuestionKey)
+      this.questionLookAt = Date.now()
+      this.questionTimer = window.setInterval(this.questionSlept, 1000)
       this.$nextTick(() => {
         this.shownAt = performance.now()
         ;(this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus()
@@ -941,7 +946,19 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     })
   }
 
+  /** A gap between two looks means the page stood still: what it holds may be from before. The question goes, as a wait does (endIfAsleep). */
+  questionSlept (): boolean {
+    if (this.question && Date.now() - this.questionLookAt > ASLEEP_AFTER_MS) {
+      this.callOffQuestion(this.isMobileUserAgent ? RESTART_WORDS.pageSlept : RESTART_WORDS.pageHidden)
+      return true
+    }
+    this.questionLookAt = Date.now()
+    return false
+  }
+
   answerQuestion (yes: boolean, press?: { timeStamp: number }) {
+    // A phone that wakes can press before the page has looked.
+    if (yes && this.questionSlept()) return
     const now = performance.now()
     // When it was pressed, not when a busy page got to it.
     const pressedAt = press && press.timeStamp > 0 && press.timeStamp <= now ? press.timeStamp : now
@@ -951,6 +968,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const answer = this.answerer
     this.answerer = null
     this.question = null
+    window.clearInterval(this.questionTimer)
     window.removeEventListener('keydown', this.onQuestionKey)
     answer?.(yes)
   }

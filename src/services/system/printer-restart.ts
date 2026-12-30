@@ -168,6 +168,8 @@ export const RESTART_WORDS = {
   unseenNow: 'Control can no longer see what the printer is doing or how hot it is, so nothing was sent. Press it again.',
   startedSomething: 'The printer started something, so nothing was sent. Press it again.',
   questionStands: 'Answer the question first.',
+  pageSlept: 'The page was asleep, so nothing was sent. Press it again.',
+  pageHidden: 'The page was in the background, so nothing was sent. Press it again.',
   pageClosed: 'The page closed, so nothing was sent.',
   stopped: (name: string) => `You pressed stop, so ${name} was not shut down.`,
   stoppedNotSent: 'You pressed stop, so nothing was sent.',

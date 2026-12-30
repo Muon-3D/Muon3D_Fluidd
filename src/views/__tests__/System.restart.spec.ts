@@ -1933,6 +1933,46 @@ describe('KAN-15200: a yes is for what its question said', () => {
     stopWatching()
   })
 
+  describe('the page stood still under the question', () => {
+    const jump = (ms: number) => vi.setSystemTime(Date.now() + ms)
+
+    it.each(ROWS)('%s: a phone wakes, and the question is called off at the next look', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const done = p.ctx.runRow(row)
+      await wait(3_000)
+      jump(60_000)
+      await wait(1_000)
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual(['The page was asleep, so nothing was sent. Press it again.'])
+    })
+
+    it('a yes that comes before that look is none', async () => {
+      const p = printerPage()
+      p.ctx.isMobileUserAgent = false
+      const done = p.ctx.runRow('computer')
+      await wait(3_000)
+      jump(60_000)
+      p.ctx.answerQuestion(true)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual(['The page was in the background, so nothing was sent. Press it again.'])
+    })
+
+    it('a short stop, or a long look at the question, is no such thing', async () => {
+      const p = printerPage()
+      const done = p.ctx.runRow('computer')
+      await wait(600_000)
+      jump(3_000)
+      p.ctx.answerQuestion(true)
+      await done
+      expect(p.ctx.hostReboot).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+  })
+
   describe('"Shut down now" while the printer cools and is busy', () => {
     async function busyWait () {
       const p = printerPage()
