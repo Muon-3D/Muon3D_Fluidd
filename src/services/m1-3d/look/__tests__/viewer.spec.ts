@@ -163,6 +163,17 @@ describe('the live view, while whoever draws is silent', () => {
     })
   })
 
+  it('sends each loose line with its own size, keeping the live trace buffers', async () => {
+    sync.trace.add([199, 0.9, 0.9])
+    sync.trace.add([139, 0.9, 0.9], 1.44, 1.6, 0.9)
+    sync.trace.add([139, 4.8, 0.9], 0.9, 1, 0.9)
+    await begin()
+    const sent = drawer.asked.find(a => a.t === 'loose') as Extract<Ask, { t: 'loose' }>
+    expect(sent.sizes).toEqual(new Float32Array([1.6, 0.9, 1, 0.9]))
+    expect(sent.sizes.buffer).not.toBe(sync.trace.sizes.buffer)
+    expect(sent.positions.length).toBe(12)
+  })
+
   it('without a graphics chip, holds its drawing while a print’s lines arrive, and draws as soon as they are here', async () => {
     const holds = () => drawer.asked.filter(a => a.t === 'hold').map(a => (a as Extract<Ask, { t: 'hold' }>).on)
     view.setArriving(true)

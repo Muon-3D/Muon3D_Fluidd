@@ -1,3 +1,4 @@
+import { firstPass, onStrip } from './start-strip'
 import type { Move } from '@/services/gcode-preview/moves'
 
 /**
@@ -40,6 +41,8 @@ export interface MotionPath {
   drawn: Uint32Array;
   /** Whether each move is one of those segments. */
   extrudes: Uint8Array;
+  /** Last move of a desktop purge written into the file, if present. */
+  purgeEnd?: number;
   count: number;
 }
 
@@ -72,9 +75,11 @@ export function motionPathFrom (moves: readonly Move[]): MotionPath {
     const travel = length > 0 ? length : Math.abs(m.e ?? 0)
     time += travel / (feed / 60)
     if (m.e !== undefined && m.e > 0 && (m.x !== undefined || m.y !== undefined) && (nx !== x || ny !== y)) {
+      if (drawn === 0 && firstPass(x, y, nx, ny, nz)) path.purgeEnd = i
       drawn++
       path.extrudes[i] = 1
     }
+    if (path.purgeEnd === i - 1 && onStrip(nx, ny, nz) && Math.abs(nz - 0.9) < 0.001 && !(x === 199 && y === 6.8)) path.purgeEnd = i
     path.x[i] = nx
     path.y[i] = ny
     path.z[i] = nz

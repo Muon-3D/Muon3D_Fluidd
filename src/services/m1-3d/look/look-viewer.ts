@@ -324,7 +324,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     traceVersion = trace.version
     traceCount = trace.count
     const copy = trace.positions.slice(0, trace.count * 6)
-    tell({ t: 'loose', positions: copy }, [copy.buffer])
+    const sizes = trace.sizes.slice(0, trace.count * 2)
+    tell({ t: 'loose', positions: copy, sizes }, [copy.buffer, sizes.buffer])
   }
 
   /**
@@ -415,6 +416,7 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
     if (heat !== glowTo || warmth !== warmTo) moving = true
 
     // -- what is live, then what the clips lay on it
+    sync.clips.reducedMotion = !moves
     const f = sync.frame(now)
     const plateHeats = !!told?.heard && bed !== 'unknown' && warming(bed.now, bed.target)
     const nozzleHeats = !!told?.heard && nozzle !== 'unknown' && warming(nozzle.now, nozzle.target)
@@ -434,7 +436,6 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       look.edge = edgeLight(warmth, plateHeats, breathing, day)
     }
     heatInto(plateHeats && moves ? breath(now) : 0.5)
-    sync.clips.reducedMotion = !moves
     const played = sync.clips.frame(now, look)
     clips = played.clips
     if (played.moving) moving = true
@@ -528,6 +529,8 @@ export function createLookViewer (canvas: HTMLCanvasElement, model: Promise<Arra
       inks: f.inks.map(i => [i.from, linear(i.colour)]),
       fresh,
       nib: printed.nib,
+      nibLoose: f.nibLoose,
+      nibSize: f.nibSize,
       head: headSeen,
       reeling: f.reeling,
       reeled: f.reel,
