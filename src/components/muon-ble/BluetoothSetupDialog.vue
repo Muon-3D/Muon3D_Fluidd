@@ -568,6 +568,8 @@ export default class BluetoothSetupDialog extends Vue {
     if (!gate && this.phase === 'gate' && !this.asking) this.compare()
   }
 
+  get printerCode () { return setupState.state?.nearby?.code } @Watch('printerCode') onPrinterCode (now?: string) { if (!now && this.phase === 'compare' && this.code.length === 8 && !this.asking) this.compare() }
+
   @Watch('open')
   async onOpen (value: boolean) {
     if (value) return
@@ -706,6 +708,7 @@ export default class BluetoothSetupDialog extends Vue {
   theyMatch () {
     this.link.compared = true
     this.client?.keepToken()
+    this.client?.post('driver/live', { live: { step: setupState.state?.cursor } }, { rev: false })
     this.waits(false)
     this.phase = 'setup'
   }

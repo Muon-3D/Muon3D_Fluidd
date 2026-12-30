@@ -320,6 +320,75 @@ describe('a new printer over Bluetooth', () => {
   })
 })
 
+// KAN-15129: a comparison the printer has dropped is never left standing on the page.
+describe('new characters after the printer dropped the comparison', () => {
+  const compared = async () => {
+    const printer = new NewPrinter()
+    const opened = open(printer)
+    await opened.settle()
+    await opened.settle()
+    const vm = opened.wrapper.vm as any
+    expect(vm.phase).toBe('compare')
+    expect(vm.code).toHaveLength(8)
+    // The page reads the state every 2 s; by now it has read the characters its own screen shows.
+    await opened.settle(2500)
+    expect(setupState.state?.nearby?.code).toBe(vm.code)
+    const compares = () => printer.asked.filter(a => a.path === `${SETUP}/driver/compare`).length
+    return { ...opened, printer, vm, compares }
+  }
+  /** As after a claim that lapsed and was taken again: the printer keeps the device and shows nothing. */
+  const drop = (printer: NewPrinter) => { (printer as any).compare = null }
+
+  it('the claim holds but the characters are gone: compares anew, with other characters, which its screen shows', async () => {
+    const { printer, vm, compares, settle, wrapper } = await compared()
+    const before = vm.code
+    const asked = compares()
+    drop(printer)
+    await settle(4000)
+    await settle()
+
+    expect(compares()).toBeGreaterThan(asked)
+    expect(vm.code).toHaveLength(8)
+    expect(vm.code).not.toBe(before)
+    expect(printer.onScreen).toBe(vm.code)
+    wrapper.destroy()
+  })
+
+  it('after "Not me" the refused device gets nothing by itself; a person\'s press starts it again', async () => {
+    const { printer, vm, compares, settle, tid, wrapper } = await compared()
+    const before = vm.code
+    const away = (printer as any).away
+    away.push({ who: 'laptop', clientId: printer.doc.driver.client_id, token: (printer as any).token, origin: (printer as any).origin, key: (printer as any).key, device: null, id: 'away_1' })
+    printer.doc.driver = null
+    drop(printer)
+    const asked = compares()
+    await settle(4000)
+    await settle()
+    expect(vm.phase).toBe('gate')
+    await settle(60000)
+    expect(compares()).toBe(asked)
+    expect(printer.onScreen).toBeNull()
+
+    away.splice(0)
+    await tid('setup-gate-again').trigger('click')
+    await settle()
+    await settle()
+    expect(vm.phase).toBe('compare')
+    expect(vm.code).toHaveLength(8)
+    expect(vm.code).not.toBe(before)
+    wrapper.destroy()
+  })
+
+  it('"They match" tells the printer at once that this device has gone on', async () => {
+    const { printer, tid, settle, wrapper } = await compared()
+    const before = printer.asked.length
+    await tid('ble-sas-match').trigger('click')
+    await settle()
+    expect(printer.asked.slice(before).filter(a => a.path === `${SETUP}/driver/live`)).toMatchObject([{ method: 'POST', status: 200, args: { live: { step: 'language' } } }])
+    wrapper.destroy()
+  })
+})
+
 describe('a connection that fails', () => {
   it('ends the stop\'s own connection made for it too', async () => {
     let made: { stop: () => void } | null = null
