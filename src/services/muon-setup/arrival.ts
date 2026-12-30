@@ -3,6 +3,7 @@
  * printer's own page takes the set-up page's place, and where this address cannot open that page, the set-up page says the
  * printer is set up and draws the stop.
  */
+import { stopOrItsAnswer } from '@/services/control/leave-page'
 import { isPrintersOwnPage, knownPrinters, printerPath } from '@/services/printer-pages'
 import { slugForIdentity, slugSuffix } from '@/services/printer-pages/slug'
 import { holdsSetup } from './screen'
@@ -105,8 +106,9 @@ export function normalPageFor (printer: { id: string, suffix: string, apiUrl: st
 
 /**
  * To the page of the printer this page came from, loaded afresh, in this page's place in the history. False, and nothing
- * moves, where this address has none for it, where the printer does not answer this browser there (nobody is signed in), or
- * where the person has gone to another page meanwhile.
+ * moves, where this address has none for it, where the printer does not answer this browser there (nobody is signed in),
+ * where the person has gone to another page meanwhile, or while a stop is under way or its answer is on this page: both
+ * live in the page and would end with it. The set-up page then draws its own stop, and "Open" is there for the person.
  */
 export async function moveToNormalPage (
   printer: SetupPrinter,
@@ -122,8 +124,8 @@ export async function moveToNormalPage (
   } catch {
     return false
   }
-  // Still on this page?
-  if (location.href !== from) return false
+  // Still on this page, and nothing to lose with it?
+  if (location.href !== from || stopOrItsAnswer()) return false
   location.replace(page)
   return true
 }

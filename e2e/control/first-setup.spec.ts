@@ -429,6 +429,28 @@ test.describe('a set-up page\'s address, typed or bookmarked', () => {
       await shot(page, `8-moved-shared${path.replace(/\//g, '-')}`)
     })
 
+    test(`${path} on a finished printer: Ctrl+Shift+E before the page moves is sent and answered here, and the stop is drawn`, async ({ page }) => {
+      const { printer } = await servedByNewPrinter(page, finished())
+      let answer = () => {}
+      const held = new Promise<void>(resolve => { answer = resolve })
+      await page.route(`${HOTSPOT}/server/info`, async route => { await held; await route.fallback() })
+      await page.goto(`${HOTSPOT}${path}`)
+      await expect(page.getByTestId(path === '/setup' ? 'setup-connecting' : 'new-printer-moving')).toBeVisible({ timeout: 30_000 })
+      await expect.poll(() => printer.asked.some(a => a.path === '/server/muon/setup')).toBe(true)
+      const before = stops(printer)
+      await page.keyboard.press('Control+Shift+E')
+      answer()
+      const notice = page.getByTestId('stop-notice')
+      await expect(notice).toContainText(STOPPED, { timeout: 15_000 })
+      expect(stops(printer)).toBeGreaterThan(before)
+      await expect(page).toHaveURL(`${HOTSPOT}${path}`)
+      await page.getByTestId('stop-close').click()
+      await expect(notice).toHaveCount(0)
+      await expect(page.getByTestId('setup-estop')).toBeVisible()
+      await expect(page.getByTestId('new-printer-moving')).toHaveCount(0)
+      await expect(page).toHaveURL(`${HOTSPOT}${path}`)
+    })
+
     test(`${path} on a new printer: its set-up, with no stop button`, async ({ page }) => {
       const { printer } = await servedByNewPrinter(page)
       await page.goto(`${HOTSPOT}${path}`)

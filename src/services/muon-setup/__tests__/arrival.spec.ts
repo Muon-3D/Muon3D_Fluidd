@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage } from '../arrival'
 import { atWork } from '../waiting'
+import { dismissStop, stopNotSent } from '@/services/control/emergency-stop'
+import { running } from '@/services/control/stop-running'
 import type { SetupLocal } from '../state'
 import type { SetupState } from '../types'
 
@@ -93,6 +95,22 @@ describe('the page the list opens for a printer', () => {
       return new Response('{}')
     })).toBe(false)
     expect(location.replace).not.toHaveBeenCalled()
+  })
+
+  // The request, its later tries and its words all live in this page.
+  it.each([
+    ['its answer is on the page', () => stopNotSent('Mallow'), dismissStop],
+    ['it is still being sent, its notice put away', () => running.add(mallow), () => running.delete(mallow)]
+  ])('does not move while there is a stop: %s', async (_, press, over) => {
+    const location = at()
+    const go = () => moveToNormalPage(mallow, location, async () => {
+      press()
+      return new Response('{}')
+    })
+    expect(await go()).toBe(false)
+    expect(location.replace).not.toHaveBeenCalled()
+    over()
+    expect(await moveToNormalPage(mallow, location, async () => new Response('{}'))).toBe(true)
   })
 
   it('on the page\'s own address takes this page\'s place, so Back does not return to it', async () => {
