@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS
+  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine
 } from '../restart'
 import { RESTART_WORDS } from '../printer-restart'
 
@@ -24,6 +24,18 @@ describe('System restart rows', () => {
     expect(RESTART_WORDS.note).toBe('When a print would stop, Restart, Shut down and the Klipper restarts ask first and say so.')
     expect(ANSWER_TOO_LATE).toBe('Nothing was sent: the answer came too late. Press it again.')
     expect(YES_LASTS_MS).toBe(3000)
+  })
+
+  it('KAN-15200: the yes takes nothing for 600 ms after its question appears', () => {
+    expect(YES_WAITS_MS).toBe(600)
+  })
+
+  it('KAN-15200: names a hot nozzle before a restart, rounded, and nothing for a cool or unread one', () => {
+    expect(hotRestartLine(209.6)).toBe('The nozzle is still at 210 °C. Its cooling fan can stop while the printer restarts.')
+    expect(hotRestartLine(50)).toMatch(/^The nozzle is still at 50 °C/)
+    expect(hotRestartLine(49.9)).toBe('')
+    expect(hotRestartLine(null)).toBe('')
+    expect(hotRestartLine(Number.NaN)).toBe('')
   })
 
   it('KAN-15200: a yes is sent within 3 s or not at all', () => {

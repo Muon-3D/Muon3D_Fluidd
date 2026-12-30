@@ -40,6 +40,9 @@ export function restartLayout (canControlHost: boolean): RestartLayout {
   return { main: RESTART_ROWS.filter(row => !advanced.includes(row)), advanced }
 }
 
+/** The yes takes nothing this long after its question appears: a double press must not answer it. */
+export const YES_WAITS_MS = 600
+
 /** How long a yes stays good: it is sent within this, or not at all. */
 export const YES_LASTS_MS = 3000
 
@@ -51,6 +54,17 @@ export const ANSWER_TOO_LATE = 'Nothing was sent: the answer came too late. Pres
 
 /** Said instead of what is lost when it isn't known whether a print is on the printer. */
 export const UNKNOWN_PRINT_WARNING = "We can't tell if it's printing. A print would stop and couldn't be resumed."
+
+export const BUSY_WARNING = "The printer is busy. What it's doing now stops."
+
+/** A hot printer's shut down waits for what it is doing: the cooling wait does. */
+export const BUSY_COOLING_WARNING = 'The printer is busy. It shuts down once it has finished and the nozzle has cooled.'
+
+/** Restart's line for a hot nozzle: its fan stops with Klipper. */
+export function hotRestartLine (temp: number | null): string {
+  if (temp === null || !needsCooling(temp)) return ''
+  return `The nozzle is still at ${Math.round(temp)} °C. Its cooling fan can stop while the printer restarts.`
+}
 
 /** A restart or shut down during a print stops it: what the question says. */
 export function printStopWarning (file: string | null, progress: number | null): string {

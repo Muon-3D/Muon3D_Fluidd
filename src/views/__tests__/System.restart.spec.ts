@@ -3,7 +3,7 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
-import { ANSWER_TOO_LATE, clearHostOff, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
+import { ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
 import { SocketActions } from '@/api/socketActions'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
@@ -659,23 +659,22 @@ describe('a printer that is busy or warm', () => {
     expect(computed.hotNow.get.call(printer('ready', 'Ready', [{ temperature: 22, target: 0 }]))).toBe(false)
   })
 
-  it('refuses Restart and Shut down while at work, and Restart while hot', () => {
+  it('KAN-15200: asks before Restart and Shut down while at work or hot, and refuses neither', () => {
     const ctx = real(page())
-    ctx.atWork = true
-    expect(ctx.refusal('computer')).toBe(RESTART_WORDS.busy)
-    expect(ctx.refusal('shutdown')).toBe(RESTART_WORDS.busy)
-    ctx.atWork = false
-    ctx.hotNow = true
-    expect(ctx.refusal('computer')).toBe(RESTART_WORDS.hot)
+    Object.assign(ctx, { atWork: true, hotNow: true })
+    expect(ctx.refusal('computer')).toBeNull()
     expect(ctx.refusal('shutdown')).toBeNull()
   })
 
-  it('a macro that starts under the question stops the request', async () => {
-    const ctx = real(page())
-    ctx.$confirm = vi.fn(async () => { ctx.atWork = true; return true })
-    await ctx.restartPrinter()
-    await ctx.shutDown()
-    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+  it('KAN-15200: a macro that starts under the question holds nothing back', async () => {
+    for (const method of ['restartPrinter', 'shutDown']) {
+      const ctx = real(page())
+      ctx.$confirm = vi.fn(async () => { ctx.atWork = true; return true })
+      await ctx[method]()
+      expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+      ctx.untrack('computer')
+      ctx.untrack('shutdown')
+    }
   })
 
   it('a cooled printer that is running something is not switched off until it has finished', async () => {
@@ -934,11 +933,11 @@ describe('not known is never at rest', () => {
     expect(method === 'shutDown' ? ctx.hostShutdown : ctx.hostReboot).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['restartPrinter', 'shutDown'])('%s on a printer that checks itself asks the printer, with no such line', async method => {
+  it.each(['restartPrinter', 'shutDown'])('KAN-15200: %s on a printer that checks itself says so too, then asks the printer', async method => {
     const ctx = page()
     Object.assign(ctx, { unknownNow: true, klippyReady: false, heatUnknown: true })
     await ctx[method]()
-    expect(question(ctx)).not.toContain(RESTART_WORDS.unseen)
+    expect(question(ctx)).toContain(RESTART_WORDS.unseen)
     expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
   })
 
@@ -1094,6 +1093,11 @@ describe('KAN-15200: a print is asked about, never refused', () => {
   }
   const sends = (ctx: any): number => [ctx.$httpClient.post, ctx.hostReboot, ctx.hostShutdown, ctx.restartKlippy, ctx.serviceRestartKlipper, ctx.firmwareRestartKlippy, SocketActions.printerPrintCancel]
     .reduce((n: number, sent: any) => n + sent.mock.calls.length, 0)
+  /** A yes, once the question has stood long enough to take one. */
+  const yes = (ctx: any) => {
+    vi.setSystemTime(Date.now() + 700)
+    ctx.answerQuestion(true)
+  }
   const changeFile = (ctx: any, filename: string) => { ctx.$store.state.printer.printer.print_stats = { filename } }
 
   afterEach(() => { hostPower.refusedOn = null })
@@ -1146,8 +1150,8 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     await ctx.runRow(id)
     await ctx.runRow(id === 'boards' ? 'klipper' : 'boards')
     expect(ctx.question).toBe(question)
-    ctx.answerQuestion(true)
-    ctx.answerQuestion(true)
+    yes(ctx)
+    yes(ctx)
     await done
     expect(sends(ctx)).toBe(1)
   })
@@ -1156,7 +1160,7 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     const ctx = real({ printerPrinting: true })
     const done = ctx.runRow(id)
     ctx.stopCount = 1
-    ctx.answerQuestion(true)
+    yes(ctx)
     await done
     expect(sends(ctx)).toBe(0)
   })
@@ -1174,7 +1178,7 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     const ctx = real({ printerPrinting: true })
     const done = ctx.runRow(id)
     changeFile(ctx, 'other.gcode')
-    ctx.answerQuestion(true)
+    yes(ctx)
     await done
     expect(sends(ctx)).toBe(0)
   })
@@ -1184,7 +1188,7 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     const ctx = real()
     const done = ctx.runRow(id)
     ctx.printerPrinting = true
-    ctx.answerQuestion(true)
+    yes(ctx)
     await done
     expect(sends(ctx)).toBe(0)
     expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.otherPrint }))
@@ -1194,7 +1198,7 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     const ctx = real({ printerPrinting: true })
     const done = ctx.runRow(id)
     Object.assign(ctx, { printerPrinting: false, atWork: true, hotNow: true })
-    ctx.answerQuestion(true)
+    yes(ctx)
     await done
     expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
     expect(SocketActions.printerPrintCancel).not.toHaveBeenCalled()
@@ -1214,7 +1218,7 @@ describe('KAN-15200: a print is asked about, never refused', () => {
       else ctx.wayRefusal = () => { if (answered) { answered = false; late() } return wayRefusal() }
       const done = ctx.runRow(id)
       answered = true
-      ctx.answerQuestion(true)
+      yes(ctx)
       await done
       expect(sends(ctx) - (id === 'shutdown' ? ctx.$httpClient.post.mock.calls.length : 0)).toBe(expected)
       if (!expected) expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: ANSWER_TOO_LATE }))
@@ -1227,7 +1231,7 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     async function stopping () {
       const ctx = real({ printerPrinting: true, atWork: true })
       const done = ctx.runRow('shutdown')
-      ctx.answerQuestion(true)
+      yes(ctx)
       await done
       expect(SocketActions.printerPrintCancel).toHaveBeenCalledTimes(1)
       expect(ctx.runs.shutdown).toMatchObject({ phase: 'cooling', line: RESTART_WORDS.coolingBusyLine })
@@ -1285,10 +1289,7 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     ['the way is not from here', { hostWay: 'not-here' }, 'shutdown'],
     ['the printer refused it here', { hostRefusedHere: true }, 'computer'],
     ['the printer refused it here', { hostRefusedHere: true }, 'shutdown'],
-    ['an update installs', { updateHeld: 'installing' }, 'computer'],
-    ['it is busy with no print', { atWork: true }, 'computer'],
-    ['it is busy with no print', { atWork: true }, 'shutdown'],
-    ['it is hot with no print', { hotNow: true }, 'computer']
+    ['an update installs', { updateHeld: 'installing' }, 'computer']
   ] as const)('still refuses when %s (%#)', (_, change, id) => {
     const ctx = real(change)
     ctx.$store.state.config = { apiUrl: AT }
@@ -1303,5 +1304,76 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     const ctx = real({ printerPrinting: true, ...change })
     ctx.$store.state.config = { apiUrl: AT }
     expect(methods.refusal.call(ctx, 'computer')).toBeTruthy()
+  })
+
+  const HOT_LINE = hotRestartLine(210)
+
+  it.each([
+    ['it is busy with no print', { atWork: true }, 'computer', BUSY_WARNING],
+    ['it is busy with no print', { atWork: true }, 'shutdown', BUSY_WARNING],
+    ['it is busy and hot with no print', { atWork: true, hotendTemp: 210 }, 'shutdown', BUSY_COOLING_WARNING],
+    ['it is hot with no print', { hotendTemp: 210 }, 'computer', HOT_LINE],
+    ['its heat is not seen', { unknownNow: true }, 'computer', RESTART_WORDS.unseen],
+    ['its heat is not seen', { unknownNow: true }, 'shutdown', RESTART_WORDS.unseen]
+  ] as const)('KAN-15200: asks when %s, in words (%#)', async (_, change, id, words) => {
+    const ctx = real(change)
+    expect(methods.refusal.call(ctx, id)).toBeNull()
+    const done = ctx.runRow(id)
+    expect(ctx.question.text).toContain(words)
+    expect(ctx.$refs.safeAnswer.focus).toHaveBeenCalledTimes(1)
+    ctx.answerQuestion(false)
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+
+  it('KAN-15200: a hot, busy printer that has cooled by the yes is still not switched off before it has finished', async () => {
+    const ctx = real({ atWork: true, hotendTemp: 210 })
+    const done = ctx.runRow('shutdown')
+    ctx.hotendTemp = 24
+    yes(ctx)
+    await done
+    await wait(5_000)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    ctx.atWork = false
+    await wait(2_000)
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(ROWS)('KAN-15200: %s: two presses on the yes 200 ms apart, as the question appears, send nothing', async id => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow(id)
+    ctx.answerQuestion(true)
+    vi.setSystemTime(Date.now() + 200)
+    ctx.answerQuestion(true)
+    expect(ctx.question).not.toBeNull()
+    expect(sends(ctx)).toBe(0)
+    ctx.answerQuestion(false)
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+
+  it('KAN-15200: the yes at 700 ms sends once', async () => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow('computer')
+    yes(ctx)
+    await done
+    expect(ctx.question).toBeNull()
+    expect(sends(ctx)).toBe(1)
+  })
+
+  it('KAN-15200: a key held down on the yes does nothing', async () => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow('computer')
+    vi.setSystemTime(Date.now() + 700)
+    const held = { repeat: true, preventDefault: vi.fn() }
+    ctx.onYesKey(held)
+    expect(held.preventDefault).toHaveBeenCalled()
+    const first = { repeat: false, preventDefault: vi.fn() }
+    ctx.onYesKey(first)
+    expect(first.preventDefault).not.toHaveBeenCalled()
+    expect(ctx.question).not.toBeNull()
+    ctx.answerQuestion(false)
+    await done
+    expect(sends(ctx)).toBe(0)
   })
 })

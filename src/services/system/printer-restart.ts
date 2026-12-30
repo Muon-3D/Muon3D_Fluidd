@@ -1,18 +1,22 @@
 /**
- * Restarting the whole printer, or switching it off (KAN-13065). The printer
- * decides: it does so only while nothing prints, moves, heats or updates and
- * the hot end is cool, and says in one sentence why not. Control asks and shows
- * that sentence; after a restart it waits for the printer to come back.
+ * Restarting the whole printer, or switching it off (KAN-13065, KAN-15200).
+ * Control asks the person first and says what would be lost; after a restart it
+ * waits for the printer to come back.
  *
- * A printer that can do this lists `muon_restart` among the components in
- * `server.info`, which every page reads over every route. An older one:
+ * A `muon_restart` component is planned; printers today do not have it, and
+ * their `machine.reboot` and `machine.shutdown` do not look at a print. If it is
+ * built, it refuses only while an update is being written, and says so in one
+ * sentence that Control shows. Everything else is Control's question.
+ *
+ * A printer that has it lists `muon_restart` among the components in
+ * `server.info`, which every page reads over every route. One without it:
  *   - reached over plain HTTP at home: `machine.reboot`, as before;
  *   - reached through muon-link (Bluetooth, the relay, the encrypted local
  *     route): it takes `machine.reboot` and `machine.shutdown` from its owner's
  *     devices alone. A session it names as one keeps the buttons; for anybody
  *     else the row says where it can be done.
  *
- * Contract (Moonraker components/muon_restart.py, MuonOS system_routes.py,
+ * Planned contract (Moonraker components/muon_restart.py, MuonOS system_routes.py,
  * muon-link docs/NETWORK_ROUTES.md):
  *   POST /machine/reboot     (plain HTTP)  200, or { reason, message } beside `error`
  *   POST /muon-link/restart  (muon-link)   202, or { detail: { code, message } }
@@ -24,7 +28,7 @@ export const RESTART_PATH = '/machine/reboot'
 export const LINK_RESTART_PATH = '/muon-link/restart'
 export const SHUTDOWN_PATH = '/machine/shutdown'
 
-/** The printer looks at itself before it answers; the slowest answer takes about a minute. */
+/** A printer that is asked may look at itself before it answers; this allows about a minute. */
 export const ASK_TIMEOUT_MS = 70_000
 
 export const restartPath = (viaLink: boolean): string => (viaLink ? LINK_RESTART_PATH : RESTART_PATH)
@@ -161,7 +165,6 @@ export const RESTART_WORDS = {
   stoppedNotSent: 'You pressed stop, so nothing was sent.',
   hasStoppedNotOff: (name: string) => `${name} has stopped, so it wasn't switched off. Press Shut down again if you still want to.`,
   hasStoppedNotRestarted: (name: string) => `${name} has stopped, so it wasn't restarted. Press Restart again if you still want to.`,
-  hot: 'Not while a heater is on or still hot. Turn the heaters off and wait for it to cool.',
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
   keepOpen: (name: string) => `Keep this page open until ${name} has shut down.`,

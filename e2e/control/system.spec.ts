@@ -30,7 +30,7 @@ const SYSTEM_INFO = {
 /** An idle printer whose services are known, so the page can be driven without touching the real one. */
 async function system (page: import('@playwright/test').Page, status: Record<string, unknown> = {}) {
   // The shared stand-in is in the middle of a print, heaters on. A printer a test restarts at once is cold as well as
-  // idle: a restart waits while warm (KAN-13065). A test of a warm one says HOT.
+  // idle: a warm one is asked about in other words (KAN-15200). A test of a warm one says HOT.
   const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD, ...status })
   printer.state.results['machine.system_info'] = SYSTEM_INFO
   for (const method of ['machine.reboot', 'machine.shutdown', 'machine.services.restart', 'machine.services.stop', 'machine.services.start', 'printer.restart', 'printer.firmware_restart', 'server.restart']) {
@@ -67,7 +67,11 @@ const klipperRow = (page: import('@playwright/test').Page, tid: string) => ({
 
 /** The question in the restart card (KAN-15200): not a dialog over the page. */
 const dialog = (page: import('@playwright/test').Page) => page.getByTestId('system-question')
-const ok = (page: import('@playwright/test').Page) => page.getByTestId('system-question-yes').click()
+/** The yes takes nothing for 600 ms after the question appears. */
+const ok = async (page: import('@playwright/test').Page) => {
+  await page.waitForTimeout(700)
+  await page.getByTestId('system-question-yes').click()
+}
 const cancel = (page: import('@playwright/test').Page) => page.getByTestId('system-question-no').click()
 
 test.describe('System', () => {
@@ -134,11 +138,13 @@ test.describe('System', () => {
     expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height - 1)
   })
 
-  test('idle but hot: Restart waits and says so, and a Klipper restart asks first', async ({ page, open }) => {
+  test('KAN-15200: idle but hot, Restart asks with the nozzle\'s temperature, and a Klipper restart asks first', async ({ page, open }) => {
     const printer = await system(page, HOT)
     await open('/system')
-    await expect(page.getByTestId('system-reboot')).toBeDisabled()
-    await expect(page.getByTestId('system-restart')).toContainText('Not while a heater is on or still hot.')
+    await page.getByTestId('system-reboot').click()
+    await expect(dialog(page)).toContainText('The nozzle is still at 210 °C. Its cooling fan can stop while the printer restarts.')
+    await cancel(page)
+    await expect(dialog(page)).toHaveCount(0)
     for (const row of ['system-restart-klipper', 'system-firmware-restart']) {
       await klipperRow(page, row).click()
       const question = dialog(page).filter({ hasText: 'The printer is busy or heating.' })
@@ -360,6 +366,29 @@ test.describe('System', () => {
     await expect(dialog(page)).toHaveCount(0)
     expect(sent(printer)).toEqual([])
   })
+
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    for (const [what, status, button] of [['during a print', PRINTING, 'Stop print and restart'], ['on an idle printer', {}, 'Restart']] as const) {
+      test(`KAN-15200: a double press on Restart ${what} at ${width}x${height} sends nothing, a later yes sends once`, async ({ page, open }) => {
+        await page.setViewportSize({ width, height })
+        const printer = await system(page, status)
+        await open('/system')
+        const restart = page.getByTestId('system-reboot')
+        await restart.scrollIntoViewIfNeeded()
+        const box = (await restart.boundingBox())!
+        const spot = [box.x + box.width / 2, box.y + box.height / 2] as const
+        await page.mouse.click(...spot)
+        await page.waitForTimeout(200)
+        await page.mouse.click(...spot)
+        await expect(dialog(page)).toBeVisible()
+        expect(sent(printer)).toEqual([])
+
+        await expect(page.getByTestId('system-question-yes')).toHaveText(button)
+        await ok(page)
+        await expect.poll(() => sent(printer)).toEqual(['machine.reboot'])
+      })
+    }
+  }
 
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {
     const printer = await system(page, PRINTING)

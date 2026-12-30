@@ -69,6 +69,8 @@
               :class="{ 'cbtn--danger': question.danger }"
               data-tid="system-question-yes"
               @click="answerQuestion(true)"
+              @keydown.enter="onYesKey"
+              @keydown.space="onYesKey"
             >
               {{ question.yes }}
             </button>
@@ -684,7 +686,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING,
+  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, hotRestartLine,
   type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import {
@@ -742,6 +744,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The question that stands in the restart card, one at a time. */
   question: { title: string, text: string, yes: string, no: string, danger: boolean } | null = null
   answerer: ((yes: boolean) => void) | null = null
+  /** When that question appeared. */
+  shownAt = 0
   /** When the last yes was given; 0 when what is being done asked nothing. */
   yesAt = 0
 
@@ -871,17 +875,25 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return new Promise(resolve => {
       this.question = { title: options.title, text, yes: options.buttonTrueText, no: options.buttonFalseText ?? 'Cancel', danger: !!options.danger }
       this.answerer = resolve
+      this.shownAt = Date.now()
       window.addEventListener('keydown', this.onQuestionKey)
       this.$nextTick(() => (this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus())
     })
   }
 
   answerQuestion (yes: boolean) {
+    // The yes can appear where the finger already is. The clock is read at the press, so nothing has to redraw first.
+    if (yes && Date.now() - this.shownAt < YES_WAITS_MS) return
     const answer = this.answerer
     this.answerer = null
     this.question = null
     window.removeEventListener('keydown', this.onQuestionKey)
     answer?.(yes)
+  }
+
+  /** A key that is held down is never a yes. */
+  onYesKey (event: KeyboardEvent) {
+    if (event.repeat) event.preventDefault()
   }
 
   /** Esc is the safe answer, wherever the focus is. */
@@ -1051,19 +1063,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return this.$store.state?.printer?.printer?.print_stats?.filename || null
   }
 
-  /**
-   * A shut down cools a hot printer first, so heat alone holds back only a restart. Where a print is at stake, being busy
-   * or hot is part of that print and refuses nothing.
-   */
+  /** Only the way and an update being installed refuse. A print, heat and being busy are asked about. */
   refusal (id: RestartRowId): string | null {
     if (id !== 'computer' && id !== 'shutdown') return null
     const blocked = this.wayRefusal()
     if (blocked) return blocked
-    const atStake = this.printAtStake()
-    if (!atStake && this.atWork) return RESTART_WORDS.busy
-    if (id !== 'computer') return null
-    if (this.updateHeld === 'installing') return RESTART_WORDS.updating
-    return !atStake && this.hotNow ? RESTART_WORDS.hot : null
+    return id === 'computer' && this.updateHeld === 'installing' ? RESTART_WORDS.updating : null
+  }
+
+  /** The nozzle's temperature, when what is held is a reading of it. */
+  nozzleNow (): number | null {
+    return !this.klippyReady || this.heatUnknown || this.$store.state?.printer?.printer?.readingsStale ? null : this.hotendTemp
   }
 
   /**
@@ -1185,16 +1195,20 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async restartPrinter (): Promise<void> {
     const trial = this.updateHeld === 'trial'
     const title = `Restart ${this.printerName}?`
-    // A printer that checks itself answers for itself. An older one can't: where its heat is not seen, the person is told.
-    const unseen = this.unknownNow && this.hostWay !== 'ask'
-    const heat = unseen ? ` ${RESTART_WORDS.unseen} Restart anyway?` : ''
     const shutdowns = klipperShutdowns()
     const askedAboutPrint = this.printAtStake()
+    // Where its heat or state is not seen, the person is told.
+    const unseen = this.unknownNow
+    const more = [
+      hotRestartLine(this.nozzleNow()),
+      !askedAboutPrint && this.atWork ? BUSY_WARNING : '',
+      unseen ? `${RESTART_WORDS.unseen} Restart anyway?` : ''
+    ].filter(Boolean).map(line => ` ${line}`).join('')
     if (!(await (askedAboutPrint
-      ? this.confirmPrintStop(`Restart ${this.printerName}`, 'Stop print and restart', (trial ? `${RESTART_WORDS.onTrial(this.printerName)} ` : '') + RESTART_WORDS.confirm + heat)
+      ? this.confirmPrintStop(`Restart ${this.printerName}`, 'Stop print and restart', (trial ? `${RESTART_WORDS.onTrial(this.printerName)} ` : '') + RESTART_WORDS.confirm + more)
       : trial
-        ? this.ask(RESTART_WORDS.onTrial(this.printerName) + heat, title, 'Restart', true, 'Not now')
-        : this.ask(RESTART_WORDS.confirm + heat, title, 'Restart')))) return
+        ? this.ask(RESTART_WORDS.onTrial(this.printerName) + more, title, 'Restart', true, 'Not now')
+        : this.ask(RESTART_WORDS.confirm + more, title, 'Restart')))) return
     // Klipper stopped while the question was open: that yes was given before it.
     if (shutdowns !== klipperShutdowns()) return this.warn(RESTART_WORDS.hasStoppedNotRestarted(this.printerName))
     if (this.refusedAfterYes('computer', askedAboutPrint) || this.rowBusy('computer')) return
@@ -1253,10 +1267,18 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async shutDown () {
     // With Klipper down or the connection new, what is held is no reading.
     const temp = !this.klippyReady || this.$store.state?.printer?.printer?.readingsStale ? null : this.hotendTemp
-    const unseen = this.unknownNow && this.hostWay !== 'ask'
-    const text = ['It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.', this.shutdownHeatWords(), unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''].filter(Boolean).join(' ')
-    const shutdowns = klipperShutdowns()
+    const unseen = this.unknownNow
     const askedAboutPrint = this.printAtStake()
+    const busy = !askedAboutPrint && this.atWork
+    // Hot and busy: the question says that it waits, so it does, even if it has cooled by the time of the yes.
+    const saidItWaits = busy && (needsCooling(temp) || !!this.heatNow()?.heating)
+    const text = [
+      'It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.',
+      this.shutdownHeatWords(),
+      busy ? (saidItWaits ? BUSY_COOLING_WARNING : BUSY_WARNING) : '',
+      unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''
+    ].filter(Boolean).join(' ')
+    const shutdowns = klipperShutdowns()
     if (!(await (askedAboutPrint
       ? this.confirmPrintStop(`Shut down ${this.printerName}`, 'Stop print and shut down', text)
       : this.ask(text, `Shut down ${this.printerName}?`, 'Shut down')))) return
@@ -1278,7 +1300,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       if (this.socketConnected && unseen && !needsCooling(temp)) return this.shutdownNow()
       return this.sayShutdown('failed', RESTART_WORDS.notOff, RESTART_WORDS.unreadable(this.printerName))
     }
-    if (!cancelled && heat && !heat.hot && !heat.heating) return this.shutdownNow()
+    if (!cancelled && heat && !heat.hot && !heat.heating && !(saidItWaits && this.atWork)) return this.shutdownNow()
 
     // Hot: heaters off, the hotend fan cools it, then the computer powers off.
     if (heat?.heating) this.sendGcode('TURN_OFF_HEATERS')
