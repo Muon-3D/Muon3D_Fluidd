@@ -1816,9 +1816,12 @@ describe('KAN-15200: a yes is for what its question said', () => {
     expect(words()).toEqual([])
     vi.advanceTimersByTime(1000)
     await p.ctx.runRow('shutdown')
+    // These two ask nothing on a printer at rest: they would go out at once.
+    await p.ctx.runRow('klipper')
     await p.ctx.restart('timelapse')
     await p.ctx.stop('timelapse')
-    expect(words()).toEqual(['Answer the question first.', 'Answer the question first.', 'Answer the question first.'])
+    expect(words()).toEqual(Array(4).fill('Answer the question first.'))
+    expect(sent(p.ctx)).toBe(0)
     expect(p.ctx.question.title).toBe('Restart Walnut?')
     p.ctx.answerQuestion(false)
     await done
