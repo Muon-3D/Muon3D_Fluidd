@@ -157,18 +157,34 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
-  it('a dark screen: goes to the printer\'s own Wi-Fi by its real name, and leaves the printer free for it', async () => {
+  it('a dark screen: goes to the printer\'s own Wi-Fi by its four characters, and leaves the printer free for it', async () => {
     const printer = new NewPrinter()
     const { wrapper, tid, settle, close } = open(printer)
     await settle()
     await settle()
     await tid('ble-sas-dark').trigger('click')
     await settle()
-    expect(tid('setup-ble-hotspot').text()).toContain('Muon-mallow-8a7f')
+    // Nobody has compared the characters: the network is not called by the name the device gives.
+    expect(tid('setup-own-wifi-name').text()).toContain('starts with Muon- and ends with 8a7f')
+    expect(tid('setup-own-wifi-name').text()).not.toMatch(/mallow/i)
     expect(tid('setup-own-wifi-open').attributes('href')).toBe('http://10.42.0.1/setup')
     expect(close).toHaveBeenCalled()
     // The same laptop, now on that Wi-Fi: another device to the printer, and it is not asked about.
     expect(printer.ask({ who: 'on its Wi-Fi', method: 'POST', path: `${SETUP}/driver`, args: { kind: 'phone', client_id: 'x', app_setup: 1 } }).body.ok).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('after "They\'re different" its Wi-Fi is told by the four characters too, whatever name it gave', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, tid, settle } = open(printer)
+    await settle()
+    await settle()
+    await (wrapper.vm as any).theyDiffer()
+    await (wrapper.vm as any).useOtherWay()
+    await settle()
+    expect(setupState.state?.hotspot?.ssid).toBe('Muon-mallow-8a7f')
+    expect(tid('setup-own-wifi-name').text()).toContain('Join the network that starts with Muon- and ends with 8a7f')
+    expect(tid('setup-own-wifi-name').text()).not.toMatch(/mallow/i)
     wrapper.destroy()
   })
 

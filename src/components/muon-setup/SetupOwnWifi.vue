@@ -7,8 +7,8 @@
     data-tid="setup-own-wifi"
   >
     <hotspot-steps
-      :hint="hint"
-      :ssid="ssid"
+      :hint="charactersOnly ? end : hint"
+      :ssid="charactersOnly ? '' : ssid"
     />
     <p class="setup-own-wifi__note">
       {{ $t('app.muon.setup.own_wifi.stay') }}
@@ -33,6 +33,14 @@ export default class SetupOwnWifi extends Vue {
 
   @Prop({ type: Boolean })
   readonly flat!: boolean
+
+  /** Until the characters on both screens were compared, the network is told by its last four characters alone. */
+  @Prop({ type: Boolean })
+  readonly charactersOnly!: boolean
+
+  get end () {
+    return /[0-9a-f]{4}$/i.exec(this.hint)?.[0] ?? ''
+  }
 
   get ssid () {
     return setupState.state?.hotspot?.ssid ?? ''

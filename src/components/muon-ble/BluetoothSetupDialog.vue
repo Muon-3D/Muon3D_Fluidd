@@ -304,6 +304,7 @@
         flat
         :name="shortName"
         :hint="printer.localName"
+        :characters-only="!link.compared"
       />
     </div>
 
