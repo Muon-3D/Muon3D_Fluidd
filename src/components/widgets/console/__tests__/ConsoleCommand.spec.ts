@@ -99,7 +99,7 @@ describe('a typed line with a stop in it, from the console widget (KAN-14047)', 
   })
 
   it.each([
-    ['no way sent it', { why: 'unreachable' as const, nothingSent: true }, 'Nothing was sent. Stop it on the printer\'s screen, or unplug it.'],
+    ['no way sent it', { why: 'unreachable' as const, nothingSent: true }, 'Nothing was sent. Use the stop on the printer\'s screen if it shows one, or switch it off at the power.'],
     ['it was sent', { why: 'unconfirmed' as const }, 'Only the emergency stop was sent.'],
     ['the press is still under way', { why: 'unconfirmed' as const, trying: true, nothingSent: true }, 'Hazel: not confirmed yet. Still trying.']
   ])('says in the console that %s', async (_, state, words) => {

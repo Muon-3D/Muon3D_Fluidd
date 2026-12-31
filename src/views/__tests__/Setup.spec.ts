@@ -1,6 +1,8 @@
-import { shallowMount } from '@vue/test-utils'
+import { enableAutoDestroy, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Setup from '../Setup.vue'
+import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import type { SetupState } from '@/services/muon-setup/types'
@@ -23,6 +25,16 @@ const client = vi.hoisted(() => ({
 }))
 vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client }))
 
+const move = vi.hoisted(() => vi.fn(async () => false))
+const openOwn = vi.hoisted(() => vi.fn())
+const its = vi.hoisted(() => ({ page: `${window.location.origin}/` as string | null }))
+vi.mock('@/services/muon-setup/arrival', async importOriginal => ({
+  ...await importOriginal<object>(),
+  moveToNormalPage: move,
+  openOwnPage: openOwn,
+  ownPage: () => its.page
+}))
+
 const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
 vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: loadLocale }))
 
@@ -38,6 +50,9 @@ const mount = async () => {
 
 const openLink = (wrapper: Awaited<ReturnType<typeof mount>>) => wrapper.find('a.muon-setup__open')
 
+// A page left up would answer the next test's printer too.
+enableAutoDestroy(afterEach)
+
 describe('the /setup page shell', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -47,6 +62,7 @@ describe('the /setup page shell', () => {
   })
 
   afterEach(() => {
+    its.page = `${window.location.origin}/`
     vi.restoreAllMocks()
   })
 
@@ -91,6 +107,166 @@ describe('the /setup page shell', () => {
 
     expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
     expect(openLink(wrapper).exists()).toBe(true)
+  })
+
+  const button = (wrapper: Awaited<ReturnType<typeof mount>>) => wrapper.findComponent(SetupStop).props('button')
+
+  it('a finished printer found on arrival moves to its own page, and nothing is claimed meanwhile', async () => {
+    move.mockImplementationOnce(() => new Promise<boolean>(() => {}))
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+
+    expect(move).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('app.muon.setup.set_up.title')
+    expect(openLink(wrapper).exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('where its page cannot open here, says set up and draws the stop', async () => {
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+
+    expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
+    expect(button(wrapper)).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('moves too when another device finishes during the visit', async () => {
+    setupState.state = copy(networkPhone)
+    setupState.local.clientId = 'somebody-else'
+    const wrapper = await mount()
+    expect(move).not.toHaveBeenCalled()
+
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    expect(move).toHaveBeenCalledTimes(1)
+    wrapper.destroy()
+  })
+
+  it('stays, with no stop, on the set-up this visit finished', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+
+    expect(move).not.toHaveBeenCalled()
+    expect(button(wrapper)).toBe(false)
+    wrapper.destroy()
+  })
+
+  const calibrating = () => ({ ...copy(networkPhone), cursor: 'ready', op: { kind: 'ready_item', item: 'self_test', id: 'op', started: 1 } }) as SetupState
+
+  it('while the printer calibrates, says so, with its page to open and no stop button', async () => {
+    setupState.state = calibrating()
+    const wrapper = await mount()
+
+    const moving = wrapper.findComponent(SetupMoving)
+    expect([moving.props('canOpen'), moving.props('keyToo')]).toEqual([true, true])
+    expect(button(wrapper)).toBe(false)
+    moving.vm.$emit('open')
+    expect(openOwn).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })
+  })
+
+  it('names no page to open where this address has none for this printer, and the key all the same', async () => {
+    its.page = null
+    setupState.state = calibrating()
+    const wrapper = await mount()
+    const moving = wrapper.findComponent(SetupMoving)
+    expect([moving.props('canOpen'), moving.props('keyOpen')]).toEqual([false, true])
+  })
+
+  it('a finished printer: the move and "Open" lead to that printer\'s page', async () => {
+    its.page = 'http://muon3d.local/walnut-8987'
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+    expect(move).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })
+    expect(openLink(wrapper).attributes('href')).toBe('http://muon3d.local/walnut-8987')
+  })
+
+  it('says it for the whole step; unanswered, it names no page and no key', async () => {
+    setupState.state = { ...calibrating(), op: null }
+    const wrapper = await mount()
+    const moving = wrapper.findComponent(SetupMoving)
+    expect([moving.props('canOpen'), moving.props('keyOpen')]).toEqual([true, true])
+
+    setupState.unreachable = true
+    await wrapper.vm.$nextTick()
+    expect([moving.props('canOpen'), moving.props('keyOpen')]).toEqual([false, false])
+  })
+
+  it('has the stop button where the printer\'s software has no phone set-up', async () => {
+    setupState.unavailable = true
+    const wrapper = await mount()
+    expect(button(wrapper)).toBe(true)
+  })
+
+  const comeBack = async (wrapper: Awaited<ReturnType<typeof mount>>) => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.vm.$nextTick()
+  }
+
+  it('coming back to the page it finished on reads again, and moves to the printer\'s own page', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    client.get.mockClear()
+    client.get.mockResolvedValueOnce(copy(completeWithSkips) as never)
+
+    await comeBack(wrapper)
+    expect(client.get).toHaveBeenCalled()
+    expect(move).toHaveBeenCalledTimes(1)
+  })
+
+  it('coming back where the printer does not answer judges nothing anew', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+
+    client.get.mockResolvedValueOnce(null as never)
+    await comeBack(wrapper)
+    expect(move).not.toHaveBeenCalled()
+    expect(button(wrapper)).toBe(false)
+  })
+
+  it('coming back before its network is: asks until the printer answers, then moves', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    vi.useFakeTimers()
+    try {
+      client.get.mockResolvedValue(null as never)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(move).not.toHaveBeenCalled()
+      client.get.mockResolvedValue(copy(completeWithSkips) as never)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(move).toHaveBeenCalledTimes(1)
+      expect(button(wrapper)).toBe(true)
+      client.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(client.get).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      client.get.mockReset()
+    }
+  })
+
+  it('coming back in the middle of a set-up keeps the visit', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    await comeBack(wrapper)
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    expect(move).not.toHaveBeenCalled()
   })
 
   it('offers no link in the middle of setup', async () => {

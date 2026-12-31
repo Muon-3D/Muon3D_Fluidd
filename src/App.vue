@@ -6,6 +6,7 @@
     :class="{
       'no-pointer-events': dragState,
       'muon-shell--banner': showBanner,
+      'muon-shell--cards-over-band': cardsOverBand,
       'muon-shell--camera': coveredByCamera,
       'muon-shell--tabbed': showTabBar,
       'muon-shell--rail': showRail
@@ -233,9 +234,9 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
-import { isSetupPage, setupStopForKey } from '@/services/muon-setup/stop-key'
+import { isPrinterPage, isSetupPage, setupStopForKey, withWindowsWays } from '@/services/muon-setup/stop-key'
 import SetupLine from '@/components/muon-setup/SetupLine.vue'
-import { klipperShutdowns, useStopRoutes } from '@/services/control/emergency-stop'
+import { klipperShutdowns, openPrinter, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { stopRoutes } from '@/services/control/stop-ways'
 
@@ -837,6 +838,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return !this.managedConsoleRoute && !this.printerFrame && controlHomeV3(this.$store.getters['config/getHostConfig'])
   }
 
+  /** All printers has the four cards at its top: there the band takes no room of its own and they lie over it. */
+  get cardsOverBand (): boolean {
+    return this.showBanner && this.$route.name === 'Printers'
+  }
+
   get managedConsoleRoute (): boolean {
     return isManagedConsolePath(this.$route.path)
   }
@@ -1240,15 +1246,24 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
    * for convenience, and the stop is never behind it (KAN-13219).
    */
   onStopKey (event: KeyboardEvent) {
-    // On a set-up's own page the key is the stop on that page.
-    const setup = isSetupPage(this.$route.path) ? setupStopForKey() : undefined
+    // A printer's own page keeps the key for its printer. Elsewhere, with the Bluetooth set-up window open or on a set-up's
+    // own page, it is the stop of the printer being set up.
+    const held = setupStopForKey()
+    const onIts = isPrinterPage(this.$route)
+    const setup = held && !onIts && (held.overPage || isSetupPage(this.$route.name)) ? held : undefined
     if (keyboardEventToKeyboardShortcut(event) !== 'Ctrl+Shift+E' || (!setup && this.foreignPrinterRoute)) return
     event.preventDefault()
     event.stopImmediatePropagation()
 
     // Held down, the key repeats: one press is one stop. A new press is a new one.
     if (event.repeat) return
+    let joined: ReturnType<typeof withWindowsWays> = null
+    // Whatever goes wrong with the window, the page's stop goes as ever.
+    try {
+      if (onIts && held) joined = withWindowsWays(openPrinter(this.$store), held)
+    } catch (error) { console.error('Emergency stop: the set-up window\'s connection could not be read', error) }
     if (setup) setup.stop()
+    else if (joined) sendStop(joined)
     else this.emergencyStop()
   }
 
@@ -1436,6 +1451,29 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     .muon-shell--banner {
       --muon-banner-height: 72px;
     }
+  }
+
+  // The cards lie over the band (PrintCards): it reaches to just under them, and the page starts right below the bar.
+  // The first-printer welcome has no cards, so there the band keeps its own room.
+  .muon-shell--cards-over-band:not(:has([data-tid='printers-welcome'])) {
+    --muon-banner-height: 168px;
+
+    .control-banner {
+      margin-bottom: calc(-1 * var(--muon-banner-height));
+      -webkit-mask-image: linear-gradient(#000 55%, transparent);
+      mask-image: linear-gradient(#000 55%, transparent);
+    }
+
+    // What stands between the band and the page stays in front of it.
+    .setup-line {
+      position: relative;
+      z-index: 1;
+    }
+  }
+
+  // The row of plain links is lower, and so is the band behind it.
+  .muon-shell--cards-over-band:not(:has([data-tid='printers-welcome'])):has(.print-cards[data-small]) {
+    --muon-banner-height: 96px;
   }
 
   // Room for the tab bar, so the last card can scroll clear of it.

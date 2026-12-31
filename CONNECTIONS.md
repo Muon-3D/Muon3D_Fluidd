@@ -711,3 +711,19 @@ relay carries the page.
 - KAN-14835 “KAN-14835: no online claim from stale or failed relay, only dated jobs” keeps the printer in the Online filter with its age and muted tone. “KAN-14835: keeps the dated %s reading at the relay boundary” also retains Online membership and the menu after 30 seconds.
 - KAN-14835 “KAN-14835: a failed poll retains the last successful %s observation” checks state, percentage and age together with Offline.
 - KAN-14835 “goes online, offline, online again: the card and the offline count agree each time” now checks the dated idle reading alongside Offline. Both count assertions remain.
+
+## KAN-15128 · The words after a stop name the power switch
+
+Some printers show a stop on their own screen only during a print, others always. The sentences that send somebody to the
+printer now say "use the stop on its own screen if it shows one, or switch it off at the power". What each of these tests
+does and asks is as before; only the sentence it expects changed.
+
+- KAN-15128 “its page says so beside the stop, and a press says at once that it did not reach”
+- KAN-15128 “KAN-14760: its page opened directly and nothing can leave: a press never says Stopped, and says what to do”
+- KAN-15128 “another printer known here has the address: the connection ends, the page says which one, and a stop does not go there”
+- KAN-15128 “set up afresh while the page was open, which still has it under its old identity: its card's stop goes to it (KAN-14344)”
+- KAN-15128 “set up afresh, from its own page that is not connected: the stop goes to its saved address (KAN-14344)”
+- KAN-15128 “Hazel is only online in the account, and an id saved nowhere answers at her saved address under another name: her card's stop goes there, never "Stopped"”
+- KAN-15128 “the other way keeps running and its answer counts (%s)”
+- KAN-15128 “stands where nothing can reach the printer, goes while the notice speaks of it, and goes when a way exists”
+- KAN-15128 “%s: the stop goes there by both ways, and it is not called stopped”

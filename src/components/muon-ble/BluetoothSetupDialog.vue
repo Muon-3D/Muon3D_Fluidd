@@ -7,15 +7,33 @@
     close-tid="ble-setup-close"
     @close="open = false"
   >
-    <template #stop>
-      <setup-stop
-        :client="stopClient"
-        :lan="lan"
-        :printer-id="differed ? '' : printer.endpointId || ''"
-        :active="open"
-        :name="shortName"
-      />
-    </template>
+    <!--
+      No button in a first set-up. A printer that is set up already is none: the stop is drawn for it, while this window
+      has a way to it. The stop key is this window's while it is open, but not over a printer's own page (stop-key.ts).
+    -->
+    <setup-stop
+      over-page
+      :button="setUpAlready && stopConnected"
+      :client="stopClient"
+      :lan="lan"
+      :printer-id="differed ? '' : printer.endpointId || ''"
+      :active="open"
+      :name="shortName"
+    />
+    <p
+      v-if="setUpAlready && !stopConnected"
+      class="muon-ble-setup__body"
+      data-tid="ble-stop-by-hand"
+    >
+      {{ $t('app.muon.setup.moving.hand') }}
+    </p>
+    <setup-moving
+      v-if="moving"
+      :can-open="answers && !!listPage"
+      :key-open="answers && !!stopClient && !overPrinterPage"
+      key-too
+      @open="openPrinterPage"
+    />
     <!-- setup-ble-connecting -->
     <div
       v-if="phase === 'connecting'"
@@ -373,14 +391,19 @@ import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import SetupGateCard from '@/components/muon-setup/SetupGateCard.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupScreenPicture from '@/components/muon-setup/SetupScreenPicture.vue'
+import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import { sameSuffix, suffixOf } from '@/services/muon-setup/route'
+import { isPrinterPage } from '@/services/muon-setup/stop-key'
+import { statedSuffix } from '@/services/muon-setup/waiting'
+import { SetupVisit, mayBeMoving, normalPageFor, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
 import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
 import { groupedCharacters } from '@/services/muon-setup/compare'
 import { applyState, resetSetupState, setLocal, setupState, type SetupGate } from '@/services/muon-setup/state'
-import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS } from '@/services/muon-setup/types'
+import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, type SetupState } from '@/services/muon-setup/types'
 
 type Phase = 'connecting' | 'gate' | 'compare' | 'no-code' | 'mismatch' | 'failed' | 'hotspot' | 'setup' | 'lost'
 
@@ -400,7 +423,7 @@ const SLOW_AFTER_MS = 15000
  * the printer and checks the code, step 2 is setup's own steps over the same
  * connection, step 3 is the printer set up.
  */
-@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
+@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupMoving, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
 export default class BluetoothSetupDialog extends Vue {
   @VModel({ type: Boolean })
     open!: boolean
@@ -442,6 +465,72 @@ export default class BluetoothSetupDialog extends Vue {
   private slowTimer: ReturnType<typeof setTimeout> | null = null
   private limitTimer: ReturnType<typeof setTimeout> | null = null
   client: SetupClient | null = null
+
+  private visit = new SetupVisit()
+  visitIs: SetupVisitIs = 'open'
+
+  /**
+   * The state held, where it is this printer's: every set-up of this tab shares it, and so does the printer Control has open.
+   * One that gives no name counts once this window has read the printer itself.
+   */
+  get itsState (): SetupState | null {
+    const stated = statedSuffix(setupState.state)
+    const its = suffixOf(this.printer.localName) || suffixOf(this.printer.display)
+    return (stated && its ? sameSuffix(stated, its) : this.reached) ? setupState.state : null
+  }
+
+  /** What of the printer's state the visit is judged by. */
+  get visitFacts (): string {
+    const state = this.itsState
+    return `${state?.state} ${state?.needs_press} ${state?.driver?.client_id} ${setupState.local.changingWifi}`
+  }
+
+  @Watch('visitFacts')
+  onVisitFacts () {
+    this.visitIs = this.visit.see(this.itsState, setupState.local)
+  }
+
+  get setUpAlready (): boolean {
+    return (this.phase === 'failed' && this.failure === 'set-up') || (this.phase === 'setup' && this.visitIs === 'set-up-already')
+  }
+
+  /** A connection to the printer is there now: this window's, or the page's on this network. */
+  get stopConnected (): boolean {
+    return !!this.lan || (this.phase === 'setup' && !!this.session)
+  }
+
+  /** Of the printer this window reached: nothing is carried over from one looked at before. */
+  get moving (): boolean {
+    if (this.setUpAlready || this.phase === 'mismatch' || !this.reached) return false
+    return mayBeMoving(this.itsState)
+  }
+
+  /** The printer is heard over this window's connection just now. */
+  get answers (): boolean {
+    return ['compare', 'gate', 'no-code', 'setup'].includes(this.phase) && !!this.session && !setupState.unreachable
+  }
+
+  /** A printer's own page lies under this window: the stop key is that printer's, and is not named here. */
+  get overPrinterPage (): boolean {
+    return isPrinterPage(this.$route)
+  }
+
+  /** This window has read this printer's state. */
+  reached = false
+
+  /** The printer's normal page, where this browser already knows a way to it. Null over Bluetooth alone. */
+  get listPage (): string | null {
+    const name = this.printer.localName || this.printer.display
+    return normalPageFor({ id: this.printer.endpointId ?? '', suffix: suffixOf(name), apiUrl: '' })
+  }
+
+  openPrinterPage () {
+    const page = this.listPage
+    if (!page) return
+    this.open = false
+    this.$router.push(page).catch(() => undefined)
+  }
+
   /** What the stop is told: the last connection that was open. */
   stopClient: SetupClient | null = null
   /** The characters were not the same: that device and its id are gone for good. */
@@ -461,12 +550,12 @@ export default class BluetoothSetupDialog extends Vue {
   private abort: AbortController | null = null
 
   get printerName (): string {
-    return setupState.state?.printer?.display || this.printer.display || this.printer.localName || 'Printer'
+    return this.itsState?.printer?.display || this.printer.display || this.printer.localName || 'Printer'
   }
 
   /** "Walnut", as the screens say it. */
   get shortName (): string {
-    return setupState.state?.printer?.name || this.printerName.split(' · ')[0]
+    return this.itsState?.printer?.name || this.printerName.split(' · ')[0]
   }
 
   get shownCode (): string {
@@ -518,6 +607,8 @@ export default class BluetoothSetupDialog extends Vue {
   onGate (gate: SetupGate | null) {
     if (!gate && this.phase === 'gate' && !this.asking) this.compare()
   }
+
+  get printerCode () { return setupState.state?.nearby?.code } @Watch('printerCode') onPrinterCode (now?: string) { if (!now && this.phase === 'compare' && this.code.length === 8 && !this.asking) this.compare() }
 
   @Watch('open')
   async onOpen (value: boolean) {
@@ -587,7 +678,9 @@ export default class BluetoothSetupDialog extends Vue {
     this.code = ''
     resetSetupState()
     setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
+    this.visit = new SetupVisit()
     applyState(session.state, { fromGet: true })
+    this.reached = true
     if (setupState.undecidedSince === null) {
       this.settle = { from: null, pending: false }
     } else {
@@ -655,6 +748,7 @@ export default class BluetoothSetupDialog extends Vue {
   theyMatch () {
     this.link.compared = true
     this.client?.keepToken()
+    this.client?.post('driver/live', { live: { step: setupState.state?.cursor } }, { rev: false }).catch(() => null)
     this.waits(false)
     this.phase = 'setup'
   }
