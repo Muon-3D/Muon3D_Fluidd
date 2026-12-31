@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changedLines, downloadsOnly, opensInEditor, orderRoots, restartNote, tapDownloads } from '../model'
+import { changedLines, downloadsOnly, linesChanged, opensInEditor, orderRoots, restartNote, tapDownloads } from '../model'
 
 describe('Files\' folders', () => {
   it('downloads the logs and nothing else by root', () => {
@@ -32,10 +32,21 @@ describe('opening a file', () => {
 
 describe('saving', () => {
   it('says a Klipper restart stops a print, and whether one is running', () => {
-    expect(restartNote('klipper', 'Boxwood', false)).toBe('Restarting Klipper stops a print. Boxwood isn\'t printing, so it\'s safe now.')
-    expect(restartNote('klipper', 'Boxwood', true)).toMatch(/is printing: save now, and restart once it's done\.$/)
-    expect(restartNote('moonraker', 'Boxwood', true)).toBe('Saving and restarting restarts Moonraker.')
-    expect(restartNote(null, 'Boxwood', false)).toBe('')
+    expect(restartNote('klipper', 'Boxwood', 'idle')).toBe('Restarting Klipper stops a print. Boxwood isn\'t printing, so it\'s safe now.')
+    expect(restartNote('moonraker', 'Boxwood', 'printing')).toBe('Saving and restarting restarts Moonraker.')
+    expect(restartNote(null, 'Boxwood', 'idle')).toBe('')
+  })
+
+  it('KAN-15342: during a print or a pause, Klipper\'s file is saved now and Control then asks; nothing is promised for later', () => {
+    expect(restartNote('klipper', 'Boxwood', 'printing')).toBe('Save the file now. Control then asks whether to restart Klipper during the print.')
+    expect(restartNote('klipper', 'Boxwood', 'paused')).toBe('Save the file now. Control then asks whether to restart Klipper while the print is paused.')
+    for (const state of ['printing', 'paused', 'idle'] as const) expect(restartNote('klipper', 'Boxwood', state)).not.toMatch(/once it's done/)
+  })
+
+  it('KAN-15342: says how many lines changed', () => {
+    expect(linesChanged(1, 'printer.cfg')).toBe('1 line changed in printer.cfg.')
+    expect(linesChanged(3, 'printer.cfg')).toBe('3 lines changed in printer.cfg.')
+    expect(linesChanged(0, 'printer.cfg')).toBe('printer.cfg has no changes to write.')
   })
 
   it('counts the lines changed', () => {

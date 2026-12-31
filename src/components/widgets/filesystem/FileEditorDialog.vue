@@ -219,7 +219,7 @@ import { CALIBRATION_FILE, CALIBRATION_ROOT, DEFAULTS_ROOT, RESET_DONE, isCalibr
 import FileEditor from './FileEditor.vue'
 import FileEditorTextOnly from './FileEditorTextOnly.vue'
 import isWebAssemblySupported from '@/util/is-web-assembly-supported'
-import { changedLines, restartNote } from '@/services/files/model'
+import { changedLines, linesChanged, restartNote } from '@/services/files/model'
 import { printerNameParts } from '@/util/printer-name'
 import { editorFontPx, saveAndRestartMode, type SaveAndRestart } from '@/services/settings/editor'
 
@@ -383,8 +383,7 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
     if (!this.canSaveAndRestart) return
     if (this.saveAndRestartMode === 'ask') {
       const service = String(this.configMap.service)
-      const lines = this.changed
-      const what = lines > 0 ? `${lines} ${lines === 1 ? 'line changes' : 'lines change'} in ${this.filename}.` : `${this.filename} has no changes to write.`
+      const what = linesChanged(this.changed, this.filename)
       const ok = await this.$confirm(
         `${what} ${this.restartInfo}`.trim(),
         { title: `Save and restart ${service}?`, buttonTrueText: 'Save and restart', buttonFalseText: 'Cancel' }
@@ -419,7 +418,7 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
   get restartInfo (): string {
     const service = this.configMap?.serviceSupported && this.configMap?.service ? this.configMap.service as string : null
     const name = printerNameParts(this.$store.getters['config/getDisplayName'] as string).name
-    return restartNote(service, name, this.printerPrinting || this.printerPaused)
+    return restartNote(service, name, this.printerPaused ? 'paused' : this.printerPrinting ? 'printing' : 'idle')
   }
 
   @Watch('dirty', { immediate: true })

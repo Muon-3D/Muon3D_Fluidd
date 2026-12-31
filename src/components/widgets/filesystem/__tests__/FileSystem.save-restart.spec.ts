@@ -96,3 +96,38 @@ describe('the config editor\'s Save and restart for Klipper asks on the System p
     }
   })
 })
+
+describe('KAN-15342: the editor\'s own question before Save and restart says what happens now', () => {
+  /** The editor's Save and restart in Ask mode, for `service`'s file, with `lines` changed, in `state`. */
+  async function question (service: string, state: 'printing' | 'paused' | 'idle', lines = 1) {
+    const $confirm = vi.fn(async () => false)
+    const ctx: any = {
+      canSaveAndRestart: true,
+      saveAndRestartMode: 'ask',
+      configMap: { serviceSupported: true, service },
+      changed: lines,
+      filename: 'printer.cfg',
+      printerPrinting: state === 'printing',
+      printerPaused: state === 'paused',
+      $store: { getters: { 'config/getDisplayName': 'Boxwood' } },
+      $confirm,
+      emitSave: vi.fn(),
+      get restartInfo () { return (FileEditorDialog as any).options.computed.restartInfo.get.call(this) }
+    }
+    await (FileEditorDialog as any).options.methods.saveAndRestart.call(ctx)
+    return $confirm.mock.calls[0][0]
+  }
+
+  it.each([
+    ['printing', '1 line changed in printer.cfg. Save the file now. Control then asks whether to restart Klipper during the print.'],
+    ['paused', '1 line changed in printer.cfg. Save the file now. Control then asks whether to restart Klipper while the print is paused.'],
+    ['idle', "1 line changed in printer.cfg. Restarting Klipper stops a print. Boxwood isn't printing, so it's safe now."]
+  ] as const)('Klipper\'s file while %s', async (state, words) => {
+    expect(await question('klipper', state)).toBe(words)
+  })
+
+  it('more lines, and another service, as before', async () => {
+    expect(await question('klipper', 'idle', 3)).toMatch(/^3 lines changed in printer\.cfg\. /)
+    expect(await question('moonraker', 'idle', 2)).toBe('2 lines changed in printer.cfg. Saving and restarting restarts Moonraker.')
+  })
+})
