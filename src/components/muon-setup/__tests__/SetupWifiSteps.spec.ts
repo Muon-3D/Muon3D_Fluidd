@@ -159,6 +159,61 @@ describe('S1 Start', () => {
 describe('S3 Wi-Fi', () => {
   beforeEach(() => { setupState.state = copy(networkPhone) })
 
+  it.each([
+    [0, '0 networks nearby'],
+    [1, '1 network nearby'],
+    [2, '2 networks nearby']
+  ] as const)('reports %i networks after scanning', async (count, expected) => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await wrapper.setData({ networks: euNetworks.networks.slice(0, count) })
+    expect(wrapper.text()).toContain(expected)
+    expect(tid(wrapper, 'wifi-none').exists()).toBe(count === 0)
+    wrapper.destroy()
+  })
+
+  it('accepts Enter without submitting an account form', async () => {
+    const { client, posts } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    const field = tid(wrapper, 'wifi-password')
+    expect(field.attributes('type')).toBe('password')
+    expect(field.attributes('autocomplete')).toBe('one-time-code')
+    expect(field.attributes('name')).toBeUndefined()
+    expect(field.element.closest('form')).toBeNull()
+    await wrapper.setData({ password: 'correct horse' })
+    tid(wrapper, 'wifi-password').vm.$emit('keydown', new KeyboardEvent('keydown', { key: 'Enter' }))
+    await flush(wrapper)
+    expect(posts.map(p => p[0])).toEqual(['network'])
+    wrapper.destroy()
+  })
+
+  it('clears a revealed key when leaving Wi-Fi without joining', async () => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse', showPassword: true })
+    expect(tid(wrapper, 'wifi-password').attributes('type')).toBe('text')
+    setupState.state = { ...copy(networkPhone), cursor: 'name' }
+    await flush(wrapper)
+    expect(wrapper.vm).toMatchObject({ password: '', showPassword: false })
+    wrapper.destroy()
+  })
+
+  it('forgets the key when the selected network disappears from the scan', async () => {
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse', showPassword: true })
+    client.networks.mockResolvedValueOnce({ ...euNetworks, networks: [] })
+    await tid(wrapper, 'wifi-scan').trigger('click')
+    await flush(wrapper)
+    expect(wrapper.vm).toMatchObject({ password: '', showPassword: false, selected: null })
+    wrapper.destroy()
+  })
+
   it("scans on entry, and says which networks it can't join here", async () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
@@ -283,8 +338,23 @@ describe('the step card', () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
-    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 2 of 7')
+    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 2')
     expect(wrapper.find('h1').text()).toBe('Choose Wi-Fi')
+    const state = copy(networkPhone)
+    state.cursor = 'remote'
+    state.steps.update.status = 'hidden'
+    setupState.state = state
+    await flush(wrapper)
+    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 4')
+    state.steps.update.status = 'skipped'
+    await flush(wrapper)
+    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 5')
+    state.state = 'complete'
+    state.cursor = 'finish'
+    setLocal({ droveSetup: true })
+    await flush(wrapper)
+    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 7 of 7')
+    wrapper.destroy()
   })
 
   it('opens the chosen network\'s password in place with Connect under it, and drops the footer one', async () => {
@@ -296,15 +366,15 @@ describe('the step card', () => {
     expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
     expect(tid(wrapper, 'wifi-password').exists()).toBe(true)
-    // One Connect, inside the open row's form: no second tab stop in the footer.
+    // One Connect, inside the open row: no second tab stop in the footer.
     expect(wrapper.findAll('[data-tid="wifi-connect"]').length).toBe(1)
-    expect(tid(wrapper, 'wifi-connect').element.closest('form')).not.toBeNull()
+    expect(tid(wrapper, 'wifi-connect').attributes('type')).toBe('button')
     expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
     ;(wrapper.vm as any).password = 'correct horse battery staple'
     await wrapper.vm.$nextTick()
     expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeUndefined()
     expect((wrapper.vm as any).selectedNetwork.ssid).toBe('HomeWiFi')
-    tid(wrapper, 'wifi-password').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await tid(wrapper, 'wifi-connect').trigger('click')
     await flush(wrapper)
     expect(posts.map(p => p[0])).toEqual(['network'])
   })

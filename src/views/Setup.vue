@@ -328,7 +328,8 @@ export default class Setup extends Vue {
   }
 
   get steps (): FrameStep[] {
-    return frameSteps(this.state, this.screen)
+    // The printer can still add or hide steps. Only count those reached, including in the phone dots.
+    return frameSteps(this.state, this.screen).filter(step => step.status !== 'todo')
   }
 
   get printerName (): string {

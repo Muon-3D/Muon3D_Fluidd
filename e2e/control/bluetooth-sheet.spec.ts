@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
+import { checkPhoneField } from './wifi-field'
 
 async function openPrinters (page: Page) {
   await page.goto('/')
@@ -46,12 +47,16 @@ async function setupSheet (page: Page, patch: { phase?: string, code?: string, f
     sheet.attempt++
     const state = await import('/src/services/muon-setup/state.ts' as string)
     if (fixture) {
+      if (fixture.driver?.client_id) state.setupState.local.clientId = fixture.driver.client_id
       state.applyState(fixture, { fromGet: true })
       if (!sheet.client) {
         const { createSetupClient } = await import('/src/services/muon-setup/client.ts' as string)
         const answer = () => new Response(JSON.stringify({ result: state.setupState.state }), { status: 200, headers: { 'content-type': 'application/json' } })
         sheet.client = createSetupClient({ transport: { fetch: async () => answer() }, overBluetooth: true })
       }
+    }
+    if (fixture?.cursor === 'network') {
+      sheet.client.networks = async () => ({ ok: true, networks: [{ ssid: 'HomeWiFi', security: 'wpa2', signal: 78, supported: true, channel_permitted: true }] })
     }
     if (p.phase) sheet.phase = p.phase
     if (p.code) sheet.code = p.code
@@ -88,6 +93,14 @@ test.describe('pairing this browser', () => {
 })
 
 test.describe('setting a printer up over Bluetooth', () => {
+  test('the Wi-Fi key has a full row even in a narrow sheet on desktop', async ({ page }) => {
+    await openPrinters(page)
+    await setupSheet(page, { phase: 'setup', fixture: 'state.02-network-phone-driver' })
+    const sheet = page.getByTestId('ble-sheet')
+    await sheet.getByTestId('wifi-HomeWiFi').click()
+    await checkPhoneField(page, sheet.getByTestId('wifi-password'), sheet.getByTestId('wifi-connect'))
+  })
+
   test('find and check is step 1 of 3, Wi-Fi step 2, set up step 3', async ({ page, isMobile }) => {
     await openPrinters(page)
     await setupSheet(page, {})

@@ -9,6 +9,7 @@
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
+import { checkPhoneField } from './wifi-field'
 import { usePrinter } from './printer'
 
 test.use({ signedIn: true, serviceWorkers: 'block' })
@@ -106,6 +107,7 @@ test('hotspot on: the password is readable and a join code is drawn (KAN-9222)',
   await expect(card.getByTestId('hotspot-state')).toHaveCount(0)
   const on = card.getByRole('switch', { name: 'Hotspot on' })
   await expect(on).toHaveAttribute('aria-checked', 'true')
+  await checkPhoneField(page, card.getByLabel('Password', { exact: true }))
 })
 
 test('hotspot off: no badge, no tab', async ({ page, open }, info) => {

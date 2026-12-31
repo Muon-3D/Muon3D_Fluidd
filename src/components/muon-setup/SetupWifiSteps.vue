@@ -143,7 +143,7 @@
     >
       <div class="muon-setup-steps__head">
         <span class="muon-setup-steps__muted">
-          {{ scanning ? 'Looking for networks…' : `${networks.length} networks nearby` }}
+          {{ scanning ? 'Looking for networks…' : networks.length === 1 ? '1 network nearby' : `${networks.length} networks nearby` }}
         </span>
         <v-btn
           small
@@ -206,18 +206,19 @@
             {{ unusable(n) || networkMeta(n) }}
           </span>
         </button>
-        <form
+        <div
           v-if="selected === n.ssid"
           class="muon-setup-steps__join"
-          @submit.prevent="join(n)"
         >
           <v-text-field
             v-if="needsPassword(n)"
             v-model="password"
             :type="showPassword ? 'text' : 'password'"
             :label="`Password for ${n.ssid}`"
-            autocomplete="off"
+            autocomplete="one-time-code"
+            autocorrect="off"
             autocapitalize="off"
+            enterkeyhint="go"
             spellcheck="false"
             dense
             outlined
@@ -225,18 +226,20 @@
             :error-messages="passwordError"
             :append-icon="showPassword ? '$eyeOff' : '$eye'"
             data-tid="wifi-password"
+            @keydown.enter.prevent="!$event.isComposing && password && join(n)"
             @click:append="showPassword = !showPassword"
           />
           <app-btn
             color="primary"
-            type="submit"
+            type="button"
             :loading="busy"
             :disabled="needsPassword(n) && !password"
             data-tid="wifi-connect"
+            @click="join(n)"
           >
             Connect and continue
           </app-btn>
-        </form>
+        </div>
       </div>
 
       <p
@@ -1152,7 +1155,8 @@ export default class SetupWifiSteps extends Vue {
   get eyebrow (): string {
     const steps = frameSteps(this.state, this.screen)
     const at = steps.findIndex(step => step.status === 'on')
-    return at < 0 ? '' : `Step ${at + 1} of ${steps.length}`
+    if (at < 0) return ''
+    return this.state?.state === 'complete' ? `Step ${at + 1} of ${steps.length}` : `Step ${at + 1}`
   }
 
   /** Where Back goes: the printer's `goto` only takes an earlier done or skipped step. */
@@ -1316,6 +1320,7 @@ export default class SetupWifiSteps extends Vue {
       this.claimAgain = null
     }
     this.since = this.now = Date.now()
+    if (before === 'S3' && screen !== 'S3') this.clearPassword()
     if (screen === 'S3' && before !== 'S3') this.scan(true)
     if (screen === 'S7f') this.finish()
     this.maybeAutoStart()
@@ -1350,6 +1355,7 @@ export default class SetupWifiSteps extends Vue {
 
   beforeDestroy () {
     this.gone = true
+    this.clearPassword()
     if (this.claimAgain !== null) clearTimeout(this.claimAgain)
     this.cancelAutoWait?.()
     if (this.hintTimer !== null) clearTimeout(this.hintTimer)
@@ -1427,6 +1433,10 @@ export default class SetupWifiSteps extends Vue {
     try {
       const result = await this.client.networks(rescan)
       this.networks = result.networks ?? []
+      if (this.selected && !this.selectedNetwork) {
+        this.selected = null
+        this.clearPassword()
+      }
       this.cable = result.ethernet?.carrier ? result.ethernet.address : null
       if (!result.ok && result.error) this.scanError = `${this.name} couldn't scan for networks. Scan again.`
     } catch {
@@ -1436,12 +1446,17 @@ export default class SetupWifiSteps extends Vue {
     }
   }
 
+  private clearPassword () {
+    this.password = ''
+    this.passwordError = null
+    this.showPassword = false
+    this.plainAsk = null
+  }
+
   choose (n: SetupNetwork) {
     if (this.selected !== n.ssid) {
       this.selected = n.ssid
-      this.password = ''
-      this.passwordError = null
-      this.showPassword = false
+      this.clearPassword()
     }
     this.addressAdvice = null
     this.writeError = null
@@ -1542,22 +1557,22 @@ export default class SetupWifiSteps extends Vue {
   }
 
   async join (n: SetupNetwork) {
+    if (this.busy || this.checking) return
     const psk = this.password
     if (this.needsPassword(n) && !validPsk(psk)) {
       this.passwordError = 'A Wi-Fi password is 8 to 63 characters, or 64 hexadecimal digits.'
       return
     }
-    this.passwordError = null
+    this.clearPassword()
     // A password this page cannot send encrypted: ask first, every time (KAN-12698).
     if (this.needsPassword(n) && this.client.sendsPlain?.()) {
-      if (this.checking) return
       this.checking = true
       const client = this.client
+      const selected = this.selected
       const blocked = browserForbidsPlain()
       const found = blocked ? 'match' : await this.whoIsThere()
       this.checking = false
-      if (this.gone || client !== this.client) return
-      this.password = ''
+      if (this.gone || client !== this.client || this.screen !== 'S3' || this.selected !== selected) return
       if (found === 'mismatch') {
         this.writeError = this.notSent(found)
         return
@@ -1616,8 +1631,6 @@ export default class SetupWifiSteps extends Vue {
     // A printer that repeats the password in its refusal is not quoted.
     if (psk && this.writeError?.includes(psk)) this.writeError = `${this.name} refused that.`
     if (sent) setLocal({ joinRev: rev })
-    // Never kept: the printer's NetworkManager is the only place it lives.
-    this.password = ''
   }
 
   async useCable () {
@@ -1699,6 +1712,8 @@ export default class SetupWifiSteps extends Vue {
 
 <style lang="scss" scoped>
 .muon-setup-steps {
+  container-type: inline-size;
+
   &__title {
     font-size: var(--m3d-text-lg);
     font-weight: var(--m3d-weight-semibold);
@@ -1789,9 +1804,27 @@ export default class SetupWifiSteps extends Vue {
 
   &__join {
     display: flex;
-    align-items: flex-start;
+    flex-direction: column;
     gap: 8px;
     padding: 0 12px 12px;
+  }
+
+  @container (min-width: 480px) {
+    &__join {
+      flex-direction: row;
+      align-items: flex-start;
+    }
+  }
+
+  @container (max-width: 340px) {
+    // Leave room for the eye button inside the field on the narrowest cards.
+    &__network.is-open {
+      margin-inline: -12px;
+    }
+
+    &__join {
+      padding-inline: 4px;
+    }
   }
 
   &__confirm {

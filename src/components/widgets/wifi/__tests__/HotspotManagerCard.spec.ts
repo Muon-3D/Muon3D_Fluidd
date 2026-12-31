@@ -107,6 +107,16 @@ describe('HotspotManagerCard', () => {
     })
   })
 
+  it('keeps the hotspot key out of account autofill when hidden or shown', async () => {
+    const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const key = () => wrapper.get({ ref: 'passwordInput' })
+    expect(key().attributes('autocomplete')).toBe('one-time-code')
+    await wrapper.setData({ passwordVisible: false })
+    expect(key().attributes('type')).toBe('password')
+    expect(key().attributes('autocomplete')).toBe('one-time-code')
+  })
+
   it('lists who is on the hotspot when the printer says (KAN-4297)', async () => {
     const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
     await new Promise(resolve => setTimeout(resolve, 0))

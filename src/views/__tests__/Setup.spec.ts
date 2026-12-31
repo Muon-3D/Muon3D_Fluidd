@@ -72,6 +72,18 @@ describe('the /setup page shell', () => {
     vi.restoreAllMocks()
   })
 
+  it('counts only steps reached while the printer can still change the plan', async () => {
+    const state = copy(networkPhone)
+    setupState.state = state
+    const wrapper = await mount()
+    const ids = () => wrapper.vm.steps.map(step => step.id)
+    expect(ids()).toEqual(['welcome', 'network'])
+    state.steps.update.status = 'hidden'
+    state.cursor = 'remote'
+    await wrapper.vm.$nextTick()
+    expect(ids()).toEqual(['welcome', 'network', 'name', 'remote'])
+  })
+
   it('starts its own client, and asks for the setup languages', async () => {
     const wrapper = await mount()
     expect(client.start).toHaveBeenCalledTimes(1)

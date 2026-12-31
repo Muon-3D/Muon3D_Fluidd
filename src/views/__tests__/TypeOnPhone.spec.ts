@@ -33,6 +33,19 @@ describe('TypeOnPhone', () => {
   beforeEach(() => { vi.useFakeTimers(); printer.keyboard = kb; printer.texts = [] })
   afterEach(() => { vi.useRealTimers(); hide(false) })
 
+  it('keeps panel passwords outside account forms and sends on Enter', async () => {
+    const w = await mount()
+    const field = w.get('input')
+    expect(field.attributes('autocomplete')).toBe('one-time-code')
+    expect(field.element.closest('form')).toBeNull()
+    await field.setValue('correct horse')
+    await field.trigger('keydown.enter')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(printer.texts).toEqual(['correct horse'])
+    expect((w.vm as any).sent).toBe(true)
+    w.destroy()
+  })
+
   it('re-sends what was typed when the page becomes visible again, and not before', async () => {
     const w = await mount()
     const vm = w.vm as any

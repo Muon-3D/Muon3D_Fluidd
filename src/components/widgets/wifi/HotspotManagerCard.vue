@@ -105,6 +105,7 @@
         :disabled="!editing || applying"
         lazy-validation
         class="hs__form"
+        autocomplete="off"
         @submit.prevent="requestApplyChanges"
       >
         <v-text-field
@@ -128,6 +129,10 @@
         <v-text-field
           ref="passwordInput"
           v-model="form.password"
+          autocomplete="one-time-code"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
           :label="$t('app.general.label.password')"
           :type="passwordVisible ? 'text' : 'password'"
           :append-icon="passwordVisible ? '$eyeOff' : '$eye'"

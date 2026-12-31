@@ -466,6 +466,10 @@
           :label="$t('app.general.label.password')"
           :error-messages="passwordError ? [passwordError] : []"
           type="password"
+          autocomplete="one-time-code"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
           outlined
           dense
           hide-details="auto"
@@ -476,7 +480,7 @@
         <p data-tid="wifi-password-hint">
           {{ selectedNetwork && selectedNetwork.typed ? 'Leave it empty if the network has no password, or the printer has already saved it.' : $t('app.wifi.join.empty_hint') }}
         </p>
-        <div class="wf__buttons">
+        <div class="wf__buttons wf__buttons--join">
           <button
             type="button"
             class="cbtn cbtn--ghost"
@@ -882,6 +886,7 @@ export default class WifiManagerCard extends Vue {
     this.joining = false
     this.joinCheck = null
     this.plainAsk = null
+    this.showPasswordDialog = false
     this.showManualDialog = false
     this.stopPolling()
     this.openDevice()
@@ -999,6 +1004,8 @@ export default class WifiManagerCard extends Vue {
     this.dropSecondLook()
     this.revision++
     this.destroyed = true
+    this.password = ''
+    this.plainAsk = null
     this.nmcliOwner.drop()
     if (this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler)
     this.stopPolling()
@@ -2003,5 +2010,9 @@ export default class WifiManagerCard extends Vue {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+
+    &--join {
+      flex-direction: column-reverse;
+    }
   }
 </style>

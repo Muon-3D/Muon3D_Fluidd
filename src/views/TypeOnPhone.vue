@@ -17,11 +17,9 @@
           {{ blocked }}
         </p>
 
-        <form
+        <div
           v-else
           class="muon-type__form"
-          autocomplete="off"
-          @submit.prevent="onSubmit"
         >
           <label
             class="muon-type__label"
@@ -36,13 +34,14 @@
               :type="masked ? 'password' : 'text'"
               :disabled="!open"
               :readonly="sending"
-              autocomplete="off"
+              :autocomplete="isPassword ? 'one-time-code' : 'off'"
               autocapitalize="off"
               autocorrect="off"
               spellcheck="false"
               enterkeyhint="send"
               data-tid="type-input"
               @input="onInput"
+              @keydown.enter.prevent="!$event.isComposing && onSubmit()"
             >
             <button
               v-if="isPassword"
@@ -57,14 +56,15 @@
             </button>
           </div>
           <button
-            type="submit"
+            type="button"
             class="muon-type__send"
             :disabled="!open || sending"
             data-tid="type-send"
+            @click="onSubmit"
           >
             {{ $t('app.muon.type.send') }}
           </button>
-        </form>
+        </div>
 
         <p
           class="muon-type__status"
@@ -346,11 +346,12 @@ export default class TypeOnPhone extends Vue {
 
 .muon-type__row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .muon-type__input {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
   min-height: 48px;
   padding: 0 12px;

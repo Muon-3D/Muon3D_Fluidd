@@ -6,6 +6,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
+import { checkPhoneField } from './wifi-field'
 
 const K = 'abcdefghijklmnopqrstuv'
 const P = 'f'.repeat(64)
@@ -91,6 +92,12 @@ test('a keyboard with no max_len caps at 128', async ({ page }) => {
   await open(page)
   await input(page).fill('x'.repeat(200))
   await expect(input(page)).toHaveValue('x'.repeat(128))
+})
+
+test('a Wi-Fi key sent to the panel fits on a phone', async ({ page }) => {
+  await fakePrinter(page, kb({ kind: 'password', label: 'Wi-Fi password' }))
+  await open(page)
+  await checkPhoneField(page, input(page))
 })
 
 test('a password is masked, with a show toggle, and the text is never stored', async ({ page }) => {

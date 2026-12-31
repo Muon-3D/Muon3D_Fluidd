@@ -11,6 +11,7 @@
  * Each test changes the Aux API with page.route only; the shared mock stays as it is.
  */
 import { test, expect } from '../fixtures'
+import { checkPhoneField } from './wifi-field'
 import { usePrinter } from './printer'
 
 type Page = import('@playwright/test').Page
@@ -78,6 +79,14 @@ async function joinDropped (page: Page) {
 }
 
 test.describe('joining a network (KAN-6404, KAN-6776)', () => {
+  test('the settings dialog gives the Wi-Fi key a full row', async ({ page, open }) => {
+    await usePrinter(page)
+    await nothingSaved(page)
+    await open('/wifi')
+    const dialog = await openJoinDialog(page)
+    await checkPhoneField(page, dialog.getByTestId('wifi-password'), dialog.getByTestId('wifi-connect'))
+  })
+
   test('the dialog has real words, refuses a bad key before sending, and sends an empty one as none', async ({ page, open }) => {
     await usePrinter(page)
     await nothingSaved(page)

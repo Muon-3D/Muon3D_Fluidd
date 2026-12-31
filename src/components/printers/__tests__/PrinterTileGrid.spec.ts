@@ -219,6 +219,17 @@ describe('PrinterTileCard pick mode', () => {
 })
 
 describe('PrinterTileGrid', () => {
+  it('accepts the status strip’s set of finishing keys', () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const w = shallowMount(PrinterTileGrid, { propsData: { page: makePage({}), finishingKeys: new Set(['a']) }, stubs: STUBS })
+      expect(warn.mock.calls.flat().join(' ')).not.toContain('finishingKeys')
+      w.destroy()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   const menuActions: CardAction[] = [{ id: 'connect-local', label: 'Connect locally', icon: '$lan' }]
 
   it('updates the filtered grid as browser connectivity changes', async () => {

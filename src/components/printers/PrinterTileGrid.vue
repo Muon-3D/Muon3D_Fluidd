@@ -454,7 +454,7 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: Boolean, default: true })
   readonly browserOnline!: boolean
 
-  @Prop({ type: Object, default: null })
+  @Prop({ type: Set, default: null })
   readonly finishingKeys!: Set<string> | null
 
   @Prop({ type: Boolean, default: false })
