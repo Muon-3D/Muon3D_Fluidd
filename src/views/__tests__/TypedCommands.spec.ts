@@ -665,4 +665,3 @@ describe('KAN-15328: the Overview console box takes the Console page\'s way', ()
     }
   })
 })
-
