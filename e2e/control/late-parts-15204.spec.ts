@@ -89,11 +89,11 @@ test('a restart pressed before its way to the System page has arrived asks there
   printer.state.answers['printer.restart'] = 'ok'
   const lead = await held(page, '**/src/services/system/lead.ts*')
   const restarts = () => printer.calls.filter(c => /^(printer\.(firmware_)?restart|machine\.services\.restart)$/.test(c.method)).map(c => c.method)
-  // Jobs: a page that does not load the way to the System page itself (Control's and the Console's do).
+  // The way to the System page may already be asked for by the command bar, which is fetched after the start on every
+  // page and brings it: what counts is that the press waits for it, held back here.
   await open('/jobs')
   await page.getByTestId('quick-actions').first().click()
   await expect(page.getByTestId('quick-restart')).toBeVisible()
-  expect(lead.asked, 'not fetched with the page').toBe(0)
   await page.getByTestId('quick-restart').click()
   await expect.poll(() => lead.asked).toBeGreaterThan(0)
   await page.waitForTimeout(2000)
@@ -111,7 +111,7 @@ test('a restart pressed before its way to the System page has arrived asks there
   expect(restarts()).toEqual(['printer.restart'])
 })
 
-test('Enter and a letter pressed before the pending changes dialog is there do nothing; it arrives with the title focused (KAN-15204)', async ({ page, open, isMobile }) => {
+test('Enter, a letter and Shift+H pressed before the pending changes dialog is there do nothing; it arrives with the title focused (KAN-15204)', async ({ page, open, isMobile }) => {
   test.skip(isMobile, 'the button is in the computer\'s top bar')
   const printer = await usePrinter(page, { ...PRESETS.idleHomed(), configfile: { save_config_pending: true, save_config_pending_items: { extruder: { z_offset: '1' } } } })
   const dialog = await held(page, '**/src/components/settings/PendingChangesDialog.vue*')
@@ -119,11 +119,24 @@ test('Enter and a letter pressed before the pending changes dialog is there do n
   const button = page.getByRole('button', { name: 'Save config & restart' })
   await expect(button).toBeEnabled()
   expect(dialog.asked, 'not fetched with the page').toBe(0)
+  const moves = () => printer.calls.filter(c => /^(printer\.(gcode\.script|(firmware_)?restart|emergency_stop)|machine\.services\.restart)$/.test(c.method)).length
+  // Shift+H homes from this page: it reaches the page's shortcuts here, so it is the key that must be held back below.
+  await expect(async () => {
+    await page.keyboard.press('Shift+H')
+    expect(printer.gcode).toEqual(['G28'])
+  }).toPass()
+  const before = moves()
   await button.click()
   await expect.poll(() => dialog.asked).toBeGreaterThan(0)
+  // The button may give up the focus after a click: the keys go to the page, and the wait holds them from every shortcut.
   await page.keyboard.press('Enter')
   await page.keyboard.press('a')
-  await expect(button).toBeFocused()
+  await page.keyboard.press('Shift+H')
+  await page.waitForTimeout(500)
+  expect(printer.gcode, 'Shift+H homed nothing while the dialog was on its way').toEqual(['G28'])
+  expect(moves()).toBe(before)
+  await expect(page).toHaveURL(/\/jobs$/)
+  await expect(page.locator('.v-dialog--active')).toHaveCount(0)
   await expect(page.getByTestId('pending-changes-save')).toHaveCount(0)
   dialog.arrive()
   await expect(page.getByTestId('pending-changes-save')).toBeVisible()
@@ -132,9 +145,9 @@ test('Enter and a letter pressed before the pending changes dialog is there do n
   await page.waitForTimeout(1000)
   await page.keyboard.press('Enter')
   await page.waitForTimeout(500)
-  expect(printer.gcode).toEqual([])
+  expect(printer.gcode).toEqual(['G28'])
   await page.getByTestId('pending-changes-save').click()
-  await expect.poll(() => printer.gcode).toEqual(['SAVE_CONFIG'])
+  await expect.poll(() => printer.gcode).toEqual(['G28', 'SAVE_CONFIG'])
 })
 
 test.describe('asking a printer for access, with the dialog held back (KAN-15204)', () => {
