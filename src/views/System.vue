@@ -715,7 +715,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANOTHER_PRINTER, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_LOOK_MS, UPDATE_STOPS_WARNING, YES_LASTS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, within,
+  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANOTHER_PRINTER, ASKED_TOO_LATE, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_LOOK_MS, UPDATE_STOPS_WARNING, YES_LASTS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, within,
   type GoingOn, type PrintMark, type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import { openKeyNow } from '@/services/system/lead'
@@ -796,7 +796,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   readonly askingWords = 'Asking the printer…'
   /** A restart asked for another printer arrived here. Said until the next press on a row. */
   askedForAnother = false
-  readonly anotherWords = ANOTHER_PRINTER
+  /** What it says there: another printer, or a request that came too late. */
+  anotherWords = ANOTHER_PRINTER
   /** When the yes was taken, by the wall clock. */
   yesOnWall = 0
   /** The page is gone; what it still waits for must send nothing. */
@@ -842,7 +843,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   onAskedElsewhere () {
     const id = takeAsked(isActiveSlug, Date.now(), openKeyNow(this.$store?.state?.config?.apiUrl))
     if (!id) return
-    if (id === 'another') {
+    if (id === 'another' || id === 'late') {
+      this.anotherWords = id === 'late' ? ASKED_TOO_LATE : ANOTHER_PRINTER
       this.askedForAnother = true
       return
     }

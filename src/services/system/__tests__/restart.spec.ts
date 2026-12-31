@@ -149,7 +149,7 @@ describe('a restart asked for outside the System page (KAN-13065)', () => {
     expect(takeAsked(walnut, 2000)).toBe('computer')
     expect(takeAsked(walnut, 2000)).toBeNull()
     askOnSystemPage('shutdown', 'walnut', 1000)
-    expect(takeAsked(walnut, 12_000)).toBeNull()
+    expect(takeAsked(walnut, 12_000)).toBe('late')
     expect(takeAsked(walnut, 1001)).toBeNull()
     // Meant for one printer: with another one open it is dropped, not kept for later.
     askOnSystemPage('shutdown', 'boxwood', 1000)

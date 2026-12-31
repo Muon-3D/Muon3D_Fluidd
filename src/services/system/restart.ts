@@ -72,6 +72,9 @@ export const ANSWER_TOO_LATE = 'Nothing was sent: the answer came too late. Pres
 /** A restart asked for one printer, on the System page of another. */
 export const ANOTHER_PRINTER = 'This is another printer now. Nothing was sent. To restart this one, choose Restart here.'
 
+/** A restart asked for longer ago than the System page waits for it: never asked about late, but said. */
+export const ASKED_TOO_LATE = 'That took too long. Nothing was sent. Choose Restart again.'
+
 /** Said instead of what is lost when it isn't known whether a print is on the printer. */
 export const UNKNOWN_PRINT_WARNING = "We can't tell if it's printing. A print would stop and couldn't be resumed."
 
@@ -289,13 +292,14 @@ const sameOpenPrinter = (asked: string, now: string | null): boolean =>
   !!now && (asked === now || (!asked.includes('|') && now.startsWith(`${asked}|`)))
 
 /**
- * What was asked for, once. Null when nothing was, or when the page opens later than this: it was opened for something
- * else. `'another'` when it was meant for another printer than the one open here.
+ * What was asked for, once. Null when nothing was. `'late'` when the page opens later than 10 s after it: no question
+ * then, it is only said. `'another'` when it was meant for another printer than the one open here.
  */
-export function takeAsked (isIt: (printer: string) => boolean, now = Date.now(), key: string | null = null): RestartRowId | 'another' | null {
+export function takeAsked (isIt: (printer: string) => boolean, now = Date.now(), key: string | null = null): RestartRowId | 'another' | 'late' | null {
   const asked = hostPower.asked
   hostPower.asked = null
-  if (!asked || now - asked.at >= 10_000) return null
+  if (!asked) return null
+  if (now - asked.at >= 10_000) return 'late'
   const meant = asked.printer ? isIt(asked.printer) : !!asked.key && sameOpenPrinter(asked.key, key)
   return meant ? asked.id : 'another'
 }

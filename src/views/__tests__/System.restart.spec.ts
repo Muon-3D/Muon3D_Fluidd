@@ -3,7 +3,7 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
-import { askOnSystemPage, ANOTHER_PRINTER, ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
+import { askOnSystemPage, ANOTHER_PRINTER, ASKED_TOO_LATE, ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
 import { SocketActions } from '@/api/socketActions'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
@@ -2693,6 +2693,17 @@ describe('KAN-15200: a yes is for what its question said', () => {
     p.ctx.runRow('computer')
     expect(p.ctx.askedForAnother).toBe(false)
     p.ctx.answerQuestion(false)
+    expect(sent(p.ctx)).toBe(0)
+  })
+
+  it('KAN-15204: asked for longer than 10 s ago: says it took too long, asks and sends nothing', () => {
+    const p = printerPage()
+    askOnSystemPage('klipper', 'walnut', Date.now() - 10_001)
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.askedForAnother).toBe(true)
+    expect(p.ctx.anotherWords).toBe(ASKED_TOO_LATE)
+    expect(ASKED_TOO_LATE).toBe('That took too long. Nothing was sent. Choose Restart again.')
+    expect(p.ctx.question).toBeNull()
     expect(sent(p.ctx)).toBe(0)
   })
 
