@@ -535,9 +535,9 @@ import {
 import { placed, whenStill } from '@/services/printers-page/places'
 import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
+import { opened } from '@/components/layout/late'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
-import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vue'
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrintersSection from '@/components/printers/PrintersSection.vue'
@@ -614,7 +614,8 @@ function readView (): View {
     CloudAccountDialog,
     LinkPrinterDialog,
     BluetoothSetupDialog: () => import('@/components/muon-ble/BluetoothSetupDialog.vue'),
-    AccessRequestDialog,
+    // Nothing to type into: fetched as "Ask for access" is pressed, with the keys held until it is there (KAN-15204).
+    AccessRequestDialog: opened(() => import('@/components/muon-access/AccessRequestDialog.vue')),
     PrintersHeader,
     PrintersStatusStrip,
     PrintersSection,

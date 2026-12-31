@@ -59,6 +59,29 @@ describe('parts of the shell that come later (KAN-13770)', () => {
     expect(press()).toBe(false)
   })
 
+  it('a dialog with nothing to type into holds Enter and other keys until it is there, then lets them be (KAN-15204)', async () => {
+    const { opened } = await import('../late')
+    let arrive!: (part: { default: typeof Vue }) => void
+    const Dialog = opened(() => new Promise<{ default: typeof Vue }>(resolve => { arrive = resolve }))
+    const press = (key: string) => {
+      const event = new KeyboardEvent('keydown', { key, cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(Dialog, { attrs: { value: true } })
+      expect(press('Enter')).toBe(true)
+      expect(press('a')).toBe(true)
+      arrive({ default: Vue.extend({ render: h => h('i') }) })
+      // Arrived, and a part with no box is given half a second before the keys are let go.
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.find('i').exists()).toBe(true)
+      expect(press('Enter')).toBe(false)
+      wrapper.destroy()
+    } finally { vi.useRealTimers() }
+  })
+
   it('rows inside a menu that cannot be fetched are said and taken away, and asked for at the next opening (KAN-15204)', async () => {
     const { EventBus } = await import('@/eventBus')
     const { opened } = await import('../late')

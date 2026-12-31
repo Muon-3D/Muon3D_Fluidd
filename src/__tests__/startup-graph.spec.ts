@@ -76,7 +76,8 @@ describe('KAN-15204: what is not part of the first page', () => {
 
   it.each([
     'src/services/system/lead.ts',
-    'src/components/layout/AppUserMenu.vue'
+    'src/components/layout/AppUserMenu.vue',
+    'src/components/settings/PendingChangesDialog.vue'
   ])('%s is fetched when it is used', file => {
     expect(existsSync(join(ROOT, file))).toBe(true)
     expect(files.has(file)).toBe(false)
@@ -86,14 +87,18 @@ describe('KAN-15204: what is not part of the first page', () => {
   it('the dialogs that are typed into or take the focus are there from the start', () => {
     for (const file of [
       'src/components/muon-cloud/LinkPrinterDialog.vue',
-      'src/components/settings/auth/UserPasswordDialog.vue',
-      'src/components/settings/PendingChangesDialog.vue'
+      'src/components/settings/auth/UserPasswordDialog.vue'
     ]) expect(files.has(file), file).toBe(true)
     const list = reached('src/views/Printers.vue')
     for (const file of [
       'src/components/muon-cloud/LinkPrinterDialog.vue',
-      'src/components/muon-cloud/CloudAccountDialog.vue',
-      'src/components/muon-access/AccessRequestDialog.vue'
+      'src/components/muon-cloud/CloudAccountDialog.vue'
     ]) expect(list.has(file), file).toBe(true)
+  })
+
+  it('the list of printers does not bring the dialog that only shows and asks', () => {
+    const list = reached('src/views/Printers.vue')
+    expect(list.has('src/components/printers/PrintersHeader.vue')).toBe(true)
+    expect(list.has('src/components/muon-access/AccessRequestDialog.vue')).toBe(false)
   })
 })

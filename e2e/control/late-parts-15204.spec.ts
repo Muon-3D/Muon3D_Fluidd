@@ -1,10 +1,11 @@
 /**
- * KAN-15204: two parts are not fetched with the first page: the printer login's rows at the end of the signed-in account
- * menu, and the way to the System page. Each is held back here, on the dev server's module, while the person goes on.
+ * KAN-15204: parts that are not fetched with the first page: the printer login's rows at the end of the signed-in account
+ * menu, the way to the System page, and two dialogs with nothing to type into (pending changes, ask for access). Each is
+ * held back here, on the dev server's module, while the person goes on.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
-import { serveConsoleHere } from '../fakes/console'
+import { CONSOLE, serveConsoleHere } from '../fakes/console'
 import { usePrinter, PRESETS } from './printer'
 import { pressSystemYes } from './system-yes'
 
@@ -108,4 +109,77 @@ test('a restart pressed before its way to the System page has arrived asks there
   await expect.poll(restarts).toEqual(['printer.restart'])
   await page.waitForTimeout(500)
   expect(restarts()).toEqual(['printer.restart'])
+})
+
+test('Enter and a letter pressed before the pending changes dialog is there do nothing; it arrives with the title focused (KAN-15204)', async ({ page, open, isMobile }) => {
+  test.skip(isMobile, 'the button is in the computer\'s top bar')
+  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), configfile: { save_config_pending: true, save_config_pending_items: { extruder: { z_offset: '1' } } } })
+  const dialog = await held(page, '**/src/components/settings/PendingChangesDialog.vue*')
+  await open('/jobs')
+  const button = page.getByRole('button', { name: 'Save config & restart' })
+  await expect(button).toBeEnabled()
+  expect(dialog.asked, 'not fetched with the page').toBe(0)
+  await button.click()
+  await expect.poll(() => dialog.asked).toBeGreaterThan(0)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('a')
+  await expect(button).toBeFocused()
+  await expect(page.getByTestId('pending-changes-save')).toHaveCount(0)
+  dialog.arrive()
+  await expect(page.getByTestId('pending-changes-save')).toBeVisible()
+  await expect(page.locator('.m3-dlg__title', { hasText: 'Save the changes and restart Klipper?' })).toBeFocused()
+  // The keys are let go half a second after it is drawn: an Enter then answers nothing either.
+  await page.waitForTimeout(1000)
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(500)
+  expect(printer.gcode).toEqual([])
+  await page.getByTestId('pending-changes-save').click()
+  await expect.poll(() => printer.gcode).toEqual(['SAVE_CONFIG'])
+})
+
+test.describe('asking a printer for access, with the dialog held back (KAN-15204)', () => {
+  test.use({ signedIn: true })
+  const FOUND_HOST = '192.168.77.6'
+  const json = { status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } }
+
+  test('Enter and a letter pressed while it is on its way ask nothing; it arrives with the focus in it and asks once', async ({ page }) => {
+    let asked = 0
+    await page.route(`${CONSOLE}/v1/printers`, route => route.fulfill({ ...json, body: JSON.stringify({ printers: [] }) }))
+    await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
+      ...json,
+      body: JSON.stringify({ printers: [{ printer_id: 'larch-41c2', name: 'muon-larch-41c2', model: 'M1', linked: true, local_addrs: [FOUND_HOST] }] })
+    }))
+    await page.route(`http://${FOUND_HOST}/**`, route => {
+      const { pathname } = new URL(route.request().url())
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: json.headers })
+      if (pathname.startsWith('/server/muon/access/')) {
+        asked++
+        return route.abort('failed')
+      }
+      if (pathname === '/server/muon/link') return route.fulfill({ ...json, body: JSON.stringify({ result: { phase: 'linked', account: 'someone.else@example.com' } }) })
+      if (pathname === '/server/muon/identity') {
+        return route.fulfill({ ...json, body: JSON.stringify({ name: 'muon-larch-41c2', display: 'muon-larch-41c2', endpoint_id: 'larch-41c2', derived_name: 'larch', suffix: '41c2', entry: 'protected' }) })
+      }
+      return route.fulfill({ ...json, body: JSON.stringify({ result: { status: { webhooks: { state: 'ready' }, print_stats: { state: 'standby' } } } }) })
+    })
+    const dialog = await held(page, '**/src/components/muon-access/AccessRequestDialog.vue*')
+    await page.goto('/')
+    await ready(page)
+    const found = page.getByTestId('found')
+    await expect(found).toContainText('Larch', { timeout: 30_000 })
+    await found.getByRole('button', { name: /More actions/ }).click()
+    await page.getByTestId('card-menu-connection').click()
+    expect(dialog.asked, 'not fetched with the page').toBe(0)
+    await page.getByRole('button', { name: 'Ask for access' }).click()
+    await expect.poll(() => dialog.asked).toBeGreaterThan(0)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('a')
+    await page.waitForTimeout(500)
+    await expect(page.locator('.app-dlg')).toHaveCount(0)
+    expect(asked, 'the printer is asked by the dialog only').toBe(0)
+    dialog.arrive()
+    await expect(page.getByText("couldn't reach that printer to ask")).toBeVisible()
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.v-dialog__content'))).toBe(true)
+    expect(asked).toBe(1)
+  })
 })
