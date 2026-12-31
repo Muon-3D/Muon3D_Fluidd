@@ -773,6 +773,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   questionAbout: Meant = { name: '', target: '', way: '', stops: 0, shutdowns: 0, wait: null }
   /** A yes is on its way: the printer is asked whether it is heard. */
   checking = false
+  /** The bars and the width as last measured. */
+  barsNow = ''
   readonly askingWords = 'Asking the printer…'
   /** When the yes was taken, by the wall clock. */
   yesOnWall = 0
@@ -1021,6 +1023,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    */
   intoView (el?: HTMLElement | null) {
     if (!el?.scrollIntoView) return
+    const tall = this.fitBetweenBars(el)
+    el.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
+    // What lies under a finger has changed: a yes and the rows take no press for a moment, as when they first appear.
+    this.shownAt = this.movedAt = performance.now()
+  }
+
+  /** Tells `el` how much of the window the two bars take. Whether it is taller than what is left between them. */
+  fitBetweenBars (el: HTMLElement): boolean {
     const height = window.innerHeight
     const top = Math.max(0, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0)
     const tabs = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
@@ -1029,9 +1039,24 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     el.style.scrollMarginBottom = `${bottom + 8}px`
     // A question's answers stick here while the rest of it is further down.
     el.style.setProperty('--sys-bar', `${bottom}px`)
-    el.scrollIntoView({ block: el.offsetHeight > height - top - bottom - 16 ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
-    // What lies under a finger has changed: a yes and the rows take no press for a moment, as when they first appear.
-    this.shownAt = this.movedAt = performance.now()
+    this.barsNow = `${top} ${bottom} ${window.innerWidth}`
+    return el.offsetHeight > height - top - bottom - 16
+  }
+
+  /** The window changed or the phone was turned under a question. The bars are drawn anew a moment later. */
+  onWindowResized () {
+    this.measureQuestion()
+    window.clearTimeout(this.timers.resized)
+    this.timers.resized = window.setTimeout(() => this.measureQuestion(), 300)
+  }
+
+  measureQuestion () {
+    const ask = this.$refs.ask as HTMLElement | undefined
+    if (!this.question || !ask?.style) return
+    const before = this.barsNow
+    this.fitBetweenBars(ask)
+    // The answers may lie elsewhere now.
+    if (this.barsNow !== before) this.shownAt = this.movedAt = performance.now()
   }
 
   /** Puts the question into the page; the safe answer has the focus. */
@@ -1041,6 +1066,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.answerer = resolve
       this.shownAt = performance.now()
       window.addEventListener('keydown', this.onQuestionKey)
+      window.addEventListener('resize', this.onWindowResized)
       this.questionLookAt = Date.now()
       this.questionTimer = window.setInterval(this.questionSlept, 1000)
       this.$nextTick(() => {
@@ -1106,6 +1132,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.question = null
     window.clearInterval(this.questionTimer)
     window.removeEventListener('keydown', this.onQuestionKey)
+    window.removeEventListener('resize', this.onWindowResized)
     answer?.(yes)
   }
 

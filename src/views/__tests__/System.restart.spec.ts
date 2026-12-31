@@ -1986,6 +1986,42 @@ describe('KAN-15200: a yes is for what its question said', () => {
       await done
     })
 
+    /** The phone's tab bar, `height` px of the window. */
+    const tabBar = (height: () => number) => {
+      const bar = document.body.appendChild(Object.assign(document.createElement('nav'), { className: 'app-tab-bar__tabs' }))
+      bar.getBoundingClientRect = () => ({ height: height(), top: window.innerHeight - height() }) as DOMRect
+      return bar
+    }
+
+    it('the bar is measured again when the window changes under an open question, and then the yes waits a moment', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const ask = box()
+      p.ctx.$refs.ask = ask
+      let height = 60
+      const bar = tabBar(() => height)
+      const done = p.ctx.runRow('shutdown')
+      await wait(5000)
+      expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '60px')
+      height = 90
+      window.dispatchEvent(new Event('resize'))
+      expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '90px')
+      p.ctx.answerQuestion(true, { timeStamp: performance.now() })
+      expect(p.ctx.question).not.toBeNull()
+      expect(ask.scrollIntoView).toHaveBeenCalledTimes(1) // nothing is scrolled for it
+      // The tab bar is drawn a moment after the window has turned.
+      height = 0
+      await wait(400)
+      expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '0px')
+      p.ctx.answerQuestion(false)
+      await done
+      height = 70
+      window.dispatchEvent(new Event('resize'))
+      await wait(400)
+      expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '0px')
+      bar.remove()
+    })
+
     it('one taller than the screen is scrolled to its start', async () => {
       const p = printerPage()
       p.reports(PRINT())
