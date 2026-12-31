@@ -210,24 +210,28 @@
           v-if="selected === n.ssid"
           class="muon-setup-steps__join"
         >
-          <v-text-field
+          <div
             v-if="needsPassword(n)"
-            v-model="password"
-            v-bind="keyField(showPassword, `Password for ${n.ssid}`)"
-            :label="`Password for ${n.ssid}`"
-            enterkeyhint="go"
-            dense
-            outlined
-            hide-details="auto"
-            :error-messages="passwordError"
-            :readonly="busy || checking || !!plainAsk"
-            data-tid="wifi-password"
-            @keydown.enter.prevent="!$event.isComposing && password && join(n)"
+            class="muon-setup-steps__key"
           >
-            <template #append>
-              <wifi-eye v-model="showPassword" />
-            </template>
-          </v-text-field>
+            <v-text-field
+              v-model="password"
+              v-bind="keyField(showPassword, n.ssid)"
+              enterkeyhint="go"
+              dense
+              outlined
+              hide-details="auto"
+              :error-messages="passwordError"
+              :readonly="busy || checking || !!plainAsk"
+              data-tid="wifi-key"
+              @keydown.enter.prevent="!$event.isComposing && password && join(n)"
+            >
+              <template #append>
+                <wifi-eye v-model="showPassword" />
+              </template>
+            </v-text-field>
+            <small>{{ $t('app.wifi.key_hint') }}</small>
+          </div>
           <app-btn
             color="primary"
             type="button"
@@ -1848,6 +1852,11 @@ export default class SetupWifiSteps extends Vue {
     flex-direction: column;
     gap: 8px;
     padding: 0 12px 12px;
+  }
+
+  &__key {
+    flex: 1;
+    min-width: 0;
   }
 
   @container (min-width: 480px) {

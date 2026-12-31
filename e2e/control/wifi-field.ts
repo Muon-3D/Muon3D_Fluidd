@@ -1,10 +1,24 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect } from '@playwright/test'
 
+export async function checkKeyName (input: Locator, state: 'shown' | 'hidden') {
+  await expect(input).toHaveAccessibleName(/Wi-Fi key/)
+  await expect(input).not.toHaveAccessibleName(/pass/i)
+  await expect(input).toHaveAccessibleName(new RegExp(`, ${state}$`))
+  const { labels, attributes } = await input.evaluate(el => ({
+    labels: Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent),
+    attributes: Array.from(el.attributes)
+      .filter(a => /^(data-|id$|name$|placeholder$|title$)/.test(a.name))
+      .map(a => `${a.name}=${a.value}`)
+  }))
+  expect(labels).toEqual([expect.stringMatching(/Wi-Fi key/)])
+  expect([...labels, ...attributes].join(' ')).not.toMatch(/pass/i)
+}
+
 export async function checkMaskedKey (input: Locator) {
   await expect(input).toHaveAttribute('type', 'text')
   await expect(input).toHaveCSS('-webkit-text-security', 'disc')
-  await expect(input).toHaveAccessibleName(/password.*hidden/i)
+  await checkKeyName(input, 'hidden')
   await expect(input).toHaveAttribute('autocomplete', 'off')
   await expect(input).toHaveAttribute('autocapitalize', 'none')
   await expect(input).toHaveAttribute('autocorrect', 'off')

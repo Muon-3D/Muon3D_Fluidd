@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Wi-Fi-kulcs"
+    key_for: "Wi-Fi-kulcs ehhez: {ssid}"
+    key_hint: "A Wi-Fi-hálózatod jelszava."
   recovery:
     warning: "Tiszta telepítés után a MuonOS {build} elutasíthatja ezt a frissítést. Használj USB-meghajtót, vagy kérj segítséget a Muon3D-től."
     try: "Próba mégis"

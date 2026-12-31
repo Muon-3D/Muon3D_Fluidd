@@ -37,19 +37,20 @@ describe('TypeOnPhone', () => {
   it('uses a neutral masked input, labels both states and empties it before page caching', async () => {
     vi.stubGlobal('CSS', { supports: (key: string, value: string) => key === '-webkit-text-security' && value === 'disc' })
     const w = await mount()
-    const input = w.get('input')
+    const input = w.get('[data-tid=type-input]')
+    expect(w.get('label').text()).toBe('Wi-Fi key')
     expect(input.attributes()).toMatchObject({
       type: 'text',
       inputmode: 'text',
       autocapitalize: 'none',
       autocorrect: 'off',
       spellcheck: 'false',
-      'aria-label': expect.stringMatching(/password.*hidden/i)
+      'aria-label': 'Wi-Fi key, hidden'
     })
     expect(input.attributes('name')).toBeUndefined()
     await input.setValue('correct horse')
     await w.get('button.muon-type__eye').trigger('click')
-    expect(input.attributes('aria-label')).toMatch(/password.*shown/i)
+    expect(input.attributes('aria-label')).toBe('Wi-Fi key, shown')
     window.dispatchEvent(new Event('pagehide'))
     expect((input.element as HTMLInputElement).value).toBe('')
     expect(w.vm.text).toBe('')

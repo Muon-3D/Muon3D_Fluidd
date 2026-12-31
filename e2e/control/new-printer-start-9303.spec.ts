@@ -80,7 +80,7 @@ test('the new printer walk gives the Wi-Fi key a full row', async ({ page }) => 
   await ready(page)
   await page.getByTestId('new-printer-start').click()
   await page.getByTestId('wifi-HomeWiFi').click()
-  await checkPhoneField(page, page.getByTestId('wifi-password'), page.getByTestId('wifi-connect'))
+  await checkPhoneField(page, page.getByTestId('wifi-key'), page.getByTestId('wifi-connect'))
 })
 
 test('finishing set-up leaves an Open button', async ({ page }) => {
@@ -90,7 +90,7 @@ test('finishing set-up leaves an Open button', async ({ page }) => {
   await ready(page)
   await page.getByTestId('new-printer-start').click()
   await page.getByTestId('wifi-HomeWiFi').click()
-  await page.getByTestId('wifi-password').fill('correct horse battery staple')
+  await page.getByTestId('wifi-key').fill('correct horse battery staple')
   await page.getByTestId('wifi-connect').click()
   await page.getByTestId('join-continue').click()
   await page.getByTestId('name-field').fill('Workshop')

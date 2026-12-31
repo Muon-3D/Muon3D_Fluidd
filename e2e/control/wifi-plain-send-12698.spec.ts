@@ -34,7 +34,7 @@ async function network (page: Page) {
 async function askToJoin (page: Page) {
   await page.getByTestId('wifi-networks').locator('[data-ssid="Office"]').getByRole('button', { name: 'Connect' }).click()
   await page.getByTestId('wifi-proceed').click()
-  await page.getByTestId('wifi-password').fill(PASSWORD)
+  await page.getByTestId('wifi-key').fill(PASSWORD)
   await page.getByTestId('wifi-connect').click()
 }
 

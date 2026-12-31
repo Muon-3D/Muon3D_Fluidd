@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Ključ Wi-Fi"
+    key_for: "Ključ Wi-Fi za {ssid}"
+    key_hint: "Geslo vašega omrežja Wi-Fi."
   recovery:
     warning: "Po čisti namestitvi lahko MuonOS {build} zavrne to posodobitev. Uporabite ključ USB ali prosite Muon3D za pomoč."
     try: "Vseeno poskusi"

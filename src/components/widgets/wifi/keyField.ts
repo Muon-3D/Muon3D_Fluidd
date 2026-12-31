@@ -1,8 +1,19 @@
 import type Vue from 'vue'
+import i18n from '@/plugins/i18n'
 import './keyField.css'
 
+// Safari looks at both names when deciding whether to offer a new account password.
+export function keyLabel (ssid?: string) {
+  return (ssid && !/pass/i.test(ssid) ? i18n.t('app.wifi.key_for', { ssid }) : i18n.t('app.wifi.key')).toString()
+}
+
+export function keyField (shown: boolean, ssid?: string) {
+  const label = keyLabel(ssid)
+  return { label, ...keyInput(shown, label) }
+}
+
 /** Native inputs and Vuetify both put these attributes on the input itself. */
-export function keyField (shown: boolean, label = 'Wi-Fi password') {
+export function keyInput (shown: boolean, label: string) {
   const masked = !shown && typeof CSS !== 'undefined' && CSS.supports?.('-webkit-text-security', 'disc')
   return {
     type: shown || masked ? 'text' : 'password',

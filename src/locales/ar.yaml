@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "مفتاح Wi-Fi"
+    key_for: "مفتاح Wi-Fi لشبكة {ssid}"
+    key_hint: "كلمة مرور شبكة Wi-Fi الخاصة بك."
   recovery:
     warning: "قد يرفض MuonOS {build} هذا التحديث بعد تثبيت جديد. استخدم ذاكرة USB أو اطلب المساعدة من Muon3D."
     try: "المحاولة على أي حال"

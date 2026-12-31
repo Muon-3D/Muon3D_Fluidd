@@ -8,6 +8,7 @@
  * usePrinter and page.route, so nothing here changes the shared mock.
  */
 import { test, expect } from '../fixtures'
+import { checkKeyName } from './wifi-field'
 import { usePrinter, PRESETS } from './printer'
 import { BOXWOOD_STAGED } from '../../src/services/updates/__tests__/fixtures/boxwood-staged'
 
@@ -969,7 +970,7 @@ test.describe('Wi-Fi and network', () => {
     // The join code has its own readout. Editing starts masked.
     const password = hotspot.getByTestId('hotspot-key')
     await expect(password).toHaveValue('muon-setup')
-    await expect(password).toHaveAccessibleName(/password.*hidden/i)
+    await checkKeyName(password, 'hidden')
     // Fields are read-only until "Change the name or password"; opening that sends nothing.
     await expect(hotspot.getByLabel('Name (SSID)')).toBeDisabled()
     await page.getByTestId('hotspot-edit').click()

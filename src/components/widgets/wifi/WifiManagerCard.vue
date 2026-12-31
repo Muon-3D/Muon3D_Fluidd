@@ -460,16 +460,15 @@
       max-width="420"
     >
       <div class="wf__dialog">
-        <h3>{{ $t('app.wifi.join.title', { ssid: selectedNetwork?.ssid }) }}</h3>
+        <h3>{{ $t('app.wifi.key_for', { ssid: selectedNetwork?.ssid }) }}</h3>
         <v-text-field
           v-model="password"
-          :label="$t('app.general.label.password')"
           :error-messages="passwordError ? [passwordError] : []"
           v-bind="keyField(showKey)"
           outlined
           dense
           hide-details="auto"
-          data-tid="wifi-password"
+          data-tid="wifi-key"
           @input="passwordError = null"
           @keydown.enter.prevent="!$event.isComposing && connectWithPassword()"
         >
@@ -477,6 +476,7 @@
             <wifi-eye v-model="showKey" />
           </template>
         </v-text-field>
+        <small>{{ $t('app.wifi.key_hint') }}</small>
         <p data-tid="wifi-password-hint">
           {{ selectedNetwork && selectedNetwork.typed ? 'Leave it empty if the network has no password, or the printer has already saved it.' : $t('app.wifi.join.empty_hint') }}
         </p>
@@ -554,6 +554,7 @@
 </template>
 
 <script lang="ts">
+import './settingsWords'
 import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
 import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'

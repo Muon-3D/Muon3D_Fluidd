@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupPrinter } from '../control/setup-printer'
-import { checkMaskedKey } from '../control/wifi-field'
+import { checkKeyName, checkMaskedKey } from '../control/wifi-field'
 
 // The console's /setup opens the printer finder. Exercise the built printer page on its own origin.
 test.use({ serviceWorkers: 'block', testIdAttribute: 'data-tid' })
@@ -11,14 +11,14 @@ test('the printer masks a typed Wi-Fi key and discards it on navigation', async 
   await page.getByTestId('setup-start').click()
   const row = page.getByTestId('wifi-HomeWiFi')
   await row.click()
-  const input = page.getByTestId('wifi-password')
+  const input = page.getByTestId('wifi-key')
   const eye = page.getByRole('button', { name: 'Show password' })
   await input.fill('example-join-key')
   await checkMaskedKey(input)
   await expect(eye).toHaveAttribute('aria-pressed', 'false')
   await eye.click()
   await expect(eye).toHaveAttribute('aria-pressed', 'true')
-  await expect(input).toHaveAccessibleName(/password.*shown/i)
+  await checkKeyName(input, 'shown')
   await expect(input).toHaveCSS('-webkit-text-security', 'none')
   await expect(input).toHaveValue('example-join-key')
   await eye.click()

@@ -23,7 +23,7 @@ async function startSetup (page: Page) {
 
 async function joinHome (page: Page, password: string) {
   await page.getByTestId('wifi-HomeWiFi').click()
-  await page.getByTestId('wifi-password').fill(password)
+  await page.getByTestId('wifi-key').fill(password)
   // One Connect, under the password field: no second one in the footer.
   await expect(page.getByTestId('wifi-connect')).toHaveCount(1)
   await expect(page.locator('.muon-setup-steps__join').getByTestId('wifi-connect')).toBeVisible()
@@ -33,7 +33,10 @@ async function joinHome (page: Page, password: string) {
 test('the Wi-Fi key and Connect each have a row on phones', async ({ page }) => {
   await startSetup(page)
   await page.getByTestId('wifi-HomeWiFi').click()
-  const key = page.getByTestId('wifi-password')
+  const key = page.getByTestId('wifi-key')
+  await page.setViewportSize({ width: 360, height: 640 })
+  await expect(page.getByText('The password of your Wi-Fi.', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('wifi-connect')).toBeInViewport({ ratio: 1 })
   await checkPhoneField(page, key, page.getByTestId('wifi-connect'))
   const secret = 'example-join-key'
   const messages: string[] = []
@@ -99,7 +102,7 @@ test('a wrong password says so, and Try again reopens the same network', async (
   await expect(page.getByTestId('join-error')).toHaveText("HomeWiFi didn't accept that password.")
   await page.getByTestId('join-retry').click()
   await expect(title(page)).toHaveText('Choose Wi-Fi')
-  await expect(page.getByTestId('wifi-password')).toHaveValue('')
+  await expect(page.getByTestId('wifi-key')).toHaveValue('')
 })
 
 test('a short password is refused before anything is sent', async ({ page }) => {

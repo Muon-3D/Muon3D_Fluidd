@@ -125,9 +125,8 @@
         <v-text-field
           ref="passwordInput"
           v-model="form.password"
-          v-bind="keyField(passwordVisible, 'Hotspot password')"
+          v-bind="keyField(passwordVisible)"
           data-tid="hotspot-key"
-          :label="$t('app.general.label.password')"
           :rules="passwordRules"
           outlined
           dense
@@ -139,6 +138,7 @@
             <wifi-eye v-model="passwordVisible" />
           </template>
         </v-text-field>
+        <small>{{ $t('app.wifi.key_hint') }}</small>
         <div class="hs__buttons">
           <button
             v-if="!editing"
@@ -353,6 +353,7 @@
 </template>
 
 <script lang="ts">
+import './settingsWords'
 import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
 import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import { Vue, Component, Prop, Watch } from 'vue-property-decorator'

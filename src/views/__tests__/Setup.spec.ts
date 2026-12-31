@@ -39,7 +39,7 @@ vi.mock('@/services/muon-setup/arrival', async importOriginal => ({
 }))
 
 const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
-vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: loadLocale }))
+vi.mock('@/plugins/i18n', () => ({ default: { t: (key: string) => key }, loadLocaleMessagesAsync: loadLocale }))
 
 const PHONE = '5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10'
 const copy = (fixture: unknown): SetupState => JSON.parse(JSON.stringify(fixture))
@@ -83,7 +83,7 @@ describe('the /setup page shell', () => {
     })
     await new Promise(resolve => setTimeout(resolve, 0))
     await wrapper.get('[data-tid="wifi-HomeWiFi"]').trigger('click')
-    const field = () => wrapper.get('[data-tid="wifi-password"]')
+    const field = () => wrapper.get('[data-tid="wifi-key"]')
     field().vm.$emit('input', 'correct horse')
     await wrapper.vm.$nextTick()
     setupState.state = null

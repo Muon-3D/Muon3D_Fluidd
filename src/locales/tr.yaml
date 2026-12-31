@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Wi-Fi anahtarı"
+    key_for: "{ssid} için Wi-Fi anahtarı"
+    key_hint: "Wi-Fi ağınızın şifresi."
   recovery:
     warning: "Temiz kurulumdan sonra MuonOS {build} bu güncellemeyi reddedebilir. USB bellek kullanın veya Muon3D’den yardım isteyin."
     try: "Yine de dene"

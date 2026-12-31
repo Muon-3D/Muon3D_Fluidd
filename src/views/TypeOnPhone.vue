@@ -48,6 +48,7 @@
               {{ reveal ? $t('app.muon.type.hide') : $t('app.muon.type.show') }}
             </wifi-eye>
           </div>
+          <small v-if="isPassword">{{ $t('app.wifi.key_hint') }}</small>
           <button
             type="button"
             class="muon-type__send"
@@ -74,7 +75,7 @@
 </template>
 
 <script lang="ts">
-import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
+import { clearOnLeave, keyInput, keyLabel } from '@/components/widgets/wifi/keyField'
 import { Component, Vue } from 'vue-property-decorator'
 import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
@@ -140,7 +141,7 @@ export default class TypeOnPhone extends Vue {
 
   get field () {
     return this.isPassword
-      ? keyField(this.reveal, /password/i.test(this.label) ? this.label : this.label + ' password')
+      ? keyInput(this.reveal, this.label)
       : { type: 'text', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false' } as const
   }
 
@@ -153,6 +154,7 @@ export default class TypeOnPhone extends Vue {
   }
 
   get label (): string {
+    if (this.isPassword) return keyLabel()
     return this.open && this.keyboard!.label ? this.keyboard!.label : this.$t('app.muon.type.field').toString()
   }
 

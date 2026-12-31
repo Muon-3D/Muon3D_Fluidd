@@ -20,7 +20,7 @@ test('KAN-15312: the same Wi-Fi password field stays open for 65 seconds', async
   await ready(page)
   await page.getByTestId('new-printer-start').click()
   await page.getByTestId('wifi-HomeWiFi').click()
-  const password = page.getByTestId('wifi-password')
+  const password = page.getByTestId('wifi-key')
   await password.fill('half')
   const original = await password.elementHandle()
   await page.waitForTimeout(65_000)

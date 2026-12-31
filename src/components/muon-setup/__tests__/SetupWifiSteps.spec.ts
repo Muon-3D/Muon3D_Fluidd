@@ -184,7 +184,7 @@ describe('S3 Wi-Fi', () => {
     setupState.state = copy(networkPhone)
     await flush(wrapper)
     expect(wrapper.vm).toMatchObject({ selected: 'HomeWiFi', password: 'correct horse', showPassword: false })
-    expect(tid(wrapper, 'wifi-password').exists()).toBe(true)
+    expect(tid(wrapper, 'wifi-key').exists()).toBe(true)
     wrapper.destroy()
   })
 
@@ -268,14 +268,15 @@ describe('S3 Wi-Fi', () => {
     const wrapper = mount(client)
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
-    const field = tid(wrapper, 'wifi-password')
+    const field = tid(wrapper, 'wifi-key')
     expect(field.attributes('type')).toBe('text')
-    expect(field.attributes('aria-label')).toMatch(/password.*hidden/i)
+    expect(field.attributes('label')).toBe('Wi-Fi key for HomeWiFi')
+    expect(field.attributes('aria-label')).toBe('Wi-Fi key for HomeWiFi, hidden')
     expect(field.attributes('autocomplete')).toBe('off')
     expect(field.attributes('name')).toBeUndefined()
     expect(field.element.closest('form')).toBeNull()
     await wrapper.setData({ password: 'correct horse' })
-    tid(wrapper, 'wifi-password').vm.$emit('keydown', new KeyboardEvent('keydown', { key: 'Enter' }))
+    tid(wrapper, 'wifi-key').vm.$emit('keydown', new KeyboardEvent('keydown', { key: 'Enter' }))
     await flush(wrapper)
     expect(posts.map(p => p[0])).toEqual(['network'])
     wrapper.destroy()
@@ -286,7 +287,7 @@ describe('S3 Wi-Fi', () => {
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
     await wrapper.setData({ password: 'correct horse', showPassword: true })
-    expect(tid(wrapper, 'wifi-password').attributes('type')).toBe('text')
+    expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('text')
     setupState.state = { ...copy(networkPhone), cursor: 'name' }
     await flush(wrapper)
     expect(wrapper.vm).toMatchObject({ password: '', showPassword: false })
@@ -393,12 +394,12 @@ describe('S4 and S4r', () => {
     await flush(wrapper)
     await tid(wrapper, 'join-retry').trigger('click')
     await flush(wrapper)
-    expect(tid(wrapper, 'wifi-password').attributes('type')).toBe('password')
+    expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')
     // Revealed by the owner, then another row opens: hidden again.
     ;(wrapper.vm as any).showPassword = true
     await tid(wrapper, 'wifi-BT-Hub-8JX2').trigger('click')
     await wrapper.vm.$nextTick()
-    expect(tid(wrapper, 'wifi-password').attributes('type')).toBe('password')
+    expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')
   })
 
   it('hides a revealed password when the owner chooses another network', async () => {
@@ -457,7 +458,7 @@ describe('the step card', () => {
     expect(wrapper.findAll('[data-tid="wifi-connect"]').length).toBe(1)
     expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
-    expect(tid(wrapper, 'wifi-password').exists()).toBe(true)
+    expect(tid(wrapper, 'wifi-key').exists()).toBe(true)
     // One Connect, inside the open row: no second tab stop in the footer.
     expect(wrapper.findAll('[data-tid="wifi-connect"]').length).toBe(1)
     expect(tid(wrapper, 'wifi-connect').attributes('type')).toBe('button')

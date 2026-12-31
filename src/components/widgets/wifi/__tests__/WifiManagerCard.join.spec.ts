@@ -197,7 +197,7 @@ describe('the join dialog', () => {
 
   it('says its title and button through en.yaml keys', async () => {
     const { wrapper } = await open()
-    expect(wrapper.text()).toContain('app.wifi.join.title')
+    expect(wrapper.text()).toContain('app.wifi.key_for')
     expect(wrapper.find('[data-tid=wifi-connect]').text()).toBe('app.general.btn.connect')
     expect(wrapper.text()).not.toContain('app.general.confirm.enter_password')
   })
@@ -533,8 +533,9 @@ describe('a cancelled secured join never reaches the next open join (review of 5
 
   it('keeps the Wi-Fi key outside account autofill', async () => {
     const { wrapper } = await open()
-    const field = wrapper.get('[data-tid=wifi-password]')
-    expect(field.attributes('aria-label')).toMatch(/password.*hidden/i)
+    const field = wrapper.get('[data-tid=wifi-key]')
+    expect(field.attributes('label')).toBe('Wi-Fi key')
+    expect(field.attributes('aria-label')).toBe('Wi-Fi key, hidden')
     expect(field.attributes('autocomplete')).toBe('off')
     expect(field.attributes('name')).toBeUndefined()
     expect(field.element.closest('form')).toBeNull()

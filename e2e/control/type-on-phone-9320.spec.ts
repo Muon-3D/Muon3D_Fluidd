@@ -6,7 +6,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
-import { checkMaskedKey, checkPhoneField } from './wifi-field'
+import { checkKeyName, checkMaskedKey, checkPhoneField } from './wifi-field'
 
 const K = 'abcdefghijklmnopqrstuv'
 const P = 'f'.repeat(64)
@@ -108,7 +108,7 @@ test('a password is masked, with a show toggle, and the text is never stored', a
   await page.getByTestId('type-eye').click()
   await expect(page.getByTestId('type-eye')).toHaveAttribute('aria-pressed', 'true')
   await expect(input(page)).toHaveCSS('-webkit-text-security', 'none')
-  await expect(input(page)).toHaveAccessibleName(/password.*shown/i)
+  await checkKeyName(input(page), 'shown')
   await page.getByTestId('type-eye').click()
   await checkMaskedKey(input(page))
   await expect.poll(() => fake.calls.at(-1)?.params.text).toBe('hunter2hunter2')

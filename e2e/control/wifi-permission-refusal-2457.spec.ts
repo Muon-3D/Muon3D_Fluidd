@@ -65,7 +65,7 @@ test.describe('a permission refusal on the Wi-Fi page (KAN-2457)', () => {
     await page.getByTestId('wifi-networks').locator('[data-ssid="Office"]').getByRole('button', { name: 'Connect' }).click()
     await page.getByTestId('wifi-proceed').click()
     const dialog = page.getByRole('dialog')
-    await expect(dialog.getByRole('heading', { name: 'Password for Office' })).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: 'Wi-Fi key for Office' })).toBeVisible()
     await expect(dialog.getByTestId('wifi-connect')).toHaveText('Connect')
     await expect(page.getByText('app.general', { exact: false })).toHaveCount(0)
     await dialog.getByTestId('wifi-connect').click()

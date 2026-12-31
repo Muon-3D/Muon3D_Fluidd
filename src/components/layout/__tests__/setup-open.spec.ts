@@ -91,7 +91,7 @@ async function typing () {
   })
   await vi.advanceTimersByTimeAsync(0)
   await steps.find('[data-tid="wifi-HomeWiFi"]').trigger('click')
-  const field = () => steps.find('[data-tid="wifi-password"]')
+  const field = () => steps.find('[data-tid="wifi-key"]')
   await field().setValue('half')
   const input = field().element as HTMLInputElement
   return () => {

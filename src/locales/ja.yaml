@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Wi-Fi キー"
+    key_for: "{ssid} の Wi-Fi キー"
+    key_hint: "Wi-Fi のパスワードです。"
   recovery:
     warning: "新規インストールした MuonOS {build} では、この更新が拒否されることがあります。USB メモリーを使用するか、Muon3D にお問い合わせください。"
     try: "それでも試す"
