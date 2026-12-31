@@ -106,3 +106,39 @@ for (const [width, height] of [[320, 640], [332, 700], [360, 640], [390, 844], [
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
+
+for (const width of [320, 360, 375, 390]) {
+  test(`the heater row keeps its buttons free at ${width} px on iOS`, async ({ page, open }) => {
+    test.setTimeout(45_000)
+    await page.setViewportSize({ width, height: 740 })
+    await usePrinter(page, PRESETS.idleHomed(), { database: true })
+    await open('/control')
+    await layOutAsOnIos(page)
+    const rows = page.locator('.heat__stepper')
+    await expect(rows.first()).toBeVisible()
+    for (const row of await rows.all()) {
+      await row.scrollIntoViewIfNeeded()
+      const gaps = await row.evaluate(el => {
+        el.querySelector('.heat__now')!.textContent = '220.0°'
+        const reading = el.querySelector('.heat__now')!.getBoundingClientRect()
+        const graph = el.querySelector('.spark')!.getBoundingClientRect()
+        const [minus, plus] = Array.from(el.querySelectorAll('.heat__step'), b => b.getBoundingClientRect())
+        return {
+          // Both buttons on the screen: a row that doesn't fit pushes the last one off its edge.
+          screen: window.innerWidth - plus.right,
+          reading: minus.left - reading.right,
+          graph: minus.left - graph.right,
+          minus: minus.width,
+          plus: plus.width,
+          card: el.getBoundingClientRect().right - plus.right
+        }
+      })
+      expect.soft(gaps.screen).toBeGreaterThanOrEqual(0)
+      expect.soft(gaps.reading).toBeGreaterThanOrEqual(0)
+      expect.soft(gaps.graph).toBeGreaterThanOrEqual(0)
+      expect.soft(gaps.minus).toBeGreaterThanOrEqual(31.5)
+      expect.soft(gaps.plus).toBeGreaterThanOrEqual(31.5)
+      expect.soft(gaps.card).toBeGreaterThanOrEqual(0)
+    }
+  })
+}
