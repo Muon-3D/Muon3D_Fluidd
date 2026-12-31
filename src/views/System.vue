@@ -2508,6 +2508,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   .sys__run {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     margin: 0 0 8px;
@@ -2516,7 +2517,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     background: var(--m3d-surface-2);
   }
 
+  /* Where the buttons would squeeze the words, they go below them. */
+  .sys__run .srow__text {
+    flex: 1 1 200px;
+  }
+
   .sys__run .srow__act {
+    margin-left: auto;
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;

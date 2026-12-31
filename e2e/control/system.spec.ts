@@ -709,6 +709,8 @@ test.describe('System', () => {
       await ok(page)
       await expect(page.getByTestId('system-run-shutdown')).toHaveAttribute('data-phase', 'cooling')
       await expect.poll(() => clear(page, ['system-keep-on', 'system-shutdown-now'])).toEqual([])
+      // Its words keep a readable column beside, or above, the two buttons.
+      expect((await page.locator('[data-tid=system-run-shutdown] .srow__text').boundingBox())!.width).toBeGreaterThanOrEqual(180)
     })
   }
 
