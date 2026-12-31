@@ -158,6 +158,11 @@ import { thisDevice } from '@/services/muon-setup/device'
 import { findNewPrinters, type SetupTarget } from '@/services/muon-setup/find'
 import { addPrinterLink, appStores, scanCode, setupName } from '@/services/muon-setup/scan'
 import { noteFoundNew, suffixOf } from '@/services/muon-setup/waiting'
+import i18n from '@/plugins/i18n'
+import words from '@/locales/setup-code/en.yaml'
+
+// Only somebody with the printer's code opens this page, so its words come with it and not with every first page.
+i18n.mergeLocaleMessage('en', words)
 
 @Component({ components: { BluetoothSetupDialog, HotspotSteps } })
 export default class SetupFind extends Vue {

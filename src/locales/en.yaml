@@ -866,32 +866,6 @@ app:
         key: "To stop it, press Ctrl+Shift+E, or use the stop on the printer's screen if it shows one, or switch it off at the power."
         hand: "To stop it, use the stop on the printer's screen if it shows one, or switch it off at the power."
         open: Open printer page
-      scan:
-        title: Set up your M1
-        screen_idle: Not set up yet
-        screen_wifi: Join my Wi-Fi
-        app: Open in the app
-        browser: Set up in this browser
-        instead: Use the app instead
-        missing: Don't have the app yet?
-        get: Get the app
-        soon: The app is coming to the App Store and Google Play.
-        continue: You can set up in this browser now.
-        close: Close set-up
-        nearby: Which one is yours?
-        choice: "{name} · {id}"
-        choice_unnamed: "M1 · {id}"
-        network: "It's already on your network: go on"
-        network_named: "{printer} is on your network: go on"
-        checking: Checking the printer…
-        lost: Couldn't reach the same printer. Try again.
-        bluetooth: Choose your M1 in the Bluetooth list.
-        off: Turn Bluetooth on, then try again.
-        refused: Bluetooth didn't connect. Allow Bluetooth and choose your printer.
-        closed: Try Bluetooth again or use the printer's Wi-Fi.
-        different: That's a different printer. Check the name on the screen.
-        retry: Try again
-        wifi: Use the printer's own Wi-Fi
       stop:
         button: Emergency stop
         label: Emergency stop {name}
