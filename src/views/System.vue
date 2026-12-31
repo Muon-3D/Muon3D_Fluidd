@@ -731,7 +731,7 @@ import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
 import { heatOf } from '@/services/updates/after-print'
-import { atWorkOf, hotNowOf, klipperHalted, klipperRestartAtRest, notReportingIn, printNowOf, printUnknownOf } from '@/services/system/at-rest'
+import { atWorkOf, hotNowOf, klipperHalted, klipperRestartAtRest, notReportingIn, printNowOf, printUnknownOf, silentIn } from '@/services/system/at-rest'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { klipperShutdowns } from '@/services/control/emergency-stop'
 import { poll as readUpdateStatus, updateHold, updateWatch } from '@/services/updates/watch'
@@ -1293,7 +1293,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Nothing arrives from the printer any more, and the connection isn't given up yet: what is sent now may get there much later. */
   silent (): boolean {
-    return !!this.$store.state?.socket?.stalled
+    return silentIn(this.$store.state)
   }
 
   /** The last look before something goes out: the yes is fresh, and the printer is heard. */

@@ -9,6 +9,17 @@ import { heatersHot, printerAtWork } from '@/services/updates/after-print'
 export const klipperHalted = (klippyState: unknown): boolean =>
   ['error', 'shutdown'].includes(String(klippyState ?? '').toLowerCase())
 
+/** Nothing arrives from the printer any more, and the connection isn't given up yet: what is sent now may get there much later. */
+export const silentIn = (state: any): boolean => !!state?.socket?.stalled
+
+/**
+ * The printer is connected and heard, so what is sent now arrives now: the System page sends nothing otherwise, and
+ * neither does the config editor, which would leave a restart waiting in a silent connection (KAN-15328).
+ */
+export function heardIn (store: { state: any, getters: any }): boolean {
+  return !!store.getters['socket/getConnectionState'] && !silentIn(store.state)
+}
+
 /** The printer doesn't report by itself yet: what is held is a first picture, or from before. */
 export const notReportingIn = (state: any): boolean => state?.socket?.acceptingNotifications === false
 

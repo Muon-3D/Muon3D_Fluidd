@@ -3,7 +3,7 @@ import FileSystem from '../FileSystem.vue'
 import FileEditorDialog from '../FileEditorDialog.vue'
 import { EventBus } from '@/eventBus'
 import { leadToSystem } from '@/services/system/lead'
-import { HALTED, NOT_AT_REST, restStore, type RestIs } from './rest-store'
+import { HALTED, NOT_AT_REST, UNHEARD, restStore, type RestIs } from './rest-store'
 
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'm1', printerHomePath: () => '/m1', printerPath: (s: string) => `/${s}` }))
 const lead = vi.hoisted(() => ({ why: '', letGo: vi.fn() }))
@@ -68,6 +68,28 @@ describe('the config editor\'s Save and restart for Klipper (KAN-15328)', () => 
     await done
     expect(leadToSystem).toHaveBeenCalledTimes(1)
     expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
+  })
+
+  it.each(UNHEARD)('%s at the sending: the System page is asked, nothing is sent here', async (_, is) => {
+    let saved = () => {}
+    const { ctx, save } = files(() => new Promise<void>(resolve => { saved = resolve }))
+    const done = save('klipper')
+    Object.assign(ctx.$store.is, is)
+    saved()
+    await done
+    expect(leadToSystem).toHaveBeenCalledTimes(1)
+    expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
+  })
+
+  it('silent at the press and heard again at the sending: at rest, the restart goes out once', async () => {
+    let saved = () => {}
+    const { ctx, save } = files(() => new Promise<void>(resolve => { saved = resolve }), undefined, { stalled: true })
+    const done = save('klipper')
+    ctx.$store.is.stalled = false
+    saved()
+    await done
+    expect(ctx.firmwareRestartKlippy).toHaveBeenCalledTimes(1)
+    expect(leadToSystem).not.toHaveBeenCalled()
   })
 
   it('a hot nozzle and no print, also with the setting Always: the System page asks', async () => {

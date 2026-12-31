@@ -6,7 +6,7 @@
  * - Nothing that asks for a part is lost while it is on its way.
  * - What a person types from the press that opens it on is meant for it, never for the page: the page's own keys move and
  *   heat the printer. So those keys are dropped until it can take them, or could not be fetched. Esc, a press anywhere, or
- *   ten seconds give up waiting. The emergency stop is never held up: its own key, its buttons, and Tab, which leads there.
+ *   ten seconds give up waiting, and so does a press on a stop: nothing opens after it. The emergency stop is never held up: its own key, its buttons, and Tab, which leads there.
  * - A file that could not be fetched is said in words, and the next press asks for it again.
  *
  * Never use this for the emergency stop, for what the printer asks or says, for Pause and Stop print, or for what brings a
@@ -15,6 +15,7 @@
 import Vue, { type VNode } from 'vue'
 import { isStop } from '@/directives/stop-press'
 import { EventBus } from '@/eventBus'
+import { onStopPressed } from '@/services/print-start/interrupt'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from '@/util/event-helpers'
 
 type Loaded = { default: typeof Vue }
@@ -57,6 +58,9 @@ function getsThrough (event: KeyboardEvent): boolean {
   return event.key === 'Tab' || keyboardEventToKeyboardShortcut(event) === 'Ctrl+Shift+E' ||
     (PRESSES.includes(event.key) && onAStop(event)) || movesInACardMenu(event)
 }
+
+/** A press on a stop gives up what is still on its way: it must not open afterwards. Returns the way to stop listening. */
+const giveUpOnStop = (giveUp: () => void): (() => void) => onStopPressed(giveUp)
 
 /** What is waited for: each with how to give it up. */
 const waiting = new Set<() => void>()
@@ -222,7 +226,9 @@ export function calledFor (load: Load, events: string[], { key, keys = false }: 
         event.preventDefault()
         EventBus.bus.$emit(name)
       }
+      const offStop = giveUpOnStop(giveUp)
       const stop = () => {
+        offStop()
         heard.forEach(([event, listener]) => EventBus.bus.$off(event, listener))
         window.removeEventListener('keydown', onKey)
       }
@@ -268,7 +274,12 @@ export function opened (load: Load, { inline = false } = {}) {
       },
       fetchPart () {
         if (this.part || this.release) return
-        this.release = inline ? () => {} : holdKeys(() => this.close())
+        const unhold = inline ? () => {} : holdKeys(() => this.close())
+        const offStop = giveUpOnStop(() => this.close())
+        this.release = () => {
+          offStop()
+          unhold()
+        }
         fetched(load).then(found => {
           this.part = found
           this.$nextTick(() => {

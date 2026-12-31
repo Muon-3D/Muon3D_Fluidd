@@ -84,6 +84,57 @@ describe('parts of the shell that come later (KAN-13770)', () => {
     menu.destroy()
   })
 
+  it('what was called for a part still on its way is given up by a stop press: nothing opens when it arrives (KAN-15204)', async () => {
+    const { EventBus } = await import('@/eventBus')
+    const { noteStopPressed } = await import('@/services/print-start/interrupt')
+    const { calledFor } = await import('../late')
+    const heard: string[] = []
+    let arrive!: (part: { default: typeof Vue }) => void
+    const load = () => new Promise<{ default: typeof Vue }>(resolve => { arrive = resolve })
+    const Part = Vue.extend({
+      created () { EventBus.bus.$on('late-stopped', () => heard.push('opened')) },
+      render: h => h('i')
+    })
+    const wrapper = mount(calledFor(load, ['late-stopped']), { mocks: { $store: settings() } })
+    EventBus.bus.$emit('late-stopped')
+    noteStopPressed()
+    await flush()
+    arrive({ default: Part })
+    await flush()
+    expect(heard).toEqual([])
+    // A press after the stop is heard as usual.
+    EventBus.bus.$emit('late-stopped')
+    expect(heard).toEqual(['opened'])
+    EventBus.bus.$off('late-stopped')
+    wrapper.destroy()
+  })
+
+  it('a dialog still on its way is closed by a stop press: it is not open when it arrives (KAN-15204)', async () => {
+    const { noteStopPressed } = await import('@/services/print-start/interrupt')
+    const { opened } = await import('../late')
+    let arrive!: (part: { default: typeof Vue }) => void
+    const Dialog = opened(() => new Promise<{ default: typeof Vue }>(resolve => { arrive = resolve }))
+    const page = mount({
+      data: () => ({ open: true }),
+      render (h) {
+        const self = this as unknown as { open: boolean }
+        return h('div', [h(Dialog, { attrs: { value: self.open }, on: { input: (value: boolean) => { self.open = value } } })])
+      }
+    })
+    noteStopPressed()
+    await flush()
+    expect((page.vm as unknown as { open: boolean }).open).toBe(false)
+    arrive({
+      default: Vue.extend({
+        props: { value: Boolean },
+        render (h) { return (this as unknown as { value: boolean }).value ? h('i') : h() }
+      })
+    })
+    await flush()
+    expect(page.find('i').exists()).toBe(false)
+    page.destroy()
+  })
+
   it('no late part keeps the name of its file in common, layout or ui: the auto-import would fetch it at once', () => {
     const found: string[] = []
     const look = (dir: string) => {

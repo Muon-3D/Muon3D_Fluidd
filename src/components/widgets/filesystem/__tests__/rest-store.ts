@@ -9,17 +9,20 @@ export function restStore () {
     idle: 'Ready',
     heater: { temperature: 24, target: 0 },
     stale: false,
-    reporting: true
+    reporting: true,
+    open: true,
+    stalled: false
   }
   return {
     is,
     state: {
       config: { apiUrl: 'http://hazel.local' },
-      get socket () { return { acceptingNotifications: is.reporting } },
+      get socket () { return { acceptingNotifications: is.reporting, stalled: is.stalled } },
       get server () { return { info: { klippy_state: is.klippy, klippy_connected: is.connected } } },
       get printer () { return { printer: { print_stats: { state: is.job }, idle_timeout: { state: is.idle }, readingsStale: is.stale } } }
     },
     getters: {
+      get 'socket/getConnectionState' () { return is.open },
       get 'printer/getKlippyReady' () { return is.ready },
       get 'printer/getPrinterState' () { return is.state },
       get 'printer/getHeaters' () { return [{ name: 'extruder', ...is.heater }] }
@@ -28,6 +31,12 @@ export function restStore () {
 }
 
 export type RestIs = ReturnType<typeof restStore>['is']
+
+/** A connection over which what is sent may not arrive now. */
+export const UNHEARD: Array<[string, Partial<RestIs>]> = [
+  ['silent', { stalled: true }],
+  ['not connected', { open: false }]
+]
 
 /** What Klipper can turn into while a file is saved, having been ready at the press. */
 export const HALTED: Array<[string, Partial<RestIs>]> = [
