@@ -789,7 +789,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The bars and the width as last measured. */
   barsNow = ''
   questionTall = false
-  /** Where the middle of the yes was on the screen at the last look. */
+  /** Where the middle of the yes was on the screen when it was drawn, or when it last made a press wait. */
   yesPlace: { x: number, y: number } | null = null
   /** When the yes last moved. Apart from shownAt: a second row still answers "answer the question first" meanwhile. */
   yesMovedAt = -Infinity
@@ -1065,9 +1065,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (!box) return
     const view = window.visualViewport
     const at = { x: box.left + box.width / 2 - (view?.offsetLeft ?? 0), y: box.top + box.height / 2 - (view?.offsetTop ?? 0) }
+    // Against where it was when the wait last started, not at the last look: small steps add up.
     const was = this.yesPlace
+    if (was && Math.abs(at.x - was.x) <= 4 && Math.abs(at.y - was.y) <= 4) return
     this.yesPlace = at
-    if (was && (Math.abs(at.x - was.x) > 4 || Math.abs(at.y - was.y) > 4)) this.yesMovedAt = performance.now()
+    if (was) this.yesMovedAt = performance.now()
   }
 
   /** Whatever can move the yes without this page doing it. */
