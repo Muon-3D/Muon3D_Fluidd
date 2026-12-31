@@ -1952,6 +1952,35 @@ describe('KAN-15200: a yes is for what its question said', () => {
     stopWatching()
   })
 
+  describe('the question and the waiting row come into view (follow-up)', () => {
+    const box = (height = 300) => ({ style: { setProperty: vi.fn() } as any, offsetHeight: height, scrollIntoView: vi.fn() })
+
+    it('the whole question is scrolled to once it is drawn, and the focus does no scrolling of its own', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const ask = box()
+      p.ctx.$refs.ask = ask
+      const done = p.ctx.runRow('shutdown')
+      await wait(0)
+      expect(p.ctx.$refs.safeAnswer.focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(ask.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' })
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
+    it('one taller than the screen is scrolled to its start', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const ask = box(5000)
+      p.ctx.$refs.ask = ask
+      const done = p.ctx.runRow('computer')
+      await wait(0)
+      expect(ask.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' })
+      p.ctx.answerQuestion(false)
+      await done
+    })
+  })
+
   describe('the page stood still under the question', () => {
     const jump = (ms: number) => vi.setSystemTime(Date.now() + ms)
 

@@ -40,6 +40,7 @@
         <!-- In the page, never an overlay: the emergency stop stays in reach while a question stands. -->
         <div
           v-if="question"
+          ref="ask"
           class="sys__ask"
           role="alertdialog"
           aria-labelledby="system-question-title"
@@ -990,7 +991,30 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   sayQuestionStands () {
     if (performance.now() - this.shownAt < YES_WAITS_MS) return
     EventBus.bus.$emit('flashMessage', { text: RESTART_WORDS.questionStands, type: 'primary', open: true, timeout: 5000 })
-    ;(this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus()
+    this.showQuestion()
+  }
+
+  /** The safe answer gets the focus; then the whole question is brought into view. */
+  showQuestion () {
+    (this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus({ preventScroll: true })
+    this.intoView(this.$refs.ask as HTMLElement | undefined)
+  }
+
+  /**
+   * Scrolls all of `el` between the top bar and the tab bar; taller than that, its start. Without an animation: it is
+   * there at once, also where motion is reduced. Focusing a button is not enough: WebKit leaves it under the tab bar.
+   */
+  intoView (el?: HTMLElement | null) {
+    if (!el?.scrollIntoView) return
+    const height = window.innerHeight
+    const top = Math.max(0, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0)
+    const tabs = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
+    const bottom = tabs?.height ? height - tabs.top : 0
+    el.style.scrollMarginTop = `${top + 8}px`
+    el.style.scrollMarginBottom = `${bottom + 8}px`
+    // A question's answers stick here while the rest of it is further down.
+    el.style.setProperty('--sys-bar', `${bottom}px`)
+    el.scrollIntoView({ block: el.offsetHeight > height - top - bottom - 16 ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
   }
 
   /** Puts the question into the page; the safe answer has the focus. */
@@ -1004,7 +1028,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.questionTimer = window.setInterval(this.questionSlept, 1000)
       this.$nextTick(() => {
         this.shownAt = performance.now()
-        ;(this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus()
+        this.showQuestion()
       })
     })
   }
@@ -2412,12 +2436,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }
 
     p {
-      margin: 0 0 12px;
+      margin: 0 0 4px;
       font-size: 14px;
     }
   }
 
   .sys__ask-acts {
+    position: sticky;
+    bottom: var(--sys-bar, 0);
+    padding: 8px 0;
+    background: var(--m3d-surface-2);
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
