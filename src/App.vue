@@ -1257,7 +1257,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
     // Held down, the key repeats: one press is one stop. A new press is a new one.
     if (event.repeat) return
-    const joined = onIts && held ? withWindowsWays(openPrinter(this.$store), held) : null
+    let joined: ReturnType<typeof withWindowsWays> = null
+    // Whatever goes wrong with the window, the page's stop goes as ever.
+    try {
+      if (onIts && held) joined = withWindowsWays(openPrinter(this.$store), held)
+    } catch (error) { console.error('Emergency stop: the set-up window\'s connection could not be read', error) }
     if (setup) setup.stop()
     else if (joined) sendStop(joined)
     else this.emergencyStop()
