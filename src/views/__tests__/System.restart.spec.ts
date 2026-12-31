@@ -1436,6 +1436,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
     Object.assign(ctx, {
       question: null,
       movedAt: -Infinity,
+      yesMovedAt: -Infinity,
       updateHeld: null,
       refusal: methods.refusal.bind(ctx),
       inlineQuestion: methods.inlineQuestion.bind(ctx),
@@ -1950,6 +1951,249 @@ describe('KAN-15200: a yes is for what its question said', () => {
     expect(get).toHaveBeenCalledTimes(2)
     p.ctx.answerQuestion(false)
     stopWatching()
+  })
+
+  describe('the question and the waiting row come into view (follow-up)', () => {
+    const box = (height = 300) => ({ style: { setProperty: vi.fn() } as any, offsetHeight: height, scrollIntoView: vi.fn() })
+
+    it('the whole question is scrolled to once it is drawn, and the focus does no scrolling of its own', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const ask = box()
+      p.ctx.$refs.ask = ask
+      const done = p.ctx.runRow('shutdown')
+      await wait(0)
+      expect(p.ctx.$refs.safeAnswer.focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(ask.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' })
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
+    it('a double press on another row, the first scrolling the question in, does not answer yes with the second', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.ctx.$refs.ask = box()
+      const done = p.ctx.runRow('shutdown')
+      await wait(5000)
+      p.ctx.movedAt = -Infinity
+      await p.ctx.runRow('computer') // the first press: the question is brought back into view
+      await wait(200)
+      p.ctx.lastLookAt = Date.now()
+      p.ctx.answerQuestion(true, { timeStamp: performance.now() }) // the second lands on the yes
+      expect(p.ctx.question).not.toBeNull()
+      expect(p.ctx.aimed({ timeStamp: performance.now() })).toBe(false)
+      expect(sent(p.ctx)).toBe(0)
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
+    /** The phone's tab bar, `height` px of the window. */
+    const tabBar = (height: () => number) => {
+      const bar = document.body.appendChild(Object.assign(document.createElement('nav'), { className: 'app-tab-bar__tabs' }))
+      bar.getBoundingClientRect = () => ({ height: height(), top: window.innerHeight - height() }) as DOMRect
+      return bar
+    }
+
+    it('the bar is measured again when the window changes under an open question, and then the yes waits a moment', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const ask = box()
+      p.ctx.$refs.ask = ask
+      let height = 60
+      const bar = tabBar(() => height)
+      const done = p.ctx.runRow('shutdown')
+      await wait(5000)
+      expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '60px')
+      height = 90
+      window.dispatchEvent(new Event('resize'))
+      expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '90px')
+      p.ctx.answerQuestion(true, { timeStamp: performance.now() })
+      expect(p.ctx.question).not.toBeNull()
+      expect(ask.scrollIntoView).toHaveBeenCalledTimes(1) // nothing is scrolled for it
+      // The tab bar is drawn a moment after the window has turned.
+      height = 0
+      await wait(400)
+      expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '0px')
+      p.ctx.answerQuestion(false)
+      await done
+      height = 70
+      window.dispatchEvent(new Event('resize'))
+      await wait(400)
+      expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '0px')
+      bar.remove()
+    })
+
+    it('where nothing has to be scrolled, the yes does not wait again', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.ctx.$refs.ask = { ...box(), getBoundingClientRect: () => ({ top: 100 }) }
+      const done = p.ctx.runRow('shutdown')
+      await wait(5000)
+      p.ctx.movedAt = -Infinity
+      await p.ctx.runRow('computer')
+      expect(p.ctx.aimed({ timeStamp: performance.now() })).toBe(true)
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
+    it('one taller than the screen is marked, for the soft edge above its answers', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.ctx.$refs.ask = box(5000)
+      const done = p.ctx.runRow('computer')
+      await wait(0)
+      expect(p.ctx.questionTall).toBe(true)
+      p.ctx.answerQuestion(false)
+      await done
+      p.ctx.$refs.ask = box()
+      const again = p.ctx.runRow('computer')
+      await wait(0)
+      expect(p.ctx.questionTall).toBe(false)
+      p.ctx.answerQuestion(false)
+      await again
+    })
+
+    /** An open question whose yes lies where `at.y` says; `press` is a tap on it, now. */
+    async function open () {
+      const p = printerPage()
+      p.reports(PRINT())
+      const at = { y: 600 }
+      const ask = box()
+      p.ctx.$refs.ask = ask
+      p.ctx.$refs.yesButton = { getBoundingClientRect: () => ({ left: 100, top: at.y, width: 200, height: 44 }) }
+      const done = p.ctx.runRow('computer')
+      await wait(5000)
+      const press = () => { p.ctx.lastLookAt = Date.now(); p.ctx.answerQuestion(true, { timeStamp: performance.now() }) }
+      return { p, at, ask, press, done }
+    }
+
+    it.each([['resize', () => window], ['scroll', () => window]] as const)('a yes that has moved on the screen waits a moment again (%s): the browser hid its toolbar', async (event, target) => {
+      const { p, at, press, done } = await open()
+      at.y += 50
+      target().dispatchEvent(new Event(event))
+      await wait(100)
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      expect(sent(p.ctx)).toBe(0)
+      await wait(600)
+      press()
+      expect(p.ctx.question).toBeNull()
+      await done
+    })
+
+    it('small steps add up: a toolbar that slides, or a slow scroll', async () => {
+      const { p, at, press, done } = await open()
+      for (let step = 0; step < 10; step++) {
+        at.y += 3
+        window.dispatchEvent(new Event('scroll'))
+        await wait(16)
+      }
+      await wait(100)
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      expect(sent(p.ctx)).toBe(0)
+      await wait(600)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('so does one that moved without a word of it: it is looked at before the press counts', async () => {
+      const { p, at, press, done } = await open()
+      at.y += 50
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      await wait(700)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('and one whose question became taller than the screen by the height of the window alone', async () => {
+      const { p, ask, press, done } = await open()
+      ask.offsetHeight = 5000
+      window.dispatchEvent(new Event('resize'))
+      expect(p.ctx.questionTall).toBe(true)
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      await wait(700)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('one taller than the screen is scrolled to its start', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const ask = box(5000)
+      p.ctx.$refs.ask = ask
+      const done = p.ctx.runRow('computer')
+      await wait(0)
+      expect(ask.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' })
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
+    it('the waiting row is scrolled to, not before the yes has been pressed for 600 ms', async () => {
+      const p = printerPage()
+      p.reports(HOT)
+      const row = box()
+      p.ctx.$el = { querySelector: () => row }
+      await under('shutdown', p, () => {}, 1000)
+      await wait(500)
+      expect(row.scrollIntoView).not.toHaveBeenCalled()
+      await wait(200)
+      expect(row.scrollIntoView).toHaveBeenCalledTimes(1)
+      await wait(5000)
+      expect(row.scrollIntoView).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('while the printer is being asked (follow-up)', () => {
+    async function waiting () {
+      const p = printerPage()
+      p.reports(HOT)
+      await under('shutdown', p, () => {})
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      return p
+    }
+
+    it('a cool printer is not switched off while another yes is being checked', async () => {
+      const p = await waiting()
+      p.ctx.checking = true
+      p.reports({ extruder: { temperature: 30, target: 0 } })
+      await wait(5000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.checking = false
+      await wait(2000)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('nor when that check began while the wait was asking', async () => {
+      const p = await waiting()
+      let answer: (heard: boolean) => void = () => {}
+      p.ctx.lineAnswers = () => new Promise<boolean>(resolve => { answer = resolve })
+      p.reports({ extruder: { temperature: 30, target: 0 } })
+      await wait(1000)
+      p.ctx.checking = true
+      answer(true)
+      await wait(0)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+
+    it('a yes lapses by the wall clock too, which runs on while the press clock stands still', async () => {
+      const p = printerPage()
+      let answer: (heard: boolean) => void = () => {}
+      p.ctx.lineAnswers = () => new Promise<boolean>(resolve => { answer = resolve })
+      const done = p.ctx.runRow('computer')
+      yes(p.ctx)
+      await wait(0)
+      vi.setSystemTime(Date.now() + 60_000)
+      answer(true)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([ANSWER_TOO_LATE])
+    })
   })
 
   describe('the page stood still under the question', () => {

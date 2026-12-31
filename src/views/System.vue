@@ -40,7 +40,9 @@
         <!-- In the page, never an overlay: the emergency stop stays in reach while a question stands. -->
         <div
           v-if="question"
+          ref="ask"
           class="sys__ask"
+          :class="{ 'sys__ask--tall': questionTall }"
           role="alertdialog"
           aria-labelledby="system-question-title"
           aria-describedby="system-question-text"
@@ -64,6 +66,7 @@
               {{ question.no }}
             </button>
             <button
+              ref="yesButton"
               type="button"
               class="cbtn cbtn--sm"
               :class="{ 'cbtn--danger': question.danger }"
@@ -76,6 +79,15 @@
             </button>
           </div>
         </div>
+        <!-- Over the page, so that no row moves; it takes no press. -->
+        <p
+          v-if="checking"
+          class="sys__asking"
+          role="status"
+          data-tid="system-checking"
+        >
+          {{ askingWords }}
+        </p>
         <div class="slist">
           <div
             v-for="row in layout.main.concat(advancedOpen ? layout.advanced : [])"
@@ -763,6 +775,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   questionAbout: Meant = { name: '', target: '', way: '', stops: 0, shutdowns: 0, wait: null }
   /** A yes is on its way: the printer is asked whether it is heard. */
   checking = false
+  /** The bars and the width as last measured. */
+  barsNow = ''
+  questionTall = false
+  /** Where the middle of the yes was on the screen when it was drawn, or when it last made a press wait. */
+  yesPlace: { x: number, y: number } | null = null
+  /** When the yes last moved. Apart from shownAt: a second row still answers "answer the question first" meanwhile. */
+  yesMovedAt = -Infinity
+  readonly askingWords = 'Asking the printer…'
+  /** When the yes was taken, by the wall clock. */
+  yesOnWall = 0
   /** The page is gone; what it still waits for must send nothing. */
   closed = false
   /** When that question appeared, by the clock a press is stamped with. */
@@ -937,6 +959,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    */
   async stillMeant (stopped = RESTART_WORDS.hasStopped): Promise<boolean> {
     const { name, target, stops, shutdowns, wait } = this.questionAbout
+    // By the wall clock as well: the press clock can stand still while a phone sleeps.
+    const since = this.yesAt ? this.yesOnWall : Date.now()
     this.checking = true
     const heard = await this.lookOnceMore(this.yesAt || undefined)
     this.checking = false
@@ -948,6 +972,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     else if (shutdowns !== klipperShutdowns()) this.warn(stopped(name))
     else if (target !== this.target) this.sayUnsent(RESTART_WORDS.notSent(name, this.printerName))
     else if (!heard || this.silent()) this.sayUnsent(RESTART_WORDS.unreachable(name))
+    else if (Date.now() - since > YES_LASTS_MS) this.warn(ANSWER_TOO_LATE)
     else return !this.tooLate()
     return false
   }
@@ -990,7 +1015,87 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   sayQuestionStands () {
     if (performance.now() - this.shownAt < YES_WAITS_MS) return
     EventBus.bus.$emit('flashMessage', { text: RESTART_WORDS.questionStands, type: 'primary', open: true, timeout: 5000 })
-    ;(this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus()
+    this.showQuestion()
+  }
+
+  /** The safe answer gets the focus; then the whole question is brought into view. */
+  showQuestion () {
+    (this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus({ preventScroll: true })
+    this.intoView(this.$refs.ask as HTMLElement | undefined)
+    this.lookAtYes()
+  }
+
+  /**
+   * The yes takes nothing for a moment after it has moved on the screen, whatever moved it: the browser hiding its own
+   * toolbar slides the answers to where a tap meant for something else was on its way. Its middle is compared, so that
+   * the look of a press is not a move.
+   */
+  lookAtYes () {
+    const box = this.question ? (this.$refs.yesButton as HTMLElement | undefined)?.getBoundingClientRect?.() : undefined
+    if (!box) return
+    const view = window.visualViewport
+    const at = { x: box.left + box.width / 2 - (view?.offsetLeft ?? 0), y: box.top + box.height / 2 - (view?.offsetTop ?? 0) }
+    // Against where it was when the wait last started, not at the last look: small steps add up.
+    const was = this.yesPlace
+    if (was && Math.abs(at.x - was.x) <= 4 && Math.abs(at.y - was.y) <= 4) return
+    this.yesPlace = at
+    if (was) this.yesMovedAt = performance.now()
+  }
+
+  /** Whatever can move the yes without this page doing it. */
+  watchTheYes (on: boolean) {
+    const way = on ? 'addEventListener' : 'removeEventListener'
+    window[way]('scroll', this.lookAtYes, true)
+    window.visualViewport?.[way]('resize', this.lookAtYes)
+    window.visualViewport?.[way]('scroll', this.lookAtYes)
+  }
+
+  /**
+   * Scrolls all of `el` between the top bar and the tab bar; taller than that, its start. Without an animation: it is
+   * there at once, also where motion is reduced. Focusing a button is not enough: WebKit leaves it under the tab bar.
+   */
+  intoView (el?: HTMLElement | null) {
+    if (!el?.scrollIntoView) return
+    const tall = this.fitBetweenBars(el)
+    const was = el.getBoundingClientRect?.().top
+    el.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
+    // Scrolled, so something else lies under a finger now: a yes and the rows take no press for a moment.
+    if (was === undefined || el.getBoundingClientRect().top !== was) this.shownAt = this.movedAt = performance.now()
+  }
+
+  /** Tells `el` how much of the window the two bars take. Whether it is taller than what is left between them. */
+  fitBetweenBars (el: HTMLElement): boolean {
+    const height = window.innerHeight
+    const top = Math.max(0, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0)
+    const tabs = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
+    const bottom = tabs?.height ? height - tabs.top : 0
+    el.style.scrollMarginTop = `${top + 8}px`
+    el.style.scrollMarginBottom = `${bottom + 8}px`
+    // A question's answers stick here while the rest of it is further down.
+    el.style.setProperty('--sys-bar', `${bottom}px`)
+    this.barsNow = `${top} ${bottom} ${window.innerWidth}`
+    const tall = el.offsetHeight > height - top - bottom - 16
+    if (el === this.$refs.ask) this.questionTall = tall
+    return tall
+  }
+
+  /** The window changed or the phone was turned under a question. The bars are drawn anew a moment later. */
+  onWindowResized () {
+    this.measureQuestion()
+    this.lookAtYes()
+    window.clearTimeout(this.timers.resized)
+    this.timers.resized = window.setTimeout(() => this.measureQuestion(), 300)
+  }
+
+  measureQuestion () {
+    const ask = this.$refs.ask as HTMLElement | undefined
+    if (!this.question || !ask?.style) return
+    const before = this.barsNow
+    const tall = this.questionTall
+    this.fitBetweenBars(ask)
+    // The answers may lie elsewhere now.
+    if (this.barsNow !== before) this.shownAt = this.movedAt = performance.now()
+    if (this.questionTall !== tall) this.yesMovedAt = performance.now()
   }
 
   /** Puts the question into the page; the safe answer has the focus. */
@@ -1000,11 +1105,15 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.answerer = resolve
       this.shownAt = performance.now()
       window.addEventListener('keydown', this.onQuestionKey)
+      window.addEventListener('resize', this.onWindowResized)
+      this.yesPlace = null
+      this.yesMovedAt = -Infinity
+      this.watchTheYes(true)
       this.questionLookAt = Date.now()
       this.questionTimer = window.setInterval(this.questionSlept, 1000)
       this.$nextTick(() => {
         this.shownAt = performance.now()
-        ;(this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus()
+        this.showQuestion()
       })
     })
   }
@@ -1053,15 +1162,22 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   answerQuestion (yes: boolean, press?: { timeStamp: number }) {
     // A phone that wakes can press before the page has looked.
     if (yes && this.questionSlept()) return
+    // It may have moved since the last look.
+    if (yes) this.lookAtYes()
     const pressedAt = this.pressTime(press)
     // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
-    if (yes && pressedAt - this.shownAt < YES_WAITS_MS && yesInTime(pressedAt)) return
-    if (yes) this.yesAt = pressedAt
+    if (yes && pressedAt - Math.max(this.shownAt, this.yesMovedAt) < YES_WAITS_MS && yesInTime(pressedAt)) return
+    if (yes) {
+      this.yesAt = pressedAt
+      this.yesOnWall = Date.now()
+    }
     const answer = this.answerer
     this.answerer = null
     this.question = null
     window.clearInterval(this.questionTimer)
     window.removeEventListener('keydown', this.onQuestionKey)
+    window.removeEventListener('resize', this.onWindowResized)
+    this.watchTheYes(false)
     answer?.(yes)
   }
 
@@ -1609,7 +1725,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.
       const ready = read && !hot && !read.heating && !this.atWork && !printing
       // Nothing is sent while a question stands: it may be the one that ends this. The row goes on showing how it is.
-      if (ready && !this.question) {
+      if (ready && !this.question && !this.checking) {
         if (this.checksItself && this.askedLately()) return
         if (!bound.looked) this.lookThenGo(bound, cooling)
         else if (this.checksItself) this.shutdownWhenCool()
@@ -1631,7 +1747,18 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.leaveChosenAt = 0
     this.lastLookAt = Date.now()
     cooling()
-    if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
+    if (this.runs.shutdown) {
+      this.timers.shutdown = window.setInterval(cooling, 1000)
+      this.showWait(bound)
+    }
+  }
+
+  /** The waiting row's two buttons come into view too: not under a finger that has just pressed the yes. */
+  showWait (bound: CoolingWait) {
+    this.timers.shutdownShow = window.setTimeout(() => {
+      if (this.coolingFor !== bound || this.question) return
+      this.intoView(this.$el?.querySelector<HTMLElement>('.sys__restart [data-tid="system-run-shutdown"]'))
+    }, Math.max(0, this.yesAt + YES_WAITS_MS - performance.now()))
   }
 
   /**
@@ -1642,7 +1769,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (bound.looking) return
     bound.looking = true
     const heard = await this.lookOnceMore()
-    if (heard && !this.closed && this.coolingFor === bound && !this.question && await this.updateAgreed(bound)) {
+    if (heard && !this.closed && this.coolingFor === bound && !this.question && !this.checking && await this.updateAgreed(bound)) {
       bound.looked = true
       goOn()
       bound.looked = false
@@ -2412,16 +2539,55 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }
 
     p {
-      margin: 0 0 12px;
+      margin: 0 0 4px;
       font-size: 14px;
     }
   }
 
+  .sys__asking {
+    position: fixed;
+    bottom: calc(88px + env(safe-area-inset-bottom));
+    left: 50%;
+    z-index: 6;
+    margin: 0;
+    padding: 8px 14px;
+    border: 1px solid var(--m3d-border);
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-surface);
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateX(-50%);
+  }
+
   .sys__ask-acts {
+    position: sticky;
+    bottom: var(--sys-bar, 0);
+    padding: 8px 0;
+    background: var(--m3d-surface-2);
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
+  }
+
+  // Taller than the screen: a soft edge above the answers says that more text follows. Its room below the text keeps
+  // the last line clear of it once all of it has been scrolled to.
+  .sys__ask--tall {
+    p {
+      margin-bottom: 20px;
+    }
+
+    .sys__ask-acts::before {
+      content: '';
+      position: absolute;
+      right: 0;
+      bottom: 100%;
+      left: 0;
+      height: 24px;
+      background: linear-gradient(transparent, var(--m3d-surface-2));
+      pointer-events: none;
+    }
   }
 
   .sys__row-btn {
@@ -2435,6 +2601,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   .sys__run {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     margin: 0 0 8px;
@@ -2443,7 +2610,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     background: var(--m3d-surface-2);
   }
 
+  /* Where the buttons would squeeze the words, they go below them. */
+  .sys__run .srow__text {
+    flex: 1 1 200px;
+  }
+
   .sys__run .srow__act {
+    margin-left: auto;
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
