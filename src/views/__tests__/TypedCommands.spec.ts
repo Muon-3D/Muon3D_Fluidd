@@ -521,6 +521,19 @@ describe('KAN-15204: a typed restart and the page change', () => {
     wrapper.destroy()
   })
 
+  it('the account changes while the way to the System page loads: nothing is asked for, and it says why', async () => {
+    const wrapper = show(Console)
+    const push = routed(wrapper)
+    const sent = (wrapper.vm as any).sendTypedGcode('RESTART')
+    cloudState.account = { id: 'account-after' } as typeof cloudState.account
+    expect(await sent).toBe(false)
+    expect((wrapper.vm as any).commandRefusal).toBe('Not sent. The selected printer or account changed. Try again.')
+    expect(push).not.toHaveBeenCalled()
+    expect(asked()).toBeNull()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
   it('through: it counts as taken', async () => {
     const wrapper = show(Console)
     routed(wrapper)

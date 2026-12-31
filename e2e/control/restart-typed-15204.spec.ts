@@ -54,7 +54,10 @@ test('FIRMWARE_RESTART from the command bar\'s Send row asks about Klipper and t
   await page.keyboard.press('Control+k')
   const bar = page.getByTestId('command-bar')
   await bar.getByRole('textbox').fill('>FIRMWARE_RESTART')
-  await bar.getByText('Send FIRMWARE_RESTART', { exact: true }).click()
+  // Its label also holds the printer's name ("Send FIRMWARE_RESTART · Boxwood"), so the row is found by its id.
+  const send = bar.getByTestId('command-send-gcode')
+  await expect(send).toContainText('Send FIRMWARE_RESTART')
+  await send.click()
   await asksOnSystem(page, /^Restart Klipper and the boards on .+ during the print\?$/)
   await page.waitForTimeout(500)
   expect(restarts(printer)).toEqual([])

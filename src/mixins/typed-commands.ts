@@ -11,7 +11,6 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { CHECKING_RIGHTS, checkingRightsFor, grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
-import { leadToSystem } from '@/services/system/lead'
 
 /** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
 export function commandControlAvailableFor (store: { state: { config?: { apiUrl?: string } }; getters: Record<string, any> }): boolean {
@@ -155,6 +154,15 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
         return false
       }
       // The System page asks and sends it, in every state: nothing about the printer is checked here (KAN-15204).
+      const target = this.commandTarget
+      // Loaded here, not at the top: the way to the System page reaches the store and the router, and every panel uses this
+      // mixin. Imported at the top, the router's own $route stood in for a page's in their tests, so a change of printer
+      // there went unseen (ManualProbeDialog.spec).
+      const { leadToSystem } = await import('@/services/system/lead')
+      if (target !== this.commandTarget) {
+        this.commandRefusal = 'Not sent. The selected printer or account changed. Try again.'
+        return false
+      }
       this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, batch.firmware ? 'boards' : 'klipper')
       return !this.commandRefusal
     }

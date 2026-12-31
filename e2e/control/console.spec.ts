@@ -5,6 +5,7 @@
  */
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
+import { pressSystemYes } from './system-yes'
 
 test('the page header says what the page is for and holds the filters and Clear', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed())
@@ -62,9 +63,7 @@ test('confirming the restart on the System page sends the firmware restart', asy
   await open('/console')
   await page.getByTestId('console-quick-FIRMWARE_RESTART').click()
   await expect(page.getByTestId('system-question')).toBeVisible()
-  // The yes takes nothing for 600 ms after the question appears.
-  await page.waitForTimeout(700)
-  await page.getByTestId('system-question-yes').click()
+  await pressSystemYes(page)
   await expect.poll(() => printer.called('printer.firmware_restart')).toHaveLength(1)
 })
 

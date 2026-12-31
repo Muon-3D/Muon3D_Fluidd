@@ -74,8 +74,8 @@ describe('the page change is waited for (KAN-15204)', () => {
   it('a later request is not taken back by an earlier push that fails', async () => {
     open.slug = 'hazel-1234'
     const to = router()
-    let fail = (_: Error) => {}
-    to.push.mockImplementation(() => new Promise<void>((_, reject) => { fail = reject }))
+    let fail: (error: Error) => void = () => {}
+    to.push.mockImplementation(() => new Promise<void>((resolve, reject) => { fail = reject }))
     const first = lead(to)
     askOnSystemPage('shutdown', 'hazel-1234')
     fail(new Error('cancelled'))

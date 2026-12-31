@@ -6,6 +6,7 @@
  */
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
+import { pressSystemYes } from './system-yes'
 
 const PRINTING = {
   idle_timeout: { state: 'Printing' },
@@ -42,12 +43,11 @@ async function type (page: import('@playwright/test').Page, line: string) {
 
 const ONLY = 'Only FIRMWARE_RESTART, RESTART, STATUS and M112 work until it restarts.'
 
-/** The System page's question, then its yes, which takes nothing for 600 ms. */
+/** The System page's question, then its yes, pressed as a person presses it. */
 async function yesOnSystem (page: import('@playwright/test').Page, heading: RegExp) {
   await expect(page).toHaveURL(/\/system$/)
   await expect(page.getByTestId('system-question').getByRole('heading', { name: heading })).toBeVisible()
-  await page.waitForTimeout(700)
-  await page.getByTestId('system-question-yes').click()
+  await pressSystemYes(page)
 }
 const BOARDS = /^Restart Klipper and the boards on .+\?$/
 
