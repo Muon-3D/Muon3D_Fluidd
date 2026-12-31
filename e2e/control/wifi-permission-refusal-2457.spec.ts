@@ -79,7 +79,7 @@ test.describe('a permission refusal on the Wi-Fi page (KAN-2457)', () => {
     await expect(page.getByTestId('hotspot-state')).toHaveCount(0)
     await expect(page.getByTestId('hotspot-card').getByRole('switch', { name: 'Hotspot on' })).toBeVisible()
     await page.getByTestId('hotspot-edit').click()
-    await page.getByTestId('hotspot-card').getByLabel('Password', { exact: true }).fill('a-new-passphrase')
+    await page.getByTestId('hotspot-card').getByTestId('hotspot-key').fill('a-new-passphrase')
     await page.getByTestId('hotspot-apply').click()
     const proceed = page.getByRole('dialog').getByRole('button', { name: /proceed/i })
     if (await proceed.isVisible().catch(() => false)) await proceed.click()

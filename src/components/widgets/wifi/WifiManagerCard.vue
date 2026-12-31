@@ -465,18 +465,18 @@
           v-model="password"
           :label="$t('app.general.label.password')"
           :error-messages="passwordError ? [passwordError] : []"
-          type="password"
-          autocomplete="one-time-code"
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck="false"
+          v-bind="keyField(showKey)"
           outlined
           dense
           hide-details="auto"
           data-tid="wifi-password"
           @input="passwordError = null"
-          @keyup.enter="connectWithPassword"
-        />
+          @keydown.enter.prevent="!$event.isComposing && connectWithPassword()"
+        >
+          <template #append>
+            <wifi-eye v-model="showKey" />
+          </template>
+        </v-text-field>
         <p data-tid="wifi-password-hint">
           {{ selectedNetwork && selectedNetwork.typed ? 'Leave it empty if the network has no password, or the printer has already saved it.' : $t('app.wifi.join.empty_hint') }}
         </p>
@@ -554,6 +554,8 @@
 </template>
 
 <script lang="ts">
+import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
+import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import '@/icons/more'
 import { useAuxApi } from '@/aux_api/useAuxApi'
@@ -636,6 +638,7 @@ function routeMissing (error: unknown): boolean {
 
 @Component({
   components: {
+    WifiEye,
     ToggleSwitch,
     TonePill,
     PermissionRefusalNotice,
@@ -685,6 +688,8 @@ export default class WifiManagerCard extends Vue {
   // Dialog & connection state
   disconnectConfirmDialog = false
   showWarningDialog = false
+  keyField = keyField
+  showKey = false
   showPasswordDialog = false
   selectedNetwork: PickedNetwork | null = null
   password = ''
@@ -703,12 +708,14 @@ export default class WifiManagerCard extends Vue {
   joining = false
   /** A join whose answer never came: being checked, or contact lost. */
   joinCheck: { ssid: string, previous: string | null, phase: 'checking' | 'lost' } | null = null
+  private pageGeneration = 0
   private destroyed = false
 
   /** Every dismissal (Cancel, Esc, a click outside) leaves nothing typed behind for the next join. */
   @Watch('showPasswordDialog')
   onPasswordDialogChanged (open: boolean) {
     if (open) return
+    this.showKey = false
     this.password = ''
     this.passwordError = null
   }
@@ -994,6 +1001,13 @@ export default class WifiManagerCard extends Vue {
 
   // Lifecycle
   mounted () {
+    clearOnLeave(this, () => {
+      this.pageGeneration++
+      this.showPasswordDialog = false
+      this.password = ''
+      this.showKey = false
+      this.plainAsk = null
+    })
     this.visibilityHandler = () => this.onVisibilityChange()
     document.addEventListener('visibilitychange', this.visibilityHandler)
     this.openDevice()
@@ -1004,8 +1018,6 @@ export default class WifiManagerCard extends Vue {
     this.dropSecondLook()
     this.revision++
     this.destroyed = true
-    this.password = ''
-    this.plainAsk = null
     this.nmcliOwner.drop()
     if (this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler)
     this.stopPolling()
@@ -1422,8 +1434,9 @@ export default class WifiManagerCard extends Vue {
       const url = new URL(`${base}/wifi/connect`, window.location.href).href
       const printer = this.nmcliPrinter
       const blocked = browserForbidsPlain()
+      const page = this.pageGeneration
       const verdict = blocked ? 'match' : await this.whoIsAt(url)
-      if (this.destroyed || this.remote || this.nmcliPrinter !== printer || this.auxApi.basePath?.() !== base) return
+      if (page !== this.pageGeneration || this.destroyed || this.remote || this.nmcliPrinter !== printer || this.auxApi.basePath?.() !== base) return
       if (verdict === 'mismatch' || verdict === 'refused') {
         EventBus.$emit(`${DIFFERENT_PRINTER_LINE} The password was not sent.`, { type: 'error', timeout: 8000 })
         return
@@ -1457,7 +1470,8 @@ export default class WifiManagerCard extends Vue {
     const ask = this.plainAsk
     this.plainAsk = null
     if (!ask || ask.blocked) return
-    const same = () => !this.destroyed && !this.remote && this.nmcliPrinter === ask.printer &&
+    const page = this.pageGeneration
+    const same = () => page === this.pageGeneration && !this.destroyed && !this.remote && this.nmcliPrinter === ask.printer &&
       new URL(`${this.auxApi.basePath?.()}/wifi/connect`, window.location.href).href === ask.url
     if (!same()) return
     // Asked again here, in the join's turn and right before the send: a scan ahead of it may take a long time,
@@ -1478,6 +1492,7 @@ export default class WifiManagerCard extends Vue {
     // The 75 s window runs from the attempt that is actually sent: not from the
     // wait in the queue, nor from a 409 that was asked again.
     let sentAt = Date.now()
+    const page = this.pageGeneration
     const owner = this.ownerForPrinter()
     // The answer of a join sent for a card that has since gone, or a printer it has left, is nobody's.
     const stale = () => this.destroyed || owner.dropped || owner !== this.nmcliOwner
@@ -1486,6 +1501,7 @@ export default class WifiManagerCard extends Vue {
     this.stopPolling()
     try {
       const res = await this.aux(() => {
+        if (page !== this.pageGeneration && body.password) throw new NmcliDropped()
         sentAt = Date.now()
         return withDeadline(send(), JOIN_POST_TIMEOUT_MS)
       }, delays ? { delays } : {})
@@ -1986,6 +2002,10 @@ export default class WifiManagerCard extends Vue {
   }
 
   .wf__dialog {
+    @media (max-width: 359px) {
+      padding-inline: 8px;
+    }
+
     display: flex;
     flex-direction: column;
     gap: 12px;

@@ -1,0 +1,32 @@
+import type Vue from 'vue'
+import './keyField.css'
+
+/** Native inputs and Vuetify both put these attributes on the input itself. */
+export function keyField (shown: boolean, label = 'Wi-Fi password') {
+  const masked = !shown && typeof CSS !== 'undefined' && CSS.supports?.('-webkit-text-security', 'disc')
+  return {
+    type: shown || masked ? 'text' : 'password',
+    'data-wifi-key': shown ? 'shown' : 'hidden',
+    'aria-label': `${label}, ${shown ? 'shown' : 'hidden'}`,
+    autocomplete: 'off',
+    autocapitalize: 'none',
+    autocorrect: 'off',
+    spellcheck: 'false',
+    inputmode: 'text'
+  } as const
+}
+
+/** A page entering the back/forward cache need not destroy Vue or flush its pending DOM updates. */
+export function clearOnLeave (vm: Vue, clear: () => void) {
+  const leave = () => {
+    clear()
+    // Vuetify dialogs can be mounted outside vm.$el.
+    const root = vm.$el.isConnected ? document : vm.$el
+    root.querySelectorAll<HTMLInputElement>('input[data-wifi-key]').forEach(input => { input.value = '' })
+  }
+  window.addEventListener('pagehide', leave)
+  vm.$once('hook:beforeDestroy', () => {
+    window.removeEventListener('pagehide', leave)
+    clear()
+  })
+}

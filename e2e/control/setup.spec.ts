@@ -35,9 +35,6 @@ test('the Wi-Fi key and Connect each have a row on phones', async ({ page }) => 
   await page.getByTestId('wifi-HomeWiFi').click()
   const key = page.getByTestId('wifi-password')
   await checkPhoneField(page, key, page.getByTestId('wifi-connect'))
-  await expect(key).toHaveAttribute('autocomplete', 'one-time-code')
-  await expect(key).not.toHaveAttribute('name', /.+/)
-  await expect(key).toHaveAttribute('type', 'password')
   const secret = 'example-join-key'
   const messages: string[] = []
   page.on('console', message => messages.push(message.text()))

@@ -81,6 +81,17 @@ async function join (security = 'WPA2', password = PASSWORD) {
 }
 
 describe('a Wi-Fi password over a connection that is not encrypted', () => {
+  it('cannot restore a pending password confirmation after leaving during the identity check', async () => {
+    const { card } = await join()
+    card.plainAsk = null
+    card.password = PASSWORD
+    const checking = card.connectToSelected()
+    window.dispatchEvent(new Event('pagehide'))
+    await checking
+    expect(card.plainAsk).toBeNull()
+    expect(card.password).toBe('')
+  })
+
   it('asks first and sends nothing', async () => {
     const { card } = await join()
     expect(card.plainAsk).toMatchObject({ blocked: false, url: 'http://192.0.2.10/server/aux/wifi/connect' })

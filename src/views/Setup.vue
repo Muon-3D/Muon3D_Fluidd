@@ -78,7 +78,7 @@
 
       <!-- S0: no footer until the printer answers. -->
       <setup-step-card
-        v-else-if="screen === 'S0' || leaving"
+        v-else-if="(screen === 'S0' && !returningToWifi) || leaving"
         :title="$t(preparing ? 'app.muon.setup.connecting.preparing' : 'app.muon.setup.connecting.title').toString()"
         :sub="waitedLong && !preparing ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
         data-tid="setup-connecting"
@@ -109,6 +109,7 @@
 
       <template v-else>
         <setup-step-list
+          v-if="framed"
           class="muon-setup__steps"
           :steps="steps"
         />
@@ -320,6 +321,14 @@ export default class Setup extends Vue {
   /** Until its set-up is through it takes nothing else, so its full page has nothing to show. */
   get onlySetup (): boolean {
     return !!this.state?.capabilities?.app_setup
+  }
+
+  // Let the mounted walkthrough show its connecting card during a Wi-Fi interruption.
+  returningToWifi = false
+
+  @Watch('screen')
+  onScreen (screen: ScreenId, before: ScreenId) {
+    this.returningToWifi = screen === 'S0' && before === 'S3'
   }
 
   /** The step list and card, once there is a step to show. */

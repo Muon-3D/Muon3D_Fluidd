@@ -1,5 +1,6 @@
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import TypeOnPhone from '../TypeOnPhone.vue'
 
 const K = 'abcdefghijklmnopqrstuv'
@@ -22,7 +23,7 @@ const hide = (hidden: boolean) => Object.defineProperty(document, 'hidden', { co
 const mount = async () => {
   const w = shallowMount(TypeOnPhone, {
     mocks: { $t: (k: string) => k, $route: { query: { p: P, k: K } } },
-    stubs: { SetupStepCard: { template: '<div><slot /></div>' } }
+    stubs: { WifiEye, SetupStepCard: { template: '<div><slot /></div>' } }
   })
   await flush()
   await vi.advanceTimersByTimeAsync(0)
@@ -31,12 +32,45 @@ const mount = async () => {
 
 describe('TypeOnPhone', () => {
   beforeEach(() => { vi.useFakeTimers(); printer.keyboard = kb; printer.texts = [] })
-  afterEach(() => { vi.useRealTimers(); hide(false) })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); hide(false) })
+
+  it('uses a neutral masked input, labels both states and empties it before page caching', async () => {
+    vi.stubGlobal('CSS', { supports: (key: string, value: string) => key === '-webkit-text-security' && value === 'disc' })
+    const w = await mount()
+    const input = w.get('input')
+    expect(input.attributes()).toMatchObject({
+      type: 'text',
+      inputmode: 'text',
+      autocapitalize: 'none',
+      autocorrect: 'off',
+      spellcheck: 'false',
+      'aria-label': expect.stringMatching(/password.*hidden/i)
+    })
+    expect(input.attributes('name')).toBeUndefined()
+    await input.setValue('correct horse')
+    await w.get('button.muon-type__eye').trigger('click')
+    expect(input.attributes('aria-label')).toMatch(/password.*shown/i)
+    window.dispatchEvent(new Event('pagehide'))
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(w.vm.text).toBe('')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(printer.texts).toEqual([])
+    w.destroy()
+  })
+
+  it('falls back to a native password until explicitly revealed', async () => {
+    vi.stubGlobal('CSS', { supports: () => false })
+    const w = await mount()
+    expect(w.get('input').attributes('type')).toBe('password')
+    await w.get('button.muon-type__eye').trigger('click')
+    expect(w.get('input').attributes('type')).toBe('text')
+    w.destroy()
+  })
 
   it('keeps panel passwords outside account forms and sends on Enter', async () => {
     const w = await mount()
     const field = w.get('input')
-    expect(field.attributes('autocomplete')).toBe('one-time-code')
+    expect(field.attributes('autocomplete')).toBe('off')
     expect(field.element.closest('form')).toBeNull()
     await field.setValue('correct horse')
     await field.trigger('keydown.enter')

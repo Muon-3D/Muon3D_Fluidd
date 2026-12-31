@@ -100,14 +100,14 @@ test('hotspot on: the password is readable and a join code is drawn (KAN-9222)',
   await page.route('**/server/aux/wifi/ap/device/status', route => route.fulfill({ json: { device: 'ap0', device_type: 'wifi', state: 'connected', connection: 'ap0-con' } }))
   await open('/wifi')
   const card = page.getByTestId('hotspot-card')
-  // The mock printer's hotspot password, readable in the field and under the code.
-  await expect(card.getByLabel('Password', { exact: true })).toHaveValue('muon-setup')
+  // The mock printer's hotspot password, masked in the field and readable under the code.
+  await expect(card.getByTestId('hotspot-key')).toHaveValue('muon-setup')
   await expect(card.getByTestId('hotspot-password-value')).toHaveText('muon-setup')
   await expect(card.locator('.hs__qr')).toBeVisible()
   await expect(card.getByTestId('hotspot-state')).toHaveCount(0)
   const on = card.getByRole('switch', { name: 'Hotspot on' })
   await expect(on).toHaveAttribute('aria-checked', 'true')
-  await checkPhoneField(page, card.getByLabel('Password', { exact: true }))
+  await checkPhoneField(page, card.getByTestId('hotspot-key'))
 })
 
 test('hotspot off: no badge, no tab', async ({ page, open }, info) => {

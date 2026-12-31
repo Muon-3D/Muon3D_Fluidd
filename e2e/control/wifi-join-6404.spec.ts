@@ -72,7 +72,7 @@ async function checks (page: Page, hits: { n: number }, count: number) {
 async function joinDropped (page: Page) {
   await page.route(`${AUX}/wifi/connect`, route => route.abort('failed'))
   const dialog = await openJoinDialog(page)
-  await dialog.locator('input[type=password]').fill('correct horse')
+  await dialog.getByTestId('wifi-password').fill('correct horse')
   await dialog.getByTestId('wifi-connect').click()
   await expect(page.getByTestId('wifi-join-check')).toHaveAttribute('data-phase', 'checking')
   await expect(page.getByTestId('wifi-join-check-text')).toHaveText('No answer from the printer while it joins Office. Asking it again for up to a minute.')
@@ -102,12 +102,12 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     await expect(page.getByText('app.general', { exact: false })).toHaveCount(0)
     await expect(page.getByText('app.wifi', { exact: false })).toHaveCount(0)
 
-    await dialog.locator('input[type=password]').fill('short')
+    await dialog.getByTestId('wifi-password').fill('short')
     await dialog.getByTestId('wifi-connect').click()
     await expect(dialog.getByText('A Wi-Fi password is 8 to 63 characters, or 64 hexadecimal digits.')).toBeVisible()
     expect(posts).toEqual([])
 
-    await dialog.locator('input[type=password]').fill('')
+    await dialog.getByTestId('wifi-password').fill('')
     await dialog.getByTestId('wifi-connect').click()
     await expect(page.getByText('Sucessfully Connected to Office')).toBeVisible()
     expect(posts).toEqual([{ ssid: 'Office' }])
@@ -157,7 +157,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     })
     await open('/wifi')
     const dialog = await openJoinDialog(page)
-    await dialog.locator('input[type=password]').fill('correct horse')
+    await dialog.getByTestId('wifi-password').fill('correct horse')
 
     hold.on = true
     await expect.poll(() => hold.held.length, { timeout: 15_000 }).toBeGreaterThan(0) // a poll's scan is in flight
@@ -226,7 +226,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     }))
     await open('/wifi')
     const dialog = await openJoinDialog(page)
-    await dialog.locator('input[type=password]').fill('wrong horse')
+    await dialog.getByTestId('wifi-password').fill('wrong horse')
     await dialog.getByTestId('wifi-connect').click()
     await expect(page.getByText('Could not join Office. The printer went back to Workshop.')).toBeVisible()
     await expect(page.getByText('Sucessfully Connected', { exact: false })).toHaveCount(0)
@@ -243,7 +243,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     })
     await open('/wifi')
     const dialog = await openJoinDialog(page)
-    await dialog.locator('input[type=password]').fill('correct horse')
+    await dialog.getByTestId('wifi-password').fill('correct horse')
     await dialog.getByTestId('wifi-password-cancel').click()
     await expect(page.getByRole('heading', { name: 'Password for Office' })).toBeHidden()
 
@@ -254,7 +254,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
 
     // And the dialog reopened for the secured network starts empty.
     const again = await openJoinDialog(page)
-    await expect(again.locator('input[type=password]')).toHaveValue('')
+    await expect(again.getByTestId('wifi-password')).toHaveValue('')
   })
 
   test('a join POST still in flight when the card is closed answers later: no toast, no more polling', async ({ page, open }) => {
@@ -271,7 +271,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     })
     await open('/wifi')
     const dialog = await openJoinDialog(page)
-    await dialog.locator('input[type=password]').fill('correct horse')
+    await dialog.getByTestId('wifi-password').fill('correct horse')
     await dialog.getByTestId('wifi-connect').click()
     await expect.poll(() => posted).toBe(1)
 
@@ -305,7 +305,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     // A successful rescan immediately clears the lost state. Keep the printer
     // out of reach after the dropped POST, as in the lost-contact case above.
     await page.route(`${AUX}/wifi/scan**`, route => route.abort('failed'))
-    await dialog.locator('input[type=password]').fill('correct horse')
+    await dialog.getByTestId('wifi-password').fill('correct horse')
     await dialog.getByTestId('wifi-connect').click()
     await expect(page.getByTestId('wifi-join-check')).toHaveAttribute('data-phase', 'checking')
     for (let i = 0; i < 40 && (await page.getByTestId('wifi-join-check').getAttribute('data-phase')) === 'checking'; i++) {
@@ -372,7 +372,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
       page.on('request', r => { if (r.url().startsWith(`${OTHER}/server/aux/wifi/scan`)) otherScans.push(r.url()) })
       await open('/wifi')
       const dialog = await openJoinDialog(page)
-      await dialog.locator('input[type=password]').fill('correct horse')
+      await dialog.getByTestId('wifi-password').fill('correct horse')
       await dialog.getByTestId('wifi-connect').click()
       await expect.poll(() => join.posted()).toBe(1)
 
@@ -388,7 +388,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
       const oldCalls: string[] = []
       await open('/wifi')
       const dialog = await openJoinDialog(page)
-      await dialog.locator('input[type=password]').fill('correct horse')
+      await dialog.getByTestId('wifi-password').fill('correct horse')
       await dialog.getByTestId('wifi-connect').click()
       await expect.poll(() => join.posted()).toBe(1)
 

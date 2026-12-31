@@ -213,22 +213,21 @@
           <v-text-field
             v-if="needsPassword(n)"
             v-model="password"
-            :type="showPassword ? 'text' : 'password'"
+            v-bind="keyField(showPassword, `Password for ${n.ssid}`)"
             :label="`Password for ${n.ssid}`"
-            autocomplete="one-time-code"
-            autocorrect="off"
-            autocapitalize="off"
             enterkeyhint="go"
-            spellcheck="false"
             dense
             outlined
             hide-details="auto"
             :error-messages="passwordError"
-            :append-icon="showPassword ? '$eyeOff' : '$eye'"
+            :readonly="busy || checking || !!plainAsk"
             data-tid="wifi-password"
             @keydown.enter.prevent="!$event.isComposing && password && join(n)"
-            @click:append="showPassword = !showPassword"
-          />
+          >
+            <template #append>
+              <wifi-eye v-model="showPassword" />
+            </template>
+          </v-text-field>
           <app-btn
             color="primary"
             type="button"
@@ -939,6 +938,8 @@
 </template>
 
 <script lang="ts">
+import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
+import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { GATEWAY_STATUSES, POLL_INTERVAL_MS, SetupHttpError, type PostOptions, type SetupClient } from '@/services/muon-setup/client'
 import { isOwnHotspot } from '@/services/muon-cloud/private-address'
@@ -978,7 +979,7 @@ const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'interne
  * network and enterprise Wi-Fi) stay on its screen. Every wait here ends: by
  * itself, or with what to do next.
  */
-@Component({ components: { SetupStepCard, SetupGateCard, SetupPressCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
+@Component({ components: { WifiEye, SetupStepCard, SetupGateCard, SetupPressCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
 export default class SetupWifiSteps extends Vue {
   @Prop({ type: Object, required: true })
   readonly client!: SetupClient
@@ -1010,7 +1011,7 @@ export default class SetupWifiSteps extends Vue {
   readonly checkPrinter!: (() => Promise<PrinterCheck>) | null
 
   /** A join waiting for "send without encryption?". Dropped with the answer: the yes is never kept. */
-  plainAsk: { network: SetupNetwork, psk: string, blocked: boolean, unconfirmed: boolean } | null = null
+  plainAsk: { network: SetupNetwork, blocked: boolean, unconfirmed: boolean } | null = null
   private checking = false
 
   private autoStarted = false
@@ -1041,7 +1042,11 @@ export default class SetupWifiSteps extends Vue {
   scanning = false
   scanError: string | null = null
   selected: string | null = null
+  keyField = keyField
   password = ''
+  private expiry: number | null = null
+  private draftPrinter = ''
+  private generation = 0
   showPassword = false
   passwordError: string | null = null
   busy = false
@@ -1320,7 +1325,8 @@ export default class SetupWifiSteps extends Vue {
       this.claimAgain = null
     }
     this.since = this.now = Date.now()
-    if (before === 'S3' && screen !== 'S3') this.clearPassword()
+    if (screen === 'S0') this.showPassword = false
+    else if (screen !== 'S3') this.clearPassword()
     if (screen === 'S3' && before !== 'S3') this.scan(true)
     if (screen === 'S7f') this.finish()
     this.maybeAutoStart()
@@ -1355,7 +1361,6 @@ export default class SetupWifiSteps extends Vue {
 
   beforeDestroy () {
     this.gone = true
-    this.clearPassword()
     if (this.claimAgain !== null) clearTimeout(this.claimAgain)
     this.cancelAutoWait?.()
     if (this.hintTimer !== null) clearTimeout(this.hintTimer)
@@ -1365,6 +1370,8 @@ export default class SetupWifiSteps extends Vue {
   private optionsLoaded: Promise<unknown> = Promise.resolve()
 
   created () {
+    clearOnLeave(this, this.clearPassword)
+    this.$watch(() => setupState.disconnectedSince, () => { this.showPassword = false })
     this.hintTimer = setTimeout(() => { this.waitedLong = true }, CONNECTING_HINT_AFTER_MS)
     this.ticker = setInterval(() => { this.now = Date.now() }, 1000)
     this.optionsLoaded = Promise.resolve(this.client.options())
@@ -1432,13 +1439,18 @@ export default class SetupWifiSteps extends Vue {
     this.scanError = null
     try {
       const result = await this.client.networks(rescan)
+      if (!result.ok) {
+        this.scanError = `${this.name} couldn't scan for networks. Scan again.`
+        return
+      }
+      const security = this.selectedNetwork?.security
       this.networks = result.networks ?? []
-      if (this.selected && !this.selectedNetwork) {
+      const current = this.selectedNetwork
+      if (this.selected && (!current || (security && current.security !== security) || this.unusable(current))) {
         this.selected = null
         this.clearPassword()
       }
       this.cable = result.ethernet?.carrier ? result.ethernet.address : null
-      if (!result.ok && result.error) this.scanError = `${this.name} couldn't scan for networks. Scan again.`
     } catch {
       this.scanError = `${this.name} didn't answer the scan. Scan again.`
     } finally {
@@ -1446,7 +1458,27 @@ export default class SetupWifiSteps extends Vue {
     }
   }
 
+  // A gap in the state says nothing about identity. Check the next answer even when the screen stays S3.
+  @Watch('state.printer.fingerprint')
+  onPrinter (fingerprint?: string) {
+    if (this.state && (!fingerprint || fingerprint !== this.draftPrinter)) this.clearPassword()
+  }
+
+  @Watch('password')
+  onPassword (value: string) {
+    if (!value) {
+      if (this.expiry !== null) window.clearTimeout(this.expiry)
+      this.expiry = null
+    } else if (this.expiry === null) {
+      this.draftPrinter = this.state?.printer.fingerprint ?? ''
+      this.expiry = window.setTimeout(this.clearPassword, 10 * 60 * 1000)
+    }
+  }
+
+  @Watch('client')
   private clearPassword () {
+    this.generation++
+    this.onPassword('')
     this.password = ''
     this.passwordError = null
     this.showPassword = false
@@ -1481,9 +1513,13 @@ export default class SetupWifiSteps extends Vue {
     this.writeError = null
     try {
       const cursor = this.cursor
+      const generation = this.generation
       let result: SetupResult | null = await this.client.post(path, body, opts)
       // The printer noted something of its own meanwhile (its clock, a renewal). On the same step the answer still holds.
-      if (result?.error?.code === 'stale_rev' && this.cursor === cursor) result = await this.client.post(path, body, opts)
+      if (result?.error?.code === 'stale_rev' && this.cursor === cursor) {
+        if (body.psk && generation !== this.generation) return false
+        result = await this.client.post(path, body, opts)
+      }
       // No answer: the next state says what happened.
       if (!result) return true
       if (result.ok) return true
@@ -1557,38 +1593,37 @@ export default class SetupWifiSteps extends Vue {
   }
 
   async join (n: SetupNetwork) {
-    if (this.busy || this.checking) return
-    const psk = this.password
-    if (this.needsPassword(n) && !validPsk(psk)) {
+    if (this.busy || this.checking || this.plainAsk) return
+    if (this.needsPassword(n) && !validPsk(this.password)) {
       this.passwordError = 'A Wi-Fi password is 8 to 63 characters, or 64 hexadecimal digits.'
       return
     }
-    this.clearPassword()
+    this.showPassword = false
     // A password this page cannot send encrypted: ask first, every time (KAN-12698).
     if (this.needsPassword(n) && this.client.sendsPlain?.()) {
       this.checking = true
-      const client = this.client
-      const selected = this.selected
+      const generation = this.generation
       const blocked = browserForbidsPlain()
       const found = blocked ? 'match' : await this.whoIsThere()
       this.checking = false
-      if (this.gone || client !== this.client || this.screen !== 'S3' || this.selected !== selected) return
+      if (generation !== this.generation || this.screen !== 'S3') return
       if (found === 'mismatch') {
+        this.clearPassword()
         this.writeError = this.notSent(found)
         return
       }
-      this.plainAsk = { network: n, psk, blocked, unconfirmed: found !== 'match' }
+      this.plainAsk = { network: n, blocked, unconfirmed: found !== 'match' }
       return
     }
-    await this.sendJoin(n, psk)
+    await this.sendJoin(n)
   }
 
   cancelPlain () {
-    this.plainAsk = null
+    this.clearPassword()
   }
 
   takeWay (way: string) {
-    this.plainAsk = null
+    this.clearPassword()
     this.$emit('encrypted-way', way)
   }
 
@@ -1597,14 +1632,17 @@ export default class SetupWifiSteps extends Vue {
     const ask = this.plainAsk
     this.plainAsk = null
     if (!ask || ask.blocked) return
-    const client = this.client
+    const generation = this.generation
+    this.checking = true
     const found = await this.whoIsThere()
-    if (this.gone || client !== this.client) return
+    this.checking = false
+    if (generation !== this.generation || this.screen !== 'S3') return
     if (found === 'mismatch' || (found !== 'match' && !ask.unconfirmed)) {
+      this.clearPassword()
       this.writeError = this.notSent(found)
       return
     }
-    await this.sendJoin(ask.network, ask.psk, { plainConfirmed: true })
+    await this.sendJoin(ask.network, { plainConfirmed: true })
   }
 
   private whoIsThere (): Promise<PrinterCheck> {
@@ -1616,8 +1654,11 @@ export default class SetupWifiSteps extends Vue {
     return `${unconfirmedText(this.name)} The password was not sent.`
   }
 
-  private async sendJoin (n: SetupNetwork, psk: string, opts?: PostOptions) {
-    if (!await this.withLanguage()) return
+  private async sendJoin (n: SetupNetwork, opts?: PostOptions) {
+    const generation = this.generation
+    if (!await this.withLanguage() || generation !== this.generation || this.screen !== 'S3') return
+    const psk = this.password
+    this.clearPassword()
     const rev = this.state?.rev ?? null
     const sent = await this.write('network', {
       kind: 'wifi',

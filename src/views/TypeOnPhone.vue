@@ -31,29 +31,22 @@
               ref="input"
               v-model="text"
               class="muon-type__input"
-              :type="masked ? 'password' : 'text'"
+              v-bind="field"
               :disabled="!open"
               :readonly="sending"
-              :autocomplete="isPassword ? 'one-time-code' : 'off'"
-              autocapitalize="off"
-              autocorrect="off"
-              spellcheck="false"
               enterkeyhint="send"
               data-tid="type-input"
               @input="onInput"
               @keydown.enter.prevent="!$event.isComposing && onSubmit()"
             >
-            <button
+            <wifi-eye
               v-if="isPassword"
-              type="button"
+              v-model="reveal"
               class="muon-type__eye"
-              :aria-pressed="reveal ? 'true' : 'false'"
-              :aria-label="reveal ? $t('app.muon.type.hide').toString() : $t('app.muon.type.show').toString()"
               data-tid="type-eye"
-              @click="reveal = !reveal"
             >
               {{ reveal ? $t('app.muon.type.hide') : $t('app.muon.type.show') }}
-            </button>
+            </wifi-eye>
           </div>
           <button
             type="button"
@@ -81,7 +74,9 @@
 </template>
 
 <script lang="ts">
+import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
 import { Component, Vue } from 'vue-property-decorator'
+import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import {
   STATE_POLL_MS,
@@ -110,7 +105,7 @@ let uid = 0
  * never logged, stored, or put in the address (services/panel-keyboard).
  */
 @Component({
-  components: { SetupStepCard },
+  components: { SetupStepCard, WifiEye },
   metaInfo () {
     return { title: this.$t('app.muon.type.page_title').toString() }
   }
@@ -143,8 +138,10 @@ export default class TypeOnPhone extends Vue {
     return this.open && this.keyboard?.kind === 'password'
   }
 
-  get masked (): boolean {
-    return this.isPassword && !this.reveal
+  get field () {
+    return this.isPassword
+      ? keyField(this.reveal, /password/i.test(this.label) ? this.label : this.label + ' password')
+      : { type: 'text', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false' } as const
   }
 
   get maxLen (): number {
@@ -199,6 +196,9 @@ export default class TypeOnPhone extends Vue {
   }
 
   mounted () {
+    clearOnLeave(this, () => {
+      if (this.isPassword) this.onClosed()
+    })
     document.addEventListener('visibilitychange', this.onVisibility)
     if (this.target) this.connect(this.target).catch(() => {})
   }
@@ -268,8 +268,9 @@ export default class TypeOnPhone extends Vue {
     this.linkFailure = 'none'
     this.heard = true
     const wasOpen = this.open
+    const secret = this.isPassword
     this.keyboard = read.keyboard
-    if (wasOpen && !this.open) this.onClosed()
+    if (wasOpen && (!this.open || secret !== this.isPassword)) this.onClosed()
   }
 
   onClosed () {
@@ -310,6 +311,10 @@ export default class TypeOnPhone extends Vue {
     if (result.ok) {
       this.failure = null
       this.sent = what === 'submit'
+      if (this.sent && this.isPassword) {
+        this.text = ''
+        this.reveal = false
+      }
       return
     }
     this.sent = false

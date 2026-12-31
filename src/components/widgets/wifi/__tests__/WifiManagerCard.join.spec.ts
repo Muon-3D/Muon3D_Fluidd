@@ -531,10 +531,11 @@ describe('a cancelled secured join never reaches the next open join (review of 5
     return { wrapper, card }
   }
 
-  it('marks the Wi-Fi key as a single-use entry outside a login form', async () => {
+  it('keeps the Wi-Fi key outside account autofill', async () => {
     const { wrapper } = await open()
     const field = wrapper.get('[data-tid=wifi-password]')
-    expect(field.attributes('autocomplete')).toBe('one-time-code')
+    expect(field.attributes('aria-label')).toMatch(/password.*hidden/i)
+    expect(field.attributes('autocomplete')).toBe('off')
     expect(field.attributes('name')).toBeUndefined()
     expect(field.element.closest('form')).toBeNull()
   })
