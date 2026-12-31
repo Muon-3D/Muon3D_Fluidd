@@ -215,11 +215,20 @@ export default class Setup extends Vue {
   visitIs: SetupVisitIs = 'open'
   /** This page's own address is being asked whether it opens the printer's page, or is going there. */
   asking = false
-  /** A first try to leave has not led away in its few seconds. From then on the stop is drawn, also while the page tries on. */
-  tried = false
+  /**
+   * The stop is drawn, and somebody may be aiming at it: from here on this page never moves by itself. "Open" is there for
+   * the person.
+   */
+  stays = false
+
+  /** Software without a phone set-up has the stop drawn as well. */
+  @Watch('unavailable', { immediate: true })
+  onUnavailable (unavailable: boolean) {
+    if (unavailable) this.stays = true
+  }
 
   get leaving (): boolean {
-    return this.asking && !this.tried
+    return this.asking && !this.stays
   }
 
   /** What of the printer's state the visit is judged by. */
@@ -232,15 +241,17 @@ export default class Setup extends Vue {
   async onVisitFacts () {
     this.visitIs = this.visit.see(setupState.state, setupState.local)
     // Set up, and not by this visit: the page is no set-up's, and the printer's own page takes its place.
-    if (this.visitIs === 'set-up-already' && !this.asking) {
+    if (this.visitIs === 'set-up-already' && !this.asking && !this.stays) {
       this.asking = true
       // The question before the move and the move itself have these seconds together.
-      const timer = window.setTimeout(() => { this.tried = true }, OPENS_WITHIN_MS)
+      const timer = window.setTimeout(() => { this.stays = true }, OPENS_WITHIN_MS)
       // The state is shared with the printer Control has open: this address says it once more before the page moves.
       const state = await this.client.get()
-      this.asking = !this.gone && state?.state === 'complete' && await moveToNormalPage(this.itself)
+      this.asking = !this.gone && !this.stays && state?.state === 'complete' &&
+        await moveToNormalPage(this.itself, () => !this.stays && !this.gone)
       window.clearTimeout(timer)
-      if (!this.asking) this.tried = true
+      // Not set up after all: then no stop was drawn, and nothing is settled.
+      if (!this.asking && this.visitIs === 'set-up-already') this.stays = true
     }
   }
 

@@ -125,11 +125,13 @@ export const OPENS_WITHIN_MS = 5000
 /**
  * To the page of the printer this page came from, loaded afresh, in this page's place in the history. False, and nothing
  * moves, where this address has none for it, where the printer does not answer this browser there (nobody is signed in),
- * where the person has gone to another page meanwhile, or while a stop is under way or its answer is on this page: both
- * live in the page and would end with it. The set-up page then draws its own stop, and "Open" is there for the person.
+ * where the person has gone to another page meanwhile, where the page has said that it stays, or while a stop is under way
+ * or its answer is on this page: both live in the page and would end with it. The set-up page then draws its own stop, and
+ * "Open" is there for the person.
  */
 export async function moveToNormalPage (
   printer: SetupPrinter,
+  wanted: () => boolean,
   location: Pick<Location, 'href' | 'replace'> = window.location,
   ask: typeof fetch = (input, init) => window.fetch(input, init)
 ): Promise<boolean> {
@@ -148,7 +150,7 @@ export async function moveToNormalPage (
     clearTimeout(timer)
   }
   // Still on this page, and nothing to lose with it?
-  if (location.href !== from || stopOrItsAnswer()) return false
+  if (location.href !== from || !wanted() || stopOrItsAnswer()) return false
   location.replace(page)
   return true
 }

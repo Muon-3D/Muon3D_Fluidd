@@ -167,10 +167,9 @@ describe('the /setup page shell', () => {
     expect(move).not.toHaveBeenCalled()
   })
 
-  it('it does not answer when it is asked once more: draws the stop after a few seconds, keeps it, and moves once it is told', async () => {
+  it('it does not answer when it is asked once more: draws the stop after a few seconds, and an answer after that moves nothing', async () => {
     let answer!: (state: unknown) => void
     client.get.mockImplementation(() => new Promise(resolve => { answer = resolve }))
-    move.mockImplementationOnce(() => new Promise<boolean>(() => {}))
     vi.useFakeTimers()
     try {
       setupState.state = copy(completeWithSkips)
@@ -181,12 +180,28 @@ describe('the /setup page shell', () => {
       expect(button(wrapper)).toBe(true)
       expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
       answer(copy(completeWithSkips))
-      await vi.advanceTimersByTimeAsync(0)
-      expect(move).toHaveBeenCalledTimes(1)
+      client.get.mockImplementation(async () => copy(completeWithSkips))
+      await vi.advanceTimersByTimeAsync(6000)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(move).not.toHaveBeenCalled()
       expect(button(wrapper)).toBe(true)
+      expect(openLink(wrapper).exists()).toBe(true)
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('the stop was drawn as its software had no phone set-up, and then it says that it is set up: the page stays', async () => {
+    setupState.unavailable = true
+    const wrapper = await mount()
+    expect(button(wrapper)).toBe(true)
+    setupState.unavailable = false
+    setupState.state = copy(completeWithSkips)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.vm.$nextTick()
+    expect(move).not.toHaveBeenCalled()
+    expect(button(wrapper)).toBe(true)
   })
 
   it('a page left while the printer is asked does not move', async () => {
@@ -274,7 +289,7 @@ describe('the /setup page shell', () => {
     its.page = 'http://muon3d.local/walnut-8987'
     setupState.state = copy(completeWithSkips)
     const wrapper = await mount()
-    expect(move).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })
+    expect(move).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' }, expect.any(Function))
     expect(openLink(wrapper).attributes('href')).toBe('http://muon3d.local/walnut-8987')
   })
 

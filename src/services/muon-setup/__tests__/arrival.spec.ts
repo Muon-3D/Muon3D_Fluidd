@@ -15,6 +15,7 @@ const said = (state: string, patch: Record<string, unknown> = {}) => ({ state, d
 const mine = { kind: 'web', client_id: 'me' }
 const other = { kind: 'phone', client_id: 'other' }
 const mallow = { name: 'Mallow', suffix: '8A7F' }
+const always = () => true
 
 describe('what a set-up page is, visit by visit', () => {
   it('a printer found set up on arrival is set up already, also in a tab that set one up before', () => {
@@ -90,7 +91,7 @@ describe('the page the list opens for a printer', () => {
 
   it('does not move somebody who has gone to another page while the printer was asked', async () => {
     const location = at()
-    expect(await moveToNormalPage(mallow, location, async () => {
+    expect(await moveToNormalPage(mallow, always, location, async () => {
       location.href = 'http://10.42.0.1/walnut'
       return new Response('{}')
     })).toBe(false)
@@ -103,19 +104,29 @@ describe('the page the list opens for a printer', () => {
     ['it is still being sent, its notice put away', () => running.add(mallow), () => running.delete(mallow)]
   ])('does not move while there is a stop: %s', async (_, press, over) => {
     const location = at()
-    const go = () => moveToNormalPage(mallow, location, async () => {
+    const go = () => moveToNormalPage(mallow, always, location, async () => {
       press()
       return new Response('{}')
     })
     expect(await go()).toBe(false)
     expect(location.replace).not.toHaveBeenCalled()
     over()
-    expect(await moveToNormalPage(mallow, location, async () => new Response('{}'))).toBe(true)
+    expect(await moveToNormalPage(mallow, always, location, async () => new Response('{}'))).toBe(true)
+  })
+
+  it('does not move once the page has said meanwhile that it stays', async () => {
+    const location = at()
+    let stays = false
+    expect(await moveToNormalPage(mallow, () => !stays, location, async () => {
+      stays = true
+      return new Response('{}')
+    })).toBe(false)
+    expect(location.replace).not.toHaveBeenCalled()
   })
 
   it('on the page\'s own address takes this page\'s place, so Back does not return to it', async () => {
     const location = at()
-    expect(await moveToNormalPage(mallow, location, async () => new Response('{}'))).toBe(true)
+    expect(await moveToNormalPage(mallow, always, location, async () => new Response('{}'))).toBe(true)
     expect(location.replace).toHaveBeenCalledWith('http://10.42.0.1/')
   })
 
@@ -123,7 +134,7 @@ describe('the page the list opens for a printer', () => {
   it('on the name every printer answers to: goes to this one\'s page, and asks the printer at the address', async () => {
     const location = { href: 'http://muon3d.local/setup', replace: vi.fn() }
     const ask = vi.fn(async () => new Response('{}'))
-    expect(await moveToNormalPage(mallow, location, ask)).toBe(true)
+    expect(await moveToNormalPage(mallow, always, location, ask)).toBe(true)
     expect(ask.mock.calls[0]).toEqual(['http://muon3d.local/server/info', expect.anything()])
     expect(location.replace).toHaveBeenCalledWith('http://muon3d.local/mallow-8a7f')
   })
@@ -131,7 +142,7 @@ describe('the page the list opens for a printer', () => {
   it('on that name, with its four characters unknown: stays, and asks nothing', async () => {
     const location = { href: 'http://muon3d.local/setup', replace: vi.fn() }
     const ask = vi.fn(async () => new Response('{}'))
-    expect(await moveToNormalPage({ name: 'Mallow', suffix: '' }, location, ask)).toBe(false)
+    expect(await moveToNormalPage({ name: 'Mallow', suffix: '' }, always, location, ask)).toBe(false)
     expect(ask).not.toHaveBeenCalled()
     expect(location.replace).not.toHaveBeenCalled()
   })
@@ -141,7 +152,7 @@ describe('the page the list opens for a printer', () => {
     ['does not answer', async () => { throw new TypeError('gone') }]
   ])('stays where the printer %s', async (_, ask) => {
     const location = at()
-    expect(await moveToNormalPage(mallow, location, ask as typeof fetch)).toBe(false)
+    expect(await moveToNormalPage(mallow, always, location, ask as typeof fetch)).toBe(false)
     expect(location.replace).not.toHaveBeenCalled()
   })
 })
@@ -153,7 +164,7 @@ it('a printer that says nothing is not waited for longer than a few seconds', as
   try {
     const location = { href: 'http://10.42.0.1/setup', replace: vi.fn() }
     let moved: boolean | null = null
-    moveToNormalPage(mallow, location, (_, init) => new Promise((resolve, reject) => {
+    moveToNormalPage(mallow, always, location, (_, init) => new Promise((resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
     })).then(answer => { moved = answer })
     await vi.advanceTimersByTimeAsync(5000)
