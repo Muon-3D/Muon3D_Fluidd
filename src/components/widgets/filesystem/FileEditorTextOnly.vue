@@ -7,7 +7,7 @@
       [$vuetify.theme.dark ? 'theme--dark': 'theme--light']: true,
     }"
     :readonly="readonly"
-    :style="{ fontSize: `${fontSize}px` }"
+    :style="{ fontSize: `${fontSize}px`, '--field-size': `${fontSize}px` }"
     spellcheck="false"
   />
 </template>

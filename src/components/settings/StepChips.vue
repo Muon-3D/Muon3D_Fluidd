@@ -152,4 +152,8 @@ export default class StepChips extends Vue {
   .step-chips__add {
     color: var(--m3d-text-muted);
   }
+
+  @supports (-webkit-touch-callout: none) {
+    .step-chips__input { width: 84px; }
+  }
 </style>
