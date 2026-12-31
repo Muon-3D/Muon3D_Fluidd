@@ -139,6 +139,8 @@
 import { Component, Vue, Prop, Ref } from 'vue-property-decorator'
 import '@/icons/more'
 import Console from './Console.vue'
+// Loaded with this card: a restart typed in its line leads to the System page through it, and needs no network then (KAN-15328).
+import '@/services/system/lead'
 import type { ConsoleEntry, ConsoleFilter } from '@/store/console/types'
 
 @Component({

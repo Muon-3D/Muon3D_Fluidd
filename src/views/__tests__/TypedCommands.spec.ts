@@ -2,6 +2,7 @@ import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import Console from '../Console.vue'
+import ConsoleBox from '@/components/widgets/console/Console.vue'
 import { SocketActions } from '@/api/socketActions'
 import * as estop from '@/services/control/emergency-stop'
 import { noteStopPressed } from '@/services/print-start/interrupt'
@@ -592,3 +593,76 @@ describe('KAN-15204: a typed restart and the page change', () => {
     wrapper.destroy()
   })
 })
+
+describe('KAN-15328: the Overview console box takes the Console page\'s way', () => {
+  /** The box on the Overview, in `state`, with the line it holds kept in the store as the box keeps it. */
+  function box (state: Record<string, unknown> = {}) {
+    const w = show(ConsoleBox as unknown as typeof Console)
+    for (const [key, value] of Object.entries(state)) Vue.set(w.vm.$store.getters, key, value)
+    const store = w.vm.$store as any
+    store.state.console.consoleCommand = ''
+    store.commit = vi.fn((name: string, value: string) => { if (name === 'console/setConsoleCommand') store.state.console.consoleCommand = value })
+    const push = routed(w)
+    const type = async (line: string) => {
+      store.state.console.consoleCommand = line
+      await (w.vm as any).sendCommand(line)
+      await Vue.nextTick()
+    }
+    return { w, push, store, type }
+  }
+
+  it.each([['RESTART', 'klipper'], ['FIRMWARE_RESTART', 'boards']] as const)('%s during a print leads to the System page\'s question: nothing is sent here', async (line, row) => {
+    const { w, push, store, type } = box({ 'printer/getPrinterState': 'printing' })
+    await type(line)
+    expect(push).toHaveBeenCalledWith('/hazel-1234/system')
+    expect(asked()).toBe(row)
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    expect(store.state.console.consoleCommand).toBe('')
+    w.destroy()
+  })
+
+  it('SAVE_CONFIG during a print is refused under the box, the line stays, and nothing is asked or sent', async () => {
+    const { w, push, store, type } = box({ 'printer/getPrinterState': 'printing' })
+    await type('SAVE_CONFIG')
+    expect(w.find('[data-tid="console-widget-refusal"]').text()).toBe('Not sent. Wait until the printer has finished and is no longer paused or busy.')
+    expect(store.state.console.consoleCommand).toBe('SAVE_CONFIG')
+    expect(w.vm.$confirm).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    w.destroy()
+  })
+
+  it('a restart mixed with another command is refused whole, as on the Console page', async () => {
+    const { w, store, type } = box({ 'printer/getPrinterState': 'printing' })
+    await type('RESTART\nG28')
+    expect(w.find('[data-tid="console-widget-refusal"]').text()).toBe('Not sent. Send the restart on its own.')
+    expect(store.state.console.consoleCommand).toBe('RESTART\nG28')
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    w.destroy()
+  })
+
+  it('an ordinary line is sent as before, and the box is emptied', async () => {
+    const { w, push, store, type } = box()
+    await type('M105')
+    expect(SocketActions.printerGcodeScript).toHaveBeenCalledTimes(1)
+    expect(push).not.toHaveBeenCalled()
+    expect(store.state.console.consoleCommand).toBe('')
+    expect(w.find('[data-tid="console-widget-refusal"]').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('M112 and a line with it stop at once, never a question', async () => {
+    for (const line of ['M112', 'M112\nRESTART']) {
+      const stop = stopEnds({ phase: 'stopped' })
+      const { w, push, type } = box({ 'printer/getPrinterState': 'printing' })
+      await type(line)
+      expect(stop).toHaveBeenCalledTimes(1)
+      expect(push).not.toHaveBeenCalled()
+      expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+      w.destroy()
+      vi.restoreAllMocks()
+      estop.stopState.phase = 'idle'
+    }
+  })
+})
+
