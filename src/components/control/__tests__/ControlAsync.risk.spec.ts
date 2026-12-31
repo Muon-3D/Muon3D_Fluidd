@@ -55,16 +55,16 @@ describe('ControlHeat asynchronous cooldown guard', () => {
   })
 })
 
-describe('typed Control commands recheck after restart dialogs', () => {
-  it('does not send a restart when confirmation is cancelled', async () => {
+describe('typed Control commands recheck after the SAVE_CONFIG dialog', () => {
+  it('does not send SAVE_CONFIG when confirmation is cancelled', async () => {
     const { wrapper, vm, confirm } = show(ControlMacros)
     confirm.mockResolvedValue(false)
-    expect(await vm.sendTypedGcode('FIRMWARE_RESTART')).toBe(false)
+    expect(await vm.sendTypedGcode('SAVE_CONFIG')).toBe(false)
     expect(sent()).toEqual([])
     wrapper.destroy()
   })
 
-  it.each(['printer', 'account', 'connection', 'control', 'busy', 'config'] as const)('refuses a typed restart after %s changes in its dialog', async change => {
+  it.each(['printer', 'account', 'connection', 'control', 'busy', 'config'] as const)('refuses a typed SAVE_CONFIG after %s changes in its dialog', async change => {
     const { wrapper, vm, store, route, confirm } = show(ControlMacros)
     confirm.mockImplementation(async () => {
       if (change === 'printer') route.params.printer = 'beta'
@@ -75,11 +75,11 @@ describe('typed Control commands recheck after restart dialogs', () => {
       if (change === 'config') store.state.printer.printer.configfile = { settings: {}, config: {}, warnings: ['changed'] }
       return true
     })
-    const result = await vm.sendTypedGcode('FIRMWARE_RESTART')
+    const result = await vm.sendTypedGcode('SAVE_CONFIG')
     if (change === 'config') {
-      // A benign config refresh does not alter the safety classification, so the restart remains valid.
+      // A benign config refresh does not alter the safety classification, so SAVE_CONFIG remains valid.
       expect(result).toBe(true)
-      expect(sent()).toEqual(['FIRMWARE_RESTART'])
+      expect(sent()).toEqual(['SAVE_CONFIG'])
     } else {
       expect(result).toBe(false)
       expect(sent()).toEqual([])

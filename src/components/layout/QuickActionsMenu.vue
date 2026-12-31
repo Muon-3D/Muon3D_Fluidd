@@ -122,7 +122,7 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
       controlLock: this.controlLock,
       busy: this.busy,
       printing: this.printLocked,
-      // Being busy is no reason: it is asked about on the System page.
+      // The printer's state is no reason: a restart is asked about on the System page.
       restartRefusal: this.restartAsksOnSystem ? '' : this.restartRefusal,
       preheatName: this.preheatChoice?.name ?? null,
       changeFilament: this.changePlan.kind !== 'none',
@@ -164,7 +164,7 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
     this.heatFor(choice)
   }
 
-  /** Restart asks first: on the System page while the printer is busy or hot, otherwise in sendTypedGcode. When it is refused, say why. */
+  /** Restart is asked about on the System page. When it is refused, say why. */
   async restart () {
     if (this.restartAsksOnSystem) {
       leadToSystem(this.$router, 'klipper')

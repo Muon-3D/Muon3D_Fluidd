@@ -79,7 +79,7 @@ import { leadToSystem } from '@/services/system/lead'
 export default class ControlActions extends Mixins(ControlMixin) {
   @Prop({ type: Boolean }) readonly phone?: boolean
 
-  /** A busy or hot printer is asked about on the System page; at rest, sendTypedGcode asks here. */
+  /** A restart is asked about on the System page (KAN-15204). */
   restart (gcode: 'RESTART' | 'FIRMWARE_RESTART') {
     if (this.restartAsksOnSystem) return leadToSystem(this.$router, gcode === 'RESTART' ? 'klipper' : 'boards')
     return this.sendTypedGcode(gcode)

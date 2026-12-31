@@ -2393,6 +2393,21 @@ describe('KAN-15200: a yes is for what its question said', () => {
     expect(p.ctx[sends]).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['klipper', 'Klipper is starting', (p: any) => { p.info.klippy_state = 'startup' }],
+    ['boards', 'Klipper is starting', (p: any) => { p.info.klippy_state = 'startup' }],
+    ['klipper', 'what is held is from before', (p: any) => { p.printer.readingsStale = true }],
+    ['boards', 'no print state has arrived', (p: any) => { p.printer.print_stats = { state: '', filename: '' } }]
+  ] as const)('KAN-15204: %s led there while %s: the question says a print would be lost', (row, _, unknown) => {
+    const p = printerPage()
+    unknown(p)
+    askOnSystemPage(row, 'walnut')
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.question?.text).toContain(UNKNOWN_PRINT_WARNING)
+    p.ctx.answerQuestion(false)
+    expect(sent(p.ctx)).toBe(0)
+  })
+
   describe('the last look before something goes out', () => {
     /** The printer answers after `ms`, or never. */
     const answers = (p: any, ms: number | null) => {

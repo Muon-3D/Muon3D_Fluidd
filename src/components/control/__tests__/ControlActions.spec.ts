@@ -30,41 +30,48 @@ it('shows only unique actions on desktop and keeps Cool down in the phone menu (
   phone.destroy()
 })
 
-it('refuses a confirmation completed after the signed-in account changed', async () => {
+it('refuses a SAVE_CONFIG confirmation completed after the signed-in account changed', async () => {
   const store = panelStore()
   const confirm = vi.fn().mockImplementation(async () => { cloudState.account = { id: 'other' } as any; return true })
   const wrapper = mount(ControlActions, { mocks: { $store: store, $waits: waits, $route: { params: {} }, $confirm: confirm }, stubs: panelStubs })
-  await (wrapper.vm as any).sendTypedGcode('RESTART')
+  await (wrapper.vm as any).sendTypedGcode('SAVE_CONFIG')
+  expect(confirm).toHaveBeenCalledTimes(1)
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   cloudState.account = null; wrapper.destroy()
 })
 
-it('offers confirmed restarts with the mode off and refuses a print that starts during confirmation', async () => {
+it('offers a confirmed Save config with the mode off and refuses a print that starts during confirmation', async () => {
   const store = panelStore()
   store.getters['printer/getHeaters'] = cold
+  store.state.printer.printer.configfile = { settings: {}, config: {}, save_config_pending: true }
   const confirm = vi.fn().mockImplementation(async () => { store.getters['printer/getPrinterState'] = 'printing'; return true })
   const wrapper = mount(ControlActions, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: confirm }, stubs: panelStubs })
-  const restart = wrapper.find('[data-tid="restart-klipper"]')
-  expect(restart.exists()).toBe(true)
-  await restart.trigger('click'); await Promise.resolve(); await wrapper.vm.$nextTick()
+  const save = wrapper.find('[data-tid="save-config"]')
+  await save.trigger('click'); await Promise.resolve(); await wrapper.vm.$nextTick()
   expect(confirm).toHaveBeenCalledTimes(1); expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   expect(wrapper.text()).toContain('Not sent')
   store.getters['printer/getPrinterState'] = 'ready'; confirm.mockResolvedValue(true)
-  await wrapper.vm.$nextTick(); await restart.trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
-  expect(socket.printerGcodeScript.mock.calls.map(c => c[0])).toEqual(['RESTART'])
+  await wrapper.vm.$nextTick(); await save.trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  expect(socket.printerGcodeScript.mock.calls.map(c => c[0])).toEqual(['SAVE_CONFIG'])
   wrapper.destroy()
 })
 
 it('keeps motors locked while paused and offers recovery restarts without Klipper ready', async () => {
   const store = panelStore()
   store.getters['printer/getPrinterState'] = 'paused'
-  const wrapper = mount(ControlActions, { mocks: { $store: store, $waits: waits, $route: { params: {} }, $confirm: vi.fn().mockResolvedValue(true) }, stubs: panelStubs })
+  const push = vi.fn(async () => undefined)
+  const confirm = vi.fn()
+  const wrapper = mount(ControlActions, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: confirm }, stubs: panelStubs })
+  Object.defineProperty(wrapper.vm, '$router', { value: { push } })
   ;(wrapper.vm as any).motorsOff(); expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   store.getters['printer/getPrinterState'] = 'error'; store.getters['printer/getKlippyState'] = 'error'; store.getters['printer/getKlippyReady'] = false; store.getters['printer/getKlippyConnected'] = false
   await wrapper.vm.$nextTick()
   const firmware = wrapper.find('[data-tid="restart-firmware"]')
   expect(firmware.attributes('disabled')).toBeUndefined(); await firmware.trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
-  expect(socket.printerGcodeScript.mock.calls.map(c => c[0])).toEqual(['FIRMWARE_RESTART'])
+  expect(push).toHaveBeenCalledWith('/mock/system')
+  expect(takeAsked(slug => slug === 'mock')).toBe('boards')
+  expect(confirm).not.toHaveBeenCalled()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   wrapper.destroy()
 })
 
@@ -74,7 +81,10 @@ it.each([
   ['printing', ControlQuickCommands, 'qc-FIRMWARE_RESTART', 'boards'],
   ['paused', ControlActions, 'restart-klipper', 'klipper'],
   ['hot', ControlActions, 'restart-klipper', 'klipper'],
-  ['hot', ControlQuickCommands, 'qc-FIRMWARE_RESTART', 'boards']
+  ['hot', ControlQuickCommands, 'qc-FIRMWARE_RESTART', 'boards'],
+  ['ready', ControlActions, 'restart-klipper', 'klipper'],
+  ['ready', ControlQuickCommands, 'qc-FIRMWARE_RESTART', 'boards'],
+  ['loading', ControlActions, 'restart-firmware', 'boards']
 ] as const)('KAN-15200: %s, a restart from Control leads to the System page\'s question (%#): nothing is asked or sent here', async (state, component, tid, row) => {
   const store = panelStore()
   if (state !== 'hot') { store.getters['printer/getHeaters'] = cold; store.getters['printer/getPrinterState'] = state }

@@ -174,7 +174,7 @@ const rows: MatrixRow[] = [
   { name: 'Control Filament / flow', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setFlow(95) },
   { name: 'Control Fans / fan output', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).setFan((f.wrapper.vm as any).fans[0], 50) },
   { name: 'Control Macros / run macro', command: 'printerGcodeScript', mount: controlHarness, control: 'button', invoke: f => (f.wrapper.vm as any).sendTypedGcode('PARK') },
-  { name: 'Control actions / restart', command: 'printerGcodeScript', mount: controlHarness, control: 'button', confirm: true, needsKlipper: false, invoke: f => (f.wrapper.vm as any).sendTypedGcode('RESTART') },
+  { name: 'Control actions / save config', command: 'printerGcodeScript', mount: controlHarness, control: 'button', confirm: true, invoke: f => (f.wrapper.vm as any).sendTypedGcode('SAVE_CONFIG') },
   { name: 'Maintenance / input-shaper calibration', command: 'printerGcodeScript', mount: maintenance, confirm: true, invoke: f => (f.wrapper.vm as any).runCheck((f.wrapper.vm as any).checks[0]) },
   { name: 'Jobs / start queue', command: 'serverJobQueueStart', mount: jobs, control: '[data-tid="jobs-queue-start"]', invoke: f => (f.wrapper.vm as any).startQueue() },
   { name: 'Camera / case light', command: 'printerGcodeScript', mount: () => { const f = base(Camera, { computed: { cameras: () => [], lightsPin: () => ({ name: 'caselight', value: 0, pwm: true }), hasLights: () => true }, stubs: { 'camera-item': true, 'camera-actions': true, 'router-link': true } }); return f }, invoke: f => (f.wrapper.vm as any).setLights(true) },

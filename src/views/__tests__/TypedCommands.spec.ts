@@ -7,6 +7,7 @@ import * as estop from '@/services/control/emergency-stop'
 import { EventBus } from '@/eventBus'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
+import { takeAsked } from '@/services/system/restart'
 
 // The real module pulls in the app's UI library, which would replace these tests' own stand-in.
 vi.mock('@/services/dev-mode/state', () => ({ knowDevMode: vi.fn(), showsErrorDetail: () => false }))
@@ -39,7 +40,18 @@ function show (component: typeof Console, connected = true) {
   })
 }
 
+/** The page's router, so that a way to the System page can be seen. */
+function routed (w: ReturnType<typeof show>) {
+  const push = vi.fn(async () => undefined)
+  Object.defineProperty(w.vm, '$router', { value: { push } })
+  return push
+}
+
+/** The row the System page was asked for, if it was. */
+const asked = () => takeAsked(slug => slug === 'hazel-1234')
+
 afterEach(async () => {
+  takeAsked(() => true)
   vi.clearAllMocks()
   vi.restoreAllMocks()
   // Ends any words still being followed, so none of one test's are said in the next.
@@ -132,67 +144,75 @@ describe.each([Console])('typed batch submission', component => {
     wrapper.destroy()
   })
 
-  it.each(['printing', 'paused', 'busy'])('refuses a typed restart while %s', async state => {
+  it.each(['printing', 'paused', 'busy'])('refuses SAVE_CONFIG while %s, in the same words', async state => {
     const wrapper = show(component)
     wrapper.vm.$store.getters['printer/getPrinterState'] = state
-    await wrapper.setData({ command: 'M105\nFIRMWARE_RESTART' })
+    await wrapper.setData({ command: 'SAVE_CONFIG' })
     await (wrapper.vm as Console).send()
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
-    expect(wrapper.find('[role="alert"]').text()).toContain('busy')
+    expect(wrapper.find('[role="alert"]').text()).toContain('Not sent. Wait until the printer has finished and is no longer paused or busy.')
     wrapper.destroy()
   })
 
-  it('rechecks busy state after restart confirmation', async () => {
+  it('asks its own question before SAVE_CONFIG at rest', async () => {
+    const wrapper = show(component)
+    await wrapper.setData({ command: 'SAVE_CONFIG' })
+    await (wrapper.vm as Console).send()
+    expect(wrapper.vm.$confirm).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: 'Save the results?', buttonTrueText: 'Save and restart Klipper' }))
+    wrapper.destroy()
+  })
+
+  it('rechecks busy state after the SAVE_CONFIG confirmation', async () => {
     const wrapper = show(component)
     wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
       wrapper.vm.$store.getters['printer/getPrinterState'] = 'printing'
       return true
     })
-    await wrapper.setData({ command: 'RESTART' })
+    await wrapper.setData({ command: 'SAVE_CONFIG' })
     await (wrapper.vm as Console).send()
     expect(wrapper.vm.$confirm).toHaveBeenCalledTimes(1)
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
-    expect((wrapper.vm as Console).command).toBe('RESTART')
+    expect((wrapper.vm as Console).command).toBe('SAVE_CONFIG')
     wrapper.destroy()
   })
 
-  it.each(['SAVE_CONFIG', 'RESTART', 'FIRMWARE_RESTART'])('refuses %s when the signed-in account changes during confirmation', async command => {
+  it('refuses SAVE_CONFIG when the signed-in account changes during confirmation', async () => {
     const wrapper = show(component)
     cloudState.account = { id: 'account-before' } as typeof cloudState.account
     wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
       cloudState.account = { id: 'account-after' } as typeof cloudState.account
       return true
     })
-    await wrapper.setData({ command })
+    await wrapper.setData({ command: 'SAVE_CONFIG' })
     await (wrapper.vm as Console).send()
     expect(wrapper.vm.$confirm).toHaveBeenCalledTimes(1)
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
-    expect((wrapper.vm as Console).command).toBe(command)
+    expect((wrapper.vm as Console).command).toBe('SAVE_CONFIG')
     wrapper.destroy()
   })
 
-  it.each(['SAVE_CONFIG', 'RESTART', 'FIRMWARE_RESTART'])('sends %s once when the confirmed account target is unchanged', async command => {
+  it('sends SAVE_CONFIG once when the confirmed account target is unchanged', async () => {
     const wrapper = show(component)
     cloudState.account = { id: 'account-before' } as typeof cloudState.account
-    await wrapper.setData({ command })
+    await wrapper.setData({ command: 'SAVE_CONFIG' })
     await (wrapper.vm as Console).send()
     expect(wrapper.vm.$confirm).toHaveBeenCalledTimes(1)
     expect(SocketActions.printerGcodeScript).toHaveBeenCalledTimes(1)
-    expect(SocketActions.printerGcodeScript).toHaveBeenCalledWith(command, undefined)
+    expect(SocketActions.printerGcodeScript).toHaveBeenCalledWith('SAVE_CONFIG', undefined)
     wrapper.destroy()
   })
 
-  it('rechecks the Klipper connection after confirming a mixed batch', async () => {
+  it('rechecks the Klipper connection after confirming a mixed SAVE_CONFIG batch', async () => {
     const wrapper = show(component)
     wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
       wrapper.vm.$store.getters['printer/getKlippyConnected'] = false
       return true
     })
-    await wrapper.setData({ command: 'RESTART\nM105' })
+    await wrapper.setData({ command: 'SAVE_CONFIG\nM105' })
     await (wrapper.vm as Console).send()
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
-    expect((wrapper.vm as Console).command).toBe('RESTART\nM105')
+    expect((wrapper.vm as Console).command).toBe('SAVE_CONFIG\nM105')
     wrapper.destroy()
   })
 
@@ -236,19 +256,6 @@ describe.each([Console])('typed batch submission', component => {
     wrapper.destroy()
   })
 
-  it.each(['RESTART', 'FIRMWARE_RESTART'])('allows %s to recover Klipper from shutdown', async command => {
-    const wrapper = show(component)
-    wrapper.vm.$store.getters['printer/getKlippyConnected'] = false
-    wrapper.vm.$store.getters['printer/getKlippyReady'] = false
-    wrapper.vm.$store.getters['printer/getKlippyState'] = 'shutdown'
-    wrapper.vm.$store.getters['printer/getPrinterState'] = 'loading'
-    await wrapper.setData({ command })
-    await (wrapper.vm as Console).send()
-    expect(SocketActions.printerGcodeScript).toHaveBeenCalledTimes(1)
-    expect(SocketActions.printerGcodeScript).toHaveBeenCalledWith(command, undefined)
-    wrapper.destroy()
-  })
-
   it('refuses a mixed SAVE_CONFIG batch as a whole when Klipper is not ready', async () => {
     const wrapper = show(component)
     wrapper.vm.$store.getters['printer/getKlippyReady'] = false
@@ -278,14 +285,17 @@ function showHalted (klippyState: 'Shutdown' | 'Error', printerState: 'printing'
 }
 
 describe('after Klipper shuts down or errors (KAN-2040)', () => {
-  it.each([['Shutdown', 'printing'], ['Error', 'busy']] as const)('sends FIRMWARE_RESTART and RESTART after the confirm though the stale state says %s / %s', async (k, p) => {
-    for (const command of ['FIRMWARE_RESTART', 'RESTART']) {
+  it.each([['Shutdown', 'printing'], ['Error', 'busy']] as const)('leads FIRMWARE_RESTART and RESTART to the System page though the stale state says %s / %s', async (k, p) => {
+    for (const [command, row] of [['FIRMWARE_RESTART', 'boards'], ['RESTART', 'klipper']] as const) {
       vi.clearAllMocks()
       const w = showHalted(k, p)
+      const push = routed(w)
       await w.setData({ command })
       await (w.vm as Console).send()
-      expect(w.vm.$confirm).toHaveBeenCalledTimes(1)
-      expect(SocketActions.printerGcodeScript).toHaveBeenCalledWith(command, undefined)
+      expect(push).toHaveBeenCalledWith('/hazel-1234/system')
+      expect(asked()).toBe(row)
+      expect(w.vm.$confirm).not.toHaveBeenCalled()
+      expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
       w.destroy()
     }
   })
@@ -353,7 +363,7 @@ describe('after Klipper shuts down or errors (KAN-2040)', () => {
     w.destroy()
   })
 
-  it.each(['G28', 'M105', 'FIRMWARE_RESTART\nG28', 'FIRMWARE_RESTART 1', '; G28'])('refuses %j and says which commands work', async command => {
+  it.each(['G28', 'M105', 'FIRMWARE_RESTART 1', '; G28'])('refuses %j and says which commands work', async command => {
     const w = showHalted('Shutdown')
     await w.setData({ command })
     await (w.vm as Console).send()
@@ -370,14 +380,88 @@ describe('after Klipper shuts down or errors (KAN-2040)', () => {
     expect(w.find('[role="alert"]').text()).toContain('Klipper has stopped with an error.')
     w.destroy()
   })
+})
 
-  it('still refuses a restart when Klipper is ready and really printing', async () => {
+/** Every way the printer can be. */
+const STATES = [
+  ['idle', {}],
+  ['printing', { 'printer/getPrinterState': 'printing' }],
+  ['paused', { 'printer/getPrinterState': 'paused' }],
+  ['busy', { 'printer/getPrinterState': 'busy' }],
+  ['hot', { 'printer/getHeaters': [{ name: 'extruder', temperature: 215, target: 215 }] }],
+  ['loading', { 'printer/getPrinterState': 'loading' }],
+  ['Klipper halted', { 'printer/getKlippyReady': false, 'printer/getKlippyState': 'Shutdown', 'printer/getPrinterState': 'printing' }],
+  ['Klipper not connected', { 'printer/getKlippyReady': false, 'printer/getKlippyConnected': false, 'printer/getKlippyState': 'disconnected', 'printer/getPrinterState': 'loading' }]
+] as const
+
+const RESTARTS = [
+  ['RESTART', 'klipper'],
+  ['FIRMWARE_RESTART', 'boards'],
+  ['restart ; again\n; a note', 'klipper'],
+  ['RESTART\nFIRMWARE_RESTART', 'boards']
+] as const
+
+describe('KAN-15204: a typed restart is the System page\'s question', () => {
+  function inState (state: Record<string, unknown>) {
     const w = show(Console)
-    w.vm.$store.getters['printer/getPrinterState'] = 'printing'
-    await w.setData({ command: 'FIRMWARE_RESTART' })
+    for (const [key, value] of Object.entries(state)) Vue.set(w.vm.$store.getters, key, value)
+    return w
+  }
+
+  it.each(STATES.flatMap(([name, state]) => RESTARTS.map(([command, row]) => [name, command, row, state] as const)))('while %s, %j leads there for %s: nothing is asked or sent here', async (_, command, row, state) => {
+    const w = inState(state)
+    const push = routed(w)
+    await w.setData({ command })
     await (w.vm as Console).send()
+    expect(push).toHaveBeenCalledWith('/hazel-1234/system')
+    expect(asked()).toBe(row)
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
-    expect(w.find('[role="alert"]').text()).toContain('no longer paused or busy')
+    expect(w.vm.$confirm).not.toHaveBeenCalled()
+    expect((w.vm as Console).command).toBe('')
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it.each(['RESTART', 'FIRMWARE_RESTART'])('without the right to control the printer %s is not sent and leads nowhere', async command => {
+    const w = show(Console)
+    const push = routed(w)
+    w.vm.$store.getters['auth/getAuthenticated'] = false
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(w.find('[role="alert"]').text()).toContain('Not sent. Connect to a printer you can control first.')
+    expect(push).not.toHaveBeenCalled()
+    expect(asked()).toBeNull()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    w.destroy()
+  })
+
+  const MIXED = ['RESTART\nG28', 'FIRMWARE_RESTART\nSAVE_CONFIG', 'G28\nFIRMWARE_RESTART', 'SET_FILAMENT_SENSOR SENSOR=loader ENABLE=0\nRESTART']
+
+  it.each(STATES.flatMap(([name, state]) => MIXED.map(command => [name, command, state] as const)))('while %s, %j is refused whole', async (_, command, state) => {
+    const w = inState(state)
+    const push = routed(w)
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(w.find('[role="alert"]').text()).toBe('Not sent. Send the restart on its own.')
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+    expect(asked()).toBeNull()
+    expect(w.vm.$confirm).not.toHaveBeenCalled()
+    expect((w.vm as Console).command).toBe(command)
+    w.destroy()
+  })
+
+  it.each(['M112', 'M112\nRESTART', 'FIRMWARE_RESTART\nM112'])('%j is the stop at once, never a question', async command => {
+    const stop = stopEnds({ phase: 'stopped' })
+    const w = inState({ 'printer/getPrinterState': 'printing' })
+    const push = routed(w)
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(push).not.toHaveBeenCalled()
+    expect(asked()).toBeNull()
+    expect(w.vm.$confirm).not.toHaveBeenCalled()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
     w.destroy()
   })
 })

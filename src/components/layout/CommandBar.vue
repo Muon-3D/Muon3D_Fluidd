@@ -489,8 +489,8 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       })
     }
     if (this.inPrinter && this.commandControlAvailable) {
-      list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.restartCommand(false, target) })
-      list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.restartCommand(true, target) })
+      list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.askOnSystem('klipper', target) })
+      list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.askOnSystem('boards', target) })
     }
     // Not `inPrinter`, which needs a live connection: a stop is offered for any printer that is open (KAN-12607).
     const printer = this.sectionContext.foreign ? null : openPrinter(this.$store)
@@ -535,19 +535,6 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   async coolDown (target: string): Promise<boolean> {
     if (this.printerPrinting && !(await this.$confirm('The printer is printing. With the heaters off, the print will most likely fail.', { title: 'Turn the heaters off?', buttonTrueText: 'Turn them off', buttonFalseText: 'Leave them on', danger: true }))) return false
     return this.runPaletteCommand(target, () => this.sendGcode('TURN_OFF_HEATERS'))
-  }
-
-  async restartCommand (firmware: boolean, target = this.paletteTarget()): Promise<boolean> {
-    if (this.restartAsksOnSystem) return this.askOnSystem(firmware ? 'boards' : 'klipper', target)
-    if (!await this.confirmCommandRestart()) return false
-    if (target !== this.paletteTarget()) {
-      this.commandRefusal = 'Not sent. The selected printer changed. Try again.'
-      return false
-    }
-    // Send immediately after the final check. Moonraker's lifecycle notifications reset the UI.
-    if (firmware) SocketActions.printerFirmwareRestart()
-    else SocketActions.printerRestart()
-    return true
   }
 
   /** The System page asks, checks and says how it goes (KAN-13065), whatever the printer is doing (KAN-15200). */

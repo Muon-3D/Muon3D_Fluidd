@@ -32,12 +32,14 @@ describe('typed G-code hardening branches', () => {
       restarts: true,
       onlyRestarts: false,
       savesConfig: false,
+      namesRestart: true,
+      firmware: false,
       onlyRecovery: false
     })
   })
 
   it('does not treat restart-like prefixes or comments as restart commands', () => {
-    expect(inspectTypedGcode('; RESTART\nRESTART_NOW\nM105')).toEqual({ refusal: null, restarts: false, onlyRestarts: false, savesConfig: false, onlyRecovery: false })
+    expect(inspectTypedGcode('; RESTART\nRESTART_NOW\nM105')).toEqual({ refusal: null, restarts: false, onlyRestarts: false, savesConfig: false, namesRestart: false, firmware: false, onlyRecovery: false })
   })
 
   it('accepts numbered sensor commands without a checksum and with CRLF input', () => {

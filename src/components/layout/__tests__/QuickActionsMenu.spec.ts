@@ -194,9 +194,9 @@ describe('restart', () => {
     expect(calls.sendTypedGcode).not.toHaveBeenCalled()
   })
 
-  it('KAN-15200: hot, though not busy: the same', async () => {
+  it('KAN-15204: at rest: the same', async () => {
     const push = vi.fn(async () => undefined)
-    const w = show({ commandControlAvailable: () => true, printerHot: () => true })
+    const w = show({ commandControlAvailable: () => true })
     Object.defineProperty(w.vm, '$router', { value: { push } })
     await item(w, 'restart').trigger('click')
     await flush()

@@ -245,8 +245,9 @@ describe('palette command safety', () => {
     wrapper.destroy()
   })
 
-  it.each(['restart-klipper', 'firmware-restart'])('offers and confirms %s in a Klipper error with Pro off', async id => {
+  it.each([['restart-klipper', 'klipper'], ['firmware-restart', 'boards']] as const)('offers %s in a Klipper error with Pro off, and leads to the System page', async (id, row) => {
     const wrapper = show()
+    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
     wrapper.vm.$store.getters['printer/getKlippyReady'] = false
     wrapper.vm.$store.getters['printer/getKlippyConnected'] = false
     wrapper.vm.$store.getters['printer/getKlippyState'] = 'Error'
@@ -254,13 +255,15 @@ describe('palette command safety', () => {
     const command = (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)
     expect(command).toBeDefined()
     await command!.run()
-    expect(wrapper.vm.$confirm).toHaveBeenCalledTimes(1)
-    expect(id === 'restart-klipper' ? SocketActions.printerRestart : SocketActions.printerFirmwareRestart).toHaveBeenCalledTimes(1)
-    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    expect(go.mock.calls[0][0]).toMatch(/\/system$/)
+    expect(takeAsked(slug => slug === 'hazel-1234')).toBe(row)
+    expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
+    expect(SocketActions.printerRestart).not.toHaveBeenCalled()
+    expect(SocketActions.printerFirmwareRestart).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 
-  it.each(['printing', 'paused', 'busy', 'loading'].flatMap(state => ([['restart-klipper', 'klipper'], ['firmware-restart', 'boards'], ['reboot', 'computer'], ['shutdown', 'shutdown']] as const).map(([id, row]) => [state, id, row] as const)))('KAN-15200: while %s, %s leads to the System page\'s question: nothing is asked or sent from here', async (state, id, row) => {
+  it.each(['ready', 'printing', 'paused', 'busy', 'loading'].flatMap(state => ([['restart-klipper', 'klipper'], ['firmware-restart', 'boards'], ['reboot', 'computer'], ['shutdown', 'shutdown']] as const).map(([id, row]) => [state, id, row] as const)))('KAN-15200: while %s, %s leads to the System page\'s question: nothing is asked or sent from here', async (state, id, row) => {
     const wrapper = show()
     const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
     const stale = (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!
@@ -287,27 +290,39 @@ describe('palette command safety', () => {
     wrapper.destroy()
   })
 
-  it.each(['cancel', 'printing', 'disconnect', 'viewer', 'printer-switch', 'route-switch'])('refuses after confirmation changes: %s', async change => {
+  it.each(['disconnect', 'viewer', 'printer-switch', 'route-switch'])('a restart row drawn earlier leads nowhere after a change: %s', async change => {
     const wrapper = show()
-    wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
-      if (change === 'printing') wrapper.vm.$store.getters['printer/getPrinterState'] = 'printing'
-      if (change === 'disconnect') wrapper.vm.$store.getters['socket/getConnectionState'] = false
-      if (change === 'printer-switch') wrapper.vm.$store.state.config.apiUrl = 'http://oak.local'
-      if (change === 'route-switch') wrapper.vm.$route.params.printer = 'foreign-printer'
-      if (change === 'viewer') {
-        wrapper.vm.$store.state.config.apiUrl = 'https://muon-cloud.invalid'
-        cloudState.activePrinterId = 'hazel'
-        cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role: 'viewer' }]
-        printerTransportBinding.remote = true
-      }
-      return change !== 'cancel'
-    })
-    await wrapper.setData({ open: true, query: 'Restart Klipper' })
-    const vm = wrapper.vm as CommandBar
-    await vm.runAt(vm.results.findIndex(c => c.id === 'restart-klipper'))
-    expect(wrapper.vm.$confirm).toHaveBeenCalledTimes(1)
-    expect(SocketActions.printerRestart).not.toHaveBeenCalled()
-    expect(vm.open).toBe(true)
+    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    await wrapper.setData({ open: true })
+    const stale = (wrapper.vm as CommandBar).doCommands.find(c => c.id === 'restart-klipper')!
+    if (change === 'disconnect') wrapper.vm.$store.getters['socket/getConnectionState'] = false
+    if (change === 'printer-switch') wrapper.vm.$store.state.config.apiUrl = 'http://oak.local'
+    if (change === 'route-switch') wrapper.vm.$route.params.printer = 'foreign-printer'
+    if (change === 'viewer') {
+      wrapper.vm.$store.state.config.apiUrl = 'https://muon-cloud.invalid'
+      cloudState.activePrinterId = 'hazel'
+      cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role: 'viewer' }]
+      printerTransportBinding.remote = true
+    }
+    await (wrapper.vm as CommandBar).runCommand(stale)
+    expect(go).not.toHaveBeenCalled()
+    expect(takeAsked(() => true)).toBeNull()
+    expect((wrapper.vm as CommandBar).open).toBe(true)
+    wrapper.destroy()
+  })
+
+  it.each([['RESTART', 'klipper'], ['FIRMWARE_RESTART', 'boards']] as const)('KAN-15204: the Send row with %s during a print leads to the System page\'s question', async (line, row) => {
+    const wrapper = show()
+    const push = vi.fn(async () => undefined)
+    Object.defineProperty(wrapper.vm, '$router', { value: { push } })
+    wrapper.vm.$store.getters['printer/getPrinterState'] = 'printing'
+    await wrapper.setData({ open: true, query: `> ${line}` })
+    await (wrapper.vm as CommandBar).runAt(0)
+    expect(push).toHaveBeenCalledWith('/hazel-1234/system')
+    expect(takeAsked(slug => slug === 'hazel-1234')).toBe(row)
+    expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    expect((wrapper.vm as CommandBar).open).toBe(false)
     wrapper.destroy()
   })
 
