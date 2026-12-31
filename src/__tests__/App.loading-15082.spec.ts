@@ -30,7 +30,7 @@ afterEach(() => {
 })
 
 // App's template, creation hook and connection decisions, with just the connecting screen and the routed page drawn.
-function visit () {
+function visit (onReady = (ready: () => void) => ready()) {
   const { render, staticRenderFns, components, created, computed, methods } = (App as any).options
   const route = Vue.observable({ name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' }, meta: { frame: 'printer' } })
   const state = Vue.observable({
@@ -75,7 +75,7 @@ function visit () {
   })
   const app = shallowMount(shell, {
     mocks: {
-      $router: { onReady: (ready: () => void) => ready() },
+      $router: { onReady },
       $route: route,
       $store: { state, getters: { 'config/getCurrentInstance': state.config, 'config/getDisplayName': 'Hazel' } },
       $socket: {},
@@ -115,6 +115,34 @@ describe('KAN-15082 the printer page and its header', () => {
     await connect(false)
     expect(loadingPage.count).toBe(1)
     expect(stop()).toBe(true)
+  })
+
+  // As in the browser: the first route is known only after the app is there, and its screens are drawn after the app itself.
+  it('has no stop while the first connection is made, once the first route is known', async () => {
+    let ready = () => {}
+    const { app, stop } = visit(later => { ready = later })
+    await nextTick()
+    expect(loadingPage.count).toBe(0)
+    ready()
+    await nextTick()
+    expect(app.find('[data-tid="connection-connecting"]').exists()).toBe(true)
+    expect(stop()).toBe(false)
+    await nextTick()
+    expect(stop()).toBe(false)
+  })
+
+  it('has no stop while another printer is opened from an open one', async () => {
+    const { app, connect, route, stop } = visit()
+    await connect(true)
+    await nextTick()
+    expect(stop()).toBe(true)
+    route.path = '/oak-5678'
+    route.params.printer = 'oak-5678'
+    await connect(false)
+    expect(app.find('[data-tid="connection-connecting"]').exists()).toBe(true)
+    expect(stop()).toBe(false)
+    await nextTick()
+    expect(stop()).toBe(false)
   })
 
   it('keeps the stop through a drop during a print and the switch that follows', async () => {

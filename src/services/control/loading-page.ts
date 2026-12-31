@@ -1,4 +1,4 @@
-import Vue, { ref, shallowRef, watch, watchPostEffect } from 'vue'
+import Vue, { nextTick, ref, shallowRef, watch, watchPostEffect } from 'vue'
 import { WAIT_SAYS_MS } from '@/services/connection/view'
 
 /**
@@ -29,19 +29,26 @@ function waiting (): boolean {
 
 /**
  * A change of connection can put a loading screen back over an open printer. Keep its stop across those changes,
- * including a retry after the stop stood on a message. Look after the screens have reported for this render:
- * the bar mounts before them, and a page can stand for just one step of a switch.
+ * including a retry after the stop stood on a message. Whether it stood is looked at once everything is drawn: the app's
+ * screens sit in the frame's slot and are drawn after the app's own late effects, so until then no screen has said that it
+ * loads, and every open would count as a page that stood.
  */
 export function watchPrinterVisit (printer: () => string[] | null, stopping: () => boolean, fromSetup: string | null) {
   const visit = new Set(fromSetup ? [fromSetup] : [])
   keepStop.value = !!fromSetup
+  let last = 0
   return watchPostEffect(() => {
     const names = printer()
+    const look = ++last
     if (!names) return
-    const same = names.some(name => visit.has(name))
-    if (!same) visit.clear()
+    if (!names.some(name => visit.has(name))) {
+      visit.clear()
+      keepStop.value = false
+    }
     for (const name of names) visit.add(name)
-    keepStop.value = names.length > 0 && ((same && keepStop.value) || !waiting() || stopping())
+    const stood = () => names.length > 0 && (!waiting() || stopping())
+    // Read here too, so that a change of either looks again.
+    if (stood()) nextTick(() => { if (look === last && stood()) keepStop.value = true })
   })
 }
 
