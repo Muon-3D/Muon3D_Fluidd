@@ -1,6 +1,7 @@
 // KAN-9628: activateWebTransportPrinter, the real one: only what it reaches (the store, Fluidd's init, the socket, the
 // http binding) is replaced, each by something the test can hold back.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { holdStopKey } from '@/services/muon-setup/stop-key'
 import Vue from 'vue'
 
 const init = vi.hoisted(() => ({ appInit: vi.fn() }))
@@ -94,6 +95,20 @@ describe('activateWebTransportPrinter', () => {
     expect(socket.adoptTransportSocket).toHaveBeenCalledOnce()
     expect(webTransportReopen()).toEqual(expect.any(Function))
     expect(t.close).not.toHaveBeenCalled()
+  })
+
+  it('KAN-15312: a WebTransport reopen preserves the window only for the same printer', async () => {
+    init.appInit.mockResolvedValue(loaded())
+    await activateWebTransportPrinter(boxwood, async () => transport() as never)
+    const close = holdStopKey({ active: true, overPage: true, stop: vi.fn() })
+    try {
+      expect(await webTransportReopen()?.()).toBe(true)
+      expect(init.appInit.mock.calls.at(-1)![2].keepSetup).toBe(true)
+      await activateWebTransportPrinter({ printerId: 'p2', label: 'Elm' }, async () => transport('p2') as never)
+      expect(init.appInit.mock.calls.at(-1)![2].keepSetup).toBeFalsy()
+    } finally {
+      close()
+    }
   })
 
   it('releases everything and says so when the printer does not load', async () => {

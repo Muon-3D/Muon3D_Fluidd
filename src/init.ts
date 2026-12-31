@@ -325,7 +325,7 @@ const getMoorakerDatabase = async (apiConfig: ApiConfig, namespace: string) => {
 }
 
 export interface AppInitOptions {
-  /** The open printer's radio link was remade under another printer's set-up window. */
+  /** The open printer's connection was remade under another printer's set-up window. */
   keepSetup?: boolean
   /**
    * Whether the printer being loaded is still the one wanted. A switch that

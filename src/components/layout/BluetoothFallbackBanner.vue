@@ -80,9 +80,9 @@ import { probeSecureApi } from '@/services/muon-cloud/connect-in-place'
 import { canTrialLanBesideLive } from '@/services/muon-cloud/auto-local'
 import { cloudState } from '@/services/muon-cloud/state'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
-import { setupHolds } from '@/services/muon-setup/connection'
+import { cancelSetupLook, holdForSetup, resumeAfterSetup, setupHolds } from '@/services/muon-setup/connection'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
-import { activationState } from '@/services/muon-cloud/activate'
+import { activationState, openUnderWay } from '@/services/muon-cloud/activate'
 import { discoverPrinters, lanAddresses } from '@/services/muon-cloud/discovery'
 import { activeSlug } from '@/services/printer-pages'
 import { printerAwaited } from '@/services/system/restart'
@@ -345,7 +345,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const device = bluetoothDeviceFor(id) ?? e?.nearby?.device ?? null
     if (!e || (this.retrying && !this.moving)) return
     if (automatic) {
-      if (!device || this.moving) return
+      if (!device || this.moving || openInFlight() || switchBusy(this.radioAction(id))) return
       this.retrying = true
       try {
         if (await this.retryRadio(id, e, device)) this.noteAutoRetry(id, !!bluetoothDropped(id))
@@ -366,13 +366,19 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     }
   }
 
+  radioAction (id: string) {
+    return cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() &&
+      isManagedApiUrl(this.$store.state.config?.apiUrl) && bluetoothDropped(id)
+      ? 'reconnect'
+      : 'move'
+  }
+
   /** KAN-14567: a radio retry is also automatic, even for a held Bluetooth choice. */
   async retryRadio (id: string, e: DirectoryEntry, device: NonNullable<ReturnType<typeof bluetoothDeviceFor>>) {
-    const retry = cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() &&
-      isManagedApiUrl(this.$store.state.config?.apiUrl) && !!bluetoothDropped(id)
-    if (openInFlight() || switchBusy(retry ? 'reconnect' : 'move')) return false
+    const action = this.radioAction(id)
+    if (openInFlight() || switchBusy(action)) return false
     const { move, finish } = this.startMove(id.toLowerCase(), 'ble')
-    move.controller.reconnect = retry
+    move.controller.reconnect = action === 'reconnect'
     try {
       await this.connectCloud(e, device, routeMode(id) === 'auto', false, move.controller)
       return !move.controller.signal.aborted
@@ -427,6 +433,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
         const device = bluetoothDeviceFor(id)
         // Back already, or the person chose another way or printer.
         if (!bluetoothDropped(id) || (this as unknown as { _isDestroyed?: boolean })._isDestroyed || !e || !device || !this.mayRemake(id)) return
+        if (holdForSetup('dropped', () => this.droppedId === id && this.onDropped(id), this.radioAction(id))) return
         if (!await this.retryRadio(id, e, device)) return
         if (!bluetoothDropped(id)) return
       }
@@ -510,6 +517,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (!at || at <= this.lastReturn || !sheet) return
     if (!sheet.choices.some(c => c.id === 'ble')) return
     if (!this.mayAutoRetry(sheet.id)) return
+    if (holdForSetup('radio', () => {
+      if (this.droppedId === sheet.id) this.onBluetoothBack(this.bluetoothBackAt)
+    }, this.radioAction(sheet.id))) return
     this.lastReturn = at
     this.tryBluetoothAgain(sheet.id, true)
   }
@@ -968,8 +978,11 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   autoTick () {
     autoRetry.current = null
     this.noticeClockGap(Date.now())
+    if (setupHolds()) return
+    const resumed = resumeAfterSetup(() => openInFlight() || openUnderWay() || this.retrying)
+    if (resumed) return resumed.catch(() => {})
     // No network on this device: nothing to probe. The 'online' event starts it again.
-    if (!networkState.online || setupHolds()) return
+    if (!networkState.online) return
     this.trackHeld()
     const id = this.autoId
     this.autoSeen = nextAutoSeen(this.autoSeen, {
@@ -1197,6 +1210,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   beforeDestroy () {
+    cancelSetupLook('radio')
+    cancelSetupLook('dropped')
     this.cancelRemake?.()
     this.moving?.cancel?.()
     autoRetry.current = null

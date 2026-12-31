@@ -194,6 +194,8 @@ it('KAN-15312: a wake or a timer cannot retry a saved socket over set-up, Try ag
   document.dispatchEvent(new Event('visibilitychange'))
   await vi.advanceTimersByTimeAsync(95000)
   expect(connect).not.toHaveBeenCalled()
+  expect(client.nextRetryAt).toBeNull()
+  expect(client.retryPending).toBe(true)
   client.retryNow()
   expect(connect).toHaveBeenCalledOnce()
   client.close()
@@ -232,4 +234,26 @@ it('KAN-15312: only the lost radio link of the printer underneath can be remade'
   expect(dial).not.toHaveBeenCalled()
   await vm.retryRadio(id, entry, device)
   expect(dial).toHaveBeenCalledWith(entry, device, true, false, expect.objectContaining({ reconnect: true }))
+})
+
+it('KAN-15312: a Bluetooth return held until the next look retries only once', async () => {
+  const vm = banner(true, true)
+  const retry = vi.spyOn(vm, 'tryBluetoothAgain').mockResolvedValue(undefined)
+  useBluetoothFor(id, fakePrinter().device)
+  vm.mayRemake = () => false
+  noteBluetoothDropped(id, 'lost')
+  await Vue.nextTick()
+  vm.radioOnAt = Date.now() + 1
+  await Vue.nextTick()
+  vm.radioOnAt++
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(retry).not.toHaveBeenCalled()
+  Object.assign(route, { name: 'Printers', path: '/', params: {} })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(retry).toHaveBeenCalledWith(id, true)
+  route.name = 'new-printer'
+  await vi.advanceTimersByTimeAsync(1000)
+  route.name = 'Printers'
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(retry).toHaveBeenCalledOnce()
 })

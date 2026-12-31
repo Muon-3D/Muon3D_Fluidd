@@ -92,6 +92,23 @@ it('tries the account route for the printer the page opened, when its own addres
   expect((boot.tryAccount.mock.calls as unknown as Array<[{ isCurrent: () => boolean }]>)[0][0].isCurrent()).toBe(true)
 })
 
+it.each([true, false])('KAN-15312: a local refusal waits for the window and rechecks local only = %s', async local => {
+  const { holdStopKey } = await import('@/services/muon-setup/stop-key')
+  const { resumeAfterSetup } = await import('@/services/muon-setup/connection')
+  const close = holdStopKey({ active: true, overPage: true, stop: vi.fn() })
+  try {
+    await load()
+    await resumeAfterSetup(() => false)
+    expect(boot.tryAccount).not.toHaveBeenCalled()
+  } finally {
+    close()
+  }
+  if (local) boot.held.add('ead9ead9')
+  await resumeAfterSetup(() => false)
+  await resumeAfterSetup(() => false)
+  expect(boot.tryAccount).toHaveBeenCalledTimes(local ? 0 : 1)
+})
+
 it('asks the printer who it is when the saved record has no id', async () => {
   boot.appInit.mockResolvedValue({ apiConfig: { socketUrl: '', apiUrl: 'http://192.168.1.9' }, localRefusal: true })
   boot.endpoint.mockResolvedValueOnce('ffff0000')
@@ -140,6 +157,18 @@ describe('the printer the page could not start on', () => {
   it('KAN-15312: the account returning during new printer set-up opens no deferred printer', async () => {
     await restore(false, true)
     expect(boot.openPrinterAt).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('KAN-15312: after leaving set-up restore once unless another printer opened = %s', async another => {
+    await restore(false, true)
+    if (another) boot.gen.value++
+    const { resumeAfterSetup } = await import('@/services/muon-setup/connection')
+    await resumeAfterSetup(() => true)
+    expect(boot.openPrinterAt).not.toHaveBeenCalled()
+    await resumeAfterSetup(() => false)
+    await resumeAfterSetup(() => false)
+    expect(boot.openPrinterAt).toHaveBeenCalledTimes(another ? 0 : 1)
+    if (!another) expect(boot.openPrinterAt).toHaveBeenCalledWith('newt-ead9')
   })
 
   it('is opened when nothing else was', async () => {

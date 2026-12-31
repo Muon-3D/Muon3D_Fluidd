@@ -342,7 +342,7 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
   const reopen = webTransportReopen()
   const working = onFallback(id)
   const opened = currentOpenGeneration()
-  const unchanged = () => live() && currentOpenGeneration() === opened && allowed() && !switchBusy()
+  const unchanged = () => live() && currentOpenGeneration() === opened && allowed()
   beginOpen()
   try {
     const moved = await connectInPlace({
@@ -351,7 +351,7 @@ async function switchOverWhenAnswered (o: ConnectInPlaceOptions, probe: Promise<
       switching: true,
       probe: Promise.resolve('reached'),
       isCurrent: unchanged,
-      mayTakeOver: unchanged
+      mayTakeOver: () => unchanged() && !switchBusy()
     })
     if (moved.ok) {
       forgetSlowName(zoned)

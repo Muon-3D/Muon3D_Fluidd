@@ -44,7 +44,7 @@ import { lanUntried, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { allowPlain, forgetPlain, hostName, plainChosen, plainKey, resumePlain } from '@/services/muon-cloud/plain-choice'
 import { insecureLine, whyNotSecure } from '@/services/muon-cloud/why-not-secure'
 import { noteHere, PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
-import { setupHolds } from '@/services/muon-setup/connection'
+import { cancelSetupLook, holdForSetup, setupHolds } from '@/services/muon-setup/connection'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { setActiveSlugSource, setForeignSlugSource, setPageWaitsSource } from '@/router/printerSlugSource'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
@@ -630,6 +630,7 @@ export function pendingNearbyRetries (): number {
 
 /** Drops the pending late-list retry for `slug`, if any (a printer removed, or one opened since). */
 export function cancelNearbyRetry (slug: string): void {
+  cancelSetupLook(`nearby:${slug}`)
   const stop = nearbyWatchers.get(slug)
   if (stop) stop()
 }
@@ -657,6 +658,8 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
   const open = () => {
     if (!isCurrent() || isActiveSlug(slug) || printerOnNow() !== before) return stop()
+    // The list arrived in time. Keep its answer past the watch timeout while set-up is open.
+    if (holdForSetup(`nearby:${slug}`, open)) return stop()
     // A stop, an upload or a command is under way, and not all of that can be watched: look again shortly.
     if (switchBusy()) {
       waiting = setTimeout(open, 500)
@@ -1375,9 +1378,14 @@ let openers: PrinterOpeners | null = null
  * `anyway`: the press was on "Connect anyway", the only consent to go without encryption (KAN-13413).
  */
 export async function openPrinterAt (slug: string, clicked = false, anyway = false): Promise<boolean> {
-  if (!clicked && setupHolds()) return false
+  if (!clicked && holdForSetup('navigation', () => {
+    if (pageRouter?.currentRoute.params.printer === slug && !isActiveSlug(slug)) openPrinterAt(slug).catch(() => {})
+  })) return false
   // Picked on its own page: that is reached already, and no later one is this pick's.
-  if (justPicked === slug && pageRouter?.currentRoute?.params?.printer === slug) justPicked = null
+  if (pageRouter?.currentRoute?.params?.printer === slug) {
+    if (justPicked === slug) justPicked = null
+    pressed = null
+  }
   if (isActiveSlug(slug)) {
     printerPagesState.missing = null
     backToOpen(slug)
@@ -1562,11 +1570,9 @@ function whenRouteListed (slug: string, find: () => { printerId: string, name: s
     if (nearbyWatchers.get(slug) === stop) nearbyWatchers.delete(slug)
   }
   nearbyWatchers.set(slug, stop)
-  unwatch = watcher.$watch(() => find()?.printerId ?? null, () => {
+  const look = () => {
     const found = find()
-    if (!found) return
-    stop()
-    if (!isCurrent() || isActiveSlug(slug)) return
+    if (!found || !isCurrent() || isActiveSlug(slug)) return
     beginOpen()
     openOverSecureName(found.printerId, found.name, isCurrent)
       .then(opened => {
@@ -1576,6 +1582,11 @@ function whenRouteListed (slug: string, find: () => { printerId: string, name: s
       })
       .catch(() => {})
       .finally(endOpen)
+  }
+  unwatch = watcher.$watch(() => find()?.printerId ?? null, id => {
+    if (!id) return
+    stop()
+    if (!holdForSetup(`nearby:${slug}`, look)) look()
   })
   const timer = setTimeout(stop, 60_000)
 }
@@ -1619,6 +1630,8 @@ const listedPrinter = (p: CloudNearbyPrinter): ListedPrinter =>
 const chosen = new Map<string, string>()
 /** The address picked since the last page change: the page that comes next is that pick's. */
 let justPicked: string | null = null
+// A restored pick is not a press. Only a page taken by hand can open through a window.
+let pressed: string | null = null
 /** Counts the picks, so that a page that was not reached takes back its own and no later one. */
 let pickTurn = 0
 
@@ -1759,7 +1772,10 @@ function whenListed (slug: string): void {
   const unwatch = watcher.$watch(news, now => {
     if (!now.includes('true')) return
     stopListed()
-    if (stillHere()) openPrinterAt(slug).catch(() => {})
+    const look = () => {
+      if (stillHere()) openPrinterAt(slug).catch(() => {})
+    }
+    if (!holdForSetup('listed', () => news().includes('true') && look())) look()
   })
   const until = Date.now() + LIST_FOR_MS
   const again = setInterval(() => {
@@ -1899,8 +1915,10 @@ export function pageOf (o: PickedPrinter): PrinterPage {
       const before = pickTurn
       pick()
       mine = pickTurn === before ? 0 : pickTurn
+      if (setupHolds()) pressed = slug
     },
     missed: error => {
+      if (pressed === slug && (!mine || mine === pickTurn)) pressed = null
       // Sent on to a sign-in, the person is still on the way; and what was picked since is not this one's to take back.
       if (!mine || mine !== pickTurn || isNavigationFailure(error, NavigationFailureType.redirected)) return
       holdPick(slug, null)
@@ -1939,7 +1957,7 @@ export function pageForPrinter (o: PickedPrinter): string {
 /** The person picked one of several printers of a name. */
 export function openChosen (slug: string, printerId: string): Promise<boolean> {
   pickPrinter(slug, printerId)
-  return openPrinterAt(slug, true)
+  return openPrinterAt(slug, setupHolds())
 }
 
 /**
@@ -1989,6 +2007,8 @@ export function installPrinterPages (router: VueRouter, how: PrinterOpeners): vo
     const slug = to.params.printer
     // From another page to All printers, by the rail, the header, the switcher or Back: no open takes the person away again.
     if (to.path === '/' && from?.path && from.path !== '/') noteAllPrinters()
+    const clicked = pressed === slug && setupHolds()
+    pressed = null
     landedOn(to, from?.params?.printer)
     if (onPage.slug !== slug) keepOnPage('', null)
     const left = from?.params?.printer
@@ -1999,7 +2019,7 @@ export function installPrinterPages (router: VueRouter, how: PrinterOpeners): vo
       saidElsewhere = null
     }
     if (slug && slug !== from?.params?.printer && isActiveSlug(slug)) backToOpen(slug)
-    if (slug && !isActiveSlug(slug)) openPrinterAt(slug, !!from?.name && slug !== left).catch(() => {})
+    if (slug && !isActiveSlug(slug)) openPrinterAt(slug, clicked).catch(() => {})
     // A page that landed on the address made before the printer said who it
     // is (a bare /slice redirected while the identity was in flight) is
     // corrected as soon as it lands, or when the identity arrives (init.ts).

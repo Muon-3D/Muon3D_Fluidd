@@ -22,6 +22,7 @@ import {
   MANAGED_API_URL
 } from '@/services/muon-cloud/activate'
 import { tryLocalUpgrade } from '@/services/muon-cloud/auto-local'
+import { setupHolds } from '@/services/muon-setup/connection'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { isWebTransportApiUrl, WT_API_URL } from '@/services/muon-cloud/origin'
 import {
@@ -1387,7 +1388,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     this.notice = null
     this.routeProblem = null
     this.$emit('click')
-    if (this.$route?.params?.printer === slug) openPrinterAt(slug, true).catch(() => {})
+    if (this.$route?.params?.printer === slug) openPrinterAt(slug, setupHolds()).catch(() => {})
     else this.$router.push(printerPath(slug)).catch(page.missed)
     return true
   }

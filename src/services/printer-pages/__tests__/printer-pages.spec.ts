@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { resumeAfterSetup } from '@/services/muon-setup/connection'
+import { holdStopKey } from '@/services/muon-setup/stop-key'
 import type VueRouter from 'vue-router'
 import type { InstanceConfig } from '@/store/config/types'
 import store from '@/store'
@@ -17,6 +19,7 @@ import {
   isPrintersOwnPage,
   learnActiveIdentity,
   openPrinterAt,
+  pageOf,
   pickTarget,
   ownPageHome,
   preferSavedPrinterFor,
@@ -62,6 +65,32 @@ describe("a saved printer's slug", () => {
   it('is its name and a hash of its address otherwise', () => {
     expect(slugForInstance(instance('http://192.168.1.20', { name: 'Voron' }))).toMatch(/^voron-[a-z0-9]{4}$/)
   })
+})
+
+it.each(['press', 'redirect', 'left'])('KAN-15312: only a press opens through a window, navigation by %s', async how => {
+  const saved = instance('https://printer.local', { name: 'Walnut' })
+  const previous = store.state
+  store.replaceState({ ...previous, config: { ...previous.config, instances: [saved], apiUrl: '' } })
+  const afterEach = vi.fn()
+  const currentRoute = { params: { printer: '' } }
+  const activateLocalPrinter = vi.fn(async () => true)
+  installPrinterPages({ afterEach, currentRoute } as unknown as VueRouter, { activateLocalPrinter, activateCloudPrinter: vi.fn() })
+  const close = holdStopKey({ active: true, overPage: true, stop: vi.fn() })
+  try {
+    const page = pageOf({ id: null, name: saved.name, instance: saved })
+    if (how === 'press') page.take()
+    currentRoute.params.printer = page.slug
+    afterEach.mock.calls[0][0](currentRoute, { name: 'Printers', params: {} })
+    expect(activateLocalPrinter).toHaveBeenCalledTimes(how === 'press' ? 1 : 0)
+    if (how === 'left') currentRoute.params.printer = 'other'
+    close()
+    await resumeAfterSetup(() => false)
+    await resumeAfterSetup(() => false)
+    expect(activateLocalPrinter).toHaveBeenCalledTimes(how === 'left' ? 0 : 1)
+  } finally {
+    close()
+    store.replaceState(previous)
+  }
 })
 
 describe('opening a foreign printer', () => {

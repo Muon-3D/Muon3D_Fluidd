@@ -2,6 +2,8 @@
  * @vitest-environment-options { "url": "https://control.e2e.test/" }
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { holdStopKey } from '@/services/muon-setup/stop-key'
+import { resumeAfterSetup } from '@/services/muon-setup/connection'
 import store from '@/store'
 import { cloudApi, storeToken, type NearbyAnswer } from '@/services/muon-cloud/api'
 import { discoveryState, NEARBY_WAIT_MS, refreshCloudNearby } from '@/services/muon-cloud/discovery'
@@ -137,6 +139,28 @@ for (const [way, listed] of [['secure name', row], ['WebTransport', wt]] as cons
     expect(direct).not.toHaveBeenCalled()
   })
 }
+
+it.each(['here', 'left', 'removed'])('KAN-15312: a late WebTransport listing waits through set-up, printer %s', async state => {
+  const answer = slow()
+  const opening = openPrinterAt(slug)
+  await paint()
+  await vi.advanceTimersByTimeAsync(NEARBY_WAIT_MS)
+  expect(await opening).toBe(false)
+  const close = holdStopKey({ active: true, overPage: true, stop: vi.fn() })
+  try {
+    answer({ printers: [wt] })
+    await vi.advanceTimersByTimeAsync(65000)
+    expect(connect).not.toHaveBeenCalled()
+    if (state === 'left') route.params.printer = 'other'
+    if (state === 'removed') cancelNearbyRetry(slug)
+  } finally {
+    close()
+  }
+  await resumeAfterSetup(() => false)
+  await tick()
+  await resumeAfterSetup(() => false)
+  expect(connect).toHaveBeenCalledTimes(state === 'here' ? 1 : 0)
+})
 
 it('KAN-14760: leaving the page during the read prevents a late open or explanation', async () => {
   const answer = slow()

@@ -5,6 +5,8 @@
  * securely on this network. Only the printer (the WebTransport dial, its certificate check) and the page's two openers
  * are stood in for; the order, the list and the gate on `ws://` are the real ones.
  */
+import Vue from 'vue'
+import { running } from '@/services/control/stop-running'
 import { holdStopKey } from '@/services/muon-setup/stop-key'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -37,9 +39,10 @@ vi.mock('../iroh', async (orig) => ({
   })
 }))
 
-const opened = vi.hoisted(() => ({ lan: vi.fn(), local: vi.fn() }))
+const opened = vi.hoisted(() => ({ lan: vi.fn(), local: vi.fn(), reopen: vi.fn() }))
 vi.mock('../activate', async (orig) => ({
   ...(await orig<object>()),
+  webTransportReopen: () => opened.reopen,
   activateWebTransportPrinter: opened.lan,
   activateLocalPrinter: opened.local
 }))
@@ -299,6 +302,46 @@ describe('consent and a slow or late answer', () => {
     expect(printerPagesState.notOpened?.action).toBe('Connect anyway')
     store.state.config.instances = []
   }, 20000)
+
+  it.each(['stop', 'upload', 'console command'])('KAN-15312: a failed late move during %s activity returns to WebTransport', async work => {
+    vi.useFakeTimers()
+    const socket = Vue.$socket
+    const press = {}
+    const setAddress = (apiUrl: string) => store.commit('config/setInitApiConfig', { apiUrl, socketUrl: '' })
+    opened.reopen.mockReset().mockImplementation(async () => setAddress(WT_API_URL))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"result":{}}'))
+      .mockImplementationOnce(async () => {
+        await new Promise(resolve => setTimeout(resolve, 1500))
+        return new Response('{"result":{}}')
+      }))
+    opened.lan.mockImplementation(async () => {
+      setAddress(WT_API_URL)
+      localSession.instance = { name: 'Elm', apiUrl: WT_API_URL, socketUrl: 'x', active: true, endpointId: 'p1' }
+      return true
+    })
+    opened.local.mockImplementation(async () => {
+      setAddress('')
+      if (work === 'stop') running.add(press)
+      if (work === 'upload') store.commit('files/setUpdateFileUpload', { filepath: 'test' })
+      if (work === 'console command') Vue.$socket = { requests: [{ method: 'printer.gcode.script' }] } as never
+      return false
+    })
+    try {
+      const first = open()
+      await vi.advanceTimersByTimeAsync(15000)
+      expect(await first).toEqual({ ok: true })
+      expect(opened.local).toHaveBeenCalledOnce()
+      expect(opened.reopen).toHaveBeenCalledOnce()
+      expect(store.state.config.apiUrl).toBe(WT_API_URL)
+    } finally {
+      running.delete(press)
+      if (work === 'upload') store.commit('files/setRemoveFileUpload', 'test')
+      Vue.$socket = socket
+      localSession.instance = null
+      setAddress('')
+      vi.useRealTimers()
+    }
+  })
 
   it('a name that was only slow takes the printer back once it answers twice, never while busy', async () => {
     let calls = 0

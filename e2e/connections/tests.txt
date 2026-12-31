@@ -272,6 +272,10 @@ e2e/control/zz-last/route-hold.spec.ts :: Connect via cloud from the sheet moves
 e2e/control/zz-last/route-hold.spec.ts :: Try Bluetooth again that fails leaves the sheet and its choices, never a dead end
 e2e/control/zz-last/route-hold.spec.ts :: a permission refusal never moves the chosen route
 e2e/control/zz-last/route-hold.spec.ts :: plain Connect goes cloud before Bluetooth, fails over to Bluetooth, and returns to cloud, then to the local network
+src/__tests__/App.reopen-14952.spec.ts :: KAN-15312: the printer under set-up reconnects on network return without a pending retry
+src/__tests__/App.reopen-14952.spec.ts :: opens the printer again and clears the line
+src/__tests__/main-page-load-refusal.spec.ts :: KAN-15312: a local refusal waits for the window and rechecks local only = %s
+src/__tests__/main-page-load-refusal.spec.ts :: KAN-15312: after leaving set-up restore once unless another printer opened = %s
 src/__tests__/main-page-load-refusal.spec.ts :: KAN-15312: the account returning during new printer set-up opens no deferred printer
 src/__tests__/main-page-load-refusal.spec.ts :: asks the printer who it is when the saved record has no id
 src/__tests__/main-page-load-refusal.spec.ts :: does not touch the account when nothing was refused
@@ -478,6 +482,7 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a %s duri
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a dropped name and a %s answer on the open page
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a silent stop socket reconnects to the relay, and the next trial costs it nothing
 src/components/layout/__tests__/setup-open.spec.ts :: KAN-15312: 95 seconds typing on a new printer, another printer saved = %s
+src/components/layout/__tests__/setup-open.spec.ts :: KAN-15312: a Bluetooth return held until the next look retries only once
 src/components/layout/__tests__/setup-open.spec.ts :: KAN-15312: a Bluetooth window keeps the page socket and its own retry after a loss
 src/components/layout/__tests__/setup-open.spec.ts :: KAN-15312: a wake or a timer cannot retry a saved socket over set-up, Try again can
 src/components/layout/__tests__/setup-open.spec.ts :: KAN-15312: a window over the list holds a move already checking identity
@@ -512,6 +517,10 @@ src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: several a
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: shows while the secure ways are still at work, and covers nothing else
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: shows without the internet, which is a reason of its own; not without any network
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: with nothing more than the reason known, "Try again" stays, and no button without words
+src/components/muon-cloud/__tests__/PrinterOpening.online.spec.ts :: KAN-15312: recheck presence after set-up closes, printer %s
+src/components/muon-cloud/__tests__/PrinterOpening.online.spec.ts :: clears the error and opens the printer again, every time it is pressed
+src/components/muon-cloud/__tests__/PrinterOpening.online.spec.ts :: does not retry while it stays offline, or when there is no error
+src/components/muon-cloud/__tests__/PrinterOpening.online.spec.ts :: opens it again when the list says online, once
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14831: an unconfirmed listing has no LAN badge or Offline caption and keeps its stop first
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: an active card rechecks the live pause at dispatch
 src/components/printers/__tests__/HomeCard.spec.ts :: KAN-14835: keeps old %s readings and controls together
@@ -1553,6 +1562,7 @@ src/services/muon-cloud/__tests__/account-switch.spec.ts :: does not publish a l
 src/services/muon-cloud/__tests__/account-switch.spec.ts :: does not resume an unfinished sign-in after sign-out
 src/services/muon-cloud/__tests__/account-switch.spec.ts :: forgets on sign-out which printer the pages of this tab were of
 src/services/muon-cloud/__tests__/account-switch.spec.ts :: never stores a late successful refresh after sign-out, next account: %s
+src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: KAN-15312: a WebTransport reopen preserves the window only for the same printer
 src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: a printer that wants Moonraker's own login is not opened: it cannot be signed in to over this session
 src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: a session that comes up after another printer was opened is closed, never bound
 src/services/muon-cloud/__tests__/activate-web-transport.spec.ts :: an open replaced while the printer loads closes its session and adopts no socket
@@ -2304,6 +2314,7 @@ src/services/muon-cloud/__tests__/ways-in.spec.ts :: on an iPhone: the account, 
 src/services/muon-cloud/__tests__/ways-in.spec.ts :: private addresses and one printer's own .local name, once each; nothing public, shared or the hotspot
 src/services/muon-cloud/__tests__/ways-in.spec.ts :: the laptop's record: a stale address and no .local name still gives the name, and where the service lists it
 src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: 10. does not break into an action sent over HTTP, checked again at the last moment
+src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: KAN-15312: a failed late move during %s activity returns to WebTransport
 src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a browser without WebTransport is as before
 src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a client build without the call opens nothing, and the plain way waits for the person as for every printer (KAN-13413)
 src/services/muon-cloud/__tests__/wt-open-paths.spec.ts :: a hash the printer does not have opens nothing
@@ -2549,6 +2560,7 @@ src/services/printer-pages/__tests__/page-target.spec.ts :: without a key, forgo
 src/services/printer-pages/__tests__/page-target.spec.ts :: without a key, forgotten: one saved here as another printer names itself at the address during the press, and nothing is sent there
 src/services/printer-pages/__tests__/page-target.spec.ts :: without a key: an entry that held its key before is not this one with a new key
 src/services/printer-pages/__tests__/page-target.spec.ts :: without it, a stop on the older one’s page says that another printer is there
+src/services/printer-pages/__tests__/printer-pages.spec.ts :: KAN-15312: only a press opens through a window, navigation by %s
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: asks for its own login once it is on and wants one
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: asks nothing before it is on, while unreachable, or once signed in
 src/services/printer-pages/__tests__/printer-pages.spec.ts :: comes from its .local name, once Fluidd has seen it
@@ -2615,6 +2627,7 @@ src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: th
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: the first empty answer does not rule out a WebTransport way still being read
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: unusable WebTransport is explained at once without promising another answer
 src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-14760: while the secure name hangs the page names the attempt and a next step immediately
+src/services/printer-pages/__tests__/saved-nearby-14760.spec.ts :: KAN-15312: a late WebTransport listing waits through set-up, printer %s
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" does not wait for it, and its later failure changes nothing
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" ends the open over Muon3D at the press; one that is open by then stays
 src/services/printer-pages/__tests__/secure-or-say-why.spec.ts :: "Connect anyway" opens it at once; "Try again" never does

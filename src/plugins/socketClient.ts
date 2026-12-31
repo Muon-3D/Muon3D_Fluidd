@@ -549,7 +549,7 @@ export class WebSocketClient {
     const retry = () => {
       // Keep one waiting retry available to Try again, without advancing the backoff.
       if (this.holdRetry?.()) {
-        this.retryAt = Date.now() + 1000
+        this.retryAt = null
         this.retryTimer = setTimeout(retry, 1000)
         return
       }
@@ -592,7 +592,7 @@ export class WebSocketClient {
 
   /** When the waiting try to reconnect runs (Date.now() ms), or null when none is waiting. */
   get nextRetryAt (): number | null {
-    return this.retryAt
+    return this.holdRetry?.() ? null : this.retryAt
   }
 
   /** Whether a try to reconnect is waiting for its turn. */

@@ -415,7 +415,7 @@ import PrinterRouteProblem from './PrinterRouteProblem.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
 import { activationState } from '@/services/muon-cloud/activate'
-import { setupHolds } from '@/services/muon-setup/connection'
+import { cancelSetupLook, holdForSetup } from '@/services/muon-setup/connection'
 import { retryAuto } from '@/services/muon-cloud/route-choice'
 import { cloudState } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
@@ -591,6 +591,7 @@ export default class PrinterOpening extends Vue {
   }
 
   beforeDestroy () {
+    cancelSetupLook(this)
     if (this.longTimer) clearTimeout(this.longTimer)
     openingStands.now = false
   }
@@ -778,7 +779,11 @@ export default class PrinterOpening extends Vue {
    */
   @Watch('presence')
   onPresence (now: CloudPresence, was: CloudPresence) {
-    if (now !== 'online' || was === 'online' || setupHolds()) return
+    if (now !== 'online' || was === 'online') return
+    const slug = this.slug
+    if (holdForSetup(this, () => {
+      if (this.slug === slug) this.onPresence(this.presence, was)
+    })) return
     if (!this.error || this.pairingOffer || resolveSlug(this.slug)?.kind !== 'cloud') return
     activationState.error = null
     openPrinterAt(this.slug).catch(() => {})

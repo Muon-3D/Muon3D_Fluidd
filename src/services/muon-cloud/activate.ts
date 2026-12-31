@@ -459,6 +459,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
           endRights(printerId)
           if (candidate && overBluetooth) mineRights = followRights(printerId, candidate)
         }
+        const reconnect = current?.printerId === printerId && !webTransportOpen
         if (o.answerFirst || o.move) forgetLocalUnlessHeld()
         Vue.$socket?.releaseTransportSocket(true)
         await releaseCurrent(printerId)
@@ -477,7 +478,7 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
         }
         await step('the page loads the printer', heardOnly(appInit(instance, store.state.config.hostConfig, {
           isCurrent: () => !superseded(),
-          keepSetup: o.move?.reconnect && setupHolds()
+          keepSetup: (reconnect || o.move?.reconnect) && setupHolds()
         })))
         if (superseded()) throw new SwitchSuperseded()
 
@@ -929,6 +930,7 @@ async function openLanPrinter (
         if (!await stopsOver(() => !superseded())) throw superseded() ? new SwitchSuperseded() : new Error(STOP_STILL_SENT)
         if (o.mayTakeOver && !o.mayTakeOver()) throw new SwitchSuperseded()
       }
+      const reconnect = webTransportOpen?.printerId === o.printerId
       if (o.move) o.move.taken = true
       Vue.$socket?.releaseTransportSocket(true)
       if (wantsBluetoothFor(o.printerId)) {
@@ -956,7 +958,10 @@ async function openLanPrinter (
       }
       // `temporary` here is the list's: opened from "found", not kept. The store never saves one of these.
       localSession.instance = { ...instance, ...(o.temporary ? { temporary: true } : {}) }
-      const config = await appInit({ ...instance, temporary: true } as InstanceConfig, store.state.config.hostConfig, { isCurrent: () => !superseded() })
+      const config = await appInit({ ...instance, temporary: true } as InstanceConfig, store.state.config.hostConfig, {
+        isCurrent: () => !superseded(),
+        keepSetup: reconnect && setupHolds()
+      })
       if (superseded()) throw new SwitchSuperseded()
       if (!config.apiConnected) {
         // The printer's own 403 carried no Muon3D session: the caller tries the account (KAN-12536).

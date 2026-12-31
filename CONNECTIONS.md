@@ -249,6 +249,9 @@ printer before trusting it. This page says what holds that, and what to do when 
     clear the Wi-Fi password being entered. A printer page behind the window keeps its connection and reconnects on
     the same way after a loss. A press still works, including Try again and the stop. The next ordinary tick after
     leaving set-up can search once. Missed ticks do not accumulate.
+    The banner checks held account, list, page and radio events once, against the current printer and page.
+    Auto waits even over a printing printer. It resumes choosing between LAN, relay and Bluetooth when the window closes.
+    A press starts at once. If a window opens during it, a later change of connection can still be refused.
 
 ## The ways
 
@@ -343,6 +346,9 @@ None at the moment.
 
 Newest first.
 
+- KAN-15312 adds coverage for account and presence replies, late lists, radio returns and the network returning
+  without a waiting retry. The page must return to WebTransport after a failed move even during a stop, upload
+  or console command. A router redirect alone must never count as pressing Open.
 - KAN-15312, `wt-open-paths.spec.ts`, “a name that was only slow takes the printer back once it answers twice, never while busy”
   still requires the same address, printer, two answers and waits. The opener now also receives a check before releasing
   WebTransport. The test requires it to allow the move, hold it while a Bluetooth set-up window is open, and allow it

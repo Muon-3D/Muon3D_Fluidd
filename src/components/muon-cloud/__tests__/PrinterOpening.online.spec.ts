@@ -3,6 +3,8 @@ import { createLocalVue, shallowMount } from '@vue/test-utils'
 import Vue from 'vue'
 import Vuetify from 'vuetify'
 
+import { holdStopKey } from '@/services/muon-setup/stop-key'
+import { resumeAfterSetup } from '@/services/muon-setup/connection'
 import PrinterOpening from '../PrinterOpening.vue'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -30,6 +32,25 @@ describe('PrinterOpening: the printer comes online (KAN-3783)', () => {
     activationState.switching = null
     activationState.pairing = null
     activationState.error = 'Printer is offline'
+  })
+
+  it.each(['online', 'offline', 'left'])('KAN-15312: recheck presence after set-up closes, printer %s', async state => {
+    const wrapper = shallowMount(PrinterOpening, { localVue, vuetify: new Vuetify(), propsData: { slug: 'boxwood-367a' } })
+    const close = holdStopKey({ active: true, overPage: true, stop: vi.fn() })
+    try {
+      cloudState.printers = [printer(true)] as never
+      await Vue.nextTick()
+      expect(openPrinterAt).not.toHaveBeenCalled()
+      if (state === 'left') wrapper.destroy()
+      if (state === 'offline') cloudState.printers = [printer(false)] as never
+      await Vue.nextTick()
+    } finally {
+      close()
+    }
+    await resumeAfterSetup(() => false)
+    await resumeAfterSetup(() => false)
+    expect(openPrinterAt).toHaveBeenCalledTimes(state === 'online' ? 1 : 0)
+    wrapper.destroy()
   })
 
   it('opens it again when the list says online, once', async () => {

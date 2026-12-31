@@ -22,7 +22,7 @@ import vuetify from './plugins/vuetify'
 import VueMeta from 'vue-meta'
 
 // Init.
-import { setupHolds } from './services/muon-setup/connection'
+import { holdForSetup, setupHolds } from './services/muon-setup/connection'
 import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
 import { observeDeletionState } from './services/muon-cloud/deletion'
@@ -223,8 +223,11 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
           await loadForeignRecords(() => {
             import('./services/foreign-printers/live').then(live => live.connectLate()).catch(() => {})
             // An address that named one of them was waiting for it.
-            const wanted = router.currentRoute?.params?.printer
-            if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
+            const look = () => {
+              const wanted = router.currentRoute?.params?.printer
+              if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
+            }
+            if (!holdForSetup('records', look)) look()
           }, undefined, savedPrinters())
         }
       } catch (e) {
@@ -288,8 +291,12 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
         // before anything below reads the current route.
         if (returnTo && returnTo !== '/' && stayed()) await router.replace(returnTo).catch(() => {})
 
-        // The account can finish restoring after someone has begun set-up.
-        if (setupHolds() || router.currentRoute.name === 'type') return
+        return restore()
+      }))
+
+      // The account can finish restoring after someone has begun set-up.
+      async function restore () {
+        if (holdForSetup('account', restore) || router.currentRoute.name === 'type') return
 
         // KAN-12618: the printer's own address refused the page's first request, which carried no Muon3D session: that is
         // no "no access". The account's printers are known now, so it is tried at once when the account holds it online.
@@ -297,9 +304,15 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
         if (config.localRefusal) {
           const id = loadedId ?? await connectedEndpointId()
           const { routeMode } = await import('./services/muon-cloud/route-choice')
-          if (!setupHolds() && !(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
+          if (holdForSetup('account', restore)) return
+          if (!(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
         }
 
+        return openPage()
+      }
+
+      async function openPage () {
+        if (holdForSetup('page', openPage)) return
         // KAN-12763: the last printer, left to its page because its secure name did not answer, is opened from any address.
         // Not once the person has opened something else while the account was restoring: that open stands.
         const last = deferred.printer && currentOpenGeneration() === loadGeneration ? deferred.printer : null
@@ -312,10 +325,11 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
           // click away. The shared name (muon3d.local) and the console show
           // every printer.
           await learnActiveIdentity()
+          if (holdForSetup('page', openPage)) return
           const slug = activeSlug()
           if (slug && !holdsFirstPage(store.state.config.apiUrl) && stayed() && router.currentRoute.name === 'Printers') router.replace(`/${slug}`).catch(() => {})
         }
-      }))
+      }
     })
     .catch((e) => {
       // A failed host read has already had its one fallback.
