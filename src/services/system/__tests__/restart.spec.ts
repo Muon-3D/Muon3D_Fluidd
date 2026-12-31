@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, type GoingOn
+  RESTART_ROWS, askOnSystemPage, atPrinterLine, openPrinterKey, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, type GoingOn
 } from '../restart'
 import { RESTART_WORDS } from '../printer-restart'
 
@@ -149,14 +149,14 @@ describe('a restart asked for outside the System page (KAN-13065)', () => {
     expect(takeAsked(walnut, 2000)).toBe('computer')
     expect(takeAsked(walnut, 2000)).toBeNull()
     askOnSystemPage('shutdown', 'walnut', 1000)
-    expect(takeAsked(walnut, 12_000)).toBeNull()
+    expect(takeAsked(walnut, 12_000)).toBe('late')
     expect(takeAsked(walnut, 1001)).toBeNull()
     // Meant for one printer: with another one open it is dropped, not kept for later.
     askOnSystemPage('shutdown', 'boxwood', 1000)
-    expect(takeAsked(walnut, 1001)).toBeNull()
+    expect(takeAsked(walnut, 1001)).toBe('another')
     expect(takeAsked(slug => slug === 'boxwood', 1002)).toBeNull()
     askOnSystemPage('shutdown', null, 1000)
-    expect(takeAsked(() => true, 1001)).toBeNull()
+    expect(takeAsked(() => true, 1001)).toBe('another')
   })
 })
 
@@ -194,5 +194,50 @@ describe('a restart the printer refuses over this connection (KAN-13070)', () =>
     expect(hostPower.refusedOn).toBeNull()
     syncHostRefusal(bluetooth)
     expect(hostPower.refusedOn).toBeNull()
+  })
+})
+
+describe('a restart asked for before the printer has a name (KAN-15204)', () => {
+  const none = () => true
+  const AT = 'http://192.168.1.20'
+  const AWAY = 'https://muon-cloud.invalid'
+  const NEAR = 'https://muon-wt.invalid'
+
+  it('is taken up by the page of the same connection, once', () => {
+    askOnSystemPage('klipper', null, 1000, openPrinterKey(AT, null, null))
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null))).toBe('klipper')
+    expect(takeAsked(none, 1002, AT)).toBeNull()
+  })
+
+  it.each([
+    ['another address', AT, 'http://192.168.1.21'],
+    ['another printer through Muon3D', `${AWAY}|hazel`, `${AWAY}|oak`],
+    ['a page that knows no printer', AT, null]
+  ])('is not taken up for %s', (_, asked, open) => {
+    askOnSystemPage('klipper', null, 1000, asked)
+    expect(takeAsked(none, 1001, open)).toBe('another')
+  })
+
+  it('is not taken up by another printer that has taken the same address meanwhile', () => {
+    askOnSystemPage('klipper', null, 1000, openPrinterKey(AT, null, null, 'hazel'))
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null, 'oak'))).toBe('another')
+    askOnSystemPage('klipper', null, 1000, openPrinterKey(AT, null, null, 'hazel'))
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null))).toBe('another')
+  })
+
+  it('is taken up where the id was not known yet when it was asked for, and has been learned since', () => {
+    askOnSystemPage('boards', null, 1000, openPrinterKey(AT, null, null))
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null, 'hazel'))).toBe('boards')
+  })
+
+  it('knows the open printer by its address, or by its id behind a placeholder', () => {
+    expect(openPrinterKey(AT, null, null)).toBe(AT)
+    expect(openPrinterKey(AT, null, null, 'hazel')).toBe(`${AT}|hazel`)
+    expect(openPrinterKey(AWAY, 'hazel', 'oak')).toBe(`${AWAY}|hazel`)
+    expect(openPrinterKey(NEAR, 'hazel', 'oak')).toBe(`${NEAR}|oak`)
+  })
+
+  it.each([['', 'hazel', 'oak'], [undefined, 'hazel', 'oak'], [AWAY, null, 'oak'], [NEAR, 'hazel', undefined]] as const)('is not certain of the printer at %s (%#)', (apiUrl, cloudId, wtId) => {
+    expect(openPrinterKey(apiUrl, cloudId, wtId)).toBeNull()
   })
 })

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import QuickActionsMenu from '../QuickActionsMenu.vue'
 import { takeAsked } from '@/services/system/restart'
+// Fetched at the press by the menu; here already, so that a press is answered within the test's own wait.
+import '@/services/system/lead'
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))
@@ -183,22 +185,26 @@ describe('restart', () => {
   const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
   it('KAN-15200: while the printer is busy it leads to the System page\'s question, and sends nothing', async () => {
-    const push = vi.fn(async () => undefined)
+    const currentRoute = { path: '/' }
+    const push = vi.fn(async (path: string) => { currentRoute.path = path })
     const w = show({ busy: () => true, printLocked: () => true, commandControlAvailable: () => true, restartRefusal: () => 'Not sent. Wait until the printer has finished and is no longer paused or busy.' })
-    Object.defineProperty(w.vm, '$router', { value: { push } })
+    Object.defineProperty(w.vm, '$router', { value: { push, currentRoute } })
     expect(w.find('[data-tid="quick-restart-reason"]').exists()).toBe(false)
     await item(w, 'restart').trigger('click')
+    await vi.dynamicImportSettled()
     await flush()
     expect(push).toHaveBeenCalledWith(expect.stringMatching(/\/system$/))
     expect(takeAsked(slug => slug === 'walnut')).toBe('klipper')
     expect(calls.sendTypedGcode).not.toHaveBeenCalled()
   })
 
-  it('KAN-15200: hot, though not busy: the same', async () => {
-    const push = vi.fn(async () => undefined)
-    const w = show({ commandControlAvailable: () => true, printerHot: () => true })
-    Object.defineProperty(w.vm, '$router', { value: { push } })
+  it('KAN-15204: at rest: the same', async () => {
+    const currentRoute = { path: '/' }
+    const push = vi.fn(async (path: string) => { currentRoute.path = path })
+    const w = show({ commandControlAvailable: () => true })
+    Object.defineProperty(w.vm, '$router', { value: { push, currentRoute } })
     await item(w, 'restart').trigger('click')
+    await vi.dynamicImportSettled()
     await flush()
     expect(push).toHaveBeenCalledWith(expect.stringMatching(/\/system$/))
     expect(takeAsked(() => true)).toBe('klipper')
@@ -210,6 +216,7 @@ describe('restart', () => {
     const w = show({}, vi.fn(async (): Promise<boolean> => true))
     ;(w.vm as unknown as { commandRefusal: string }).commandRefusal = 'Not sent. Klipper is not connected.'
     await item(w, 'restart').trigger('click')
+    await vi.dynamicImportSettled()
     await flush()
     expect(flash).toHaveBeenCalledWith('Not sent. Klipper is not connected.', expect.objectContaining({ type: 'error' }))
   })
@@ -218,6 +225,7 @@ describe('restart', () => {
     calls.sendTypedGcode.mockResolvedValueOnce(true)
     const w = show()
     await item(w, 'restart').trigger('click')
+    await vi.dynamicImportSettled()
     await flush()
     expect(flash).not.toHaveBeenCalled()
   })

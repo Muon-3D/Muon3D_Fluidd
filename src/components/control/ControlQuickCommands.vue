@@ -213,7 +213,7 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
   }
 
   get restarts () {
-    // Being busy is no reason: it is asked about on the System page.
+    // The printer's state is no reason: a restart is asked about on the System page.
     return RESTART_COMMANDS.map(r => ({ ...r, reason: this.restartAsksOnSystem ? '' : restartReason(this.restartRefusal) }))
   }
 
@@ -223,10 +223,13 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
     this.run(c.macro)
   }
 
-  restartWith (r: { name: string, reason: string }) {
+  async restartWith (r: { name: string, reason: string }) {
     if (r.reason) return
-    if (this.restartAsksOnSystem) return leadToSystem(this.$router, 'boards')
-    this.sendTypedGcode(r.name)
+    if (!this.restartAsksOnSystem) {
+      this.sendTypedGcode(r.name)
+      return
+    }
+    this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, 'boards')
   }
 
   get arrangeLink (): string {

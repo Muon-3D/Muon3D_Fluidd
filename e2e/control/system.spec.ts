@@ -569,6 +569,8 @@ test.describe('System', () => {
     await ok(page)
     const run = page.getByTestId('system-run-shutdown')
     await expect(run).toHaveAttribute('data-phase', 'cooling')
+    // The row is scrolled to 600 ms after the yes, and takes presses a moment after that.
+    await settle(page)
     await settle(page)
     await page.getByTestId('system-reboot').click()
     printer.report({ ...printer.state.status, extruder: { temperature: 40, target: 0 } })
@@ -621,7 +623,9 @@ test.describe('System', () => {
     await expect(dialog(page)).toBeVisible()
     printer.state.dropOn['server.info'] = true
     await ok(page)
+    await expect(page.getByTestId('system-checking')).toHaveText('Asking the printer…')
     await expect(page.getByText(/Control can't reach .+, so nothing was sent\. Try again when it answers\./)).toBeVisible()
+    await expect(page.getByTestId('system-checking')).toHaveCount(0)
     expect(sent(printer)).toEqual([])
     // It answers again: the yes is over.
     delete printer.state.dropOn['server.info']
@@ -651,6 +655,7 @@ test.describe('System', () => {
     await page.getByTestId('system-shutdown').click()
     await ok(page)
     await settle(page)
+    await settle(page)
     await page.getByTestId('system-shutdown-now').click()
     await expect(dialog(page)).toContainText("The printer is busy. What it's doing now stops.")
     await expect(page.getByTestId('system-question-no')).toHaveText('Keep waiting')
@@ -678,6 +683,108 @@ test.describe('System', () => {
     await expect(no).toBeFocused()
     await cancel(page)
     expect(sent(printer)).toEqual([])
+  })
+
+  /** Seen and reachable: between the top bar and the tab bar, nothing lying over it. */
+  const clear = (page: import('@playwright/test').Page, tids: string[]) => page.evaluate(tids => tids.filter(tid => {
+    const el = document.querySelector(`[data-tid=${tid}]`)!
+    const box = el.getBoundingClientRect()
+    return ![box.top + 2, box.bottom - 2].every(y => el.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+  }), tids)
+
+  for (const [width, height] of [[390, 844], [390, 560], [844, 330]]) {
+    test(`KAN-15200: the question opens with its answers in view at ${width}x${height}, and so does the waiting row`, async ({ page, open }) => {
+      await page.setViewportSize({ width, height })
+      const printer = await system(page, { extruder: { temperature: 210, target: 210 } })
+      await open('/system')
+      await settle(page)
+      // Pressed from as high up as the row can be, so the question grows downwards out of sight.
+      await page.getByTestId('system-shutdown').evaluate(button => window.scrollBy(0, button.getBoundingClientRect().bottom - window.innerHeight + 90))
+      await page.getByTestId('system-shutdown').click()
+      await expect(page.getByTestId('system-question-no')).toBeFocused()
+      await expect.poll(() => clear(page, ['system-question-no', 'system-question-yes'])).toEqual([])
+      // Where more text follows below the answers, a soft edge says so.
+      const edge = () => page.locator('.sys__ask-acts').evaluate(el => getComputedStyle(el, '::before').backgroundImage)
+      const tall = await dialog(page).evaluate(q => {
+        const bar = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
+        const room = window.innerHeight - document.querySelector('.app-header')!.getBoundingClientRect().bottom - (bar?.height ? window.innerHeight - bar.top : 0) - 16
+        return (q as HTMLElement).offsetHeight > room
+      })
+      await expect.poll(edge).toContain(tall ? 'linear-gradient' : 'none')
+      // The title is under the top bar, not behind it; all of the question where it fits.
+      const fits = await dialog(page).evaluate(q => (q as HTMLElement).offsetHeight < window.innerHeight - 160)
+      await expect.poll(() => clear(page, fits ? ['system-question'] : [])).toEqual([])
+      const header = (await page.locator('.app-header').boundingBox())!
+      expect((await page.locator('#system-question-title').boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height)
+      expect(sent(printer)).toEqual([])
+      await ok(page)
+      await expect(page.getByTestId('system-run-shutdown')).toHaveAttribute('data-phase', 'cooling')
+      await expect.poll(() => clear(page, ['system-keep-on', 'system-shutdown-now'])).toEqual([])
+      // Its words keep a readable column beside, or above, the two buttons.
+      expect((await page.locator('[data-tid=system-run-shutdown] .srow__text').boundingBox())!.width).toBeGreaterThanOrEqual(180)
+    })
+  }
+
+  for (const [asked, other] of [['system-shutdown', 'system-reboot'], ['system-reboot', 'system-shutdown']]) {
+    test(`KAN-15200: a question scrolled partly away, a double press on ${other}: the second press is not its yes`, async ({ page, open }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const printer = await system(page, PRINTING)
+      await open('/system')
+      await page.getByTestId(asked).click()
+      await expect(page.getByTestId('system-question-no')).toBeFocused()
+      await settle(page)
+      // Scrolled on by as far as the row's button lies under the yes: brought back, the yes lands where it was.
+      const at = await page.evaluate(([other]) => {
+        const middle = (tid: string) => {
+          const box = document.querySelector(`[data-tid=${tid}]`)!.getBoundingClientRect()
+          return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.top }
+        }
+        const header = document.querySelector('.app-header')!.getBoundingClientRect().bottom
+        const q = middle('system-question').top
+        // First the question where the page puts one that was above the screen; then on by the distance.
+        window.scrollBy(0, q - header - 8)
+        const yes = middle('system-question-yes')
+        window.scrollBy(0, middle(other).y - yes.y)
+        return { ...middle(other), hidden: header - middle('system-question').top }
+      }, [other])
+      expect(at.hidden).toBeGreaterThan(50)
+      expect(at.hidden).toBeLessThan(230)
+      await page.mouse.click(at.x, at.y)
+      await page.waitForTimeout(150)
+      // The yes has come to where the finger is.
+      expect(await page.evaluate(({ x, y }) => (document.elementFromPoint(x, y)?.closest('[data-tid]') as HTMLElement | null)?.dataset.tid, at)).toBe('system-question-yes')
+      await page.mouse.click(at.x, at.y)
+      await page.waitForTimeout(800)
+      await expect(dialog(page)).toBeVisible()
+      expect(sent(printer)).toEqual([])
+      expect(printer.called('printer.print.cancel')).toEqual([])
+    })
+  }
+
+  test('KAN-15200: the window grows by 50 px under a question whose answers stick: a press right then is not its yes', async ({ page, open }) => {
+    await page.setViewportSize({ width: 390, height: 600 })
+    const printer = await system(page, PRINTING)
+    await open('/system')
+    await page.getByTestId('system-shutdown').click()
+    await expect(page.getByTestId('system-question-no')).toBeFocused()
+    // Its end is below the screen, so the answers stick above the tab bar.
+    await page.getByTestId('system-question').evaluate(q => {
+      const bar = document.querySelector('.app-tab-bar__tabs')!.getBoundingClientRect()
+      window.scrollBy(0, q.getBoundingClientRect().bottom - bar.top - 150)
+    })
+    await settle(page)
+    const yes = page.getByTestId('system-question-yes')
+    const before = (await yes.boundingBox())!
+    await page.setViewportSize({ width: 390, height: 650 })
+    const after = (await yes.boundingBox())!
+    expect(after.y - before.y).toBeGreaterThan(30)
+    await page.mouse.click(after.x + after.width / 2, after.y + after.height / 2)
+    await page.waitForTimeout(100)
+    await expect(dialog(page)).toBeVisible()
+    expect(printer.called('printer.print.cancel')).toEqual([])
+    await page.waitForTimeout(700)
+    await yes.click()
+    await expect.poll(() => printer.called('printer.print.cancel')).toHaveLength(1)
   })
 
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {

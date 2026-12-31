@@ -4,6 +4,7 @@ import Console from '../Console.vue'
 import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
+import { takeAsked } from '@/services/system/restart'
 
 // The real module pulls in the app's UI library, which would replace these tests' own stand-in.
 vi.mock('@/services/dev-mode/state', () => ({ knowDevMode: vi.fn(), showsErrorDetail: () => false }))
@@ -94,6 +95,21 @@ describe('Console quick commands', () => {
     expect(chip(w, 'G28').disabled).toBe(true)
     expect(chip(w, 'BED_MESH_CALIBRATE').disabled).toBe(true)
     expect(chip(w, 'M105').disabled).toBe(false)
+  })
+
+  it('KAN-15204: keep the restart chip live during a print, and lead to the System page\'s question', async () => {
+    const w = show({ state: 'printing' })
+    const currentRoute = { path: '/' }
+    const push = vi.fn(async (path: string) => { currentRoute.path = path })
+    Object.defineProperty(w.vm, '$router', { value: { push, currentRoute } })
+    expect(chip(w, 'FIRMWARE_RESTART').disabled).toBe(false)
+    await w.find('[data-tid="console-quick-FIRMWARE_RESTART"]').trigger('click')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(push).toHaveBeenCalledWith('/hazel-1234/system')
+    expect(takeAsked(slug => slug === 'hazel-1234')).toBe('boards')
+    expect(w.vm.$confirm).not.toHaveBeenCalled()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    w.destroy()
   })
 
   it('leave the mesh chip off until every axis is homed', () => {

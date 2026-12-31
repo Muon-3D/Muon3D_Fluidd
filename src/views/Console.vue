@@ -275,6 +275,8 @@ import { chipText, consoleConfig, quickCommandsFor, accountQuickKey, type Consol
 import { cloudState } from '@/services/muon-cloud/state'
 import { knowDevMode, showsErrorDetail } from '@/services/dev-mode/state'
 import { activeSlug } from '@/services/printer-pages'
+// Loaded with this page: a typed restart leads to the System page through it, and needs no network then (KAN-15204).
+import '@/services/system/lead'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { scopedPath } from '@/router/printerPagePaths'
 
@@ -562,8 +564,9 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
   }
 
   /**
-   * Why a chip can't be tapped now, or '' when it can. FIRMWARE_RESTART and RESTART follow the restart rule, since they
-   * are how a stopped Klipper is recovered; after a shutdown or error STATUS and M112 still go too (KAN-2040).
+   * Why a chip can't be tapped now, or '' when it can. FIRMWARE_RESTART and RESTART need only the right to control the
+   * printer, since the System page asks about them (KAN-15204); after a shutdown or error STATUS and M112 still go too
+   * (KAN-2040).
    */
   chipRefusal (chip: QuickCommand): string {
     const word = firstWord(chip.command)
@@ -574,7 +577,7 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
       if (!this.commandControlAvailable) return 'You can only send when you can control this printer'
       return inspectTypedGcode(chip.command).onlyRecovery ? '' : 'Klipper has stopped. Restart it first'
     }
-    if (word === 'FIRMWARE_RESTART' || word === 'RESTART') return this.restartRefusal ? 'Not now. The printer must be connected, under your control, and idle.' : ''
+    if (word === 'FIRMWARE_RESTART' || word === 'RESTART') return this.commandControlAvailable ? '' : 'You can only send when you can control this printer'
     if (!this.controlReady) return 'You can only send when Klipper is ready and you can control this printer'
     if (q.moves && this.busy) return 'Not while the printer is busy'
     if (q.homed && !this.isHomed('XYZ')) return 'Home the printer first'
@@ -589,7 +592,7 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
     return this.chipRefusal(q) || q.command
   }
 
-  /** A tap on a chip goes the way a typed line does: same checks, same restart confirm. */
+  /** A tap on a chip goes the way a typed line does: same checks, same restart question. */
   async sendNow (gcode: string) {
     if (!await this.sendTypedGcode(gcode)) return
     this.$store.dispatch('console/onUpdateCommandHistory', [gcode, ...this.history].slice(0, this.prefs.historyCount))

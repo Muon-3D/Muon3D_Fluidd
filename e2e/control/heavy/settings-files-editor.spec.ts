@@ -8,12 +8,16 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../fixtures'
 import { usePrinter, useDatabase, PRESETS, type PrinterHandle } from '../printer'
+import { pressSystemYes } from '../system-yes'
 
 const NOW = Date.now() / 1000
 const file = (filename: string) => ({ filename, modified: NOW - 3600, size: 2048, permissions: 'rw' })
 
+/** The shared mock's printer is hot and printing; a printer at rest here says it is cold too (KAN-15328). */
+const COLD = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 23, target: 0 } }
+
 async function setUp (page: Page) {
-  const printer = await usePrinter(page, PRESETS.idleHomed())
+  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD })
   printer.state.answers['server.files.get_directory'] = (params: Record<string, any>) => {
     const root = String(params.path).split('/')[0]
     return {
@@ -119,6 +123,54 @@ test('Always: Save and restart saves and restarts with no question', async ({ pa
   await expect.poll(() => uploads.length).toBe(1)
   await expect.poll(() => restarts(printer)).toBe(1)
   await expect(page.getByTestId('confirm')).toHaveCount(0)
+})
+
+/** Every way a restart could have reached the printer. */
+const allRestarts = (printer: PrinterHandle) => [
+  ...printer.calls.filter(c => /^(printer\.(firmware_)?restart|machine\.services\.restart)$/.test(c.method)).map(c => c.method),
+  ...printer.gcode.filter(script => /RESTART/i.test(script))
+]
+
+for (const [name, job, idle, heading] of [
+  ['during a print', 'printing', 'Printing', /^Restart Klipper and the boards on .+ during the print\?$/],
+  ['while a print is paused', 'paused', 'Ready', /^Restart Klipper and the boards on .+ while a print is paused\?$/]
+] as const) {
+  test(`Always: ${name} the System page still asks, and restarts once after its yes`, async ({ page, open }) => {
+    const { printer, uploads } = await setUp(page)
+    await open('/settings#editor')
+    await choose(page, 'editor-save-restart', 'Always')
+    printer.state.status = { ...PRESETS.idleHomed(), ...COLD, idle_timeout: { state: idle }, print_stats: { state: job, filename: 'part.gcode', message: '' }, pause_resume: { is_paused: job === 'paused' }, virtual_sdcard: { is_active: job === 'printing', progress: 0.4, file_path: 'part.gcode' } }
+    await openPrinterCfg(page, open)
+    await page.getByTestId('files-save-restart').click()
+    await expect.poll(() => uploads.length).toBe(1)
+    await expect(page).toHaveURL(/\/system$/)
+    await expect(page.getByTestId('system-question').getByRole('heading', { name: heading })).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(allRestarts(printer)).toEqual([])
+    await pressSystemYes(page)
+    await expect.poll(() => allRestarts(printer)).toEqual(['printer.firmware_restart'])
+    await page.waitForTimeout(500)
+    expect(allRestarts(printer)).toEqual(['printer.firmware_restart'])
+  })
+}
+
+test('Always: with a hot nozzle and no print the System page still asks, and restarts once after its yes', async ({ page, open }) => {
+  const { printer, uploads } = await setUp(page)
+  await open('/settings#editor')
+  await choose(page, 'editor-save-restart', 'Always')
+  // The shared mock's heaters as they are (hot), with nothing printing.
+  printer.state.status = PRESETS.idleHomed()
+  await openPrinterCfg(page, open)
+  await page.getByTestId('files-save-restart').click()
+  await expect.poll(() => uploads.length).toBe(1)
+  await expect(page).toHaveURL(/\/system$/)
+  await expect(page.getByTestId('system-question').getByRole('heading', { name: /^Restart Klipper and the boards on .+\?$/ })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(allRestarts(printer)).toEqual([])
+  await pressSystemYes(page)
+  await expect.poll(() => allRestarts(printer)).toEqual(['printer.firmware_restart'])
+  await page.waitForTimeout(500)
+  expect(allRestarts(printer)).toEqual(['printer.firmware_restart'])
 })
 
 test('Never: no Save and restart; Save writes the file and nothing restarts', async ({ page, open }) => {

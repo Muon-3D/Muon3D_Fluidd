@@ -162,8 +162,8 @@ import BrowserMixin from '@/mixins/browser'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
-import { askOnSystemPage, type RestartRowId } from '@/services/system/restart'
-import { scopedPath } from '@/router/printerPagePaths'
+import { leadToSystem } from '@/services/system/lead'
+import type { RestartRowId } from '@/services/system/restart'
 import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import stopPress from '@/directives/stop-press'
 import type { TemperaturePreset } from '@/store/config/types'
@@ -489,8 +489,8 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       })
     }
     if (this.inPrinter && this.commandControlAvailable) {
-      list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.restartCommand(false, target) })
-      list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.restartCommand(true, target) })
+      list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.askOnSystem('klipper', target) })
+      list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.askOnSystem('boards', target) })
     }
     // Not `inPrinter`, which needs a live connection: a stop is offered for any printer that is open (KAN-12607).
     const printer = this.sectionContext.foreign ? null : openPrinter(this.$store)
@@ -537,28 +537,16 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return this.runPaletteCommand(target, () => this.sendGcode('TURN_OFF_HEATERS'))
   }
 
-  async restartCommand (firmware: boolean, target = this.paletteTarget()): Promise<boolean> {
-    if (this.restartAsksOnSystem) return this.askOnSystem(firmware ? 'boards' : 'klipper', target)
-    if (!await this.confirmCommandRestart()) return false
-    if (target !== this.paletteTarget()) {
-      this.commandRefusal = 'Not sent. The selected printer changed. Try again.'
-      return false
-    }
-    // Send immediately after the final check. Moonraker's lifecycle notifications reset the UI.
-    if (firmware) SocketActions.printerFirmwareRestart()
-    else SocketActions.printerRestart()
-    return true
-  }
-
   /** The System page asks, checks and says how it goes (KAN-13065), whatever the printer is doing (KAN-15200). */
-  askOnSystem (row: RestartRowId, target: string): boolean {
+  async askOnSystem (row: RestartRowId, target: string): Promise<boolean> {
     this.commandRefusal = target !== this.paletteTarget()
       ? 'Not sent. The selected printer changed. Try again.'
       : this.commandControlAvailable ? '' : `Not sent. ${this.noControlReason}`
     if (this.commandRefusal) return false
-    askOnSystemPage(row, activeSlug())
-    this.go(scopedPath('/system', activeSlug()))
-    return true
+    // As `go`, but with the push's own promise: a page that does not open is said here.
+    const go = async (path: string) => { if (this.$route.fullPath !== path) await this.$router.push(path) }
+    this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, row, go)
+    return !this.commandRefusal
   }
 
   get jobCommands (): Command[] {

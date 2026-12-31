@@ -6,6 +6,10 @@ export interface TypedBatch {
   restarts: boolean;
   onlyRestarts: boolean;
   savesConfig: boolean;
+  /** A line is RESTART or FIRMWARE_RESTART. `restarts` above is true for SAVE_CONFIG as well. */
+  namesRestart: boolean;
+  /** A line is FIRMWARE_RESTART. */
+  firmware: boolean;
   /** Every command is one Klipper still takes after a shutdown or error (KAN-2040). */
   onlyRecovery: boolean;
 }
@@ -68,6 +72,10 @@ export function inspectTypedGcode (script: string, configfile?: SensorConfigFile
   let savesConfig = false
   let onlyRecovery = true
   let hasCommand = false
+  // Read over every line first: a refusal below ends the loop early.
+  const named = script.split('\n').map(line => commandOf(pyStrip(line)))
+  const firmware = named.includes('FIRMWARE_RESTART')
+  const namesRestart = firmware || named.includes('RESTART')
   for (const original of script.split('\n')) {
     const line = pyStrip(original)
     const command = commandOf(line)
@@ -95,12 +103,12 @@ export function inspectTypedGcode (script: string, configfile?: SensorConfigFile
     }
     const args = parameters(line.slice(start, end))
     if (!args?.SENSOR || !/^[+-]?\d+$/.test(args.ENABLE ?? '')) {
-      return { refusal: 'Not sent. Check the sensor name and ENABLE value. Control cannot safely check this sensor command.', restarts, onlyRestarts, savesConfig, onlyRecovery }
+      return { refusal: 'Not sent. Check the sensor name and ENABLE value. Control cannot safely check this sensor command.', restarts, onlyRestarts, savesConfig, namesRestart, firmware, onlyRecovery }
     }
     if (!sensorCommand(args.SENSOR, Number(args.ENABLE) !== 0, configfile)) {
-      return { refusal: 'Not sent. This sensor starts the automatic filament load, or its settings have not loaded yet. Control keeps it on.', restarts, onlyRestarts, savesConfig, onlyRecovery }
+      return { refusal: 'Not sent. This sensor starts the automatic filament load, or its settings have not loaded yet. Control keeps it on.', restarts, onlyRestarts, savesConfig, namesRestart, firmware, onlyRecovery }
     }
   }
   // A script with nothing to run (only comments) is not a recovery one.
-  return { refusal: null, restarts, onlyRestarts, savesConfig, onlyRecovery: hasCommand && onlyRecovery }
+  return { refusal: null, restarts, onlyRestarts, savesConfig, namesRestart, firmware, onlyRecovery: hasCommand && onlyRecovery }
 }

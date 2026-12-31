@@ -37,7 +37,7 @@ function open (opts: { mode?: string } = {}) {
       }
     },
     stubs: {
-      AppUserMenu: true,
+      LateAppUserMenu: true,
       'v-menu': { props: { closeOnContentClick: { type: Boolean, default: true } }, template: '<div class="v-menu-stub" :data-close-on-content="String(closeOnContentClick)"><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' },
       'router-link': { template: '<a><slot /></a>' },
       'frame-icon': true,

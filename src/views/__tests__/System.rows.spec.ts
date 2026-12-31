@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
+import { askOnSystemPage } from '@/services/system/restart'
 
 vi.mock('@/api/socketActions', () => {
   const calls: Record<string, unknown> = {}
@@ -56,6 +57,21 @@ describe('KAN-15200: a press where the rows have just moved', () => {
     expect(vm.question).toBeNull()
     await page.find('[data-tid="system-keep-on"]').trigger('click')
     expect(vm.runs.shutdown.line).toBe('You called it off, so Walnut stays on.')
+    page.destroy()
+  })
+})
+
+describe('KAN-15204: a restart meant for another printer', () => {
+  it('is said on the page', async () => {
+    const page = show()
+    const vm = page.vm as any
+    expect(page.find('[data-tid="system-another-printer"]').exists()).toBe(false)
+    // No name and no key: there is nothing that could say it was meant for this printer.
+    askOnSystemPage('klipper', null)
+    await vm.$nextTick()
+    await vm.$nextTick()
+    expect(page.find('[data-tid="system-another-printer"]').text()).toBe('This is another printer now. Nothing was sent. To restart this one, choose Restart here.')
+    expect(vm.question).toBeNull()
     page.destroy()
   })
 })

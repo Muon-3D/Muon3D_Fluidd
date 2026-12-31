@@ -82,7 +82,7 @@ import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import { materialChoices, type MaterialChoice } from '@/services/control/model'
 import { EventBus } from '@/eventBus'
-import { leadToSystem } from '@/services/system/lead'
+import { leadLater } from '@/services/system/press'
 import { quickActions, type QuickAction } from '@/services/quick-actions/model'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 
@@ -122,7 +122,7 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
       controlLock: this.controlLock,
       busy: this.busy,
       printing: this.printLocked,
-      // Being busy is no reason: it is asked about on the System page.
+      // The printer's state is no reason: a restart is asked about on the System page.
       restartRefusal: this.restartAsksOnSystem ? '' : this.restartRefusal,
       preheatName: this.preheatChoice?.name ?? null,
       changeFilament: this.changePlan.kind !== 'none',
@@ -164,13 +164,13 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
     this.heatFor(choice)
   }
 
-  /** Restart asks first: on the System page while the printer is busy or hot, otherwise in sendTypedGcode. When it is refused, say why. */
+  /** Restart is asked about on the System page. When it is refused, say why. */
   async restart () {
     if (this.restartAsksOnSystem) {
-      leadToSystem(this.$router, 'klipper')
+      this.commandRefusal = await leadLater(this.$router, this.$store.state.config?.apiUrl, 'klipper')
+    } else if (await this.sendTypedGcode('RESTART')) {
       return
     }
-    if (await this.sendTypedGcode('RESTART')) return
     if (this.commandRefusal) EventBus.$emit(this.commandRefusal, { type: 'error', timeout: 6000 })
   }
 

@@ -1,6 +1,9 @@
 import Vue from 'vue'
 import type { FlashMessage } from '@/types'
 
+/** Whether `next` is left out, so that the message showing can still be read. */
+export const givesWay = (next: FlashMessage | undefined, showing: Pick<FlashMessage, 'open'>): boolean => !!next?.polite && showing.open
+
 export const EventBus = {
   bus: new Vue(),
   $emit: (text?: string, options: Partial<FlashMessage> = {}): void => {

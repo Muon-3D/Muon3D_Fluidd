@@ -237,7 +237,11 @@
               />Sign out
             </button>
           </template>
-          <app-user-menu @click="menu = false" />
+          <late-app-user-menu
+            :value="userRows"
+            @input="userRows = $event"
+            @click="menu = false"
+          />
         </template>
       </div>
     </v-menu>
@@ -353,7 +357,6 @@ import SignInCard from './SignInCard.vue'
 import AccountBanner from './AccountBanner.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar } from '@/services/account/avatar'
-import AppUserMenu from '@/components/layout/AppUserMenu.vue'
 import UserPasswordDialog from '@/components/settings/auth/UserPasswordDialog.vue'
 
 /** A trusted client or an API key has no name to show, password or log out. */
@@ -366,7 +369,22 @@ export function signedOut (store: { getters: Record<string, any> }): boolean {
 }
 
 /** Cloud account actions and the separate Moonraker login on a printer's own page. */
-@Component({ components: { CloudAccountDialog: opened(() => import('./CloudAccountDialog.vue')), AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace }, directives: { stopOnLanding, stopPress } })
+@Component({
+  components: {
+    CloudAccountDialog: opened(() => import('./CloudAccountDialog.vue')),
+    // The printer login's rows come when the menu is opened (KAN-15204): at its end, with nothing to type into. The
+    // signed-out menu, with its stop, has nothing that comes later. A dialog that is typed into is never late.
+    // Under another name than its file's: under that one the build's auto-import would bring it at once.
+    LateAppUserMenu: opened(() => import('@/components/layout/AppUserMenu.vue'), { inline: true }),
+    UserPasswordDialog,
+    AccountMenuSections,
+    AccountMenuTheme,
+    SignInCard,
+    AccountBanner,
+    PhotoFace
+  },
+  directives: { stopOnLanding, stopPress }
+})
 export default class CloudAccountMenu extends Vue {
   /** Set on a printer's pages: the signed-out menu starts with that printer's emergency stop. */
   @Prop({ type: Function, default: null }) readonly stopNameOf!: (() => string) | null
@@ -421,6 +439,8 @@ export default class CloudAccountMenu extends Vue {
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
   passwordDialog = false
+  /** False once the printer login's rows could not be fetched: the next opening of the menu asks again. */
+  userRows = true
 
   /** Not the console's page: passkeys, its cookie and the Library's CORS don't reach here. */
   get printerPage (): boolean {
@@ -450,6 +470,7 @@ export default class CloudAccountMenu extends Vue {
 
   @Watch('menu')
   onMenu (open: boolean) {
+    if (open) this.userRows = true
     if (open && this.account) loadApprovals().catch(() => {})
   }
 
