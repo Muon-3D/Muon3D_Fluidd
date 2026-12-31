@@ -160,7 +160,7 @@
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { progressFavicon } from '@/util/progress-favicon'
-import { EventBus } from '@/eventBus'
+import { EventBus, givesWay } from '@/eventBus'
 import StateMixin from '@/mixins/state'
 import FilesMixin from '@/mixins/files'
 import BrowserMixin from '@/mixins/browser'
@@ -1129,6 +1129,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
     // this.onLoadLocale(this.$i18n.locale)
     EventBus.bus.$on('flashMessage', (payload: FlashMessage) => {
+      if (givesWay(payload, this.flashMessageState)) return
       this.flashMessageState.text = (payload && payload.text) || undefined
       this.flashMessageState.type = (payload && payload.type) || undefined
       this.flashMessageState.timeout = (payload && payload.timeout !== undefined) ? payload.timeout : undefined

@@ -103,7 +103,7 @@ export default class RegisterServiceWorker extends Vue {
 
   onOfflineReady () {
     consola.debug('[PWA] ready for offline work')
-    EventBus.$emit(this.$tc('app.general.msg.offline_ready'), { timeout: 5000 })
+    EventBus.$emit(this.$tc('app.general.msg.offline_ready'), { timeout: 5000, polite: true })
   }
 
   /** A printer switch, and a stop with its answer (KAN-13866), live in this page: a new version waits for them. */
