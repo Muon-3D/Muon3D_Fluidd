@@ -7,7 +7,7 @@ import NodeSocket from 'ws'
 import { test, expect } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { answersStop, expectOnlyWho, expectStopSent, idle, lna } from '../fakes/lna'
-import { MOCK_PORT, VITE_PORT } from '../ports'
+import { MOCK_PORT, VITE_ORIGIN, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
 import { headerStop, pressStop, stopOnTop } from './stop-press'
 
@@ -64,7 +64,7 @@ async function hosted (page: Page, list: List) {
     const url = new URL(route.request().url())
     // Only the local Vite stand-in should see this forwarded Host, including in Firefox.
     const host = 'localhost:' + VITE_PORT
-    const response = await route.fetch({ url: 'http://' + host + url.pathname + url.search, headers: { ...route.request().headers(), host } })
+    const response = await route.fetch({ url: VITE_ORIGIN + url.pathname + url.search, headers: { ...route.request().headers(), host }, maxRetries: 3 })
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
