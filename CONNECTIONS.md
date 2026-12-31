@@ -244,6 +244,8 @@ printer before trusting it. This page says what holds that, and what to do when 
     recovery cap still apply when it is down. A chosen way starts immediately. Try again clears this printer's
     waits. None of these waits applies to a stop, and the probe never carries one.
 
+22. **KAN-15312.** Auto pauses its periodic search on `/setup` and `/printers/new/<id>` in this tab and resumes on the next tick after leaving. A Bluetooth set-up window over another page leaves the search running.
+
 ## The ways
 
 | Way | When | In the browser suite |

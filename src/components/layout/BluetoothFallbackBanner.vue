@@ -91,6 +91,7 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { noteOpenStarted, onOpenStarted } from '@/services/printer-pages/generation'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { networkState, onNetworkBack } from '@/services/connection/network'
+import { isSetupPage } from '@/services/muon-setup/stop-key'
 import { stopRunning } from '@/services/control/stop-running'
 import { stopsOver } from '@/services/control/after-stops'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -965,7 +966,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     autoRetry.current = null
     this.noticeClockGap(Date.now())
     // No network on this device: nothing to probe. The 'online' event starts it again.
-    if (!networkState.online) return
+    if (!networkState.online || isSetupPage(this.$route?.name)) return
     this.trackHeld()
     const id = this.autoId
     this.autoSeen = nextAutoSeen(this.autoSeen, {
