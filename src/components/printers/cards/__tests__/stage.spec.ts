@@ -81,7 +81,7 @@ beforeEach(() => {
   root = document.createElement('section')
   root.innerHTML = '<nav class="print-cards__deck">' + ['discover', 'design', 'slice', 'library'].map(id =>
     `<a class="print-card" data-card="${id}" href="https://example.test/${id}" target="_blank"><canvas></canvas><span class="print-card__copy">${id}</span></a>`
-  ).join('') + '</nav><svg data-route></svg>'
+  ).join('') + '</nav>'
   document.body.appendChild(root)
 })
 
@@ -135,13 +135,13 @@ describe('when the pictures on the cards play', () => {
     ['a printer prints', { tiles: [{ key: 'a', state: 'printing', entry: {} }] }],
     ['a stop is pressed', { stop: true }],
     ['the printers are not known', { listed: false }]
-  ])('never while %s: nothing plays, nothing is queued, the line is shown', async (_, over) => {
+  ])('never while %s: nothing plays, nothing is queued, and no line is drawn', async (_, over) => {
     await start(over as never)
     pointer(card('slice'), 'pointerenter')
     pointer(card('design'), 'pointerdown', 'touch')
     expect(playing()).toBeUndefined()
     expect(frames.size).toBe(0)
-    expect(root.hasAttribute('data-still')).toBe(true)
+    expect(root.querySelector('svg, path')).toBeNull()
   })
 
   it('stops at once when a printer starts to print or a stop is pressed', async () => {
@@ -221,13 +221,12 @@ describe('when the pictures on the cards play', () => {
     expect(frames.size).toBe(0)
   })
 
-  it('reduced motion: the still picture with its line, and no frame at all', async () => {
+  it('reduced motion: the still picture, no line between the cards, and no frame at all', async () => {
     reduce = true
     await start()
     pointer(card('slice'), 'pointerenter')
     expect(frames.size).toBe(0)
-    expect(root.hasAttribute('data-still')).toBe(true)
-    expect(root.querySelector('[data-route] path')).toBeTruthy()
+    expect(root.querySelector('svg, path')).toBeNull()
   })
 
   it('shrunk: nothing plays', async () => {

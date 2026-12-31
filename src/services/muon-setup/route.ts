@@ -54,6 +54,15 @@ export interface Who { suffix: string, id: string }
 export const anotherId = (chosen: string, said: string | null | undefined): boolean =>
   !!chosen && !!said && said.toLowerCase() !== chosen.toLowerCase()
 
+/**
+ * Whether the one who answered is the one that is meant. The full id decides where it is meant, else the four characters.
+ * What was not said, or not answered, proves nothing.
+ */
+export function isMeant (meant: Who, said: Who): 'match' | 'mismatch' | 'unknown' {
+  if ((meant.suffix && said.suffix && !sameSuffix(said.suffix, meant.suffix)) || anotherId(meant.id, said.id)) return 'mismatch'
+  return (meant.id ? said.id : meant.suffix && said.suffix) ? 'match' : 'unknown'
+}
+
 /** Whether what was heard over Bluetooth says it is another printer than the chosen one. */
 export const anotherSighting = (chosen: string, p: NearbyPrinter): boolean => anotherId(chosen, p.endpointId) ||
   (!!chosen && !!p.advert?.endpointPrefix && !chosen.toLowerCase().startsWith(p.advert.endpointPrefix.toLowerCase()))

@@ -1,11 +1,17 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+import VueRouter from 'vue-router'
 import BluetoothSetupDialog from '../BluetoothSetupDialog.vue'
 import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import { NewPrinter, SETUP } from '@/services/muon-setup/__tests__/new-printer'
 import messages from '@/locales/en.yaml'
+import { dismissStop, stopState } from '@/services/control/emergency-stop'
+import { setupStopForKey } from '@/services/muon-setup/stop-key'
+
+Vue.use(VueRouter)
 
 /** Set-up over Bluetooth, from the first word to the last, with a printer that keeps the real one's rules. */
 const MALLOW: NearbyPrinter = { deviceId: 'dev', device: {} as NearbyPrinter['device'], localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: null, advert: null, heardAt: 1 }
@@ -16,9 +22,9 @@ const said = (key: string, values: Record<string, unknown> = {}): string => {
 }
 
 const Btn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
-const Slot = { render (this: any, h: any) { return h('div', [this.$slots.stop, this.$slots.default]) } }
+const Slot = { render (this: any, h: any) { return h('div', this.$slots.default) } }
 
-function open (printer: NewPrinter, props: Record<string, unknown> = {}) {
+function open (printer: NewPrinter, props: Record<string, unknown> = {}, page = '/') {
   const transport = {
     async fetch (path: string, init?: RequestInit) {
       const url = new URL(path, 'http://printer.invalid')
@@ -31,10 +37,13 @@ function open (printer: NewPrinter, props: Record<string, unknown> = {}) {
     ok: true,
     session: { printerId: printer.printerId, pageId: printer.clientId, code: 'F6QTDH', transport, state: printer.ask({ via: 'bluetooth', method: 'GET', path: SETUP }).body, close, closed: new Promise(() => {}) }
   })
+  const router = new VueRouter({ mode: 'abstract', routes: [{ path: '/' }, { path: '/:printer' }] })
+  router.push(page).catch(() => {})
   const wrapper = mount(BluetoothSetupDialog, {
     propsData: { value: true, printer: MALLOW, connector, ...props },
     stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VTextField: true, VProgressCircular: true, VProgressLinear: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
-    mocks: { $t: said }
+    mocks: { $t: said },
+    router
   })
   const tid = (id: string) => wrapper.find(`[data-tid="${id}"]`)
   const settle = async (ms = 0) => { await vi.dynamicImportSettled(); await vi.advanceTimersByTimeAsync(ms); await wrapper.vm.$nextTick() }
@@ -46,7 +55,7 @@ beforeEach(() => {
   resetSetupState()
   setLocal({ droveSetup: false, changingWifi: false, joinRev: null, claimed: false, tokens: {} })
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { dismissStop(); vi.useRealTimers() })
 
 describe('a chosen printer over Bluetooth', () => {
   it('another full id at the other end gets nothing: no claim, and the page is told', async () => {
@@ -155,18 +164,34 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
-  it('a dark screen: goes to the printer\'s own Wi-Fi by its real name, and leaves the printer free for it', async () => {
+  it('a dark screen: goes to the printer\'s own Wi-Fi by its four characters, and leaves the printer free for it', async () => {
     const printer = new NewPrinter()
     const { wrapper, tid, settle, close } = open(printer)
     await settle()
     await settle()
     await tid('ble-sas-dark').trigger('click')
     await settle()
-    expect(tid('setup-ble-hotspot').text()).toContain('Muon-mallow-8a7f')
+    // Nobody has compared the characters: the network is not called by the name the device gives.
+    expect(tid('setup-own-wifi-name').text()).toContain('starts with Muon- and ends with 8a7f')
+    expect(tid('setup-own-wifi-name').text()).not.toMatch(/mallow/i)
     expect(tid('setup-own-wifi-open').attributes('href')).toBe('http://10.42.0.1/setup')
     expect(close).toHaveBeenCalled()
     // The same laptop, now on that Wi-Fi: another device to the printer, and it is not asked about.
     expect(printer.ask({ who: 'on its Wi-Fi', method: 'POST', path: `${SETUP}/driver`, args: { kind: 'phone', client_id: 'x', app_setup: 1 } }).body.ok).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('after "They\'re different" its Wi-Fi is told by the four characters too, whatever name it gave', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, tid, settle } = open(printer)
+    await settle()
+    await settle()
+    await (wrapper.vm as any).theyDiffer()
+    await (wrapper.vm as any).useOtherWay()
+    await settle()
+    expect(setupState.state?.hotspot?.ssid).toBe('Muon-mallow-8a7f')
+    expect(tid('setup-own-wifi-name').text()).toContain('Join the network that starts with Muon- and ends with 8a7f')
+    expect(tid('setup-own-wifi-name').text()).not.toMatch(/mallow/i)
     wrapper.destroy()
   })
 
@@ -231,7 +256,7 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
-  it('sends the stop over the link while the printer is still preparing', async () => {
+  it('sends the stop key over the link while the printer is still preparing', async () => {
     const fetch = vi.fn(async () => new Response('{"result":"ok"}'))
     const connector = vi.fn((_printer: unknown, options: { onTransport?: (t: object, id: string) => void }) => {
       options.onTransport?.({ fetch }, 'ab'.repeat(32))
@@ -244,41 +269,236 @@ describe('a new printer over Bluetooth', () => {
     })
     await vi.advanceTimersByTimeAsync(10)
     expect(connector).toHaveBeenCalled()
-    await wrapper.find('[data-tid="setup-estop"]').trigger('click')
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+    setupStopForKey()!.stop()
     await vi.advanceTimersByTimeAsync(100)
     expect(fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }))
     wrapper.destroy()
   })
 
-  it('has the emergency stop in the sheet at every moment, and sends it at once', async () => {
+  it('shows no emergency stop in the sheet at any moment, and the stop key still sends at once', async () => {
     const printer = new NewPrinter()
     const { wrapper, tid, settle } = open(printer)
-    expect(tid('setup-estop').exists()).toBe(true)
+    const noStop = () => {
+      expect(tid('setup-estop').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Emergency stop')
+    }
+    noStop()
     await settle()
     await settle()
-    await tid('setup-estop').trigger('click')
+    noStop()
+    setupStopForKey()!.stop()
     await settle(7000)
     // Sent, as a person who presses stands beside a printer; not "Stopped" before the characters were compared.
     expect(printer.asked.some(a => a.path === '/printer/emergency_stop' && a.status === 200)).toBe(true)
-    expect(tid('setup-estop-said').text()).toBe(said('app.muon.setup.stop.not_confirmed'))
+    expect(stopState.phase).not.toBe('stopped')
     await tid('ble-sas-match').trigger('click')
     await settle()
-    await tid('setup-estop').trigger('click')
+    noStop()
+    setupStopForKey()!.stop()
     await settle()
-    expect(tid('setup-estop-said').text()).toBe('Stopped')
+    expect(stopState.phase).toBe('stopped')
+    wrapper.destroy()
+  })
+
+  it.each([
+    ['with another way on this network: draws the stop', { lan: { stopTarget: () => null, mayHaveStop: () => false } }, true],
+    ['with no connection left: names the power instead', {}, false]
+  ])('on a printer that turns out to be set up already, %s', async (_, props, drawn) => {
+    const wrapper = mount(BluetoothSetupDialog, {
+      propsData: { value: true, printer: MALLOW, connector: async (): Promise<BleSetupResult> => ({ ok: false, reason: 'set-up', message: '' }), ...props },
+      stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
+      mocks: { $t: said }
+    })
+    await vi.dynamicImportSettled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(drawn)
+    expect(wrapper.text().includes('switch it off at the power')).toBe(!drawn)
+    wrapper.destroy()
+  })
+
+  // App.vue gives a window's stop the key over any page: App.stop-key-12607.spec.ts.
+  it('holds the stop key over the page while it is open, and lets it go once closed', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, settle } = open(printer)
+    await settle()
+    await settle()
+    expect(setupStopForKey()?.overPage).toBe(true)
+    await wrapper.setProps({ value: false })
+    expect(setupStopForKey()).toBeUndefined()
+    wrapper.destroy()
+  })
+
+  it('says for the whole calibration step that the printer may move, naming the key only while it has a way', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const printer = new NewPrinter()
+    const { wrapper, tid, settle } = open(printer)
+    await settle()
+    await settle()
+    await tid('ble-sas-match').trigger('click')
+    await settle()
+    expect(tid('setup-moving').exists()).toBe(false)
+    // No item runs: loading filament shows none.
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: null }
+    await settle()
+    expect(tid('setup-moving').text()).toContain('The printer may move and heat up now.')
+    expect(tid('setup-moving').text()).toContain('press Ctrl+Shift+E')
+    expect(tid('setup-moving-open').exists()).toBe(false)
+    expect(tid('setup-estop').exists()).toBe(false)
+    const before = printer.asked.length
+    setupStopForKey()!.stop()
+    await settle(7000)
+    expect(printer.asked.slice(before).some(a => a.path === '/printer/emergency_stop')).toBe(true)
+    // The printer's own state has been read again since: back to the step, unanswered.
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: null }
+    setupState.unreachable = true
+    await settle()
+    expect(tid('setup-moving').text()).not.toContain('Ctrl+Shift+E')
+    expect(tid('setup-moving').text()).toContain('switch it off at the power')
+    vi.unstubAllGlobals()
+    wrapper.destroy()
+  })
+
+  it('takes no name and no "may move" from another printer\'s state', async () => {
+    const boxwood = { state: 'in_progress', cursor: 'ready', op: null, driver: null, rev: 9, printer: { name: 'Boxwood', display: 'Boxwood · 367A' } } as never
+    // Left by the set-up before this one.
+    setupState.state = boxwood
+    const { wrapper, tid, settle } = open(new NewPrinter())
+    const name = () => wrapper.findComponent({ name: 'SetupStop' }).props('name')
+    expect(name()).toBe('M1')
+    await settle()
+    await settle()
+    expect(name()).toBe('Mallow')
+    // News of the printer Control has open.
+    setupState.state = boxwood
+    await wrapper.vm.$nextTick()
+    expect(name()).toBe('M1')
+    expect(tid('setup-moving').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('over a printer\'s own page, whose printer has the key, the line names the screen and the power alone', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const { wrapper, tid, settle } = open(new NewPrinter(), {}, '/boxwood-367a')
+    await settle()
+    await settle()
+    await tid('ble-sas-match').trigger('click')
+    await settle()
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: null }
+    await settle()
+    expect(tid('setup-moving').text()).toMatch(/To stop it, use the stop on the printer's screen if it shows one, or switch it off at the power\.$/)
+    vi.unstubAllGlobals()
+    wrapper.destroy()
+  })
+
+  it('a word to the printer that it refuses is not an error of the page', async () => {
+    const printer = new NewPrinter()
+    const ask = printer.ask.bind(printer)
+    printer.ask = request => request.path === `${SETUP}/driver/live` ? { status: 400, body: { error: { code: 400, message: 'no' } } } : ask(request)
+    const refused = vi.fn()
+    process.on('unhandledRejection', refused)
+    const { wrapper, tid, settle } = open(printer)
+    await settle()
+    await settle()
+    await tid('ble-sas-match').trigger('click')
+    await settle()
+    vi.useRealTimers()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    process.off('unhandledRejection', refused)
+    expect(refused).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('has the page form of the line name the key too', async () => {
+    const printer = new NewPrinter()
+    const { wrapper, settle } = open(printer)
+    await settle()
+    await settle()
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: null }
+    await settle()
+    expect(wrapper.findComponent({ name: 'SetupMoving' }).props('keyToo')).toBe(true)
     wrapper.destroy()
   })
 
   it('sends nothing to a device whose characters differ', async () => {
     const printer = new NewPrinter()
-    const { wrapper, tid, settle } = open(printer)
+    const { wrapper, settle } = open(printer)
     await settle()
     await settle()
     await (wrapper.vm as any).theyDiffer()
     const before = printer.asked.length
-    await tid('setup-estop').trigger('click')
+    setupStopForKey()!.stop()
     await settle(7000)
     expect(printer.asked.slice(before).filter(a => a.path === '/printer/emergency_stop')).toHaveLength(0)
+    wrapper.destroy()
+  })
+})
+
+// KAN-15129: a comparison the printer has dropped is never left standing on the page.
+describe('new characters after the printer dropped the comparison', () => {
+  const compared = async () => {
+    const printer = new NewPrinter()
+    const opened = open(printer)
+    await opened.settle()
+    await opened.settle()
+    const vm = opened.wrapper.vm as any
+    expect(vm.phase).toBe('compare')
+    expect(vm.code).toHaveLength(8)
+    // The page reads the state every 2 s; by now it has read the characters its own screen shows.
+    await opened.settle(2500)
+    expect(setupState.state?.nearby?.code).toBe(vm.code)
+    const compares = () => printer.asked.filter(a => a.path === `${SETUP}/driver/compare`).length
+    return { ...opened, printer, vm, compares }
+  }
+  /** As after a claim that lapsed and was taken again: the printer keeps the device and shows nothing. */
+  const drop = (printer: NewPrinter) => { (printer as any).compare = null }
+
+  it('the claim holds but the characters are gone: compares anew, with other characters, which its screen shows', async () => {
+    const { printer, vm, compares, settle, wrapper } = await compared()
+    const before = vm.code
+    const asked = compares()
+    drop(printer)
+    await settle(4000)
+    await settle()
+
+    expect(compares()).toBeGreaterThan(asked)
+    expect(vm.code).toHaveLength(8)
+    expect(vm.code).not.toBe(before)
+    expect(printer.onScreen).toBe(vm.code)
+    wrapper.destroy()
+  })
+
+  it('after "Not me" the refused device gets nothing by itself; a person\'s press starts it again', async () => {
+    const { printer, vm, compares, settle, tid, wrapper } = await compared()
+    const before = vm.code
+    const away = (printer as any).away
+    away.push({ who: 'laptop', clientId: printer.doc.driver.client_id, token: (printer as any).token, origin: (printer as any).origin, key: (printer as any).key, device: null, id: 'away_1' })
+    printer.doc.driver = null
+    drop(printer)
+    const asked = compares()
+    await settle(4000)
+    await settle()
+    expect(vm.phase).toBe('gate')
+    await settle(60000)
+    expect(compares()).toBe(asked)
+    expect(printer.onScreen).toBeNull()
+
+    away.splice(0)
+    await tid('setup-gate-again').trigger('click')
+    await settle()
+    await settle()
+    expect(vm.phase).toBe('compare')
+    expect(vm.code).toHaveLength(8)
+    expect(vm.code).not.toBe(before)
+    wrapper.destroy()
+  })
+
+  it('"They match" tells the printer at once that this device has gone on', async () => {
+    const { printer, tid, settle, wrapper } = await compared()
+    const before = printer.asked.length
+    await tid('ble-sas-match').trigger('click')
+    await settle()
+    expect(printer.asked.slice(before).filter(a => a.path === `${SETUP}/driver/live`)).toMatchObject([{ method: 'POST', status: 200, args: { live: { step: 'language' } } }])
     wrapper.destroy()
   })
 })

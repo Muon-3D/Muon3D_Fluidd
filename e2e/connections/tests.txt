@@ -2358,6 +2358,7 @@ src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: setup rejects
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14760: the setup suffix and the endpoint must agree in the same reply
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14831: a live identity check belongs only to the listed endpoint and the current list
 src/services/muon-setup/__tests__/find-14760.spec.ts :: KAN-14831: no room for a local request does not count as a failed check
+src/services/muon-setup/__tests__/find-14760.spec.ts :: uses the name in the checked identity even when the listing only knows the model
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: a name with no 4-character tail still gets a slug the router accepts
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: differs for two printers with the same name
 src/services/printer-pages/__tests__/cloud-slug.spec.ts :: is the printer name: "Boxwood · 367A" is boxwood-367a
@@ -2781,6 +2782,22 @@ src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: a malformed suffix can
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: a printer that names no set-up page is set up on its own Wi-Fi
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: names and suffixes precede setup for %i secure candidates
 src/views/__tests__/SetupFind-14760.spec.ts :: KAN-14760: the finder hands over, and no set-up request ever leaves it (%s)
+src/views/__tests__/SetupFind-14760.spec.ts :: cancels the store prompt when the app takes over
+src/views/__tests__/SetupFind-14760.spec.ts :: discards a foreign code %j as a whole
+src/views/__tests__/SetupFind-14760.spec.ts :: gives three Wi-Fi steps and copies the address without claiming a connection
+src/views/__tests__/SetupFind-14760.spec.ts :: heard as %s: the title may say its name, the Wi-Fi step only its four characters
+src/views/__tests__/SetupFind-14760.spec.ts :: ignores a network answer that arrives after the page is left
+src/views/__tests__/SetupFind-14760.spec.ts :: lets a retry pick again after a Bluetooth mismatch
+src/views/__tests__/SetupFind-14760.spec.ts :: makes browser setup the main desktop action and accepts Enter
+src/views/__tests__/SetupFind-14760.spec.ts :: names a printer the code does not name only on its own button (%j)
+src/views/__tests__/SetupFind-14760.spec.ts :: offers both ways on %s without contacting any printer
+src/views/__tests__/SetupFind-14760.spec.ts :: offers retry and Wi-Fi after Bluetooth fails (available %s)
+src/views/__tests__/SetupFind-14760.spec.ts :: offers the configured Android listing only after the wait
+src/views/__tests__/SetupFind-14760.spec.ts :: opens the filtered chooser in the click and pins the full identity in the dialog
+src/views/__tests__/SetupFind-14760.spec.ts :: refuses a different Bluetooth printer for %j
+src/views/__tests__/SetupFind-14760.spec.ts :: takes no name from a device whose characters were not the same
+src/views/__tests__/SetupFind-14760.spec.ts :: uses the one matching recent Bluetooth sighting without a chooser
+src/views/__tests__/SetupFind-14760.spec.ts :: writes a name in a choice only when it is a printer's name
 src/views/__tests__/SignedOut.spec.ts :: KAN-14831: signed out HTTPS shows Checking without trying the listing
 src/views/__tests__/SignedOut.spec.ts :: KAN-14831: the signed-out list never claims local presence from an address alone
 src/views/__tests__/SignedOut.spec.ts :: a note up to 15 minutes old still says why, an older one does not

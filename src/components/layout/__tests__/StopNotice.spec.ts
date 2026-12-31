@@ -41,8 +41,8 @@ describe('KAN-12607 what became of the stop', () => {
   })
 
   it.each([
-    ['unreachable', "The stop did NOT reach Hazel. Stop it on the printer's screen, or unplug it."],
-    ['unconfirmed', "Hazel's stop is not confirmed. Stop it on the printer's screen, or unplug it."],
+    ['unreachable', "The stop did NOT reach Hazel. Use the stop on the printer's screen if it shows one, or switch it off at the power."],
+    ['unconfirmed', "Hazel's stop is not confirmed. Use the stop on the printer's screen if it shows one, or switch it off at the power."],
     ['refused', 'NOT stopped: Hazel did not take the stop'],
     ['unproven', "NOT confirmed: sent to hazel.local, which did not say it's Hazel"]
   ] as const)('%s: loud, with what to do now and a Try again, and it stays', async (why, title) => {
@@ -50,7 +50,7 @@ describe('KAN-12607 what became of the stop', () => {
     const notice = w.get(NOTICE)
     expect(notice.attributes('role')).toBe('alert')
     expect(notice.text()).toContain(title)
-    if (why === 'refused') expect(notice.text()).toContain("Stop it on the printer's screen, or unplug it.")
+    if (why === 'refused') expect(notice.text()).toContain("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(notice.text()).toContain('It will not be sent later.')
     await w.get('[data-tid="stop-try-again"]').trigger('click')
     expect(again).toHaveBeenCalledOnce()
@@ -74,27 +74,27 @@ describe('KAN-12607 what became of the stop', () => {
     const $store = { state: { config: { apiUrl: apiUrl.startsWith('https') ? apiUrl : HERE }, socket: { apiConnected: true } }, getters: { 'auth/getAuthenticated': signedIn } }
     const text = shallowMount(StopNotice, { mocks: { $store } }).get(NOTICE).text()
     expect(text).toContain('NOT stopped: Hazel did not take the stop')
-    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(text.includes(SIGN_IN)).toBe(named)
   })
 
   it('says that nothing could be sent, where the only address it was known at is nobody knows whose (KAN-13412)', () => {
     const notice = show({ phase: 'failed', why: 'withheld' })
     expect(notice.get(NOTICE).text()).toContain("Couldn't send the stop to Hazel.")
-    expect(notice.get(NOTICE).text()).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(notice.get(NOTICE).text()).toContain("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(notice.find('[data-tid="stop-try-again"]').exists()).toBe(true)
   })
 
   it('says Control is not connected, when it was not and nothing left', () => {
     const text = show({ phase: 'failed', why: 'unreachable', offline: true }).get(NOTICE).text()
-    expect(text).toContain("Not connected to Hazel. Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain("Not connected to Hazel. Use the stop on the printer's screen if it shows one, or switch it off at the power.")
   })
 
   it('a printer saved nowhere here took it at the address: by another name a different printer, by its own most likely this one set up afresh, never "Stopped"', () => {
     for (const trying of [true, false]) {
       const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Wellie', newIdentity: true, newName: 'Wellie', trying }).get(NOTICE).text()
       expect(text).toContain('Hazel: not confirmed.')
-      expect(text).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+      expect(text).toContain("A different printer is at Hazel's address. Use the stop on the printer's screen if it shows one, or switch it off at the power.")
       expect(text).not.toMatch(/new identity|stopped\./i)
     }
     const own = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'another printer', newIdentity: true, setUpAfresh: true, newName: 'Hazel', trying: true }).get(NOTICE).text()
@@ -105,14 +105,14 @@ describe('KAN-12607 what became of the stop', () => {
   it('a printer saved nowhere here took it at the address and gave no real name: plain "not confirmed", never a different printer', () => {
     const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'another printer', newIdentity: true, newName: '', socketOther: true, stranger: true, trying: true }).get(NOTICE).text()
     expect(text).toContain('Hazel: not confirmed.')
-    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(text).not.toMatch(/different printer|stopped\./i)
   })
 
   it('another printer saved here answered at the address and nobody else since: still said once the press is over', () => {
     const text = show({ phase: 'failed', why: 'unreachable', trying: false, savedThere: true }).get(NOTICE).text()
     expect(text).toContain('Hazel: not confirmed.')
-    expect(text).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain("A different printer is at Hazel's address. Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(text).toContain('It will not be sent later.')
   })
 
@@ -120,13 +120,13 @@ describe('KAN-12607 what became of the stop', () => {
     const taken = show({ phase: 'failed', why: 'taken', trying: true, socketOther: true, there: 'Wellie', savedThere: true }).get(NOTICE).text()
     expect(taken).toContain('NOT stopped: nothing was sent to Hazel')
     expect(taken).toContain("A different printer is at Hazel's address.")
-    expect(taken).toContain('Stop Hazel on its own screen, or unplug it.')
+    expect(taken).toContain('To stop Hazel, use the stop on its own screen if it shows one, or switch it off at the power.')
     const none = show({ phase: 'failed', why: 'unconfirmed', trying: true, nothingSent: true, savedThere: true }).get(NOTICE).text()
     expect(none).toContain('NOT stopped: nothing was sent to Hazel')
-    expect(none).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+    expect(none).toContain("A different printer is at Hazel's address. Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     const sent = show({ phase: 'failed', why: 'unconfirmed', trying: true, savedThere: true }).get(NOTICE).text()
     expect(sent).toContain('Hazel: not confirmed.')
-    expect(sent).toContain("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+    expect(sent).toContain("A different printer is at Hazel's address. Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(sent).not.toContain('nothing was sent')
   })
 
@@ -147,7 +147,7 @@ describe('KAN-12607 what became of the stop', () => {
   it('another printer was the last to answer at the address, and nothing was sent: said once, with what to do', () => {
     const text = show({ phase: 'failed', why: 'taken', trying: true, socketOther: true, there: 'Wellie' }).get(NOTICE).text()
     expect(text).toContain('NOT stopped: nothing was sent to Hazel')
-    expect(text).toContain("Wellie was the last to answer at Hazel's address, and has its own stop under All printers. Stop Hazel on its own screen, or unplug it.")
+    expect(text).toContain("Wellie was the last to answer at Hazel's address, and has its own stop under All printers. To stop Hazel, use the stop on its own screen if it shows one, or switch it off at the power.")
     expect(text).toContain('Control is still asking there for Hazel.')
     expect(text).not.toMatch(/not confirmed|different printer/i)
     expect(show({ phase: 'failed', why: 'taken' }).get(NOTICE).text()).toContain("Another printer was the last to answer at Hazel's address")
@@ -156,7 +156,7 @@ describe('KAN-12607 what became of the stop', () => {
   it('a printer the person said it is not has its address: other words than for the last one to answer there (KAN-13412)', () => {
     const text = show({ phase: 'failed', why: 'denied', printerName: 'Workshop' }).get(NOTICE).text()
     expect(text).toContain("NOT stopped: another printer has Workshop's address now")
-    expect(text).toContain('Nothing was sent to that one. Treat Workshop as still running: use its own screen, or switch it off.')
+    expect(text).toContain('Nothing was sent to that one. Treat Workshop as still running: use the stop on its own screen if it shows one, or switch it off at the power.')
     expect(text).toContain('It will not be sent later.')
     expect(text).not.toMatch(/last to answer|still asking/)
   })
@@ -164,7 +164,7 @@ describe('KAN-12607 what became of the stop', () => {
   it('names the printer that took the stop when it was a different one, and what to do about the one that was meant', () => {
     const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Oak', trying: true }).get(NOTICE).text()
     expect(text).toContain('NOT stopped: the stop reached a different printer, not Hazel')
-    expect(text).toContain("Oak is at Hazel's address now, and it took the stop. Treat Hazel as still running: use its own screen, or switch it off.")
+    expect(text).toContain("Oak is at Hazel's address now, and it took the stop. Treat Hazel as still running: use the stop on its own screen if it shows one, or switch it off at the power.")
     expect(text).not.toContain('Hazel stopped.')
     const both = show({ phase: 'stopped', otherPrinter: 'another printer' }).get(NOTICE).text()
     expect(both).toContain('Hazel stopped.')
@@ -173,20 +173,20 @@ describe('KAN-12607 what became of the stop', () => {
 
   it('not confirmed, for a printer saved without an identity: what the one that answered calls itself (KAN-14192)', () => {
     const text = (answersAs: string) => show({ phase: 'failed', why: 'unproven', printerName: 'Hazel', sentTo: '192.0.2.7', answersAs }).get(NOTICE).text()
-    expect(text('Oak')).toContain("Oak answers there. Stop it on the printer's screen, or unplug it.")
+    expect(text('Oak')).toContain("Oak answers there. Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(text('')).not.toContain('answers there')
   })
 
   it.each([['Hazel', "it's Hazel"], ['the printer', 'which printer it is']])('names the address when nobody could say which printer took it (%s)', (printerName, what) => {
     const text = show({ phase: 'failed', why: 'unproven', printerName, sentTo: '192.0.2.7', trying: true }).get(NOTICE).text()
     expect(text).toContain(`NOT confirmed: sent to 192.0.2.7, which did not say ${what}`)
-    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
   })
 
   it('does not say an entry stopped because the printer at its address before did (KAN-13412)', () => {
     const text = show({ phase: 'failed', why: 'unsettled', printerName: 'Workshop' }).get(NOTICE).text()
     expect(text).toContain('NOT confirmed: nothing says Workshop has stopped')
-    expect(text).toContain("The printer that had Workshop's address before got the stop and stopped. If Workshop is another one, treat it as still running: use its own screen, or switch it off.")
+    expect(text).toContain("The printer that had Workshop's address before got the stop and stopped. If Workshop is another one, treat it as still running: use the stop on its own screen if it shows one, or switch it off at the power.")
     expect(text).not.toContain('Stopped Workshop')
   })
 
@@ -249,7 +249,7 @@ describe('KAN-12607 what became of the stop', () => {
   ])('from 2 s, while the press lasts, a stop not confirmed yet says so once: %s', (printerName, words) => {
     const text = show({ phase: 'failed', why: 'unconfirmed', printerName, trying: true }).get(NOTICE).text()
     expect(text.split(words)).toHaveLength(2)
-    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(text).toContain('Try again')
   })
 
@@ -279,7 +279,7 @@ describe('KAN-12607 what became of the stop', () => {
   it('one that has a new id and this one\'s own name: what to do now comes first (KAN-14344)', () => {
     const text = show({ phase: 'failed', why: 'elsewhere', trying: true, otherPrinter: 'another printer', newIdentity: true, newName: 'Hazel', setUpAfresh: true }).get(NOTICE).text()
     expect(text.trim().startsWith('Hazel: not confirmed.')).toBe(true)
-    expect(text).toContain("Stop it on the printer's screen, or unplug it. It may have been set up afresh: add it again afterwards.")
+    expect(text).toContain("Use the stop on the printer's screen if it shows one, or switch it off at the power. It may have been set up afresh: add it again afterwards.")
     expect(text).not.toMatch(/stopped\./i)
   })
 
@@ -290,7 +290,7 @@ describe('KAN-12607 what became of the stop', () => {
   ])('only the printer whose id was learned during the press has stopped (%s, pressed for %s)', (learnedStopped, printerName, title) => {
     const text = show({ phase: 'failed', why: 'unproven', trying: true, printerName, learnedStopped }).get(NOTICE).text()
     expect(text.trim().startsWith(title)).toBe(true)
-    expect(text).toContain("Stop it on the printer's screen, or unplug it.")
+    expect(text).toContain("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
     expect(text).toContain('Still trying.')
     expect(text).toContain('Try again')
   })
@@ -315,7 +315,7 @@ describe('KAN-14806 visual strip', () => {
     expect(strip.find('bdi').exists()).toBe(state.phase !== 'none')
     if (state.phase !== 'none') expect(strip.get('bdi').text()).toBe(name)
     if (state.phase === 'failed' || (state.phase === 'sending' && state.noWay)) {
-      expect(strip.get('small').text()).toBe('Use its screen or unplug')
+      expect(strip.get('small').text()).toBe('Switch it off at the power')
     } else if (state.phase === 'stopped' && state.silentOther) {
       expect(strip.get('small').text()).toBe('Another printer: no answer')
     } else expect(strip.find('small').exists()).toBe(false)
@@ -400,9 +400,9 @@ describe('KAN-14806 visual strip', () => {
     const more = w.get('.stop-notice__more')
     expect(more.attributes('aria-hidden')).toBe('true')
     expect(more.attributes('hidden')).toBeDefined()
-    expect(more.get('small').text()).toBe('Use its screen or unplug')
+    expect(more.get('small').text()).toBe('Switch it off at the power')
     expect(more.text()).toContain('More')
-    expect(w.get('.stop-notice__text').text()).not.toContain('Use its screen or unplug')
+    expect(w.get('.stop-notice__text').text()).not.toContain('Switch it off at the power')
     w.destroy()
   })
 
@@ -412,7 +412,7 @@ describe('KAN-14806 visual strip', () => {
       const w = show({ phase: 'failed', why: 'unconfirmed', noWay: false, printerName: name })
       expect(w.find('.stop-notice__strip').exists()).toBe(false)
       expect(w.get(NOTICE).classes()).toContain('stop-notice--fallback')
-      expect(w.get('.stop-notice__more small').text()).toBe('Use its screen or unplug')
+      expect(w.get('.stop-notice__more small').text()).toBe('Switch it off at the power')
       expect(w.get('.stop-notice__text').classes()).not.toContain('stop-notice__text--paired')
       expect(w.get('strong').text()).toBe(`${name}'s stop is not confirmed. ${words.OR_ELSE}`)
       expect(w.get('.stop-notice__text').text()).toContain('It will not be sent later.')

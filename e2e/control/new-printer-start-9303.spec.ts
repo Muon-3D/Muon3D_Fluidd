@@ -61,15 +61,15 @@ test('before the printer answers the walk says it is connecting, not that someon
   await expect(page.getByTestId('new-printer-walk')).not.toContainText('Someone is setting')
 })
 
-test('a printer that is already set up shows set-up done and Open, with no Start set-up', async ({ page }) => {
+test('a printer that is already set up gets its own page, with no Start set-up', async ({ page }) => {
   const printer = await setupPrinter(page)
   await identity(page, '8987')
   printer.finishAtPanel()
   await page.goto('/printers/new/8987')
+  await expect(page).not.toHaveURL(/printers\/new/, { timeout: 30_000 })
   await ready(page)
   await expect(page.getByTestId('new-printer-start')).toHaveCount(0)
-  await expect(page.getByTestId('new-printer-walk')).toContainText('is set up')
-  await expect(page.getByTestId('new-printer-open')).toHaveText(/^Open /)
+  await expect(page.getByTestId('new-printer')).toHaveCount(0)
 })
 
 test('finishing set-up leaves an Open button', async ({ page }) => {

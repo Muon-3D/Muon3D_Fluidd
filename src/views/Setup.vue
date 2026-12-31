@@ -24,6 +24,7 @@
       </label>
       <setup-stop
         class="muon-setup__stop"
+        :button="heldHere || unavailable"
         :client="client"
         :name="state ? state.printer.name : ''"
       />
@@ -46,6 +47,15 @@
       class="muon-setup__body"
       :class="{ 'is-framed': framed }"
     >
+      <setup-moving
+        v-if="moving"
+        class="muon-setup__moving"
+        :can-open="answers && !!itsPage"
+        :key-open="answers"
+        key-too
+        @open="openPrinterPage"
+      />
+
       <!-- The printer answered, but its software has no phone setup. -->
       <setup-step-card
         v-if="unavailable"
@@ -68,7 +78,7 @@
 
       <!-- S0: no footer until the printer answers. -->
       <setup-step-card
-        v-else-if="screen === 'S0'"
+        v-else-if="screen === 'S0' || leaving"
         :title="$t(preparing ? 'app.muon.setup.connecting.preparing' : 'app.muon.setup.connecting.title').toString()"
         :sub="waitedLong && !preparing ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
         data-tid="setup-connecting"
@@ -105,6 +115,7 @@
         <div class="muon-setup__card">
           <setup-wifi-steps
             :client="client"
+            :check-printer="checkPrinter"
             press-start
           >
             <template #done>
@@ -137,13 +148,17 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { loadLocaleMessagesAsync } from '@/plugins/i18n'
 import { setupClient, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
+import { isMeant, readWho, type Who } from '@/services/muon-setup/route'
 import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, type FrameStep } from '@/services/muon-setup/steps'
 import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
+import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
+import { OPENS_WITHIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { statedSuffix } from '@/services/muon-setup/waiting'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
 /** The reconnect banner shows after 2 s without the printer (05 §4)... */
@@ -154,7 +169,7 @@ const CHECK_SCREEN_AFTER_MS = 30000
 const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
-  components: { SetupStepCard, SetupStepList, SetupStop, SetupWifiSteps },
+  components: { SetupMoving, SetupStepCard, SetupStepList, SetupStop, SetupWifiSteps },
   metaInfo () {
     return {
       title: this.$t('app.muon.setup.title', { name: this.printerName }).toString()
@@ -196,6 +211,108 @@ export default class Setup extends Vue {
     return screenFor(setupState.state, setupState.local, setupState.gate)
   }
 
+  private visit = new SetupVisit()
+  visitIs: SetupVisitIs = 'open'
+  /** This page's own address is being asked whether it opens the printer's page, or is going there. */
+  asking = false
+  /**
+   * The stop is drawn, and somebody may be aiming at it: from here on this page never moves by itself. "Open" is there for
+   * the person.
+   */
+  stays = false
+
+  /** Software without a phone set-up has the stop drawn as well. */
+  @Watch('unavailable', { immediate: true })
+  onUnavailable (unavailable: boolean) {
+    if (unavailable) this.stays = true
+  }
+
+  get leaving (): boolean {
+    return this.asking && !this.stays
+  }
+
+  /** What of the printer's state the visit is judged by. */
+  get visitFacts (): string {
+    const state = setupState.state
+    return `${state?.state} ${state?.needs_press} ${state?.driver?.client_id} ${setupState.local.changingWifi}`
+  }
+
+  @Watch('visitFacts', { immediate: true })
+  async onVisitFacts () {
+    this.visitIs = this.visit.see(setupState.state, setupState.local)
+    // Set up, and not by this visit: the page is no set-up's, and the printer's own page takes its place.
+    if (this.visitIs === 'set-up-already' && !this.asking && !this.stays) {
+      this.asking = true
+      // The question before the move and the move itself have these seconds together.
+      const timer = window.setTimeout(() => { this.stays = true }, OPENS_WITHIN_MS)
+      // The state is shared with the printer Control has open: this address says it once more before the page moves.
+      const state = await this.client.get()
+      this.asking = !this.gone && !this.stays && state?.state === 'complete' &&
+        await moveToNormalPage(this.itself, () => !this.stays && !this.gone)
+      window.clearTimeout(timer)
+      // Not set up after all: then no stop was drawn, and nothing is settled.
+      if (!this.asking && this.visitIs === 'set-up-already') this.stays = true
+    }
+  }
+
+  get moving (): boolean {
+    return !this.heldHere && !this.leaving && mayBeMoving(setupState.state)
+  }
+
+  /** The printer is heard just now. */
+  get answers (): boolean {
+    return !setupState.unreachable && setupState.disconnectedSince === null
+  }
+
+  /** Who answered at this address when the page opened. */
+  private opened: Promise<Who> | null = null
+  private gone = false
+
+  /**
+   * Who is at this address now, asked before a Wi-Fi password: every printer has the same address on its own Wi-Fi. Where
+   * nobody said who it is when the page opened, the first answer counts from then on, and is no proof itself.
+   */
+  async checkPrinter (): Promise<'match' | 'mismatch' | 'unknown'> {
+    const opened = await this.opened
+    const now = await readWho('')
+    if (opened?.suffix || opened?.id) return isMeant(opened, now)
+    this.opened = Promise.resolve(now)
+    return 'unknown'
+  }
+
+  /** The page was shown, hidden or left: what an earlier return still waits for ends. */
+  private returns = 0
+
+  /** Back on a page left open: its state is read again. */
+  async comeBack () {
+    const mine = ++this.returns
+    if (document.visibilityState === 'hidden') return
+    const ended = this.visit.ended
+    // Judged anew only where the printer answered: the state held is from before.
+    if (!await readUntilAnswered(() => this.client.get(), () => mine === this.returns && !this.unavailable)) return
+    if (ended) this.visit.again(setupState.local)
+    await this.onVisitFacts()
+  }
+
+  /** The printer this page came from, by the state it gave. */
+  get itself (): SetupPrinter {
+    return { name: this.state?.printer?.name, suffix: statedSuffix(this.state) }
+  }
+
+  /** Its normal page. Null where this address has none for it. */
+  get itsPage (): string | null {
+    return ownPage(this.itself)
+  }
+
+  openPrinterPage () {
+    openOwnPage(this.itself)
+  }
+
+  /** Set up already, and this address cannot open its page: said here, with the stop. */
+  get heldHere (): boolean {
+    return this.visitIs === 'set-up-already' && !this.leaving
+  }
+
   get client (): SetupClient {
     return setupClient()
   }
@@ -207,7 +324,7 @@ export default class Setup extends Vue {
 
   /** The step list and card, once there is a step to show. */
   get framed (): boolean {
-    return !this.unavailable && this.screen !== 'S0' && this.screen !== 'S10'
+    return !this.unavailable && !this.leaving && this.screen !== 'S0' && this.screen !== 'S10'
   }
 
   get steps (): FrameStep[] {
@@ -227,7 +344,7 @@ export default class Setup extends Vue {
    * a captive-portal window ignores new windows, so no target.
    */
   get fluiddUrl (): string {
-    return new URL(import.meta.env.BASE_URL || '/', window.location.href).href
+    return this.itsPage ?? frontPage().href
   }
 
   get pageLanguage (): string {
@@ -285,11 +402,16 @@ export default class Setup extends Vue {
     // or switch printers (05 §2).
     setupClient().start()
     setupClient().learnPrinter?.()
+    this.opened = readWho('')
     this.loadLanguages()
     this.ticker = window.setInterval(() => { this.now = Date.now() }, 1000)
+    document.addEventListener('visibilitychange', this.comeBack)
   }
 
   destroyed () {
+    this.gone = true
+    this.returns++
+    document.removeEventListener('visibilitychange', this.comeBack)
     setupClient().stop()
     if (this.ticker !== null) window.clearInterval(this.ticker)
   }
@@ -321,6 +443,10 @@ export default class Setup extends Vue {
   min-height: 44px;
   color: inherit;
   background: transparent;
+}
+
+.muon-setup__moving {
+  grid-column: 1 / -1;
 }
 
 .muon-setup__stop {

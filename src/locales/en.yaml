@@ -67,8 +67,6 @@ app:
     owner_only: "Only {owner} can rename or share it."
 
   bedmesh:
-    label:
-      base: base
     msg:
       not_loaded: No mesh loaded
     tooltip:
@@ -138,7 +136,6 @@ app:
       processing: Processing
     overlay:
       drag_files_folders_upload: <strong>Drag</strong> files and folders here to upload
-      drag_files_enqueue: <strong>Drag</strong> files here to enqueue
     title:
       add_dir: Add Directory
       add_file: Add File
@@ -176,13 +173,11 @@ app:
         slow for a while.
   general:
     btn:
-      abort: Abort
       accept: Accept
       add: Add
       add_dir: Add Directory
       add_file: Add File
       add_to_queue: Add to Queue
-      adjusted: Adjusted
       all: All
       auth_unsure: Unsure why you're seeing this?
       calibrate: Calibrate
@@ -196,14 +191,11 @@ app:
       download: Download
       duplicate: Duplicate
       edit: Edit
-      extrude: Extrude
       filter: Filter
       forgot_password: Forgotten your password?
       go_to_file: Go to file
       login: Login
       logout: Logout
-      multiply: Multiply
-      pause: Pause
       preheat: Preheat
       preview_gcode: Preview Gcode
       print: Print
@@ -211,13 +203,9 @@ app:
       refresh_metadata: Refresh Metadata
       reload: Reload
       remove: Remove
-      remove_all: Remove all
       rename: Rename
       restart_firmware: Firmware Restart
       restart_service_klipper: Restart Klipper
-      resume: Resume
-      retract: Retract
-      retry: Retry
       save: Save
       save_restart: Save & Restart
       save_config_and_restart: Save config & restart
@@ -366,9 +354,6 @@ app:
       upload_queued: '%{name} is uploaded and in the queue'
       upload_saved: '%{name} is uploaded to Jobs'
       wrong_password: Oops, something went wrong. Is your password correct?
-      bed_screws_adjust: >-
-        Click <b>Adjusted</b> if a significant adjustment is necessary on the
-        current screw; otherwise, click <b>Accept</b> to continue.
       offline_ready: This page is now saved on this device, so it opens even offline.
       needs_refresh: A new version of this page is ready. Reload to use it.
       reload_waits: This page has to load again. It waits because of the stop. Reload once the printer is safe.
@@ -394,14 +379,11 @@ app:
         confirm_delete: >-
           Are you sure? This will delete the selected item. | Are you sure? This
           will delete the {count} selected items.
-        confirm_forcemove_toggle: Are you sure? This can damage the printer.
         unsaved_changes: You have unsaved changes. Are you sure you want to close this file?
         no_file_preview: '%{name} cannot currently be previewed.'
     table:
       header:
-        actions: Actions
         chamber_temp: Chamber temp
-        end_time: Ended
         estimated_time: Estimated time
         filament: Filament
         filament_name: Filament name
@@ -418,13 +400,9 @@ app:
         name: Name
         nozzle_diameter: Nozzle diameter
         print_duration: Print duration
-        time_added: Time Added
-        time_in_queue: Time In Queue
         size: Size
         slicer: Slicer
         slicer_version: Slicer version
-        start_time: Started
-        status: Status
         total_duration: Total duration
     title:
       add_chart: Add Chart
@@ -437,7 +415,6 @@ app:
       gcode_preview: Gcode Preview
       history: History
       jobs: Jobs
-      job_queue: Job Queue
       metrics_explorer: Metrics Explorer
       not_found: 404 Not Found
       rollover_logs: Rollover logs
@@ -445,7 +422,6 @@ app:
       system: System
       system_overview: System Information
       timelapse: Timelapse
-      tool: Tool
       tune: Tune
       wifi: Wifi
     tooltip:
@@ -479,17 +455,6 @@ app:
         Your current custom configuration will be saved so you can switch back
         later.
       disable-modal-1: You’re returning to the default configuration.
-  job_queue:
-    msg:
-      confirm: Are you sure? This will clear the entire printer queue
-    label:
-      number_of_copies: Number of copies
-    title:
-      multiply_job: Multiply Job | Multiply Jobs
-    tooltip:
-      help: >-
-        Queue jobs by dragging files from the Jobs and dropping them
-        here<br>Adjust the order of queued jobs by dragging them up or down
   printer:
     title:
       stepper_driver_overheating: Stepper driver '%{name}' is over-heating
@@ -590,41 +555,6 @@ app:
         href="https://moonraker.readthedocs.io/en/latest/web_api/#query-unassigned-canbus-uuids">here.</a>
       no_devices_found: No devices found
       no_devices_searched: Use the refresh button to search for devices
-  tool:
-    btn:
-      home_x: X
-      home_y: 'Y'
-      home_all: All
-    title:
-      bed_screws_adjust: Bed Screws Adjust
-      screws_tilt_adjust: Screws Tilt Adjust
-    tooltip:
-      absolute_positioning: Absolute Positioning
-      extruder_disabled: extruder disabled, below min_extrude_temp (%{min}<small>°C</small>)
-      home_xy: Home all
-      home_z: Home Z
-      manual_probe: Manual Probe
-      motors_off: Motors Off
-      relative_positioning: Relative Positioning
-      select_tool: Select tool %{tool}
-      tools: Tools
-    label:
-      stats_active_extruder: >-
-        <span class="secondary--text">The active extruder configuration is set
-        for</span> %{filamentDiameter} mm diameter filament <span
-        class="secondary--text">and</span> %{nozzleDiameter} mm nozzle
-      stats_volumetric_flow: >-
-        Extruding at %{extrudeSpeed} mm/s<span class="secondary--text">, the
-        extruder should be able to provide an</span> estimated volumetric flow
-        of %{estimatedVolumetricFlow} mm³/s
-      stats_extruded_length: >-
-        Extruding %{extrudeLength} mm of filament at %{extrudeFactor} %
-        flow<span class="secondary--text">, will provide an</span> estimated
-        output length of %{estimatedExtrudedLength} mm
-      stats_max_speed: >-
-        <span class="secondary--text">Assuming a</span> %{layerHeight} mm layer
-        height<span class="secondary--text">, the</span> estimated maximum print
-        speed is %{estimatedMaxSpeed} mm/s
   version:
     btn:
       finish: Finish
@@ -736,7 +666,6 @@ app:
   wifi:
     hotspot_code_on_printer: Scan the code on {name}'s screen to join this hotspot.
     change: Change
-    remote_read_only: The hotspot can only be changed on the printer's own network.
     state_unknown: This connection can't tell whether the hotspot is on. Choose Turn on or Turn off.
     hotspot_sent: Sent. The hotspot changes in a moment, unless the printer asks for a knob press.
     password:
@@ -902,6 +831,7 @@ app:
       hotspot_name_unknown: Muon-…
       mismatch: This link is for printer …{link}, but this is …{printer}.
       try_again: Try again
+      nameless: The printer at this address doesn't say which one it is yet.
       unreachable: Can't reach this printer from here. Bring this device next to it with Bluetooth on, or join the printer's own Wi-Fi.
       start: Start set-up
       not_now: Not now
@@ -928,17 +858,27 @@ app:
       generic: Couldn't send
     setup:
       title: Set up {name}
+      moving:
+        line: The printer may move and heat up now.
+        open_page: To stop it, open the printer page.
+        open_page_or_key: To stop it, open the printer page, or press Ctrl+Shift+E, or switch it off at the power.
+        open_page_or_power: To stop it, open the printer page, or switch it off at the power.
+        key: "To stop it, press Ctrl+Shift+E, or use the stop on the printer's screen if it shows one, or switch it off at the power."
+        hand: "To stop it, use the stop on the printer's screen if it shows one, or switch it off at the power."
+        open: Open printer page
       stop:
         button: Emergency stop
         label: Emergency stop {name}
         sending: Stopping…
         stopped: Stopped
         not_confirmed: "Not confirmed. If it moves or heats, switch the printer off."
-        not_sent: "Not sent. Switch the printer off at the mains, or use the stop on its screen."
-        other_there: "Another printer answers at that address. Use the stop on your printer's own screen."
+        not_sent: "Not sent. Switch the printer off at the mains."
+        other_there: "Another printer answers at that address."
       start:
         lost: "That didn't reach {name}. Try again."
-        wrong_page: "The printer takes its set-up only at its own address. Open http://muon3d.local/setup, or http://10.42.0.1/setup on the printer's own Wi-Fi."
+        wrong_page: Join the printer's own Wi-Fi, then open 10.42.0.1 there.
+        hotspot: Open the set-up at 10.42.0.1
+        open: Open set-up
       device:
         iphone: An iPhone
         ipad: An iPad
@@ -996,11 +936,17 @@ app:
         failed_body: Stay close to it and try again, or set it up on its own Wi-Fi.
       own_wifi:
         title: "Set {name} up on its own Wi-Fi"
-        sub: This way needs nothing from its screen.
-        join: "On this device, join the Wi-Fi network {ssid}. It has no password."
-        join_like: "On this device, join the Wi-Fi network that starts with Muon- and ends with {end}. It has no password."
-        join_any: On this device, join the Wi-Fi network that starts with Muon-. It has no password.
-        opens: Its set-up opens by itself. If it doesn't, open
+        sub: Stay close to the printer.
+        phone: Open your phone's Wi-Fi settings
+        settings: Open Wi-Fi settings on this device
+        join: Join {ssid}
+        join_like: Join the network that starts with Muon- and ends with {end}
+        join_any: Join the network that starts with Muon-
+        password: "Join it only if the printer's screen shows this name. A new printer has no password. If yours asks for one, it's on the screen."
+        opens: Set-up opens by itself. If it doesn't, open
+        copy: Copy
+        copied: Copied
+        manual: Select the address to copy it.
         stay: If this device says that the network has no internet, stay on it.
       region:
         label: Region

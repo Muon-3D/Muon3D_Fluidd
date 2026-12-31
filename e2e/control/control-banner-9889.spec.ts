@@ -2,7 +2,8 @@
  * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow; the bar itself
  * is opaque (KAN-13411) and has no theme switch. The page shows the still first and fetches the live scene when idle. KAN-10434 removes the
  * banner from printer-framed pages. The mounted scene is asserted by its attributes (the pinned hanging contours:
- * family=banner, scene=contours, step=show, crop=viewport), not by pixels.
+ * family=banner, scene=contours, step=show, crop=viewport), not by pixels. On All printers the four cards lie over the
+ * banner, which takes no room of its own there.
  */
 import type { Page } from '@playwright/test'
 import { PRINTER_PAGE_PATHS } from '../../src/router/printerPagePaths'
@@ -28,7 +29,7 @@ async function expectHangingContoursScene (page: Page) {
   await expect(scene(page)).toHaveAttribute('crop', 'viewport')
 }
 
-async function sitsBehindTheBar (page: Page) {
+async function sitsBehindTheBar (page: Page, cardsOver = false) {
   await expect(banner(page)).toBeVisible()
   const header = page.locator('.app-header')
   await expect(header).toHaveCSS('background-color', OPAQUE)
@@ -47,7 +48,8 @@ async function sitsBehindTheBar (page: Page) {
   // The fade is a mask over the whole banner, not an overlay.
   expect(await banner(page).evaluate(el => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage)).toContain('linear-gradient')
   const content = (await page.locator('.muon-content').first().boundingBox())!
-  expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
+  if (cardsOver) expect(Math.abs(content.y - (bar.y + bar.height))).toBeLessThanOrEqual(1)
+  else expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
   await expectHangingContoursScene(page)
 }
 
@@ -55,10 +57,40 @@ test.describe('pages with the banner', () => {
   test('All printers', async ({ page }) => {
     await page.goto('/')
     await ready(page)
-    await expect(page.locator('.printers')).toBeVisible()
-    await sitsBehindTheBar(page)
+    await expect(page.getByTestId('print-cards')).toBeVisible()
+    await sitsBehindTheBar(page, true)
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
   })
+
+  for (const width of [320, 360, 390, 600, 768, 1024, 1440, 1920]) {
+    test(`All printers at ${width} px: the cards lie over the banner, which ends just under them`, async ({ page, isMobile }) => {
+      test.skip(isMobile, 'the widths are set here')
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/')
+      await ready(page)
+      await expect(page.getByTestId('print-cards')).toBeVisible()
+      const header = (await page.locator('.app-header').boundingBox())!
+      const box = (await banner(page).boundingBox())!
+      const cards = await page.locator('.print-card').evaluateAll(all => all.map(card => {
+        const r = card.getBoundingClientRect()
+        return {
+          top: r.top,
+          bottom: r.bottom,
+          pressed: [[r.width / 2, r.height / 2], [r.width / 2, 3], [r.width / 2, r.height - 3]]
+            .every(([x, y]) => card.contains(document.elementFromPoint(r.left + x, r.top + y))),
+          ground: getComputedStyle(card).backgroundColor
+        }
+      }))
+      const top = Math.min(...cards.map(c => c.top))
+      const bottom = Math.max(...cards.map(c => c.bottom))
+      // The usual distance below the bar, with no empty band above the cards.
+      expect(Math.round(top - (header.y + header.height))).toBe(16)
+      expect(box.y + box.height).toBeGreaterThanOrEqual(bottom)
+      expect(box.y + box.height - bottom).toBeLessThanOrEqual(32)
+      expect(cards.map(c => c.pressed)).toEqual([true, true, true, true])
+      for (const card of cards) expect(card.ground).toMatch(/^rgb\(/)
+    })
+  }
 
   test('the same opaque colour and border at the top, while scrolled and back at the top', async ({ page }) => {
     await page.goto('/')

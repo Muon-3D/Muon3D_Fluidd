@@ -655,14 +655,14 @@ describe('a printer that was set up afresh: a new id, at its own address and by 
     expect(sent()).toEqual([SOCKET])
     expect(outcome.is).toBe('failed')
     const words = agreedWords({ ...stopState })
-    expect(`${words?.title} ${words?.detail}`).toBe("Hazel: not confirmed. Stop it on the printer's screen, or unplug it. It may have been set up afresh: add it again afterwards.")
+    expect(`${words?.title} ${words?.detail}`).toBe("Hazel: not confirmed. Use the stop on the printer's screen if it shows one, or switch it off at the power. It may have been set up afresh: add it again afterwards.")
   })
 
   // Being listed, or online in the account, proves nothing in a press: at its own saved address an id saved nowhere here
   // gets the stop whatever name it gives. Its name decides the words only.
-  const plainly = "Hazel: not confirmed. Stop it on the printer's screen, or unplug it."
+  const plainly = "Hazel: not confirmed. Use the stop on the printer's screen if it shows one, or switch it off at the power."
   const strangers: Array<[string, string, string]> = [
-    ['by another name', 'Birch', "Hazel: not confirmed. A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it."],
+    ['by another name', 'Birch', "Hazel: not confirmed. A different printer is at Hazel's address. Use the stop on the printer's screen if it shows one, or switch it off at the power."],
     ['by no name', '', plainly],
     ['by a name every printer has', 'Muon M1', plainly]
   ]
