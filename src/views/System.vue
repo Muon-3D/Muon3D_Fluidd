@@ -1030,6 +1030,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // A question's answers stick here while the rest of it is further down.
     el.style.setProperty('--sys-bar', `${bottom}px`)
     el.scrollIntoView({ block: el.offsetHeight > height - top - bottom - 16 ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
+    // What lies under a finger has changed: a yes and the rows take no press for a moment, as when they first appear.
+    this.shownAt = this.movedAt = performance.now()
   }
 
   /** Puts the question into the page; the safe answer has the focus. */

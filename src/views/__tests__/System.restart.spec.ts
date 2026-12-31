@@ -1968,6 +1968,24 @@ describe('KAN-15200: a yes is for what its question said', () => {
       await done
     })
 
+    it('a double press on another row, the first scrolling the question in, does not answer yes with the second', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.ctx.$refs.ask = box()
+      const done = p.ctx.runRow('shutdown')
+      await wait(5000)
+      p.ctx.movedAt = -Infinity
+      await p.ctx.runRow('computer') // the first press: the question is brought back into view
+      await wait(200)
+      p.ctx.lastLookAt = Date.now()
+      p.ctx.answerQuestion(true, { timeStamp: performance.now() }) // the second lands on the yes
+      expect(p.ctx.question).not.toBeNull()
+      expect(p.ctx.aimed({ timeStamp: performance.now() })).toBe(false)
+      expect(sent(p.ctx)).toBe(0)
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
     it('one taller than the screen is scrolled to its start', async () => {
       const p = printerPage()
       p.reports(PRINT())

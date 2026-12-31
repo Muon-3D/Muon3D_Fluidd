@@ -714,6 +714,42 @@ test.describe('System', () => {
     })
   }
 
+  for (const [asked, other] of [['system-shutdown', 'system-reboot'], ['system-reboot', 'system-shutdown']]) {
+    test(`KAN-15200: a question scrolled partly away, a double press on ${other}: the second press is not its yes`, async ({ page, open }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const printer = await system(page, PRINTING)
+      await open('/system')
+      await page.getByTestId(asked).click()
+      await expect(page.getByTestId('system-question-no')).toBeFocused()
+      await settle(page)
+      // Scrolled on by as far as the row's button lies under the yes: brought back, the yes lands where it was.
+      const at = await page.evaluate(([other]) => {
+        const middle = (tid: string) => {
+          const box = document.querySelector(`[data-tid=${tid}]`)!.getBoundingClientRect()
+          return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.top }
+        }
+        const header = document.querySelector('.app-header')!.getBoundingClientRect().bottom
+        const q = middle('system-question').top
+        // First the question where the page puts one that was above the screen; then on by the distance.
+        window.scrollBy(0, q - header - 8)
+        const yes = middle('system-question-yes')
+        window.scrollBy(0, middle(other).y - yes.y)
+        return { ...middle(other), hidden: header - middle('system-question').top }
+      }, [other])
+      expect(at.hidden).toBeGreaterThan(50)
+      expect(at.hidden).toBeLessThan(230)
+      await page.mouse.click(at.x, at.y)
+      await page.waitForTimeout(150)
+      // The yes has come to where the finger is.
+      expect(await page.evaluate(({ x, y }) => (document.elementFromPoint(x, y)?.closest('[data-tid]') as HTMLElement | null)?.dataset.tid, at)).toBe('system-question-yes')
+      await page.mouse.click(at.x, at.y)
+      await page.waitForTimeout(800)
+      await expect(dialog(page)).toBeVisible()
+      expect(sent(printer)).toEqual([])
+      expect(printer.called('printer.print.cancel')).toEqual([])
+    })
+  }
+
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')
