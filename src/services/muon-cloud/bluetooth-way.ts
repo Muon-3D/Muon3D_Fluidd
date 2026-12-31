@@ -84,7 +84,7 @@ async function letGo (id: string, mine: number): Promise<void> {
 
 /** Until nothing is on its way to the open printer; false when that took too long, or this open is no longer wanted. */
 async function workIsOver (wanted: () => boolean, until: number): Promise<boolean> {
-  while (switchBusy()) {
+  while (switchBusy('press')) {
     if (!wanted() || Date.now() > until) return false
     await new Promise(resolve => setTimeout(resolve, WORK_LOOK_MS))
   }
@@ -130,7 +130,7 @@ export async function connectByBluetooth (want: WantedPrinter, here: () => boole
   const wanted = () => generation === currentOpenGeneration() && here()
   let heldBack = false
   const mayTakeOver = () => {
-    heldBack = wanted() && switchBusy()
+    heldBack = wanted() && switchBusy('press')
     return wanted() && !heldBack
   }
   const until = Date.now() + WAIT_FOR_WORK_MS

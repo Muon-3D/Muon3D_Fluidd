@@ -328,7 +328,8 @@ async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice,
   const toRadio = move && route && route !== 'relay' && !wantsBluetoothFor(id)
   // KAN-14567: the page can recover and send work while any of the grants is pending.
   const wanted = () => {
-    if (move && ((toRadio && managedSocketOpen(id)) || switchBusy() || mine !== currentOpenGeneration() || account !== cloudState.account?.id || mode !== routeMode(id))) move.abort()
+    if (move && ((toRadio && managedSocketOpen(id)) || switchBusy(move.reconnect ? 'reconnect' : 'move') ||
+      mine !== currentOpenGeneration() || account !== cloudState.account?.id || mode !== routeMode(id))) move.abort()
     return !move?.signal.aborted && (!auto || routeMode(id) === 'auto')
   }
   if (!wanted()) return false
@@ -1386,7 +1387,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     this.notice = null
     this.routeProblem = null
     this.$emit('click')
-    if (this.$route?.params?.printer === slug) openPrinterAt(slug).catch(() => {})
+    if (this.$route?.params?.printer === slug) openPrinterAt(slug, true).catch(() => {})
     else this.$router.push(printerPath(slug)).catch(page.missed)
     return true
   }

@@ -234,6 +234,7 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
+import { setupHolds } from '@/services/muon-setup/connection'
 import { isPrinterPage, isSetupPage, setupStopForKey, withWindowsWays } from '@/services/muon-setup/stop-key'
 import SetupLine from '@/components/muon-setup/SetupLine.vue'
 import { klipperShutdowns, openPrinter, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
@@ -1080,6 +1081,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   onNetworkReturned () {
     // An open or move already running (a person's, auto mode's, a Bluetooth retry) is the one reconnecting.
     if (activationState.switching || openInFlight()) return
+    // A socket retry keeps its transport. Starting another open here could replace it on the same online event.
+    if (setupHolds()) {
+      if (this.connectedPrinterPage && this.$socket?.retryPending) this.$socket.retryNow()
+      return
+    }
     // A printer whose open failed (its "Couldn't open" page is up): open it again, with no click.
     if (this.foreignPrinterRoute) {
       const slug = String(this.$route.params.printer)

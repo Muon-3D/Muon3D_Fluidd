@@ -172,6 +172,8 @@ export class AutoRouteWaits {
 export interface AutoMove extends AbortController {
   /** KAN-14567: once release starts, a stop or a network return cannot undo the handover. */
   taken?: boolean
+  /** Remaking the open printer's lost radio link on the same device. */
+  reconnect?: boolean
 }
 
 /** A person's Try again starts the chosen printer afresh. Never inferred from an automatic open. */

@@ -35,6 +35,7 @@ import { moveSavedTo } from './saved-address'
 import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, otherWaysLine, waysIn } from './ways-in'
 import store from '@/store'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
+import { setupHolds } from '@/services/muon-setup/connection'
 import { stopRunning } from '@/services/control/stop-running'
 
 export { directHttp, isPrivateAddress, lnaSupported }
@@ -332,7 +333,7 @@ async function findItAgain (at: string | null, id: string, label: string): Promi
   const is = (other: string | null | undefined) => other?.toLowerCase() === id.toLowerCase()
   // Still the page this began on, with no stop under way. Another open still at work is `openUnderWay`: what was last
   // asked for (deferred.opening) stays after an open has ended, so it cannot say that.
-  const stillHere = () => since === currentOpenGeneration() && hostName(store.state.config.apiUrl) === at && !stopRunning()
+  const stillHere = () => since === currentOpenGeneration() && hostName(store.state.config.apiUrl) === at && !stopRunning() && !setupHolds()
   const wanted = () => stillHere() && !openUnderWay()
   const ago = Date.now() - searchedAt
   if (!wanted() || (ago >= 0 && ago < SEARCH_GAP_MS)) return

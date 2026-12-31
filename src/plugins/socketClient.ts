@@ -97,10 +97,12 @@ export class WebSocketClient {
   private making: Array<{ connection: PrinterSocket, url: string, since: number }> = []
   /** The addresses a stop is making a connection of its own to, each until that has opened or failed (`makeWay`). */
   private readonly stopsAt = new Set<{ host: string, over: Promise<unknown> }>()
+  private readonly holdRetry?: () => boolean
   private readonly stillThere: SocketPluginOptions['stillThere']
   private readonly opened: SocketPluginOptions['opened']
 
   constructor (options: SocketPluginOptions) {
+    this.holdRetry = options.holdRetry
     this.stillThere = options.stillThere
     this.opened = options.opened
     this.url = options.url
@@ -110,9 +112,10 @@ export class WebSocketClient {
     // A network or a tab coming back is the best moment to try again: don't
     // wait out the backoff.
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => this.retryNow())
+      const wake = () => { if (!this.holdRetry?.()) this.retryNow() }
+      window.addEventListener('online', wake)
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') this.retryNow()
+        if (document.visibilityState === 'visible') wake()
       })
     }
   }
@@ -543,12 +546,19 @@ export class WebSocketClient {
     consola.debug(`${this.logPrefix} Reconnecting in ${delay}`)
     this.retryAction = action
     this.retryAt = Date.now() + delay
-    this.retryTimer = setTimeout(() => {
+    const retry = () => {
+      // Keep one waiting retry available to Try again, without advancing the backoff.
+      if (this.holdRetry?.()) {
+        this.retryAt = Date.now() + 1000
+        this.retryTimer = setTimeout(retry, 1000)
+        return
+      }
       this.retryTimer = null
       this.retryAction = null
       this.retryAt = null
       action()
-    }, delay)
+    }
+    this.retryTimer = setTimeout(retry, delay)
   }
 
   private cancelRetry () {
@@ -728,6 +738,7 @@ interface SocketPluginOptions {
   /** Asked after each open, and marks the connection when it is the printer meant. */
   opened?: (socketUrl: string, connection: object) => Promise<'same' | 'different' | 'silent'>
   token?: string;
+  holdRetry?: () => boolean;
   reconnectEnabled?: boolean;
   reconnectInterval?: number;
   store: Store<RootState>;

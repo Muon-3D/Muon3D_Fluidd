@@ -1326,5 +1326,19 @@
         "title": "KAN-14760: a saved printer listed as locked is not called offline before anything has been tried"
       }
     ]
+  },
+  {
+    "ticket": "KAN-15312",
+    "saw": "Every 30 seconds an automatic connection could restart set-up while someone typed a Wi-Fi password.",
+    "tests": [
+      {
+        "file": "src/components/layout/__tests__/setup-open.spec.ts",
+        "title": "KAN-15312: 95 seconds typing on a new printer, another printer saved = %s"
+      },
+      {
+        "file": "e2e/control/setup-open-15312.spec.ts",
+        "title": "KAN-15312: the same Wi-Fi password field stays open for 65 seconds"
+      }
+    ]
   }
 ]

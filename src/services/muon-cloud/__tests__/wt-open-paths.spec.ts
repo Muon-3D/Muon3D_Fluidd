@@ -5,6 +5,7 @@
  * securely on this network. Only the printer (the WebTransport dial, its certificate check) and the page's two openers
  * are stood in for; the order, the list and the gate on `ws://` are the real ones.
  */
+import { holdStopKey } from '@/services/muon-setup/stop-key'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const world = vi.hoisted(() => ({
@@ -312,7 +313,18 @@ describe('consent and a slow or late answer', () => {
       localSession.instance = { name: 'Elm', apiUrl: WT_API_URL, socketUrl: 'x', active: true, endpointId: 'p1' }
       return true
     })
-    opened.local.mockReset().mockResolvedValue(true)
+    const allowed: boolean[] = []
+    opened.local.mockReset().mockImplementation(async (_instance, _id, mayTakeOver) => {
+      allowed.push(mayTakeOver())
+      const close = holdStopKey({ active: true, overPage: true, stop: vi.fn() })
+      try {
+        allowed.push(mayTakeOver())
+      } finally {
+        close()
+      }
+      allowed.push(mayTakeOver())
+      return true
+    })
     noteAction(1)
     try {
       expect(await open()).toEqual({ ok: true })
@@ -320,7 +332,10 @@ describe('consent and a slow or late answer', () => {
       await new Promise(resolve => setTimeout(resolve, 9000))
       expect(opened.local).not.toHaveBeenCalled()
       noteAction(-1)
-      await vi.waitFor(() => expect(opened.local).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: `https://${NAME}` }), 'p1'), { timeout: 12000 })
+      await vi.waitFor(() => expect(opened.local).toHaveBeenCalledWith(
+        expect.objectContaining({ apiUrl: `https://${NAME}` }), 'p1', expect.any(Function), undefined, false, undefined
+      ), { timeout: 12000 })
+      expect(allowed).toEqual([true, false, true])
     } finally {
       localSession.instance = null
       store.state.config.apiUrl = ''

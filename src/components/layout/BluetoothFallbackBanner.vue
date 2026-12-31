@@ -80,6 +80,7 @@ import { probeSecureApi } from '@/services/muon-cloud/connect-in-place'
 import { canTrialLanBesideLive } from '@/services/muon-cloud/auto-local'
 import { cloudState } from '@/services/muon-cloud/state'
 import { wtTargetById } from '@/services/muon-cloud/wt-route'
+import { setupHolds } from '@/services/muon-setup/connection'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters, lanAddresses } from '@/services/muon-cloud/discovery'
@@ -344,7 +345,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const device = bluetoothDeviceFor(id) ?? e?.nearby?.device ?? null
     if (!e || (this.retrying && !this.moving)) return
     if (automatic) {
-      if (!device || this.moving || openInFlight() || switchBusy()) return
+      if (!device || this.moving) return
       this.retrying = true
       try {
         if (await this.retryRadio(id, e, device)) this.noteAutoRetry(id, !!bluetoothDropped(id))
@@ -367,8 +368,11 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   /** KAN-14567: a radio retry is also automatic, even for a held Bluetooth choice. */
   async retryRadio (id: string, e: DirectoryEntry, device: NonNullable<ReturnType<typeof bluetoothDeviceFor>>) {
-    if (openInFlight() || switchBusy()) return false
+    const retry = cloudState.activePrinterId?.toLowerCase() === id.toLowerCase() &&
+      isManagedApiUrl(this.$store.state.config?.apiUrl) && !!bluetoothDropped(id)
+    if (openInFlight() || switchBusy(retry ? 'reconnect' : 'move')) return false
     const { move, finish } = this.startMove(id.toLowerCase(), 'ble')
+    move.controller.reconnect = retry
     try {
       await this.connectCloud(e, device, routeMode(id) === 'auto', false, move.controller)
       return !move.controller.signal.aborted
@@ -965,7 +969,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     autoRetry.current = null
     this.noticeClockGap(Date.now())
     // No network on this device: nothing to probe. The 'online' event starts it again.
-    if (!networkState.online) return
+    if (!networkState.online || setupHolds()) return
     this.trackHeld()
     const id = this.autoId
     this.autoSeen = nextAutoSeen(this.autoSeen, {

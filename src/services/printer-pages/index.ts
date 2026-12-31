@@ -44,6 +44,7 @@ import { lanUntried, wtTargetById } from '@/services/muon-cloud/wt-route'
 import { allowPlain, forgetPlain, hostName, plainChosen, plainKey, resumePlain } from '@/services/muon-cloud/plain-choice'
 import { insecureLine, whyNotSecure } from '@/services/muon-cloud/why-not-secure'
 import { noteHere, PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
+import { setupHolds } from '@/services/muon-setup/connection'
 import { switchBusy } from '@/services/muon-cloud/switch-busy'
 import { setActiveSlugSource, setForeignSlugSource, setPageWaitsSource } from '@/router/printerSlugSource'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
@@ -1374,6 +1375,7 @@ let openers: PrinterOpeners | null = null
  * `anyway`: the press was on "Connect anyway", the only consent to go without encryption (KAN-13413).
  */
 export async function openPrinterAt (slug: string, clicked = false, anyway = false): Promise<boolean> {
+  if (!clicked && setupHolds()) return false
   // Picked on its own page: that is reached already, and no later one is this pick's.
   if (justPicked === slug && pageRouter?.currentRoute?.params?.printer === slug) justPicked = null
   if (isActiveSlug(slug)) {
@@ -1414,7 +1416,7 @@ export async function openPrinterAt (slug: string, clicked = false, anyway = fal
   // A move to this same printer's page, from "/" or an old name of it, is no change of mind (KAN-12763).
   const isCurrent = () => {
     const here = pageRouter?.currentRoute?.params?.printer
-    return generation === currentOpenGeneration() && (here === routeAtStart || here === slug || here === target.slug)
+    return (clicked || !setupHolds()) && generation === currentOpenGeneration() && (here === routeAtStart || here === slug || here === target.slug)
   }
   beginOpen()
   let hide = () => {}
@@ -1552,7 +1554,7 @@ function whenRouteListed (slug: string, find: () => { printerId: string, name: s
   // Nor once anything else has been opened by any way: the list landing must not take a printer off the screen.
   const openAtStart = printerOnNow()
   const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart &&
-    printerOnNow() === openAtStart
+    printerOnNow() === openAtStart && !setupHolds()
   let unwatch: (() => void) | null = null
   const stop = () => {
     unwatch?.()
@@ -1796,7 +1798,7 @@ async function openUnsaved (slug: string, clicked: boolean, anyway: boolean): Pr
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
   const isCurrent = () => {
     const here = pageRouter?.currentRoute?.params?.printer
-    return generation === currentOpenGeneration() && (here === routeAtStart || here === slug)
+    return (clicked || !setupHolds()) && generation === currentOpenGeneration() && (here === routeAtStart || here === slug)
   }
   beginOpen()
   try {
@@ -1937,7 +1939,7 @@ export function pageForPrinter (o: PickedPrinter): string {
 /** The person picked one of several printers of a name. */
 export function openChosen (slug: string, printerId: string): Promise<boolean> {
   pickPrinter(slug, printerId)
-  return openPrinterAt(slug)
+  return openPrinterAt(slug, true)
 }
 
 /**
@@ -1997,7 +1999,7 @@ export function installPrinterPages (router: VueRouter, how: PrinterOpeners): vo
       saidElsewhere = null
     }
     if (slug && slug !== from?.params?.printer && isActiveSlug(slug)) backToOpen(slug)
-    if (slug && !isActiveSlug(slug)) openPrinterAt(slug).catch(() => {})
+    if (slug && !isActiveSlug(slug)) openPrinterAt(slug, !!from?.name && slug !== left).catch(() => {})
     // A page that landed on the address made before the printer said who it
     // is (a bare /slice redirected while the identity was in flight) is
     // corrected as soon as it lands, or when the identity arrives (init.ts).

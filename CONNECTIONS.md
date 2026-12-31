@@ -244,6 +244,12 @@ printer before trusting it. This page says what holds that, and what to do when 
     recovery cap still apply when it is down. A chosen way starts immediately. Try again clears this printer's
     waits. None of these waits applies to a stop, and the probe never carries one.
 
+22. **Set-up keeps its place (KAN-15312).** On `/setup`, `/printers/new/<id>` or while the Bluetooth set-up window
+    is open in this tab, automatic opens and changes of way wait. Otherwise a printer found by the next search can
+    clear the Wi-Fi password being entered. A printer page behind the window keeps its connection and reconnects on
+    the same way after a loss. A press still works, including Try again and the stop. The next ordinary tick after
+    leaving set-up can search once. Missed ticks do not accumulate.
+
 ## The ways
 
 | Way | When | In the browser suite |
@@ -336,6 +342,14 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-15312, `wt-open-paths.spec.ts`, “a name that was only slow takes the printer back once it answers twice, never while busy”
+  still requires the same address, printer, two answers and waits. The opener now also receives a check before releasing
+  WebTransport. The test requires it to allow the move, hold it while a Bluetooth set-up window is open, and allow it
+  again after closing. A window can appear while the printer is proving its identity.
+- KAN-15312 adds `setup-open.spec.ts`, `main-page-load-refusal.spec.ts` and `setup-open-15312.spec.ts` to the suite.
+  A delayed account answer or a periodic search could restart set-up. The same password field and text must last
+  through 95 seconds on the unit clock and 65 seconds in a browser. The socket behind the window must still recover.
 
 - KAN-14952, `PrintersParts.spec.ts`, "offers Set it up for a printer that is new, and nothing for one with no action" is
   renamed "offers its set-up for a printer that is new, and nothing else beside it; nothing for one with no action" and is

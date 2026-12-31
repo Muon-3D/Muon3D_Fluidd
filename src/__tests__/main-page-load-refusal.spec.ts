@@ -120,15 +120,27 @@ it('leaves a printer held on "Connect locally" where it is: the account is not t
 
 // KAN-12763: the last printer, not started on because its name did not answer, is opened once the account is restored.
 describe('the printer the page could not start on', () => {
-  const restore = async (opensMeanwhile: boolean) => {
+  const restore = async (opensMeanwhile: boolean, setup = false) => {
     boot.appInit.mockResolvedValue({ apiConfig: { socketUrl: '', apiUrl: '' }, localRefusal: false })
     await import('@/main')
     await vi.waitFor(() => expect(boot.ready).not.toBeNull())
     const { deferred } = await import('@/services/muon-cloud/deferred-open')
     deferred.printer = { name: 'Newt ead9', apiUrl: 'https://x.muonlan.net', socketUrl: '', active: true, endpointId: 'ead9ead9' }
     if (opensMeanwhile) boot.gen.value++
-    await boot.ready!()
+    const { default: router } = await import('@/router')
+    const before = router.currentRoute.name
+    try {
+      if (setup) Object.assign(router.currentRoute, { name: 'new-printer' })
+      await boot.ready!()
+    } finally {
+      Object.assign(router.currentRoute, { name: before })
+    }
   }
+
+  it('KAN-15312: the account returning during new printer set-up opens no deferred printer', async () => {
+    await restore(false, true)
+    expect(boot.openPrinterAt).not.toHaveBeenCalled()
+  })
 
   it('is opened when nothing else was', async () => {
     await restore(false)

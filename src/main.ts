@@ -22,6 +22,7 @@ import vuetify from './plugins/vuetify'
 import VueMeta from 'vue-meta'
 
 // Init.
+import { setupHolds } from './services/muon-setup/connection'
 import { appInit } from './init'
 import { deferred } from './services/muon-cloud/deferred-open'
 import { observeDeletionState } from './services/muon-cloud/deletion'
@@ -236,6 +237,7 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
       Vue.use(SocketPlugin, {
         url: config.apiConfig.socketUrl,
         reconnectEnabled: true,
+        holdRetry: () => setupHolds('reconnect'),
         reconnectInterval: Globals.SOCKET_RETRY_DELAY,
         store,
         stillThere: socketUrl => askBeforeReconnect(socketUrl, localSession.instance ?? store.getters['config/getCurrentInstance']),
@@ -286,10 +288,8 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
         // before anything below reads the current route.
         if (returnTo && returnTo !== '/' && stayed()) await router.replace(returnTo).catch(() => {})
 
-        // Setup reached by navigating inside the app keeps its place too:
-        // reopening a cloud printer runs appInit, which sends every route but
-        // the dashboard back to it.
-        if (router.currentRoute.name === 'setup' || router.currentRoute.name === 'type') return
+        // The account can finish restoring after someone has begun set-up.
+        if (setupHolds() || router.currentRoute.name === 'type') return
 
         // KAN-12618: the printer's own address refused the page's first request, which carried no Muon3D session: that is
         // no "no access". The account's printers are known now, so it is tried at once when the account holds it online.
@@ -297,7 +297,7 @@ function startApp (sessionCheck: Promise<void>, savedPrinters: ReturnType<typeof
         if (config.localRefusal) {
           const id = loadedId ?? await connectedEndpointId()
           const { routeMode } = await import('./services/muon-cloud/route-choice')
-          if (!(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
+          if (!setupHolds() && !(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
         }
 
         // KAN-12763: the last printer, left to its page because its secure name did not answer, is opened from any address.

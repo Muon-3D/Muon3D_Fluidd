@@ -325,6 +325,8 @@ const getMoorakerDatabase = async (apiConfig: ApiConfig, namespace: string) => {
 }
 
 export interface AppInitOptions {
+  /** The open printer's radio link was remade under another printer's set-up window. */
+  keepSetup?: boolean
   /**
    * Whether the printer being loaded is still the one wanted. A switch that
    * another replaced still finishes loading, but must not move the address
@@ -348,7 +350,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   store.commit('auth/setAuthenticated', true)
   // The setup state lives outside Vuex; drop the previous printer's too, or a
   // higher rev from it would win over the new printer's notifications.
-  resetSetupState()
+  if (!options.keepSetup) resetSetupState()
   // And the gates', so one printer's answer never reads as the next one's.
   resetGates()
 

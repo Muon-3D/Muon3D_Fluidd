@@ -10,6 +10,7 @@
 import Vue from 'vue'
 import store from '@/store'
 import { spokenName } from '@/services/control/real-name'
+import { setupHolds } from '@/services/muon-setup/connection'
 import { saidNotSetUp } from '@/services/muon-setup/waiting'
 import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
@@ -474,7 +475,10 @@ export async function activateCloudPrinter (printerId: string, o: { answerFirst?
           socketUrl: MANAGED_SOCKET_URL,
           active: true
         }
-        await step('the page loads the printer', heardOnly(appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })))
+        await step('the page loads the printer', heardOnly(appInit(instance, store.state.config.hostConfig, {
+          isCurrent: () => !superseded(),
+          keepSetup: o.move?.reconnect && setupHolds()
+        })))
         if (superseded()) throw new SwitchSuperseded()
 
         const socket = await step('its live connection', heardOnly(borrowed.openWebSocket('/websocket')))
