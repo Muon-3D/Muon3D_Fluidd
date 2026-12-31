@@ -257,6 +257,7 @@ e2e/control/secure-route-no-mixed-content.spec.ts :: a webcam the printer report
 e2e/control/secure-route-no-mixed-content.spec.ts :: connected by the secure name, nothing is asked over http:// or ws://, on any page
 e2e/control/secure-route-no-mixed-content.spec.ts :: on the secure name the printer is not labelled "without encryption"
 e2e/control/secure-route-no-mixed-content.spec.ts :: still connects when the secure name does not resolve and Muon3D is out of reach, and alone says "without encryption"
+e2e/control/setup-open-15312.spec.ts :: KAN-15312: the same Wi-Fi password field stays open for 65 seconds
 e2e/control/stop-locked-12749.spec.ts :: STOP on a locked printer's card stops that printer
 e2e/control/stop-locked-12749.spec.ts :: another printer at that address is never sent the stop, and the card says it did not reach it
 e2e/control/stop-ways-12781.spec.ts :: a stop pressed on the printers page goes to that printer
@@ -468,6 +469,8 @@ src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14760: no trial 
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a %s during the named trial keeps its cloud socket
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a dropped name and a %s answer on the open page
 src/components/layout/__tests__/auto-14566-14567.spec.ts :: KAN-14835: a silent stop socket reconnects to the relay, and the next trial costs it nothing
+src/components/layout/__tests__/setup-open.spec.ts :: KAN-15312: 95 seconds on a printer page, Bluetooth window open = %s
+src/components/layout/__tests__/setup-open.spec.ts :: KAN-15312: 95 seconds typing on %s, another printer saved = %s
 src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts :: KAN-14142: the link dialog, when the search %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": Connect anyway is offered: %s
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: "%s": never says that it can be opened
