@@ -72,10 +72,16 @@ export const ANSWER_TOO_LATE = 'Nothing was sent: the answer came too late. Pres
 /** A restart asked for one printer, on the System page of another. */
 export const ANOTHER_PRINTER = 'This is another printer now. Nothing was sent. To restart this one, choose Restart here.'
 
-/** A restart asked for longer ago than the System page waits for it: never asked about late, but said. */
 /** The System page did not open, or the way to it did not load. Here so that the typed-commands mixin can say it without loading that way. */
 export const SYSTEM_NOT_OPENED = "Control couldn't open the System page. Try again."
 
+/** The stop was pressed while the System page loaded: the page stays where it is (KAN-15204). */
+export const STOP_PRESSED = 'Nothing was sent. The emergency stop was pressed.'
+
+/** Another printer or account was opened while the System page loaded. */
+export const PRINTER_CHANGED = 'Not sent. The selected printer or account changed. Try again.'
+
+/** A restart asked for longer ago than the System page waits for it: never asked about late, but said. */
 export const ASKED_TOO_LATE = 'That took too long. Nothing was sent. Choose Restart again.'
 
 /** Said instead of what is lost when it isn't known whether a print is on the printer. */

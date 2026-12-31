@@ -11,7 +11,8 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { CHECKING_RIGHTS, checkingRightsFor, grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
-import { SYSTEM_NOT_OPENED } from '@/services/system/restart'
+import { STOP_PRESSED, SYSTEM_NOT_OPENED } from '@/services/system/restart'
+import { onStopPressed } from '@/services/print-start/interrupt'
 import type { leadToSystem as LeadToSystem } from '@/services/system/lead'
 
 /** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
@@ -162,11 +163,20 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
       // change of printer there went unseen (ManualProbeDialog.spec). The Console and the panels that lead load it with
       // their page, so this needs no network.
       let leadToSystem: typeof LeadToSystem
+      // A stop pressed while it loads keeps the page where it is, as one pressed later does (lead.ts).
+      let stopPressed = false
+      const offStop = onStopPressed(() => { stopPressed = true })
       try {
         ({ leadToSystem } = await import('@/services/system/lead'))
       } catch {
         // A page left open over a new version, or no network just then: nothing was asked for, and that is said.
         this.commandRefusal = SYSTEM_NOT_OPENED
+        return false
+      } finally {
+        offStop()
+      }
+      if (stopPressed) {
+        this.commandRefusal = STOP_PRESSED
         return false
       }
       // The printer may have changed while it loaded.

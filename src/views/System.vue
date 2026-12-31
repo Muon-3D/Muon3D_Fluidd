@@ -1079,7 +1079,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const was = this.yesPlace
     if (was && Math.abs(at.x - was.x) <= 4 && Math.abs(at.y - was.y) <= 4) return
     this.yesPlace = at
-    if (was) this.yesMovedAt = performance.now()
+    if (was) {
+      this.yesMovedAt = performance.now()
+      // It looks not ready from the moment the move is dated, not first at the next look.
+      this.yesReady = false
+    }
   }
 
   /** Whatever can move the yes without this page doing it. */
@@ -1242,11 +1246,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   answerQuestion (yes: boolean, press?: { timeStamp: number }) {
     // A phone that wakes can press before the page has looked.
     if (yes && this.questionSlept()) return
-    // It may have moved since the last look.
-    if (yes) this.lookAtYes()
+    // It may have moved since the last look. A page back in view since the last look takes its fresh look now, and waits.
+    if (yes && this.yesAway) this.lookAtYesNow()
+    else if (yes) this.lookAtYes()
     const pressedAt = this.pressTime(press)
     // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
-    if (yes && !this.yesWaited(pressedAt) && yesInTime(pressedAt)) {
+    if (yes && (this.yesAway || !this.yesWaited(pressedAt)) && yesInTime(pressedAt)) {
       // Not silent: it looks not ready until the wait is over (KAN-15204).
       this.yesReady = false
       return
@@ -2653,7 +2658,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   // The yes while it takes no press (KAN-15204): the look of a button that is off. It still gets the press, which then
-  // does nothing, and it neither moves nor takes the focus.
+  // does nothing. It does not move, and it is not given the focus (Tab still reaches it).
   .sys__yes--waits.cbtn,
   .sys__yes--waits.cbtn:hover,
   .sys__yes--waits.cbtn:active {

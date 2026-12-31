@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type VueRouter from 'vue-router'
-import { leadToSystem, SYSTEM_NOT_OPENED, WHICH_PRINTER } from '../lead'
+import { leadToSystem, PRINTER_CHANGED, STOP_PRESSED, SYSTEM_NOT_OPENED, WHICH_PRINTER } from '../lead'
 import { askOnSystemPage, hostPower, takeAsked } from '../restart'
+import { noteStopPressed } from '@/services/print-start/interrupt'
 
 const open = vi.hoisted(() => ({ slug: null as string | null }))
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => open.slug }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { activePrinterId: null, printers: [], account: null } }))
+const stop = vi.hoisted(() => ({ shown: undefined as object | undefined }))
+vi.mock('@/services/control/emergency-stop', () => ({ stopShown: () => stop.shown }))
 
 const AT = 'http://hazel.local'
 const router = (printer?: string) => {
@@ -13,7 +16,7 @@ const router = (printer?: string) => {
   return { currentRoute, push: vi.fn(async (path: string) => { currentRoute.path = path }) }
 }
 
-afterEach(() => { open.slug = null; hostPower.asked = null })
+afterEach(() => { open.slug = null; hostPower.asked = null; stop.shown = undefined })
 
 describe('the way to the System page with no name for the printer yet (KAN-15204)', () => {
   it('at a plain address: records it by the connection and opens the page', async () => {
@@ -95,5 +98,116 @@ describe('the page change is waited for (KAN-15204)', () => {
     arrive()
     await done
     expect(settled).toHaveBeenCalledWith('')
+  })
+})
+
+type Guard = (to: { path: string }, from: unknown, next: (to?: false) => void) => void
+
+/**
+ * A router whose System page takes a moment to load, as the lazy Settings chunk does: `loaded()` lets it arrive. Its
+ * beforeResolve guards run then, as vue-router 3 runs them, and a `next(false)` aborts the change.
+ */
+function loading () {
+  open.slug = 'hazel-1234'
+  const to = router()
+  const guards = new Set<Guard>()
+  let loaded = () => {}
+  const beforeResolve = vi.fn((guard: Guard) => { guards.add(guard); return () => { guards.delete(guard) } })
+  to.push.mockImplementation(async (path: string) => {
+    await new Promise<void>(resolve => { loaded = resolve })
+    for (const guard of [...guards]) {
+      const answer = await new Promise(resolve => guard({ path }, to.currentRoute, resolve))
+      if (answer === false) throw Object.assign(new Error('Navigation aborted'), { type: 4 })
+    }
+    to.currentRoute.path = path
+  })
+  const lead = () => leadToSystem({ ...to, beforeResolve } as unknown as VueRouter, AT, 'boards')
+  return { to, guards, beforeResolve, lead, loaded: () => loaded() }
+}
+
+const ticks = () => new Promise(resolve => setTimeout(resolve, 0))
+
+describe('a stop while the System page loads keeps the page where it is (KAN-15204)', () => {
+  it('a stop pressed meanwhile: the page stays, the request is taken back, and that is said', async () => {
+    const { to, guards, lead, loaded } = loading()
+    const done = lead()
+    await ticks()
+    noteStopPressed()
+    stop.shown = {}
+    await ticks()
+    loaded()
+    expect(await done).toBe(STOP_PRESSED)
+    expect(STOP_PRESSED).toBe('Nothing was sent. The emergency stop was pressed.')
+    expect(to.currentRoute.path).toBe('/')
+    expect(hostPower.asked).toBeNull()
+    expect(guards.size).toBe(0)
+  })
+
+  it('another stop on show meanwhile, by whatever way: the same', async () => {
+    const { to, lead, loaded } = loading()
+    stop.shown = { press: 1 }
+    const done = lead()
+    await ticks()
+    stop.shown = { press: 2 }
+    loaded()
+    expect(await done).toBe(STOP_PRESSED)
+    expect(to.currentRoute.path).toBe('/')
+    expect(hostPower.asked).toBeNull()
+  })
+
+  it('a stop already on show at the press does not hold it: the person moves on from it', async () => {
+    const { to, guards, lead, loaded } = loading()
+    stop.shown = { press: 1 }
+    const done = lead()
+    await ticks()
+    loaded()
+    expect(await done).toBe('')
+    expect(to.currentRoute.path).toBe('/hazel-1234/system')
+    expect(hostPower.asked?.id).toBe('boards')
+    expect(guards.size).toBe(0)
+  })
+
+  it('another printer opened meanwhile: the page stays, and says so', async () => {
+    const { to, lead, loaded } = loading()
+    const done = lead()
+    await ticks()
+    open.slug = 'walnut-5678'
+    loaded()
+    expect(await done).toBe(PRINTER_CHANGED)
+    expect(to.currentRoute.path).toBe('/')
+    expect(hostPower.asked).toBeNull()
+  })
+
+  it('without a stop or a change, exactly as before: there, and the request stays for it', async () => {
+    const { to, beforeResolve, lead, loaded } = loading()
+    const done = lead()
+    await ticks()
+    loaded()
+    expect(await done).toBe('')
+    expect(to.currentRoute.path).toBe('/hazel-1234/system')
+    expect(beforeResolve).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['turned away', (to: ReturnType<typeof router>) => to.push.mockImplementation(async () => { throw new Error('Navigation aborted') }), SYSTEM_NOT_OPENED],
+    ['already there', (to: ReturnType<typeof router>) => to.push.mockImplementation(async () => { throw Object.assign(new Error('dup'), { name: 'NavigationDuplicated' }) }), '']
+  ] as const)('the guard is taken away again when %s', async (_, ending, said) => {
+    const { to, guards, beforeResolve, lead } = loading()
+    ending(to)
+    expect(await lead()).toBe(said)
+    expect(beforeResolve).toHaveBeenCalledTimes(1)
+    expect(guards.size).toBe(0)
+  })
+
+  it('a stop pressed after the page has changed holds nothing more: the press listener is gone', async () => {
+    const { guards, lead, loaded } = loading()
+    const done = lead()
+    await ticks()
+    loaded()
+    expect(await done).toBe('')
+    noteStopPressed()
+    await ticks()
+    expect(guards.size).toBe(0)
+    expect(hostPower.asked?.id).toBe('boards')
   })
 })

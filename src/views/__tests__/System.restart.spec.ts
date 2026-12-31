@@ -2181,6 +2181,35 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(sent(p.ctx)).toBe(1)
     })
 
+    it('KAN-15204: a move seen by the scroll listener makes the yes look not ready at once, not first at the next look', async () => {
+      const { p, at, done } = await open()
+      expect(p.ctx.yesReady).toBe(true)
+      at.y += 50
+      window.dispatchEvent(new Event('scroll'))
+      expect(p.ctx.yesReady).toBe(false)
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
+    it('KAN-15204: a press on a page back in view before its next look takes that look first, and waits', async () => {
+      const { p, press, done } = await open()
+      let isHidden = true
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden })
+      await wait(200)
+      expect(p.ctx.yesAway).toBe(true)
+      isHidden = false
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      expect(sent(p.ctx)).toBe(0)
+      expect(p.ctx.yesReady).toBe(false)
+      delete (document as any).hidden
+      await wait(700)
+      expect(p.ctx.yesReady).toBe(true)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
     it('and one whose question became taller than the screen by the height of the window alone', async () => {
       const { p, ask, press, done } = await open()
       ask.offsetHeight = 5000

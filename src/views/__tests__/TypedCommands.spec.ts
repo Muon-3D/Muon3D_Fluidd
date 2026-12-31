@@ -4,6 +4,7 @@ import { shallowMount } from '@vue/test-utils'
 import Console from '../Console.vue'
 import { SocketActions } from '@/api/socketActions'
 import * as estop from '@/services/control/emergency-stop'
+import { noteStopPressed } from '@/services/print-start/interrupt'
 import { EventBus } from '@/eventBus'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
@@ -528,6 +529,19 @@ describe('KAN-15204: a typed restart and the page change', () => {
     cloudState.account = { id: 'account-after' } as typeof cloudState.account
     expect(await sent).toBe(false)
     expect((wrapper.vm as any).commandRefusal).toBe('Not sent. The selected printer or account changed. Try again.')
+    expect(push).not.toHaveBeenCalled()
+    expect(asked()).toBeNull()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('a stop pressed while the way to the System page loads: nothing is asked for, the line stays, and that is said', async () => {
+    const wrapper = show(Console)
+    const push = routed(wrapper)
+    const sent = (wrapper.vm as any).sendTypedGcode('RESTART')
+    noteStopPressed()
+    expect(await sent).toBe(false)
+    expect((wrapper.vm as any).commandRefusal).toBe('Nothing was sent. The emergency stop was pressed.')
     expect(push).not.toHaveBeenCalled()
     expect(asked()).toBeNull()
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
