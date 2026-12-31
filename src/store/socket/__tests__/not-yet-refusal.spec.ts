@@ -22,3 +22,12 @@ describe('a refusal of a printer that is not set up', () => {
     expect(await refuse(method)).toBe(0)
   })
 })
+
+it('explains a set-up host refusal over the socket', async () => {
+  const said = vi.spyOn(EventBus, '$emit')
+  await (actions.onSocketError as (c: object, p: object) => Promise<void>)(
+    { commit: vi.fn(), dispatch: vi.fn(), rootState: {}, rootGetters: {} },
+    { code: 403, message: 'muon_setup: Host is not this printer', __request__: { method: 'server.muon.setup.driver' } })
+  expect(said).toHaveBeenCalledWith(expect.stringContaining('Wi-Fi'), { type: 'error' })
+  said.mockRestore()
+})

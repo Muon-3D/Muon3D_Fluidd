@@ -115,6 +115,7 @@
         <div class="muon-setup__card">
           <setup-wifi-steps
             :client="client"
+            :check-printer="checkPrinter"
             press-start
           >
             <template #done>
@@ -147,6 +148,7 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { loadLocaleMessagesAsync } from '@/plugins/i18n'
 import { setupClient, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
+import { isMeant, readWho, type Who } from '@/services/muon-setup/route'
 import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, type FrameStep } from '@/services/muon-setup/steps'
 import { setupState } from '@/services/muon-setup/state'
@@ -155,7 +157,7 @@ import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { OPENS_WITHIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import { statedSuffix } from '@/services/muon-setup/waiting'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
@@ -212,7 +214,22 @@ export default class Setup extends Vue {
   private visit = new SetupVisit()
   visitIs: SetupVisitIs = 'open'
   /** This page's own address is being asked whether it opens the printer's page, or is going there. */
-  leaving = false
+  asking = false
+  /**
+   * The stop is drawn, and somebody may be aiming at it: from here on this page never moves by itself. "Open" is there for
+   * the person.
+   */
+  stays = false
+
+  /** Software without a phone set-up has the stop drawn as well. */
+  @Watch('unavailable', { immediate: true })
+  onUnavailable (unavailable: boolean) {
+    if (unavailable) this.stays = true
+  }
+
+  get leaving (): boolean {
+    return this.asking && !this.stays
+  }
 
   /** What of the printer's state the visit is judged by. */
   get visitFacts (): string {
@@ -224,9 +241,17 @@ export default class Setup extends Vue {
   async onVisitFacts () {
     this.visitIs = this.visit.see(setupState.state, setupState.local)
     // Set up, and not by this visit: the page is no set-up's, and the printer's own page takes its place.
-    if (this.visitIs === 'set-up-already' && !this.leaving) {
-      this.leaving = true
-      this.leaving = await moveToNormalPage(this.itself)
+    if (this.visitIs === 'set-up-already' && !this.asking && !this.stays) {
+      this.asking = true
+      // The question before the move and the move itself have these seconds together.
+      const timer = window.setTimeout(() => { this.stays = true }, OPENS_WITHIN_MS)
+      // The state is shared with the printer Control has open: this address says it once more before the page moves.
+      const state = await this.client.get()
+      this.asking = !this.gone && !this.stays && state?.state === 'complete' &&
+        await moveToNormalPage(this.itself, () => !this.stays && !this.gone)
+      window.clearTimeout(timer)
+      // Not set up after all: then no stop was drawn, and nothing is settled.
+      if (!this.asking && this.visitIs === 'set-up-already') this.stays = true
     }
   }
 
@@ -237,6 +262,22 @@ export default class Setup extends Vue {
   /** The printer is heard just now. */
   get answers (): boolean {
     return !setupState.unreachable && setupState.disconnectedSince === null
+  }
+
+  /** Who answered at this address when the page opened. */
+  private opened: Promise<Who> | null = null
+  private gone = false
+
+  /**
+   * Who is at this address now, asked before a Wi-Fi password: every printer has the same address on its own Wi-Fi. Where
+   * nobody said who it is when the page opened, the first answer counts from then on, and is no proof itself.
+   */
+  async checkPrinter (): Promise<'match' | 'mismatch' | 'unknown'> {
+    const opened = await this.opened
+    const now = await readWho('')
+    if (opened?.suffix || opened?.id) return isMeant(opened, now)
+    this.opened = Promise.resolve(now)
+    return 'unknown'
   }
 
   /** The page was shown, hidden or left: what an earlier return still waits for ends. */
@@ -361,12 +402,14 @@ export default class Setup extends Vue {
     // or switch printers (05 §2).
     setupClient().start()
     setupClient().learnPrinter?.()
+    this.opened = readWho('')
     this.loadLanguages()
     this.ticker = window.setInterval(() => { this.now = Date.now() }, 1000)
     document.addEventListener('visibilitychange', this.comeBack)
   }
 
   destroyed () {
+    this.gone = true
     this.returns++
     document.removeEventListener('visibilitychange', this.comeBack)
     setupClient().stop()

@@ -727,3 +727,21 @@ does and asks is as before; only the sentence it expects changed.
 - KAN-15128 “the other way keeps running and its answer counts (%s)”
 - KAN-15128 “stands where nothing can reach the printer, goes while the notice speaks of it, and goes when a way exists”
 - KAN-15128 “%s: the stop goes there by both ways, and it is not called stopped”
+
+## KAN-13103 · The page behind the code on the printer's screen
+
+`/setup`, `/setup/find` and `/new` are one page now. It offers the app and "Set up in this browser" and asks nobody
+anything before that press. Then it goes to Bluetooth where the browser has it, and else to the printer's own Wi-Fi, with
+the printer beside it when it answers on this network. What the finder promised stays: no set-up request leaves it, the
+person presses before it hands over, and the full id is asked for again after the press. The cases keep their names.
+
+- KAN-13103 “src/views/__tests__/SetupFind-14760.spec.ts” only imports one name more from vitest in the line the guard reads.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: Set up here preserves the link and only the finding page hands over the one verified printer”: the door is the button "Set up in this browser" on the same page; before it nothing is looked for. The hand-over, the note before it and the full id are as before.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: the finder hands over, and no set-up request ever leaves it (%s)”: as before, after the press on "Set up in this browser".
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: a printer that names no set-up page is set up on its own Wi-Fi”: there is no button for it, and the steps to its own Wi-Fi are on the page.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: a malformed suffix cannot start the only other printer”: the page works as without a code, so it does look. The only other printer is named on its own button and nothing starts without the press on it.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: names and suffixes precede setup for %i secure candidates”: one is named on its button, two are a list. The four characters are the ones the printer says, no longer the end of its id.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: a changed identity cannot inherit a press for the same name and origin”: also with other four characters; the sentence is "Couldn't reach the same printer. Try again."
+- KAN-13103 `found-14760.spec.ts`, “KAN-14760: just the new printer offers setup and its card starts that printer”: one more press, "Set up in this browser", and the way on is "It's already on your network: go on", as the card chose the printer by its full id.
+- KAN-13103 `found-14760.spec.ts`, “KAN-14760: Set up here waits for a named choice at ${width}”: the address stays `/setup`; the button names the printer.
+- KAN-13103 `found-14760.spec.ts`, “KAN-14760: the QR link never starts setup on a mismatched printer”: waits for the printer's answer, then requires that nothing of it is offered or named. No set-up request, as before.

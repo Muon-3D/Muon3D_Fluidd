@@ -92,3 +92,10 @@ describe('a printer behind the Bluetooth bridge', () => {
     expect(toast).toHaveBeenCalledWith(DENIED.error, { type: 'error' })
   })
 })
+
+it('explains a set-up host refusal without quoting the server', async () => {
+  const toast = vi.spyOn(EventBus, '$emit')
+  const http = client(MANAGED_API_URL, 403, { error: { message: 'muon_setup: Host is not this printer' } })
+  await expect(http.post('/server/muon/setup/name')).rejects.toThrow()
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining('Wi-Fi'), { type: 'error' })
+})

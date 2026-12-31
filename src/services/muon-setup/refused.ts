@@ -1,6 +1,12 @@
 /** What is said when a printer that is not set up refuses something a person pressed. Only background reads are silent. */
 import i18n from '@/plugins/i18n'
+import { isOwnHotspot } from '@/services/muon-cloud/private-address'
 import type { NotYet } from './waiting'
+
+export function setupAddressMessage (message: unknown): string | null {
+  if (typeof message !== 'string' || !/(?:^|muon_setup:)\s*(?:Host|Origin) is not this printer/i.test(message)) return null
+  return i18n.t(isOwnHotspot(location.hostname) ? 'app.muon.setup.start.hotspot' : 'app.muon.setup.start.wrong_page').toString()
+}
 
 export const notYetMessage = (reason: NotYet, name: string): string =>
   i18n.t(reason === 'nobody_pressed_yet' ? 'app.muon.setup.not_set_up.press_body' : 'app.muon.setup.not_set_up.body', { name }).toString()

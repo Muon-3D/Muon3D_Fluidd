@@ -200,6 +200,7 @@
                 class="lib-btn lib-btn--pri new-printer__open"
                 :href="printerUrl"
                 data-tid="new-printer-open"
+                @click.exact="openFromLink"
               >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
             </template>
           </setup-wifi-steps>
@@ -223,6 +224,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
@@ -232,7 +234,7 @@ import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { OPENS_WITHIN_MS, READ_AGAIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
-import { anotherId, anotherSighting, bluetoothPrinterFor, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
+import { anotherId, anotherSighting, bluetoothPrinterFor, isMeant, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
 import { lanFetch } from '@/services/muon-cloud/discovery'
 import { USE_BLUETOOTH, type EncryptedWay } from '@/services/wifi/plain-send'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
@@ -333,28 +335,38 @@ export default class NewPrinter extends Vue {
     return this.visitIs === 'set-up-already' && this.showWalk && !this.mismatch && !this.otherThere && !this.btOpen
   }
 
-  /** Where the list would open it, for a printer this page did not come from. Null where nothing here can. */
-  get listPage (): string | null {
+  /** Where the list opens it, for a printer this page did not come from. Null where nothing here knows. */
+  get listed (): string | null {
     const route = this.route
     if (!route || route.kind === 'origin') return null
     const apiUrl = route.kind === 'lan' ? route.origin : route.kind === 'bluetooth' ? route.lan?.origin ?? '' : ''
-    const page = normalPageFor({ id: this.wanted, suffix: this.id, apiUrl })
-    return page === this.unopened ? null : page
+    return normalPageFor({ id: this.wanted, suffix: this.id, apiUrl })
+  }
+
+  get listPage (): string | null {
+    return this.listed === this.unopened ? null : this.listed
   }
 
   /** The list's page for it that did not open from here: it counts as none. */
   unopened: string | null = null
-  private opening: string | null = null
+  /** The person has pressed "Open": that press is never held back. */
+  private pressed = false
 
-  /** Two facts can ask for the same move at once: it is made once. */
-  private async moveTo (page: string) {
-    if (this.opening === page) return
-    this.opening = page
-    const failed = () => { this.unopened = page }
-    const timer = window.setTimeout(failed, OPENS_WITHIN_MS)
-    await this.$router.replace(page).catch(failed)
-    window.clearTimeout(timer)
-    this.opening = null
+  /** Whether it opens. Its file can come when this page has long drawn the stop: the last step then does not happen. */
+  private async moveTo (page: string): Promise<boolean> {
+    this.pressed = false
+    const done = this.$router.beforeResolve((to, _from, next) => {
+      if (to.path === page && this.stays && !this.pressed) next(false)
+      else next()
+    })
+    const opened = await this.$router.replace(page).then(() => true, error => {
+      // It would ask who signs in: as at the printer's own address, this page then stays. The way there is taken back.
+      if (isNavigationFailure(error, NavigationFailureType.redirected)) this.$router.replace(this.$route.fullPath).catch(() => undefined)
+      return false
+    })
+    done()
+    if (!opened && !this.stays) this.unopened = page
+    return opened
   }
 
   get normalPage (): string | null {
@@ -411,29 +423,72 @@ export default class NewPrinter extends Vue {
 
   openPrinterPage () {
     const page = this.listPage
+    this.pressed = true
     if (this.route?.kind === 'origin') openOwnPage(this.itself)
     else if (page) this.$router.push(page).catch(() => { this.unopened = page })
   }
 
+  /** "Open" on a page that stays: inside Control where the list has its page, so that a stop's notice stays. Else a plain link. */
+  openFromLink (event: MouseEvent) {
+    if (!this.listPage) return
+    event.preventDefault()
+    this.openPrinterPage()
+  }
+
+  /**
+   * The stop is drawn, and somebody may be aiming at it: from here on this page never moves by itself. "Open" is there for
+   * the person.
+   */
+  stays = false
+
+  /** Software without a phone set-up has the stop drawn as well. */
+  @Watch('unavailable', { immediate: true })
+  onUnavailable (unavailable: boolean) {
+    if (unavailable) this.stays = true
+  }
+
   get leaving (): boolean {
-    return this.notASetup && (this.asking || !!this.normalPage)
+    return this.notASetup && !this.stays && (this.asking || !!this.normalPage)
   }
 
   get heldHere (): boolean {
     return this.notASetup && !this.leaving
   }
 
-  /** Watched by both, as the account's list can arrive after the printer's state. */
+  /** The one try to move on. It ends on the printer's page, or this page stays. */
   @Watch('notASetup')
-  @Watch('normalPage')
   async moveOn () {
-    if (!this.notASetup || this.asking) return
+    if (!this.notASetup || this.asking || this.stays) return
+    // The question before the move and the move itself have these seconds together.
+    const timer = window.setTimeout(() => { this.stays = true }, OPENS_WITHIN_MS)
+    let opens = false
     if (this.normalPage) {
-      await this.moveTo(this.normalPage)
+      opens = await this.saysItself() && !this.stays && !!this.normalPage && await this.moveTo(this.normalPage)
     } else if (this.route?.kind === 'origin') {
+      const lookup = this.lookup
       this.asking = true
-      this.asking = await moveToNormalPage(this.itself)
+      const state = await this.readAgain()
+      const still = lookup === this.lookup && !lookup?.signal.aborted
+      // Also not where the answer names another printer.
+      opens = this.asking = still && this.notASetup && state?.state === 'complete' && !this.stays && await moveToNormalPage(this.itself, () => !this.stays)
     }
+    window.clearTimeout(timer)
+    // Not set up after all, or another printer's: then no stop was drawn, and nothing is settled.
+    if (!opens && this.notASetup) this.stays = true
+  }
+
+  /**
+   * The state on this page is shared with the printer Control has open. So before the page moves, the address is asked once
+   * more who is there and how far its set-up is. True only where this printer says that it is set up.
+   */
+  private async saysItself (): Promise<boolean> {
+    const lookup = this.lookup
+    this.asking = true
+    const [who, state] = await Promise.all([this.checkPrinter(), this.readAgain()])
+    this.asking = false
+    if (lookup !== this.lookup || lookup?.signal.aborted) return false
+    if (who === 'mismatch') this.otherThere = true
+    return who === 'match' && state?.state === 'complete'
   }
 
   get wanted (): string {
@@ -465,7 +520,7 @@ export default class NewPrinter extends Vue {
 
   /** The printer's own page: a plain link that loads Control fresh, as /setup's "Open" does. */
   get printerUrl (): string {
-    return ownPage(this.itself) ?? frontPage().href
+    return this.listed ? new URL(this.listed.slice(1), frontPage()).href : ownPage(this.itself) ?? frontPage().href
   }
 
   get viaHotspot (): boolean {
@@ -612,6 +667,8 @@ export default class NewPrinter extends Vue {
     this.visitIs = 'open'
     this.returns++
     this.unopened = null
+    this.stays = false
+    this.pressed = false
     // Nothing of the printer before stays: not its state, its words or where its stop went.
     resetSetupState()
     return this.look()
@@ -628,17 +685,14 @@ export default class NewPrinter extends Vue {
     return this.heardNow() ? [{ id: 'bluetooth', label: USE_BLUETOOTH }] : []
   }
 
-  /** Who answers where the password would go. The page's own origin is the printer that served it. */
-  checkPrinter = async (): Promise<'match' | 'mismatch' | 'unknown'> => {
-    if (this.route?.kind === 'origin') {
-      // Asked again of the page's own printer: the address can have become another's since the page loaded.
-      const own = await readWho('')
-      return (own.suffix && !sameSuffix(own.suffix, this.id)) || anotherId(this.wanted, own.id) ? 'mismatch' : 'match'
-    }
-    if (this.route?.kind !== 'lan') return 'unknown'
-    const { suffix, id } = await readWho(this.route.origin, { fetchImpl: (url, init) => lanFetch(url, { ...init, redirect: 'error' }) })
-    if (!suffix) return 'unknown'
-    return sameSuffix(suffix, this.id) && !anotherId(this.wanted, id) ? 'match' : 'mismatch'
+  /** Who answers where the password would go, asked anew: the address can have become another's since the page loaded. */
+  async checkPrinter (): Promise<'match' | 'mismatch' | 'unknown'> {
+    const route = this.route
+    if (route?.kind !== 'origin' && route?.kind !== 'lan') return 'unknown'
+    const said = route.kind === 'origin'
+      ? await readWho('')
+      : await readWho(route.origin, { fetchImpl: (url, init) => lanFetch(url, { ...init, redirect: 'error' }) })
+    return isMeant({ suffix: this.id, id: this.wanted }, said)
   }
 
   created () {

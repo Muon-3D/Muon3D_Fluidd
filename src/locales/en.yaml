@@ -876,7 +876,9 @@ app:
         other_there: "Another printer answers at that address."
       start:
         lost: "That didn't reach {name}. Try again."
-        wrong_page: "The printer takes its set-up only at its own address. Open http://muon3d.local/setup, or http://10.42.0.1/setup on the printer's own Wi-Fi."
+        wrong_page: Join the printer's own Wi-Fi, then open 10.42.0.1 there.
+        hotspot: Open the set-up at 10.42.0.1
+        open: Open set-up
       device:
         iphone: An iPhone
         ipad: An iPad
@@ -934,11 +936,17 @@ app:
         failed_body: Stay close to it and try again, or set it up on its own Wi-Fi.
       own_wifi:
         title: "Set {name} up on its own Wi-Fi"
-        sub: This way needs nothing from its screen.
-        join: "On this device, join the Wi-Fi network {ssid}. It has no password."
-        join_like: "On this device, join the Wi-Fi network that starts with Muon- and ends with {end}. It has no password."
-        join_any: On this device, join the Wi-Fi network that starts with Muon-. It has no password.
-        opens: Its set-up opens by itself. If it doesn't, open
+        sub: Stay close to the printer.
+        phone: Open your phone's Wi-Fi settings
+        settings: Open Wi-Fi settings on this device
+        join: Join {ssid}
+        join_like: Join the network that starts with Muon- and ends with {end}
+        join_any: Join the network that starts with Muon-
+        password: "Join it only if the printer's screen shows this name. A new printer has no password. If yours asks for one, it's on the screen."
+        opens: Set-up opens by itself. If it doesn't, open
+        copy: Copy
+        copied: Copied
+        manual: Select the address to copy it.
         stay: If this device says that the network has no internet, stay on it.
       region:
         label: Region

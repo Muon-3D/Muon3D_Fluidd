@@ -4,7 +4,7 @@ import { noteHttpRequest } from '@/services/print-start/interrupt'
 import { EventBus } from '@/eventBus'
 import { consola } from 'consola'
 import { noteNormalAnswer, notYetReason, notePrinterNotYet, setupPrinterId } from '@/services/muon-setup/waiting'
-import { isBackgroundRequest, notYetMessage } from '@/services/muon-setup/refused'
+import { isBackgroundRequest, notYetMessage, setupAddressMessage } from '@/services/muon-setup/refused'
 import axios, { AxiosError, type InternalAxiosRequestConfig, type AxiosResponse } from 'axios'
 import { Globals } from '@/globals'
 import type { Store } from 'vuex'
@@ -143,6 +143,8 @@ const createHttpClient = (store: Store<RootState>) => {
     } else {
       message = error.response.data
     }
+
+    message = setupAddressMessage(message) ?? message
 
     // A printer that is new takes only its set-up. Noted; a background read is silent, a press says why.
     const reason = notYetReason(error.response.data)

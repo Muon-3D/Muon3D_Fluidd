@@ -1,7 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import messages from '@/locales/en.yaml'
+import first from '@/locales/en.yaml'
+import codePage from '@/locales/setup-code/en.yaml'
+
+/** All of them: the ones every page loads first, and the ones the page behind the printer's code brings itself. */
+const messages = { app: { muon: { setup: { ...(first as any).app.muon.setup, ...(codePage as any).app.muon.setup } } } }
 
 /** Every sentence of set-up is there, and none lies about that no page says any more. */
 const FOLDERS = ['src/components/muon-setup', 'src/components/muon-ble', 'src/services/muon-setup', 'src/services/wifi', 'src/views', 'src/components/widgets/wifi', 'src/components/printers', 'src/services/printers-page']
@@ -34,6 +38,11 @@ describe('the words of set-up', () => {
   it('every key a page asks for is in en.yaml', () => {
     const missing = [...source.matchAll(/['"`]app\.muon\.setup\.([\w.]+)['"`]/g)].map(m => m[1]).filter(key => !words.includes(key))
     expect([...new Set(missing)]).toEqual([])
+  })
+
+  it('the words of the page behind the code are not in the file every page loads first', () => {
+    expect((first as any).app.muon.setup).not.toHaveProperty('scan')
+    expect(Object.keys((codePage as any).app.muon.setup)).toEqual(['scan'])
   })
 
   it('every sentence in en.yaml is said somewhere', () => {

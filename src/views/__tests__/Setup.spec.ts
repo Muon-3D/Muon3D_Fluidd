@@ -53,12 +53,18 @@ const openLink = (wrapper: Awaited<ReturnType<typeof mount>>) => wrapper.find('a
 // A page left up would answer the next test's printer too.
 enableAutoDestroy(afterEach)
 
+// The page asks who is at its address when it opens: nobody says so, unless a test does.
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') })) })
+afterEach(() => { vi.unstubAllGlobals() })
+
 describe('the /setup page shell', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetSetupState()
     setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
     setupState.local.clientId = PHONE
+    // This address says what the page holds, unless a test has it say something else.
+    client.get.mockImplementation(async () => setupState.state)
   })
 
   afterEach(() => {
@@ -138,9 +144,112 @@ describe('the /setup page shell', () => {
     expect(move).not.toHaveBeenCalled()
 
     setupState.state = copy(completeWithSkips)
-    await wrapper.vm.$nextTick()
-    expect(move).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => { expect(move).toHaveBeenCalledTimes(1) })
     wrapper.destroy()
+  })
+
+  it('the state came from the printer Control has open, and this one is not set up: the page stays', async () => {
+    client.get.mockImplementation(async () => { setupState.state = copy(newState); return setupState.state })
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+
+    expect(client.get).toHaveBeenCalledTimes(1)
+    expect(move).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('app.muon.setup.set_up.title')
+    expect(button(wrapper)).toBe(false)
+  })
+
+  it('it says nothing when it is asked once more: the page stays', async () => {
+    client.get.mockImplementation(async () => null)
+    setupState.state = copy(completeWithSkips)
+    await mount()
+    expect(client.get).toHaveBeenCalledTimes(1)
+    expect(move).not.toHaveBeenCalled()
+  })
+
+  it('it does not answer when it is asked once more: draws the stop after a few seconds, and an answer after that moves nothing', async () => {
+    let answer!: (state: unknown) => void
+    client.get.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    vi.useFakeTimers()
+    try {
+      setupState.state = copy(completeWithSkips)
+      const wrapper = shallowMount(Setup, { stubs: { SetupStepCard }, mocks: { $t: (key: string) => key } })
+      await vi.advanceTimersByTimeAsync(4900)
+      expect(button(wrapper)).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(button(wrapper)).toBe(true)
+      expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
+      answer(copy(completeWithSkips))
+      client.get.mockImplementation(async () => copy(completeWithSkips))
+      await vi.advanceTimersByTimeAsync(6000)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(move).not.toHaveBeenCalled()
+      expect(button(wrapper)).toBe(true)
+      expect(openLink(wrapper).exists()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the stop was drawn as its software had no phone set-up, and then it says that it is set up: the page stays', async () => {
+    setupState.unavailable = true
+    const wrapper = await mount()
+    expect(button(wrapper)).toBe(true)
+    setupState.unavailable = false
+    setupState.state = copy(completeWithSkips)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.vm.$nextTick()
+    expect(move).not.toHaveBeenCalled()
+    expect(button(wrapper)).toBe(true)
+  })
+
+  it('a page left while the printer is asked does not move', async () => {
+    let answer!: (state: unknown) => void
+    client.get.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+    wrapper.destroy()
+    answer(copy(completeWithSkips))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(move).not.toHaveBeenCalled()
+  })
+
+  describe('who is at the address, which the steps ask before a Wi-Fi password', () => {
+    const says = (identity: object | null) => vi.stubGlobal('fetch', vi.fn(async () => {
+      if (!identity) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ result: identity }))
+    }))
+    const page = async (identity: object | null) => {
+      says(identity)
+      setupState.state = copy(networkPhone)
+      const wrapper = await mount()
+      return () => wrapper.findComponent({ name: 'SetupWifiSteps' }).props('checkPrinter')() as Promise<string>
+    }
+    const [A, B] = ['ab'.repeat(32), 'cd'.repeat(32)]
+
+    it.each([
+      ['the same one', { suffix: '8a7f', endpoint_id: A }, { suffix: '8a7f', endpoint_id: A }, 'match'],
+      ['the same one, whose full id was not known yet', { suffix: '8a7f' }, { suffix: '8a7f', endpoint_id: A }, 'match'],
+      ['another one', { suffix: '8a7f', endpoint_id: A }, { suffix: '367a', endpoint_id: B }, 'mismatch'],
+      ['another one with the same four characters', { suffix: '8a7f', endpoint_id: A }, { suffix: '8a7f', endpoint_id: B }, 'mismatch'],
+      ['one that says no full id any more', { suffix: '8a7f', endpoint_id: A }, { suffix: '8a7f' }, 'unknown'],
+      ['nobody', { suffix: '8a7f', endpoint_id: A }, null, 'unknown']
+    ])('%s since the page opened', async (_, first, now, expected) => {
+      const check = await page(first)
+      says(now)
+      expect(await check()).toBe(expected)
+    })
+
+    it('where nothing was said when the page opened, the first answer is no proof, and another one after it is noticed', async () => {
+      const check = await page(null)
+      expect(await check()).toBe('unknown')
+      says({ suffix: '8a7f' })
+      expect(await check()).toBe('unknown')
+      expect(await check()).toBe('match')
+      says({ suffix: '367a' })
+      expect(await check()).toBe('mismatch')
+    })
   })
 
   it('stays, with no stop, on the set-up this visit finished', async () => {
@@ -180,7 +289,7 @@ describe('the /setup page shell', () => {
     its.page = 'http://muon3d.local/walnut-8987'
     setupState.state = copy(completeWithSkips)
     const wrapper = await mount()
-    expect(move).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })
+    expect(move).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' }, expect.any(Function))
     expect(openLink(wrapper).attributes('href')).toBe('http://muon3d.local/walnut-8987')
   })
 
@@ -228,7 +337,7 @@ describe('the /setup page shell', () => {
     setupState.state = copy(completeWithSkips)
     await wrapper.vm.$nextTick()
 
-    client.get.mockResolvedValueOnce(null as never)
+    client.get.mockResolvedValueOnce(null as never).mockResolvedValueOnce(null as never)
     await comeBack(wrapper)
     expect(move).not.toHaveBeenCalled()
     expect(button(wrapper)).toBe(false)

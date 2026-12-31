@@ -15,7 +15,9 @@ const fs = require('fs')
 const path = require('path')
 const zlib = require('zlib')
 
-const SETUP_BUDGET_KB = 670
+// 672 with KAN-13103 (it was 670): /setup asks who is at its address before a Wi-Fi password goes and before the page moves
+// on, and says what to do at a wrong address. Measured 667.8 KB on a Mac, which is about 670.8 KB on GitHub's machines.
+const SETUP_BUDGET_KB = 672
 const PRINTERS_BUDGET_KB = 740
 const FORBIDDEN = [/monaco/i, /look-viewer/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 

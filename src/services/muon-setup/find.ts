@@ -54,7 +54,8 @@ export async function findNewPrinters (prefix: string, signal?: AbortSignal, suf
     if (suffix && (typeof identity?.suffix !== 'string' || identity.suffix.toLowerCase() !== suffix.toLowerCase())) return null
     Vue.set(p, 'setup', setup)
     const said = typeof identity?.suffix === 'string' && /^[0-9a-f]{4}$/i.test(identity.suffix) ? identity.suffix.toLowerCase() : ''
-    return { id, name: p.name, origin, suffix: said }
+    const name = typeof identity?.name === 'string' && identity.name.trim() ? identity.name.trim() : p.name
+    return { id, name, origin, suffix: said }
   }))
   // Another identity may have kept us waiting through a network or account change.
   if (signal?.aborted || list !== discoveryState.cloud) return []
