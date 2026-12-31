@@ -17,11 +17,11 @@ afterEach(() => { lead.why = ''; vi.mocked(leadToSystem).mockClear(); spies.spli
  */
 const AppBtn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
 
-function card (klippyConnected = true) {
+function card (klippyConnected = true, mayControl = true) {
   const asked = vi.spyOn((SystemControl as any).options.methods, 'askOnSystem')
   spies.push(asked)
   const w = shallowMount(SystemControl, {
-    mocks: { $store: { state: { config: { apiUrl: 'http://m1.local' } }, getters: {} }, $router: { push: vi.fn() }, $t: (key: string) => key },
+    mocks: { $store: { state: { config: { apiUrl: 'http://m1.local' } }, getters: { 'socket/getConnectionState': true, 'socket/getApiConnected': true, 'auth/getAuthenticated': mayControl } }, $router: { push: vi.fn() }, $t: (key: string) => key },
     computed: { klippyConnected: () => klippyConnected },
     stubs: { AppBtn, 'v-tooltip': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /></div>' }, 'v-icon': true }
   })
@@ -53,6 +53,16 @@ describe('the Power and system card\'s restarts ask on the System page (KAN-1532
     expect(w.asked).toHaveBeenCalledTimes(1)
     await w.vm.$nextTick()
     expect(w.find('[data-tid="system-control-refusal"]').text()).toBe('Nothing was sent. The emergency stop was pressed.')
+    w.destroy()
+  })
+
+  it('without the rights to send: refused at the press in the command bar\'s words, and the System page is not asked', async () => {
+    const w = card(true, false)
+    await w.find('[data-tid="system-control-firmware-restart"]').trigger('click')
+    await w.vm.$nextTick()
+    expect(w.asked).toHaveBeenCalledTimes(1)
+    expect(leadToSystem).not.toHaveBeenCalled()
+    expect(w.find('[data-tid="system-control-refusal"]').text()).toBe(`Not sent. ${(w.vm as any).noControlReason}`)
     w.destroy()
   })
 

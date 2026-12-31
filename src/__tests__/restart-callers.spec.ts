@@ -14,6 +14,17 @@ const MAY_CALL_NAMES = ['src/views/System.vue', 'src/mixins/services.ts']
 const SOCKET = /\b(?:printerRestart|printerFirmwareRestart)\b|\bmachineServicesRestart\(\s*['"]klipper['"]|\bserviceRestartByName\(\s*['"]klipper['"]/
 const MAY_CALL_SOCKET = ['src/api/socketActions.ts', 'src/mixins/services.ts', 'src/services/recovery/controller.ts']
 
+// A restart given as text to a sender, past the way to the System page. sendTypedGcode is that way, so it is not one.
+const TEXT_RESTART = /\b(?:sendGcode|printerGcodeScript|sendScript)\(\s*(?:[^,()]*,\s*)?['"`]\s*(?:FIRMWARE_)?RESTART\b/
+
+// SAVE_CONFIG restarts Klipper too. Its known senders, each with what is asked or checked before it.
+const SAVE_CONFIG = /\b(?:sendGcode|printerGcodeScript|sendScript|sendTypedGcode)\(\s*(?:[^,()]*,\s*)?['"`]\s*SAVE_CONFIG\b/
+const SAVE_CONFIG_SENDERS: Record<string, string> = {
+  'src/components/layout/AppBar.vue': 'the bar\'s Save and restart: refused while busy (saveRestartBlocked), and the list of changes is shown first unless set to Always',
+  'src/mixins/maintenance.ts': 'Maintenance\'s Save: refused while printing or paused (saveBlocked), then asked (confirmCommandRestart)',
+  'src/components/control/ControlActions.vue': 'the Control panel\'s Save: the typed way (sendTypedGcode), with the Console page\'s refusals and question'
+}
+
 /** Every source file under src, tests left out. */
 function sources (dir = ROOT): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -33,6 +44,16 @@ describe('KAN-15328: who may restart Klipper directly', () => {
 
   it('no other file calls restartKlippy, firmwareRestartKlippy or serviceRestartKlipper', () => {
     expect(files.filter(f => NAMES.test(f.text) && !MAY_CALL_NAMES.includes(f.file)).map(f => f.file)).toEqual([])
+  })
+
+  it('no file gives RESTART or FIRMWARE_RESTART as text to a sender', () => {
+    expect(TEXT_RESTART.test("this.sendGcode('FIRMWARE_RESTART')")).toBe(true)
+    expect(TEXT_RESTART.test("SocketActions.printerGcodeScript('RESTART', wait)")).toBe(true)
+    expect(files.filter(f => TEXT_RESTART.test(f.text)).map(f => f.file)).toEqual([])
+  })
+
+  it('SAVE_CONFIG is sent only by its known senders, each with its reason', () => {
+    expect(files.filter(f => SAVE_CONFIG.test(f.text)).map(f => f.file).sort()).toEqual(Object.keys(SAVE_CONFIG_SENDERS).sort())
   })
 
   it('no other file sends a Klipper restart itself', () => {

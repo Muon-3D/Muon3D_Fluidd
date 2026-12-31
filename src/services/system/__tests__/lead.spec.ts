@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type VueRouter from 'vue-router'
-import { leadToSystem, PRINTER_CHANGED, STOP_PRESSED, SYSTEM_NOT_OPENED, WHICH_PRINTER } from '../lead'
+import { leadPress, leadToSystem, PRINTER_CHANGED, STOP_PRESSED, SYSTEM_NOT_OPENED, WHICH_PRINTER } from '../lead'
 import { askOnSystemPage, hostPower, takeAsked } from '../restart'
 import { noteStopPressed } from '@/services/print-start/interrupt'
 
@@ -209,5 +209,56 @@ describe('a stop while the System page loads keeps the page where it is (KAN-152
     await ticks()
     expect(guards.size).toBe(0)
     expect(hostPower.asked?.id).toBe('boards')
+  })
+})
+
+describe('a newer way to the System page, and a press taken earlier (KAN-15204, KAN-15328)', () => {
+  it('a newer lead takes the older one\'s guard away: a stale press never cancels a new one', async () => {
+    const { to, guards, lead, loaded } = loading()
+    lead()
+    await ticks()
+    // A stop is pressed while the first loads; then the person presses again, with that stop on show.
+    noteStopPressed()
+    stop.shown = { press: 1 }
+    await ticks()
+    const second = lead()
+    await ticks()
+    expect(guards.size).toBe(1)
+    loaded()
+    expect(await second).toBe('')
+    expect(to.currentRoute.path).toBe('/hazel-1234/system')
+  })
+
+  it('a press taken before a wait: a stop pressed during the wait means nothing is asked for and the page stays', async () => {
+    open.slug = 'hazel-1234'
+    const to = router()
+    const press = leadPress(AT)
+    noteStopPressed()
+    await ticks()
+    expect(await leadToSystem(to as unknown as VueRouter, AT, 'boards', undefined, press)).toBe(STOP_PRESSED)
+    expect(to.push).not.toHaveBeenCalled()
+    expect(hostPower.asked).toBeNull()
+  })
+
+  it('a press taken before a wait: another printer meanwhile, the same; letting go twice does nothing', async () => {
+    open.slug = 'hazel-1234'
+    const to = router()
+    const press = leadPress(AT)
+    open.slug = 'walnut-5678'
+    expect(await leadToSystem(to as unknown as VueRouter, AT, 'boards', undefined, press)).toBe(PRINTER_CHANGED)
+    expect(to.push).not.toHaveBeenCalled()
+    press.letGo()
+    press.letGo()
+  })
+
+  it('a press taken before a wait, nothing meanwhile: there, and its listener is let go', async () => {
+    open.slug = 'hazel-1234'
+    const to = router()
+    const press = leadPress(AT)
+    expect(await leadToSystem(to as unknown as VueRouter, AT, 'boards', undefined, press)).toBe('')
+    expect(to.currentRoute.path).toBe('/hazel-1234/system')
+    noteStopPressed()
+    await ticks()
+    expect(press.stopPressed).toBe(false)
   })
 })

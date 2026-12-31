@@ -651,6 +651,34 @@ describe('KAN-15328: the Overview console box takes the Console page\'s way', ()
     w.destroy()
   })
 
+  // h-cos's ruling: the box keeps the Console page's rules, but while Klipper runs nothing that switches off, pauses or
+  // cancels is held back by the sensor or any other rule. Only missing rights may.
+  const OFF_LINES = ['TURN_OFF_HEATERS', 'M104 S0', 'M140 S0', 'M107', 'M84', 'PAUSE', 'CANCEL_PRINT']
+  it.each(['ready', 'printing', 'paused', 'busy'])('while Klipper runs (%s), every line that switches off, pauses or cancels is sent from the box', async state => {
+    for (const line of OFF_LINES) {
+      const { w, push, store, type } = box({ 'printer/getPrinterState': state })
+      await type(line)
+      expect(w.find('[data-tid="console-widget-refusal"]').exists()).toBe(false)
+      expect(SocketActions.printerGcodeScript).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(SocketActions.printerGcodeScript).mock.calls[0][0]).toBe(line)
+      expect(push).not.toHaveBeenCalled()
+      expect(store.state.console.consoleCommand).toBe('')
+      w.destroy()
+      vi.mocked(SocketActions.printerGcodeScript).mockClear()
+    }
+  })
+
+  it('without the rights to send, those lines are refused under the box with the reason, and the line stays', async () => {
+    for (const line of OFF_LINES) {
+      const { w, store, type } = box({ 'printer/getPrinterState': 'printing', 'auth/getAuthenticated': false })
+      await type(line)
+      expect(w.find('[data-tid="console-widget-refusal"]').text()).toBe(`Not sent. ${(w.vm as any).noControlReason}`)
+      expect(store.state.console.consoleCommand).toBe(line)
+      expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+      w.destroy()
+    }
+  })
+
   it('M112 and a line with it stop at once, never a question', async () => {
     for (const line of ['M112', 'M112\nRESTART']) {
       const stop = stopEnds({ phase: 'stopped' })

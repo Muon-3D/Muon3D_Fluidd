@@ -97,21 +97,21 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import FilesMixin from '@/mixins/files'
-import StateMixin from '@/mixins/state'
+import TypedCommandsMixin from '@/mixins/typed-commands'
 import { leadToSystem } from '@/services/system/lead'
 import type { RestartRowId } from '@/services/system/restart'
 
 @Component({})
-export default class SystemControl extends Mixins(StateMixin, FilesMixin) {
-  /** Why the System page was not reached, said on the card. */
-  commandRefusal = ''
-
+export default class SystemControl extends Mixins(TypedCommandsMixin, FilesMixin) {
   /**
    * A restart from this card is asked about on the System page, as from everywhere else, whatever the printer is doing
    * (KAN-15328). Restart Klipper and the Klipper service lead to Klipper's question, the firmware restart to the boards'.
    */
   async askOnSystem (row: RestartRowId) {
-    this.commandRefusal = ''
+    // Who may not send commands is told so at the press, in the command bar's words. Why the System page was not reached
+    // is said on the card too.
+    this.commandRefusal = this.commandControlAvailable ? '' : `Not sent. ${this.noControlReason}`
+    if (this.commandRefusal) return
     this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, row)
   }
 

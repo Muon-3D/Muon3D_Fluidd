@@ -6,7 +6,7 @@ import { leadToSystem } from '@/services/system/lead'
 
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'm1', printerHomePath: () => '/m1', printerPath: (s: string) => `/${s}` }))
 const lead = vi.hoisted(() => ({ why: '' }))
-vi.mock('@/services/system/lead', () => ({ leadToSystem: vi.fn(async () => lead.why) }))
+vi.mock('@/services/system/lead', () => ({ leadToSystem: vi.fn(async () => lead.why), leadPress: () => ({ letGo () {} }), calledOffSince: () => '' }))
 
 afterEach(() => { lead.why = ''; vi.mocked(leadToSystem).mockClear() })
 
@@ -42,7 +42,7 @@ describe('the config editor\'s Save and restart for Klipper asks on the System p
     const { ctx, save } = files()
     await save('klipper')
     expect(ctx.uploadFile).toHaveBeenCalledTimes(1)
-    expect(leadToSystem).toHaveBeenCalledWith(ctx.$router, 'http://m1.local', 'boards')
+    expect(leadToSystem).toHaveBeenCalledWith(ctx.$router, 'http://m1.local', 'boards', undefined, expect.objectContaining({ letGo: expect.any(Function) }))
     expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
     expect(ctx.serviceRestartByName).not.toHaveBeenCalled()
     expect(ctx.fileEditorDialogState.open).toBe(false)
