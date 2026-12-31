@@ -153,10 +153,10 @@ describe('a restart asked for outside the System page (KAN-13065)', () => {
     expect(takeAsked(walnut, 1001)).toBeNull()
     // Meant for one printer: with another one open it is dropped, not kept for later.
     askOnSystemPage('shutdown', 'boxwood', 1000)
-    expect(takeAsked(walnut, 1001)).toBeNull()
+    expect(takeAsked(walnut, 1001)).toBe('another')
     expect(takeAsked(slug => slug === 'boxwood', 1002)).toBeNull()
     askOnSystemPage('shutdown', null, 1000)
-    expect(takeAsked(() => true, 1001)).toBeNull()
+    expect(takeAsked(() => true, 1001)).toBe('another')
   })
 })
 
@@ -215,14 +215,14 @@ describe('a restart asked for before the printer has a name (KAN-15204)', () => 
     ['a page that knows no printer', AT, null]
   ])('is not taken up for %s', (_, asked, open) => {
     askOnSystemPage('klipper', null, 1000, asked)
-    expect(takeAsked(none, 1001, open)).toBeNull()
+    expect(takeAsked(none, 1001, open)).toBe('another')
   })
 
   it('is not taken up by another printer that has taken the same address meanwhile', () => {
     askOnSystemPage('klipper', null, 1000, openPrinterKey(AT, null, null, 'hazel'))
-    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null, 'oak'))).toBeNull()
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null, 'oak'))).toBe('another')
     askOnSystemPage('klipper', null, 1000, openPrinterKey(AT, null, null, 'hazel'))
-    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null))).toBeNull()
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null))).toBe('another')
   })
 
   it('is taken up where the id was not known yet when it was asked for, and has been learned since', () => {

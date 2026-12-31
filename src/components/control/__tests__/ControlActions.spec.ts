@@ -12,6 +12,12 @@ const open = vi.hoisted(() => ({ slug: 'mock' as string | null }))
 vi.mock('@/services/printer-pages', async original => ({ ...await original<Record<string, unknown>>(), activeSlug: () => open.slug }))
 afterEach(() => { socket.printerGcodeScript.mockClear(); cloudState.account = null; open.slug = 'mock' })
 
+/** A router whose push arrives. */
+const router = () => {
+  const currentRoute = { path: '/', params: {} }
+  return { currentRoute, push: vi.fn(async (path: string) => { currentRoute.path = path }) }
+}
+
 /** At rest and cold: the shared printer is warm, and a warm one is asked about on the System page (KAN-15200). */
 const cold = [{ name: 'extruder', temperature: 24, target: 0 }, { name: 'heater_bed', temperature: 24, target: 0 }]
 
@@ -60,10 +66,11 @@ it('offers a confirmed Save config with the mode off and refuses a print that st
 it('keeps motors locked while paused and offers recovery restarts without Klipper ready', async () => {
   const store = panelStore()
   store.getters['printer/getPrinterState'] = 'paused'
-  const push = vi.fn(async () => undefined)
+  const to = router()
+  const push = to.push
   const confirm = vi.fn()
   const wrapper = mount(ControlActions, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: confirm }, stubs: panelStubs })
-  Object.defineProperty(wrapper.vm, '$router', { value: { push } })
+  Object.defineProperty(wrapper.vm, '$router', { value: to })
   ;(wrapper.vm as any).motorsOff(); expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   store.getters['printer/getPrinterState'] = 'error'; store.getters['printer/getKlippyState'] = 'error'; store.getters['printer/getKlippyReady'] = false; store.getters['printer/getKlippyConnected'] = false
   await wrapper.vm.$nextTick()
@@ -90,10 +97,11 @@ it.each([
   const store = panelStore()
   if (state !== 'hot') { store.getters['printer/getHeaters'] = cold; store.getters['printer/getPrinterState'] = state }
   Object.assign(store.getters, { 'macros/getVisibleMacros': [], 'macros/getMacros': [] })
-  const push = vi.fn(async () => undefined)
+  const to = router()
+  const push = to.push
   const confirm = vi.fn()
   const wrapper = mount(component as any, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: confirm }, stubs: panelStubs })
-  Object.defineProperty(wrapper.vm, '$router', { value: { push } })
+  Object.defineProperty(wrapper.vm, '$router', { value: to })
   const button = wrapper.find(`[data-tid="${tid}"]`)
   expect(button.attributes('disabled')).toBeUndefined()
   expect(button.attributes('aria-disabled')).toBeUndefined()
@@ -127,6 +135,21 @@ it.each([
   await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
   expect(wrapper.text()).toContain("Control doesn't know which printer this is yet. Try again in a moment.")
   expect(push).not.toHaveBeenCalled()
+  expect(takeAsked(() => true)).toBeNull()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  wrapper.destroy()
+})
+
+it.each([
+  [ControlActions, 'restart-klipper'],
+  [ControlQuickCommands, 'qc-FIRMWARE_RESTART']
+] as const)('KAN-15204: a System page that does not open is said where the restart was pressed (%#)', async (component, tid) => {
+  const store = panelStore()
+  Object.assign(store.getters, { 'macros/getVisibleMacros': [], 'macros/getMacros': [] })
+  const wrapper = mount(component as any, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: vi.fn() }, stubs: panelStubs })
+  Object.defineProperty(wrapper.vm, '$router', { value: { push: vi.fn(async () => { throw new Error('Navigation aborted') }), currentRoute: { path: '/mock', params: {} } } })
+  await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  expect(wrapper.text()).toContain("Control couldn't open the System page. Try again.")
   expect(takeAsked(() => true)).toBeNull()
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   wrapper.destroy()

@@ -80,9 +80,9 @@ export default class ControlActions extends Mixins(ControlMixin) {
   @Prop({ type: Boolean }) readonly phone?: boolean
 
   /** A restart is asked about on the System page (KAN-15204). */
-  restart (gcode: 'RESTART' | 'FIRMWARE_RESTART') {
+  async restart (gcode: 'RESTART' | 'FIRMWARE_RESTART') {
     if (!this.restartAsksOnSystem) return this.sendTypedGcode(gcode)
-    this.commandRefusal = leadToSystem(this.$router, this.$store.state.config?.apiUrl, gcode === 'RESTART' ? 'klipper' : 'boards')
+    this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, gcode === 'RESTART' ? 'klipper' : 'boards')
   }
 
   get savePending (): boolean { return this.$store.state.printer.printer.configfile?.save_config_pending === true }

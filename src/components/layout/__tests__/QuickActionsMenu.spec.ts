@@ -183,9 +183,10 @@ describe('restart', () => {
   const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
   it('KAN-15200: while the printer is busy it leads to the System page\'s question, and sends nothing', async () => {
-    const push = vi.fn(async () => undefined)
+    const currentRoute = { path: '/' }
+    const push = vi.fn(async (path: string) => { currentRoute.path = path })
     const w = show({ busy: () => true, printLocked: () => true, commandControlAvailable: () => true, restartRefusal: () => 'Not sent. Wait until the printer has finished and is no longer paused or busy.' })
-    Object.defineProperty(w.vm, '$router', { value: { push } })
+    Object.defineProperty(w.vm, '$router', { value: { push, currentRoute } })
     expect(w.find('[data-tid="quick-restart-reason"]').exists()).toBe(false)
     await item(w, 'restart').trigger('click')
     await flush()
@@ -195,9 +196,10 @@ describe('restart', () => {
   })
 
   it('KAN-15204: at rest: the same', async () => {
-    const push = vi.fn(async () => undefined)
+    const currentRoute = { path: '/' }
+    const push = vi.fn(async (path: string) => { currentRoute.path = path })
     const w = show({ commandControlAvailable: () => true })
-    Object.defineProperty(w.vm, '$router', { value: { push } })
+    Object.defineProperty(w.vm, '$router', { value: { push, currentRoute } })
     await item(w, 'restart').trigger('click')
     await flush()
     expect(push).toHaveBeenCalledWith(expect.stringMatching(/\/system$/))

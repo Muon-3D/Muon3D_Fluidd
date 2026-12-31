@@ -43,8 +43,9 @@ function show (component: typeof Console, connected = true) {
 
 /** The page's router, so that a way to the System page can be seen. */
 function routed (w: ReturnType<typeof show>) {
-  const push = vi.fn(async () => undefined)
-  Object.defineProperty(w.vm, '$router', { value: { push } })
+  const currentRoute = { path: '/' }
+  const push = vi.fn(async (path: string) => { currentRoute.path = path })
+  Object.defineProperty(w.vm, '$router', { value: { push, currentRoute } })
   return push
 }
 
@@ -473,8 +474,9 @@ describe('KAN-15204: a typed restart before the printer has a name', () => {
     open.slug = null
     const wrapper = show(Console)
     wrapper.vm.$store.state.config.apiUrl = apiUrl
-    const push = vi.fn(async () => undefined)
-    Object.defineProperty(wrapper.vm, '$router', { value: { push, currentRoute: { params: { printer: 'hazel-1234' } } } })
+    const currentRoute = { path: '/', params: { printer: 'hazel-1234' } }
+    const push = vi.fn(async (path: string) => { currentRoute.path = path })
+    Object.defineProperty(wrapper.vm, '$router', { value: { push, currentRoute } })
     return { wrapper, push, vm: wrapper.vm as Console }
   }
 
@@ -499,6 +501,31 @@ describe('KAN-15204: a typed restart before the printer has a name', () => {
     expect(push).not.toHaveBeenCalled()
     expect(takeAsked(() => true)).toBeNull()
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+})
+
+describe('KAN-15204: a typed restart and the page change', () => {
+  it('turned away: the line is kept, and says why', async () => {
+    const wrapper = show(Console)
+    const push = routed(wrapper)
+    push.mockImplementation(async () => { throw new Error('Navigation aborted') })
+    const vm = wrapper.vm as Console
+    expect(await (vm as any).sendTypedGcode('RESTART')).toBe(false)
+    expect((vm as any).commandRefusal).toBe("Control couldn't open the System page. Try again.")
+    await wrapper.setData({ command: 'RESTART' })
+    await vm.send()
+    expect(vm.command).toBe('RESTART')
+    expect(asked()).toBeNull()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('through: it counts as taken', async () => {
+    const wrapper = show(Console)
+    routed(wrapper)
+    expect(await (wrapper.vm as any).sendTypedGcode('RESTART')).toBe(true)
+    expect(asked()).toBe('klipper')
     wrapper.destroy()
   })
 })

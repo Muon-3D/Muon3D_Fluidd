@@ -88,6 +88,14 @@
         >
           {{ askingWords }}
         </p>
+        <p
+          v-if="askedForAnother"
+          class="srow__s sys__refused sys__another"
+          role="alert"
+          data-tid="system-another-printer"
+        >
+          {{ anotherWords }}
+        </p>
         <div class="slist">
           <div
             v-for="row in layout.main.concat(advancedOpen ? layout.advanced : [])"
@@ -707,7 +715,7 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_LOOK_MS, UPDATE_STOPS_WARNING, YES_LASTS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, within,
+  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANOTHER_PRINTER, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_LOOK_MS, UPDATE_STOPS_WARNING, YES_LASTS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, within,
   type GoingOn, type PrintMark, type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
 import { openKeyNow } from '@/services/system/lead'
@@ -786,6 +794,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** When the yes last moved. Apart from shownAt: a second row still answers "answer the question first" meanwhile. */
   yesMovedAt = -Infinity
   readonly askingWords = 'Asking the printer…'
+  /** A restart asked for another printer arrived here. Said until the next press on a row. */
+  askedForAnother = false
+  readonly anotherWords = ANOTHER_PRINTER
   /** When the yes was taken, by the wall clock. */
   yesOnWall = 0
   /** The page is gone; what it still waits for must send nothing. */
@@ -831,6 +842,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   onAskedElsewhere () {
     const id = takeAsked(isActiveSlug, Date.now(), openKeyNow(this.$store?.state?.config?.apiUrl))
     if (!id) return
+    if (id === 'another') {
+      this.askedForAnother = true
+      return
+    }
     if (id === 'klipper' || id === 'boards') this.advancedOpen = true
     this.$nextTick(() => this.runRow(id, true))
   }
@@ -906,6 +921,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   onOpenPrinter (slug: string | null) {
     if (!slug) return
     if (!this.stillOpen(this.shownFor)) {
+      this.askedForAnother = false
       this.callOffQuestion(RESTART_WORDS.notSent(this.questionAbout.name, this.printerName))
       if (this.coolingFor && this.timers.shutdown) this.warn(this.unsentWords(this.coolingFor, RESTART_WORDS.notSent(this.coolingFor.name, this.printerName)))
       this.coolingFor = null
@@ -1151,7 +1167,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.question && [this.question.title, this.question.text],
       rows.map(row => [row.id, this.refusal(row.id)]),
       Object.keys(this.runs).map(key => [key, this.runs[key].phase, this.runs[key].line]),
-      !!this.offAt
+      !!this.offAt,
+      this.askedForAnother
     ])
   }
 
@@ -1532,6 +1549,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** `always`: pressed somewhere else, so it asks here even where the row itself would not. */
   async runRow (id: RestartRowId, always = false) {
+    this.askedForAnother = false
     if (this.checking || this.refusal(id) || this.rowBusy(id)) return
     if (this.question) return this.sayQuestionStands()
     this.yesAt = 0
@@ -1820,6 +1838,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   keepItOn () {
+    this.askedForAnother = false
     if (this.askingNow) this.answerQuestion(false)
     this.endWait(RESTART_WORDS.calledOff)
   }
@@ -1942,6 +1961,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** A busy or hot printer is asked about once more, never refused: it was said to finish first, and to cool. */
   async shutdownNow () {
+    this.askedForAnother = false
     const bound = this.coolingFor
     if (!bound || this.checking || this.endIfAsleep()) return
     this.leaveChosenAt = 0
@@ -1951,10 +1971,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       let yes = false
       this.askingNow = true
       const said = this.goingOn()
+      // The wait holds the name it was asked under; this page's own printer is named as every question here names it.
+      const name = bound.target === this.target ? this.questionName : bound.name
       const text = [said.busy ? BUSY_WARNING : '', said.heating ? HEATING_WARNING : '', hotShutdownLine(this.nozzleNow(), this.nozzleTarget())].filter(Boolean).join(' ')
       try {
         yes = this.atWork || needsCooling(this.nozzleNow())
-          ? await this.askSaid(said, text, `Shut down ${bound.name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
+          ? await this.askSaid(said, text, `Shut down ${name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
           : await this.unasked()
       } finally {
         this.askingNow = false
@@ -2535,6 +2557,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   .sys__refused {
     color: var(--m3d-warn, #f0b429) !important;
   }
+
+  .sys__another { margin: 0 0 8px; }
 
   .sys__ask {
     margin: 0 0 8px;

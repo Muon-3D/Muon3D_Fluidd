@@ -155,7 +155,7 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
         return false
       }
       // The System page asks and sends it, in every state: nothing about the printer is checked here (KAN-15204).
-      this.commandRefusal = leadToSystem(this.$router, this.$store.state.config?.apiUrl, batch.firmware ? 'boards' : 'klipper')
+      this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, batch.firmware ? 'boards' : 'klipper')
       return !this.commandRefusal
     }
     this.commandRefusal = batch.refusal ?? ''

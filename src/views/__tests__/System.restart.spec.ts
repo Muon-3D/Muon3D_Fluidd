@@ -3,7 +3,7 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
-import { askOnSystemPage, ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
+import { askOnSystemPage, ANOTHER_PRINTER, ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
 import { SocketActions } from '@/api/socketActions'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
@@ -47,6 +47,7 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     get openSlug () { return activeSlug() },
     shownFor: 'walnut',
     printerName: 'Walnut',
+    get questionName () { return this.printerName },
     socketConnected: true,
     checksItself: options.checksItself ?? true,
     hostWay: options.checksItself === false ? 'tell' : 'ask',
@@ -2676,6 +2677,48 @@ describe('KAN-15200: a yes is for what its question said', () => {
     p.ctx.onAskedElsewhere()
     expect(p.ctx.question).toBeNull()
     expect(hostPower.asked).toBeNull()
+  })
+
+  it.each([
+    ['another name', () => askOnSystemPage('shutdown', 'boxwood')],
+    ['another id at the same address', () => { open.slug = null; askOnSystemPage('klipper', null, Date.now(), `${AT}|hazel`) }]
+  ])('KAN-15204: asked for a printer of %s: says so, asks and sends nothing, until the next press on a row', async (_, ask) => {
+    const p = printerPage()
+    ask()
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.askedForAnother).toBe(true)
+    expect(ANOTHER_PRINTER).toBe('This is another printer now. Nothing was sent. To restart this one, choose Restart here.')
+    expect(p.ctx.question).toBeNull()
+    expect(sent(p.ctx)).toBe(0)
+    p.ctx.runRow('computer')
+    expect(p.ctx.askedForAnother).toBe(false)
+    p.ctx.answerQuestion(false)
+    expect(sent(p.ctx)).toBe(0)
+  })
+
+  it.each([
+    ['"Keep it on"', (ctx: any) => ctx.keepItOn()],
+    ['"Shut down now"', (ctx: any) => ctx.shutdownNow()],
+    ['another printer being opened', (ctx: any) => openBoxwood(ctx)]
+  ])('KAN-15204: that sentence is gone after %s', (_, happens) => {
+    const p = printerPage()
+    p.ctx.askedForAnother = true
+    p.ctx.questionAbout = { name: 'Walnut' }
+    happens(p.ctx)
+    expect(p.ctx.askedForAnother).toBe(false)
+  })
+
+  it('KAN-15204: "Shut down … now?" says "this printer" for one with no name of its own', async () => {
+    const p = printerPage()
+    p.ctx.$store.getters['config/getDisplayName'] = 'Muon3D'
+    Object.defineProperty(p.ctx, 'questionName', { get: () => computed.questionName.get.call(p.ctx), configurable: true })
+    p.reports({ ...MOVES, ...HOT })
+    await under('shutdown', p, () => {})
+    const done = p.ctx.shutdownNow()
+    expect(p.ctx.question.title).toBe('Shut down this printer now?')
+    p.ctx.answerQuestion(false)
+    await done
+    p.ctx.untrack('shutdown')
   })
 
   describe('"Shut down now" while the printer cools and is busy', () => {

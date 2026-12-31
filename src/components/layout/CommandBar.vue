@@ -538,12 +538,14 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   /** The System page asks, checks and says how it goes (KAN-13065), whatever the printer is doing (KAN-15200). */
-  askOnSystem (row: RestartRowId, target: string): boolean {
+  async askOnSystem (row: RestartRowId, target: string): Promise<boolean> {
     this.commandRefusal = target !== this.paletteTarget()
       ? 'Not sent. The selected printer changed. Try again.'
       : this.commandControlAvailable ? '' : `Not sent. ${this.noControlReason}`
     if (this.commandRefusal) return false
-    this.commandRefusal = leadToSystem(this.$router, this.$store.state.config?.apiUrl, row, path => this.go(path))
+    // As `go`, but with the push's own promise: a page that does not open is said here.
+    const go = async (path: string) => { if (this.$route.fullPath !== path) await this.$router.push(path) }
+    this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, row, go)
     return !this.commandRefusal
   }
 

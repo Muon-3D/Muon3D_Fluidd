@@ -99,8 +99,9 @@ describe('Console quick commands', () => {
 
   it('KAN-15204: keep the restart chip live during a print, and lead to the System page\'s question', async () => {
     const w = show({ state: 'printing' })
-    const push = vi.fn(async () => undefined)
-    Object.defineProperty(w.vm, '$router', { value: { push } })
+    const currentRoute = { path: '/' }
+    const push = vi.fn(async (path: string) => { currentRoute.path = path })
+    Object.defineProperty(w.vm, '$router', { value: { push, currentRoute } })
     expect(chip(w, 'FIRMWARE_RESTART').disabled).toBe(false)
     await w.find('[data-tid="console-quick-FIRMWARE_RESTART"]').trigger('click')
     await new Promise(resolve => setTimeout(resolve, 0))

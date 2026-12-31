@@ -36,6 +36,14 @@ function show () {
   })
 }
 
+/** The palette's router, with a push that arrives. */
+function routed (wrapper: ReturnType<typeof show>) {
+  const currentRoute = { path: '/hazel-1234', params: {} }
+  const push = vi.fn(async (path: string) => { currentRoute.path = path })
+  Object.defineProperty(wrapper.vm, '$router', { value: { push, currentRoute } })
+  return push
+}
+
 afterEach(() => {
   vi.clearAllMocks()
   open.slug = 'hazel-1234'
@@ -249,7 +257,7 @@ describe('palette command safety', () => {
 
   it.each([['restart-klipper', 'klipper'], ['firmware-restart', 'boards']] as const)('offers %s in a Klipper error with Pro off, and leads to the System page', async (id, row) => {
     const wrapper = show()
-    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    const push = routed(wrapper)
     wrapper.vm.$store.getters['printer/getKlippyReady'] = false
     wrapper.vm.$store.getters['printer/getKlippyConnected'] = false
     wrapper.vm.$store.getters['printer/getKlippyState'] = 'Error'
@@ -257,7 +265,7 @@ describe('palette command safety', () => {
     const command = (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)
     expect(command).toBeDefined()
     await command!.run()
-    expect(go.mock.calls[0][0]).toMatch(/\/system$/)
+    expect(push.mock.calls[0][0]).toMatch(/\/system$/)
     expect(takeAsked(slug => slug === 'hazel-1234')).toBe(row)
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
     expect(SocketActions.printerRestart).not.toHaveBeenCalled()
@@ -267,12 +275,12 @@ describe('palette command safety', () => {
 
   it.each(['ready', 'printing', 'paused', 'busy', 'loading'].flatMap(state => ([['restart-klipper', 'klipper'], ['firmware-restart', 'boards'], ['reboot', 'computer'], ['shutdown', 'shutdown']] as const).map(([id, row]) => [state, id, row] as const)))('KAN-15200: while %s, %s leads to the System page\'s question: nothing is asked or sent from here', async (state, id, row) => {
     const wrapper = show()
-    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    const push = routed(wrapper)
     const stale = (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!
     wrapper.vm.$store.getters['printer/getPrinterState'] = state
     for (const command of [stale, (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!]) {
       expect(await command.run()).toBe(true)
-      expect(go.mock.calls.at(-1)![0]).toMatch(/\/system$/)
+      expect(push.mock.calls.at(-1)![0]).toMatch(/\/system$/)
       expect(takeAsked(slug => slug === 'hazel-1234')).toBe(row)
     }
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
@@ -282,10 +290,10 @@ describe('palette command safety', () => {
 
   it.each([['restart-klipper', 'klipper'], ['firmware-restart', 'boards']] as const)('KAN-15200: hot, though not busy, %s leads to the System page\'s question as well', async (id, row) => {
     const wrapper = show()
-    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    const push = routed(wrapper)
     wrapper.vm.$store.getters['printer/getHeaters'] = [{ name: 'extruder', temperature: 210, target: 0 }]
     expect(await (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!.run()).toBe(true)
-    expect(go.mock.calls[0][0]).toMatch(/\/system$/)
+    expect(push.mock.calls[0][0]).toMatch(/\/system$/)
     expect(takeAsked(() => true)).toBe(row)
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
     expect(SocketActions.printerRestart).not.toHaveBeenCalled()
@@ -294,7 +302,7 @@ describe('palette command safety', () => {
 
   it.each(['disconnect', 'viewer', 'printer-switch', 'route-switch'])('a restart row drawn earlier leads nowhere after a change: %s', async change => {
     const wrapper = show()
-    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    const push = routed(wrapper)
     await wrapper.setData({ open: true })
     const stale = (wrapper.vm as CommandBar).doCommands.find(c => c.id === 'restart-klipper')!
     if (change === 'disconnect') wrapper.vm.$store.getters['socket/getConnectionState'] = false
@@ -307,7 +315,7 @@ describe('palette command safety', () => {
       printerTransportBinding.remote = true
     }
     await (wrapper.vm as CommandBar).runCommand(stale)
-    expect(go).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
     expect(takeAsked(() => true)).toBeNull()
     expect((wrapper.vm as CommandBar).open).toBe(true)
     wrapper.destroy()
@@ -315,8 +323,7 @@ describe('palette command safety', () => {
 
   it.each([['RESTART', 'klipper'], ['FIRMWARE_RESTART', 'boards']] as const)('KAN-15204: the Send row with %s during a print leads to the System page\'s question', async (line, row) => {
     const wrapper = show()
-    const push = vi.fn(async () => undefined)
-    Object.defineProperty(wrapper.vm, '$router', { value: { push } })
+    const push = routed(wrapper)
     wrapper.vm.$store.getters['printer/getPrinterState'] = 'printing'
     await wrapper.setData({ open: true, query: `> ${line}` })
     await (wrapper.vm as CommandBar).runAt(0)
@@ -330,9 +337,9 @@ describe('palette command safety', () => {
 
   it('KAN-15204: a restart row run when the printer is not known for certain says so and goes nowhere', async () => {
     const wrapper = show()
-    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    const go = vi.fn()
     // No name and no page address: there is no System page that could ask.
-    Object.defineProperty(wrapper.vm, '$router', { value: { push: vi.fn(), currentRoute: { params: {} } } })
+    Object.defineProperty(wrapper.vm, '$router', { value: { push: go, currentRoute: { params: {} } } })
     await wrapper.setData({ open: true })
     const row = (wrapper.vm as CommandBar).doCommands.find(c => c.id === 'restart-klipper')!
     open.slug = null
@@ -341,6 +348,18 @@ describe('palette command safety', () => {
     expect(go).not.toHaveBeenCalled()
     expect(takeAsked(() => true)).toBeNull()
     expect((wrapper.vm as CommandBar).open).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('KAN-15204: a restart row whose System page does not open says so and stays open', async () => {
+    const wrapper = show()
+    routed(wrapper).mockImplementation(async () => { throw new Error('Navigation aborted') })
+    await wrapper.setData({ open: true })
+    const row = (wrapper.vm as CommandBar).doCommands.find(c => c.id === 'restart-klipper')!
+    await (wrapper.vm as CommandBar).runCommand(row)
+    expect(wrapper.find('[role="alert"]').text()).toContain("Control couldn't open the System page. Try again.")
+    expect((wrapper.vm as CommandBar).open).toBe(true)
+    expect(takeAsked(() => true)).toBeNull()
     wrapper.destroy()
   })
 
@@ -359,11 +378,11 @@ describe('palette command safety', () => {
 
   it.each([['reboot', 'computer'], ['shutdown', 'shutdown']] as const)('%s opens the System page, which asks: nothing is sent from here', async (id, row) => {
     const wrapper = show()
-    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    const push = routed(wrapper)
     const command = (wrapper.vm as CommandBar).doCommands.find(c => c.id === id)!
     expect(await command.run()).toBe(true)
-    expect(go).toHaveBeenCalledTimes(1)
-    expect(go.mock.calls[0][0]).toMatch(/\/system$/)
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push.mock.calls[0][0]).toMatch(/\/system$/)
     expect(takeAsked(slug => slug === 'hazel-1234')).toBe(row)
     expect(takeAsked(() => true), 'asked for once').toBeNull()
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
