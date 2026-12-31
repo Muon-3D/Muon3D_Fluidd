@@ -461,6 +461,14 @@
       ]
     },
     {
+      "file": "control/setup-open-15312.spec.ts",
+      "browsers": [
+        "chromium",
+        "webkit",
+        "firefox"
+      ]
+    },
+    {
       "file": "control/stop-locked-12749.spec.ts",
       "browsers": [
         "chromium",
@@ -501,6 +509,7 @@
     "src/components/layout/__tests__/BluetoothFallbackBanner.spec.ts",
     "src/components/layout/__tests__/ConnectingScreen.bluetooth-13413.spec.ts",
     "src/components/layout/__tests__/PrinterSwitchButtonPage.spec.ts",
+    "src/components/layout/__tests__/setup-open.spec.ts",
     "src/components/muon-cloud/__tests__/LinkPrinterDialog.unfinished-14142.spec.ts",
     "src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts",
     "src/components/printers/__tests__/HomeCard.spec.ts",
