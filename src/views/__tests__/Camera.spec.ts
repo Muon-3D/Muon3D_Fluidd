@@ -229,10 +229,12 @@ describe('Camera full screen', () => {
     const printer = { id: null, apiUrl: '', name: 'Printer', savedName: 'M1', store: null }
     const target = vi.spyOn(stops, 'openPrinter').mockReturnValue(printer)
     const noWay = vi.spyOn(stops, 'stopHasNoWay').mockReturnValue(true)
+    // This network's list has been read: the line says it as a fact (KAN-15010).
+    vi.spyOn(stops, 'stopListPending').mockReturnValue(false)
     expect(wrapper.findComponent(NoWayLine).exists()).toBe(false)
     await wrapper.get(toggle).trigger('click')
     expect(wrapper.get('[data-tid="stop-no-way"]').text()).toContain("This browser can't reach M1.")
-    expect(noWay).toHaveBeenCalledWith(printer)
+    expect(noWay).toHaveBeenCalledWith(printer, true)
     expect(target).toHaveBeenCalledWith(wrapper.vm.$store)
     await wrapper.get(toggle).trigger('click')
     expect(leave).toHaveBeenCalledOnce()

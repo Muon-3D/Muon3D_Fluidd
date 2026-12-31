@@ -10,7 +10,7 @@
         role="alert"
         data-tid="new-printer-other-there"
       >
-        {{ $t('app.muon.setup.stop.other_there') }}
+        {{ $t(route && route.other ? 'app.muon.new_printer.other_link' : 'app.muon.setup.stop.other_there') }}
       </p>
       <!-- While the Bluetooth sheet is up, the sheet holds it. -->
       <setup-stop
@@ -749,7 +749,7 @@ export default class NewPrinter extends Vue {
   onAnother () {
     this.btOpen = false
     this.btPrinter = null
-    this.btNote = this.$t('app.muon.setup.stop.other_there').toString()
+    this.btNote = this.$t('app.muon.new_printer.other_link').toString()
   }
 
   onBluetoothFinished () {

@@ -420,6 +420,10 @@ it('KAN-14835: power cycling is suggested only for a fresh unlinked listing with
     for (const reach of ['answered', 'blocked', 'unreachable', 'late'] as const) {
       await name(reach)
       expect(w.text().includes(words)).toBe(['unreachable', 'late'].includes(reach))
+      if (reach === 'unreachable' || reach === 'late') {
+        expect(w.find('h2').text()).toContain("can't be reached")
+        expect(w.vm.loading).toBe(false)
+      }
     }
     discoveryState.lanAccess = 'denied'
     await Vue.nextTick()

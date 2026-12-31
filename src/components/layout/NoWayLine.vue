@@ -3,6 +3,12 @@
     v-if="stood"
     class="stop-no-way"
   >
+    <!-- The room of the longer wording, so that "may not" turning into "can't" moves nothing (KAN-15010). -->
+    <span
+      class="stop-no-way__words stop-no-way__held"
+      aria-hidden="true"
+      :data-words="roomWords"
+    />
     <span
       v-if="none && !noticed"
       class="stop-no-way__words"
@@ -20,7 +26,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { noticeShowsFor, stopHasNoWay, type StopTarget } from '@/services/control/emergency-stop'
+import { noticeShowsFor, stopHasNoWay, stopListPending, type StopTarget } from '@/services/control/emergency-stop'
 import { noWayLine } from './stop-words'
 
 /** Some of what says a way exists is told to no screen, so it is looked at again this often. */
@@ -52,7 +58,8 @@ export default class NoWayLine extends Vue {
     if (this.looked < 0) return false
     try {
       const target = this.target()
-      return !!target && stopHasNoWay(target)
+      // Early: the line need not wait for this network's list where no plain address can be reached (KAN-15010).
+      return !!target && stopHasNoWay(target, true)
     } catch (error) {
       console.error('Emergency stop: the line beside it could not be judged', error)
       return false
@@ -69,7 +76,12 @@ export default class NoWayLine extends Vue {
   }
 
   get words (): string {
-    return noWayLine(this.name)
+    return noWayLine(this.name, stopListPending())
+  }
+
+  get roomWords (): string {
+    const [maybe, fact] = [noWayLine(this.name, true), noWayLine(this.name)]
+    return maybe.length >= fact.length ? maybe : fact
   }
 
   @Watch('none')
@@ -103,6 +115,7 @@ export default class NoWayLine extends Vue {
 
 <style scoped lang="scss">
   .stop-no-way {
+    display: grid;
     margin: 0;
     padding: 6px 10px;
     color: var(--m3d-text);
@@ -114,6 +127,7 @@ export default class NoWayLine extends Vue {
 
   .stop-no-way__words {
     display: block;
+    grid-area: 1 / 1;
   }
 
   .stop-no-way__held::after {

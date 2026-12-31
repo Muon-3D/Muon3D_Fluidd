@@ -18,8 +18,6 @@ import { commandControlAvailableFor } from '@/mixins/typed-commands'
 import { printerIdentity } from '@/services/printer-identity'
 import { cloudState } from '@/services/muon-cloud/state'
 import { hostPower } from '@/services/system/restart'
-import { ACTIVE_PHASES } from '@/services/updates/model'
-import { updateWatch } from '@/services/updates/watch'
 import { registerNotificationAction } from '@/services/notifications/actions'
 import { wasEmergencyStopRecent } from './estop'
 import {
@@ -43,10 +41,12 @@ import {
   type HoldReason,
   type IncidentKind,
   type RecoveryAction,
-  type RecoveryBannerModel,
   type RecoveryIncident,
   type RecoveryPhase
 } from './model'
+import { recoveryState, updateUnderWay, type RecoveryState } from './state'
+
+export { recoveryState, type RecoveryState }
 
 export const RECOVERY_NOTIFICATION_ID = 'klipper-recovery'
 export const RECOVERY_ACTION_RUN_KEY = 'recovery-restart'
@@ -62,12 +62,6 @@ const PEER_POLL_MS = 5_000
 const MOONRAKER_POLL_MS = 1_000
 const MOONRAKER_FALLBACK_FAIL_MS = 20_000
 const MANUAL_RECONNECT_TIMEOUT_MS = 20_000
-
-export interface RecoveryState extends RecoveryBannerModel {
-  delegatedToPeer: boolean;
-  incidentCount: number;
-  printerKey: string;
-}
 
 interface RecoveryLock {
   tabId: string;
@@ -102,19 +96,6 @@ export interface RecoveryControllerDeps {
 function makeTabId (): string {
   return `${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`
 }
-
-export const recoveryState = Vue.observable<RecoveryState>({
-  phase: 'idle',
-  incident: null,
-  attempt: 0,
-  maxAttempts: MAX_ATTEMPTS,
-  manual: false,
-  canControl: false,
-  autoRestartEnabled: true,
-  delegatedToPeer: false,
-  incidentCount: 0,
-  printerKey: ''
-})
 
 export class RecoveryController {
   readonly state: RecoveryState
@@ -339,8 +320,7 @@ export class RecoveryController {
 
   /** An update (OTA/aux watcher or Moonraker's update_manager) restarts services on purpose. */
   private isUpdating (): boolean {
-    const watching = !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
-    return watching || !!this.store?.state.version?.busy
+    return updateUnderWay(this.store)
   }
 
   /** Once held for an e-stop or thermal fault, every later Klippy fault for that printer is held until `ready`. */

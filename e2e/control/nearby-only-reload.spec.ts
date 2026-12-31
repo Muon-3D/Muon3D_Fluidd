@@ -130,8 +130,11 @@ test.describe('the list of this network', () => {
     await expect(page.getByText(`Looking for ${SLUG} on this network`)).toBeVisible({ timeout: 30_000 })
     await page.waitForTimeout(3000)
     await expect(dead(page)).toHaveCount(0)
+    // KAN-15082: the loading page has no header stop. The printer page has it as soon as it opens.
+    await expect(page.getByTestId('header-stop')).toHaveCount(0)
     answer()
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+    await expect(headerStop(page)).toBeVisible()
   })
 
   test('fails: the old page, which goes away by itself when the list names it later', async ({ page, account }) => {
@@ -242,6 +245,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
   test.use({ signedIn: false })
 
   const NONE = /This browser can't reach Boxwood( 367a)?\. To stop it, use the stop on its own screen if it shows one, or switch it off at the power\./
+  // While this network's list is still on its way (KAN-15010).
+  const MAYBE = /This browser may not reach Boxwood( 367a)?\. To stop it, use the stop on its own screen if it shows one, or switch it off at the power\./
 
   test('its page says so beside the stop, and a press says at once that it did not reach', async ({ page, account }) => {
     account.printers = []
@@ -493,7 +498,9 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await page.goto(`${HOSTED}/${SLUG}`)
       await expect(page.getByTestId('printer-opening')).toContainText("hasn't answered yet", { timeout: 30_000 })
       expect(asked).toEqual([])
-      await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
+      // With no local network access no plain address can be reached from this page: the line stands without the list, as "may not"
+      // while the list is on its way (KAN-15010).
+      await expect(page.getByTestId('stop-no-way')).toHaveText(MAYBE)
     } finally {
       release()
     }
@@ -529,7 +536,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
     })
   }
 
-  test('its page opened directly, the list of this network not read: no line says the printer cannot be reached, and a press sends the stop', async ({ page, account, browserName }) => {
+  test('its page opened directly, the list of this network not read: with no local network access the line says so at once, and a press still sends the stop', async ({ page, account, browserName }) => {
     test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
     account.printers = []
     await lna(page, 'unsupported', IP)
@@ -553,7 +560,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await page.waitForTimeout(2000)
       expect(listAsked).toEqual([`${CONSOLE}/v1/links/nearby`])
       expect(replies).toEqual([])
-      await expect(page.getByTestId('stop-no-way')).toHaveCount(0)
+      // No local network access: the line stands without the list, as "may not" while it is on its way (KAN-15010). The press is as before.
+      await expect(page.getByTestId('stop-no-way')).toHaveText(MAYBE)
       await expect(headerStop(page)).toBeVisible()
       await pressStop(page)
       await expectStopSent(page, arrived, IP)

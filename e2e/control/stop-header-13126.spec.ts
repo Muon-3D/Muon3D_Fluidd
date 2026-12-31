@@ -1,6 +1,6 @@
 /**
- * KAN-13126, KAN-13215: a printer's page has its stop in the top bar (header-stop-13215.spec.ts), also before anything has
- * loaded. All printers has none outside a card's menu, and the page that says there is no access keeps its menu.
+ * KAN-15082: the loading page has no header stop. The printer's page and the unreachable and no-access screens
+ * have one in the top bar. All printers has none outside a card's menu.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'

@@ -717,6 +717,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   onPageResize () {
+    // Zoomed (two fingers, or a field zooming in by itself) a new width is no turn of the phone: asked again once it isn't.
+    // With some room: after zooming back Safari may leave a scale like 1.0003, which must count as not zoomed.
+    if (Math.abs((window.visualViewport?.scale ?? 1) - 1) > 0.01) return
     if (window.innerWidth === this.pageWidth) return
     this.pageWidth = window.innerWidth
     this.lowPage = window.innerHeight < LOW_PAGE_PX
@@ -724,6 +727,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   created () {
     window.addEventListener('resize', this.onPageResize)
+    window.visualViewport?.addEventListener('resize', this.onPageResize)
     const queryView = parseViewQuery(this.$route?.query?.view)
     if (queryView) this.view = queryView
     if (this.v3) {
@@ -753,6 +757,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   beforeDestroy () {
     this.gone = true
     window.removeEventListener('resize', this.onPageResize)
+    window.visualViewport?.removeEventListener('resize', this.onPageResize)
     window.clearTimeout(this.skeletonDelay)
     window.clearTimeout(this.holdTimer)
     window.clearTimeout(this.foundTimeout)

@@ -168,7 +168,12 @@ printer before trusting it. This page says what holds that, and what to do when 
    Where it is a fact that nothing from this page can reach a printer (an https page with no local network access, no secure
    name or one that has not answered in this session, no cloud, Bluetooth, held or other way), the line beside its stop says so
    before a press, and a press says from the start that it did not reach it (KAN-14730, `noWay` in `stop-ways.ts`). In doubt
-   nothing is said. "Did NOT reach" holds only while true: once a try is answered, or leaves over an open connection or a way
+   nothing is said. Without local network access (`lnaSupported`, by ability, not by name) the line does not wait for the list
+   of this network where every known address is plain; the list corrects it and its room stays, and a press still waits
+   for the list (KAN-15010). While the first read of the list has neither finished nor failed, the line says "may not"
+   instead of "can't" (the list may yet bring a secure name); both wordings share one room, so nothing moves when it turns
+   into "can't" or goes ("KAN-15010 while the list is on its way the line says \"may not\"; the list there without a way:
+   \"can't\", in the same room", "KAN-15010 the list fails: as before, no line, its room kept"). "Did NOT reach" holds only while true: once a try is answered, or leaves over an open connection or a way
    found since, the ordinary words apply. With a sign-in kept here and not refused, or a console that has not answered that there is none since the last
    change of network, it is in doubt. In a menu the line's room is decided as the menu opens and kept until it closes,
    and on a printer's page it is kept once taken: no row moves under a finger. Words only: what a press sends, and when, is the same. A failure is in doubt again after a change of network,
@@ -336,6 +341,25 @@ None at the moment.
 ## Changes to the suite
 
 Newest first.
+
+- KAN-15084: a waiting spinner turned for ever. After 20 s (`WAIT_SAYS_MS`, `src/services/connection/view.ts`) the
+  connecting screen says what "Can't reach" says, and the opening page that it is still trying; a refused one-shot token
+  says at once that the printer asks for a sign-in, with "Try again". There is one clock per open, from the first loading
+  screen for a printer (`src/services/control/loading-page.ts`), and the top bar has its stop again when it runs out,
+  also while a Bluetooth choice is under way. No try, retry, way or time limit changed, and the page still opens by
+  itself. A Bluetooth choice under way is not written over. Adds `ConnectingScreen.waiting-15084.spec.ts`,
+  `PrinterOpening.waiting-15084.spec.ts` and `ConnectingScreen.clock-15082.spec.ts` to the unit tests of connecting.
+  No existing expectation changed.
+
+- KAN-15010, `nearby-only-reload.spec.ts`, "KAN-14760: a saved page takes the secure name when the list answers after the
+  wait" expected no line beside the stop while the list was unanswered, and "its page opened directly, the list of this
+  network not read: no line says the printer cannot be reached, and a press sends the stop" (Chromium only) said the same.
+  With no local network access (their `unsupported` mode) no plain address can be reached from this page, so both now expect
+  the line before the list; the second is renamed "... with no local network access the line says so at once, and a press
+  still sends the stop" and still checks that the press sends. Tests added to `stop-no-way.spec.ts`: the line early, by
+  ability; a press as before. The guard names "KAN-14760: a service error on a saved page leaves reachability unknown"
+  for the removed `toHaveCount(0)`: that case keeps its own line unchanged (a failed read stays in doubt, no line); the two
+  removed lines are the ones in the two cases above.
 
 - KAN-14952, `PrintersParts.spec.ts`, "offers Set it up for a printer that is new, and nothing for one with no action" is
   renamed "offers its set-up for a printer that is new, and nothing else beside it; nothing for one with no action" and is

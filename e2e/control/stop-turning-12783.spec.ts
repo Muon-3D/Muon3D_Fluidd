@@ -18,6 +18,8 @@ for (const crowded of [false, true]) {
     for (const path of ['/wifi', '/control', '/history', '/settings', '/jobs']) {
       await page.setViewportSize({ width: 390, height: 844 })
       await open(path)
+      // KAN-15082: the splash can leave while the printer is still loading.
+      await expect(page.getByTestId('header-stop')).toBeVisible()
       if (crowded) {
         printer.report({ configfile: { save_config_pending: true, save_config_pending_items: { extruder: { z_offset: '1' } } } })
         await page.evaluate(async () => {

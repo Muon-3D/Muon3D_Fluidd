@@ -300,7 +300,8 @@ export interface StopRoutes {
   /** The names the printer with this id last gave itself, as the lists here have them; never one the person gave it. */
   namesGiven?: (id: string) => string[];
   /** Whether it is a fact that nothing from this page can reach the printer (KAN-14730). For words only. */
-  noWay?: (target: StopTarget) => boolean;
+  noWay?: (target: StopTarget, early?: boolean) => boolean;
+  listPending?: () => boolean;
   /** Another printer is at the target's address: its `alsoBy` is no longer kept with the entry. */
   forgetAlso?: (target: StopTarget) => void;
 }
@@ -2586,12 +2587,20 @@ export function tryStopAgain (target = stopShown()): Promise<StopOutcome> | null
   return outcome
 }
 
-/** Whether nothing from this page can reach `target`, by what is known this moment (KAN-14730). In doubt it can. */
-export function stopHasNoWay (target: StopTarget): boolean {
+/** The line beside the stop can qualify its wording without importing the network search into each menu. */
+export function stopListPending (): boolean {
+  return !!routes?.listPending?.()
+}
+
+/**
+ * Whether nothing from this page can reach `target`, by what is known this moment (KAN-14730). In doubt it can.
+ * `early`: only for the line beside the stop, which need not wait for this network's list (KAN-15010). A press never asks so.
+ */
+export function stopHasNoWay (target: StopTarget, early = false): boolean {
   // Words must never cost a stop: whatever goes wrong here is doubt.
   try {
     const open = target.store && Vue.$socket?.connection?.readyState === PRINTER_SOCKET_OPEN ? connectedPrinter(target.store) : null
-    return !(open && samePrinter(open, target)) && !!routes?.noWay?.(target)
+    return !(open && samePrinter(open, target)) && !!routes?.noWay?.(target, early)
   } catch (error) {
     console.error('Emergency stop: the ways could not be judged', error)
     return false

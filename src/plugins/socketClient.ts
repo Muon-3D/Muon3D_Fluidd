@@ -26,6 +26,7 @@ import { carriesSecret, plainAddress } from '@/services/printer-credentials'
 import { noteSocketRequest } from '@/services/print-start/interrupt'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import { EventBus } from '@/eventBus'
+import { tokenRefused } from '@/services/connection/token-refused'
 
 /** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. A queued job may warm the bed. */
 const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.(start|post_job)|machine\.(reboot|shutdown|device_power\.(on|off)))$/
@@ -226,6 +227,7 @@ export class WebSocketClient {
 
   close () {
     this.attempt++
+    tokenRefused.now = false
     this.purgeRequests()
     this.cancelRetry()
     clearTimeout(this.pingTimeout)
@@ -246,6 +248,7 @@ export class WebSocketClient {
       this.reconnectCount = 0
     }
     const attempt = ++this.attempt
+    tokenRefused.now = false
     this.purgeRequests()
     const target = this.url
     this.cache = null
@@ -274,7 +277,10 @@ export class WebSocketClient {
         if (attempt !== this.attempt) return
         const status = axios.isAxiosError(error) ? error.response?.status : undefined
         // Bad. If this is a 401, then don't retry.
-        if (status === 401) return
+        if (status === 401) {
+          tokenRefused.now = true
+          return
+        }
         if (!tokenNotOffered(status)) {
           this.reconnect()
           return
@@ -360,6 +366,7 @@ export class WebSocketClient {
     reconnect?: () => Promise<PrinterSocket>
   ) {
     this.attempt++
+    tokenRefused.now = false
     this.purgeRequests()
     this.cancelRetry()
     // A new route (auto mode failing over, or a chosen route) starts its own backoff:
@@ -374,6 +381,7 @@ export class WebSocketClient {
     // A printer switch or a released transport: the head position held is the old one's.
     headStatus.fresh = false
     this.attempt++
+    tokenRefused.now = false
     this.purgeRequests()
     this.cancelRetry()
     const connection = this.connection

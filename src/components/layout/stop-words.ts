@@ -47,9 +47,12 @@ export function savedThereNow ({ phase, savedThere, why }: Pick<Said, 'phase' | 
 
 export const OR_ELSE = 'Use the stop on the printer\'s screen if it shows one, or switch it off at the power.'
 
-/** Beside the stop, before a press, where nothing from this page can reach the printer (KAN-14730). */
-export function noWayLine (name: string): string {
-  return `This browser can't reach ${name}. To stop it, use the stop on its own screen if it shows one, or switch it off at the power.`
+/**
+ * Beside the stop, before a press, where nothing from this page can reach the printer (KAN-14730). `maybe`: this network's
+ * list is still on its way and may yet bring a way, so it is not said as a fact (KAN-15010).
+ */
+export function noWayLine (name: string, maybe = false): string {
+  return `This browser ${maybe ? 'may not' : "can't"} reach ${name}. To stop it, use the stop on its own screen if it shows one, or switch it off at the power.`
 }
 
 /** From 2 s, while the press lasts: one wording in Control and both apps. Where nothing has left the device, it says so. */

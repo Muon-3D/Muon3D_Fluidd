@@ -49,6 +49,7 @@ const HASH = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='
 const target = (over: Partial<StopTarget> = {}): StopTarget => ({ id: ID, apiUrl: 'http://192.168.1.20', name: 'Hazel', store: null, ...over })
 const row = (over: Record<string, unknown> = {}) => ({ printerId: ID, name: 'Hazel', localAddrs: ['192.168.1.20'], secureName: null, ...over })
 const noWay = (t = target()) => stopRoutes.noWay!(t)
+const early = (t = target()) => stopRoutes.noWay!(t, true)
 const tried = async (reach: 'unreachable' | 'late') => {
   noteNameTry(ID, Promise.resolve(reach))
   await new Promise(resolve => setTimeout(resolve))
@@ -406,6 +407,99 @@ describe('what a press says where nothing can reach it, and what it sends', () =
 
   it('its own late "Stopped" is said all the same', () => {
     expect(agreedWords({ phase: 'stopped', printerName: 'Hazel', why: null, trying: false, offline: false, otherPrinter: null, noWay: true })?.title).toBe('Hazel stopped.')
+  })
+})
+
+describe('the line before the list of this network is read (KAN-15010)', () => {
+  const SAFARI = 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
+  const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0'
+  // One with no local network access: it cannot send to a plain address from an https page either.
+  const OLD_CHROME = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36'
+  let agent: { mockRestore: () => void } | undefined
+  const as = (ua: string) => { agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua) }
+  const words = 'This browser may not reach Hazel. To stop it, use the stop on its own screen if it shows one, or switch it off at the power.'
+  const fact = "This browser can't reach Hazel. To stop it, use the stop on its own screen if it shows one, or switch it off at the power."
+  const beside = () => {
+    useStopRoutes(stopRoutes)
+    return mount(NoWayLine, { propsData: { target: () => target(), name: 'Hazel' } })
+  }
+  beforeEach(() => {
+    discoveryState.cloudChecked = false
+    discoveryState.cloudAt = 0
+  })
+  afterEach(() => {
+    useStopRoutes(null)
+    agent?.mockRestore()
+  })
+
+  it.each([['Safari', SAFARI], ['Firefox', FIREFOX]])('KAN-15010 %s: a plain address, the list not read yet: the line stands on first paint', (_, ua) => {
+    as(ua)
+    const wrapper = beside()
+    expect(wrapper.text()).toBe(words)
+    wrapper.destroy()
+  })
+
+  it('KAN-15010 the list then gives a secure name: the words go and their room stays', async () => {
+    as(SAFARI)
+    const wrapper = beside()
+    expect(wrapper.text()).toBe(words)
+    discoveryState.cloudChecked = true
+    discoveryState.cloudAt = 1
+    await listed(row({ secureName: new URL(SECURE).host }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.find('.stop-no-way').exists()).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('KAN-15010 while the list is on its way the line says "may not"; the list there without a way: "can\'t", in the same room', async () => {
+    as(SAFARI)
+    const wrapper = beside()
+    expect(wrapper.text()).toBe(words)
+    const room = wrapper.find('.stop-no-way__held').attributes('data-words')
+    expect(room).toBe(words)
+    discoveryState.cloudChecked = true
+    discoveryState.cloudAt = 1
+    await listed(row())
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toBe(fact)
+    expect(wrapper.find('.stop-no-way__held').attributes('data-words')).toBe(room)
+    wrapper.destroy()
+  })
+
+  it('KAN-15010 the list fails: as before, no line, its room kept', async () => {
+    as(SAFARI)
+    const wrapper = beside()
+    expect(wrapper.text()).toBe(words)
+    discoveryState.cloudFailed = true
+    ;(wrapper.vm as any).looked += 1
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.find('.stop-no-way').exists()).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('KAN-15010 by ability, not by name: an older Chrome without local network access shows the line early too', () => {
+    as(OLD_CHROME)
+    expect(early()).toBe(true)
+  })
+
+  it('KAN-15010 a press still waits for the list: what it says and sends is as before', () => {
+    as(SAFARI)
+    expect(noWay()).toBe(false)
+    discoveryState.cloudChecked = true
+    discoveryState.cloudAt = 1
+    expect(noWay()).toBe(true)
+  })
+
+  it('a secure name already known, or a failed read: no line, also early', async () => {
+    as(SAFARI)
+    expect(early(target({ apiUrl: SECURE }))).toBe(false)
+    await tried('unreachable')
+    expect(early(target({ apiUrl: SECURE }))).toBe(false)
+    forgetTries()
+    discoveryState.cloudFailed = true
+    expect(early()).toBe(false)
   })
 })
 

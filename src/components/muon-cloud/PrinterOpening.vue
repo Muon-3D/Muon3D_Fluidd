@@ -44,7 +44,7 @@
       </v-btn>
     </template>
 
-    <template v-else-if="looking">
+    <template v-else-if="looking && !slow">
       <v-progress-circular
         indeterminate
         size="40"
@@ -293,7 +293,7 @@
       >We've stopped trying the secure connection. "Try again" starts anew.</span>
     </template>
 
-    <template v-else-if="error">
+    <template v-else-if="error || slow">
       <v-icon
         x-large
         class="mb-4 printer-opening__icon"
@@ -315,7 +315,7 @@
         class="printer-opening__text"
         :data-tid="listingHelp ? 'listing-help' : undefined"
       >
-        {{ listingHelp ? listingHelp.line : error }}
+        {{ listingHelp ? listingHelp.line : error || slowLine }}
       </p>
       <div class="printer-opening__actions">
         <bluetooth-way
@@ -346,7 +346,7 @@
           Pair this browser
         </v-btn>
         <v-btn
-          v-if="!chooseAgain || !bluetoothHere"
+          v-if="!slow && (!chooseAgain || !bluetoothHere)"
           :text="!ask"
           :color="ask ? 'primary' : undefined"
           data-tid="printer-opening-retry"
@@ -414,6 +414,7 @@ import BluetoothWay from './BluetoothWay.vue'
 import PrinterRouteProblem from './PrinterRouteProblem.vue'
 import { deviceOffline, networkState, offlineLine } from '@/services/connection/network'
 import { openingStands } from '@/services/connection/standing'
+import { stillTryingLine } from '@/services/muon-cloud/ways-in'
 import { activationState } from '@/services/muon-cloud/activate'
 import { retryAuto } from '@/services/muon-cloud/route-choice'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -433,6 +434,8 @@ import { CLOUD_NEARBY_TTL_MS, hasLiveLocalEvidence, presenceClock } from '@/serv
 import { PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
 import { discoveryState, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { openPrinter, type StopTarget } from '@/services/control/emergency-stop'
+import { setLoadingPage, waitedFor } from '@/services/control/loading-page'
+import { printerNames } from '@/services/control/printer-names'
 import NoWayLine from '@/components/layout/NoWayLine.vue'
 
 /**
@@ -501,7 +504,7 @@ export default class PrinterOpening extends Vue {
   }
 
   // Saved and unsaved printers can both change network. Keep the existing routing, retry, permission and consent decisions independent of this text.
-  get listingHelp (): { title: string, line: string } | null {
+  get listingHelp (): { title: string, line: string, unreachable: boolean } | null {
     if ((activationState.error && !this.plain) || this.noNetwork || this.plain?.reach === 'yes' || activationState.mismatch) return null
     const listed = printerOnPage(this.slug) ? null : unsavedFor(this.slug)
     const id = (listed?.id ?? this.wanted?.id)?.toLowerCase()
@@ -524,13 +527,13 @@ export default class PrinterOpening extends Vue {
       const idle = status?.state === 'standby' || status?.state === 'idle'
       const lastIdle = !status ? local?.idle : !!at && (!local || at > local.at ? idle : local.idle && (local.at > at || idle))
       const line = lastIdle ? [listingText('moved'), listingText('restartIdle')].join(' ') : listingText('moved')
-      return { title: listingText('title', this.short), line }
+      return { title: listingText('title', this.short), line, unreachable: true }
     }
     if (!listed) return null
     const failed = this.plain?.reach === 'no' || listingFailed(row)
     const title = listingLimit(id, access) ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
     const hint = hotspotPossible(row.localAddrs) ? listingText('hotspot') : ''
-    return { title, line: [hint, listingText('help')].filter(Boolean).join(' ') }
+    return { title, line: [hint, listingText('help')].filter(Boolean).join(' '), unreachable: failed }
   }
 
   get short (): string {
@@ -578,7 +581,7 @@ export default class PrinterOpening extends Vue {
   }
 
   get spinning (): boolean {
-    return !this.overBluetooth && !this.unreadable && !this.looking && !this.choices && !this.missing && !this.refusal && !this.plain && !this.error
+    return !this.overBluetooth && !this.unreadable && !this.looking && !this.choices && !this.missing && !this.refusal && !(this.plain && !this.noNetwork) && !this.error
   }
 
   @Watch('spinning', { immediate: true })
@@ -589,14 +592,76 @@ export default class PrinterOpening extends Vue {
     this.longTimer = this.spinning ? setTimeout(() => { this.takesLong = true }, PAGE_AFTER_MS) : null
   }
 
+  /** KAN-15084: the words have been said. */
+  said = false
+
+  /** The printer, by each name this page has for it: the loading page's clock is for that printer. */
+  get clockNames (): string[] {
+    const target = printerOnPage(this.slug)
+    const id = target?.kind === 'cloud' ? target.printerId : target?.kind === 'local' ? target.instance.endpointId : null
+    return printerNames(this.slug, target?.kind === 'local' ? target.instance.apiUrl : null, id)
+  }
+
+  get told (): string {
+    return JSON.stringify([this.loading, this.clockNames])
+  }
+
+  /** Before the words are looked at, so that another printer's page never reads the last one's clock. */
+  @Watch('told', { immediate: true })
+  onTold () {
+    setLoadingPage(this, this.loading, this.clockNames)
+  }
+
+  @Watch('slug')
+  onAnotherAddress () {
+    this.said = false
+    setLoadingPage(this, this.loading, this.clockNames)
+    this.said = this.wordsDue
+  }
+
+  /** Never over a Bluetooth choice under way. Once said, they stay for this address. */
+  get wordsDue (): boolean {
+    return waitedFor(this.clockNames) && !this.overBluetooth && bluetoothWay.phase === null
+  }
+
+  @Watch('wordsDue', { immediate: true })
+  onWordsDue (due: boolean) {
+    if (due) this.said = true
+  }
+
+  /** The waiting page says it is still trying; the open or the search goes on. "Reconnecting…" says its own. */
+  get slow (): boolean {
+    return this.said && !this.overBluetooth && (this.looking || (this.spinning && (!!this.listingHelp || this.presence !== 'reconnecting')))
+  }
+
+  get slowLine (): string {
+    if (this.checking) return this.checkingText
+    // The secure-name line names this network: only true where the page tries the printer on it.
+    return resolveSlug(this.slug)?.kind === 'cloud' ? `No answer from ${this.short} yet. Still trying.` : stillTryingLine(this.short)
+  }
+
+  /**
+   * A loading page to the top bar (KAN-15082): the waiting branches of the template, in its order, except "Reconnecting…".
+   */
+  get loading (): boolean {
+    if (this.overBluetooth) return true
+    if (this.unreadable || this.slow) return false
+    if (this.looking) return true
+    if (this.choices || this.missing || this.refusal || (this.plain && !this.noNetwork) || this.error) return false
+    // A listing can already report a failed attempt while the spinner keeps trying.
+    if (this.listingHelp) return !this.listingHelp.unreachable
+    return this.presence !== 'reconnecting'
+  }
+
   beforeDestroy () {
     if (this.longTimer) clearTimeout(this.longTimer)
     openingStands.now = false
+    setLoadingPage(this, false)
   }
 
   get errorTitle (): string {
     if (this.offline) return this.offlineText
-    if (this.notOpened?.trying) return `Opening ${this.name}…`
+    if (this.notOpened?.trying || (this.slow && this.presence !== 'offline')) return `Opening ${this.name}…`
     if (this.notOpened?.action) return this.name
     if (this.chooseAgain) return `${this.short} isn't connected`
     if (this.presence === 'offline') return 'Offline'
