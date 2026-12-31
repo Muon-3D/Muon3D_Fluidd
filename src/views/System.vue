@@ -1179,6 +1179,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       if (!rect || (rect.top >= top && (tall ? rect.top <= top + BAR_GAP + 1 : rect.bottom <= end))) return
     }
     el.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
+    // Safari leaves the margins out for what is inside the window already, so what still lies under a bar is moved here.
+    const now = el.getBoundingClientRect?.()
+    const low = now ? now.bottom - end + BAR_GAP : 0
+    const high = now ? now.top - top - BAR_GAP : 0
+    const rest = tall ? high : low > 0 ? low : Math.min(0, high)
+    if (Math.abs(rest) > 1) window.scrollBy({ top: rest, behavior: 'instant' as ScrollBehavior })
     // Scrolled, so something else lies under a finger now: a yes and the rows take no press for a moment.
     if (!rect || el.getBoundingClientRect().top !== rect.top) {
       this.shownAt = this.movedAt = performance.now()

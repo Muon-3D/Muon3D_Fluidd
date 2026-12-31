@@ -2071,6 +2071,29 @@ describe('KAN-15200: a yes is for what its question said', () => {
         ctx.answerQuestion(false)
       })
 
+      it.each([
+        ['under the tab bar', 454, 232, 45],
+        ['under the top bar', -30, 232, -38],
+        ['too tall: its start', 60, 800, 52],
+        ['whole already', 200, 232, 0]
+      ])('moves the rest itself where Safari leaves the bars out: %s', async (_where, top, height, rest) => {
+        const scrollBy = vi.fn()
+        vi.stubGlobal('scrollBy', scrollBy)
+        const { ctx, ask, resize } = await phone()
+        // Safari: inside the window already, so it does nothing.
+        ask.scrollIntoView.mockImplementation(() => {})
+        scrollBy.mockImplementation(({ top: by }) => { ask.top -= by })
+        ask.top = top
+        ask.offsetHeight = height
+        resize()
+        await wait(300)
+        expect(scrollBy.mock.calls).toEqual(rest ? [[{ top: rest, behavior: 'instant' }]] : [])
+        if (rest) expect(ctx.aimed({ timeStamp: performance.now() })).toBe(false)
+        await wait(2000)
+        expect(scrollBy).toHaveBeenCalledTimes(rest ? 1 : 0)
+        ctx.answerQuestion(false)
+      })
+
       it('the safe answer counts at once, also right after the page moved', async () => {
         const { ctx, ask, resize } = await phone()
         ask.top = 386
