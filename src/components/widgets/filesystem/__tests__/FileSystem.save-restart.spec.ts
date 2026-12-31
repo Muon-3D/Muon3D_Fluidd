@@ -3,15 +3,18 @@ import FileSystem from '../FileSystem.vue'
 import FileEditorDialog from '../FileEditorDialog.vue'
 import { EventBus } from '@/eventBus'
 import { leadToSystem } from '@/services/system/lead'
+import { NOT_AT_REST, restStore, type RestIs } from './rest-store'
 
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'm1', printerHomePath: () => '/m1', printerPath: (s: string) => `/${s}` }))
-const lead = vi.hoisted(() => ({ why: '' }))
-vi.mock('@/services/system/lead', () => ({ leadToSystem: vi.fn(async () => lead.why), leadPress: () => ({ letGo () {} }), calledOffSince: () => '' }))
+const lead = vi.hoisted(() => ({ why: '', letGo: vi.fn() }))
+vi.mock('@/services/system/lead', () => ({ leadToSystem: vi.fn(async () => lead.why), leadPress: () => ({ letGo: lead.letGo }), calledOffSince: () => '' }))
 
-afterEach(() => { lead.why = ''; vi.mocked(leadToSystem).mockClear() })
+afterEach(() => { lead.why = ''; lead.letGo.mockClear(); vi.mocked(leadToSystem).mockClear() })
 
 /** The Files tile with the editor open on `filename`, saving with `upload`. */
-function files (upload: () => Promise<unknown> = async () => ({}), filename = 'printer.cfg') {
+function files (upload: () => Promise<unknown> = async () => ({}), filename = 'printer.cfg', is: Partial<RestIs> = {}) {
+  const $store = restStore()
+  Object.assign($store.is, is)
   const ctx: any = {
     tile: false,
     visiblePath: '',
@@ -19,7 +22,7 @@ function files (upload: () => Promise<unknown> = async () => ({}), filename = 'p
     fileEditorDialogState: { open: true, filename, loading: false },
     uploadFile: vi.fn(upload),
     $router: { push: vi.fn() },
-    $store: { state: { config: { apiUrl: 'http://m1.local' } } },
+    $store,
     firmwareRestartKlippy: vi.fn(),
     serviceRestartMoonraker: vi.fn(),
     serviceRestartByName: vi.fn()
@@ -37,15 +40,44 @@ const canSaveAndRestart = (service: string, printing: boolean) => (FileEditorDia
   get restartsKlipper () { return service === 'klipper' }
 })
 
-describe('the config editor\'s Save and restart for Klipper asks on the System page (KAN-15328)', () => {
-  it.each(['idle', 'paused', 'printing'])('while %s: the file is saved, then the System page\'s question is asked for; nothing is restarted here', async () => {
+describe('the config editor\'s Save and restart for Klipper (KAN-15328)', () => {
+  it('at rest: the file is saved, then the restart goes out once; the System page is not asked for', async () => {
     const { ctx, save } = files()
     await save('klipper')
     expect(ctx.uploadFile).toHaveBeenCalledTimes(1)
-    expect(leadToSystem).toHaveBeenCalledWith(ctx.$router, 'http://m1.local', 'boards', undefined, expect.objectContaining({ letGo: expect.any(Function) }))
+    expect(ctx.firmwareRestartKlippy).toHaveBeenCalledTimes(1)
+    expect(leadToSystem).not.toHaveBeenCalled()
+    expect(ctx.serviceRestartByName).not.toHaveBeenCalled()
+    expect(ctx.fileEditorDialogState.open).toBe(false)
+    expect(lead.letGo).toHaveBeenCalled()
+  })
+
+  it.each(['error', 'shutdown'])('Klipper in %s with no print: the restart goes out', async klippy => {
+    const { ctx, save } = files(undefined, undefined, { ready: false, klippy })
+    await save('klipper')
+    expect(ctx.firmwareRestartKlippy).toHaveBeenCalledTimes(1)
+    expect(leadToSystem).not.toHaveBeenCalled()
+  })
+
+  it.each(NOT_AT_REST)('%s: the System page\'s question is asked for; nothing is restarted here', async (_, is) => {
+    const { ctx, save } = files(undefined, undefined, is)
+    await save('klipper')
+    expect(leadToSystem).toHaveBeenCalledWith(ctx.$router, 'http://hazel.local', 'boards', undefined, expect.objectContaining({ letGo: expect.any(Function) }))
     expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
     expect(ctx.serviceRestartByName).not.toHaveBeenCalled()
     expect(ctx.fileEditorDialogState.open).toBe(false)
+    expect(lead.letGo).toHaveBeenCalled()
+  })
+
+  it('a print that starts during a slow upload is asked about: at rest is judged at the sending', async () => {
+    let saved = () => {}
+    const { ctx, save } = files(() => new Promise<void>(resolve => { saved = resolve }))
+    const done = save('klipper')
+    Object.assign(ctx.$store.is, { state: 'printing', job: 'printing', idle: 'Printing' })
+    saved()
+    await done
+    expect(leadToSystem).toHaveBeenCalledTimes(1)
+    expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
   })
 
   it('the button is offered while printing for Klipper\'s file, and kept off for the other services', () => {
@@ -61,6 +93,7 @@ describe('the config editor\'s Save and restart for Klipper asks on the System p
     const { ctx, save } = files(async () => { throw failure })
     await expect(save('klipper')).rejects.toBe(failure)
     expect(leadToSystem).not.toHaveBeenCalled()
+    expect(lead.letGo).toHaveBeenCalledTimes(1)
     expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
     expect(ctx.fileEditorDialogState.open).toBe(true)
     expect(ctx.fileEditorDialogState.loading).toBe(false)
@@ -69,7 +102,7 @@ describe('the config editor\'s Save and restart for Klipper asks on the System p
   it('saved, but the System page is not reached: both are said', async () => {
     lead.why = 'Nothing was sent. The emergency stop was pressed.'
     const said = vi.spyOn(EventBus, '$emit').mockImplementation(() => {})
-    const { ctx, save } = files()
+    const { ctx, save } = files(undefined, undefined, { state: 'printing', job: 'printing' })
     await save('klipper')
     expect(said).toHaveBeenCalledWith("Saved. Klipper wasn't restarted: Nothing was sent. The emergency stop was pressed.", { type: 'warning', timeout: 15000 })
     expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()

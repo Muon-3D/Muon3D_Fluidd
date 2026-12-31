@@ -730,7 +730,8 @@ import {
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
-import { heatOf, heatersHot, printerAtWork } from '@/services/updates/after-print'
+import { heatOf } from '@/services/updates/after-print'
+import { atWorkOf, hotNowOf, klipperHalted, klipperRestartAtRest, notReportingIn, printNowOf, printUnknownOf } from '@/services/system/at-rest'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { klipperShutdowns } from '@/services/control/emergency-stop'
 import { poll as readUpdateStatus, updateHold, updateWatch } from '@/services/updates/watch'
@@ -1422,19 +1423,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Klipper is running something, a print or not: the rule updates use. Only a Klipper that is ready says so. */
   get atWork (): boolean {
-    if (!this.klippyReady) return false
-    const printer = this.$store.state.printer?.printer
-    return printerAtWork(this.printerState, printer?.print_stats?.state ?? '', printer?.idle_timeout?.state ?? '')
+    return atWorkOf(this.klippyReady, this.printerState, this.$store.state?.printer?.printer)
   }
 
   /** A heater is on or still hot, by the same rule. */
   get hotNow (): boolean {
-    return this.klippyReady && heatersHot((this.$store.getters['printer/getHeaters'] as Heater[]) ?? [])
+    return hotNowOf(this.klippyReady, this.$store.getters['printer/getHeaters'] as Heater[])
   }
 
   /** The printer doesn't report by itself yet: what is held is a first picture, or from before. */
   get notReporting (): boolean {
-    return this.$store.state.socket?.acceptingNotifications === false
+    return notReportingIn(this.$store.state)
   }
 
   /** The printer doesn't say how hot it is. */
@@ -1473,20 +1472,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return null
   }
 
-  /**
-   * It isn't known whether a print is on the printer: what is held of it is missing, or from before the connection dropped.
-   * A Klipper that has halted (error or shutdown) runs no print: what it was printing is lost already, so that is known,
-   * and the restart that clears it asks nothing about a print.
-   */
+  /** It isn't known whether a print is on the printer. */
   get printUnknown (): boolean {
-    if (!this.klippyReady) return !this.klippyFailure
-    const printer = this.$store.state.printer?.printer
-    return this.notReporting || !!printer?.readingsStale || !printer?.print_stats?.state
+    return printUnknownOf(this.klippyReady, !!this.klippyFailure, this.notReporting, this.$store.state?.printer?.printer)
   }
 
   /** A print is known to be running or paused. A halted Klipper's page still holds one; it runs no more. */
   printNow (): boolean {
-    return !!this.klippyReady && !this.printUnknown && !!(this.printerPrinting || this.printerPaused)
+    return printNowOf(!!this.klippyReady, !!this.printUnknown, !!(this.printerPrinting || this.printerPaused))
   }
 
   /** A print would be lost, or might be: the question says so. */
@@ -1598,7 +1591,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   async askKlipperRestart (what: string, always: boolean): Promise<boolean> {
     const fan = hotRestartLine(this.nozzleNow(), 'Klipper', this.nozzleTarget())
     if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.questionName}`, undefined, fan)
-    if (!this.atWork && !this.hotNow) return !always ? this.unasked() : this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.questionName}?`, 'Restart')
+    if (klipperRestartAtRest({ printAtStake: false, atWork: this.atWork, hotNow: this.hotNow })) return !always ? this.unasked() : this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.questionName}?`, 'Restart')
     // This question speaks of both, whichever of them it is.
     const said = { ...this.goingOn(), busy: true, heating: true }
     return this.askSaid(said, [RESTART_WORDS.busyKlipper, fan].filter(Boolean).join(' '), `${what} on ${this.questionName}?`, 'Restart')
@@ -1606,7 +1599,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   get klippyFailure (): string | null {
     const state = ((this.$store.state.server.info?.klippy_state as string | undefined) ?? '').toLowerCase()
-    if (state !== 'error' && state !== 'shutdown') return null
+    if (!klipperHalted(state)) return null
     return (this.$store.getters['printer/getKlippyStateMessage'] as string) || `Klipper reports ${state}.`
   }
 

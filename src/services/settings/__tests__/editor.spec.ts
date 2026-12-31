@@ -22,7 +22,7 @@ describe('Files and editor settings', () => {
 
   it('says what each choice does', () => {
     expect(saveAndRestartLine('ask')).toMatch(/asks/)
-    expect(saveAndRestartLine('always')).toMatch(/at once/)
+    expect(saveAndRestartLine('always')).toBe('Restarts without asking. During a print Control still asks.')
     expect(saveAndRestartLine('never')).toMatch(/only writes/)
   })
 

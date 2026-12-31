@@ -9,6 +9,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, PRINTER } from '../../fixtures'
 import { usePrinter, PRESETS, type PrinterHandle } from '../printer'
 import { pressSystemYes } from '../system-yes'
+import { pressStopOnTop } from '../stop-press'
 
 const NOW = Date.now() / 1000
 const file = (filename: string, size = 2048) => ({ filename, modified: NOW - 3600, size, permissions: 'rw' })
@@ -23,8 +24,11 @@ const LISTINGS: Record<string, { dirs: unknown[], files: unknown[] }> = {
   config_examples: { dirs: [], files: [file('example.cfg')] }
 }
 
+/** The shared mock's printer is hot and printing; a printer at rest here says it is cold too (KAN-15328). */
+const COLD = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 23, target: 0 } }
+
 async function files (page: Page, options: { devMode?: boolean } = {}): Promise<PrinterHandle> {
-  const printer = await usePrinter(page, PRESETS.idleHomed())
+  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD })
   printer.state.answers['server.files.get_directory'] = (params: Record<string, any>) => {
     const root = String(params.path).split('/')[0]
     return {
@@ -281,6 +285,21 @@ test('an emptied file is saved empty', async ({ page, open }) => {
   expect(seen[0]).not.toContain('mesh_min')
 })
 
+test('Save and restart asks (Settings: Ask), saves, then restarts Klipper', async ({ page, open }) => {
+  const printer = await files(page)
+  const seen = await uploads(page)
+  await open('/configure')
+  await config(page).getByText('printer.cfg').click()
+  await editorOpen(page)
+  await typeAtEnd(page, 'x: 1')
+  await page.getByRole('button', { name: 'Save & Restart', exact: true }).click()
+  expect(seen).toHaveLength(0)
+  await page.getByTestId('confirm-ok').last().click()
+  await expect.poll(() => seen.length).toBe(1)
+  await expect.poll(() => printer.called('printer.firmware_restart').length).toBe(1)
+  await expect(page.getByTestId('files-editor-title')).toHaveCount(0)
+})
+
 /** Every way a restart could have reached the printer. */
 const restarts = (printer: PrinterHandle) => [
   ...printer.calls.filter(c => /^(printer\.(firmware_)?restart|machine\.services\.restart)$/.test(c.method)).map(c => c.method),
@@ -299,23 +318,6 @@ async function restartAsked (page: Page, printer: PrinterHandle, heading: RegExp
   expect(restarts(printer)).toEqual(['printer.firmware_restart'])
 }
 
-test('Save and restart asks (Settings: Ask), saves, then asks on the System page and restarts once', async ({ page, open }) => {
-  const printer = await files(page)
-  printer.state.answers['printer.firmware_restart'] = 'ok'
-  const seen = await uploads(page)
-  await open('/configure')
-  await config(page).getByText('printer.cfg').click()
-  await editorOpen(page)
-  await typeAtEnd(page, 'x: 1')
-  await page.getByRole('button', { name: 'Save & Restart', exact: true }).click()
-  expect(seen).toHaveLength(0)
-  await page.getByTestId('confirm-ok').last().click()
-  await expect.poll(() => seen.length).toBe(1)
-  await expect(page.getByTestId('files-editor-title')).toHaveCount(0)
-  await restartAsked(page, printer, /^Restart Klipper and the boards on .+\?$/)
-  expect(seen).toHaveLength(1)
-})
-
 test('while printing Klipper\'s file is still saved with a restart, which the System page asks about', async ({ page, open }) => {
   const printer = await files(page)
   printer.state.answers['printer.firmware_restart'] = 'ok'
@@ -333,6 +335,56 @@ test('while printing Klipper\'s file is still saved with a restart, which the Sy
   await expect.poll(() => seen.length).toBe(1)
   await restartAsked(page, printer, /^Restart Klipper and the boards on .+ during the print\?$/)
   expect(seen).toHaveLength(1)
+})
+
+/** An upload that is answered only when `answer` is called. */
+async function slowUploads (page: Page) {
+  let answer = () => {}
+  const held = new Promise<void>(resolve => { answer = resolve })
+  const seen: string[] = []
+  await page.route('**/server/files/upload', async route => {
+    seen.push(route.request().postData() ?? '')
+    await held
+    await route.fulfill({ json: { item: { path: 'printer.cfg', root: 'calibration' }, action: 'create_file' } })
+  })
+  return { seen, answer: () => answer() }
+}
+
+/** Save and restart, with its OK, while the upload is still on its way. */
+async function saveAndRestartSlowly (page: Page, open: (path: string) => Promise<void>) {
+  const upload = await slowUploads(page)
+  await open('/configure')
+  await config(page).getByText('printer.cfg').click()
+  await editorOpen(page)
+  await typeAtEnd(page, 'x: 1')
+  await page.getByRole('button', { name: 'Save & Restart', exact: true }).click()
+  await page.getByTestId('confirm-ok').last().click()
+  await expect.poll(() => upload.seen.length).toBe(1)
+  return upload
+}
+
+test('a print that starts during a slow save is asked about on the System page', async ({ page, open }) => {
+  const printer = await files(page)
+  printer.state.answers['printer.firmware_restart'] = 'ok'
+  const upload = await saveAndRestartSlowly(page, open)
+  printer.report({ ...PRESETS.idleHomed(), ...COLD, idle_timeout: { state: 'Printing' }, print_stats: { state: 'printing', filename: 'part.gcode', message: '' }, virtual_sdcard: { is_active: true, progress: 0.01, file_path: 'part.gcode' } })
+  await expect(page.getByTestId('files-restart-note')).toContainText('during the print')
+  upload.answer()
+  await restartAsked(page, printer, /^Restart Klipper and the boards on .+ during the print\?$/)
+})
+
+test('a stop pressed during a slow save: nothing is restarted, the editor stays open and says so', async ({ page, open }) => {
+  const printer = await files(page)
+  for (const method of ['printer.firmware_restart', 'printer.emergency_stop']) printer.state.answers[method] = 'ok'
+  const upload = await saveAndRestartSlowly(page, open)
+  await pressStopOnTop(page)
+  await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+  upload.answer()
+  await expect(page.getByText("Saved. Klipper wasn't restarted: Nothing was sent. The emergency stop was pressed.").first()).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(restarts(printer)).toEqual([])
+  await expect(page.getByTestId('files-editor-title')).toBeVisible()
+  await expect(page).toHaveURL(/\/configure/)
 })
 
 test('the X closes the sheet while a save is still in flight', async ({ page, open }) => {

@@ -3,7 +3,7 @@
  * file editor, and how big the editor's text is.
  *
  * - ask: Save and restart says what changes and asks first.
- * - always: Save and restart saves and restarts at once.
+ * - always: Save and restart saves and restarts without asking. During a print Control still asks.
  * - never: there is no Save and restart; Save only writes the file.
  */
 export type SaveAndRestart = 'ask' | 'always' | 'never'
@@ -38,7 +38,7 @@ export function editorFontPx (value: unknown): number {
 
 /** What the Save and restart setting says it does, under its name. */
 export function saveAndRestartLine (mode: SaveAndRestart): string {
-  if (mode === 'always') return 'Save and restart saves the file and restarts at once.'
+  if (mode === 'always') return 'Restarts without asking. During a print Control still asks.'
   if (mode === 'never') return 'Save only writes the file. Restart yourself when you are ready.'
   return 'Save and restart shows what changes, then asks before it restarts.'
 }

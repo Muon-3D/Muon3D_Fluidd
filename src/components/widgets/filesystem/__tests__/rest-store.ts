@@ -1,0 +1,43 @@
+/** A store as the at-rest facts read it: a printer that is ready, idle and cold unless told otherwise. */
+export function restStore () {
+  const is = {
+    ready: true,
+    klippy: 'ready',
+    state: 'standby',
+    job: 'standby',
+    idle: 'Ready',
+    heater: { temperature: 24, target: 0 },
+    stale: false,
+    reporting: true
+  }
+  return {
+    is,
+    state: {
+      config: { apiUrl: 'http://hazel.local' },
+      get socket () { return { acceptingNotifications: is.reporting } },
+      get server () { return { info: { klippy_state: is.klippy } } },
+      get printer () { return { printer: { print_stats: { state: is.job }, idle_timeout: { state: is.idle }, readingsStale: is.stale } } }
+    },
+    getters: {
+      get 'printer/getKlippyReady' () { return is.ready },
+      get 'printer/getPrinterState' () { return is.state },
+      get 'printer/getHeaters' () { return [{ name: 'extruder', ...is.heater }] }
+    }
+  }
+}
+
+export type RestIs = ReturnType<typeof restStore>['is']
+
+/** What stops a restart from going out without the System page's question. */
+export const NOT_AT_REST: Array<[string, Partial<RestIs>]> = [
+  ['printing', { state: 'printing', job: 'printing', idle: 'Printing' }],
+  ['paused', { state: 'paused', job: 'paused' }],
+  ['busy', { state: 'busy', idle: 'Printing' }],
+  ['heating', { heater: { temperature: 24, target: 200 } }],
+  ['hot', { heater: { temperature: 80, target: 0 } }],
+  ['not known: Klipper is starting', { ready: false, klippy: 'startup' }],
+  ['not known: Klipper is disconnected', { ready: false, klippy: 'disconnected' }],
+  ['not known: readings from before the connection dropped', { stale: true }],
+  ['not known: no print state', { job: '' }],
+  ['not known: the printer doesn\'t report yet', { reporting: false }]
+]

@@ -13,8 +13,11 @@ import { pressSystemYes } from '../system-yes'
 const NOW = Date.now() / 1000
 const file = (filename: string) => ({ filename, modified: NOW - 3600, size: 2048, permissions: 'rw' })
 
+/** The shared mock's printer is hot and printing; a printer at rest here says it is cold too (KAN-15328). */
+const COLD = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 23, target: 0 } }
+
 async function setUp (page: Page) {
-  const printer = await usePrinter(page, PRESETS.idleHomed())
+  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD })
   printer.state.answers['server.files.get_directory'] = (params: Record<string, any>) => {
     const root = String(params.path).split('/')[0]
     return {
@@ -41,23 +44,7 @@ async function setUp (page: Page) {
 }
 
 const saves = (db: { posts: () => Array<Record<string, any>> }, key: string) => db.posts().filter(p => p.key === key).map(p => p.value)
-/** Every way a restart could have reached the printer. */
-const restarts = (printer: PrinterHandle) => [
-  ...printer.calls.filter(c => /^(printer\.(firmware_)?restart|machine\.services\.restart)$/.test(c.method)).map(c => c.method),
-  ...printer.gcode.filter(script => /RESTART/i.test(script))
-]
-
-/** Klipper's restart is asked about on the System page: nothing is sent before its yes, exactly one restart after. */
-async function restartOnSystem (page: Page, printer: PrinterHandle) {
-  await expect(page).toHaveURL(/\/system$/)
-  await expect(page.getByTestId('system-question').getByRole('heading', { name: /^Restart Klipper and the boards on .+\?$/ })).toBeVisible()
-  await page.waitForTimeout(500)
-  expect(restarts(printer)).toEqual([])
-  await pressSystemYes(page)
-  await expect.poll(() => restarts(printer)).toEqual(['printer.firmware_restart'])
-  await page.waitForTimeout(500)
-  expect(restarts(printer)).toEqual(['printer.firmware_restart'])
-}
+const restarts = (printer: PrinterHandle) => printer.called('printer.firmware_restart').length
 const settings = (page: Page) => page.getByTestId('editor-settings')
 
 async function choose (page: Page, group: string, name: string) {
@@ -118,25 +105,54 @@ test('Ask: Save and restart says what changes and restarts only after OK', async
   await expect(page.getByTestId('confirm-message').last()).toContainText('in printer.cfg')
   await page.getByTestId('confirm-cancel').last().click()
   expect(uploads).toHaveLength(0)
-  expect(restarts(printer)).toEqual([])
+  expect(restarts(printer)).toBe(0)
 
   await page.getByTestId('files-save-restart').click()
   await page.getByTestId('confirm-ok').last().click()
   await expect.poll(() => uploads.length).toBe(1)
   expect(uploads[0]).toContain('mesh_max: 190, 170')
-  await restartOnSystem(page, printer)
+  await expect.poll(() => restarts(printer)).toBe(1)
 })
 
-test('Always: Save and restart saves with no question, then the System page asks before it restarts', async ({ page, open }) => {
+test('Always: Save and restart saves and restarts with no question', async ({ page, open }) => {
   const { printer, uploads } = await setUp(page)
   await open('/settings#editor')
   await choose(page, 'editor-save-restart', 'Always')
   await openPrinterCfg(page, open)
   await page.getByTestId('files-save-restart').click()
   await expect.poll(() => uploads.length).toBe(1)
+  await expect.poll(() => restarts(printer)).toBe(1)
   await expect(page.getByTestId('confirm')).toHaveCount(0)
-  await restartOnSystem(page, printer)
 })
+
+/** Every way a restart could have reached the printer. */
+const allRestarts = (printer: PrinterHandle) => [
+  ...printer.calls.filter(c => /^(printer\.(firmware_)?restart|machine\.services\.restart)$/.test(c.method)).map(c => c.method),
+  ...printer.gcode.filter(script => /RESTART/i.test(script))
+]
+
+for (const [name, job, idle, heading] of [
+  ['during a print', 'printing', 'Printing', /^Restart Klipper and the boards on .+ during the print\?$/],
+  ['while a print is paused', 'paused', 'Ready', /^Restart Klipper and the boards on .+ while a print is paused\?$/]
+] as const) {
+  test(`Always: ${name} the System page still asks, and restarts once after its yes`, async ({ page, open }) => {
+    const { printer, uploads } = await setUp(page)
+    await open('/settings#editor')
+    await choose(page, 'editor-save-restart', 'Always')
+    printer.state.status = { ...PRESETS.idleHomed(), ...COLD, idle_timeout: { state: idle }, print_stats: { state: job, filename: 'part.gcode', message: '' }, pause_resume: { is_paused: job === 'paused' }, virtual_sdcard: { is_active: job === 'printing', progress: 0.4, file_path: 'part.gcode' } }
+    await openPrinterCfg(page, open)
+    await page.getByTestId('files-save-restart').click()
+    await expect.poll(() => uploads.length).toBe(1)
+    await expect(page).toHaveURL(/\/system$/)
+    await expect(page.getByTestId('system-question').getByRole('heading', { name: heading })).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(allRestarts(printer)).toEqual([])
+    await pressSystemYes(page)
+    await expect.poll(() => allRestarts(printer)).toEqual(['printer.firmware_restart'])
+    await page.waitForTimeout(500)
+    expect(allRestarts(printer)).toEqual(['printer.firmware_restart'])
+  })
+}
 
 test('Never: no Save and restart; Save writes the file and nothing restarts', async ({ page, open }) => {
   const { printer, uploads } = await setUp(page)
@@ -147,7 +163,7 @@ test('Never: no Save and restart; Save writes the file and nothing restarts', as
   await page.getByTestId('files-save').click()
   await expect.poll(() => uploads.length).toBe(1)
   await page.waitForTimeout(500)
-  expect(restarts(printer)).toEqual([])
+  expect(restarts(printer)).toBe(0)
 })
 
 test('Text size: Large makes the editor\'s text bigger, and stays after a reload', async ({ page, open }) => {

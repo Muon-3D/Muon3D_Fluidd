@@ -184,6 +184,7 @@ import { filesView } from '@/services/files/view'
 import { trimThumbnails } from '@/services/jobs/thumbnail'
 import { scopedPath } from '@/router/printerPagePaths'
 import { calledOffSince, leadPress, leadToSystem } from '@/services/system/lead'
+import { klipperRestartAtRest, restFactsFrom } from '@/services/system/at-rest'
 
 /**
  * Represents the filesystem, bound to moonrakers supplied roots.
@@ -921,11 +922,17 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
           return
         }
         if (restart === 'klipper' && press) {
-          // Saved. The restart is asked about on the System page, whatever the printer is doing: never blocked, asked
-          // (KAN-15328). Where it does not get there, both are said. Called off during the save (a stop, another
-          // printer): the editor stays open and the page stays where it is, so nothing closes or moves after a stop.
+          // Saved. Called off during the save (a stop, another printer): nothing is sent, the editor stays open and the
+          // page stays where it is, so nothing closes or moves after a stop.
           const before = calledOffSince(press)
           if (!before) this.fileEditorDialogState.open = false
+          // At rest, judged now and not at the press, the editor's OK (or Always) was the yes: the restart goes out once.
+          // Otherwise (a print, busy, hot, or not known) the System page asks first (KAN-15328).
+          if (!before && klipperRestartAtRest(restFactsFrom(this.$store))) {
+            press.letGo()
+            this.firmwareRestartKlippy()
+            return
+          }
           const why = before || await leadToSystem(this.$router, this.$store.state.config?.apiUrl, 'boards', undefined, press)
           press.letGo()
           if (why) EventBus.$emit(`Saved. Klipper wasn't restarted: ${why}`, { type: 'warning', timeout: 15000 })
