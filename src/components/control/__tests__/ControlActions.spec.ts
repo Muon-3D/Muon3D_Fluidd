@@ -8,8 +8,9 @@ import { takeAsked } from '@/services/system/restart'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn() }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
-vi.mock('@/services/printer-pages', async original => ({ ...await original<Record<string, unknown>>(), activeSlug: () => 'mock' }))
-afterEach(() => { socket.printerGcodeScript.mockClear(); cloudState.account = null })
+const open = vi.hoisted(() => ({ slug: 'mock' as string | null }))
+vi.mock('@/services/printer-pages', async original => ({ ...await original<Record<string, unknown>>(), activeSlug: () => open.slug }))
+afterEach(() => { socket.printerGcodeScript.mockClear(); cloudState.account = null; open.slug = 'mock' })
 
 /** At rest and cold: the shared printer is warm, and a warm one is asked about on the System page (KAN-15200). */
 const cold = [{ name: 'extruder', temperature: 24, target: 0 }, { name: 'heater_bed', temperature: 24, target: 0 }]
@@ -109,5 +110,24 @@ it('without the right to control the printer they stay off', async () => {
   store.getters['auth/getAuthenticated'] = false
   const wrapper = mount(ControlActions, { mocks: { $store: store, $waits: waits, $route: { params: {} }, $confirm: vi.fn() }, stubs: panelStubs })
   for (const tid of ['restart-klipper', 'restart-firmware']) expect(wrapper.find(`[data-tid="${tid}"]`).attributes('disabled')).toBeDefined()
+  wrapper.destroy()
+})
+
+it.each([
+  [ControlActions, 'restart-klipper'],
+  [ControlQuickCommands, 'qc-FIRMWARE_RESTART']
+] as const)('KAN-15204: with the printer not known for certain a restart says so and goes nowhere (%#)', async (component, tid) => {
+  open.slug = null
+  const store = panelStore()
+  store.state.config.apiUrl = 'https://muon-wt.invalid'
+  Object.assign(store.getters, { 'macros/getVisibleMacros': [], 'macros/getMacros': [] })
+  const push = vi.fn(async () => undefined)
+  const wrapper = mount(component as any, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: vi.fn() }, stubs: panelStubs })
+  Object.defineProperty(wrapper.vm, '$router', { value: { push, currentRoute: { params: { printer: 'mock' } } } })
+  await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  expect(wrapper.text()).toContain("Control doesn't know which printer this is yet. Try again in a moment.")
+  expect(push).not.toHaveBeenCalled()
+  expect(takeAsked(() => true)).toBeNull()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   wrapper.destroy()
 })

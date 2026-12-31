@@ -225,8 +225,11 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
 
   restartWith (r: { name: string, reason: string }) {
     if (r.reason) return
-    if (this.restartAsksOnSystem) return leadToSystem(this.$router, 'boards')
-    this.sendTypedGcode(r.name)
+    if (!this.restartAsksOnSystem) {
+      this.sendTypedGcode(r.name)
+      return
+    }
+    this.commandRefusal = leadToSystem(this.$router, this.$store.state.config?.apiUrl, 'boards')
   }
 
   get arrangeLink (): string {

@@ -2408,6 +2408,18 @@ describe('KAN-15200: a yes is for what its question said', () => {
     expect(sent(p.ctx)).toBe(0)
   })
 
+  it('KAN-15204: asked for before the printer had a name: the question opens and says "this printer"', () => {
+    const p = printerPage()
+    open.slug = null
+    p.ctx.$store.getters['config/getDisplayName'] = 'Muon3D'
+    Object.defineProperty(p.ctx, 'printerName', { get: () => computed.printerName.get.call(p.ctx), configurable: true })
+    askOnSystemPage('klipper', null, Date.now(), AT)
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.question?.title).toBe('Restart Klipper on this printer?')
+    p.ctx.answerQuestion(false)
+    expect(sent(p.ctx)).toBe(0)
+  })
+
   describe('the last look before something goes out', () => {
     /** The printer answers after `ms`, or never. */
     const answers = (p: any, ms: number | null) => {

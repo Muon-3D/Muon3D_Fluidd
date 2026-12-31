@@ -12,7 +12,8 @@ import { takeAsked } from '@/services/system/restart'
 // The real module pulls in the app's UI library, which would replace these tests' own stand-in.
 vi.mock('@/services/dev-mode/state', () => ({ knowDevMode: vi.fn(), showsErrorDetail: () => false }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerEmergencyStop: vi.fn() } }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel-1234' }))
+const open = vi.hoisted(() => ({ slug: 'hazel-1234' as string | null }))
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => open.slug }))
 vi.mock('@/services/muon-cloud/state', async () => {
   const Vue = (await import('vue')).default
   return { cloudState: Vue.observable({ account: null, activePrinterId: null, printers: [] }) }
@@ -52,6 +53,7 @@ const asked = () => takeAsked(slug => slug === 'hazel-1234')
 
 afterEach(async () => {
   takeAsked(() => true)
+  open.slug = 'hazel-1234'
   vi.clearAllMocks()
   vi.restoreAllMocks()
   // Ends any words still being followed, so none of one test's are said in the next.
@@ -463,5 +465,40 @@ describe('KAN-15204: a typed restart is the System page\'s question', () => {
     expect(w.vm.$confirm).not.toHaveBeenCalled()
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
     w.destroy()
+  })
+})
+
+describe('KAN-15204: a typed restart before the printer has a name', () => {
+  function typed (apiUrl: string) {
+    open.slug = null
+    const wrapper = show(Console)
+    wrapper.vm.$store.state.config.apiUrl = apiUrl
+    const push = vi.fn(async () => undefined)
+    Object.defineProperty(wrapper.vm, '$router', { value: { push, currentRoute: { params: { printer: 'hazel-1234' } } } })
+    return { wrapper, push, vm: wrapper.vm as Console }
+  }
+
+  it('leads to the question when the printer is known for certain', async () => {
+    const { wrapper, push, vm } = typed('http://hazel.local')
+    await wrapper.setData({ command: 'RESTART' })
+    await vm.send()
+    expect(push).toHaveBeenCalledWith('/hazel-1234/system')
+    expect(takeAsked(() => false, Date.now(), 'http://hazel.local')).toBe('klipper')
+    expect(vm.command).toBe('')
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('keeps the line and says why when it is not known', async () => {
+    const { wrapper, push, vm } = typed('https://muon-wt.invalid')
+    expect(await (vm as any).sendTypedGcode('RESTART')).toBe(false)
+    await wrapper.setData({ command: 'RESTART' })
+    await vm.send()
+    expect(vm.command).toBe('RESTART')
+    expect(wrapper.find('[role="alert"]').text()).toContain("Control doesn't know which printer this is yet. Try again in a moment.")
+    expect(push).not.toHaveBeenCalled()
+    expect(takeAsked(() => true)).toBeNull()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    wrapper.destroy()
   })
 })

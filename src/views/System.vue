@@ -709,6 +709,9 @@ import {
   awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_LOOK_MS, UPDATE_STOPS_WARNING, YES_LASTS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, within,
   type GoingOn, type PrintMark, type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
+import { openKeyNow } from '@/services/system/lead'
+import { Globals } from '@/globals'
+import { printerNameParts } from '@/util/printer-name'
 import {
   ASLEEP_AFTER_MS, COOLING_AGAIN_MS, LEAVE_STUCK_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, PRINT_STOPS_WITHIN_MS, PROOF_WITHIN_MS, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
   askForShutdown, hostWay, namedOwner, startedSince,
@@ -805,6 +808,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     Object.keys(this.timers).forEach(key => this.untrack(key))
   }
 
+  /** A printer with no name of its own yet is "this printer": the product's name, shown for want of one, is not its name. */
+  get printerName (): string {
+    const shown = (this.$store.getters['config/getDisplayName'] as string | undefined) ?? ''
+    return (shown !== Globals.PRODUCT_NAME && printerNameParts(shown).name) || 'this printer'
+  }
+
   /** Asked for in the command palette: this page asks, by its own rule and in its own words. */
   get askedElsewhere () {
     return hostPower.asked
@@ -812,7 +821,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   @Watch('askedElsewhere', { immediate: true })
   onAskedElsewhere () {
-    const id = takeAsked(isActiveSlug)
+    const id = takeAsked(isActiveSlug, Date.now(), openKeyNow(this.$store?.state?.config?.apiUrl))
     if (!id) return
     if (id === 'klipper' || id === 'boards') this.advancedOpen = true
     this.$nextTick(() => this.runRow(id, true))

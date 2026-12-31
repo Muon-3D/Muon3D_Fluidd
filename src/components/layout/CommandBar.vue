@@ -162,8 +162,8 @@ import BrowserMixin from '@/mixins/browser'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
-import { askOnSystemPage, type RestartRowId } from '@/services/system/restart'
-import { scopedPath } from '@/router/printerPagePaths'
+import { leadToSystem } from '@/services/system/lead'
+import type { RestartRowId } from '@/services/system/restart'
 import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import stopPress from '@/directives/stop-press'
 import type { TemperaturePreset } from '@/store/config/types'
@@ -543,9 +543,8 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       ? 'Not sent. The selected printer changed. Try again.'
       : this.commandControlAvailable ? '' : `Not sent. ${this.noControlReason}`
     if (this.commandRefusal) return false
-    askOnSystemPage(row, activeSlug())
-    this.go(scopedPath('/system', activeSlug()))
-    return true
+    this.commandRefusal = leadToSystem(this.$router, this.$store.state.config?.apiUrl, row, path => this.go(path))
+    return !this.commandRefusal
   }
 
   get jobCommands (): Command[] {

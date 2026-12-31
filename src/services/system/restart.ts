@@ -7,6 +7,7 @@ import { currentAccount } from '@/services/muon-cloud/account-events'
 import Vue from 'vue'
 import { HEATER_HOT_WARN_C } from '@/services/heater'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
+import { isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 
 export type RestartRowId = 'klipper' | 'boards' | 'computer' | 'shutdown'
 
@@ -210,7 +211,7 @@ export function serviceLog (name: string): string | null {
 export const hostPower = Vue.observable({
   offAt: null as number | null,
   /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
-  asked: null as { id: RestartRowId, printer: string | null, at: number } | null,
+  asked: null as { id: RestartRowId, printer: string | null, key: string | null, at: number } | null,
   /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
   refusedOn: null as string | null,
   /** A restart or shut down of the printer at this address is being waited for, until then at the latest; see `printerAwaited`. */
@@ -259,17 +260,31 @@ export function printerAwaited (apiUrl: string, connected: boolean, now = Date.n
 
 /**
  * The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. `printer`: the
- * open one's name in addresses, which this is meant for.
+ * open one's name in addresses, which this is meant for. `key`: with no name yet, what `openPrinterKey` says of it.
  */
-export function askOnSystemPage (id: RestartRowId, printer: string | null, at = Date.now()) {
-  hostPower.asked = { id, printer, at }
+export function askOnSystemPage (id: RestartRowId, printer: string | null, at = Date.now(), key: string | null = null) {
+  hostPower.asked = { id, printer, key, at }
+}
+
+/**
+ * What tells for certain which printer is open, for one with no name in addresses yet; null when nothing does. An
+ * address does. Bluetooth and Muon3D share one placeholder, and so do all WebTransport sessions: there the printer's id
+ * is needed as well.
+ */
+export function openPrinterKey (apiUrl: unknown, cloudId: string | null | undefined, wtId: string | null | undefined): string | null {
+  if (typeof apiUrl !== 'string' || !apiUrl) return null
+  if (!isTransportApiUrl(apiUrl)) return apiUrl
+  const id = isWebTransportApiUrl(apiUrl) ? wtId : cloudId
+  return id ? `${apiUrl}|${id}` : null
 }
 
 /** What was asked for, once. A page that opens later than this, or for another printer, was opened for something else. */
-export function takeAsked (isIt: (printer: string) => boolean, now = Date.now()): RestartRowId | null {
+export function takeAsked (isIt: (printer: string) => boolean, now = Date.now(), key: string | null = null): RestartRowId | null {
   const asked = hostPower.asked
   hostPower.asked = null
-  return asked?.printer && now - asked.at < 10_000 && isIt(asked.printer) ? asked.id : null
+  if (!asked || now - asked.at >= 10_000) return null
+  const meant = asked.printer ? isIt(asked.printer) : !!asked.key && asked.key === key
+  return meant ? asked.id : null
 }
 
 /**

@@ -167,10 +167,10 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
   /** Restart is asked about on the System page. When it is refused, say why. */
   async restart () {
     if (this.restartAsksOnSystem) {
-      leadToSystem(this.$router, 'klipper')
+      this.commandRefusal = leadToSystem(this.$router, this.$store.state.config?.apiUrl, 'klipper')
+    } else if (await this.sendTypedGcode('RESTART')) {
       return
     }
-    if (await this.sendTypedGcode('RESTART')) return
     if (this.commandRefusal) EventBus.$emit(this.commandRefusal, { type: 'error', timeout: 6000 })
   }
 

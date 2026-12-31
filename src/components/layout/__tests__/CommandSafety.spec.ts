@@ -11,7 +11,8 @@ import { setPageWaitsSource } from '@/router/printerSlugSource'
 const flushPromises = () => new Promise(resolve => setTimeout(resolve, 0))
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerPrintPause: vi.fn(), printerPrintResume: vi.fn(), printerPrintCancel: vi.fn(), printerPrintStart: vi.fn(), printerEmergencyStop: vi.fn(), printerRestart: vi.fn(), printerFirmwareRestart: vi.fn(), machineReboot: vi.fn(), machineShutdown: vi.fn() } }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/hazel-1234' }))
+const open = vi.hoisted(() => ({ slug: 'hazel-1234' as string | null }))
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => open.slug, isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/hazel-1234' }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { activePrinterId: null, printers: [], account: null } }))
 // Discovery reaches application startup (and installs router/Vuetify globally).
 vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Hazel' }))
@@ -37,6 +38,7 @@ function show () {
 
 afterEach(() => {
   vi.clearAllMocks()
+  open.slug = 'hazel-1234'
   cloudState.account = null
   cloudState.activePrinterId = null
   cloudState.printers = []
@@ -323,6 +325,22 @@ describe('palette command safety', () => {
     expect(wrapper.vm.$confirm).not.toHaveBeenCalled()
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
     expect((wrapper.vm as CommandBar).open).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('KAN-15204: a restart row run when the printer is not known for certain says so and goes nowhere', async () => {
+    const wrapper = show()
+    const go = vi.spyOn(wrapper.vm as CommandBar, 'go').mockImplementation(() => {})
+    // No name and no page address: there is no System page that could ask.
+    Object.defineProperty(wrapper.vm, '$router', { value: { push: vi.fn(), currentRoute: { params: {} } } })
+    await wrapper.setData({ open: true })
+    const row = (wrapper.vm as CommandBar).doCommands.find(c => c.id === 'restart-klipper')!
+    open.slug = null
+    await (wrapper.vm as CommandBar).runCommand(row)
+    expect(wrapper.find('[role="alert"]').text()).toContain("Control doesn't know which printer this is yet. Try again in a moment.")
+    expect(go).not.toHaveBeenCalled()
+    expect(takeAsked(() => true)).toBeNull()
+    expect((wrapper.vm as CommandBar).open).toBe(true)
     wrapper.destroy()
   })
 

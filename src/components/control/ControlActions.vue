@@ -81,8 +81,8 @@ export default class ControlActions extends Mixins(ControlMixin) {
 
   /** A restart is asked about on the System page (KAN-15204). */
   restart (gcode: 'RESTART' | 'FIRMWARE_RESTART') {
-    if (this.restartAsksOnSystem) return leadToSystem(this.$router, gcode === 'RESTART' ? 'klipper' : 'boards')
-    return this.sendTypedGcode(gcode)
+    if (!this.restartAsksOnSystem) return this.sendTypedGcode(gcode)
+    this.commandRefusal = leadToSystem(this.$router, this.$store.state.config?.apiUrl, gcode === 'RESTART' ? 'klipper' : 'boards')
   }
 
   get savePending (): boolean { return this.$store.state.printer.printer.configfile?.save_config_pending === true }

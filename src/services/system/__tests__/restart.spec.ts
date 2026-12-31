@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RESTART_ROWS, askOnSystemPage, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, type GoingOn
+  RESTART_ROWS, askOnSystemPage, atPrinterLine, openPrinterKey, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, restartLayout, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_LASTS_MS, YES_WAITS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, type GoingOn
 } from '../restart'
 import { RESTART_WORDS } from '../printer-restart'
 
@@ -194,5 +194,37 @@ describe('a restart the printer refuses over this connection (KAN-13070)', () =>
     expect(hostPower.refusedOn).toBeNull()
     syncHostRefusal(bluetooth)
     expect(hostPower.refusedOn).toBeNull()
+  })
+})
+
+describe('a restart asked for before the printer has a name (KAN-15204)', () => {
+  const none = () => true
+  const AT = 'http://192.168.1.20'
+  const AWAY = 'https://muon-cloud.invalid'
+  const NEAR = 'https://muon-wt.invalid'
+
+  it('is taken up by the page of the same connection, once', () => {
+    askOnSystemPage('klipper', null, 1000, openPrinterKey(AT, null, null))
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null))).toBe('klipper')
+    expect(takeAsked(none, 1002, AT)).toBeNull()
+  })
+
+  it.each([
+    ['another address', AT, 'http://192.168.1.21'],
+    ['another printer through Muon3D', `${AWAY}|hazel`, `${AWAY}|oak`],
+    ['a page that knows no printer', AT, null]
+  ])('is not taken up for %s', (_, asked, open) => {
+    askOnSystemPage('klipper', null, 1000, asked)
+    expect(takeAsked(none, 1001, open)).toBeNull()
+  })
+
+  it('knows the open printer by its address, or by its id behind a placeholder', () => {
+    expect(openPrinterKey(AT, null, null)).toBe(AT)
+    expect(openPrinterKey(AWAY, 'hazel', 'oak')).toBe(`${AWAY}|hazel`)
+    expect(openPrinterKey(NEAR, 'hazel', 'oak')).toBe(`${NEAR}|oak`)
+  })
+
+  it.each([['', 'hazel', 'oak'], [undefined, 'hazel', 'oak'], [AWAY, null, 'oak'], [NEAR, 'hazel', undefined]] as const)('is not certain of the printer at %s (%#)', (apiUrl, cloudId, wtId) => {
+    expect(openPrinterKey(apiUrl, cloudId, wtId)).toBeNull()
   })
 })
