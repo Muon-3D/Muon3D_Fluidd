@@ -66,6 +66,16 @@ const runsFor = (page: import('@playwright/test').Page, seconds: () => number) =
   page.route('**/machine/proc_stats', route => route.fulfill({ json: { result: { system_uptime: seconds() } } }))
 
 /** A press counts only where the rows have stood still for 600 ms (KAN-15200). */
+/**
+ * A person has moved the page with a finger. On a phone a question that was moved by anything else, such as rows that come
+ * late, is brought back between the bars (KAN-15384), so a test that scrolls for a person says so first.
+ */
+const byHand = (page: Page) => page.evaluate(() => {
+  for (const type of ['touchstart', 'touchmove', 'touchend']) {
+    window.dispatchEvent(Object.assign(new Event(type), { touches: type === 'touchend' ? [] : [{}] }))
+  }
+})
+
 const settle = (page: import('@playwright/test').Page) => page.waitForTimeout(700)
 
 /** The two Klipper restarts are under Advanced (KAN-13065). */
@@ -501,6 +511,7 @@ test.describe('System', () => {
           await page.getByTestId('system-shutdown').click()
           await expect(page.getByTestId('system-question-no')).toBeFocused()
           // The same view both times, with room below the question for what comes after it.
+          await byHand(page)
           await page.getByTestId('system-restart').evaluate(card => card.scrollIntoView({ block: 'start', behavior: 'instant' }))
           await settle(page)
           return middle('system-question-yes')
@@ -768,6 +779,7 @@ test.describe('System', () => {
     await page.getByTestId('system-shutdown').click()
     await expect(page.getByTestId('system-question-no')).toBeFocused()
     // Its end is below the screen, so the answers stick above the tab bar.
+    await byHand(page)
     await page.getByTestId('system-question').evaluate(q => {
       const bar = document.querySelector('.app-tab-bar__tabs')!.getBoundingClientRect()
       window.scrollBy(0, q.getBoundingClientRect().bottom - bar.top - 150)

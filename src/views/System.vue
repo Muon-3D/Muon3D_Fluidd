@@ -760,6 +760,9 @@ function zoomed () {
   return scale < 0.99 || scale > 1.01
 }
 
+/** Only there does a keyboard or a turn move the page; at a computer a page that moved was moved by its person. */
+const onAPhone = () => !!window.matchMedia?.('(pointer: coarse)').matches
+
 type Points = Array<Record<string, unknown> & { date: Date }>
 
 /** What a press was meant for: the printer, the way to it, and that nobody has stopped it since. `wait`: the one it is to cut short. */
@@ -1110,18 +1113,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     window[way]('scroll', this.lookAtYes, true)
     for (const touch of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) window[way](touch, this.onFinger as EventListener, { passive: true, capture: true })
     window[way]('wheel', this.onManualScroll, { passive: true, capture: true })
-    window[way]('pointerdown', this.onMouse as EventListener, { passive: true, capture: true })
     window.visualViewport?.[way]('resize', this.onWindowResized)
     window.visualViewport?.[way]('scroll', this.lookAtYes)
   }
 
   onManualScroll () {
     this.scrolledAtWidth = document.documentElement.clientWidth
-  }
-
-  /** A mouse can move the page by its scroll bar, which nothing else says. */
-  onMouse (event: PointerEvent) {
-    if (event.pointerType === 'mouse') this.onManualScroll()
   }
 
   onFinger (event: TouchEvent) {
@@ -1134,9 +1131,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    * Keeps the question whole between the bars, whatever moved it: a keyboard that goes away, a phone that is turned, rows
    * above it that come late (KAN-15384). Once for each new place, when all has stood still for a moment. Never under a
    * finger or before its tap has landed, never on a page zoomed by hand, and not after a person has moved the page, until
-   * the phone turns.
+   * the phone turns. Not at a computer.
    */
   keepInView () {
+    if (!onAPhone()) return
     const ask = this.$refs.ask as HTMLElement | undefined
     const place = this.placeOf(ask)
     const now = performance.now()

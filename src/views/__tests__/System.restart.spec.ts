@@ -2001,9 +2001,12 @@ describe('KAN-15200: a yes is for what its question said', () => {
     describe('KAN-15384: the keyboard closes under the question', () => {
       let bar: HTMLElement
       let width = 390
+      let coarse = true
       beforeEach(() => {
         bar = tabBar(() => 65)
         width = 390
+        coarse = true
+        vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' && coarse }))
         vi.stubGlobal('innerHeight', 384)
         Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, get: () => width })
       })
@@ -2141,8 +2144,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
         touchmove: () => { finger('touchmove', 1); finger('touchend', 0) },
         wheel: () => { window.dispatchEvent(new Event('wheel')) },
         PageDown: () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' })) },
-        Tab: () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })) },
-        'a mouse, perhaps on the scroll bar': () => { window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'mouse' })) }
+        Tab: () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })) }
       }
       it.each(Object.keys(byHand))('after %s the page stays where the person left it, until the phone turns', async what => {
         const { ctx, ask, resize } = await phone()
@@ -2157,6 +2159,19 @@ describe('KAN-15200: a yes is for what its question said', () => {
         expect(ask.scrollIntoView).toHaveBeenLastCalledWith({ block: 'start', behavior: 'instant' })
         await wait(3000)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        ctx.answerQuestion(false)
+      })
+
+      it('at a computer the page is never moved after the opening: by the scroll bar, a search in the page, a resize', async () => {
+        const { ctx, ask, resize } = await phone()
+        coarse = false
+        for (const top of [430, -200, 600]) {
+          ask.top = top
+          resize()
+          await wait(1500)
+        }
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        expect(ctx.yesReady).toBe(true)
         ctx.answerQuestion(false)
       })
 
