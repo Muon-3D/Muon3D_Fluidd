@@ -2035,6 +2035,23 @@ describe('KAN-15200: a yes is for what its question said', () => {
       await done
     })
 
+    it('one taller than the screen is marked, for the soft edge above its answers', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.ctx.$refs.ask = box(5000)
+      const done = p.ctx.runRow('computer')
+      await wait(0)
+      expect(p.ctx.questionTall).toBe(true)
+      p.ctx.answerQuestion(false)
+      await done
+      p.ctx.$refs.ask = box()
+      const again = p.ctx.runRow('computer')
+      await wait(0)
+      expect(p.ctx.questionTall).toBe(false)
+      p.ctx.answerQuestion(false)
+      await again
+    })
+
     it('one taller than the screen is scrolled to its start', async () => {
       const p = printerPage()
       p.reports(PRINT())

@@ -703,6 +703,14 @@ test.describe('System', () => {
       await page.getByTestId('system-shutdown').click()
       await expect(page.getByTestId('system-question-no')).toBeFocused()
       await expect.poll(() => clear(page, ['system-question-no', 'system-question-yes'])).toEqual([])
+      // Where more text follows below the answers, a soft edge says so.
+      const edge = () => page.locator('.sys__ask-acts').evaluate(el => getComputedStyle(el, '::before').backgroundImage)
+      const tall = await dialog(page).evaluate(q => {
+        const bar = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
+        const room = window.innerHeight - document.querySelector('.app-header')!.getBoundingClientRect().bottom - (bar?.height ? window.innerHeight - bar.top : 0) - 16
+        return (q as HTMLElement).offsetHeight > room
+      })
+      await expect.poll(edge).toContain(tall ? 'linear-gradient' : 'none')
       // The title is under the top bar, not behind it; all of the question where it fits.
       const fits = await dialog(page).evaluate(q => (q as HTMLElement).offsetHeight < window.innerHeight - 160)
       await expect.poll(() => clear(page, fits ? ['system-question'] : [])).toEqual([])

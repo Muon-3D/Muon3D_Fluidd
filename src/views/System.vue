@@ -42,6 +42,7 @@
           v-if="question"
           ref="ask"
           class="sys__ask"
+          :class="{ 'sys__ask--tall': questionTall }"
           role="alertdialog"
           aria-labelledby="system-question-title"
           aria-describedby="system-question-text"
@@ -775,6 +776,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   checking = false
   /** The bars and the width as last measured. */
   barsNow = ''
+  questionTall = false
   readonly askingWords = 'Asking the printer…'
   /** When the yes was taken, by the wall clock. */
   yesOnWall = 0
@@ -1041,7 +1043,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // A question's answers stick here while the rest of it is further down.
     el.style.setProperty('--sys-bar', `${bottom}px`)
     this.barsNow = `${top} ${bottom} ${window.innerWidth}`
-    return el.offsetHeight > height - top - bottom - 16
+    const tall = el.offsetHeight > height - top - bottom - 16
+    if (el === this.$refs.ask) this.questionTall = tall
+    return tall
   }
 
   /** The window changed or the phone was turned under a question. The bars are drawn anew a moment later. */
@@ -2525,6 +2529,25 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
+  }
+
+  // Taller than the screen: a soft edge above the answers says that more text follows. Its room below the text keeps
+  // the last line clear of it once all of it has been scrolled to.
+  .sys__ask--tall {
+    p {
+      margin-bottom: 20px;
+    }
+
+    .sys__ask-acts::before {
+      content: '';
+      position: absolute;
+      right: 0;
+      bottom: 100%;
+      left: 0;
+      height: 24px;
+      background: linear-gradient(transparent, var(--m3d-surface-2));
+      pointer-events: none;
+    }
   }
 
   .sys__row-btn {
