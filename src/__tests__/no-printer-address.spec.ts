@@ -33,7 +33,7 @@ const ALLOWED: Record<string, string> = {
   'services/muon-cloud/centralLogin.ts': 'the account sign-in',
   'services/muon-cloud/muon-local.ts': 'muon3d.local, the page for every printer on the network, after the person said yes',
   'services/muon-cloud/state.ts': 'this Control’s signed-out page',
-  'services/muon-setup/arrival.ts': 'the front page of the address the set-up page itself came from, nowhere else',
+  'services/muon-setup/arrival.ts': 'the printer’s own page at the address the set-up page itself came from, nowhere else',
   'util/stale-build.ts': 'this page again, after a deploy',
   'views/Camera.vue': 'a snapshot picture of the open printer’s camera, not a page',
   'views/SignIn.vue': 'the account sign-in',

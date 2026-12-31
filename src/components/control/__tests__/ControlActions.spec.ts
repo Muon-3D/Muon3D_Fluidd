@@ -3,10 +3,16 @@ import { afterEach, expect, it, vi } from 'vitest'
 import ControlActions from '../ControlActions.vue'
 import { panelStore, panelStubs, waits } from './panel-fixture'
 import { cloudState } from '@/services/muon-cloud/state'
+import ControlQuickCommands from '../ControlQuickCommands.vue'
+import { takeAsked } from '@/services/system/restart'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn() }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
+vi.mock('@/services/printer-pages', async original => ({ ...await original<Record<string, unknown>>(), activeSlug: () => 'mock' }))
 afterEach(() => { socket.printerGcodeScript.mockClear(); cloudState.account = null })
+
+/** At rest and cold: the shared printer is warm, and a warm one is asked about on the System page (KAN-15200). */
+const cold = [{ name: 'extruder', temperature: 24, target: 0 }, { name: 'heater_bed', temperature: 24, target: 0 }]
 
 it('shows only unique actions on desktop and keeps Cool down in the phone menu (homing and Motors off are in the Move tile)', () => {
   const store = panelStore()
@@ -35,6 +41,7 @@ it('refuses a confirmation completed after the signed-in account changed', async
 
 it('offers confirmed restarts with the mode off and refuses a print that starts during confirmation', async () => {
   const store = panelStore()
+  store.getters['printer/getHeaters'] = cold
   const confirm = vi.fn().mockImplementation(async () => { store.getters['printer/getPrinterState'] = 'printing'; return true })
   const wrapper = mount(ControlActions, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: confirm }, stubs: panelStubs })
   const restart = wrapper.find('[data-tid="restart-klipper"]')
@@ -58,5 +65,39 @@ it('keeps motors locked while paused and offers recovery restarts without Klippe
   const firmware = wrapper.find('[data-tid="restart-firmware"]')
   expect(firmware.attributes('disabled')).toBeUndefined(); await firmware.trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
   expect(socket.printerGcodeScript.mock.calls.map(c => c[0])).toEqual(['FIRMWARE_RESTART'])
+  wrapper.destroy()
+})
+
+it.each([
+  ['printing', ControlActions, 'restart-klipper', 'klipper'],
+  ['printing', ControlActions, 'restart-firmware', 'boards'],
+  ['printing', ControlQuickCommands, 'qc-FIRMWARE_RESTART', 'boards'],
+  ['paused', ControlActions, 'restart-klipper', 'klipper'],
+  ['hot', ControlActions, 'restart-klipper', 'klipper'],
+  ['hot', ControlQuickCommands, 'qc-FIRMWARE_RESTART', 'boards']
+] as const)('KAN-15200: %s, a restart from Control leads to the System page\'s question (%#): nothing is asked or sent here', async (state, component, tid, row) => {
+  const store = panelStore()
+  if (state !== 'hot') { store.getters['printer/getHeaters'] = cold; store.getters['printer/getPrinterState'] = state }
+  Object.assign(store.getters, { 'macros/getVisibleMacros': [], 'macros/getMacros': [] })
+  const push = vi.fn(async () => undefined)
+  const confirm = vi.fn()
+  const wrapper = mount(component as any, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: confirm }, stubs: panelStubs })
+  Object.defineProperty(wrapper.vm, '$router', { value: { push } })
+  const button = wrapper.find(`[data-tid="${tid}"]`)
+  expect(button.attributes('disabled')).toBeUndefined()
+  expect(button.attributes('aria-disabled')).toBeUndefined()
+  await button.trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  expect(push).toHaveBeenCalledWith('/mock/system')
+  expect(takeAsked(slug => slug === 'mock')).toBe(row)
+  expect(confirm).not.toHaveBeenCalled()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  wrapper.destroy()
+})
+
+it('without the right to control the printer they stay off', async () => {
+  const store = panelStore()
+  store.getters['auth/getAuthenticated'] = false
+  const wrapper = mount(ControlActions, { mocks: { $store: store, $waits: waits, $route: { params: {} }, $confirm: vi.fn() }, stubs: panelStubs })
+  for (const tid of ['restart-klipper', 'restart-firmware']) expect(wrapper.find(`[data-tid="${tid}"]`).attributes('disabled')).toBeDefined()
   wrapper.destroy()
 })

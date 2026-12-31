@@ -50,8 +50,9 @@
       <setup-moving
         v-if="moving"
         class="muon-setup__moving"
-        :can-open="answers"
+        :can-open="answers && !!itsPage"
         :key-open="answers"
+        key-too
         @open="openPrinterPage"
       />
 
@@ -156,7 +157,8 @@ import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
-import { SetupVisit, mayBeMoving, moveToNormalPage, openOwnPage, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { OPENS_WITHIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { statedSuffix } from '@/services/muon-setup/waiting'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 
 /** The reconnect banner shows after 2 s without the printer (05 §4)... */
@@ -212,7 +214,13 @@ export default class Setup extends Vue {
   private visit = new SetupVisit()
   visitIs: SetupVisitIs = 'open'
   /** This page's own address is being asked whether it opens the printer's page, or is going there. */
-  leaving = false
+  asking = false
+  /** A first try to leave has not led away in its few seconds. From then on the stop is drawn, also while the page tries on. */
+  tried = false
+
+  get leaving (): boolean {
+    return this.asking && !this.tried
+  }
 
   /** What of the printer's state the visit is judged by. */
   get visitFacts (): string {
@@ -224,11 +232,15 @@ export default class Setup extends Vue {
   async onVisitFacts () {
     this.visitIs = this.visit.see(setupState.state, setupState.local)
     // Set up, and not by this visit: the page is no set-up's, and the printer's own page takes its place.
-    if (this.visitIs === 'set-up-already' && !this.leaving) {
-      this.leaving = true
+    if (this.visitIs === 'set-up-already' && !this.asking) {
+      this.asking = true
+      // The question before the move and the move itself have these seconds together.
+      const timer = window.setTimeout(() => { this.tried = true }, OPENS_WITHIN_MS)
       // The state is shared with the printer Control has open: this address says it once more before the page moves.
       const state = await this.client.get()
-      this.leaving = !this.gone && state?.state === 'complete' && await moveToNormalPage()
+      this.asking = !this.gone && state?.state === 'complete' && await moveToNormalPage(this.itself)
+      window.clearTimeout(timer)
+      if (!this.asking) this.tried = true
     }
   }
 
@@ -257,18 +269,32 @@ export default class Setup extends Vue {
     return 'unknown'
   }
 
+  /** The page was shown, hidden or left: what an earlier return still waits for ends. */
+  private returns = 0
+
   /** Back on a page left open: its state is read again. */
   async comeBack () {
+    const mine = ++this.returns
     if (document.visibilityState === 'hidden') return
     const ended = this.visit.ended
     // Judged anew only where the printer answered: the state held is from before.
-    if (!await this.client.get()) return
+    if (!await readUntilAnswered(() => this.client.get(), () => mine === this.returns && !this.unavailable)) return
     if (ended) this.visit.again(setupState.local)
     await this.onVisitFacts()
   }
 
+  /** The printer this page came from, by the state it gave. */
+  get itself (): SetupPrinter {
+    return { name: this.state?.printer?.name, suffix: statedSuffix(this.state) }
+  }
+
+  /** Its normal page. Null where this address has none for it. */
+  get itsPage (): string | null {
+    return ownPage(this.itself)
+  }
+
   openPrinterPage () {
-    openOwnPage()
+    openOwnPage(this.itself)
   }
 
   /** Set up already, and this address cannot open its page: said here, with the stop. */
@@ -307,7 +333,7 @@ export default class Setup extends Vue {
    * a captive-portal window ignores new windows, so no target.
    */
   get fluiddUrl (): string {
-    return new URL(import.meta.env.BASE_URL || '/', window.location.href).href
+    return this.itsPage ?? frontPage().href
   }
 
   get pageLanguage (): string {
@@ -373,6 +399,7 @@ export default class Setup extends Vue {
 
   destroyed () {
     this.gone = true
+    this.returns++
     document.removeEventListener('visibilitychange', this.comeBack)
     setupClient().stop()
     if (this.ticker !== null) window.clearInterval(this.ticker)

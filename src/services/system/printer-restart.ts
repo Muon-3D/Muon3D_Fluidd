@@ -1,18 +1,25 @@
 /**
- * Restarting the whole printer, or switching it off (KAN-13065). The printer
- * decides: it does so only while nothing prints, moves, heats or updates and
- * the hot end is cool, and says in one sentence why not. Control asks and shows
- * that sentence; after a restart it waits for the printer to come back.
+ * Restarting the whole printer, or switching it off (KAN-13065, KAN-15200).
+ * Control asks the person first and says what would be lost; after a restart it
+ * waits for the printer to come back.
  *
- * A printer that can do this lists `muon_restart` among the components in
- * `server.info`, which every page reads over every route. An older one:
+ * A `muon_restart` component is planned; printers today do not have it, and
+ * their `machine.reboot` and `machine.shutdown` do not look at a print. If it is
+ * built, it refuses while an update is being written, and says so in one
+ * sentence that Control shows. A print is Control's question.
+ * HEAT is a check it must make itself before it ships: where Control can't read
+ * the temperature, System.vue (`restartPrinter`, `shutDown`) leaves that to a
+ * printer that lists the component.
+ *
+ * A printer that has it lists `muon_restart` among the components in
+ * `server.info`, which every page reads over every route. One without it:
  *   - reached over plain HTTP at home: `machine.reboot`, as before;
  *   - reached through muon-link (Bluetooth, the relay, the encrypted local
  *     route): it takes `machine.reboot` and `machine.shutdown` from its owner's
  *     devices alone. A session it names as one keeps the buttons; for anybody
  *     else the row says where it can be done.
  *
- * Contract (Moonraker components/muon_restart.py, MuonOS system_routes.py,
+ * Planned contract (Moonraker components/muon_restart.py, MuonOS system_routes.py,
  * muon-link docs/NETWORK_ROUTES.md):
  *   POST /machine/reboot     (plain HTTP)  200, or { reason, message } beside `error`
  *   POST /muon-link/restart  (muon-link)   202, or { detail: { code, message } }
@@ -24,7 +31,7 @@ export const RESTART_PATH = '/machine/reboot'
 export const LINK_RESTART_PATH = '/muon-link/restart'
 export const SHUTDOWN_PATH = '/machine/shutdown'
 
-/** The printer looks at itself before it answers; the slowest answer takes about a minute. */
+/** A printer that is asked may look at itself before it answers; this allows about a minute. */
 export const ASK_TIMEOUT_MS = 70_000
 
 export const restartPath = (viaLink: boolean): string => (viaLink ? LINK_RESTART_PATH : RESTART_PATH)
@@ -132,6 +139,9 @@ export const PROOF_WITHIN_MS = 30_000
 /** The hot end was cool enough for Control and not yet for the printer, which knows its heat sink: ask again after this. */
 export const COOLING_AGAIN_MS = 20_000
 
+/** A print that was told to stop and still goes on after this: the shut down that waits for it ends, and says so. */
+export const PRINT_STOPS_WITHIN_MS = 30_000
+
 /** Longer than this between two looks of the cooling wait, and the page was asleep. */
 export const ASLEEP_AFTER_MS = 5000
 
@@ -144,8 +154,7 @@ export const LEAVE_STUCK_MS = 30_000
  */
 export const RESTART_WORDS = {
   confirm: "Everything on it restarts. It is away for 1 to 2 minutes and comes back by itself; this page waits for it. If it isn't back after 5 minutes, somebody has to switch it off and on at the printer.",
-  noteAsks: 'Restart and Shut down work only while the printer is at rest: not while it prints, moves, heats, updates or is still hot. A Klipper restart during a print asks first and says that the print will stop.',
-  noteTells: 'Restart and Shut down are refused while printing. A Klipper restart during a print asks first and says that the print will stop.',
+  note: 'When a print would stop, Restart, Shut down and the Klipper restarts ask first and say so.',
   asking: 'Asking the printer…',
   running: 'Restarting',
   runningLine: 'Usually 1 to 2 minutes. This page waits for it.',
@@ -155,16 +164,25 @@ export const RESTART_WORDS = {
   noAnswerLine: 'Look at the printer before you try again: it may have done it all the same.',
   connectedAgain: 'Connected again',
   connectedAgainLine: "This page can't tell whether it restarted. Look at the printer.",
-  busy: 'Not while the printer is busy. Wait until it has finished.',
-  unseen: "Control can't see how hot it is. It may still be hot.",
-  unseenNow: 'Control can no longer see how hot it is, so nothing was sent. Press it again.',
+  unseen: "Control can't see how hot it is. It may still be hot. If it is, its cooling fan can stop.",
+  unseenNow: 'Control can no longer see what the printer is doing or how hot it is, so nothing was sent. Press it again.',
+  startedSomething: 'The printer started something, so nothing was sent. Press it again.',
+  questionStands: 'Answer the question first.',
+  pageSlept: 'The page was asleep, so nothing was sent. Press it again.',
+  pageHidden: 'The page was in the background, so nothing was sent. Press it again.',
+  pageClosed: 'The page closed, so nothing was sent.',
   stopped: (name: string) => `You pressed stop, so ${name} was not shut down.`,
   stoppedNotSent: 'You pressed stop, so nothing was sent.',
+  hasStopped: (name: string) => `${name} has stopped, so nothing was sent. Press it again if you still want to.`,
   hasStoppedNotOff: (name: string) => `${name} has stopped, so it wasn't switched off. Press Shut down again if you still want to.`,
   hasStoppedNotRestarted: (name: string) => `${name} has stopped, so it wasn't restarted. Press Restart again if you still want to.`,
-  hot: 'Not while a heater is on or still hot. Turn the heaters off and wait for it to cool.',
+  klipperReloads: 'Klipper reloads its settings.',
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
+  cancelledNotOff: (name: string) => `The print was told to stop. ${name} wasn't shut down.`,
+  cancelUnseen: (name: string) => `Control can't tell whether the print has stopped. ${name} wasn't shut down. Look at the printer.`,
+  heatersToldNotOff: (name: string) => `The heaters were told to turn off. ${name} wasn't shut down. Look at the printer.`,
+  notStopping: "The print hasn't stopped. Look at the printer.",
   keepOpen: (name: string) => `Keep this page open until ${name} has shut down.`,
   leaveCancels: (name: string, heat: string) => `Leaving cancels the shut-down of ${name}. ${heat} Leave anyway?`,
   leaveAsked: (name: string) => `${name} was already asked to shut down. Leave anyway?`,
@@ -177,8 +195,15 @@ export const RESTART_WORDS = {
   askedAlready: (name: string) => `${name} was already asked to shut down. Look at the printer to see whether it did.`,
   slept: (name: string) => `The page was asleep, so ${name} was not shut down.`,
   leftPage: (name: string) => `You left the page, so ${name} was not shut down.`,
+  keepItOn: 'Keep it on',
+  calledOff: (name: string) => `You called it off, so ${name} stays on.`,
+  restartInstead: (name: string) => `You chose Restart, so ${name} wasn't shut down.`,
+  coolingAskLine: 'It waits for your answer.',
   coolingBusyLine: 'Waiting for the printer to finish what it is doing.',
   updating: 'Not while an update is installing. It can be restarted when the update has finished.',
+  onTrialOff: (name: string) => `This update isn't confirmed yet. If you shut down now, ${name} may go back to the old version.`,
+  heatedAgain: (name: string) => `A heater was set again, so ${name} wasn't shut down. Press Shut down again if you still want to.`,
+  updateStarted: (name: string) => `An update has started, so ${name} wasn't shut down. Press Shut down again if you still want to.`,
   onTrial: (name: string) => `This update isn't confirmed yet. If you restart now, ${name} may go back to the old version.`,
   unreadable: (name: string) => `Control can't read ${name}'s temperature, so nothing was sent. Look at the printer, then try again.`,
   coolingUnreadable: (name: string) => `Control can't read ${name}'s temperature, so it waits. Nothing is sent until it can.`,

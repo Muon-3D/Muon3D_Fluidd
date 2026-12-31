@@ -68,6 +68,11 @@ export const SocketActions = {
     )
   },
 
+  /** Asks for something small and hands back the answer: whether the printer is heard on this connection now. Undefined when it is not. */
+  async serverAnswers () {
+    return Vue.$socket?.emit('server.info', { quiet: true })
+  },
+
   async serverMuonIdentity () {
     return baseEmit('server.muon.identity', { dispatch: 'void' })
   },

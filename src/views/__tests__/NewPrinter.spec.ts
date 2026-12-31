@@ -166,9 +166,9 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
       expect(canStart(wrapper)).toBe(true)
     })
 
-    it('a renamed printer is no mismatch: the display name is not read', async () => {
+    it('a renamed printer is no mismatch: of the name only the four characters after it count', async () => {
       vi.stubGlobal('fetch', identity({ result: { suffix: '8987', name: 'Lab 2024' } }))
-      setupState.state = { printer: { display: 'Lab 2024' }, hotspot: { ssid: 'x' } } as never
+      setupState.state = { printer: { name: 'Lab 2024', display: 'Lab 2024 · 8987' }, hotspot: { ssid: 'x' } } as never
       const wrapper = mountPage({ id: '8987' })
       await settle(wrapper)
       expect(mismatch(wrapper)).toBe(false)
@@ -618,7 +618,7 @@ describe('a printer that is set up already', () => {
   it('at the page\'s own address: moves to its own page', async () => {
     listed.moves.mockImplementationOnce(() => new Promise<boolean>(() => {}))
     const { wrapper } = await open({ kind: 'origin', suffix: '8987' })
-    expect(listed.moves).toHaveBeenCalledTimes(1)
+    expect(listed.moves.mock.calls).toEqual([[{ name: 'Mallow', suffix: '8987' }]])
     expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
     expect(stop(wrapper)).toBe(false)
     wrapper.destroy()
@@ -705,6 +705,48 @@ describe('a printer that is set up already', () => {
     wrapper.destroy()
   })
 
+  // After a sleep the network can take longer to come back than the page.
+  it('come back to before its network is: asks until the printer answers, then judges; not once the page is hidden or left', async () => {
+    const { wrapper } = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }, { state: 'in_progress', cursor: 'finish', driver: null, printer: { name: 'Mallow' } })
+    ;(wrapper.vm as any).started = true
+    setupState.local.droveSetup = true
+    setupState.state = done()
+    await settled(wrapper)
+    vi.useFakeTimers()
+    const seen = vi.spyOn(document, 'visibilityState', 'get')
+    const show = async (how: DocumentVisibilityState) => {
+      seen.mockReturnValue(how)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    try {
+      hosted.lan.get.mockImplementation(async () => null)
+      await show('visible')
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(stop(wrapper)).toBe(false)
+      await show('hidden')
+      hosted.lan.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(hosted.lan.get).not.toHaveBeenCalled()
+
+      await show('visible')
+      hosted.lan.get.mockImplementation(async () => done())
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(stop(wrapper)).toBe(true)
+
+      hosted.lan.get.mockImplementation(async () => null)
+      await show('visible')
+      wrapper.destroy()
+      hosted.lan.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(hosted.lan.get).not.toHaveBeenCalled()
+    } finally {
+      seen.mockRestore()
+      vi.useRealTimers()
+      hosted.lan.get.mockImplementation(async () => null)
+    }
+  })
+
   it('that the list can open: the page replaces itself with that one', async () => {
     listed.page = '/mallow-8987'
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: { suffix: '8987' } }))))
@@ -764,6 +806,111 @@ describe('a printer that is set up already', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(replace).not.toHaveBeenCalled()
     })
+  })
+
+  it.each([
+    ['cannot be opened', () => Promise.reject(new Error('Loading chunk failed')), 0],
+    ['does not open in time', () => new Promise(() => {}), 5000]
+  ])('whose page in the list %s: stays, with the stop', async (_, answer, ms) => {
+    listed.page = '/mallow-8987'
+    const push = vi.spyOn(VueRouter.prototype, 'replace').mockImplementation(answer as never)
+    vi.useFakeTimers()
+    try {
+      vi.clearAllMocks()
+      push.mockImplementation(answer as never)
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: { suffix: '8987' } }))))
+      hosted.lan.get.mockImplementation(async () => done())
+      hosted.route = { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }
+      const wrapper = mountPage()
+      await vi.advanceTimersByTimeAsync(0)
+      setupState.state = done()
+      await vi.advanceTimersByTimeAsync(ms)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(push).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-tid="new-printer-moving"]').exists()).toBe(false)
+      expect(stop(wrapper)).toBe(true)
+    } finally {
+      push.mockRestore()
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      hosted.lan.get.mockImplementation(async () => null)
+      resetSetupState()
+    }
+  })
+
+  // The question before the move and the move itself have those few seconds together.
+  describe('and does not answer the question before the move', () => {
+    const says = () => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: { suffix: '8987' } }))))
+    const silent = async (route: { kind: string }) => {
+      vi.useFakeTimers()
+      vi.clearAllMocks()
+      resetSetupState()
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+      const get = route.kind === 'lan' ? hosted.lan.get : client.get
+      get.mockImplementation(async () => null)
+      hosted.route = route
+      const wrapper = mountPage()
+      await vi.advanceTimersByTimeAsync(0)
+      let answer!: (state: unknown) => void
+      get.mockImplementation(() => new Promise<never>(resolve => { answer = resolve as never }))
+      setupState.state = done()
+      await vi.advanceTimersByTimeAsync(4900)
+      expect(wrapper.find('[data-tid="new-printer-moving"]').exists()).toBe(true)
+      expect(stop(wrapper)).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(wrapper.find('[data-tid="new-printer-moving"]').exists()).toBe(false)
+      expect(stop(wrapper)).toBe(true)
+      return { wrapper, get, answer: (state: unknown) => answer(state) }
+    }
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      listed.moves.mockImplementation(async () => false)
+      hosted.lan.get.mockImplementation(async () => null)
+      client.get.mockImplementation(async () => null)
+      resetSetupState()
+    })
+
+    it('on this network: draws the stop after them, keeps it while it asks on, and moves once it is told', async () => {
+      listed.page = '/mallow-8987'
+      const replace = vi.spyOn(VueRouter.prototype, 'replace').mockImplementation(async () => ({}) as never)
+      try {
+        const { wrapper, get, answer } = await silent({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' } as never)
+        answer(null)
+        get.mockImplementation(async () => done())
+        for (let s = 0; s < 12; s++) {
+          await vi.advanceTimersByTimeAsync(1000)
+          expect([s, stop(wrapper)]).toEqual([s, true])
+        }
+        expect(replace).not.toHaveBeenCalled()
+        says()
+        await vi.advanceTimersByTimeAsync(4100)
+        expect(replace).toHaveBeenCalledWith('/mallow-8987')
+      } finally {
+        replace.mockRestore()
+      }
+    })
+
+    it('at its own address: the same', async () => {
+      const { wrapper, answer } = await silent({ kind: 'origin', suffix: '8987' } as never)
+      expect(listed.moves).not.toHaveBeenCalled()
+      listed.moves.mockImplementation(() => new Promise<boolean>(() => {}))
+      answer(done())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(listed.moves).toHaveBeenCalledTimes(1)
+      expect(stop(wrapper)).toBe(true)
+    })
+  })
+
+  it('at its own address, where the next answer names another printer: does not move, and says so', async () => {
+    client.get.mockImplementationOnce(async () => null).mockImplementationOnce(async () => {
+      setupState.state = { ...done('Walnut · 367a') as object } as never
+      return setupState.state as never
+    })
+    const { wrapper } = await open({ kind: 'origin', suffix: '8987' })
+    expect(listed.moves).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').text()).toMatch(/8987.*367A/)
+    expect(stop(wrapper)).toBe(false)
   })
 
   it('that nothing here can open: stays, with the stop', async () => {
@@ -842,7 +989,130 @@ describe('while the printer in set-up calibrates', () => {
   ])('%s: the line, and the way to its page only where there is one', async (_, route, way) => {
     const wrapper = await open(route)
     expect(wrapper.find('[data-tid="setup-moving"]').text()).toContain('The printer may move and heat up now.')
+    expect(wrapper.find('[data-tid="setup-moving"]').text()).toContain('or switch it off at the power.')
     expect(wrapper.find('[data-tid="setup-moving-open"]').exists()).toBe(way)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+  })
+
+  it('a page that did not open when it was pressed is offered no more', async () => {
+    const wrapper = await open({ kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' })
+    listed.page = '/mallow-8987'
+    hosted.route = { kind: 'lan', origin: 'http://192.168.1.21', suffix: '8987' }
+    await (wrapper.vm as any).look()
+    setupState.state = busy()
+    await settled(wrapper)
+    vi.spyOn(wrapper.vm.$router, 'push').mockRejectedValue(new Error('Loading chunk failed'))
+    await wrapper.find('[data-tid="setup-moving-open"]').trigger('click')
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-moving"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="setup-moving-open"]').exists()).toBe(false)
+  })
+})
+
+// One state for the whole tab: a set-up before this one leaves its last, and the printer Control has open sends its news there.
+describe('a state that is another printer\'s', () => {
+  const boxwood = (patch: object) => ({ driver: null, op: null, printer: { name: 'Boxwood', display: 'Boxwood · 367A', hostname: 'Muon-boxwood-367a' }, ...patch }) as never
+  const WAYS = [
+    ['over Bluetooth, which reads none before Start', { kind: 'bluetooth', printer: null }],
+    ['on this network', { kind: 'lan', origin: 'http://192.168.1.20', suffix: '8987' }]
+  ] as const
+  beforeEach(() => { vi.clearAllMocks(); resetSetupState() })
+  afterEach(() => { hosted.route = null; resetSetupState() })
+
+  it.each(WAYS)('%s: does not say that this one may move, and does not name its stop', async (_, route) => {
+    hosted.route = route
+    setupState.state = boxwood({ state: 'in_progress', cursor: 'ready' })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-moving"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'SetupStop' }).props('name')).toBe('8987')
+
+    setupState.state = { ...boxwood({ state: 'in_progress', cursor: 'ready' }) as object, printer: { name: 'Mallow', display: 'Mallow · 8987' } } as never
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="setup-moving"]').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'SetupStop' }).props('name')).toBe('Mallow')
+  })
+
+  // Its own address said that it is this printer, and the address passed on since.
+  it('read at the page\'s own address: says who is there, gives the stop no way, asks again, and is over when this one answers', async () => {
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    const wrapper = mountPage()
+    await settled(wrapper)
+    client.stopTarget.mockClear()
+    client.get.mockClear()
+    setupState.state = boxwood({ state: 'complete', needs_press: false })
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').text()).toMatch(/8987.*367A/)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
+    setupStopForKey()!.stop()
+    expect(client.stopTarget).not.toHaveBeenCalled()
+    expect(stopState.why).toBe('unsent')
+    expect(client.get).toHaveBeenCalled()
+
+    setupState.state = { state: 'new', driver: null, printer: { name: 'Mallow', display: 'Mallow · 8987' } } as never
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+    setupStopForKey()!.stop()
+    expect(client.stopTarget).toHaveBeenCalled()
+  })
+
+  it('and the address does not answer at once: it is asked until it does', async () => {
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    const wrapper = mountPage()
+    await settled(wrapper)
+    ;(wrapper.vm as any).started = true
+    vi.useFakeTimers()
+    try {
+      setupState.state = boxwood({ state: 'in_progress', cursor: 'network' })
+      await vi.advanceTimersByTimeAsync(0)
+      client.get.mockClear()
+      client.get.mockImplementation(async () => {
+        setupState.state = { state: 'in_progress', cursor: 'network', driver: null, printer: { name: 'Mallow', display: 'Mallow · 8987' } } as never
+        return setupState.state as never
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(client.get).toHaveBeenCalledTimes(1)
+      expect((wrapper.vm as any).wayClient).toBe(client)
+
+      // Left while it asks: nothing is asked any more.
+      client.get.mockImplementation(async () => null)
+      setupState.state = boxwood({ state: 'in_progress', cursor: 'network' })
+      await vi.advanceTimersByTimeAsync(0)
+      wrapper.destroy()
+      client.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(client.get).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('left from before this page: takes nothing from it, and the stop has its way at once', async () => {
+    hosted.route = { kind: 'origin', suffix: '8987' }
+    setupState.state = boxwood({ state: 'complete', needs_press: false })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+    expect((wrapper.vm as any).wayClient).toBe(client)
+  })
+
+  it('while this one is reached on this network: its stop keeps its way', async () => {
+    hosted.route = WAYS[1][1]
+    const wrapper = mountPage()
+    await settled(wrapper)
+    setupState.state = boxwood({ state: 'complete', needs_press: false })
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+    expect((wrapper.vm as any).wayClient).toBe(hosted.lan)
+  })
+
+  it('does not make this one set up already', async () => {
+    hosted.route = WAYS[1][1]
+    setupState.state = boxwood({ state: 'complete', needs_press: false })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-walk"]').exists()).toBe(false)
     expect(wrapper.find('[data-tid="setup-estop"]').exists()).toBe(false)
   })
 })

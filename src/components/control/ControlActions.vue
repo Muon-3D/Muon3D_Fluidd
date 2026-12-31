@@ -33,18 +33,18 @@
         <button
           type="button"
           class="cbtn"
-          :disabled="!!restartRefusal"
+          :disabled="!!restartRefusal && !restartAsksOnSystem"
           data-tid="restart-klipper"
-          @click="sendTypedGcode('RESTART')"
+          @click="restart('RESTART')"
         >
           Restart Klipper
         </button>
         <button
           type="button"
           class="cbtn"
-          :disabled="!!restartRefusal"
+          :disabled="!!restartRefusal && !restartAsksOnSystem"
           data-tid="restart-firmware"
-          @click="sendTypedGcode('FIRMWARE_RESTART')"
+          @click="restart('FIRMWARE_RESTART')"
         >
           Firmware restart
         </button>
@@ -72,11 +72,18 @@
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
+import { leadToSystem } from '@/services/system/lead'
 
 /** Cool down up front on a phone, and the restarts; homing and Motors off are in the Move tile. */
 @Component({})
 export default class ControlActions extends Mixins(ControlMixin) {
   @Prop({ type: Boolean }) readonly phone?: boolean
+
+  /** A busy or hot printer is asked about on the System page; at rest, sendTypedGcode asks here. */
+  restart (gcode: 'RESTART' | 'FIRMWARE_RESTART') {
+    if (this.restartAsksOnSystem) return leadToSystem(this.$router, gcode === 'RESTART' ? 'klipper' : 'boards')
+    return this.sendTypedGcode(gcode)
+  }
 
   get savePending (): boolean { return this.$store.state.printer.printer.configfile?.save_config_pending === true }
   saveConfig () { if (this.savePending) return this.sendTypedGcode('SAVE_CONFIG') }

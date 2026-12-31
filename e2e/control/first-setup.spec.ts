@@ -12,6 +12,9 @@ import { MOCK_PORT } from '../ports'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
 
+/** The name every printer answers to: its front page is the list of them all. */
+const SHARED = 'http://muon3d.local'
+
 /** Pictures for a review: only with SHOT_DIR. */
 const shot = async (page: Page, name: string) => {
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}-${test.info().project.name}.png` })
@@ -268,19 +271,45 @@ test.describe('from Control on the web', () => {
     return printer
   }
 
-  // The window lies over another page. While it is open the key is its printer's, not the one Control has open.
+  /** This server's mock is Control's own printer: the fake radio leaves it with none. */
+  const withOwnPrinter = (page: Page) => page.route('**/config.json', async route => {
+    const config = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...config, hosted: false, endpoints: [`http://localhost:${MOCK_PORT}`], blacklist: (config.blacklist ?? []).filter((host: string) => host !== 'localhost') } })
+  })
+  /** Somebody started the self-test at the printer's screen. */
+  const calibrates = (printer: NewPrinter) =>
+    Object.assign(printer.doc, { cursor: 'ready', rev: printer.doc.rev + 1, op: { kind: 'ready_item', item: 'self_test', id: 'op_1', started: 1, phase: 'running', progress: null } })
+
+  // A printer's own page keeps the key for its printer, whatever window is open over it.
+  test('Ctrl+Shift+E in the Bluetooth window over another printer\'s own page stops that page\'s printer, and the window names no key', async ({ page }) => {
+    const open = await usePrinter(page, PRESETS.idleHomed())
+    open.state.answers['printer.emergency_stop'] = 'ok'
+    const printer = await newPrinterOverBluetooth(page)
+    await withOwnPrinter(page)
+    await page.goto('/boxwood-367a')
+    await ready(page)
+    await page.getByTestId('printer-switch').click()
+    await page.getByRole('link', { name: 'Look nearby' }).click()
+    await page.getByTestId('switcher-found').locator('.muon-card').click()
+    const sheet = page.getByTestId('ble-sheet')
+    await sheet.getByTestId('ble-sas-match').click()
+    await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 2 of 3')
+    calibrates(printer)
+    await expect(sheet.getByTestId('setup-moving')).toContainText('To stop it, use the stop on the printer\'s screen if it shows one, or switch it off at the power.', { timeout: 15_000 })
+    await expect(sheet).not.toContainText('Ctrl+Shift+E')
+    await expect(page).toHaveURL(/boxwood-367a/)
+    await page.keyboard.press('Control+Shift+E')
+    await expect(page.getByTestId('stop-notice')).toContainText(/Boxwood stopped\./, { timeout: 15_000 })
+    expect(stops(printer)).toBe(0)
+  })
+
+  // Over the list the window's printer has the key while it is open, not the one Control has open.
   for (const own of [true, false]) {
     test(`Ctrl+Shift+E in the Bluetooth window stops the new printer, ${own ? 'not the app\'s own' : 'with no printer open'}; closed, the key is the page's again`, async ({ page }) => {
       const open = await usePrinter(page, PRESETS.idleHomed())
       open.state.answers['printer.emergency_stop'] = 'ok'
       const printer = await newPrinterOverBluetooth(page)
-      // The fake radio leaves the app with no printer of its own: give it this server's mock back.
-      if (own) {
-        await page.route('**/config.json', async route => {
-          const config = await (await route.fetch()).json()
-          await route.fulfill({ json: { ...config, hosted: false, endpoints: [`http://localhost:${MOCK_PORT}`], blacklist: (config.blacklist ?? []).filter((host: string) => host !== 'localhost') } })
-        })
-      }
+      if (own) await withOwnPrinter(page)
       await page.goto('/')
       await ready(page)
       // With a printer of its own the list has the Bluetooth button; without one, the welcome's.
@@ -335,8 +364,7 @@ test.describe('from Control on the web', () => {
     const sheet = page.getByTestId('ble-sheet')
     await sheet.getByTestId('ble-sas-match').click()
     await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 2 of 3')
-    // Somebody started the self-test at the printer's screen.
-    Object.assign(printer.doc, { cursor: 'ready', rev: printer.doc.rev + 1, op: { kind: 'ready_item', item: 'self_test', id: 'op_1', started: 1, phase: 'running', progress: null } })
+    calibrates(printer)
     const line = sheet.getByTestId('setup-moving')
     await expect(line).toContainText('The printer may move and heat up now.', { timeout: 15_000 })
     // A phone is told of no key.
@@ -432,6 +460,38 @@ test.describe('a set-up page\'s address, typed or bookmarked', () => {
       })
     }
 
+    test(`${SHARED}${path} on a finished printer: that printer's own page with the stop, not the list`, async ({ page }) => {
+      await servedByNewPrinter(page, finished(), SHARED)
+      await page.goto(`${SHARED}${path}`)
+      await ready(page)
+      await expect(page).toHaveURL(`${SHARED}/mallow-8a7f`, { timeout: 30_000 })
+      await ready(page)
+      await expect(page.locator('[data-tid="estop"]:visible').first()).toBeVisible()
+      await shot(page, `8-moved-shared${path.replace(/\//g, '-')}`)
+    })
+
+    test(`${path} on a finished printer: Ctrl+Shift+E before the page moves is sent and answered here, and the stop is drawn`, async ({ page }) => {
+      const { printer } = await servedByNewPrinter(page, finished())
+      let answer = () => {}
+      const held = new Promise<void>(resolve => { answer = resolve })
+      await page.route(`${HOTSPOT}/server/info`, async route => { await held; await route.fallback() })
+      await page.goto(`${HOTSPOT}${path}`)
+      await expect(page.getByTestId(path === '/setup' ? 'setup-connecting' : 'new-printer-moving')).toBeVisible({ timeout: 30_000 })
+      await expect.poll(() => printer.asked.some(a => a.path === '/server/muon/setup')).toBe(true)
+      const before = stops(printer)
+      await page.keyboard.press('Control+Shift+E')
+      answer()
+      const notice = page.getByTestId('stop-notice')
+      await expect(notice).toContainText(STOPPED, { timeout: 15_000 })
+      expect(stops(printer)).toBeGreaterThan(before)
+      await expect(page).toHaveURL(`${HOTSPOT}${path}`)
+      await page.getByTestId('stop-close').click()
+      await expect(notice).toHaveCount(0)
+      await expect(page.getByTestId('setup-estop')).toBeVisible()
+      await expect(page.getByTestId('new-printer-moving')).toHaveCount(0)
+      await expect(page).toHaveURL(`${HOTSPOT}${path}`)
+    })
+
     test(`${path} on a new printer: its set-up, with no stop button`, async ({ page }) => {
       const { printer } = await servedByNewPrinter(page)
       await page.goto(`${HOTSPOT}${path}`)
@@ -444,17 +504,20 @@ test.describe('a set-up page\'s address, typed or bookmarked', () => {
 })
 
 test.describe('while the printer in set-up calibrates', () => {
-  for (const path of ['/setup', '/printers/new/8a7f']) {
-    test(`${path} says it may move, shows no stop of its own, and opens the printer's page with the stop`, async ({ page }) => {
+  for (const from of [`${HOTSPOT}/setup`, `${HOTSPOT}/printers/new/8a7f`, `${SHARED}/setup`, `${SHARED}/printers/new/8a7f`]) {
+    const { origin, pathname: path } = new URL(from)
+    test(`${origin === HOTSPOT ? path : from} says it may move, shows no stop of its own, and opens the printer's page with the stop`, async ({ page }) => {
       const printer = new NewPrinter()
       printer.ask({ who: 'phone', method: 'POST', path: `${SETUP}/language`, args: { code: 'en', rev: 1 } })
       printer.press()
       // Somebody started the self-test at the printer's screen.
       Object.assign(printer.doc, { cursor: 'ready', op: { kind: 'ready_item', item: 'self_test', id: 'op_1', started: 1, phase: 'running', progress: null } })
-      await servedByNewPrinter(page, printer)
-      await page.goto(`${HOTSPOT}${path}`)
+      await servedByNewPrinter(page, printer, origin)
+      await page.goto(from)
       await ready(page)
-      await expect(page.getByTestId('setup-moving')).toContainText('The printer may move and heat up now. To stop it, open the printer page.')
+      // A phone is told of no key.
+      const key = test.info().project.name === 'phone' ? '' : ' or press Ctrl+Shift+E,'
+      await expect(page.getByTestId('setup-moving')).toContainText(`The printer may move and heat up now. To stop it, open the printer page,${key} or switch it off at the power.`)
       await expect(page.getByTestId('setup-estop')).toHaveCount(0)
       await shot(page, `9-moving${path.replace(/\//g, '-')}`)
       const wide = page.viewportSize()!
@@ -464,10 +527,10 @@ test.describe('while the printer in set-up calibrates', () => {
       await shot(page, `9-moving-320${path.replace(/\//g, '-')}`)
       await page.setViewportSize(wide)
       await page.getByTestId('setup-moving-open').click()
-      await expect(page).toHaveURL(/mallow-8a7f/, { timeout: 30_000 })
+      await expect(page).toHaveURL(`${origin}/mallow-8a7f`, { timeout: 30_000 })
       await ready(page)
       await expect(page.locator('[data-tid="estop"]:visible').first()).toBeVisible()
-      await expect(page).toHaveURL(/mallow-8a7f/)
+      await expect(page).toHaveURL(`${origin}/mallow-8a7f`)
     })
   }
 })

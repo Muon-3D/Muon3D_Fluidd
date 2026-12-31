@@ -1,6 +1,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
-import { printerAtWork } from '@/services/updates/after-print'
+import type { Heater } from '@/store/printer/types'
+import { heatersHot, printerAtWork } from '@/services/updates/after-print'
 import { sendScript } from '@/services/print-start/send-script'
 import { typedIsStop, typedStartsPrint } from '@/services/print-start/typed'
 import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
@@ -110,6 +111,19 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     // A known Klipper error/shutdown can be recovered even before print status loads.
     if (this.printerState === 'loading' && !['error', 'shutdown'].includes(this.klippyState.toLowerCase())) return 'Not sent. Wait for the printer status before restarting.'
     return ''
+  }
+
+  /**
+   * What the printer is doing doesn't refuse a restart, it is asked about: on the System page, the one place that says what
+   * is lost and takes the yes (KAN-15200). Without the right to control the printer there is nothing to ask.
+   */
+  get restartAsksOnSystem (): boolean {
+    return this.commandControlAvailable && (!!this.restartRefusal || this.printerHot)
+  }
+
+  /** A heater is on or still hot, by the rule the System page asks by. */
+  get printerHot (): boolean {
+    return !!this.klippyReady && heatersHot((this.$store?.getters?.['printer/getHeaters'] as Heater[] | undefined) ?? [])
   }
 
   async confirmCommandRestart (kind: 'restart' | 'save' = 'restart'): Promise<boolean> {

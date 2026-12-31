@@ -31,7 +31,7 @@ export default class SetupMoving extends Vue {
   @Prop({ type: Boolean })
   readonly keyOpen?: boolean
 
-  /** Over Bluetooth: nothing proves that the page opens, so the key and the power are named beside it. */
+  /** Nothing proves that the page opens (it can ask who signs in), so the key and the power are named beside it. */
   @Prop({ type: Boolean })
   readonly keyToo?: boolean
 

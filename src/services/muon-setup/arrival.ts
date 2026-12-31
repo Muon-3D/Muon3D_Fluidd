@@ -3,8 +3,9 @@
  * printer's own page takes the set-up page's place, and where this address cannot open that page, the set-up page says the
  * printer is set up and draws the stop.
  */
-import { knownPrinters, printerPath } from '@/services/printer-pages'
-import { slugSuffix } from '@/services/printer-pages/slug'
+import { stopOrItsAnswer } from '@/services/control/leave-page'
+import { isPrintersOwnPage, knownPrinters, printerPath } from '@/services/printer-pages'
+import { slugForIdentity, slugSuffix } from '@/services/printer-pages/slug'
 import { holdsSetup } from './screen'
 import type { SetupLocal } from './state'
 import { isSettledPhase, type SetupState } from './types'
@@ -49,6 +50,21 @@ export class SetupVisit {
   }
 }
 
+/** How often a set-up page asks a printer again that it waits for. */
+export const READ_AGAIN_MS = 4000
+
+/**
+ * For a page come back to: reads until the printer answers, as after a sleep the network can take longer than the page. The
+ * second time at once: the client's own way back can end a read begun just before it. False once it is no longer `wanted`.
+ */
+export async function readUntilAnswered (read: () => Promise<unknown>, wanted: () => boolean): Promise<boolean> {
+  for (let again = false; !await read(); again = true) {
+    if (again && wanted()) await new Promise(resolve => setTimeout(resolve, READ_AGAIN_MS))
+    if (!wanted()) return false
+  }
+  return wanted()
+}
+
 /**
  * Whether the printer being set up may move or heat: during the whole step of the calibrations (not every one of them
  * shows as a running item, loading filament does not), and while such an item runs.
@@ -58,12 +74,31 @@ export function mayBeMoving (state: SetupState | null): boolean {
   return state.op?.kind === 'ready_item' || (state.cursor === 'ready' && state.state !== 'complete')
 }
 
-/** The front page of the printer this page came from, which is its normal page with its stop. */
-const ownHome = (href: string) => new URL(import.meta.env.BASE_URL || '/', href)
+/** A printer as its set-up page knows it: its name, and the four characters its page is found by, '' while not known. */
+export interface SetupPrinter {
+  name?: string | null;
+  suffix: string;
+}
+
+/** The front page of the address this page came from. */
+export const frontPage = (href: string = window.location.href) => new URL(import.meta.env.BASE_URL || '/', href)
+
+/**
+ * The normal page, with its stop, of the printer this page came from: the front page of its own address. The front page of
+ * a name that every printer answers to is the list of them all, so there it is this printer's page in that list. Null there
+ * while its four characters are not known.
+ */
+export function ownPage (printer: SetupPrinter, href: string = window.location.href): string | null {
+  const front = frontPage(href)
+  if (isPrintersOwnPage(front.origin, front)) return front.href
+  const slug = slugForIdentity(printer)
+  return slug && new URL(printerPath(slug).slice(1), front).href
+}
 
 /** Goes there at once: Back leads back to the set-up. */
-export function openOwnPage (location: Pick<Location, 'href' | 'assign'> = window.location) {
-  location.assign(ownHome(location.href).href)
+export function openOwnPage (printer: SetupPrinter, location: Pick<Location, 'href' | 'assign'> = window.location) {
+  const page = ownPage(printer, location.href)
+  if (page) location.assign(page)
 }
 
 /** The page the list opens for this printer, by its full id, its address, or else the one known printer with its four characters. */
@@ -84,25 +119,36 @@ export function normalPageFor (printer: { id: string, suffix: string, apiUrl: st
   return slugs.length === 1 ? printerPath(slugs[0]) : null
 }
 
+/** A way to the printer's page that has not opened by then counts as none. */
+export const OPENS_WITHIN_MS = 5000
+
 /**
- * The page of the printer this page came from: its address's front page, loaded afresh, in this page's place in the
- * history. False, and nothing moves, where the printer does not answer this browser there (nobody is signed in), or where
- * the person has gone to another page meanwhile.
+ * To the page of the printer this page came from, loaded afresh, in this page's place in the history. False, and nothing
+ * moves, where this address has none for it, where the printer does not answer this browser there (nobody is signed in),
+ * where the person has gone to another page meanwhile, or while a stop is under way or its answer is on this page: both
+ * live in the page and would end with it. The set-up page then draws its own stop, and "Open" is there for the person.
  */
 export async function moveToNormalPage (
+  printer: SetupPrinter,
   location: Pick<Location, 'href' | 'replace'> = window.location,
   ask: typeof fetch = (input, init) => window.fetch(input, init)
 ): Promise<boolean> {
   const from = location.href
-  const home = ownHome(from)
+  const page = ownPage(printer, from)
+  if (!page) return false
+  // Its own timer: not every browser has AbortSignal.timeout.
+  const waited = new AbortController()
+  const timer = setTimeout(() => waited.abort(), OPENS_WITHIN_MS)
   try {
-    const answer = await ask(new URL('server/info', home).href, { cache: 'no-store', signal: AbortSignal.timeout?.(5000) })
+    const answer = await ask(new URL('server/info', frontPage(from)).href, { cache: 'no-store', signal: waited.signal })
     if (!answer.ok) return false
   } catch {
     return false
+  } finally {
+    clearTimeout(timer)
   }
-  // Still on this page?
-  if (location.href !== from) return false
-  location.replace(home.href)
+  // Still on this page, and nothing to lose with it?
+  if (location.href !== from || stopOrItsAnswer()) return false
+  location.replace(page)
   return true
 }

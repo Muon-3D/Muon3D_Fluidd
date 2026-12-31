@@ -27,7 +27,13 @@ vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client }))
 
 const move = vi.hoisted(() => vi.fn(async () => false))
 const openOwn = vi.hoisted(() => vi.fn())
-vi.mock('@/services/muon-setup/arrival', async importOriginal => ({ ...await importOriginal<object>(), moveToNormalPage: move, openOwnPage: openOwn }))
+const its = vi.hoisted(() => ({ page: `${window.location.origin}/` as string | null }))
+vi.mock('@/services/muon-setup/arrival', async importOriginal => ({
+  ...await importOriginal<object>(),
+  moveToNormalPage: move,
+  openOwnPage: openOwn,
+  ownPage: () => its.page
+}))
 
 const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
 vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: loadLocale }))
@@ -62,6 +68,7 @@ describe('the /setup page shell', () => {
   })
 
   afterEach(() => {
+    its.page = `${window.location.origin}/`
     vi.restoreAllMocks()
   })
 
@@ -160,6 +167,28 @@ describe('the /setup page shell', () => {
     expect(move).not.toHaveBeenCalled()
   })
 
+  it('it does not answer when it is asked once more: draws the stop after a few seconds, keeps it, and moves once it is told', async () => {
+    let answer!: (state: unknown) => void
+    client.get.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    move.mockImplementationOnce(() => new Promise<boolean>(() => {}))
+    vi.useFakeTimers()
+    try {
+      setupState.state = copy(completeWithSkips)
+      const wrapper = shallowMount(Setup, { stubs: { SetupStepCard }, mocks: { $t: (key: string) => key } })
+      await vi.advanceTimersByTimeAsync(4900)
+      expect(button(wrapper)).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(button(wrapper)).toBe(true)
+      expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
+      answer(copy(completeWithSkips))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(move).toHaveBeenCalledTimes(1)
+      expect(button(wrapper)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a page left while the printer is asked does not move', async () => {
     let answer!: (state: unknown) => void
     client.get.mockImplementation(() => new Promise(resolve => { answer = resolve }))
@@ -227,10 +256,26 @@ describe('the /setup page shell', () => {
     const wrapper = await mount()
 
     const moving = wrapper.findComponent(SetupMoving)
-    expect(moving.props('canOpen')).toBe(true)
+    expect([moving.props('canOpen'), moving.props('keyToo')]).toEqual([true, true])
     expect(button(wrapper)).toBe(false)
     moving.vm.$emit('open')
-    expect(openOwn).toHaveBeenCalledTimes(1)
+    expect(openOwn).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })
+  })
+
+  it('names no page to open where this address has none for this printer, and the key all the same', async () => {
+    its.page = null
+    setupState.state = calibrating()
+    const wrapper = await mount()
+    const moving = wrapper.findComponent(SetupMoving)
+    expect([moving.props('canOpen'), moving.props('keyOpen')]).toEqual([false, true])
+  })
+
+  it('a finished printer: the move and "Open" lead to that printer\'s page', async () => {
+    its.page = 'http://muon3d.local/walnut-8987'
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+    expect(move).toHaveBeenCalledWith({ name: 'Walnut', suffix: '8987' })
+    expect(openLink(wrapper).attributes('href')).toBe('http://muon3d.local/walnut-8987')
   })
 
   it('says it for the whole step; unanswered, it names no page and no key', async () => {
@@ -277,10 +322,35 @@ describe('the /setup page shell', () => {
     setupState.state = copy(completeWithSkips)
     await wrapper.vm.$nextTick()
 
-    client.get.mockResolvedValueOnce(null as never)
+    client.get.mockResolvedValueOnce(null as never).mockResolvedValueOnce(null as never)
     await comeBack(wrapper)
     expect(move).not.toHaveBeenCalled()
     expect(button(wrapper)).toBe(false)
+  })
+
+  it('coming back before its network is: asks until the printer answers, then moves', async () => {
+    setupState.state = copy(networkPhone)
+    setLocal({ droveSetup: true })
+    const wrapper = await mount()
+    setupState.state = copy(completeWithSkips)
+    await wrapper.vm.$nextTick()
+    vi.useFakeTimers()
+    try {
+      client.get.mockResolvedValue(null as never)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(move).not.toHaveBeenCalled()
+      client.get.mockResolvedValue(copy(completeWithSkips) as never)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(move).toHaveBeenCalledTimes(1)
+      expect(button(wrapper)).toBe(true)
+      client.get.mockClear()
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(client.get).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      client.get.mockReset()
+    }
   })
 
   it('coming back in the middle of a set-up keeps the visit', async () => {
