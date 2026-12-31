@@ -1633,7 +1633,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       // Cool, but running something: it waits. Turning the heaters off can itself show as that for a moment.
       const ready = read && !hot && !read.heating && !this.atWork && !printing
       // Nothing is sent while a question stands: it may be the one that ends this. The row goes on showing how it is.
-      if (ready && !this.question) {
+      if (ready && !this.question && !this.checking) {
         if (this.checksItself && this.askedLately()) return
         if (!bound.looked) this.lookThenGo(bound, cooling)
         else if (this.checksItself) this.shutdownWhenCool()
@@ -1677,7 +1677,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (bound.looking) return
     bound.looking = true
     const heard = await this.lookOnceMore()
-    if (heard && !this.closed && this.coolingFor === bound && !this.question && await this.updateAgreed(bound)) {
+    if (heard && !this.closed && this.coolingFor === bound && !this.question && !this.checking && await this.updateAgreed(bound)) {
       bound.looked = true
       goOn()
       bound.looked = false

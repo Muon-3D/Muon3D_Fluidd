@@ -1995,6 +1995,39 @@ describe('KAN-15200: a yes is for what its question said', () => {
     })
   })
 
+  describe('while the printer is being asked (follow-up)', () => {
+    async function waiting () {
+      const p = printerPage()
+      p.reports(HOT)
+      await under('shutdown', p, () => {})
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      return p
+    }
+
+    it('a cool printer is not switched off while another yes is being checked', async () => {
+      const p = await waiting()
+      p.ctx.checking = true
+      p.reports({ extruder: { temperature: 30, target: 0 } })
+      await wait(5000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.checking = false
+      await wait(2000)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('nor when that check began while the wait was asking', async () => {
+      const p = await waiting()
+      let answer: (heard: boolean) => void = () => {}
+      p.ctx.lineAnswers = () => new Promise<boolean>(resolve => { answer = resolve })
+      p.reports({ extruder: { temperature: 30, target: 0 } })
+      await wait(1000)
+      p.ctx.checking = true
+      answer(true)
+      await wait(0)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+  })
+
   describe('the page stood still under the question', () => {
     const jump = (ms: number) => vi.setSystemTime(Date.now() + ms)
 
