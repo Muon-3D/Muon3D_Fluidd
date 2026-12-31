@@ -44,14 +44,18 @@ test('over Bluetooth the printer is asked through muon-link, and its refusal is 
   const message = 'Pair this device with the printer first, or restart it from its home network.'
   await openSystem(page, { level: 0, components: ['muon_restart'], restart: { status: 403, body: { detail: { code: 'paired_only', message } } } })
   await page.getByTestId('system-reboot').click()
-  await page.getByRole('dialog').getByTestId('confirm-ok').last().click()
+  await page.waitForTimeout(700)
+  await page.getByTestId('system-question-yes').click()
   const run = page.getByTestId('system-run-computer')
   await expect(run).toContainText(message)
   expect(await restarts(page)).toEqual(['POST /muon-link/restart 0'])
 
   await fake(page, s => { s.restart = { status: 202, body: { restarting: true, starts_in_s: 2 } } })
+  // The answer's line has moved the rows: a press counts once they have stood still.
+  await page.waitForTimeout(700)
   await page.getByTestId('system-reboot').click()
-  await page.getByRole('dialog').getByTestId('confirm-ok').last().click()
+  await page.waitForTimeout(700)
+  await page.getByTestId('system-question-yes').click()
   await expect(run).toHaveAttribute('data-phase', 'running')
   await expect(run).toContainText('Usually 1 to 2 minutes')
 })
@@ -73,9 +77,10 @@ test("on such a printer its owner's device keeps both, because the printer names
   expect(await restarts(page), 'nothing is sent before it is asked for').toEqual([])
 })
 
-test('a hot printer is not restarted over Bluetooth, and the page says why', async ({ page }) => {
+test('KAN-15200: a hot printer is asked about over Bluetooth, with the nozzle\'s temperature, and No sends nothing', async ({ page }) => {
   await openSystem(page, { level: 0, components: ['muon_restart'] }, true, HOT)
-  await expect(page.getByTestId('system-reboot')).toBeDisabled()
-  await expect(page.getByTestId('system-restart')).toContainText('Not while a heater is on or still hot.')
+  await page.getByTestId('system-reboot').click()
+  await expect(page.getByTestId('system-question')).toContainText('The nozzle is still at')
+  await page.getByTestId('system-question-no').click()
   expect(await restarts(page)).toEqual([])
 })
