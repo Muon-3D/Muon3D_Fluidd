@@ -40,14 +40,107 @@ export function restartLayout (canControlHost: boolean): RestartLayout {
   return { main: RESTART_ROWS.filter(row => !advanced.includes(row)), advanced }
 }
 
-/** Why the computer can't be restarted or shut down now; null when it can. */
-export function hostRefusal (printing: boolean, paused = false): string | null {
-  if (printing) return 'Not while printing: it would stop the print. Wait for it to finish, or cancel it first.'
-  if (paused) return 'Not while a print is paused: it would lose the print. Resume or cancel it first.'
-  return null
+/** The yes takes nothing this long after its question appears: a double press must not answer it. */
+export const YES_WAITS_MS = 600
+
+/** How long a yes stays good: it is sent within this, or not at all. */
+export const YES_LASTS_MS = 3000
+
+/** How long the printer may take to say whether an update is being written, within that. It is not waited for any longer. */
+export const UPDATE_LOOK_MS = 2000
+
+/** What `asked` says within `ms`, else `otherwise`. */
+export async function within<T> (asked: Promise<T> | T, ms: number, otherwise: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([asked, new Promise<T>(resolve => { timer = setTimeout(() => resolve(otherwise), ms) })])
+  } catch {
+    return otherwise
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
-/** While printing, a Klipper restart stops the print: what the confirm says. */
+/** Both by the clock a press is stamped with (`event.timeStamp`), which nobody can set back. */
+export function yesInTime (yesAt: number, now = performance.now()): boolean {
+  return now - yesAt <= YES_LASTS_MS
+}
+
+export const ANSWER_TOO_LATE = 'Nothing was sent: the answer came too late. Press it again.'
+
+/** Said instead of what is lost when it isn't known whether a print is on the printer. */
+export const UNKNOWN_PRINT_WARNING = "We can't tell if it's printing. A print would stop and couldn't be resumed."
+
+export const BUSY_WARNING = "The printer is busy. What it's doing now stops."
+
+/** A hot printer's shut down waits for what it is doing: the cooling wait does. */
+export const BUSY_COOLING_WARNING = 'The printer is busy. It shuts down once it has finished and the nozzle has cooled.'
+
+export const HEATING_WARNING = 'The heaters are on. They turn off.'
+
+export const UPDATE_STOPS_WARNING = 'An update is being installed. Shutting down stops it, and it has to start again later.'
+
+/** A nozzle that is hot, or set to be: at the yes it may be, though the question was asked before. */
+function hotNozzle (temp: number | null, target: number | null): string {
+  if (temp !== null && needsCooling(temp)) return `The nozzle is still at ${Math.round(temp)} °C.`
+  return target !== null && needsCooling(target) ? `The nozzle is heating to ${Math.round(target)} °C.` : ''
+}
+
+/** A restart's line for that nozzle: its fan stops with Klipper, whichever of them restarts. */
+export function hotRestartLine (temp: number | null, what = 'the printer', target: number | null = null): string {
+  const nozzle = hotNozzle(temp, target)
+  return nozzle && `${nozzle} Its cooling fan can stop while ${what} restarts.`
+}
+
+/** The same for switching it off before it has cooled. */
+export function hotShutdownLine (temp: number | null, target: number | null = null): string {
+  const nozzle = hotNozzle(temp, target)
+  return nozzle && `${nozzle} Its cooling fan can stop when the printer shuts down.`
+}
+
+/** What tells one print from another: its file, how long it has run (s), and when that was read (ms, as `performance.now`). */
+export interface PrintMark { file: string | null, ran: number | null, at: number }
+
+/** The time held can be this old before the page notices that nothing arrives any more (over Bluetooth, the slowest). */
+const PRINT_LAG_S = 60
+
+/** The same file can be started again: that print has run for less than the first would have by now. Paused or not, its time goes on. */
+export function samePrint (then: PrintMark, now: PrintMark): boolean {
+  if (then.file !== now.file) return false
+  if (then.ran === null || now.ran === null) return true
+  return now.ran >= then.ran && now.ran >= then.ran + (now.at - then.at) / 1000 - PRINT_LAG_S
+}
+
+/** What goes on at the printer, as far as a question speaks of it. */
+export interface GoingOn {
+  print: boolean
+  /** It can't be told whether a print is on. */
+  printUnknown: boolean
+  mark: PrintMark
+  /** Klipper is running something, a print or not. */
+  busy: boolean
+  /** The nozzle is hot. */
+  hot: boolean
+  /** A heater is set. */
+  heating: boolean
+  heatUnknown: boolean
+}
+
+/**
+ * A yes is for what its question said. Null when that still covers what is going on, otherwise why nothing is sent.
+ * A question about a print, known or only possible, said that it is lost: its heat and its motion are part of that, also
+ * when it has ended since, because less is lost then.
+ */
+export function notSaid (said: GoingOn, now: GoingOn): 'unseen' | 'otherPrint' | 'started' | null {
+  if (now.printUnknown && !said.printUnknown) return 'unseen'
+  if (now.print && (said.print || (said.printUnknown && said.mark.file)) && !samePrint(said.mark, now.mark)) return 'otherPrint'
+  if (said.print || said.printUnknown) return null
+  const started = now.print || (now.busy && !said.busy) ||
+    (!said.heatUnknown && ((now.hot && !said.hot) || (now.heating && !said.heating)))
+  return started ? 'started' : null
+}
+
+/** A restart or shut down during a print stops it: what the question says. */
 export function printStopWarning (file: string | null, progress: number | null): string {
   const what = file ? file.replace(/\.gcode$/i, '') : 'The print'
   const at = progress !== null && Number.isFinite(progress) ? ` at ${Math.round(progress * 100)}%` : ''
@@ -117,7 +210,7 @@ export function serviceLog (name: string): string | null {
 export const hostPower = Vue.observable({
   offAt: null as number | null,
   /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
-  asked: null as { id: 'computer' | 'shutdown', at: number } | null,
+  asked: null as { id: RestartRowId, printer: string | null, at: number } | null,
   /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
   refusedOn: null as string | null,
   /** A restart or shut down of the printer at this address is being waited for, until then at the latest; see `printerAwaited`. */
@@ -164,16 +257,19 @@ export function printerAwaited (apiUrl: string, connected: boolean, now = Date.n
   return !!hostPower.awaited
 }
 
-/** The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. */
-export function askOnSystemPage (id: 'computer' | 'shutdown', at = Date.now()) {
-  hostPower.asked = { id, at }
+/**
+ * The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. `printer`: the
+ * open one's name in addresses, which this is meant for.
+ */
+export function askOnSystemPage (id: RestartRowId, printer: string | null, at = Date.now()) {
+  hostPower.asked = { id, printer, at }
 }
 
-/** What was asked for, once. A page that opens later than this was opened for something else. */
-export function takeAsked (now = Date.now()): 'computer' | 'shutdown' | null {
+/** What was asked for, once. A page that opens later than this, or for another printer, was opened for something else. */
+export function takeAsked (isIt: (printer: string) => boolean, now = Date.now()): RestartRowId | null {
   const asked = hostPower.asked
   hostPower.asked = null
-  return asked && now - asked.at < 10_000 ? asked.id : null
+  return asked?.printer && now - asked.at < 10_000 && isIt(asked.printer) ? asked.id : null
 }
 
 /**

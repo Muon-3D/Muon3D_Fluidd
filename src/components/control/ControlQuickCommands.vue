@@ -148,6 +148,7 @@ import MacroRunMixin from '@/mixins/macro-run'
 import type { ShownMacro } from '@/mixins/macros'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
+import { leadToSystem } from '@/services/system/lead'
 import { restartReason } from '@/services/quick-actions/model'
 import {
   RESTART_COMMANDS, coveredElsewhere, quickCommandIcon, quickCommandLabel, quickCommandReason
@@ -212,7 +213,8 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
   }
 
   get restarts () {
-    return RESTART_COMMANDS.map(r => ({ ...r, reason: restartReason(this.restartRefusal) }))
+    // Being busy is no reason: it is asked about on the System page.
+    return RESTART_COMMANDS.map(r => ({ ...r, reason: this.restartAsksOnSystem ? '' : restartReason(this.restartRefusal) }))
   }
 
   runCommand (c: QuickCommand) {
@@ -223,6 +225,7 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
 
   restartWith (r: { name: string, reason: string }) {
     if (r.reason) return
+    if (this.restartAsksOnSystem) return leadToSystem(this.$router, 'boards')
     this.sendTypedGcode(r.name)
   }
 

@@ -54,7 +54,7 @@ async function printerAnswers (page: Page) {
 }
 
 async function overBluetooth (page: Page, open: (path: string) => Promise<void>, options: { updates: 'old' | 'new', asks?: boolean }) {
-  // Idle and cold, as these tests mean it: the shared stand-in is mid-print, and a restart waits while warm (KAN-13065).
+  // Idle and cold, as these tests mean it: the shared stand-in is mid-print, and a warm one is asked about (KAN-15200).
   const cold = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 24, target: 0 } }
   await usePrinter(page, { ...PRESETS.idleHomed(), ...cold }, { ticks: false }).then(printer => {
     printer.state.results['machine.system_info'] = SYSTEM_INFO
@@ -128,14 +128,15 @@ test('a question that names a printer is only for that printer: if another is op
     await router.push(`${prefix}/system`)
   }, PRINTER)
   await page.getByTestId('system-reboot').click()
-  const dialog = page.getByTestId('confirm')
+  const dialog = page.getByTestId('system-question')
   await expect(dialog).toContainText(/Restart .+\?/)
   // A shortcut or Back opens another printer while the question is open.
   await page.evaluate(async () => {
     const { cloudState } = await import(/* @vite-ignore */ new URL('/src/services/muon-cloud/state.ts', location.origin).href)
     cloudState.activePrinterId = 'another-printer'
   })
-  await dialog.getByTestId('confirm-ok').click()
+  // The question goes with its printer, so there is no yes left to press (KAN-15200).
+  await expect(dialog).toHaveCount(0)
   // The page's own words for it since KAN-13065: the connection, or the printer, changed under the question.
   await expect(page.getByText(/so nothing was sent/)).toBeVisible()
   expect(asked).toEqual([])

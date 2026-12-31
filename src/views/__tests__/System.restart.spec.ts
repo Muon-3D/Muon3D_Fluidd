@@ -3,13 +3,15 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
-import { clearHostOff, hostPower, printerAwaited, UNSENT_SAID_MS } from '@/services/system/restart'
+import { askOnSystemPage, ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
+import { SocketActions } from '@/api/socketActions'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
-import { updateWatch } from '@/services/updates/watch'
+import { stopWatching, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { NOT_STARTED_AFTER_S, PROOF_WITHIN_MS, RESTART_WORDS } from '@/services/system/printer-restart'
 import { actions as socketNotices } from '@/store/socket/actions'
 import { actions as serverActions } from '@/store/server/actions'
+import { getters as printerGetters } from '@/store/printer/getters'
 
 // Restart and Shut down on the System page (KAN-13065): the printer that was asked about, and never "done" without an answer.
 const { methods } = (System as unknown as { options: { methods: Record<string, (...args: any[]) => any> } }).options
@@ -25,7 +27,10 @@ vi.mock('@/services/printer-pages', async original => {
 })
 const { open } = await import('@/services/printer-pages') as unknown as { open: { slug: string | null } }
 // What the notices and a fresh state ask the printer afterwards is not under test here.
-vi.mock('@/api/socketActions', () => ({ SocketActions: new Proxy({}, { get: () => () => {} }) }))
+vi.mock('@/api/socketActions', () => {
+  const calls: Record<string, unknown> = {}
+  return { SocketActions: new Proxy({}, { get: (_, name: string) => (calls[name] ??= vi.fn()) }) }
+})
 
 type Answer = { status: number, data: unknown } | Error
 const YES: Answer = { status: 202, data: { restarting: true } }
@@ -38,6 +43,7 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     timers: {},
     runs: {},
     target: 'walnut over http',
+    way: 'walnut over http',
     get openSlug () { return activeSlug() },
     shownFor: 'walnut',
     printerName: 'Walnut',
@@ -48,6 +54,10 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     ownerHere: true,
     hotendTemp: 24,
     klippyReady: true,
+    printUnknown: false,
+    printerPrinting: false,
+    printerPaused: false,
+    addConsoleEntry: vi.fn(),
     shutdownAskedAt: 0,
     lastLookAt: 0,
     leaveAsking: false,
@@ -77,6 +87,10 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     }
   }
   for (const name of Object.keys(methods)) if (ctx[name] === methods[name]) ctx[name] = methods[name].bind(ctx)
+  // The question stands in the page; here `$confirm` answers it. The KAN-15200 tests use the real one.
+  ctx.inlineQuestion = (text: string, asked: unknown) => ctx.$confirm(text, asked)
+  // The printer answers when it is asked right before something goes out. The tests about that line say otherwise.
+  ctx.lineAnswers = vi.fn(async () => true)
   return ctx
 }
 
@@ -90,7 +104,9 @@ const openBoxwood = (ctx: any) => {
 const AT = 'http://192.168.1.20'
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
-beforeEach(() => { open.slug = 'walnut'; vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-23T18:00:00Z')) })
+// `performance` as well: a press is timed by the clock it is stamped with.
+const CLOCKS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] as const
+beforeEach(() => { vi.mocked(SocketActions.printerPrintCancel).mockClear(); open.slug = 'walnut'; vi.useFakeTimers({ toFake: [...CLOCKS], now: new Date('2026-12-23T18:00:00Z') }) })
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); clearHostOff(); hostPower.unsent = null })
 
 describe('the printer that was asked about', () => {
@@ -649,23 +665,23 @@ describe('a printer that is busy or warm', () => {
     expect(computed.hotNow.get.call(printer('ready', 'Ready', [{ temperature: 22, target: 0 }]))).toBe(false)
   })
 
-  it('refuses Restart and Shut down while at work, and Restart while hot', () => {
+  it('KAN-15200: asks before Restart and Shut down while at work or hot, and refuses neither', () => {
     const ctx = real(page())
-    ctx.atWork = true
-    expect(ctx.refusal('computer')).toBe(RESTART_WORDS.busy)
-    expect(ctx.refusal('shutdown')).toBe(RESTART_WORDS.busy)
-    ctx.atWork = false
-    ctx.hotNow = true
-    expect(ctx.refusal('computer')).toBe(RESTART_WORDS.hot)
+    Object.assign(ctx, { atWork: true, hotNow: true })
+    expect(ctx.refusal('computer')).toBeNull()
     expect(ctx.refusal('shutdown')).toBeNull()
   })
 
   it('a macro that starts under the question stops the request', async () => {
-    const ctx = real(page())
-    ctx.$confirm = vi.fn(async () => { ctx.atWork = true; return true })
-    await ctx.restartPrinter()
-    await ctx.shutDown()
-    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    for (const method of ['restartPrinter', 'shutDown']) {
+      const said = vi.spyOn(EventBus.bus, '$emit')
+      const ctx = real(page())
+      ctx.$confirm = vi.fn(async () => { ctx.atWork = true; return true })
+      await ctx[method]()
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+      expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.startedSomething }))
+      said.mockRestore()
+    }
   })
 
   it('a cooled printer that is running something is not switched off until it has finished', async () => {
@@ -772,13 +788,16 @@ describe('an update on a printer that does not check for one itself', () => {
 describe('the heat is read again after the yes to Shut down', () => {
   const heater = (target: number) => ({ temperature: 24, target })
 
-  it.each([true, false])('cools first when it was heated under the question (checks itself: %s)', async checksItself => {
+  it.each([true, false])('KAN-15200: heated under the question, which did not say so: nothing is sent, its heaters are left alone (checks itself: %s)', async checksItself => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
     const ctx = page({ checksItself })
     ctx.$confirm = vi.fn(async () => { ctx.hotendTemp = 200; return true })
     await ctx.shutDown()
-    expect(ctx.runs.shutdown.phase).toBe('cooling')
+    expect(ctx.runs.shutdown).toBeUndefined()
+    expect(ctx.sendGcode).not.toHaveBeenCalled()
     expect(ctx.$httpClient.post).not.toHaveBeenCalled()
     expect(ctx.hostShutdown).not.toHaveBeenCalled()
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.startedSomething }))
   })
 
   it('turns off a heater that is set on a still cold printer, and waits for that', async () => {
@@ -802,6 +821,9 @@ describe('the heat is read again after the yes to Shut down', () => {
     expect(ctx.sendGcode).not.toHaveBeenCalled()
     ctx.$store.getters['printer/getHeaters'] = [heater(210)]
     await ctx.shutdownNow()
+    // Hot: asked about once more, after the question that began the wait.
+    expect(ctx.$confirm).toHaveBeenCalledTimes(2)
+    expect(ctx.$confirm.mock.calls[1][0]).toContain('The nozzle is still at 200 °C.')
     expect(ctx.sendGcode).toHaveBeenCalledWith('TURN_OFF_HEATERS')
     expect(ctx.sendGcode.mock.invocationCallOrder[0]).toBeLessThan(ctx.hostShutdown.mock.invocationCallOrder[0])
   })
@@ -924,17 +946,17 @@ describe('not known is never at rest', () => {
     expect(method === 'shutDown' ? ctx.hostShutdown : ctx.hostReboot).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['restartPrinter', 'shutDown'])('%s on a printer that checks itself asks the printer, with no such line', async method => {
+  it.each(['restartPrinter', 'shutDown'])('KAN-15200: %s on a printer that checks itself says so too, then asks the printer', async method => {
     const ctx = page()
     Object.assign(ctx, { unknownNow: true, klippyReady: false, heatUnknown: true })
     await ctx[method]()
-    expect(question(ctx)).not.toContain(RESTART_WORDS.unseen)
+    expect(question(ctx)).toContain(RESTART_WORDS.unseen)
     expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
   })
 
   it('neither row is refused for it', () => {
     const ctx = page()
-    Object.assign(ctx, { unknownNow: true, hostBlocked: () => null, atWork: false, updateHeld: null, hotNow: false })
+    Object.assign(ctx, { unknownNow: true, wayRefusal: () => null, printAtStake: () => false, atWork: false, updateHeld: null, hotNow: false })
     for (const id of ['computer', 'shutdown']) expect(methods.refusal.call(ctx, id)).toBeNull()
   })
 })
@@ -1052,6 +1074,1479 @@ describe('Klipper stopping ends what waits, wherever the stop was pressed', () =
     await ctx.shutDown()
     ctx.printerPrinting = true
     await wait(1_000)
-    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: expect.stringContaining('Not while printing') })
+    expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: RESTART_WORDS.otherPrint })
+  })
+})
+
+describe('KAN-15200: a print is asked about, never refused', () => {
+  const { computed } = (System as unknown as { options: { computed: Record<string, { get: () => unknown }> } }).options
+  const ROWS = ['computer', 'shutdown', 'klipper', 'boards'] as const
+  const STATES = [
+    ['printing', { printerPrinting: true }],
+    ['paused', { printerPaused: true }],
+    ['not known', { printUnknown: true, klippyReady: false }]
+  ] as const
+  const WARNING = printStopWarning('M1_bracket.gcode', 0.43)
+
+  /** The page with the real question and the real refusals. */
+  function real (change: Record<string, unknown> = {}, options: Parameters<typeof page>[0] = {}) {
+    const ctx = page(options)
+    ctx.question = null
+    ctx.refusal = methods.refusal.bind(ctx)
+    ctx.inlineQuestion = methods.inlineQuestion.bind(ctx)
+    ctx.$nextTick = (done: () => void) => done()
+    ctx.$refs = { safeAnswer: { focus: vi.fn() } }
+    ctx.$store = { state: { printer: { printer: { print_stats: { filename: 'M1_bracket.gcode' } } } }, getters: { 'printer/getPrintProgress': 0.43 } }
+    ctx.klippyConnected = true
+    ctx.track = vi.fn()
+    ctx.restartKlippy = vi.fn()
+    ctx.serviceRestartKlipper = vi.fn()
+    ctx.firmwareRestartKlippy = vi.fn()
+    return Object.assign(ctx, change)
+  }
+  const sends = (ctx: any): number => [ctx.$httpClient.post, ctx.hostReboot, ctx.hostShutdown, ctx.restartKlippy, ctx.serviceRestartKlipper, ctx.firmwareRestartKlippy, SocketActions.printerPrintCancel]
+    .reduce((n: number, sent: any) => n + sent.mock.calls.length, 0)
+  /** A yes, once the question has stood long enough to take one. */
+  const yes = (ctx: any) => {
+    vi.advanceTimersByTime(700)
+    ctx.answerQuestion(true)
+  }
+  const changeFile = (ctx: any, filename: string) => { ctx.$store.state.printer.printer.print_stats = { filename } }
+
+  afterEach(() => { hostPower.refusedOn = null })
+
+  it.each(STATES)('no row is refused while %s, busy and hot as it is', (_, state) => {
+    const ctx = real({ ...state, atWork: true, hotNow: true })
+    for (const id of ROWS) expect(methods.refusal.call(ctx, id)).toBeNull()
+  })
+
+  it.each(STATES)('each row asks in the page while %s, the safe button focused, and Esc sends nothing', async (_, state) => {
+    for (const id of ROWS) {
+      const ctx = real({ ...state, atWork: true, hotNow: true })
+      const done = ctx.runRow(id)
+      expect(ctx.question.text).toContain('printUnknown' in state ? UNKNOWN_PRINT_WARNING : WARNING)
+      expect(ctx.question.yes).toBe(id === 'shutdown' ? 'Stop print and shut down' : 'Stop print and restart')
+      expect(ctx.$refs.safeAnswer.focus).toHaveBeenCalledTimes(1)
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await done
+      expect(ctx.question).toBeNull()
+      expect(sends(ctx)).toBe(0)
+      expect(ctx.$confirm).not.toHaveBeenCalled()
+    }
+  })
+
+  it('names the pause in the title, and does not say "during the print"', async () => {
+    const ctx = real({ printerPaused: true })
+    const done = ctx.runRow('computer')
+    expect(ctx.question).toMatchObject({ title: 'Restart Walnut while a print is paused?', no: 'Keep the print' })
+    ctx.answerQuestion(false)
+    await done
+  })
+
+  it('has the hotend\'s line in the question to shut down', async () => {
+    const ctx = real({ printerPrinting: true })
+    const heater = { name: 'extruder', temperature: 24, target: 0 }
+    ctx.$store.state.printer.printer.extruder = heater
+    ctx.$store.state.socket = { stalled: false }
+    ctx.$store.getters['printer/getHeaters'] = [heater]
+    const done = ctx.runRow('shutdown')
+    expect(ctx.question.title).toBe('Shut down Walnut during the print?')
+    expect(ctx.question.text).toContain('Hotend is 24 °C: safe to shut down.')
+    ctx.answerQuestion(false)
+    await done
+  })
+
+  it.each(ROWS)('%s: a yes sends exactly once, and a second press while the question stands does nothing', async id => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow(id)
+    const question = ctx.question
+    await ctx.runRow(id)
+    await ctx.runRow(id === 'boards' ? 'klipper' : 'boards')
+    expect(ctx.question).toBe(question)
+    yes(ctx)
+    yes(ctx)
+    await done
+    expect(sends(ctx)).toBe(1)
+  })
+
+  it.each(ROWS)('%s: a press on the stop under the question sends nothing', async id => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow(id)
+    ctx.stopCount = 1
+    yes(ctx)
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+
+  it.each(ROWS)('%s: another printer opened under the question takes the question away', async id => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow(id)
+    openBoxwood(ctx)
+    expect(ctx.question).toBeNull()
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+
+  it.each(ROWS)('%s: another print on the printer by the time of the yes: nothing is sent', async id => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow(id)
+    changeFile(ctx, 'other.gcode')
+    yes(ctx)
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+
+  it.each(['computer', 'shutdown'] as const)('%s: a print that starts under the plain question calls it off', async id => {
+    const said = vi.spyOn(EventBus.bus, '$emit')
+    const ctx = real()
+    const done = ctx.runRow(id)
+    ctx.printerPrinting = true
+    yes(ctx)
+    await done
+    expect(sends(ctx)).toBe(0)
+    expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: RESTART_WORDS.startedSomething }))
+  })
+
+  it.each(['computer', 'shutdown'] as const)('%s: a print that ended under the question does not hold it back, hot and busy as the printer is', async id => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow(id)
+    Object.assign(ctx, { printerPrinting: false, atWork: true, hotNow: true })
+    yes(ctx)
+    await done
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+    expect(SocketActions.printerPrintCancel).not.toHaveBeenCalled()
+  })
+
+  it.each([[2999, 1], [3001, 0]])('a yes acted on %i ms later: %i sends', async (later, expected) => {
+    const late = () => vi.advanceTimersByTime(later)
+    for (const id of ROWS) {
+      const said = vi.spyOn(EventBus.bus, '$emit')
+      vi.mocked(SocketActions.printerPrintCancel).mockClear()
+      const ctx = real({ printerPrinting: true })
+      // The first look after the yes takes this long.
+      let answered = false
+      const printNow = ctx.printNow
+      const wayRefusal = ctx.wayRefusal
+      if (id === 'klipper' || id === 'boards') ctx.printNow = () => { if (answered) { answered = false; late() } return printNow() }
+      else ctx.wayRefusal = () => { if (answered) { answered = false; late() } return wayRefusal() }
+      const done = ctx.runRow(id)
+      answered = true
+      yes(ctx)
+      await done
+      expect(sends(ctx) - (id === 'shutdown' ? ctx.$httpClient.post.mock.calls.length : 0)).toBe(expected)
+      if (!expected) expect(said).toHaveBeenCalledWith('flashMessage', expect.objectContaining({ text: ANSWER_TOO_LATE }))
+      ctx.untrack('shutdown')
+      said.mockRestore()
+    }
+  })
+
+  describe('Shut down during a print', () => {
+    async function stopping () {
+      const ctx = real({ printerPrinting: true, atWork: true })
+      const done = ctx.runRow('shutdown')
+      yes(ctx)
+      await done
+      expect(SocketActions.printerPrintCancel).toHaveBeenCalledTimes(1)
+      expect(ctx.runs.shutdown).toMatchObject({ phase: 'cooling', line: RESTART_WORDS.coolingBusyLine })
+      return ctx
+    }
+
+    it('cancels the print, waits while it still shows, then shuts down', async () => {
+      const ctx = await stopping()
+      await wait(5_000)
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+      expect(ctx.runs.shutdown.phase).toBe('cooling')
+      Object.assign(ctx, { printerPrinting: false, atWork: false })
+      await wait(2_000)
+      expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+    })
+
+    it('is called off by another file', async () => {
+      const ctx = await stopping()
+      changeFile(ctx, 'other.gcode')
+      await wait(1_000)
+      expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: RESTART_WORDS.cancelledNotOff('Walnut') })
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    })
+
+    it('is called off by a print that starts after the cancel took effect', async () => {
+      const ctx = await stopping()
+      ctx.printerPrinting = false
+      await wait(1_000)
+      ctx.printerPrinting = true
+      await wait(1_000)
+      expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: RESTART_WORDS.cancelledNotOff('Walnut') })
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    })
+
+    it('is called off when the way to the printer is refused meanwhile', async () => {
+      const ctx = await stopping()
+      ctx.hostRefusedHere = true
+      ctx.$store.state.config = { apiUrl: AT }
+      await wait(1_000)
+      expect(ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: RESTART_WORDS.notOff })
+      expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    })
+  })
+
+  it('knows that a print is not known while Klipper is not ready or says no state, and that a halted Klipper runs none', () => {
+    const unknown = (klippyReady: boolean, state: string, klippyFailure: string | null = null) =>
+      computed.printUnknown.get.call({ klippyReady, klippyFailure, $store: { state: { printer: { printer: { print_stats: { state } } } } } })
+    expect(unknown(false, 'standby')).toBe(true)
+    expect(unknown(true, '')).toBe(true)
+    expect(unknown(true, 'standby')).toBe(false)
+    expect(unknown(false, 'printing', 'Klipper reports shutdown.')).toBe(false)
+  })
+
+  it.each([
+    ['the way is not from here', { hostWay: 'not-here' }, 'computer'],
+    ['the way is not from here', { hostWay: 'not-here' }, 'shutdown'],
+    ['the printer refused it here', { hostRefusedHere: true }, 'computer'],
+    ['the printer refused it here', { hostRefusedHere: true }, 'shutdown'],
+    ['an update installs', { updateHeld: 'installing' }, 'computer']
+  ] as const)('still refuses when %s (%#)', (_, change, id) => {
+    const ctx = real(change)
+    ctx.$store.state.config = { apiUrl: AT }
+    expect(methods.refusal.call(ctx, id)).toBeTruthy()
+  })
+
+  it.each([
+    ['the way is not from here', { hostWay: 'not-here' }],
+    ['the printer refused it here', { hostRefusedHere: true }],
+    ['an update installs', { updateHeld: 'installing' }]
+  ])('still refuses during a print when %s', (_, change) => {
+    const ctx = real({ printerPrinting: true, ...change })
+    ctx.$store.state.config = { apiUrl: AT }
+    expect(methods.refusal.call(ctx, 'computer')).toBeTruthy()
+  })
+
+  const HOT_LINE = hotRestartLine(210)
+
+  it.each([
+    ['it is busy with no print', { atWork: true }, 'computer', BUSY_WARNING],
+    ['it is busy with no print', { atWork: true }, 'shutdown', BUSY_WARNING],
+    ['it is busy and hot with no print', { atWork: true, hotendTemp: 210 }, 'shutdown', BUSY_COOLING_WARNING],
+    ['it is hot with no print', { hotendTemp: 210 }, 'computer', HOT_LINE],
+    ['its heat is not seen', { unknownNow: true }, 'computer', RESTART_WORDS.unseen],
+    ['its heat is not seen', { unknownNow: true }, 'shutdown', RESTART_WORDS.unseen]
+  ] as const)('KAN-15200: asks when %s, in words (%#)', async (_, change, id, words) => {
+    const ctx = real(change)
+    expect(methods.refusal.call(ctx, id)).toBeNull()
+    const done = ctx.runRow(id)
+    expect(ctx.question.text).toContain(words)
+    expect(ctx.$refs.safeAnswer.focus).toHaveBeenCalledTimes(1)
+    ctx.answerQuestion(false)
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+
+  it('KAN-15200: a hot, busy printer that has cooled by the yes is still not switched off before it has finished', async () => {
+    const ctx = real({ atWork: true, hotendTemp: 210 })
+    const done = ctx.runRow('shutdown')
+    ctx.hotendTemp = 24
+    yes(ctx)
+    await done
+    await wait(5_000)
+    expect(ctx.$httpClient.post).not.toHaveBeenCalled()
+    ctx.atWork = false
+    await wait(2_000)
+    expect(ctx.$httpClient.post).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(ROWS)('KAN-15200: %s: two presses on the yes 200 ms apart, as the question appears, send nothing', async id => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow(id)
+    ctx.answerQuestion(true)
+    vi.advanceTimersByTime(200)
+    ctx.answerQuestion(true)
+    expect(ctx.question).not.toBeNull()
+    expect(sends(ctx)).toBe(0)
+    ctx.answerQuestion(false)
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+
+  it('KAN-15200: the yes at 700 ms sends once', async () => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow('computer')
+    yes(ctx)
+    await done
+    expect(ctx.question).toBeNull()
+    expect(sends(ctx)).toBe(1)
+  })
+
+  it('KAN-15200: a key held down on the yes does nothing', async () => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow('computer')
+    vi.advanceTimersByTime(700)
+    const held = { repeat: true, preventDefault: vi.fn() }
+    ctx.onYesKey(held)
+    expect(held.preventDefault).toHaveBeenCalled()
+    const first = { repeat: false, preventDefault: vi.fn() }
+    ctx.onYesKey(first)
+    expect(first.preventDefault).not.toHaveBeenCalled()
+    expect(ctx.question).not.toBeNull()
+    ctx.answerQuestion(false)
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+})
+
+/**
+ * The page over a store with the shape of the real one: what it knows of the printer goes through its own getters and the
+ * store's, so a test only says what the printer reports.
+ */
+describe('KAN-15200: a yes is for what its question said', () => {
+  const { computed, watch } = (System as unknown as { options: { computed: Record<string, { get: () => unknown }>, watch: Record<string, unknown> } }).options
+  const ROWS = ['computer', 'shutdown', 'klipper', 'boards'] as const
+  const HOST = ['computer', 'shutdown'] as const
+  type Row = typeof ROWS[number]
+
+  function printerPage (options: Parameters<typeof page>[0] = { checksItself: false }) {
+    const printer: any = {
+      readingsStale: false,
+      info: {},
+      webhooks: {},
+      heaters: { available_heaters: ['extruder', 'heater_bed'] },
+      extruder: { temperature: 24, target: 0 },
+      heater_bed: { temperature: 24, target: 0 },
+      idle_timeout: { state: 'Ready' },
+      print_stats: { state: 'standby', filename: '' }
+    }
+    const info: any = { klippy_state: 'ready', klippy_connected: true }
+    const socket = { open: true, stalled: false }
+    const ctx = page(options)
+    const store: any = printerGetters
+    ctx.$store = {
+      state: { printer: { printer }, server: { info }, socket, config: { apiUrl: AT } },
+      getters: {
+        'printer/getPrintProgress': 0.43,
+        'printer/getKlippyStateMessage': '',
+        get 'printer/getHeaters' () { return ['extruder', 'heater_bed'].map(name => ({ name, key: name, prettyName: name, ...printer[name] })) }
+      }
+    }
+    const reads: Record<string, () => unknown> = {
+      klippyReady: () => store.getKlippyReady(null, null, null, { 'server/getInfo': info }),
+      printerState: () => store.getPrinterState({ printer }),
+      printerPrinting: () => ctx.printerState === 'printing',
+      printerPaused: () => ctx.printerState === 'paused'
+    }
+    for (const name of ['printUnknown', 'atWork', 'hotNow', 'heatUnknown', 'unknownNow', 'hotendTemp', 'klippyFailure', 'updateNow', 'updateWriting', 'notReporting']) reads[name] = () => computed[name]?.get.call(ctx)
+    for (const name of Object.keys(reads)) Object.defineProperty(ctx, name, { get: reads[name], configurable: true })
+    Object.assign(ctx, {
+      question: null,
+      movedAt: -Infinity,
+      updateHeld: null,
+      refusal: methods.refusal.bind(ctx),
+      inlineQuestion: methods.inlineQuestion.bind(ctx),
+      $nextTick: (done: () => void) => done(),
+      $refs: { safeAnswer: { focus: vi.fn() } },
+      klippyConnected: true,
+      track: vi.fn(),
+      restartKlippy: vi.fn(),
+      firmwareRestartKlippy: vi.fn(),
+      serviceRestartByName: vi.fn(),
+      serviceStopByName: vi.fn(),
+      moonrakerServiceName: 'moonraker'
+    })
+    const reports = (status: Record<string, object>) => { for (const key in status) printer[key] = { ...printer[key], ...status[key] } }
+    return { ctx, printer, info, socket, reports }
+  }
+
+  const PRINT = (filename = 'a.gcode', total_duration = 600) => ({
+    print_stats: { state: 'printing', filename, total_duration },
+    idle_timeout: { state: 'Printing' },
+    extruder: { temperature: 220, target: 220 },
+    heater_bed: { temperature: 60, target: 60 }
+  })
+  const OVER = { print_stats: { state: 'complete' }, idle_timeout: { state: 'Ready' } }
+  const MOVES = { idle_timeout: { state: 'Printing' } }
+  const HEATS = { extruder: { temperature: 31, target: 230 } }
+  const HOT = { extruder: { temperature: 230, target: 0 } }
+  const LOADS = { ...MOVES, extruder: { temperature: 230, target: 230 } }
+
+  let said: { mock: { calls: any[][] } }
+  const words = () => said.mock.calls.filter(call => call[0] === 'flashMessage').map(call => call[1].text)
+  beforeEach(() => { said = vi.spyOn(EventBus.bus, '$emit') as any })
+  afterEach(() => { Object.assign(updateWatch, { printer: '', answered: false, problem: null, status: null }) })
+
+  /** The yes, a while after the question came up. */
+  const yes = (ctx: any, after = 5000) => {
+    vi.advanceTimersByTime(after)
+    ctx.lastLookAt = Date.now()
+    ctx.answerQuestion(true)
+  }
+  const cancels = () => vi.mocked(SocketActions.printerPrintCancel).mock.calls.length
+  /** Everything that could have gone to the printer. */
+  const sent = (ctx: any) => [ctx.hostReboot, ctx.hostShutdown, ctx.restartKlippy, ctx.firmwareRestartKlippy, ctx.$httpClient.post, ctx.sendGcode, ctx.serviceRestartByName, ctx.serviceStopByName]
+    .reduce((n: number, way: any) => n + way.mock.calls.length, cancels())
+  /** The question of `row`, what happens under it, then the yes. */
+  async function under (row: Row, p: ReturnType<typeof printerPage>, happens: () => void, after?: number) {
+    const done = p.ctx.runRow(row)
+    const question = p.ctx.question
+    happens()
+    yes(p.ctx, after)
+    await done
+    return question
+  }
+
+  describe('what began under the question and it did not say', () => {
+    it.each(HOST.flatMap(row => ([
+      ['a macro moves', MOVES], ['a heater is set', HEATS], ['the nozzle is hot', HOT], ['filament is loaded', LOADS], ['a print starts', PRINT()]
+    ] as const).map(([what, status]) => [row, what, status] as const)))('%s, asked of a printer at rest: %s, so nothing is sent, and it says so', async (row, _, status) => {
+      const p = printerPage()
+      await under(row, p, () => p.reports(status))
+      expect(sent(p.ctx)).toBe(0)
+      expect(p.ctx.runs).toEqual({})
+      expect(words()).toEqual(['The printer started something, so nothing was sent. Press it again.'])
+    })
+
+    it.each(['klipper', 'boards'] as const)('%s, asked of a warm bed: the nozzle is heated for a filament change, so nothing is sent', async row => {
+      const p = printerPage()
+      p.reports({ heater_bed: { temperature: 60, target: 60 } })
+      await under(row, p, () => p.reports(HOT))
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.startedSomething])
+    })
+
+    it.each(HOST)('%s: what the question did say is no reason to hold it back', async row => {
+      for (const status of [MOVES, HEATS, HOT, LOADS]) {
+        const p = printerPage()
+        p.reports(status)
+        const question = await under(row, p, () => {})
+        if (status === HEATS && row === 'computer') expect(question.text).toContain('The heaters are on. They turn off.')
+        expect(words()).toEqual([])
+        expect(sent(p.ctx) + (p.ctx.runs.shutdown ? 1 : 0)).toBeGreaterThan(0)
+        p.ctx.untrack('shutdown')
+      }
+    })
+
+    it.each(ROWS)('%s: a print that ended under its question is less than was said, so the yes counts and no cancel goes out', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under(row, p, () => p.reports(OVER))
+      expect(words()).toEqual([])
+      expect(cancels()).toBe(0)
+      if (row === 'shutdown') expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+      else expect(sent(p.ctx)).toBe(1)
+      p.ctx.untrack('shutdown')
+    })
+  })
+
+  describe('a Klipper that has halted', () => {
+    it.each(['paused', 'printing'])('in the middle of a print that is still held as "%s": Shut down says that the heat is not seen, cancels nothing, and switches off', async state => {
+      const p = printerPage()
+      p.reports({ ...PRINT(), print_stats: { state, filename: 'a.gcode' } })
+      p.info.klippy_state = 'shutdown'
+      p.printer.readingsStale = true
+      const question = await under('shutdown', p, () => {})
+      expect(question.title).toBe('Shut down Walnut?')
+      expect(question.text).toContain(RESTART_WORDS.unseen)
+      expect(question.text).not.toContain('stops')
+      expect(cancels()).toBe(0)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+      expect(p.ctx.runs.shutdown.title).toBe(RESTART_WORDS.sentOff)
+    })
+
+    it('with no print state at all, as on a page opened afterwards: the same', async () => {
+      const p = printerPage()
+      Object.assign(p.printer, { print_stats: {}, idle_timeout: {}, readingsStale: true })
+      p.info.klippy_state = 'shutdown'
+      const question = await under('shutdown', p, () => {})
+      expect(question.title).toBe('Shut down Walnut?')
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('Restart asks nothing about a print, and a restart of its service is not asked about either', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.info.klippy_state = 'shutdown'
+      p.printer.readingsStale = true
+      const question = await under('computer', p, () => {})
+      expect(question.title).toBe('Restart Walnut?')
+      expect(p.ctx.hostReboot).toHaveBeenCalledTimes(1)
+      await p.ctx.restart('klipper')
+      expect(p.ctx.question).toBeNull()
+      expect(p.ctx.serviceRestartByName).toHaveBeenCalledWith('klipper')
+    })
+  })
+
+  describe('a connection that is not the one the question was asked over', () => {
+    it.each(ROWS)('%s: it is lost under the question, which is answered with no, in words', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const done = p.ctx.runRow(row)
+      expect(watch.socketConnected).toBeTruthy()
+      p.ctx.socketConnected = false
+      p.ctx.onSocketConnected(false)
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unreachable('Walnut')])
+    })
+
+    it.each(ROWS)('%s: it came back and what is held is still from before: a print is not known, so nothing is sent', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under(row, p, () => { p.printer.readingsStale = true })
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unseenNow])
+    })
+
+    it.each(ROWS)('%s: Klipper is no longer known at the yes', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under(row, p, () => { p.info.klippy_state = undefined })
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unseenNow])
+    })
+
+    it('held readings from before count as not known when the question is asked, too', () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.printer.readingsStale = true
+      p.ctx.runRow('computer')
+      expect(p.ctx.question.text).toContain(UNKNOWN_PRINT_WARNING)
+      p.ctx.answerQuestion(false)
+    })
+
+    it('another printer is opened: the question goes, and the page says that nothing was sent to the first', async () => {
+      const p = printerPage()
+      const done = p.ctx.runRow('computer')
+      p.ctx.printerName = 'Boxwood'
+      openBoxwood(p.ctx)
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual(['You switched to Boxwood, so nothing was sent to Walnut.'])
+    })
+
+    it.each([
+      ['with its printer lost', (ctx: any) => { ctx.socketConnected = false }, RESTART_WORDS.unreachable('Walnut')],
+      ['for another printer, whose name in addresses is not known yet', (ctx: any) => { ctx.way = 'boxwood over http'; ctx.printerName = 'Boxwood'; open.slug = null }, RESTART_WORDS.notSent('Walnut', 'Boxwood')],
+      ['by hand', () => {}, 'The page closed, so nothing was sent.']
+    ])('the page goes with a question on it, %s: said, and nothing is sent', async (_, happens, line) => {
+      const p = printerPage()
+      const done = p.ctx.runRow('computer')
+      happens(p.ctx)
+      ;(System as any).options.beforeDestroy.at(-1).call(p.ctx)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([line])
+    })
+
+    it.each(ROWS)('%s: a yes into a line on which nothing arrives any more is not sent', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under(row, p, () => { p.socket.stalled = true })
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unreachable('Walnut')])
+    })
+
+    it('a Klipper restart that asks nothing is not sent into such a line either', async () => {
+      const p = printerPage()
+      p.socket.stalled = true
+      await p.ctx.runRow('klipper')
+      await p.ctx.restart('klipper')
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unreachable('Walnut'), RESTART_WORDS.unreachable('Walnut')])
+    })
+
+    it('while a hot printer cools, nothing goes out on a silent line, and it goes on when the printer is heard again', async () => {
+      const p = printerPage()
+      p.reports(HOT)
+      await under('shutdown', p, () => {})
+      p.reports({ extruder: { temperature: 24 } })
+      p.socket.stalled = true
+      await wait(5_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(p.ctx.runs.shutdown.line).toBe(RESTART_WORDS.coolingUnreadable('Walnut'))
+      p.socket.stalled = false
+      await wait(1_000)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('after the print was told to stop', () => {
+    async function told () {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under('shutdown', p, () => {})
+      expect(cancels()).toBe(1)
+      return p
+    }
+
+    const CANT_TELL = "Control can't tell whether the print has stopped. Walnut wasn't shut down. Look at the printer."
+
+    it.each([
+      ['the printer is lost with it', (p: any) => { p.ctx.socketConnected = false }, CANT_TELL],
+      ['the way to it changes', (p: any) => { p.ctx.target = 'walnut over Bluetooth' }, CANT_TELL],
+      ['another print is on it', (p: any) => p.reports(PRINT('b.gcode')), "The print was told to stop. Walnut wasn't shut down."]
+    ])('%s: it does not say that nothing was sent, nor more than it knows', async (_, happens, line) => {
+      const p = await told()
+      happens(p)
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line })
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+
+    it('the print was seen to end, then the printer is lost: that is known', async () => {
+      const p = await told()
+      p.reports(OVER)
+      await wait(1_000)
+      p.ctx.socketConnected = false
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown.line).toBe("The print was told to stop. Walnut wasn't shut down.")
+    })
+
+    it('another printer is opened: the same', async () => {
+      const p = await told()
+      openBoxwood(p.ctx)
+      expect(words()).toEqual([CANT_TELL])
+    })
+
+    it('with no print, heaters that were told to turn off are not "nothing"', async () => {
+      const p = printerPage()
+      p.reports({ extruder: { temperature: 230, target: 230 } })
+      await under('shutdown', p, () => {})
+      expect(p.ctx.sendGcode).toHaveBeenCalledWith('TURN_OFF_HEATERS')
+      p.ctx.socketConnected = false
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', line: "The heaters were told to turn off. Walnut wasn't shut down. Look at the printer." })
+    })
+
+    it('the print goes on: after half a minute it says so, and nothing goes off when that print ends', async () => {
+      const p = await told()
+      await wait(29_000)
+      expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+      await wait(3_000)
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: "The print hasn't stopped. Look at the printer." })
+      p.reports({ ...OVER, extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 24, target: 0 } })
+      await wait(60_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('a stop under the question, whoever pressed it', () => {
+    it.each(ROWS)('%s: nothing is sent, and it says so', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under(row, p, () => {
+        hearsShutdown()
+        p.info.klippy_state = 'shutdown'
+        p.printer.readingsStale = true
+      })
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toHaveLength(1)
+      expect(words()[0]).toContain('Walnut has stopped')
+    })
+
+    it('ends the questions about a service, too', async () => {
+      for (const asks of [(ctx: any) => ctx.restart('klipper'), (ctx: any) => ctx.stop('timelapse')]) {
+        vi.mocked(EventBus.bus.$emit).mockClear()
+        const p = printerPage()
+        p.reports(PRINT())
+        const done = asks(p.ctx)
+        hearsShutdown()
+        yes(p.ctx)
+        await done
+        expect(sent(p.ctx)).toBe(0)
+        expect(words()).toEqual([RESTART_WORDS.hasStopped('Walnut')])
+      }
+    })
+  })
+
+  describe('when a press counts', () => {
+    /** A press: when the finger did it, and when a busy page gets to it. */
+    const press = (ctx: any, at: number) => ctx.answerQuestion(true, { timeStamp: at })
+
+    it('a clock that is set back does not leave the yes dead', async () => {
+      const p = printerPage()
+      const done = p.ctx.runRow('computer')
+      vi.setSystemTime(Date.now() - 3_600_000)
+      yes(p.ctx)
+      await done
+      expect(p.ctx.hostReboot).toHaveBeenCalledTimes(1)
+    })
+
+    it('a second press made 200 ms after the question came up is none, however late a busy page gets to it', async () => {
+      const p = printerPage()
+      const done = p.ctx.runRow('computer')
+      const shown = performance.now()
+      vi.advanceTimersByTime(1500)
+      press(p.ctx, shown + 200)
+      expect(p.ctx.question).not.toBeNull()
+      press(p.ctx, shown + 700)
+      await done
+      expect(p.ctx.hostReboot).toHaveBeenCalledTimes(1)
+    })
+
+    it('a press that waited more than 3 s on a busy page is not acted on, for a service as well, and it says so', async () => {
+      for (const asks of [(ctx: any) => ctx.runRow('computer'), (ctx: any) => ctx.stop('timelapse')]) {
+        vi.mocked(EventBus.bus.$emit).mockClear()
+        const p = printerPage()
+        const done = asks(p.ctx)
+        const shown = performance.now()
+        vi.advanceTimersByTime(5000)
+        press(p.ctx, shown + 1900)
+        await done
+        expect(sent(p.ctx)).toBe(0)
+        expect(words()).toEqual([ANSWER_TOO_LATE])
+      }
+    })
+  })
+
+  it.each(ROWS)('%s: the same file started again under the question is another print', async row => {
+    for (const ran of [3, 610]) {
+      vi.mocked(EventBus.bus.$emit).mockClear()
+      const p = printerPage()
+      p.reports(PRINT('a.gcode', 600))
+      // Asked for a long time: the new print may even have run longer than the first had.
+      await under(row, p, () => p.reports(PRINT('a.gcode', ran)), 700_000)
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.otherPrint])
+    }
+  })
+
+  it('the same print, further on, is the same print', async () => {
+    const p = printerPage()
+    p.reports(PRINT('a.gcode', 600))
+    await under('computer', p, () => p.reports(PRINT('a.gcode', 640)), 45_000)
+    expect(p.ctx.hostReboot).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['klipper', 'boards'] as const)('%s: a hot nozzle and its fan are named, in a print and without one', status => {
+    for (const reported of [PRINT(), HOT]) {
+      const p = printerPage()
+      p.reports(reported)
+      p.ctx.runRow(status)
+      expect(p.ctx.question.text).toMatch(/The nozzle is still at 2[23]0 °C\. Its cooling fan can stop while Klipper restarts\./)
+      p.ctx.answerQuestion(false)
+    }
+  })
+
+  it('a restart of the Klipper service asks when it is not known whether a print is on', async () => {
+    const p = printerPage()
+    p.info.klippy_state = 'startup'
+    const done = p.ctx.restart('klipper')
+    expect(p.ctx.question.text).toContain(UNKNOWN_PRINT_WARNING)
+    p.ctx.answerQuestion(false)
+    await done
+    expect(sent(p.ctx)).toBe(0)
+  })
+
+  it('a second row while a question stands says one quiet line; a double press on the first says nothing', async () => {
+    const p = printerPage()
+    const done = p.ctx.runRow('computer')
+    vi.advanceTimersByTime(200)
+    await p.ctx.runRow('computer')
+    expect(words()).toEqual([])
+    vi.advanceTimersByTime(1000)
+    await p.ctx.runRow('shutdown')
+    // These two ask nothing on a printer at rest: they would go out at once.
+    await p.ctx.runRow('klipper')
+    await p.ctx.restart('timelapse')
+    await p.ctx.stop('timelapse')
+    expect(words()).toEqual(Array(4).fill('Answer the question first.'))
+    expect(sent(p.ctx)).toBe(0)
+    expect(p.ctx.question.title).toBe('Restart Walnut?')
+    p.ctx.answerQuestion(false)
+    await done
+    expect(sent(p.ctx)).toBe(0)
+  })
+
+  describe('Shut down while an update is being written', () => {
+    const writing = () => Object.assign(updateWatch, { printer: 'walnut', answered: true, problem: null, status: { state: 'installing' } })
+
+    it('asks, says what is lost, and the yes counts', async () => {
+      writing()
+      const p = printerPage()
+      expect(p.ctx.refusal('shutdown')).toBeNull()
+      const question = await under('shutdown', p, () => {})
+      expect(question.text).toContain('An update is being installed. Shutting down stops it, and it has to start again later.')
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('one that began under the question was not said: it asks again, with that sentence, and nothing is sent', async () => {
+      const p = printerPage()
+      const done = p.ctx.runRow('shutdown')
+      expect(p.ctx.question.text).not.toContain('update')
+      writing()
+      yes(p.ctx)
+      await wait(0)
+      expect(p.ctx.question?.text).toContain('An update is being installed. Shutting down stops it, and it has to start again later.')
+      expect(sent(p.ctx)).toBe(0)
+      p.ctx.answerQuestion(false)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+    })
+  })
+
+  it('an update that starts while the printer cools ends the wait, with a word; one that was said does not', async () => {
+    const writing = () => Object.assign(updateWatch, { printer: 'walnut', answered: true, problem: null, status: { state: 'installing' } })
+    const p = printerPage()
+    p.reports(HOT)
+    await under('shutdown', p, () => {})
+    writing()
+    await wait(1_000)
+    expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: "An update has started, so Walnut wasn't shut down. Press Shut down again if you still want to." })
+    p.reports({ extruder: { temperature: 24 } })
+    await wait(10_000)
+    expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+
+    const known = printerPage()
+    known.reports(HOT)
+    await under('shutdown', known, () => {})
+    await wait(1_000)
+    expect(known.ctx.runs.shutdown.phase).toBe('cooling')
+    known.ctx.untrack('shutdown')
+  })
+
+  describe('Shut down while an update is on trial', () => {
+    const trial = () => Object.assign(updateWatch, { printer: 'walnut', answered: true, problem: null, status: { state: 'idle', requires_commit: true } })
+    const LINE = "This update isn't confirmed yet. If you shut down now, Walnut may go back to the old version."
+
+    it('says so, and the yes counts', async () => {
+      trial()
+      const p = printerPage()
+      const question = await under('shutdown', p, () => {})
+      expect(question.text).toContain(LINE)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('that began under the question: it asks again and says so', async () => {
+      const p = printerPage()
+      const done = p.ctx.runRow('shutdown')
+      expect(p.ctx.question.text).not.toContain(LINE)
+      trial()
+      yes(p.ctx)
+      await wait(0)
+      expect(p.ctx.question.text).toContain(LINE)
+      expect(sent(p.ctx)).toBe(0)
+      p.ctx.answerQuestion(false)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+    })
+  })
+
+  it('an update that is found under Restart\'s question: the yes sends nothing, and the page says why', async () => {
+    const p = printerPage()
+    await under('computer', p, () => { p.ctx.updateHeld = 'installing' })
+    expect(sent(p.ctx)).toBe(0)
+    expect(words()).toEqual([RESTART_WORDS.updating])
+  })
+
+  it('the update watch is read anew when a question opens, unless the printer has refused that', async () => {
+    const get = vi.fn(async () => ({ status: 200, data: { state: 'idle' } }))
+    watchUpdates('walnut', get as any)
+    await wait(0)
+    const p = printerPage()
+    p.ctx.runRow('shutdown')
+    expect(get).toHaveBeenCalledTimes(2)
+    p.ctx.answerQuestion(false)
+    await wait(0)
+    updateWatch.problem = { kind: 'refused' }
+    p.ctx.runRow('shutdown')
+    expect(get).toHaveBeenCalledTimes(2)
+    p.ctx.answerQuestion(false)
+    stopWatching()
+  })
+
+  describe('the page stood still under the question', () => {
+    const jump = (ms: number) => vi.setSystemTime(Date.now() + ms)
+
+    it.each(ROWS)('%s: a phone wakes, and the question is called off at the next look', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const done = p.ctx.runRow(row)
+      await wait(3_000)
+      jump(60_000)
+      await wait(1_000)
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual(['The page was asleep, so nothing was sent. Press it again.'])
+    })
+
+    it('a yes that comes before that look is none', async () => {
+      const p = printerPage()
+      p.ctx.isMobileUserAgent = false
+      const done = p.ctx.runRow('computer')
+      await wait(3_000)
+      jump(60_000)
+      p.ctx.answerQuestion(true)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual(['The page was in the background, so nothing was sent. Press it again.'])
+    })
+
+    it('a short stop, or a long look at the question, is no such thing', async () => {
+      const p = printerPage()
+      const done = p.ctx.runRow('computer')
+      await wait(600_000)
+      jump(3_000)
+      p.ctx.answerQuestion(true)
+      await done
+      expect(p.ctx.hostReboot).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+  })
+
+  it('what came before the printer reports by itself is not known yet', () => {
+    const p = printerPage()
+    Object.assign(p.socket, { acceptingNotifications: false })
+    p.reports({ extruder: { temperature: 210, target: 0 } })
+    p.ctx.runRow('computer')
+    expect(p.ctx.question.text).toContain(UNKNOWN_PRINT_WARNING)
+    expect(p.ctx.question.text).toContain(RESTART_WORDS.unseen)
+    expect(p.ctx.question.text).not.toContain('210')
+    p.ctx.answerQuestion(false)
+  })
+
+  it.each(['klipper', 'boards'] as const)('%s: a heat that can no longer be read at the yes sends nothing', async row => {
+    for (const status of [PRINT(), MOVES]) {
+      vi.mocked(EventBus.bus.$emit).mockClear()
+      const p = printerPage()
+      p.reports(status)
+      await under(row, p, () => { p.printer.heater_bed = {} })
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unseenNow])
+    }
+  })
+
+  describe('"Shut down now" on a printer that is only hot', () => {
+    async function hotWait () {
+      const p = printerPage()
+      p.reports(HOT)
+      await under('shutdown', p, () => {})
+      expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+      return p
+    }
+
+    it('asks once more, names the nozzle and its fan, and does not call it busy', async () => {
+      const p = await hotWait()
+      const done = p.ctx.shutdownNow()
+      expect(p.ctx.question?.text).toBe('The nozzle is still at 230 °C. Its cooling fan can stop when the printer shuts down.')
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      yes(p.ctx)
+      await done
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes off by itself once it is cool, and asks nothing for that', async () => {
+      const p = await hotWait()
+      p.reports({ extruder: { temperature: 24 } })
+      await wait(1_000)
+      expect(p.ctx.question).toBeNull()
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('a press where the rows have just moved', () => {
+    /** What the page tells of its rows, and what it does when that changes. */
+    const rows = (ctx: any) => (computed.rowsNow as any).get.call(ctx)
+    const press = (at: number) => ({ timeStamp: at })
+
+    it('takes none for 600 ms, by the time it was made, then takes one', () => {
+      const p = printerPage()
+      vi.advanceTimersByTime(5_000)
+      expect(p.ctx.aimed(press(performance.now()))).toBe(true)
+      p.ctx.onRowsMoved()
+      const moved = performance.now()
+      vi.advanceTimersByTime(5_000)
+      // A busy page gets to them late.
+      expect(p.ctx.aimed(press(moved - 50))).toBe(false)
+      expect(p.ctx.aimed(press(moved + 200))).toBe(false)
+      expect(p.ctx.aimed(press(moved + 700))).toBe(true)
+    })
+
+    it('they move when a question comes or goes, a line comes or changes, and Advanced opens; not with each degree', async () => {
+      const p = printerPage()
+      Object.defineProperty(p.ctx, 'layout', { get: () => computed.layout.get.call({ canControlHost: true }) })
+      p.ctx.advancedOpen = false
+      const seen = [rows(p.ctx)]
+      const moved = () => { seen.push(rows(p.ctx)); return seen.at(-1) !== seen.at(-2) }
+      p.reports(HOT)
+      expect(moved()).toBe(false)
+      const done = p.ctx.runRow('shutdown')
+      expect(moved()).toBe(true)
+      yes(p.ctx)
+      expect(moved()).toBe(true)
+      await done
+      expect(moved()).toBe(true)
+      p.reports({ extruder: { temperature: 180 } })
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown.title).toContain('180')
+      expect(moved()).toBe(false)
+      p.ctx.advancedOpen = true
+      expect(moved()).toBe(true)
+      p.ctx.untrack('shutdown')
+    })
+  })
+
+  describe('a shut down that waits, and a change of mind', () => {
+    async function hotWait () {
+      const p = printerPage()
+      p.reports(HOT)
+      await under('shutdown', p, () => {})
+      return p
+    }
+    const COLD = { extruder: { temperature: 24, target: 0 } }
+
+    it('nothing goes off while another question stands; on its no the wait goes on', async () => {
+      const p = await hotWait()
+      const done = p.ctx.runRow('computer')
+      p.reports(COLD)
+      await wait(5_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.answerQuestion(false)
+      await done
+      await wait(1_000)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([true, false])('the yes to Restart ends the wait first, whether the restart is taken or not (%s)', async taken => {
+      const p = await hotWait()
+      if (!taken) p.ctx.hostReboot = vi.fn((refused: any) => refused({ code: 403 }))
+      const done = p.ctx.runRow('computer')
+      yes(p.ctx)
+      await done
+      expect(p.ctx.hostReboot).toHaveBeenCalledTimes(1)
+      expect(p.ctx.coolingFor).toBeNull()
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: "You chose Restart, so Walnut wasn't shut down." })
+      p.reports(COLD)
+      await wait(60_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+
+    it('"Keep it on" calls the wait off', async () => {
+      const p = await hotWait()
+      p.ctx.keepItOn()
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: 'You called it off, so Walnut stays on.' })
+      p.reports(COLD)
+      await wait(60_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+    })
+
+    it('takes "Shut down now?" with it, without another word', async () => {
+      const p = await hotWait()
+      const done = p.ctx.shutdownNow()
+      p.ctx.keepItOn()
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(words()).toEqual([])
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(p.ctx.runs.shutdown.line).toBe(RESTART_WORDS.calledOff('Walnut'))
+    })
+
+    it('a printer that was asked already may be going off: it says that', async () => {
+      const p = await hotWait()
+      p.ctx.shutdownAsking = true
+      p.ctx.keepItOn()
+      expect(p.ctx.runs.shutdown.line).toBe(RESTART_WORDS.askedAlready('Walnut'))
+    })
+  })
+
+  it('a heater that is set again while the printer cools ends the wait, with a word', async () => {
+    const p = printerPage()
+    p.reports({ extruder: { temperature: 230, target: 230 } })
+    await under('shutdown', p, () => {})
+    // Told to turn off, it still shows as set for a moment: that is no change of mind.
+    await wait(2_000)
+    expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+    p.reports({ extruder: { temperature: 200, target: 0 } })
+    await wait(1_000)
+    p.reports({ extruder: { temperature: 200, target: 230 } })
+    await wait(1_000)
+    expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: "A heater was set again, so Walnut wasn't shut down. Press Shut down again if you still want to." })
+    p.reports({ extruder: { temperature: 24, target: 0 } })
+    await wait(60_000)
+    expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+  })
+
+  it('what a print that was told to stop still heats is not that', async () => {
+    const p = printerPage()
+    p.reports({ ...PRINT(), extruder: { temperature: 40, target: 0 }, heater_bed: { temperature: 60, target: 0 } })
+    await under('shutdown', p, () => {})
+    await wait(1_000)
+    p.reports({ extruder: { temperature: 60, target: 220 } })
+    await wait(1_000)
+    expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+    p.ctx.untrack('shutdown')
+  })
+
+  describe('what a question to restart or shut down says beforehand', () => {
+    const asked = (row: Row, status: Record<string, object>, change: (p: any) => void = () => {}) => {
+      const p = printerPage()
+      p.reports(status)
+      change(p)
+      p.ctx.runRow(row)
+      const text = p.ctx.question.text as string
+      p.ctx.answerQuestion(false)
+      return text
+    }
+    const KEEP_OPEN = 'Keep this page open until Walnut has shut down.'
+
+    it('to keep the page open, whenever the shut down will wait', () => {
+      for (const status of [PRINT(), HOT, HEATS, LOADS]) expect(asked('shutdown', status)).toContain(KEEP_OPEN)
+      for (const status of [{}, MOVES]) expect(asked('shutdown', status)).not.toContain(KEEP_OPEN)
+      const halted = (p: any) => { p.info.klippy_state = 'shutdown'; p.printer.readingsStale = true }
+      expect(asked('shutdown', PRINT(), halted)).not.toContain(KEEP_OPEN)
+    })
+
+    it.each(HOST)('%s: that the fan can stop, where the heat is not seen', row => {
+      expect(asked(row, PRINT(), p => { p.info.klippy_state = 'shutdown' })).toContain("Control can't see how hot it is. It may still be hot. If it is, its cooling fan can stop.")
+    })
+
+    it.each(['computer', 'klipper', 'boards'] as const)('%s: that the nozzle is being heated, before it is hot', row => {
+      const what = row === 'computer' ? 'the printer' : 'Klipper'
+      const starting = { ...PRINT(), extruder: { temperature: 35, target: 200 } }
+      expect(asked(row, starting)).toContain(`The nozzle is heating to 200 °C. Its cooling fan can stop while ${what} restarts.`)
+      expect(asked(row, HEATS)).toContain('The nozzle is heating to 230 °C.')
+    })
+  })
+
+  it.each([['klipper', 'restartKlippy'], ['boards', 'firmwareRestartKlippy']] as const)('%s asked for from elsewhere always asks here, also at rest, with its row in sight', async (row, sends) => {
+    const p = printerPage()
+    p.ctx.advancedOpen = false
+    askOnSystemPage(row, 'walnut')
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.advancedOpen).toBe(true)
+    expect(p.ctx.question?.text).toBe('Klipper reloads its settings.')
+    expect(p.ctx[sends]).not.toHaveBeenCalled()
+    yes(p.ctx)
+    await wait(0)
+    expect(p.ctx[sends]).toHaveBeenCalledTimes(1)
+  })
+
+  describe('the last look before something goes out', () => {
+    /** The printer answers after `ms`, or never. */
+    const answers = (p: any, ms: number | null) => {
+      p.ctx.lineAnswers = methods.lineAnswers.bind(p.ctx)
+      vi.mocked(SocketActions.serverAnswers).mockImplementation(() => new Promise(resolve => { if (ms !== null) setTimeout(() => resolve({}), ms) }))
+    }
+    afterEach(() => {
+      vi.mocked(SocketActions.serverAnswers).mockReset()
+      stopWatching()
+      // An install that one test followed is none of the next one's.
+      updateWatch.remembered = null
+      localStorage.clear()
+    })
+
+    it.each(ROWS)('%s: a yes into a line that is dead lapses 3 s after the press, and nothing goes out when it comes back', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      answers(p, 5_000)
+      p.ctx.runRow(row)
+      yes(p.ctx)
+      await wait(2_900)
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([])
+      await wait(200)
+      expect(words()).toEqual([RESTART_WORDS.unreachable('Walnut')])
+      await wait(60_000)
+      expect(sent(p.ctx)).toBe(0)
+    })
+
+    it('the 3 s count from the press, not from when a busy page got to it', async () => {
+      const p = printerPage()
+      answers(p, 1_500)
+      p.ctx.runRow('computer')
+      await wait(5_000)
+      p.ctx.answerQuestion(true, { timeStamp: performance.now() - 2_000 })
+      await wait(1_600)
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unreachable('Walnut')])
+    })
+
+    it.each(ROWS)('%s: a line that answers in time gets it, once', async row => {
+      const p = printerPage()
+      p.reports(PRINT())
+      answers(p, 800)
+      p.ctx.runRow(row)
+      yes(p.ctx)
+      await wait(700)
+      expect(sent(p.ctx)).toBe(0)
+      // Pressed again meanwhile: the first press is still on its way.
+      await p.ctx.runRow(row)
+      expect(p.ctx.question).toBeNull()
+      await wait(200)
+      expect(row === 'shutdown' ? cancels() : sent(p.ctx)).toBe(1)
+      p.ctx.untrack('shutdown')
+    })
+
+    it.each(['klipper', 'boards'] as const)('%s at rest asks nothing, but has the same look', async row => {
+      const p = printerPage()
+      answers(p, null)
+      p.ctx.runRow(row)
+      await wait(3_100)
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([RESTART_WORDS.unreachable('Walnut')])
+    })
+
+    it.each([
+      ['a stop is pressed', (p: any) => { p.ctx.stopCount++ }, RESTART_WORDS.stoppedNotSent],
+      ['the printer stops', () => hearsShutdown(), RESTART_WORDS.hasStoppedNotRestarted('Walnut')],
+      ['something starts', (p: any) => p.reports(LOADS), RESTART_WORDS.startedSomething],
+      ['another printer is opened', (p: any) => { p.ctx.printerName = 'Boxwood'; openBoxwood(p.ctx) }, RESTART_WORDS.notSent('Walnut', 'Boxwood')],
+      ['the page is closed', (p: any) => (System as any).options.beforeDestroy.at(-1).call(p.ctx), RESTART_WORDS.pageClosed]
+    ])('between the yes and that answer %s: nothing is sent, in words', async (_, happens, line) => {
+      const p = printerPage()
+      answers(p, 800)
+      p.ctx.runRow('computer')
+      yes(p.ctx)
+      await wait(300)
+      happens(p)
+      await wait(1_000)
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([line])
+    })
+
+    it('a wait that is over sends nothing into a dead line, tries again, and sends once', async () => {
+      const p = printerPage()
+      p.reports(HOT)
+      await under('shutdown', p, () => {})
+      answers(p, null)
+      p.reports({ extruder: { temperature: 24 } })
+      await wait(10_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+      answers(p, 100)
+      await wait(10_000)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    describe('whether an update is being written', () => {
+      const SENTENCE = 'An update is being installed. Shutting down stops it, and it has to start again later.'
+      const INSTALLING = { status: 200, data: { state: 'installing' } }
+      /** What the printer says of it, each time it is asked. */
+      const updates = (...said: Array<object | null>) => {
+        const get = vi.fn(() => {
+          const next = said.length > 1 ? said.shift()! : said[0]
+          return next ? Promise.resolve(next) : new Promise(() => {})
+        })
+        watchUpdates('walnut', get as any)
+        return get
+      }
+      const IDLE = { status: 200, data: { state: 'idle' } }
+      async function cooled (...said: Array<object | null>) {
+        const get = updates(...said)
+        await wait(0)
+        const p = printerPage()
+        p.reports(HOT)
+        await under('shutdown', p, () => {})
+        const before = get.mock.calls.length
+        p.reports({ extruder: { temperature: 24 } })
+        await wait(1_000)
+        expect(get.mock.calls.length).toBeGreaterThan(before)
+        return p
+      }
+
+      it('at the end of the wait it is looked at anew: found, it asks with the sentence; the yes sends', async () => {
+        // On opening the page, at the question, at its yes; then right before the end.
+        const p = await cooled(IDLE, IDLE, IDLE, INSTALLING)
+        expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+        expect(p.ctx.question?.text).toBe(SENTENCE)
+        await wait(5_000)
+        expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+        yes(p.ctx)
+        await wait(0)
+        expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+      })
+
+      it('its no ends the wait, and nothing goes off later', async () => {
+        const p = await cooled(IDLE, IDLE, IDLE, INSTALLING)
+        p.ctx.answerQuestion(false)
+        await wait(60_000)
+        expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+        expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', title: 'Not switched off', line: RESTART_WORDS.updateStarted('Walnut') })
+      })
+
+      it('none: it goes, and nothing more is asked', async () => {
+        const p = await cooled(IDLE)
+        expect(p.ctx.question).toBeNull()
+        expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+      })
+
+      it('a cool printer: found after the yes, it asks again with the sentence', async () => {
+        updates(IDLE, IDLE, INSTALLING)
+        await wait(0)
+        const p = printerPage()
+        p.ctx.runRow('shutdown')
+        await wait(0)
+        expect(p.ctx.question.text).not.toContain(SENTENCE)
+        yes(p.ctx)
+        await wait(0)
+        expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+        expect(p.ctx.question?.text).toContain(SENTENCE)
+        yes(p.ctx)
+        await wait(0)
+        expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+      })
+
+      it('"Shut down now": found after its yes, it asks with the sentence', async () => {
+        updates(IDLE, IDLE, IDLE, IDLE, INSTALLING)
+        await wait(0)
+        const p = printerPage()
+        p.reports(HOT)
+        await under('shutdown', p, () => {})
+        p.ctx.shutdownNow()
+        yes(p.ctx, 700)
+        await wait(0)
+        expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+        expect(p.ctx.question?.text).toBe(SENTENCE)
+        yes(p.ctx, 700)
+        await wait(0)
+        expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+      })
+
+      it('a printer that does not say holds it up for 2 s at the most', async () => {
+        updates(IDLE, null)
+        await wait(0)
+        const p = printerPage()
+        p.ctx.runRow('shutdown')
+        yes(p.ctx)
+        await wait(1_900)
+        expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+        await wait(200)
+        expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+      })
+    })
+  })
+
+  it('what was asked for elsewhere for one printer is dropped when another one is open', () => {
+    const p = printerPage()
+    askOnSystemPage('shutdown', 'boxwood')
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.question).toBeNull()
+    expect(hostPower.asked).toBeNull()
+  })
+
+  describe('"Shut down now" while the printer cools and is busy', () => {
+    async function busyWait () {
+      const p = printerPage()
+      p.reports({ ...MOVES, ...HOT })
+      await under('shutdown', p, () => {})
+      expect(p.ctx.runs.shutdown.phase).toBe('cooling')
+      return p
+    }
+
+    it('asks once more, and the yes switches off', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      expect(p.ctx.question.text).toBe("The printer is busy. What it's doing now stops. The nozzle is still at 230 °C. Its cooling fan can stop when the printer shuts down.")
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      yes(p.ctx)
+      await done
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+      await wait(5_000)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('a no goes on waiting, and nothing goes off under the question', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      p.reports({ extruder: { temperature: 24 }, idle_timeout: { state: 'Ready' } })
+      await wait(5_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.answerQuestion(false)
+      await done
+      await wait(1_000)
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['a print starts', (p: any) => p.reports(PRINT()), RESTART_WORDS.otherPrint],
+      ['the way to the printer changes', (p: any) => { p.ctx.target = 'walnut over Bluetooth' }, RESTART_WORDS.wayChanged('Walnut')],
+      ['the printer stops', () => hearsShutdown(), RESTART_WORDS.hasStoppedNotOff('Walnut')]
+    ])('%s under it: the yes sends nothing, and the row says why', async (_, happens, line) => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      happens(p)
+      await wait(1_000)
+      yes(p.ctx)
+      await done
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'failed', line })
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(p.ctx.sendGcode).not.toHaveBeenCalled()
+    })
+
+    it('the row goes on showing the temperature under it', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      p.reports({ extruder: { temperature: 180 } })
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown.title).toBe('Cooling the hotend: 180 °C')
+      p.reports({ extruder: { temperature: 24 }, idle_timeout: { state: 'Ready' } })
+      await wait(1_000)
+      expect(p.ctx.runs.shutdown).toMatchObject({ phase: 'cooling', title: 'Waiting', line: 'It waits for your answer.' })
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.answerQuestion(false)
+      await done
+      p.ctx.untrack('shutdown')
+    })
+
+    it('a heater is set under it: the wait ends, and the question goes with it, in words', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      p.reports({ extruder: { temperature: 230, target: 230 } })
+      await wait(1_000)
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(words()).toEqual([RESTART_WORDS.heatedAgain('Walnut')])
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      expect(p.ctx.runs.shutdown.phase).toBe('failed')
+    })
+
+    it('a heater is set just before its yes, which it did not say: nothing is sent', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      await wait(700)
+      p.reports({ extruder: { temperature: 230, target: 230 } })
+      p.ctx.answerQuestion(true)
+      await done
+      expect(words()).toEqual([RESTART_WORDS.startedSomething])
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.untrack('shutdown')
+    })
+
+    it('a print that was told to stop and goes on does not end the wait under it: the yes still counts', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under('shutdown', p, () => {})
+      const done = p.ctx.shutdownNow()
+      await wait(40_000)
+      yes(p.ctx)
+      await done
+      expect(p.ctx.hostShutdown).toHaveBeenCalledTimes(1)
+    })
+
+    it('a second press on it asks no second time, and the wait still holds', async () => {
+      const p = await busyWait()
+      const done = p.ctx.shutdownNow()
+      await wait(1_000)
+      await p.ctx.shutdownNow()
+      p.reports({ extruder: { temperature: 24 }, idle_timeout: { state: 'Ready' } })
+      await wait(3_000)
+      expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
+      p.ctx.answerQuestion(false)
+      await done
+      p.ctx.untrack('shutdown')
+    })
+
+    it('after a print was told to stop, no word says that nothing was sent', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      await under('shutdown', p, () => {})
+      const done = p.ctx.shutdownNow()
+      expect(p.ctx.question.title).toBe('Shut down Walnut now?')
+      p.ctx.socketConnected = false
+      p.ctx.onSocketConnected(false)
+      await done
+      await wait(1_000)
+      const line = "Control can't tell whether the print has stopped. Walnut wasn't shut down. Look at the printer."
+      expect(words()).toEqual([line])
+      expect(p.ctx.runs.shutdown.line).toBe(line)
+    })
   })
 })
