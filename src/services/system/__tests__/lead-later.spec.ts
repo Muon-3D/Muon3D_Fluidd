@@ -20,7 +20,7 @@ describe('the way to the System page is loaded at the press (KAN-15204)', () => 
     let arrive = () => {}
     const loading = new Promise<void>(resolve => { arrive = resolve })
     vi.doMock('../lead', async original => { await loading; return await original() })
-    const { leadLater } = await import('../press')
+    const { leadLater } = await import('../lead-later')
     const { hostPower, STOP_PRESSED } = await import('../restart')
     const { noteStopPressed } = await import('@/services/print-start/interrupt')
     const to = router()
@@ -33,7 +33,7 @@ describe('the way to the System page is loaded at the press (KAN-15204)', () => 
   })
 
   it('nothing meanwhile: there, with the request for the System page', async () => {
-    const { leadLater } = await import('../press')
+    const { leadLater } = await import('../lead-later')
     const { hostPower } = await import('../restart')
     const to = router()
     expect(await leadLater(to as unknown as VueRouter, AT, 'boards')).toBe('')
@@ -43,7 +43,8 @@ describe('the way to the System page is loaded at the press (KAN-15204)', () => 
 
   it('a file that cannot be loaded is said: nothing is asked for and the press is let go', async () => {
     vi.doMock('../lead', () => { throw new Error('Failed to fetch dynamically imported module') })
-    const { leadLater, leadPress } = await import('../press')
+    const { leadLater } = await import('../lead-later')
+    const { leadPress } = await import('../press')
     const { hostPower, SYSTEM_NOT_OPENED } = await import('../restart')
     const { noteStopPressed } = await import('@/services/print-start/interrupt')
     const to = router()
