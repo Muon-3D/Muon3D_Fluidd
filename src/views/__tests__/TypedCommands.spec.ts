@@ -534,6 +534,42 @@ describe('KAN-15204: a typed restart and the page change', () => {
     wrapper.destroy()
   })
 
+  it('the way to the System page does not load: says so, keeps the line, asks for and sends nothing', async () => {
+    vi.doMock('@/services/system/lead', () => { throw new Error('Failed to fetch dynamically imported module') })
+    try {
+      const wrapper = show(Console)
+      const push = routed(wrapper)
+      const vm = wrapper.vm as Console
+      await wrapper.setData({ command: 'RESTART' })
+      await vm.send()
+      expect(vm.command).toBe('RESTART')
+      expect(wrapper.find('[role="alert"]').text()).toContain("Control couldn't open the System page. Try again.")
+      expect(push).not.toHaveBeenCalled()
+      expect(asked()).toBeNull()
+      expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+      wrapper.destroy()
+    } finally {
+      vi.doUnmock('@/services/system/lead')
+    }
+  })
+
+  it.each(['M112', 'M112\nRESTART'])('%j stops without waiting for the way to the System page, which could not load', async command => {
+    vi.doMock('@/services/system/lead', () => { throw new Error('Failed to fetch dynamically imported module') })
+    try {
+      const stop = stopEnds({ phase: 'stopped' })
+      const w = show(Console)
+      const push = routed(w)
+      await w.setData({ command })
+      await (w.vm as Console).send()
+      expect(stop).toHaveBeenCalledTimes(1)
+      expect(push).not.toHaveBeenCalled()
+      expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+      w.destroy()
+    } finally {
+      vi.doUnmock('@/services/system/lead')
+    }
+  })
+
   it('through: it counts as taken', async () => {
     const wrapper = show(Console)
     routed(wrapper)

@@ -11,6 +11,8 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { CHECKING_RIGHTS, checkingRightsFor, grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import { SYSTEM_NOT_OPENED } from '@/services/system/restart'
+import type { leadToSystem as LeadToSystem } from '@/services/system/lead'
 
 /** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
 export function commandControlAvailableFor (store: { state: { config?: { apiUrl?: string } }; getters: Record<string, any> }): boolean {
@@ -155,10 +157,19 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
       }
       // The System page asks and sends it, in every state: nothing about the printer is checked here (KAN-15204).
       const target = this.commandTarget
-      // Loaded here, not at the top: the way to the System page reaches the store and the router, and every panel uses this
-      // mixin. Imported at the top, the router's own $route stood in for a page's in their tests, so a change of printer
-      // there went unseen (ManualProbeDialog.spec).
-      const { leadToSystem } = await import('@/services/system/lead')
+      // Loaded here, after the stop above, not at the top: the way to the System page reaches the store and the router, and
+      // every panel uses this mixin. Imported at the top, the router's own $route stood in for a page's in their tests, so a
+      // change of printer there went unseen (ManualProbeDialog.spec). The Console and the panels that lead load it with
+      // their page, so this needs no network.
+      let leadToSystem: typeof LeadToSystem
+      try {
+        ({ leadToSystem } = await import('@/services/system/lead'))
+      } catch {
+        // A page left open over a new version, or no network just then: nothing was asked for, and that is said.
+        this.commandRefusal = SYSTEM_NOT_OPENED
+        return false
+      }
+      // The printer may have changed while it loaded.
       if (target !== this.commandTarget) {
         this.commandRefusal = 'Not sent. The selected printer or account changed. Try again.'
         return false

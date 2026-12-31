@@ -73,6 +73,9 @@ export const ANSWER_TOO_LATE = 'Nothing was sent: the answer came too late. Pres
 export const ANOTHER_PRINTER = 'This is another printer now. Nothing was sent. To restart this one, choose Restart here.'
 
 /** A restart asked for longer ago than the System page waits for it: never asked about late, but said. */
+/** The System page did not open, or the way to it did not load. Here so that the typed-commands mixin can say it without loading that way. */
+export const SYSTEM_NOT_OPENED = "Control couldn't open the System page. Try again."
+
 export const ASKED_TOO_LATE = 'That took too long. Nothing was sent. Choose Restart again.'
 
 /** Said instead of what is lost when it isn't known whether a print is on the printer. */

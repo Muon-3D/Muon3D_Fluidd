@@ -275,6 +275,8 @@ import { chipText, consoleConfig, quickCommandsFor, accountQuickKey, type Consol
 import { cloudState } from '@/services/muon-cloud/state'
 import { knowDevMode, showsErrorDetail } from '@/services/dev-mode/state'
 import { activeSlug } from '@/services/printer-pages'
+// Loaded with this page: a typed restart leads to the System page through it, and needs no network then (KAN-15204).
+import '@/services/system/lead'
 import { CHECKING_RIGHTS } from '@/services/muon-ble/granted-role'
 import { scopedPath } from '@/router/printerPagePaths'
 

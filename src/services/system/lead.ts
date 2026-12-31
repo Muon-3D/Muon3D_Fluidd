@@ -3,11 +3,11 @@ import { scopedPath } from '@/router/printerPagePaths'
 import { cloudState } from '@/services/muon-cloud/state'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { activeSlug } from '@/services/printer-pages'
-import { askOnSystemPage, hostPower, openPrinterKey, type RestartRowId } from './restart'
+import { askOnSystemPage, hostPower, openPrinterKey, SYSTEM_NOT_OPENED, type RestartRowId } from './restart'
+
+export { SYSTEM_NOT_OPENED }
 
 export const WHICH_PRINTER = "Control doesn't know which printer this is yet. Try again in a moment."
-
-export const SYSTEM_NOT_OPENED = "Control couldn't open the System page. Try again."
 
 /** `openPrinterKey` for the printer open now. The page that asks and the System page both build it here. */
 export function openKeyNow (apiUrl: unknown): string | null {
