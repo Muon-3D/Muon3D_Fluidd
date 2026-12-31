@@ -641,6 +641,22 @@ describe('KAN-15328: the Overview console box takes the Console page\'s way', ()
     w.destroy()
   })
 
+  it('the way to the System page does not load: said under the box, the line stays, nothing asked for or sent', async () => {
+    vi.doMock('@/services/system/lead', () => { throw new Error('Failed to fetch dynamically imported module') })
+    try {
+      const { w, push, store, type } = box({ 'printer/getPrinterState': 'printing' })
+      await type('RESTART')
+      expect(w.find('[data-tid="console-widget-refusal"]').text()).toBe("Control couldn't open the System page. Try again.")
+      expect(store.state.console.consoleCommand).toBe('RESTART')
+      expect(push).not.toHaveBeenCalled()
+      expect(asked()).toBeNull()
+      expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+      w.destroy()
+    } finally {
+      vi.doUnmock('@/services/system/lead')
+    }
+  })
+
   it('an ordinary line is sent as before, and the box is emptied', async () => {
     const { w, push, store, type } = box()
     await type('M105')
