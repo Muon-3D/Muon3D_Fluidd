@@ -59,13 +59,17 @@ function reached (start: string): Set<string> {
 describe('KAN-15204: what is not part of the first page', () => {
   const files = reached('src/main.ts')
 
-  it('the walk sees what is there: the app, its page header, the press of a restart and the banner to link a printer', () => {
+  it('the walk sees what is there: the app, its bar and menus, the press of a restart and the banner to link a printer', () => {
     for (const file of [
       'src/App.vue',
       'src/components/layout/AppPageTitle.vue',
       'src/components/control/ControlActions.vue',
       'src/components/layout/QuickActionsMenu.vue',
       'src/components/layout/LinkOfferBanner.vue',
+      'src/components/muon-cloud/CloudAccountMenu.vue',
+      // What shows because a connection is lost or failing is here from the start: nothing could fetch it then.
+      'src/components/layout/BluetoothFallbackBanner.vue',
+      'src/components/muon-cloud/PrinterOpening.vue',
       'src/services/system/press.ts'
     ]) expect(files.has(file), file).toBe(true)
   })
@@ -73,22 +77,21 @@ describe('KAN-15204: what is not part of the first page', () => {
   it.each([
     'src/services/system/lead.ts',
     'src/components/muon-cloud/LinkPrinterDialog.vue',
-    'src/components/files/FilesActions.vue',
-    'src/components/charts/ChartsActions.vue',
-    'src/components/console/ConsoleActions.vue',
-    'src/components/camera/CameraActions.vue',
-    'src/components/jobs/JobsActions.vue',
-    'src/components/timelapse/TimelapseActions.vue',
-    'src/components/gcode-preview/PreviewActions.vue',
-    'src/components/maintenance/MaintenanceActions.vue'
+    'src/components/layout/AppUserMenu.vue',
+    'src/components/settings/auth/UserPasswordDialog.vue',
+    'src/components/settings/PendingChangesDialog.vue'
   ])('%s is fetched when it is used', file => {
     expect(existsSync(join(ROOT, file))).toBe(true)
     expect(files.has(file)).toBe(false)
   })
 
-  it('the list of printers does not bring the dialog to link one', () => {
+  it('the list of printers does not bring the dialogs that a press opens', () => {
     const list = reached('src/views/Printers.vue')
     expect(list.has('src/components/printers/PrintersHeader.vue')).toBe(true)
-    expect(list.has('src/components/muon-cloud/LinkPrinterDialog.vue')).toBe(false)
+    for (const file of [
+      'src/components/muon-cloud/LinkPrinterDialog.vue',
+      'src/components/muon-cloud/CloudAccountDialog.vue',
+      'src/components/muon-access/AccessRequestDialog.vue'
+    ]) expect(list.has(file), file).toBe(false)
   })
 })

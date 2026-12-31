@@ -290,33 +290,3 @@ export function opened (load: Load, { inline = false } = {}) {
     }
   })
 }
-
-/**
- * A part of a page that is there as soon as the page draws it, such as a page's own buttons in its header (KAN-15204):
- * nothing until it has been fetched, and at once every time after. Where it cannot be fetched that is said where it would
- * be, and a press there asks again.
- */
-export function beside (load: Load) {
-  let got: typeof Vue | null = null
-  return Vue.extend({
-    name: 'BesideLate',
-    inheritAttrs: false,
-    data: () => ({ part: got, failed: false }),
-    created () { if (!this.part) this.fetchPart() },
-    methods: {
-      fetchPart () {
-        this.failed = false
-        fetched(load).then(found => { this.part = got = found }, () => { this.failed = true })
-      }
-    },
-    render (h): VNode {
-      if (this.part) return h(this.part, { attrs: this.$attrs, on: this.$listeners })
-      if (!this.failed) return h()
-      return h('button', {
-        class: 'cbtn cbtn--ghost',
-        attrs: { type: 'button', 'data-tid': 'late-failed' },
-        on: { click: () => this.fetchPart() }
-      }, [NOT_LOADED])
-    }
-  })
-}

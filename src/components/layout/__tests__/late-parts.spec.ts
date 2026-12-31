@@ -59,33 +59,52 @@ describe('parts of the shell that come later (KAN-13770)', () => {
     expect(press()).toBe(false)
   })
 
-  it('a page\'s own part is drawn once it is there, with what it is given, and at once the next time (KAN-15204)', async () => {
-    const { beside } = await import('../late')
-    let arrive!: (part: { default: typeof Vue }) => void
-    const load = vi.fn(() => new Promise<{ default: typeof Vue }>(resolve => { arrive = resolve }))
-    const late = beside(load)
-    const first = mount(late, { attrs: { page: 'bed' } })
-    expect(first.find('i').exists()).toBe(false)
-    arrive({ default: Vue.extend({ props: ['page'], render (h) { return h('i', (this as unknown as { page: string }).page) } }) })
+  it('a dialog a press opens is not fetched before it, and one that cannot be fetched closes and says so (KAN-15204)', async () => {
+    const { EventBus } = await import('@/eventBus')
+    const { opened } = await import('../late')
+    const said = vi.spyOn(EventBus, '$emit')
+    const load = vi.fn(async (): Promise<{ default: typeof Vue }> => { throw new Error('offline') })
+    const Dialog = opened(load)
+    const page = mount({
+      data: () => ({ open: false }),
+      render (h) {
+        const self = this as unknown as { open: boolean }
+        return h('div', [h(Dialog, { attrs: { value: self.open }, on: { input: (value: boolean) => { self.open = value } } })])
+      }
+    })
+    expect(load).not.toHaveBeenCalled()
+    await page.setData({ open: true })
     await flush()
-    expect(first.find('i').text()).toBe('bed')
-    const second = mount(late, { attrs: { page: 'health' } })
-    expect(second.find('i').text()).toBe('health')
     expect(load).toHaveBeenCalledOnce()
+    expect((page.vm as unknown as { open: boolean }).open).toBe(false)
+    expect(said).toHaveBeenCalledWith("Couldn't load this. Try again.", expect.anything())
+    said.mockRestore()
+    page.destroy()
   })
 
-  it('a page\'s own part that cannot be fetched is said where it would be, and a press asks again (KAN-15204)', async () => {
-    const { beside } = await import('../late')
+  it('rows inside a menu that cannot be fetched are said and taken away, and asked for at the next opening (KAN-15204)', async () => {
+    const { EventBus } = await import('@/eventBus')
+    const { opened } = await import('../late')
+    const said = vi.spyOn(EventBus, '$emit')
     const load = vi.fn(async (): Promise<{ default: typeof Vue }> => { throw new Error('offline') })
-    const wrapper = mount(beside(load))
+    const Rows = opened(load, { inline: true })
+    const menu = mount({
+      data: () => ({ rows: true }),
+      render (h) {
+        const self = this as unknown as { rows: boolean }
+        return h('div', [h(Rows, { attrs: { value: self.rows }, on: { input: (value: boolean) => { self.rows = value } } })])
+      }
+    })
     await flush()
-    const said = () => wrapper.find('[data-tid="late-failed"]')
-    expect(said().text()).toBe("Couldn't load this. Try again.")
+    expect(said).toHaveBeenCalledWith("Couldn't load this. Try again.", expect.anything())
+    expect(menu.text()).toBe('')
     load.mockImplementationOnce(async () => ({ default: Vue.extend({ render: h => h('i') }) }))
-    await said().trigger('click')
+    await menu.setData({ rows: true })
     await flush()
     expect(load).toHaveBeenCalledTimes(2)
-    expect(wrapper.find('i').exists()).toBe(true)
+    expect(menu.find('i').exists()).toBe(true)
+    said.mockRestore()
+    menu.destroy()
   })
 
   it('no late part keeps the name of its file in common, layout or ui: the auto-import would fetch it at once', () => {
