@@ -3,7 +3,7 @@ import FileSystem from '../FileSystem.vue'
 import FileEditorDialog from '../FileEditorDialog.vue'
 import { EventBus } from '@/eventBus'
 import { leadToSystem } from '@/services/system/lead'
-import { NOT_AT_REST, restStore, type RestIs } from './rest-store'
+import { HALTED, NOT_AT_REST, restStore, type RestIs } from './rest-store'
 
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'm1', printerHomePath: () => '/m1', printerPath: (s: string) => `/${s}` }))
 const lead = vi.hoisted(() => ({ why: '', letGo: vi.fn() }))
@@ -57,6 +57,24 @@ describe('the config editor\'s Save and restart for Klipper (KAN-15328)', () => 
     await save('klipper')
     expect(ctx.firmwareRestartKlippy).toHaveBeenCalledTimes(1)
     expect(leadToSystem).not.toHaveBeenCalled()
+  })
+
+  it.each(HALTED)('Klipper ready at the press and %s at the sending: the System page is asked, nothing is sent here', async (_, is) => {
+    let saved = () => {}
+    const { ctx, save } = files(() => new Promise<void>(resolve => { saved = resolve }))
+    const done = save('klipper')
+    Object.assign(ctx.$store.is, is)
+    saved()
+    await done
+    expect(leadToSystem).toHaveBeenCalledTimes(1)
+    expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
+  })
+
+  it('a hot nozzle and no print, also with the setting Always: the System page asks', async () => {
+    const { ctx, save } = files(undefined, undefined, { heater: { temperature: 210, target: 210 } })
+    await save('klipper')
+    expect(leadToSystem).toHaveBeenCalledTimes(1)
+    expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
   })
 
   it.each(NOT_AT_REST)('%s: the System page\'s question is asked for; nothing is restarted here', async (_, is) => {
@@ -133,7 +151,7 @@ describe('the config editor\'s Save and restart for Klipper (KAN-15328)', () => 
 describe('KAN-15342: the editor\'s own question before Save and restart says what happens now', () => {
   /** The editor's Save and restart in Ask mode, for `service`'s file, with `lines` changed, in `state`. */
   async function question (service: string, state: 'printing' | 'paused' | 'idle', lines = 1) {
-    const $confirm = vi.fn(async () => false)
+    const $confirm = vi.fn(async (_text: string, _options?: unknown) => false)
     const ctx: any = {
       canSaveAndRestart: true,
       saveAndRestartMode: 'ask',

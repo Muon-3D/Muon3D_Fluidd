@@ -3,6 +3,7 @@ export function restStore () {
   const is = {
     ready: true,
     klippy: 'ready',
+    connected: true,
     state: 'standby',
     job: 'standby',
     idle: 'Ready',
@@ -15,7 +16,7 @@ export function restStore () {
     state: {
       config: { apiUrl: 'http://hazel.local' },
       get socket () { return { acceptingNotifications: is.reporting } },
-      get server () { return { info: { klippy_state: is.klippy } } },
+      get server () { return { info: { klippy_state: is.klippy, klippy_connected: is.connected } } },
       get printer () { return { printer: { print_stats: { state: is.job }, idle_timeout: { state: is.idle }, readingsStale: is.stale } } }
     },
     getters: {
@@ -27,6 +28,13 @@ export function restStore () {
 }
 
 export type RestIs = ReturnType<typeof restStore>['is']
+
+/** What Klipper can turn into while a file is saved, having been ready at the press. */
+export const HALTED: Array<[string, Partial<RestIs>]> = [
+  ['shutdown', { ready: false, klippy: 'shutdown' }],
+  ['error', { ready: false, klippy: 'error' }],
+  ['disconnected', { ready: false, klippy: 'disconnected', connected: false }]
+]
 
 /** What stops a restart from going out without the System page's question. */
 export const NOT_AT_REST: Array<[string, Partial<RestIs>]> = [

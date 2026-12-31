@@ -184,7 +184,7 @@ import { filesView } from '@/services/files/view'
 import { trimThumbnails } from '@/services/jobs/thumbnail'
 import { scopedPath } from '@/router/printerPagePaths'
 import { calledOffSince, leadPress, leadToSystem } from '@/services/system/lead'
-import { klipperRestartAtRest, restFactsFrom } from '@/services/system/at-rest'
+import { haltedSincePress, klipperRestartAtRest, restFactsFrom } from '@/services/system/at-rest'
 
 /**
  * Represents the filesystem, bound to moonrakers supplied roots.
@@ -906,6 +906,7 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
       if ((!restart || restart === 'klipper') && this.fileEditorDialogState.open) this.fileEditorDialogState.loading = true
       // Klipper's restart was pressed now, not once the file is saved: a stop or another printer meanwhile calls it off.
       const press = restart === 'klipper' ? leadPress(this.$store.state.config?.apiUrl) : null
+      const readyAtPress = !!press && !!this.$store.getters['printer/getKlippyReady']
 
       try {
         // Saving that fails says so as it always has, and restarts nothing.
@@ -927,8 +928,9 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
           const before = calledOffSince(press)
           if (!before) this.fileEditorDialogState.open = false
           // At rest, judged now and not at the press, the editor's OK (or Always) was the yes: the restart goes out once.
-          // Otherwise (a print, busy, hot, or not known) the System page asks first (KAN-15328).
-          if (!before && klipperRestartAtRest(restFactsFrom(this.$store))) {
+          // Otherwise (a print, busy, hot, or not known) the System page asks first, and so it does where Klipper halted
+          // during the save (KAN-15328).
+          if (!before && !haltedSincePress(readyAtPress, this.$store) && klipperRestartAtRest(restFactsFrom(this.$store))) {
             press.letGo()
             this.firmwareRestartKlippy()
             return

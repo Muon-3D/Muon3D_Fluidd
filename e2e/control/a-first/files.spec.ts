@@ -373,6 +373,21 @@ test('a print that starts during a slow save is asked about on the System page',
   await restartAsked(page, printer, /^Restart Klipper and the boards on .+ during the print\?$/)
 })
 
+test('Klipper shut down by somebody else during a slow save: the System page asks, nothing is sent by itself', async ({ page, open }) => {
+  const printer = await files(page)
+  printer.state.answers['printer.firmware_restart'] = 'ok'
+  const upload = await saveAndRestartSlowly(page, open)
+  // "webhooks request" is another client's emergency stop: auto-recovery holds, so it sends nothing either.
+  const message = 'Shutdown due to webhooks request'
+  printer.state.results['server.info'] = { ...printer.state.results['server.info'], klippy_state: 'shutdown', klippy_connected: true }
+  printer.state.results['printer.info'] = { state: 'shutdown', state_message: message }
+  printer.report({ ...PRESETS.idleHomed(), ...COLD, webhooks: { state: 'shutdown', state_message: message } })
+  printer.notify('notify_klippy_shutdown')
+  await expect(page.getByTestId('recovery-banner')).toHaveAttribute('data-phase', 'held')
+  upload.answer()
+  await restartAsked(page, printer, /^Restart Klipper and the boards on .+\?$/)
+})
+
 test('a stop pressed during a slow save: nothing is restarted, the editor stays open and says so', async ({ page, open }) => {
   const printer = await files(page)
   for (const method of ['printer.firmware_restart', 'printer.emergency_stop']) printer.state.answers[method] = 'ok'

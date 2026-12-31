@@ -34,6 +34,16 @@ export const atWorkOf = (klippyReady: boolean, printerState: string, printer: an
 export const hotNowOf = (klippyReady: boolean, heaters: Heater[] | undefined): boolean =>
   klippyReady && heatersHot(heaters ?? [])
 
+/**
+ * Klipper was ready at the press and is halted at the sending: somebody else's stop, or a fault, came in between, and
+ * nothing is sent by itself. One that was halted already at the press is what the restart is there to clear.
+ */
+export function haltedSincePress (readyAtPress: boolean, store: { state: any }): boolean {
+  const info = store.state.server?.info
+  const halted = klipperHalted(info?.klippy_state) || info?.klippy_state === 'disconnected' || info?.klippy_connected === false
+  return readyAtPress && halted
+}
+
 export interface RestFacts {
   /** A print would be lost, or might be. */
   printAtStake: boolean

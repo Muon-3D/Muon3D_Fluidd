@@ -154,6 +154,25 @@ for (const [name, job, idle, heading] of [
   })
 }
 
+test('Always: with a hot nozzle and no print the System page still asks, and restarts once after its yes', async ({ page, open }) => {
+  const { printer, uploads } = await setUp(page)
+  await open('/settings#editor')
+  await choose(page, 'editor-save-restart', 'Always')
+  // The shared mock's heaters as they are (hot), with nothing printing.
+  printer.state.status = PRESETS.idleHomed()
+  await openPrinterCfg(page, open)
+  await page.getByTestId('files-save-restart').click()
+  await expect.poll(() => uploads.length).toBe(1)
+  await expect(page).toHaveURL(/\/system$/)
+  await expect(page.getByTestId('system-question').getByRole('heading', { name: /^Restart Klipper and the boards on .+\?$/ })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(allRestarts(printer)).toEqual([])
+  await pressSystemYes(page)
+  await expect.poll(() => allRestarts(printer)).toEqual(['printer.firmware_restart'])
+  await page.waitForTimeout(500)
+  expect(allRestarts(printer)).toEqual(['printer.firmware_restart'])
+})
+
 test('Never: no Save and restart; Save writes the file and nothing restarts', async ({ page, open }) => {
   const { printer, uploads } = await setUp(page)
   await open('/settings#editor')

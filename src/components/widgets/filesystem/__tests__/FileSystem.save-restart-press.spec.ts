@@ -75,6 +75,22 @@ describe('the config editor\'s Save and restart: what was true at the press hold
     expect(count).toEqual({ taken: 1, letGo: 1 })
   })
 
+  it('Klipper ready at the press and shut down during the upload: the System page asks, nothing is sent', async () => {
+    const at: { is?: RestIs } = {}
+    const { ctx, push, save } = files(async () => { Object.assign(at.is!, { ready: false, klippy: 'shutdown' }) })
+    at.is = ctx.$store.is
+    await save()
+    expect(ctx.firmwareRestartKlippy).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith('/hazel-1234/system')
+  })
+
+  it('Klipper shut down already at the press and still: the restart goes out once, with no System page', async () => {
+    const { ctx, push, save } = files(async () => ({}), { ready: false, klippy: 'shutdown' })
+    await save()
+    expect(ctx.firmwareRestartKlippy).toHaveBeenCalledTimes(1)
+    expect(push).not.toHaveBeenCalled()
+  })
+
   it('a print that started during the upload: the System page asks about the boards; nothing is sent; the listener is let go', async () => {
     const count = listeners()
     const at: { is?: RestIs } = {}
