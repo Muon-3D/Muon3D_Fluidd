@@ -183,6 +183,7 @@ import { downloadsOnly, opensInEditor, tapDownloads } from '@/services/files/mod
 import { filesView } from '@/services/files/view'
 import { trimThumbnails } from '@/services/jobs/thumbnail'
 import { scopedPath } from '@/router/printerPagePaths'
+import { leadToSystem } from '@/services/system/lead'
 
 /**
  * Represents the filesystem, bound to moonrakers supplied roots.
@@ -901,17 +902,25 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
     // An emptied file is saved too (the tile); the older cards still skip it.
     if (contents.length > 0 || (this.tile && typeof contents === 'string')) {
       const file = new File([contents], this.fileEditorDialogState.filename)
-      if (!restart && this.fileEditorDialogState.open) this.fileEditorDialogState.loading = true
+      if ((!restart || restart === 'klipper') && this.fileEditorDialogState.open) this.fileEditorDialogState.loading = true
 
-      await this.uploadFile(file, this.visiblePath, this.currentRoot, false)
-      this.fileEditorDialogState.loading = false
+      try {
+        // Saving that fails says so as it always has, and restarts nothing.
+        await this.uploadFile(file, this.visiblePath, this.currentRoot, false)
+      } finally {
+        this.fileEditorDialogState.loading = false
+      }
       if (restart) {
         if (restart === 'moonraker') {
           this.serviceRestartMoonraker()
           return
         }
         if (restart === 'klipper') {
-          this.firmwareRestartKlippy()
+          // Saved. The restart is asked about on the System page, whatever the printer is doing: never blocked, asked
+          // (KAN-15328). Where it does not get there, both are said.
+          this.fileEditorDialogState.open = false
+          const why = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, 'boards')
+          if (why) EventBus.$emit(`Saved. Klipper wasn't restarted: ${why}`, { type: 'warning', timeout: 15000 })
           return
         }
         this.serviceRestartByName(restart)

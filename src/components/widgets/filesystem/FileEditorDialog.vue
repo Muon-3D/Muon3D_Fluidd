@@ -369,9 +369,14 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
     return saveAndRestartMode(this.$store.state.config.uiSettings.editor.saveAndRestart)
   }
 
-  // Only someone who may write the file, and only for a file a service reads.
+  // Only someone who may write the file, and only for a file a service reads. Klipper's is saved in every state: its restart
+  // is asked about on the System page (KAN-15328). The other services keep today's rule.
   get canSaveAndRestart (): boolean {
-    return !this.readonly && !this.printerPrinting && !!this.configMap?.serviceSupported && this.saveAndRestartMode !== 'never'
+    return !this.readonly && (!this.printerPrinting || this.restartsKlipper) && !!this.configMap?.serviceSupported && this.saveAndRestartMode !== 'never'
+  }
+
+  get restartsKlipper (): boolean {
+    return this.configMap?.service === 'klipper'
   }
 
   async saveAndRestart () {
@@ -457,7 +462,8 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
     if (this.editorReady) {
       if (this.configMap.serviceSupported && restart) {
         this.$emit('save', this.updatedContent, this.configMap.service)
-        this.open = false
+        // Klipper's stays open until it is saved: where saving fails, the text is still here (FileSystem closes it).
+        if (!this.restartsKlipper) this.open = false
       } else {
         this.$emit('save', this.updatedContent)
       }
