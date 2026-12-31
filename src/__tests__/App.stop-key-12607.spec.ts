@@ -114,6 +114,19 @@ describe('with the Bluetooth set-up window open', () => {
     expect(stop).not.toHaveBeenCalled()
     sheet.destroy()
   })
+
+  it('over a printer\'s own page, where the window\'s connection cannot be read: the page\'s stop goes all the same', () => {
+    const { sheet } = windowAbout(A)
+    pageIs(A)
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const read = vi.spyOn(sheet.vm as any, 'waysTo').mockImplementation(() => { throw new Error('gone') })
+    const over = context('/walnut-8987', 'walnut-8987')
+    press(over)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(over.emergencyStop).toHaveBeenCalledTimes(1)
+    said.mockRestore()
+    sheet.destroy()
+  })
 })
 
 // The set-up's page is known by its route, however its address was typed.
