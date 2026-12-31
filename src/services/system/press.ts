@@ -1,15 +1,14 @@
 /**
- * The press of a restart, and the way to the System page from the start-up code (KAN-15204). What is true at the press is
- * taken here, before anything is loaded; the way itself (lead.ts) is fetched only when somebody presses, so that it is not
- * part of the first page.
+ * The press of a restart, in the start-up code (KAN-15204). What is true at the press is taken here, before anything is
+ * loaded. This file loads nothing: the way to the System page (lead.ts) imports it, and lead-later.ts fetches lead.ts at the
+ * press, so that it is not part of the first page.
  */
-import type VueRouter from 'vue-router'
 import { cloudState } from '@/services/muon-cloud/state'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { activeSlug } from '@/services/printer-pages'
 import { stopShown } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
-import { openPrinterKey, PRINTER_CHANGED, STOP_PRESSED, SYSTEM_NOT_OPENED, type RestartRowId } from './restart'
+import { openPrinterKey, PRINTER_CHANGED, STOP_PRESSED } from './restart'
 
 /** `openPrinterKey` for the printer open now. The page that asks and the System page both build it here. */
 export function openKeyNow (apiUrl: unknown): string | null {
@@ -50,27 +49,4 @@ export function calledOffSince (press: LeadPress): string {
   if (press.stopPressed || (!!stop && stop !== press.stop)) return STOP_PRESSED
   if (openNow(press.apiUrl) !== press.printer) return PRINTER_CHANGED
   return ''
-}
-
-/**
- * `leadToSystem`, loaded at the press. The press is taken before the load starts, so a stop pressed while it loads still
- * calls it off. A file that can't be fetched is said (SYSTEM_NOT_OPENED, as the caller says any other reason): nothing is
- * asked for and nothing is sent.
- */
-export async function leadLater (
-  router: VueRouter,
-  apiUrl: unknown,
-  row: RestartRowId,
-  go?: (path: string) => Promise<unknown>,
-  given?: LeadPress
-): Promise<string> {
-  const press = given ?? leadPress(apiUrl)
-  let lead: typeof import('./lead')
-  try {
-    lead = await import('./lead')
-  } catch {
-    press.letGo()
-    return SYSTEM_NOT_OPENED
-  }
-  return lead.leadToSystem(router, apiUrl, row, go, press)
 }

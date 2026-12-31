@@ -70,7 +70,8 @@ describe('KAN-15204: what is not part of the first page', () => {
       // What shows because a connection is lost or failing is here from the start: nothing could fetch it then.
       'src/components/layout/BluetoothFallbackBanner.vue',
       'src/components/muon-cloud/PrinterOpening.vue',
-      'src/services/system/press.ts'
+      'src/services/system/press.ts',
+      'src/services/system/lead-later.ts'
     ]) expect(files.has(file), file).toBe(true)
   })
 
