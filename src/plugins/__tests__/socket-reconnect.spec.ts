@@ -4,6 +4,7 @@ import type { PrinterSocket } from '@/services/managed-transport'
 // eslint-disable-next-line import/first
 import { WebSocketClient } from '../socketClient'
 import { headStatus } from '@/services/control/safe-move'
+import { beingOpened } from '@/services/connection/being-opened'
 
 const tokens = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { accessOneshotTokenGet: tokens.get } }))
@@ -401,6 +402,52 @@ describe('WebSocketClient reconnecting', () => {
 /** What axios rejects with when the printer answers `status`. */
 const answered = (status: number) => ({ isAxiosError: true, message: `HTTP ${status}`, response: { status } })
 const socketUrls = () => (WebSocket as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(call => call[0])
+
+describe('KAN-15082: an open that waits for its one-shot token', () => {
+  const answer = () => {
+    let give: (token: object) => void = () => {}
+    let refuse: (why: Error) => void = () => {}
+    tokens.get.mockReturnValueOnce(new Promise((resolve, reject) => { give = resolve; refuse = reject }))
+    return { give: () => give({ data: { result: 'token' } }), refuse: () => refuse(new Error('Network Error')) }
+  }
+
+  it('KAN-15082: is connecting from the start, until the socket says so itself', async () => {
+    const { client, store } = lanClient()
+    const token = answer()
+    client.connect('ws://printer/websocket')
+    expect(beingOpened.token).toBe(true)
+    token.give()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.state.socket.connecting).toBe(true)
+    expect(beingOpened.token).toBe(false)
+  })
+
+  it('KAN-15082: is over when no token comes, and the retry after it is no open', async () => {
+    const { client } = lanClient()
+    const token = answer()
+    client.connect('ws://printer/websocket')
+    token.refuse()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(beingOpened.token).toBe(false)
+    answer()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(tokens.get).toHaveBeenCalledTimes(2)
+    expect(beingOpened.token).toBe(false)
+  })
+
+  it('KAN-15082: a late answer to one open does not end the next one, and closing ends it', async () => {
+    const { client } = lanClient()
+    const first = answer()
+    client.connect('ws://printer/websocket')
+    answer()
+    client.connect('ws://other/websocket')
+    first.refuse()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(beingOpened.token).toBe(true)
+    client.close()
+    expect(beingOpened.token).toBe(false)
+  })
+})
 
 describe('WebSocketClient without a one-shot token', () => {
   // 27 Oct, bench: behind the muon-link Bluetooth bridge the printer refuses

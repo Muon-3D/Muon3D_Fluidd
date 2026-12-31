@@ -1962,6 +1962,8 @@ src/services/muon-cloud/__tests__/lan-status.spec.ts :: reads the material and t
 src/services/muon-cloud/__tests__/lan-status.spec.ts :: reads the muon_filament record first (KAN-9485)
 src/services/muon-cloud/__tests__/lan-status.spec.ts :: says in one read what its card shows: the job, progress, layer, temperatures and what is loaded
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: %s
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: KAN-15082: is being opened from the moment its printer is loaded until the socket has been told to connect
+src/services/muon-cloud/__tests__/local-connect.spec.ts :: KAN-15082: is no longer being opened once it did not answer, nor after a load that was replaced
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: a browser that has none: the line that says so
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: a browser that has the plain way: says that no secure connection was made, and asks the network nothing
 src/services/muon-cloud/__tests__/local-connect.spec.ts :: a move nobody pressed leaves the open printer when something has started on it meanwhile

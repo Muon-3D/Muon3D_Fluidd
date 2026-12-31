@@ -1344,5 +1344,19 @@
         "title": "KAN-15084: %s turns until 20 s, then says it is still trying, with the stop in the top bar in the same step"
       }
     ]
+  },
+  {
+    "ticket": "KAN-15082",
+    "saw": "A printer that was only being opened began with \"Can't reach\" for a moment, and the emergency stop beside those words stayed in the top bar over the whole loading page.",
+    "tests": [
+      {
+        "file": "src/services/muon-cloud/__tests__/local-connect.spec.ts",
+        "title": "KAN-15082: is being opened from the moment its printer is loaded until the socket has been told to connect"
+      },
+      {
+        "file": "src/services/muon-cloud/__tests__/local-connect.spec.ts",
+        "title": "KAN-15082: is no longer being opened once it did not answer, nor after a load that was replaced"
+      }
+    ]
   }
 ]

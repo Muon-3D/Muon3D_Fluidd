@@ -342,6 +342,14 @@ None at the moment.
 
 Newest first.
 
+- KAN-15082: an open has steps before there is a socket: the printer is loaded, then its one-shot token is asked for. The
+  page said "Can't reach" for those moments, and as a stop that has stood stays in the top bar, it stayed over the whole
+  loading page. `src/services/connection/being-opened.ts` now names those steps, set by `activate.ts` and
+  `socketClient.ts`, and the page says "Connecting to" from the start. A retry is no open: "Can't reach" stands while it is
+  tried again. No try, retry, way or time limit changed. Adds two tests to `local-connect.spec.ts`. In
+  `nearby-only-reload.spec.ts` the page's modules are asked for at 127.0.0.1 and again after a reset connection, as a busy
+  computer loses one. No existing expectation changed.
+
 - KAN-15084: a waiting spinner turned for ever. After 20 s (`WAIT_SAYS_MS`, `src/services/connection/view.ts`) the
   connecting screen says what "Can't reach" says, and the opening page that it is still trying; a refused one-shot token
   says at once that the printer asks for a sign-in, with "Try again". There is one clock per open, from the first loading

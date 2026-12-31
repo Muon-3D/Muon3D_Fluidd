@@ -7,6 +7,7 @@ import Vue, { nextTick } from 'vue'
 import App from '@/App.vue'
 import { bar, hasStop } from '@/components/layout/__tests__/waiting-bar'
 import { forgetLoadingClock, loadingPage, onLoadingPage } from '@/services/control/loading-page'
+import { beingOpened } from '@/services/connection/being-opened'
 import { moveToNormalPage, openOwnPage } from '@/services/muon-setup/arrival'
 import * as stopping from '@/services/control/emergency-stop'
 
@@ -23,6 +24,7 @@ const mounted: Array<{ destroy: () => void }> = []
 afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.destroy()
   stopping.stopState.phase = 'idle'
+  Object.assign(beingOpened, { load: 0, token: false })
   loadingPage.pageStands = false
   forgetLoadingClock()
   sessionStorage.clear()
@@ -127,6 +129,19 @@ describe('KAN-15082 the printer page and its header', () => {
     await nextTick()
     expect(app.find('[data-tid="connection-connecting"]').exists()).toBe(true)
     expect(stop()).toBe(false)
+    await nextTick()
+    expect(stop()).toBe(false)
+  })
+
+  it.each([['its printer is loaded', { load: 1 }], ['its token is asked for', { token: true }]])('is connecting, with no stop, while %s, before there is a socket', async (_, step) => {
+    Object.assign(beingOpened, step)
+    const { app, stop } = visit()
+    await app.setData({ socketConnecting: false })
+    expect(app.find('[data-tid="connection-connecting"]').exists()).toBe(true)
+    expect(stop()).toBe(false)
+    app.setData({ socketConnecting: true })
+    Object.assign(beingOpened, { load: 0, token: false })
+    await nextTick()
     await nextTick()
     expect(stop()).toBe(false)
   })

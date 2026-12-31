@@ -216,6 +216,7 @@ import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { watchPageStands, watchPrinterVisit } from '@/services/control/loading-page'
 import { takeSetupPage } from '@/services/muon-setup/page-from-setup'
 import { printerNames } from '@/services/control/printer-names'
+import { isBeingOpened } from '@/services/connection/being-opened'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import { accountAppearance } from '@/services/settings/account-appearance'
@@ -837,7 +838,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       authenticated: this.authenticated,
       // A cloud printer being opened is connecting for the whole switch: its
       // first reads take seconds over Iroh, and "Can't reach" showed meanwhile.
-      socketConnecting: this.socketConnecting || (!!activationState.switching && activationState.switching === cloudState.activePrinterId),
+      socketConnecting: this.socketConnecting || isBeingOpened() || (!!activationState.switching && activationState.switching === cloudState.activePrinterId),
       wasConnected: this.wasConnected,
       stalled: this.socketStalled,
       printerIndependent: this.managedConsoleRoute || this.printerIndependentRoute,

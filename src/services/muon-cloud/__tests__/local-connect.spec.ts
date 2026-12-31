@@ -27,6 +27,7 @@ vi.mock('@/services/managed-session/httpTransportBinding', () => ({ bindHttpClie
 const { activateLocalPrinter, activationState } = await import('../activate')
 const { nearbyHost, pageCanReach, pageReach } = await import('../discovery')
 const { localSession } = await import('../local-session')
+const { beingOpened } = await import('@/services/connection/being-opened')
 const { allowPlain, forgetPlainMemory } = await import('../plain-choice')
 const { PrinterAccessRefused } = await import('@/services/managed-transport/refusal')
 
@@ -187,6 +188,46 @@ describe('activateLocalPrinter, for a printer the person chose to open without e
     expect(init.appInit).toHaveBeenCalledOnce()
     expect(socket.connect).toHaveBeenCalledWith(printer.socketUrl)
     expect(activationState.error).toBeNull()
+  })
+
+  it('KAN-15082: is being opened from the moment its printer is loaded until the socket has been told to connect', async () => {
+    servedOver('https:')
+    browserSays('answers')
+    let load: (config: object) => void = () => {}
+    init.appInit.mockReturnValueOnce(new Promise(resolve => { load = resolve }))
+    const seen: number[] = []
+    socket.connect.mockImplementationOnce(() => { seen.push(beingOpened.load) })
+    expect(beingOpened.load).toBe(0)
+    const opened = activateLocalPrinter(printer)
+    await vi.waitFor(() => expect(init.appInit).toHaveBeenCalled())
+    expect(beingOpened.load).toBeGreaterThan(0)
+    load({ apiConfig: printer, apiConnected: true, apiAuthenticated: true })
+    expect(await opened).toBe(true)
+    expect(seen).toEqual([expect.any(Number)])
+    expect(seen[0]).toBeGreaterThan(0)
+    expect(beingOpened.load).toBe(0)
+  })
+
+  it('KAN-15082: is no longer being opened once it did not answer, nor after a load that was replaced', async () => {
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(false)
+    expect(await activateLocalPrinter(printer)).toBe(false)
+    expect(beingOpened.load).toBe(0)
+    let load: (config: object) => void = () => {}
+    init.appInit.mockClear().mockReturnValueOnce(new Promise(resolve => { load = resolve }))
+    const first = activateLocalPrinter(printer)
+    await vi.waitFor(() => expect(init.appInit).toHaveBeenCalledOnce())
+    let next: (config: object) => void = () => {}
+    init.appInit.mockReturnValueOnce(new Promise(resolve => { next = resolve }))
+    const second = activateLocalPrinter({ ...printer, name: 'Oak' })
+    load({ apiConfig: printer, apiConnected: true, apiAuthenticated: true })
+    expect(await first).toBe(false)
+    await vi.waitFor(() => expect(init.appInit).toHaveBeenCalledTimes(2))
+    expect(beingOpened.load).toBeGreaterThan(0)
+    next({ apiConfig: printer, apiConnected: true, apiAuthenticated: true })
+    expect(await second).toBe(true)
+    expect(beingOpened.load).toBe(0)
   })
 
   it('reports success for a printer that wants a password, so its login page shows', async () => {
