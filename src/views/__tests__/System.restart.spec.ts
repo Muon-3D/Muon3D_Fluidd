@@ -2081,6 +2081,23 @@ describe('KAN-15200: a yes is for what its question said', () => {
       await done
     })
 
+    it('small steps add up: a toolbar that slides, or a slow scroll', async () => {
+      const { p, at, press, done } = await open()
+      for (let step = 0; step < 10; step++) {
+        at.y += 3
+        window.dispatchEvent(new Event('scroll'))
+        await wait(16)
+      }
+      await wait(100)
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      expect(sent(p.ctx)).toBe(0)
+      await wait(600)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
     it('so does one that moved without a word of it: it is looked at before the press counts', async () => {
       const { p, at, press, done } = await open()
       at.y += 50
