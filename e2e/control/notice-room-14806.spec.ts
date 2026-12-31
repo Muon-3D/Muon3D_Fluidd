@@ -120,7 +120,7 @@ async function fixedAdvice (page: Page) {
   const advice = more.locator('small')
   const cue = more.locator('span')
   const words = page.locator('.stop-notice__text')
-  await expect(advice).toHaveText('Use its screen or unplug')
+  await expect(advice).toHaveText('Switch it off at the power')
   await expect(cue).toContainText('More')
   const before = await advice.boundingBox()
   for (const end of [false, true]) {
@@ -134,13 +134,13 @@ async function fixedAdvice (page: Page) {
     expect(await advice.boundingBox()).toEqual(before)
   }
   await words.evaluate(el => { el.scrollTop = 0 })
-  expect(await page.getByTestId('stop-notice').ariaSnapshot()).not.toContain('Use its screen or unplug')
+  expect(await page.getByTestId('stop-notice').ariaSnapshot()).not.toContain('Switch it off at the power')
 }
 
 async function longNotice (page: Page) {
   await longest(page)
   const words = page.locator('.stop-notice__text')
-  await expect(words).toContainText(`Treat ${'M'.repeat(40)} as still running: use its own screen, or switch it off.`)
+  await expect(words).toContainText(`Treat ${'M'.repeat(40)} as still running: use the stop on its own screen if it shows one, or switch it off at the power.`)
   await expect(words).toContainText('It will not be sent later.')
   await settle(page)
 }
@@ -807,7 +807,7 @@ test.describe('short verdict at 150% text', () => {
         }
         if (state.phase === 'failed' || state.noWay) {
           const advice = strip.locator('small')
-          await expect(advice).toHaveText('Use its screen or unplug')
+          await expect(advice).toHaveText('Switch it off at the power')
           await whole(advice)
           expect(await advice.evaluate(el => el.scrollWidth <= el.clientWidth &&
             el.getBoundingClientRect().top >= el.parentElement!.firstElementChild!.getBoundingClientRect().bottom - 1)).toBe(true)
@@ -820,7 +820,7 @@ test.describe('short verdict at 150% text', () => {
         else await expect(retry).toHaveCount(0)
         await expect(strip).toHaveAttribute('aria-hidden', 'true')
         const snapshot = await page.getByTestId('stop-notice').ariaSnapshot()
-        expect(snapshot).not.toContain('Use its screen or unplug')
+        expect(snapshot).not.toContain('Switch it off at the power')
         if (state.learnedStopped) expect(snapshot).toContain('M2 stopped.')
       })
     }
@@ -952,7 +952,7 @@ for (const [width, press] of [[320, 'shortcut'], [320, 'header'], [1280, 'header
       await expect(page.getByTestId('stop-try-again')).toBeVisible()
       await expect(panel).toBeHidden()
       await full(page)
-      await expect(page.locator('.stop-notice__text')).toContainText("Stop it on the printer's screen, or unplug it.")
+      await expect(page.locator('.stop-notice__text')).toContainText("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
       await hit(headerStop(page))
     })
   }

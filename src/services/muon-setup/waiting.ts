@@ -46,6 +46,14 @@ export function suffixOf (name: string | null | undefined): string {
   return match ? match[1].toLowerCase() : ''
 }
 
+/** The four characters in the name a set-up state gives its printer, '' where it gives none. */
+export const statedSuffix = (state: SetupState | null | undefined): string =>
+  suffixOf(state?.printer?.display) || suffixOf(state?.printer?.hostname)
+
+/** Whether a print is under way or paused, or a heater is on, by what the open connection says of the printer's objects. */
+export const atWork = (objects: Record<string, any> | null | undefined): boolean =>
+  ['printing', 'paused'].includes(objects?.print_stats?.state) || Object.values(objects ?? {}).some(part => part?.target > 0)
+
 interface Ways {
   router: VueRouter;
   /** The printer Control is on. */
@@ -135,7 +143,7 @@ export function noteFoundNew (apiUrl: string, suffix: string, id?: string | null
  */
 export function noteSetupState (apiUrl: string, state: SetupState | null | undefined, who: Who = {}) {
   if (!state?.capabilities?.app_setup || isUndecidedState(state)) return
-  const suffix = who.suffix || suffixOf(state.printer?.display) || suffixOf(state.printer?.hostname)
+  const suffix = who.suffix || statedSuffix(state)
   const said = { ...who, suffix, brandNew: state.state === 'new' }
   if (state.state !== 'complete') notePrinterNotYet(apiUrl, state.needs_press ? 'nobody_pressed_yet' : 'setup_not_finished', said)
   else if (state.needs_press) {

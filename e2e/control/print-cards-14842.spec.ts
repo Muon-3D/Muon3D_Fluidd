@@ -214,12 +214,11 @@ for (const [what, doing] of [['prints', { state: 'printing' }], ['heats', { targ
     else await page.getByTestId('print-card-slice').hover()
     await page.waitForTimeout(500)
     expect(await frames(page)).toBe(0)
-    await expect(page.getByTestId('print-cards')).toHaveAttribute('data-still', '')
-    await expect(page.locator('.print-cards__route')).toBeVisible()
+    await noLine(page)
   })
 }
 
-test('with reduced motion: the still picture with its line', async ({ page }) => {
+test('with reduced motion: the still picture, and no line', async ({ page }) => {
   await countFrames(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await printers(page)
@@ -227,8 +226,39 @@ test('with reduced motion: the still picture with its line', async ({ page }) =>
   await drawn(page)
   await page.waitForTimeout(5000)
   expect(await frames(page)).toBe(0)
-  await expect(page.locator('.print-cards__route')).toBeVisible()
+  await noLine(page)
 })
+
+/** Nothing joins the cards: the only drawings outside the pictures are each card's own two small signs. */
+async function noLine (page: Page) {
+  await expect(page.locator('.print-cards__route, .print-cards [data-route]')).toHaveCount(0)
+  await expect(page.locator('.print-cards svg:not(.print-card svg)')).toHaveCount(0)
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`no line joins the cards, at rest, pointed at or focused, at any width or shrunk (${theme})`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'the widths are set here')
+    await page.emulateMedia({ colorScheme: theme })
+    await printers(page)
+    await open(page)
+    if (theme === 'light') await chooseTheme(page, 'light')
+    await drawn(page)
+    for (const width of [320, 390, 768, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      await noLine(page)
+      await page.getByTestId('print-card-design').hover()
+      await noLine(page)
+      await page.getByTestId('print-card-discover').focus()
+      for (const next of ['design', 'slice', 'library']) {
+        await page.keyboard.press('Tab')
+        await expect(page.getByTestId(`print-card-${next}`)).toBeFocused()
+      }
+      await noLine(page)
+    }
+    await page.getByTestId('links-size').click()
+    await noLine(page)
+  })
+}
 
 /** Presses the pretend printer's stop from its three dots while the journey runs, and times it to the printer. */
 async function stopWhilePlaying (page: Page, said: number[]) {

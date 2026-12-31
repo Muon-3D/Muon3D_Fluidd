@@ -77,7 +77,7 @@ test('an older printer that cannot say who it is: the stop goes, and is not call
   await pressStop(page)
   await expect.poll(() => stops.length, { timeout: 4000 }).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('NOT confirmed: sent to', { timeout: 5000 })
-  await expect(notice(page)).toContainText("Stop it on the printer's screen, or unplug it.")
+  await expect(notice(page)).toContainText("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
 })
 
 test('an older printer that cannot say who it is, on its open socket: its own answer is the proof', async ({ page, open }) => {
@@ -101,8 +101,8 @@ test('nothing answers: Control says the stop is not confirmed, and Try again wor
   await expect(notice(page)).toContainText('Boxwood: not confirmed yet. Still trying.', { timeout: 4000 })
   await expect(notice(page)).toContainText("Boxwood's stop is not confirmed.", { timeout: 10_000 })
   await expect(notice(page)).toHaveAttribute('role', 'alert')
-  await expect(notice(page)).toContainText("Stop it on the printer's screen, or unplug it.")
-  await expect(notice(page)).toContainText('unplug')
+  await expect(notice(page)).toContainText("Use the stop on the printer's screen if it shows one, or switch it off at the power.")
+  await expect(notice(page)).toContainText('switch it off')
   // Given up, and said so: it is never sent later, though the printer comes back.
   await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
   const tried = stops.length

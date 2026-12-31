@@ -31,7 +31,7 @@ export function isPrivateAddress (a: unknown): a is string {
  * An M1's own address on its own hotspot (NetworkManager's shared mode: the one that shares is always .1). A Linux laptop
  * shares the same way, and a printer that joined it has another number there: that one is on this network (KAN-13413).
  */
-const OWN_HOTSPOT = '10.42.0.1'
+export const OWN_HOTSPOT = '10.42.0.1'
 
 /** Whether `host` is an address on an M1's own hotspot. */
 export function isOwnHotspot (host: string | null | undefined): boolean {

@@ -57,13 +57,15 @@ export interface Served {
 }
 
 /** Answers for the printer at `origin`: its requests and its WebSocket. */
-export async function printerAnswersAt (page: Page, origin: string, printer = new NewPrinter(), options: { via?: Via, serves?: boolean } = {}): Promise<Served> {
+export async function printerAnswersAt (page: Page, origin: string, printer = new NewPrinter(), options: { via?: Via, serves?: boolean, idle?: boolean } = {}): Promise<Served> {
   const via = options.via ?? (origin === HOTSPOT || /muon3d\.local/.test(origin) ? 'hotspot' : 'lan')
   const sockets = new Set<WebSocketRoute>()
   printer.onChange = () => {
     for (const ws of sockets) ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'notify_muon_setup_changed', params: [printer.state({ via, origin: `${via}:laptop` } as never)] }))
   }
   const ask = (request: Ask) => printer.ask({ who: 'laptop', via, ...request })
+  // The mock printer is mid-print; `idle`: the same one doing nothing.
+  const told = (data: string) => options.idle ? data.replace(/"(printing|paused)"/g, '"standby"') : data
 
   await page.route(`${origin}/**`, async route => {
     const request = route.request()
@@ -82,7 +84,7 @@ export async function printerAnswersAt (page: Page, origin: string, printer = ne
     if (!forward) return route.fulfill({ status, headers: CORS, contentType: 'application/json', body: bodyOf(status, body) })
     try {
       const response = await route.fetch({ url: `http://localhost:${MOCK_PORT}${url.pathname}${url.search}` })
-      await route.fulfill({ response, headers: { ...response.headers(), ...CORS } })
+      await route.fulfill({ response, body: told(await response.text()), headers: { ...response.headers(), ...CORS } })
     } catch { await route.abort().catch(() => {}) }
   })
 
@@ -93,7 +95,7 @@ export async function printerAnswersAt (page: Page, origin: string, printer = ne
     server.on('open', () => { for (const m of waiting.splice(0)) server.send(m) })
     server.on('message', data => {
       // Nothing of the machine is told before the printer lets anybody look.
-      if (printer.pressed || !/"method":\s*"notify_/.test(String(data))) ws.send(String(data))
+      if (printer.pressed || !/"method":\s*"notify_/.test(String(data))) ws.send(told(String(data)))
     })
     server.on('close', () => { ws.close().catch(() => {}) })
     server.on('error', () => {})
@@ -140,8 +142,8 @@ export async function controlOnTheWeb (page: Page) {
 }
 
 /** Control as the new printer serves it on its hotspot (or at `origin`). */
-export async function servedByNewPrinter (page: Page, printer = new NewPrinter(), origin = HOTSPOT): Promise<Served> {
-  return printerAnswersAt(page, origin, printer)
+export async function servedByNewPrinter (page: Page, printer = new NewPrinter(), origin = HOTSPOT, options: { idle?: boolean } = {}): Promise<Served> {
+  return printerAnswersAt(page, origin, printer, options)
 }
 
 /** Control on the web, with the new printer in reach of the radio only. `pick` in the chooser is this printer. */

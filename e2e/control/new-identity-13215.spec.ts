@@ -20,7 +20,7 @@ const NEW_ID = 'mockendpointboxwood367a'
 const OLD_ID = 'e5'.repeat(32)
 const HAZEL_ID = 'a7'.repeat(32)
 /** What is said of an id saved nowhere here that answers at Boxwood's address under another name. */
-const DIFFERENT_AT_BOXWOOD = "A different printer is at Boxwood's address. Stop it on the printer's screen, or unplug it."
+const DIFFERENT_AT_BOXWOOD = "A different printer is at Boxwood's address. Use the stop on the printer's screen if it shows one, or switch it off at the power."
 
 /** Boxwood saved under its old identity, at the address where the mock answers with the new one. */
 async function saved (page: Page, others: Array<Record<string, unknown>> = [], identity = () => NEW_ID) {
@@ -76,7 +76,7 @@ test('another printer known here has the address: the connection ends, the page 
   await pressStop(page)
   const notice = page.getByTestId('stop-notice')
   await expect(notice).toContainText('NOT stopped: nothing was sent to Boxwood', { timeout: 1500 })
-  await expect(notice).toContainText("Wellie was the last to answer at Boxwood's address, and has its own stop under All printers. Stop Boxwood on its own screen, or unplug it.")
+  await expect(notice).toContainText("Wellie was the last to answer at Boxwood's address, and has its own stop under All printers. To stop Boxwood, use the stop on its own screen if it shows one, or switch it off at the power.")
   await page.waitForTimeout(3000)
   expect(stops()).toBe(0)
   // Boxwood is back there: the open question is answered, and the stop goes.
@@ -184,7 +184,7 @@ test('set up afresh while the page was open, which still has it under its old id
   await stopHazel(page, null)
   await expect.poll(() => sent.request.length, { timeout: 1900 }).toBe(1)
   const notice = page.getByTestId('stop-notice')
-  await expect(notice).toContainText("Hazel: not confirmed.Stop it on the printer's screen, or unplug it.")
+  await expect(notice).toContainText("Hazel: not confirmed.Use the stop on the printer's screen if it shows one, or switch it off at the power.")
   await expect(notice).toContainText(SET_UP_AFRESH)
   await page.waitForTimeout(6500)
   await expect(notice).not.toContainText(/stopped\./i)
@@ -207,7 +207,7 @@ test('set up afresh, from its own page that is not connected: the stop goes to i
   await expect.poll(() => sent.request.length, { timeout: 1900 }).toBe(1)
   const notice = page.getByTestId('stop-notice')
   // Until it is open the page may call it by its own address.
-  await expect(notice).toContainText(/Hazel(-\w+)?: not confirmed\.Stop it on the printer's screen, or unplug it\./)
+  await expect(notice).toContainText(/Hazel(-\w+)?: not confirmed\.Use the stop on the printer's screen if it shows one, or switch it off at the power\./)
   await expect(notice).toContainText(SET_UP_AFRESH)
   await page.waitForTimeout(6500)
   await expect(notice).not.toContainText(/stopped\./i)
@@ -271,7 +271,7 @@ test('Hazel is only online in the account, and an id saved nowhere answers at he
   await expect.poll(() => sent.request.length + sent.socket.length, { timeout: 1900 }).toBeGreaterThan(0)
   const notice = page.getByTestId('stop-notice')
   await expect(notice).toContainText('Hazel: not confirmed.')
-  await expect(notice).toContainText("A different printer is at Hazel's address. Stop it on the printer's screen, or unplug it.")
+  await expect(notice).toContainText("A different printer is at Hazel's address. Use the stop on the printer's screen if it shows one, or switch it off at the power.")
   await page.waitForTimeout(6500)
   await expect(notice).not.toContainText(/stopped\.|new identity/i)
 })

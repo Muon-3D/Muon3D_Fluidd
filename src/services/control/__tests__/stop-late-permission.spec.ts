@@ -103,7 +103,7 @@ it.each(['refused', 'stopped'] as const)('the other way keeps running and its an
   expect(title()).toBe(result === 'stopped' ? 'Printer stopped.' : 'Printer: not confirmed yet. Still trying.')
   if (result === 'refused') {
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS - FAIL_AFTER_MS)
-    expect(title()).toBe("Printer's stop is not confirmed. Stop it on the printer's screen, or unplug it.")
+    expect(title()).toBe("Printer's stop is not confirmed. Use the stop on the printer's screen if it shows one, or switch it off at the power.")
   }
   expect(send).toHaveBeenCalledOnce()
   expect(post).toHaveBeenCalledOnce()

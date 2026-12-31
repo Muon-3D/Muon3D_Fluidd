@@ -10,7 +10,7 @@ import isKeyOf from '@/util/is-key-of'
 import { isProtectedSurface } from '@/store/protection/helpers'
 import { applyState as applySetupState } from '@/services/muon-setup/state'
 import { noteSetupState, notYetReason, notePrinterNotYet } from '@/services/muon-setup/waiting'
-import { isBackgroundMethod, notYetMessage } from '@/services/muon-setup/refused'
+import { isBackgroundMethod, notYetMessage, setupAddressMessage } from '@/services/muon-setup/refused'
 import { onUsbJobNotification } from '@/services/usb/state'
 import { toolheadGrace } from '@/services/recovery/planned-restart'
 import { headStatus } from '@/services/control/safe-move'
@@ -177,7 +177,7 @@ export const actions: ActionTree<SocketState, RootState> = {
         message = payload.message
       }
 
-      EventBus.$emit(message, { type: 'error' })
+      EventBus.$emit(setupAddressMessage(message) ?? message, { type: 'error' })
     }
     if (payload.code === 503) {
       // This indicates klippy is non-responsive, or there's a configuration error

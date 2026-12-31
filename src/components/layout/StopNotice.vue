@@ -125,7 +125,7 @@ export default class StopNotice extends Vue {
   }
 
   get secondLine (): string {
-    if (this.loud) return 'Use its screen or unplug'
+    if (this.loud) return 'Switch it off at the power'
     return this.beside ? 'Another printer: no answer' : ''
   }
 
@@ -168,23 +168,23 @@ export default class StopNotice extends Vue {
 
   get detail (): string {
     if (this.state.phase === 'sending') return ''
-    if (this.state.phase === 'none') return 'Nothing was stopped. Open the printer first, or use its own screen.'
+    if (this.state.phase === 'none') return 'Nothing was stopped. Open the printer first, or use the stop on its own screen if it shows one, or switch it off at the power.'
     const { printerName: name, otherPrinter: other, why } = this.state
     const Other = other && other[0].toUpperCase() + other.slice(1)
     if (this.state.phase === 'stopped') {
       return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
     }
     const took = this.state.newKnown ? '' : `It ${this.state.newName ? `calls itself ${this.state.newName} and ` : ''}took the stop. `
-    if (why === 'elsewhere' && this.state.newIdentity) return `${took}If ${name} was installed afresh, this is that printer: look at it to be sure. If not, treat ${name} as still running: use its own screen, or switch it off.`
-    if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
-    if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
-    if (why === 'denied') return `Nothing was sent to that one. Treat ${name} as still running: use its own screen, or switch it off.`
-    if (why === 'unsettled') return `The printer that had ${name}'s address before got the stop and stopped. If ${name} is another one, treat it as still running: use its own screen, or switch it off.`
-    if (why === 'unproven' && this.state.answersAs) return `${this.state.answersAs} answers there. Stop it on the printer's screen, or unplug it.`
-    if (why === 'unproven' || why === 'unsent') return "Stop it on the printer's screen, or unplug it."
+    if (why === 'elsewhere' && this.state.newIdentity) return `${took}If ${name} was installed afresh, this is that printer: look at it to be sure. If not, treat ${name} as still running: use the stop on its own screen if it shows one, or switch it off at the power.`
+    if (why === 'elsewhere' && this.state.sentTo) return `${this.state.sentTo} answered as ${other}, not ${name}, and it took the stop. Treat ${name} as still running: use the stop on its own screen if it shows one, or switch it off at the power.`
+    if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use the stop on its own screen if it shows one, or switch it off at the power.`
+    if (why === 'denied') return `Nothing was sent to that one. Treat ${name} as still running: use the stop on its own screen if it shows one, or switch it off at the power.`
+    if (why === 'unsettled') return `The printer that had ${name}'s address before got the stop and stopped. If ${name} is another one, treat it as still running: use the stop on its own screen if it shows one, or switch it off at the power.`
+    if (why === 'unproven' && this.state.answersAs) return `${this.state.answersAs} answers there. Use the stop on the printer's screen if it shows one, or switch it off at the power.`
+    if (why === 'unproven' || why === 'unsent') return "Use the stop on the printer's screen if it shows one, or switch it off at the power."
     // It may have arrived: what to do, nearest first.
     if (why === 'unconfirmed') return 'Treat it as still running. Look at the printer, press stop again, or unplug it.'
-    return "Treat it as still running. Use the printer's own screen, or switch it off."
+    return 'Treat it as still running. Use the stop on its own screen if it shows one, or switch it off at the power.'
   }
 
   /** The printer met at this address before got the stop too, before the one that is there now said who it is (KAN-13412). */

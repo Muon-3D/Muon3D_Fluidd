@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupWifiSteps from '../SetupWifiSteps.vue'
 import SetupStepCard from '../SetupStepCard.vue'
 import SetupGateCard from '../SetupGateCard.vue'
-import { joinErrorCopy, validPsk } from '@/services/muon-setup/wifiCopy'
+import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
-import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
+import { createSetupClient, SetupHttpError, type SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import networkPhone from '@/services/muon-setup/__tests__/fixtures/state.02-network-phone-driver.json'
@@ -51,7 +51,7 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
 const Btn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
 
 function mount (client: SetupClient) {
-  return shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true }, stubs: { SetupStepCard, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
+  return shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true }, stubs: { SetupStepCard, PlainSendDialog: true, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
 }
 
 const tid = (wrapper: ReturnType<typeof mount>, id: string) => wrapper.find(`[data-tid="${id}"]`)
@@ -63,6 +63,19 @@ beforeEach(() => {
 })
 
 afterEach(() => { vi.restoreAllMocks() })
+
+describe('a write from a page that is not at the printer\'s own address', () => {
+  it('says where the set-up is, not the printer\'s own sentence', async () => {
+    setupState.state = copy(networkPhone)
+    const { client } = fakeClient()
+    client.post.mockImplementation(async () => { throw new SetupHttpError(403, 'muon_setup: Host is not this printer') })
+    const wrapper = mount(client)
+    await (wrapper.vm as any).write('name', { name: 'Mallow' })
+    expect((wrapper.vm as any).writeError).toBeNull()
+    expect(wrapper.text()).toContain("Join the printer's own Wi-Fi")
+    wrapper.destroy()
+  })
+})
 
 describe('a printer that cannot be reached', () => {
   afterEach(() => { vi.useRealTimers() })
@@ -496,7 +509,7 @@ describe('S0 waiting for the printer (KAN-9496)', () => {
 })
 
 const mountAuto = (client: SetupClient, autoStart: boolean) =>
-  shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true, autoStart }, stubs: { SetupStepCard, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
+  shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true, autoStart }, stubs: { SetupStepCard, PlainSendDialog: true, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
 
 describe('autoStart (KAN-9496)', () => {
   it('presses Start once, after the language list, with no click', async () => {
@@ -651,6 +664,7 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
     await vm.sendPlainly()
     expect(posts).toEqual([])
     expect(vm.writeError).toContain('The password was not sent.')
+    expect(vm.writeError).toContain('To set that one up, load this page again.')
   })
 })
 
@@ -689,5 +703,33 @@ describe('a printer another device holds, on a page that does not go on by itsel
 
   it('keeps its words on every other page', () => {
     expect(held('in_progress', false).text()).toContain('app.muon.setup.elsewhere.free')
+  })
+})
+
+describe('set-up at the wrong address', () => {
+  const raw = 'muon_setup: Host is not this printer'
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it.each(['control.muon3d.com', '10.42.0.1'])('explains a refusal on %s for both claims and later writes', async hostname => {
+    vi.stubGlobal('location', new URL('http://' + hostname + '/setup'))
+    setupState.state = copy(newState)
+    const { client } = fakeClient()
+    const error = new SetupHttpError(403, raw)
+    client.claimDriver.mockRejectedValue(error)
+    client.post.mockRejectedValue(error)
+    const wrapper = mount(client)
+    for (const method of ['start', 'write']) {
+      await (wrapper.vm as any)[method]('name')
+      await wrapper.vm.$nextTick()
+      expect(wrapper.text()).not.toContain(raw)
+      expect(wrapper.text()).toContain(hostname === '10.42.0.1' ? '10.42.0.1' : 'Wi-Fi')
+      expect(wrapper.find('a[href="http://10.42.0.1/setup"]').exists()).toBe(hostname === '10.42.0.1')
+    }
+    wrapper.destroy()
+  })
+
+  it('keeps raw refusals out of HTTP errors and structured replies', () => {
+    expect(new SetupHttpError(403, raw).message).not.toContain(raw)
+    expect(writeErrorCopy({ code: 'other', message: raw }, 'Walnut')).not.toContain(raw)
   })
 })

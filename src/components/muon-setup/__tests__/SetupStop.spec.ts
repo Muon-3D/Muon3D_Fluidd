@@ -9,7 +9,7 @@ import { setupStopForKey } from '@/services/muon-setup/stop-key'
 const press = async (transportFetch: (path: string) => Promise<Response>) => {
   const fetch = vi.fn(transportFetch)
   const client = createSetupClient({ transport: { fetch }, printerId: 'ab'.repeat(32), overBluetooth: true })
-  const wrapper = mount(SetupStop, { propsData: { client, name: 'Mallow' }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
+  const wrapper = mount(SetupStop, { propsData: { button: true, client, name: 'Mallow' }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
   await wrapper.find('[data-tid="setup-estop"]').trigger('click')
   await vi.advanceTimersByTimeAsync(7000)
   const said = wrapper.find('[data-tid="setup-estop-said"]').text()
@@ -52,6 +52,7 @@ describe('the stop during set-up', () => {
     const fetch = vi.fn(async () => new Response('{"result":"ok"}'))
     const client = createSetupClient({ transport: { fetch }, overBluetooth: true })
     const wrapper = mount(SetupStop, { propsData: { client }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
+    expect(wrapper.find('button').exists()).toBe(false)
     setupStopForKey()!.stop()
     await vi.advanceTimersByTimeAsync(100)
     expect(fetch).toHaveBeenCalledWith('/printer/emergency_stop', expect.objectContaining({ method: 'POST' }))
@@ -62,7 +63,7 @@ describe('the stop during set-up', () => {
   it('has nothing of the website\'s own address to send to, and the press says so', async () => {
     const client = createSetupClient({ origin: 'https://control.muon3d.com' })
     expect(client.stopTarget('Mallow')).toBeNull()
-    const wrapper = mount(SetupStop, { propsData: { client }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
+    const wrapper = mount(SetupStop, { propsData: { button: true, client }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
     await wrapper.find('[data-tid="setup-estop"]').trigger('click')
     await vi.advanceTimersByTimeAsync(0)
     expect(stopState.why).toBe('unsent')
@@ -72,9 +73,17 @@ describe('the stop during set-up', () => {
 describe('a press with no way', () => {
   it('leaves another printer\'s running stop notice alone', async () => {
     Object.assign(stopState, { phase: 'sending', printerName: 'Oak' })
-    const wrapper = mount(SetupStop, { propsData: { client: createSetupClient({ origin: 'https://control.muon3d.com' }), name: 'Mallow' }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
+    const wrapper = mount(SetupStop, { propsData: { button: true, client: createSetupClient({ origin: 'https://control.muon3d.com' }), name: 'Mallow' }, mocks: { $t: (k: string) => k }, stubs: { StopOctagon: true } })
     await wrapper.find('[data-tid="setup-estop"]').trigger('click')
     expect([stopState.phase, stopState.printerName]).toEqual(['sending', 'Oak'])
+    wrapper.destroy()
+  })
+
+  it('with no button drawn still gets its word, in place of another printer\'s notice', async () => {
+    Object.assign(stopState, { phase: 'sending', printerName: 'Oak' })
+    const wrapper = mount(SetupStop, { propsData: { client: null, name: 'Mallow' }, mocks: { $t: (k: string) => k } })
+    await (wrapper.vm as any).stop()
+    expect([stopState.phase, stopState.why, stopState.printerName]).toEqual(['failed', 'unsent', 'Mallow'])
     wrapper.destroy()
   })
 })

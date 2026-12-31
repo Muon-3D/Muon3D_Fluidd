@@ -22,6 +22,8 @@ const written = (asked: string[]) => asked.filter(one => one !== 'GET ' + secure
 async function network (page: Page, mismatch = false) {
   const setup: string[] = []
   await page.addInitScript(({ id, name, address }) => {
+    // Without Bluetooth the page looks on this network; with it, the browser's chooser comes first (setup-code-13103.spec.ts).
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: undefined })
     localStorage.setItem('appInstances', JSON.stringify([{ name, active: false, endpointId: id, apiUrl: 'http://' + address, socketUrl: 'ws://' + address + '/websocket' }]))
     // The list is allowed to read identities in this scene. All printer requests stay on HTTPS.
     const query = navigator.permissions.query.bind(navigator.permissions)
@@ -69,8 +71,11 @@ test('KAN-14760: just the new printer offers setup and its card starts that prin
   await expect(start).toHaveCount(1)
   await start.click()
   await expect(page).toHaveURL(hosted + '/setup/find?p=' + fresh)
-  const confirm = page.getByRole('button', { name: 'Set up New M1 · CDCD', exact: true })
+  await page.getByRole('button', { name: 'Set up in this browser', exact: true }).click()
+  // The card chose this printer, by its full id.
+  const confirm = page.getByRole('button', { name: "It's already on your network: go on", exact: true })
   await expect(confirm).toBeVisible()
+  await expect(page.getByTestId('setup-own-wifi-name')).toContainText('ends with cdcd')
   expect(setup).toEqual([])
   await confirm.click()
   // The finder hands over, zero set-up requests from it.
@@ -86,9 +91,9 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 })
     const setup = await network(page)
     await page.goto(hosted + '/setup')
-    await page.getByRole('link', { name: 'Set up here' }).click()
-    await expect(page).toHaveURL(hosted + '/setup/find')
-    const confirm = page.getByRole('button', { name: 'Set up New M1 · CDCD', exact: true })
+    await page.getByRole('button', { name: 'Set up in this browser', exact: true }).click()
+    await expect(page).toHaveURL(hosted + '/setup')
+    const confirm = page.getByRole('button', { name: 'M1 · CDCD is on your network: go on', exact: true })
     await expect(confirm).toBeVisible()
     await expect(page.getByTestId('setup-find-walk')).toHaveCount(0)
     expect(setup).toEqual([])
@@ -103,8 +108,14 @@ for (const width of [390, 1280]) {
 test('KAN-14760: the QR link never starts setup on a mismatched printer', async ({ page }) => {
   const setup = await network(page, true)
   await page.goto(hosted + '/new?p=' + fresh.slice(0, 16))
-  await page.getByRole('link', { name: 'Set up here' }).click()
-  await expect(page.getByText(/Couldn't verify a new printer/)).toBeVisible()
+  const answered = page.waitForResponse('https://' + secure + '/server/muon/identity')
+  await page.getByRole('button', { name: 'Set up in this browser', exact: true }).click()
+  await answered
+  await expect(page.getByTestId('setup-own-wifi-name')).toContainText('Join the network that starts with Muon-')
+  await page.waitForTimeout(500)
+  await expect(page.getByTestId('setup-network')).toHaveCount(0)
+  await expect(page.getByTestId('setup-own-wifi-name')).not.toContainText('ends with')
+  await expect(page).toHaveURL(hosted + '/setup?p=' + fresh.slice(0, 16))
   expect(setup).toEqual([])
 })
 

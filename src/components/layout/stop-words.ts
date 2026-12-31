@@ -45,11 +45,11 @@ export function savedThereNow ({ phase, savedThere, why }: Pick<Said, 'phase' | 
   return phase === 'failed' && !!savedThere && why !== 'elsewhere'
 }
 
-export const OR_ELSE = 'Stop it on the printer\'s screen, or unplug it.'
+export const OR_ELSE = 'Use the stop on the printer\'s screen if it shows one, or switch it off at the power.'
 
 /** Beside the stop, before a press, where nothing from this page can reach the printer (KAN-14730). */
 export function noWayLine (name: string): string {
-  return `This browser can't reach ${name}. To stop it, use its own screen or unplug it.`
+  return `This browser can't reach ${name}. To stop it, use the stop on its own screen if it shows one, or switch it off at the power.`
 }
 
 /** From 2 s, while the press lasts: one wording in Control and both apps. Where nothing has left the device, it says so. */
@@ -138,7 +138,7 @@ export function agreedWords ({ phase, printerName: name, why, trying, offline, o
   if (why === 'withheld') return { title: `Couldn't send the stop to ${name}.`, detail: OR_ELSE }
   if (why === 'unreached') return { title: `The stop did NOT reach ${name}. ${OR_ELSE}`, detail: '' }
   if (why === 'taken') {
-    const last = `${there || 'Another printer'} was the last to answer at ${name}'s address, and has its own stop under All printers. Stop ${name} on its own screen, or unplug it.`
+    const last = `${there || 'Another printer'} was the last to answer at ${name}'s address, and has its own stop under All printers. To stop ${name}, use the stop on its own screen if it shows one, or switch it off at the power.`
     return { title: `NOT stopped: nothing was sent to ${name}`, detail: saysThere ? `${otherAtAddress(name)} ${last}` : last }
   }
   if (why !== 'unreachable') return null

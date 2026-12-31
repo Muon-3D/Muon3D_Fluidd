@@ -1,6 +1,12 @@
 <template>
-  <!-- The emergency stop, there at every moment of set-up: one press, nothing asked. It is the app's own stop. -->
-  <div class="setup-stop">
+  <!--
+    A first set-up draws no stop button: this then only holds what Ctrl+Shift+E presses. The button is drawn where the
+    printer turns out to be set up already and this page cannot move on to its own page. It is the app's own stop.
+  -->
+  <div
+    v-if="button"
+    class="setup-stop"
+  >
     <button
       type="button"
       class="setup-stop__btn"
@@ -24,7 +30,7 @@
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import StopOctagon from '@/components/layout/StopOctagon.vue'
-import { sendStop, stopNotSent, stopShown, stopState, type StopTarget } from '@/services/control/emergency-stop'
+import { sendStop, stopNotSent, stopShown, stopState, type StopTarget, type StopWay } from '@/services/control/emergency-stop'
 import { holdStopKey } from '@/services/muon-setup/stop-key'
 import type { SetupClient } from '@/services/muon-setup/client'
 
@@ -49,6 +55,13 @@ export default class SetupStop extends Vue {
   /** False while the sheet it stands in is closed: the key then is not its. */
   @Prop({ type: Boolean, default: true })
   readonly active!: boolean
+
+  @Prop({ type: Boolean })
+  readonly button?: boolean
+
+  /** It stands in a window over a page: see stop-key.ts. */
+  @Prop({ type: Boolean })
+  readonly overPage?: boolean
 
   said = ''
   private press = 0
@@ -85,13 +98,22 @@ export default class SetupStop extends Vue {
     }
   }
 
+  /** For that printer's own page under this window (stop-key.ts). An id proven on the connection goes before one it was heard by. */
+  waysTo (id: string): (() => StopWay[]) | null {
+    const its = [this.client, this.lan === this.client ? null : this.lan]
+      .map(client => client?.stopTarget(this.name) ?? null)
+      .filter((way): way is StopTarget => (way?.id || (way && this.printerId) || '').toLowerCase() === id.toLowerCase())
+    return its.length ? () => its.flatMap(way => way.extra?.() ?? []) : null
+  }
+
   /** Every press sends afresh. With no way to this printer, the press says so at once. */
   async stop () {
     const press = ++this.press
     const target = this.target = this.aim()
     if (!target) {
-      // A stop still under way, of another printer too, keeps its notice.
-      if (stopState.phase === 'sending' || (stopState.phase === 'failed' && stopState.trying)) notePrintInterrupted()
+      // With the button, the words stand beside it, and a stop still under way, of another printer too, keeps its notice.
+      // Without it the notice is the only answer to this press.
+      if (this.button && (stopState.phase === 'sending' || (stopState.phase === 'failed' && stopState.trying))) notePrintInterrupted()
       else stopNotSent(this.name)
       this.said = this.$t('app.muon.setup.stop.not_sent').toString()
       return

@@ -34,8 +34,8 @@ describe('KAN-14806 notice strip', () => {
     app.innerHTML = `<div class="stop-notice">
       <i class="stop-notice__icon"></i>
       <div class="stop-notice__text stop-notice__text--paired"><strong>Title</strong><span>Detail</span></div>
-      <div class="stop-notice__more" hidden><small>Use its screen or unplug</small><span>↕ More</span></div>
-      <div class="stop-notice__strip" hidden><b>Not confirmed</b><bdi>M1</bdi><small>Use its screen or unplug</small></div>
+      <div class="stop-notice__more" hidden><small>Switch it off at the power</small><span>↕ More</span></div>
+      <div class="stop-notice__strip" hidden><b>Not confirmed</b><bdi>M1</bdi><small>Switch it off at the power</small></div>
       <button data-tid="stop-try-again" class="cbtn cbtn--danger">Try again</button>
       <button data-tid="stop-not-mine"></button><button class="stop-notice__close"></button>
     </div>`

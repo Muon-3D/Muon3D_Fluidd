@@ -711,3 +711,37 @@ relay carries the page.
 - KAN-14835 “KAN-14835: no online claim from stale or failed relay, only dated jobs” keeps the printer in the Online filter with its age and muted tone. “KAN-14835: keeps the dated %s reading at the relay boundary” also retains Online membership and the menu after 30 seconds.
 - KAN-14835 “KAN-14835: a failed poll retains the last successful %s observation” checks state, percentage and age together with Offline.
 - KAN-14835 “goes online, offline, online again: the card and the offline count agree each time” now checks the dated idle reading alongside Offline. Both count assertions remain.
+
+## KAN-15128 · The words after a stop name the power switch
+
+Some printers show a stop on their own screen only during a print, others always. The sentences that send somebody to the
+printer now say "use the stop on its own screen if it shows one, or switch it off at the power". What each of these tests
+does and asks is as before; only the sentence it expects changed.
+
+- KAN-15128 “its page says so beside the stop, and a press says at once that it did not reach”
+- KAN-15128 “KAN-14760: its page opened directly and nothing can leave: a press never says Stopped, and says what to do”
+- KAN-15128 “another printer known here has the address: the connection ends, the page says which one, and a stop does not go there”
+- KAN-15128 “set up afresh while the page was open, which still has it under its old identity: its card's stop goes to it (KAN-14344)”
+- KAN-15128 “set up afresh, from its own page that is not connected: the stop goes to its saved address (KAN-14344)”
+- KAN-15128 “Hazel is only online in the account, and an id saved nowhere answers at her saved address under another name: her card's stop goes there, never "Stopped"”
+- KAN-15128 “the other way keeps running and its answer counts (%s)”
+- KAN-15128 “stands where nothing can reach the printer, goes while the notice speaks of it, and goes when a way exists”
+- KAN-15128 “%s: the stop goes there by both ways, and it is not called stopped”
+
+## KAN-13103 · The page behind the code on the printer's screen
+
+`/setup`, `/setup/find` and `/new` are one page now. It offers the app and "Set up in this browser" and asks nobody
+anything before that press. Then it goes to Bluetooth where the browser has it, and else to the printer's own Wi-Fi, with
+the printer beside it when it answers on this network. What the finder promised stays: no set-up request leaves it, the
+person presses before it hands over, and the full id is asked for again after the press. The cases keep their names.
+
+- KAN-13103 “src/views/__tests__/SetupFind-14760.spec.ts” only imports one name more from vitest in the line the guard reads.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: Set up here preserves the link and only the finding page hands over the one verified printer”: the door is the button "Set up in this browser" on the same page; before it nothing is looked for. The hand-over, the note before it and the full id are as before.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: the finder hands over, and no set-up request ever leaves it (%s)”: as before, after the press on "Set up in this browser".
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: a printer that names no set-up page is set up on its own Wi-Fi”: there is no button for it, and the steps to its own Wi-Fi are on the page.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: a malformed suffix cannot start the only other printer”: the page works as without a code, so it does look. The only other printer is named on its own button and nothing starts without the press on it.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: names and suffixes precede setup for %i secure candidates”: one is named on its button, two are a list. The four characters are the ones the printer says, no longer the end of its id.
+- KAN-13103 `SetupFind-14760.spec.ts`, “KAN-14760: a changed identity cannot inherit a press for the same name and origin”: also with other four characters; the sentence is "Couldn't reach the same printer. Try again."
+- KAN-13103 `found-14760.spec.ts`, “KAN-14760: just the new printer offers setup and its card starts that printer”: one more press, "Set up in this browser", and the way on is "It's already on your network: go on", as the card chose the printer by its full id.
+- KAN-13103 `found-14760.spec.ts`, “KAN-14760: Set up here waits for a named choice at ${width}”: the address stays `/setup`; the button names the printer.
+- KAN-13103 `found-14760.spec.ts`, “KAN-14760: the QR link never starts setup on a mismatched printer”: waits for the printer's answer, then requires that nothing of it is offered or named. No set-up request, as before.
