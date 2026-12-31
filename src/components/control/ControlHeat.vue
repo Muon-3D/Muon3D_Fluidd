@@ -302,7 +302,7 @@ export default class ControlHeat extends Mixins(ControlMixin) {
 
   .heat__steppers {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 1fr;
     gap: 8px;
   }
 
@@ -324,13 +324,7 @@ export default class ControlHeat extends Mixins(ControlMixin) {
     .crow__sub { display: block; font-size: 11px; }
   }
 
-  // On a narrow phone the graph gives way, not the page.
-  .heat__reading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    .spark { flex: 0 1 64px; min-width: 0; }
-  }
+  .heat__reading { display: flex; align-items: center; gap: 8px; }
 
   // Larger and bolder, in the normal text colour (Jack: "more pronounced, but don't colour them").
   .heat__now {
@@ -353,7 +347,6 @@ export default class ControlHeat extends Mixins(ControlMixin) {
 
   .heat__step {
     display: inline-flex;
-    flex: none;
     align-items: center;
     justify-content: center;
     width: 32px;
@@ -436,6 +429,13 @@ export default class ControlHeat extends Mixins(ControlMixin) {
     margin: 4px 0 0;
     color: var(--m3d-text-subtle);
     font-size: 12px;
+  }
+
+  // On a phone the graph gives way, not the last button.
+  @media (max-width: 480px) {
+    .heat__steppers { grid-template-columns: minmax(0, 1fr); }
+    .heat__reading .spark { flex: 0 1 64px; min-width: 0; }
+    .heat__step { flex: none; }
   }
 
   @supports (-webkit-touch-callout: none) {
