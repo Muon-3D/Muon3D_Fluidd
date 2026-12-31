@@ -105,6 +105,11 @@
         <v-text-field
           v-model="form.ssid"
           label="Name (SSID)"
+          autocomplete="off"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          data-tid="hotspot-name"
           :disabled="!editing || applying"
           outlined
           dense
@@ -138,7 +143,7 @@
             <wifi-eye v-model="passwordVisible" />
           </template>
         </v-text-field>
-        <small>{{ $t('app.wifi.key_hint') }}</small>
+        <small>{{ $t('app.wifi.hotspot_key_hint') }}</small>
         <div class="hs__buttons">
           <button
             v-if="!editing"

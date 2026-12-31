@@ -121,6 +121,15 @@ describe('HotspotManagerCard', () => {
     expect(key().attributes('autocomplete')).toBe('off')
   })
 
+  it('says whose password it is, and leaves the name as it was typed', async () => {
+    const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(wrapper.get('.hs__form small').text()).toBe('app.wifi.hotspot_key_hint')
+    expect(wrapper.get('[data-tid=hotspot-name]').attributes()).toMatchObject({
+      autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false'
+    })
+  })
+
   it('lists who is on the hotspot when the printer says (KAN-4297)', async () => {
     const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
     await new Promise(resolve => setTimeout(resolve, 0))

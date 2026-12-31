@@ -512,7 +512,8 @@
           label="Network name"
           :error-messages="manualError ? [manualError] : []"
           autocomplete="off"
-          autocapitalize="off"
+          autocapitalize="none"
+          autocorrect="off"
           spellcheck="false"
           outlined
           dense

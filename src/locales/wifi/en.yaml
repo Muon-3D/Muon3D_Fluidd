@@ -2,6 +2,7 @@ app:
   wifi:
     hotspot_code_on_printer: Scan the code on {name}'s screen to join this hotspot.
     change: Change
+    hotspot_key_hint: The password for joining this printer's own hotspot.
     state_unknown: This connection can't tell whether the hotspot is on. Choose Turn on or Turn off.
     hotspot_sent: Sent. The hotspot changes in a moment, unless the printer asks for a knob press.
     password:

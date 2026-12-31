@@ -54,6 +54,14 @@ describe('Wi-Fi and hotspot translation keys (KAN-6404)', () => {
     expect(wifi).not.toHaveProperty('modal')
   })
 
+  it('has no field for a network name that a phone may correct', () => {
+    for (const file of FILES.slice(0, 2)) {
+      const fields = readFileSync(resolve(ROOT, file), 'utf8').match(/<v-text-field[^>]*label="(?:Network name|Name \(SSID\))"[^>]*>/g)
+      expect(fields).toHaveLength(1)
+      for (const off of ['autocomplete="off"', 'autocapitalize="none"', 'autocorrect="off"', 'spellcheck="false"']) expect(fields![0]).toContain(off)
+    }
+  })
+
   it('reads keys from the two cards', () => {
     for (const file of FILES.slice(0, 2)) expect(keysIn(readFileSync(resolve(ROOT, file), 'utf8')).length).toBeGreaterThan(10)
   })
