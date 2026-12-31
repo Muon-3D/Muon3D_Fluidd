@@ -69,7 +69,8 @@
               ref="yesButton"
               type="button"
               class="cbtn cbtn--sm"
-              :class="{ 'cbtn--danger': question.danger }"
+              :class="{ 'cbtn--danger': question.danger, 'sys__yes--waits': !yesReady }"
+              :aria-disabled="yesReady ? 'false' : 'true'"
               data-tid="system-question-yes"
               @click="answerQuestion(true, $event)"
               @keydown.enter="onYesKey"
@@ -745,6 +746,8 @@ function serviceLook (name: string): { icon: string, line: string } {
 }
 
 const watchedRouters = new WeakSet<object>()
+/** How often the yes of an open question is looked at (KAN-15204). */
+const YES_LOOK_MS = 100
 /** Who hears that a page failed to load, while it waits to shut a printer down. */
 let routeFailed: (() => void) | null = null
 
@@ -793,6 +796,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   yesPlace: { x: number, y: number } | null = null
   /** When the yes last moved. Apart from shownAt: a second row still answers "answer the question first" meanwhile. */
   yesMovedAt = -Infinity
+  /** The yes has stood still, and its question been there, for the whole wait: it takes a press, and looks it. */
+  yesReady = false
+  /** The yes is looked at while its question stands; 0 when it is not. */
+  yesLookTimer = 0
+  /** The page was hidden at the last look. */
+  yesAway = false
   readonly askingWords = 'Asking the printer…'
   /** A restart asked for another printer arrived here. Said until the next press on a row. */
   askedForAnother = false
@@ -822,6 +831,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.unwatchNavigation?.()
     window.removeEventListener('beforeunload', this.onBeforeUnload)
     this.sayWaitLost()
+    this.watchYesOften(false)
     Object.keys(this.timers).forEach(key => this.untrack(key))
   }
 
@@ -1081,6 +1091,44 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   /**
+   * While a question stands, its yes is looked at every YES_LOOK_MS, and only then. The rows drawn around a question move
+   * it without a scroll or a resize, and a move seen first at the press lost a person's first yes (KAN-15204). So a move is
+   * dated when it happens, and a yes that has stood still for the wait takes the first press. One getBoundingClientRect a
+   * look, nothing written to the page.
+   */
+  watchYesOften (on: boolean) {
+    window.clearInterval(this.yesLookTimer)
+    this.yesLookTimer = 0
+    this.yesAway = false
+    this.yesReady = false
+    if (on) this.yesLookTimer = window.setInterval(this.lookAtYesNow, YES_LOOK_MS)
+  }
+
+  /** One look. A hidden page is not looked at; back in view, the yes is taken where it is, and waits again. */
+  lookAtYesNow () {
+    if (!this.question) return
+    if (document.hidden) {
+      this.yesAway = true
+      this.yesReady = false
+      return
+    }
+    if (this.yesAway) {
+      this.yesAway = false
+      this.yesPlace = null
+      this.lookAtYes()
+      this.yesMovedAt = performance.now()
+    } else {
+      this.lookAtYes()
+    }
+    this.yesReady = this.yesWaited(performance.now())
+  }
+
+  /** At `at`, the question has been there and its yes has stood still for the whole wait. */
+  yesWaited (at: number): boolean {
+    return at - Math.max(this.shownAt, this.yesMovedAt) >= YES_WAITS_MS
+  }
+
+  /**
    * Scrolls all of `el` between the top bar and the tab bar; taller than that, its start. Without an animation: it is
    * there at once, also where motion is reduced. Focusing a button is not enough: WebKit leaves it under the tab bar.
    */
@@ -1139,6 +1187,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.yesPlace = null
       this.yesMovedAt = -Infinity
       this.watchTheYes(true)
+      this.watchYesOften(true)
       this.questionLookAt = Date.now()
       this.questionTimer = window.setInterval(this.questionSlept, 1000)
       this.$nextTick(() => {
@@ -1197,7 +1246,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (yes) this.lookAtYes()
     const pressedAt = this.pressTime(press)
     // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
-    if (yes && pressedAt - Math.max(this.shownAt, this.yesMovedAt) < YES_WAITS_MS && yesInTime(pressedAt)) return
+    if (yes && !this.yesWaited(pressedAt) && yesInTime(pressedAt)) {
+      // Not silent: it looks not ready until the wait is over (KAN-15204).
+      this.yesReady = false
+      return
+    }
     if (yes) {
       this.yesAt = pressedAt
       this.yesOnWall = Date.now()
@@ -1209,6 +1262,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     window.removeEventListener('keydown', this.onQuestionKey)
     window.removeEventListener('resize', this.onWindowResized)
     this.watchTheYes(false)
+    this.watchYesOften(false)
     answer?.(yes)
   }
 
@@ -2596,6 +2650,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     white-space: nowrap;
     pointer-events: none;
     transform: translateX(-50%);
+  }
+
+  // The yes while it takes no press (KAN-15204): the look of a button that is off. It still gets the press, which then
+  // does nothing, and it neither moves nor takes the focus.
+  .sys__yes--waits.cbtn,
+  .sys__yes--waits.cbtn:hover,
+  .sys__yes--waits.cbtn:active {
+    opacity: 0.45;
+    cursor: default;
+    filter: none;
+    transform: none;
   }
 
   .sys__ask-acts {

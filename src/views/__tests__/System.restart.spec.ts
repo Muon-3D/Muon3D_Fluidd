@@ -2110,6 +2110,77 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(sent(p.ctx)).toBe(1)
     })
 
+    it('KAN-15204: rows drawn around the question move the yes 2 s before the press: the first press is taken', async () => {
+      const { p, at, press, done } = await open()
+      at.y += 50
+      await wait(2000)
+      expect(p.ctx.yesReady).toBe(true)
+      press()
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('KAN-15204: a move 200 ms before the press: nothing is sent, the yes looks not ready, and is ready 600 ms after the move', async () => {
+      const { p, at, press, done } = await open()
+      at.y += 50
+      await wait(200)
+      expect(p.ctx.yesReady).toBe(false)
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      expect(sent(p.ctx)).toBe(0)
+      expect(p.ctx.yesReady).toBe(false)
+      await wait(400)
+      expect(p.ctx.yesReady).toBe(false)
+      await wait(100)
+      expect(p.ctx.yesReady).toBe(true)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('KAN-15204: the yes looks not ready for the wait after its question appears, and the looks end with the question', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.ctx.$refs.ask = box()
+      p.ctx.$refs.yesButton = { getBoundingClientRect: vi.fn(() => ({ left: 100, top: 600, width: 200, height: 44 })) }
+      const done = p.ctx.runRow('computer')
+      await wait(500)
+      expect(p.ctx.yesReady).toBe(false)
+      await wait(200)
+      expect(p.ctx.yesReady).toBe(true)
+      p.ctx.answerQuestion(false)
+      await done
+      expect(p.ctx.yesLookTimer).toBe(0)
+      expect(p.ctx.yesReady).toBe(false)
+      const looks = p.ctx.$refs.yesButton.getBoundingClientRect.mock.calls.length
+      await wait(1000)
+      expect(p.ctx.$refs.yesButton.getBoundingClientRect.mock.calls.length).toBe(looks)
+    })
+
+    it('KAN-15204: a hidden page is not looked at; back in view, the yes is taken where it is and waits again', async () => {
+      const { p, press, done } = await open()
+      const look = vi.fn(() => ({ left: 100, top: 600, width: 200, height: 44 }))
+      p.ctx.$refs.yesButton = { getBoundingClientRect: look }
+      let isHidden = true
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden })
+      await wait(500)
+      expect(look).not.toHaveBeenCalled()
+      expect(p.ctx.yesReady).toBe(false)
+      isHidden = false
+      await wait(100)
+      expect(look).toHaveBeenCalled()
+      expect(p.ctx.yesReady).toBe(false)
+      press()
+      expect(sent(p.ctx)).toBe(0)
+      await wait(600)
+      expect(p.ctx.yesReady).toBe(true)
+      delete (document as any).hidden
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
     it('and one whose question became taller than the screen by the height of the window alone', async () => {
       const { p, ask, press, done } = await open()
       ask.offsetHeight = 5000
