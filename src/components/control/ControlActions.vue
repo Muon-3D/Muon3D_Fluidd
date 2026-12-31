@@ -72,7 +72,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
-import { leadToSystem } from '@/services/system/lead'
+import { leadLater } from '@/services/system/press'
 
 /** Cool down up front on a phone, and the restarts; homing and Motors off are in the Move tile. */
 @Component({})
@@ -82,7 +82,7 @@ export default class ControlActions extends Mixins(ControlMixin) {
   /** A restart is asked about on the System page (KAN-15204). */
   async restart (gcode: 'RESTART' | 'FIRMWARE_RESTART') {
     if (!this.restartAsksOnSystem) return this.sendTypedGcode(gcode)
-    this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, gcode === 'RESTART' ? 'klipper' : 'boards')
+    this.commandRefusal = await leadLater(this.$router, this.$store.state.config?.apiUrl, gcode === 'RESTART' ? 'klipper' : 'boards')
   }
 
   get savePending (): boolean { return this.$store.state.printer.printer.configfile?.save_config_pending === true }

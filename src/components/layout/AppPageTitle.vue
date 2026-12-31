@@ -164,6 +164,7 @@
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
+import { beside } from './late'
 import { remoteRouteIcon } from '@/services/muon-ble/link'
 import { clearHostOff, hostPower } from '@/services/system/restart'
 import BrowserMixin from '@/mixins/browser'
@@ -172,22 +173,14 @@ import { SECTION_COMPONENTS, openSettingsSection, type SettingsSection } from '@
 import ControlActions from '@/components/control/ControlActions.vue'
 import OverviewActions from '@/components/overview/OverviewActions.vue'
 import PrinterPageMenu from '@/components/overview/PrinterPageMenu.vue'
-import MaintenanceActions from '@/components/maintenance/MaintenanceActions.vue'
 import { maintenancePage } from '@/services/maintenance/page-state'
 import { healthSummary } from '@/services/maintenance/health'
 import { scopedPath } from '@/router/printerPagePaths'
-import ConsoleActions from '@/components/console/ConsoleActions.vue'
-import FilesActions from '@/components/files/FilesActions.vue'
-import CameraActions from '@/components/camera/CameraActions.vue'
 import { cameraPage } from '@/services/camera/page-state'
-import JobsActions from '@/components/jobs/JobsActions.vue'
-import TimelapseActions from '@/components/timelapse/TimelapseActions.vue'
-import PreviewActions from '@/components/gcode-preview/PreviewActions.vue'
 import { timelapseSummary } from '@/services/timelapse/model'
 import { fileSize } from '@/services/jobs/model'
 import { activeSlug, foreignRecordForSlug, isActiveSlug, isForeignSlug } from '@/services/printer-pages'
 import type { AppFile, FileBrowserEntry } from '@/store/files/types'
-import ChartsActions from '@/components/charts/ChartsActions.vue'
 import { chartsPage } from '@/services/charts/page-state'
 import { effectiveRange, rangeText } from '@/services/charts/model'
 import { jobsPage } from '@/services/jobs/page-state'
@@ -209,7 +202,23 @@ import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@
  * with the section's pages as tabs under it (Jobs: Jobs, Preview, History,
  * Timelapse).
  */
-@Component({ components: { FilesActions, ChartsActions, ConsoleActions, CameraActions, JobsActions, TimelapseActions, PreviewActions, ControlActions, OverviewActions, PrinterPageMenu, MaintenanceActions, TonePill } })
+@Component({
+  components: {
+    ControlActions,
+    OverviewActions,
+    PrinterPageMenu,
+    TonePill,
+    // One page's own buttons each: fetched when that page shows them, not part of the first page (KAN-15204).
+    FilesActions: beside(() => import('@/components/files/FilesActions.vue')),
+    ChartsActions: beside(() => import('@/components/charts/ChartsActions.vue')),
+    ConsoleActions: beside(() => import('@/components/console/ConsoleActions.vue')),
+    CameraActions: beside(() => import('@/components/camera/CameraActions.vue')),
+    JobsActions: beside(() => import('@/components/jobs/JobsActions.vue')),
+    TimelapseActions: beside(() => import('@/components/timelapse/TimelapseActions.vue')),
+    PreviewActions: beside(() => import('@/components/gcode-preview/PreviewActions.vue')),
+    MaintenanceActions: beside(() => import('@/components/maintenance/MaintenanceActions.vue'))
+  }
+})
 export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, PrinterStatusMixin, RouteTooltip) {
   get foreignRecord () {
     const slug = this.$route.params.printer

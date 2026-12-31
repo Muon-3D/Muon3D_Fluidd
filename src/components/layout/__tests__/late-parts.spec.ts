@@ -59,6 +59,35 @@ describe('parts of the shell that come later (KAN-13770)', () => {
     expect(press()).toBe(false)
   })
 
+  it('a page\'s own part is drawn once it is there, with what it is given, and at once the next time (KAN-15204)', async () => {
+    const { beside } = await import('../late')
+    let arrive!: (part: { default: typeof Vue }) => void
+    const load = vi.fn(() => new Promise<{ default: typeof Vue }>(resolve => { arrive = resolve }))
+    const late = beside(load)
+    const first = mount(late, { attrs: { page: 'bed' } })
+    expect(first.find('i').exists()).toBe(false)
+    arrive({ default: Vue.extend({ props: ['page'], render (h) { return h('i', (this as unknown as { page: string }).page) } }) })
+    await flush()
+    expect(first.find('i').text()).toBe('bed')
+    const second = mount(late, { attrs: { page: 'health' } })
+    expect(second.find('i').text()).toBe('health')
+    expect(load).toHaveBeenCalledOnce()
+  })
+
+  it('a page\'s own part that cannot be fetched is said where it would be, and a press asks again (KAN-15204)', async () => {
+    const { beside } = await import('../late')
+    const load = vi.fn(async (): Promise<{ default: typeof Vue }> => { throw new Error('offline') })
+    const wrapper = mount(beside(load))
+    await flush()
+    const said = () => wrapper.find('[data-tid="late-failed"]')
+    expect(said().text()).toBe("Couldn't load this. Try again.")
+    load.mockImplementationOnce(async () => ({ default: Vue.extend({ render: h => h('i') }) }))
+    await said().trigger('click')
+    await flush()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('i').exists()).toBe(true)
+  })
+
   it('no late part keeps the name of its file in common, layout or ui: the auto-import would fetch it at once', () => {
     const found: string[] = []
     const look = (dir: string) => {

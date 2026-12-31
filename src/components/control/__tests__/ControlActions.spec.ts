@@ -12,6 +12,12 @@ const open = vi.hoisted(() => ({ slug: 'mock' as string | null }))
 vi.mock('@/services/printer-pages', async original => ({ ...await original<Record<string, unknown>>(), activeSlug: () => open.slug }))
 afterEach(() => { socket.printerGcodeScript.mockClear(); cloudState.account = null; open.slug = 'mock' })
 
+/** The way to the System page is fetched at the press (KAN-15204): once that and what follows it are done. */
+const arrived = async () => {
+  await vi.dynamicImportSettled()
+  await new Promise(resolve => setTimeout(resolve, 0))
+}
+
 /** A router whose push arrives. */
 const router = () => {
   const currentRoute = { path: '/', params: {} }
@@ -58,7 +64,7 @@ it('offers a confirmed Save config with the mode off and refuses a print that st
   expect(confirm).toHaveBeenCalledTimes(1); expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   expect(wrapper.text()).toContain('Not sent')
   store.getters['printer/getPrinterState'] = 'ready'; confirm.mockResolvedValue(true)
-  await wrapper.vm.$nextTick(); await save.trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  await wrapper.vm.$nextTick(); await save.trigger('click'); await arrived()
   expect(socket.printerGcodeScript.mock.calls.map(c => c[0])).toEqual(['SAVE_CONFIG'])
   wrapper.destroy()
 })
@@ -75,7 +81,7 @@ it('keeps motors locked while paused and offers recovery restarts without Klippe
   store.getters['printer/getPrinterState'] = 'error'; store.getters['printer/getKlippyState'] = 'error'; store.getters['printer/getKlippyReady'] = false; store.getters['printer/getKlippyConnected'] = false
   await wrapper.vm.$nextTick()
   const firmware = wrapper.find('[data-tid="restart-firmware"]')
-  expect(firmware.attributes('disabled')).toBeUndefined(); await firmware.trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  expect(firmware.attributes('disabled')).toBeUndefined(); await firmware.trigger('click'); await arrived()
   expect(push).toHaveBeenCalledWith('/mock/system')
   expect(takeAsked(slug => slug === 'mock')).toBe('boards')
   expect(confirm).not.toHaveBeenCalled()
@@ -105,7 +111,7 @@ it.each([
   const button = wrapper.find(`[data-tid="${tid}"]`)
   expect(button.attributes('disabled')).toBeUndefined()
   expect(button.attributes('aria-disabled')).toBeUndefined()
-  await button.trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  await button.trigger('click'); await arrived()
   expect(push).toHaveBeenCalledWith('/mock/system')
   expect(takeAsked(slug => slug === 'mock')).toBe(row)
   expect(confirm).not.toHaveBeenCalled()
@@ -132,7 +138,7 @@ it.each([
   const push = vi.fn(async () => undefined)
   const wrapper = mount(component as any, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: vi.fn() }, stubs: panelStubs })
   Object.defineProperty(wrapper.vm, '$router', { value: { push, currentRoute: { params: { printer: 'mock' } } } })
-  await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await arrived()
   expect(wrapper.text()).toContain("Control doesn't know which printer this is yet. Try again in a moment.")
   expect(push).not.toHaveBeenCalled()
   expect(takeAsked(() => true)).toBeNull()
@@ -148,7 +154,7 @@ it.each([
   Object.assign(store.getters, { 'macros/getVisibleMacros': [], 'macros/getMacros': [] })
   const wrapper = mount(component as any, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: vi.fn() }, stubs: panelStubs })
   Object.defineProperty(wrapper.vm, '$router', { value: { push: vi.fn(async () => { throw new Error('Navigation aborted') }), currentRoute: { path: '/mock', params: {} } } })
-  await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await new Promise(resolve => setTimeout(resolve, 0))
+  await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await arrived()
   expect(wrapper.text()).toContain("Control couldn't open the System page. Try again.")
   expect(takeAsked(() => true)).toBeNull()
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()

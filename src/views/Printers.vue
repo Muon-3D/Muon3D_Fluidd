@@ -535,8 +535,8 @@ import {
 import { placed, whenStill } from '@/services/printers-page/places'
 import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
+import { opened } from '@/components/layout/late'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
-import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
 import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vue'
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
@@ -612,7 +612,8 @@ function readView (): View {
   components: {
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     CloudAccountDialog,
-    LinkPrinterDialog,
+    // Fetched when Link is pressed, not with the list of printers (KAN-15204).
+    LinkPrinterDialog: opened(() => import('@/components/muon-cloud/LinkPrinterDialog.vue')),
     BluetoothSetupDialog: () => import('@/components/muon-ble/BluetoothSetupDialog.vue'),
     AccessRequestDialog,
     PrintersHeader,
