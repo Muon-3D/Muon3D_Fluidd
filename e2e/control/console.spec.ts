@@ -5,6 +5,7 @@
  */
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
+import { pressSystemYes } from './system-yes'
 
 test('the page header says what the page is for and holds the filters and Clear', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed())
@@ -44,22 +45,26 @@ test('a quick-command chip sends its command on one tap', async ({ page, open })
   await expect.poll(() => printer.gcode).toEqual(['M105'])
 })
 
-test('a chip that restarts Klipper asks first; keeping it running sends nothing, even after a wait', async ({ page, open }) => {
+test('a chip that restarts Klipper asks on the System page; keeping it running sends nothing, even after a wait', async ({ page, open }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/console')
   await page.getByTestId('console-quick-FIRMWARE_RESTART').click()
-  await expect(page.getByText(/Restart Klipper on .+\?/)).toBeVisible()
-  await page.getByTestId('confirm-cancel').click()
+  await expect(page).toHaveURL(/\/system$/)
+  await expect(page.getByTestId('system-question').getByRole('heading', { name: /^Restart Klipper and the boards on .+\?$/ })).toBeVisible()
+  await page.getByTestId('system-question-no').click()
   await page.waitForTimeout(1000)
   expect(printer.gcode).toEqual([])
+  expect(printer.called('printer.firmware_restart')).toEqual([])
 })
 
-test('confirming the restart sends FIRMWARE_RESTART', async ({ page, open }) => {
+test('confirming the restart on the System page sends the firmware restart', async ({ page, open }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed())
+  printer.state.answers['printer.firmware_restart'] = 'ok'
   await open('/console')
   await page.getByTestId('console-quick-FIRMWARE_RESTART').click()
-  await page.getByTestId('confirm-ok').click()
-  await expect.poll(() => printer.gcode).toEqual(['FIRMWARE_RESTART'])
+  await expect(page.getByTestId('system-question')).toBeVisible()
+  await pressSystemYes(page)
+  await expect.poll(() => printer.called('printer.firmware_restart')).toHaveLength(1)
 })
 
 test('Klipper connected but not ready: no chip sends, and the mesh chip says why when not homed', async ({ page, open }) => {

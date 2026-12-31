@@ -8,6 +8,8 @@
 import type { Page } from '@playwright/test'
 import { test, expect, PRINTER } from '../../fixtures'
 import { usePrinter, PRESETS, type PrinterHandle } from '../printer'
+import { pressSystemYes } from '../system-yes'
+import { pressStopOnTop } from '../stop-press'
 
 const NOW = Date.now() / 1000
 const file = (filename: string, size = 2048) => ({ filename, modified: NOW - 3600, size, permissions: 'rw' })
@@ -22,8 +24,11 @@ const LISTINGS: Record<string, { dirs: unknown[], files: unknown[] }> = {
   config_examples: { dirs: [], files: [file('example.cfg')] }
 }
 
+/** The shared mock's printer is hot and printing; a printer at rest here says it is cold too (KAN-15328). */
+const COLD = { extruder: { temperature: 24, target: 0 }, heater_bed: { temperature: 23, target: 0 } }
+
 async function files (page: Page, options: { devMode?: boolean } = {}): Promise<PrinterHandle> {
-  const printer = await usePrinter(page, PRESETS.idleHomed())
+  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD })
   printer.state.answers['server.files.get_directory'] = (params: Record<string, any>) => {
     const root = String(params.path).split('/')[0]
     return {
@@ -295,15 +300,106 @@ test('Save and restart asks (Settings: Ask), saves, then restarts Klipper', asyn
   await expect(page.getByTestId('files-editor-title')).toHaveCount(0)
 })
 
-test('while printing there is no restart, and the editor says why', async ({ page, open }) => {
+/** Every way a restart could have reached the printer. */
+const restarts = (printer: PrinterHandle) => [
+  ...printer.calls.filter(c => /^(printer\.(firmware_)?restart|machine\.services\.restart)$/.test(c.method)).map(c => c.method),
+  ...printer.gcode.filter(script => /RESTART/i.test(script))
+]
+
+/** The System page's question for Klipper's file: nothing is sent before its yes, and exactly one restart after. */
+async function restartAsked (page: Page, printer: PrinterHandle, heading: RegExp) {
+  await expect(page).toHaveURL(/\/system$/)
+  await expect(page.getByTestId('system-question').getByRole('heading', { name: heading })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(restarts(printer)).toEqual([])
+  await pressSystemYes(page)
+  await expect.poll(() => restarts(printer)).toEqual(['printer.firmware_restart'])
+  await page.waitForTimeout(500)
+  expect(restarts(printer)).toEqual(['printer.firmware_restart'])
+}
+
+test('while printing Klipper\'s file is still saved with a restart, which the System page asks about', async ({ page, open }) => {
   const printer = await files(page)
+  printer.state.answers['printer.firmware_restart'] = 'ok'
   printer.state.status = { ...PRESETS.idleHomed(), idle_timeout: { state: 'Printing' }, print_stats: { state: 'printing', filename: 'part.gcode', message: '' }, virtual_sdcard: { is_active: true, progress: 0.4, file_path: 'part.gcode' } }
+  const seen = await uploads(page)
   await open('/configure')
   await config(page).getByText('printer.cfg').click()
   await editorOpen(page)
-  await expect(page.getByTestId('files-restart-note')).toContainText('Restarting Klipper stops a print. Boxwood is printing')
-  await expect(page.getByRole('button', { name: 'Save & Restart', exact: true })).toHaveCount(0)
-  expect(printer.called('printer.firmware_restart')).toEqual([])
+  await expect(page.getByTestId('files-restart-note')).toContainText('Save the file now. Control then asks whether to restart Klipper during the print.')
+  await typeAtEnd(page, 'x: 1')
+  await page.getByRole('button', { name: 'Save & Restart', exact: true }).click()
+  await expect(page.getByTestId('confirm-message').last()).toContainText('1 line changed in printer.cfg.')
+  expect(seen).toHaveLength(0)
+  await page.getByTestId('confirm-ok').last().click()
+  await expect.poll(() => seen.length).toBe(1)
+  await restartAsked(page, printer, /^Restart Klipper and the boards on .+ during the print\?$/)
+  expect(seen).toHaveLength(1)
+})
+
+/** An upload that is answered only when `answer` is called. */
+async function slowUploads (page: Page) {
+  let answer = () => {}
+  const held = new Promise<void>(resolve => { answer = resolve })
+  const seen: string[] = []
+  await page.route('**/server/files/upload', async route => {
+    seen.push(route.request().postData() ?? '')
+    await held
+    await route.fulfill({ json: { item: { path: 'printer.cfg', root: 'calibration' }, action: 'create_file' } })
+  })
+  return { seen, answer: () => answer() }
+}
+
+/** Save and restart, with its OK, while the upload is still on its way. */
+async function saveAndRestartSlowly (page: Page, open: (path: string) => Promise<void>) {
+  const upload = await slowUploads(page)
+  await open('/configure')
+  await config(page).getByText('printer.cfg').click()
+  await editorOpen(page)
+  await typeAtEnd(page, 'x: 1')
+  await page.getByRole('button', { name: 'Save & Restart', exact: true }).click()
+  await page.getByTestId('confirm-ok').last().click()
+  await expect.poll(() => upload.seen.length).toBe(1)
+  return upload
+}
+
+test('a print that starts during a slow save is asked about on the System page', async ({ page, open }) => {
+  const printer = await files(page)
+  printer.state.answers['printer.firmware_restart'] = 'ok'
+  const upload = await saveAndRestartSlowly(page, open)
+  printer.report({ ...PRESETS.idleHomed(), ...COLD, idle_timeout: { state: 'Printing' }, print_stats: { state: 'printing', filename: 'part.gcode', message: '' }, virtual_sdcard: { is_active: true, progress: 0.01, file_path: 'part.gcode' } })
+  await expect(page.getByTestId('files-restart-note')).toContainText('during the print')
+  upload.answer()
+  await restartAsked(page, printer, /^Restart Klipper and the boards on .+ during the print\?$/)
+})
+
+test('Klipper shut down by somebody else during a slow save: the System page asks, nothing is sent by itself', async ({ page, open }) => {
+  const printer = await files(page)
+  printer.state.answers['printer.firmware_restart'] = 'ok'
+  const upload = await saveAndRestartSlowly(page, open)
+  // "webhooks request" is another client's emergency stop: auto-recovery holds, so it sends nothing either.
+  const message = 'Shutdown due to webhooks request'
+  printer.state.results['server.info'] = { ...printer.state.results['server.info'], klippy_state: 'shutdown', klippy_connected: true }
+  printer.state.results['printer.info'] = { state: 'shutdown', state_message: message }
+  printer.report({ ...PRESETS.idleHomed(), ...COLD, webhooks: { state: 'shutdown', state_message: message } })
+  printer.notify('notify_klippy_shutdown')
+  await expect(page.getByTestId('recovery-banner')).toHaveAttribute('data-phase', 'held')
+  upload.answer()
+  await restartAsked(page, printer, /^Restart Klipper and the boards on .+\?$/)
+})
+
+test('a stop pressed during a slow save: nothing is restarted, the editor stays open and says so', async ({ page, open }) => {
+  const printer = await files(page)
+  for (const method of ['printer.firmware_restart', 'printer.emergency_stop']) printer.state.answers[method] = 'ok'
+  const upload = await saveAndRestartSlowly(page, open)
+  await pressStopOnTop(page)
+  await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
+  upload.answer()
+  await expect(page.getByText("Saved. Klipper wasn't restarted: Nothing was sent. The emergency stop was pressed.").first()).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(restarts(printer)).toEqual([])
+  await expect(page.getByTestId('files-editor-title')).toBeVisible()
+  await expect(page).toHaveURL(/\/configure/)
 })
 
 test('the X closes the sheet while a save is still in flight', async ({ page, open }) => {

@@ -69,7 +69,8 @@
               ref="yesButton"
               type="button"
               class="cbtn cbtn--sm"
-              :class="{ 'cbtn--danger': question.danger }"
+              :class="{ 'cbtn--danger': question.danger, 'sys__yes--waits': !yesReady }"
+              :aria-disabled="yesReady ? 'false' : 'true'"
               data-tid="system-question-yes"
               @click="answerQuestion(true, $event)"
               @keydown.enter="onYesKey"
@@ -87,6 +88,14 @@
           data-tid="system-checking"
         >
           {{ askingWords }}
+        </p>
+        <p
+          v-if="askedForAnother"
+          class="srow__s sys__refused sys__another"
+          role="alert"
+          data-tid="system-another-printer"
+        >
+          {{ anotherWords }}
         </p>
         <div class="slist">
           <div
@@ -707,9 +716,12 @@ import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug, isActiveSlug } from '@/services/printer-pages'
 import {
-  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_LOOK_MS, UPDATE_STOPS_WARNING, YES_LASTS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, within,
+  awaitPrinter, awaitPrinterOver, keepUnsent, unsentLine, restartLayout, atPrinterLine, hostConnectionKey, syncHostRefusal, canStopService, clearHostOff, clock, hostPower, isRefusal, markHostOff, markHostRefused, needsCooling, printStopWarning, runningLine, serviceLog, shutdownHeatLine, takeAsked, took, yesInTime, ANOTHER_PRINTER, ASKED_TOO_LATE, ANSWER_TOO_LATE, UNKNOWN_PRINT_WARNING, YES_WAITS_MS, BUSY_WARNING, BUSY_COOLING_WARNING, HEATING_WARNING, UPDATE_LOOK_MS, UPDATE_STOPS_WARNING, YES_LASTS_MS, hotRestartLine, hotShutdownLine, notSaid, samePrint, within,
   type GoingOn, type PrintMark, type RestartLayout, type RestartRowId, type RowRun
 } from '@/services/system/restart'
+import { openKeyNow } from '@/services/system/lead'
+import { Globals } from '@/globals'
+import { printerNameParts } from '@/util/printer-name'
 import {
   ASLEEP_AFTER_MS, COOLING_AGAIN_MS, LEAVE_STUCK_MS, NOT_BACK_AFTER_S, NOT_STARTED_AFTER_S, PRINT_STOPS_WITHIN_MS, PROOF_WITHIN_MS, RESTART_COMPONENT, RESTART_WORDS, askForRestart,
   askForShutdown, hostWay, namedOwner, startedSince,
@@ -718,7 +730,8 @@ import {
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { updateWayOf } from '@/services/updates/route'
 import { HOT_C } from '@/services/updates/policy'
-import { heatOf, heatersHot, printerAtWork } from '@/services/updates/after-print'
+import { heatOf } from '@/services/updates/after-print'
+import { atWorkOf, hotNowOf, klipperHalted, klipperRestartAtRest, notReportingIn, printNowOf, printUnknownOf, silentIn } from '@/services/system/at-rest'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { klipperShutdowns } from '@/services/control/emergency-stop'
 import { poll as readUpdateStatus, updateHold, updateWatch } from '@/services/updates/watch'
@@ -734,6 +747,8 @@ function serviceLook (name: string): { icon: string, line: string } {
 }
 
 const watchedRouters = new WeakSet<object>()
+/** How often the yes of an open question is looked at (KAN-15204). */
+const YES_LOOK_MS = 100
 /** Who hears that a page failed to load, while it waits to shut a printer down. */
 let routeFailed: (() => void) | null = null
 
@@ -782,7 +797,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   yesPlace: { x: number, y: number } | null = null
   /** When the yes last moved. Apart from shownAt: a second row still answers "answer the question first" meanwhile. */
   yesMovedAt = -Infinity
+  /** The yes has stood still, and its question been there, for the whole wait: it takes a press, and looks it. */
+  yesReady = false
+  /** The yes is looked at while its question stands; 0 when it is not. */
+  yesLookTimer = 0
+  /** The page was hidden at the last look. */
+  yesAway = false
   readonly askingWords = 'Asking the printer…'
+  /** A restart asked for another printer arrived here. Said until the next press on a row. */
+  askedForAnother = false
+  /** What it says there: another printer, or a request that came too late. */
+  anotherWords = ANOTHER_PRINTER
   /** When the yes was taken, by the wall clock. */
   yesOnWall = 0
   /** The page is gone; what it still waits for must send nothing. */
@@ -807,7 +832,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.unwatchNavigation?.()
     window.removeEventListener('beforeunload', this.onBeforeUnload)
     this.sayWaitLost()
+    this.watchYesOften(false)
     Object.keys(this.timers).forEach(key => this.untrack(key))
+  }
+
+  /**
+   * The printer as a question names it. One with no name of its own yet is "this printer": the product's name, shown for
+   * want of one, is not its name. The page's header and its other lines keep the name they always had.
+   */
+  get questionName (): string {
+    const shown = (this.$store.getters['config/getDisplayName'] as string | undefined) ?? ''
+    return (shown !== Globals.PRODUCT_NAME && printerNameParts(shown).name) || 'this printer'
   }
 
   /** Asked for in the command palette: this page asks, by its own rule and in its own words. */
@@ -817,8 +852,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   @Watch('askedElsewhere', { immediate: true })
   onAskedElsewhere () {
-    const id = takeAsked(isActiveSlug)
+    const id = takeAsked(isActiveSlug, Date.now(), openKeyNow(this.$store?.state?.config?.apiUrl))
     if (!id) return
+    if (id === 'another' || id === 'late') {
+      this.anotherWords = id === 'late' ? ASKED_TOO_LATE : ANOTHER_PRINTER
+      this.askedForAnother = true
+      return
+    }
     if (id === 'klipper' || id === 'boards') this.advancedOpen = true
     this.$nextTick(() => this.runRow(id, true))
   }
@@ -894,6 +934,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   onOpenPrinter (slug: string | null) {
     if (!slug) return
     if (!this.stillOpen(this.shownFor)) {
+      this.askedForAnother = false
       this.callOffQuestion(RESTART_WORDS.notSent(this.questionAbout.name, this.printerName))
       if (this.coolingFor && this.timers.shutdown) this.warn(this.unsentWords(this.coolingFor, RESTART_WORDS.notSent(this.coolingFor.name, this.printerName)))
       this.coolingFor = null
@@ -1039,7 +1080,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const was = this.yesPlace
     if (was && Math.abs(at.x - was.x) <= 4 && Math.abs(at.y - was.y) <= 4) return
     this.yesPlace = at
-    if (was) this.yesMovedAt = performance.now()
+    if (was) {
+      this.yesMovedAt = performance.now()
+      // It looks not ready from the moment the move is dated, not first at the next look.
+      this.yesReady = false
+    }
   }
 
   /** Whatever can move the yes without this page doing it. */
@@ -1048,6 +1093,44 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     window[way]('scroll', this.lookAtYes, true)
     window.visualViewport?.[way]('resize', this.lookAtYes)
     window.visualViewport?.[way]('scroll', this.lookAtYes)
+  }
+
+  /**
+   * While a question stands, its yes is looked at every YES_LOOK_MS, and only then. The rows drawn around a question move
+   * it without a scroll or a resize, and a move seen first at the press lost a person's first yes (KAN-15204). So a move is
+   * dated when it happens, and a yes that has stood still for the wait takes the first press. One getBoundingClientRect a
+   * look, nothing written to the page.
+   */
+  watchYesOften (on: boolean) {
+    window.clearInterval(this.yesLookTimer)
+    this.yesLookTimer = 0
+    this.yesAway = false
+    this.yesReady = false
+    if (on) this.yesLookTimer = window.setInterval(this.lookAtYesNow, YES_LOOK_MS)
+  }
+
+  /** One look. A hidden page is not looked at; back in view, the yes is taken where it is, and waits again. */
+  lookAtYesNow () {
+    if (!this.question) return
+    if (document.hidden) {
+      this.yesAway = true
+      this.yesReady = false
+      return
+    }
+    if (this.yesAway) {
+      this.yesAway = false
+      this.yesPlace = null
+      this.lookAtYes()
+      this.yesMovedAt = performance.now()
+    } else {
+      this.lookAtYes()
+    }
+    this.yesReady = this.yesWaited(performance.now())
+  }
+
+  /** At `at`, the question has been there and its yes has stood still for the whole wait. */
+  yesWaited (at: number): boolean {
+    return at - Math.max(this.shownAt, this.yesMovedAt) >= YES_WAITS_MS
   }
 
   /**
@@ -1109,6 +1192,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.yesPlace = null
       this.yesMovedAt = -Infinity
       this.watchTheYes(true)
+      this.watchYesOften(true)
       this.questionLookAt = Date.now()
       this.questionTimer = window.setInterval(this.questionSlept, 1000)
       this.$nextTick(() => {
@@ -1141,7 +1225,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.question && [this.question.title, this.question.text],
       rows.map(row => [row.id, this.refusal(row.id)]),
       Object.keys(this.runs).map(key => [key, this.runs[key].phase, this.runs[key].line]),
-      !!this.offAt
+      !!this.offAt,
+      this.askedForAnother
     ])
   }
 
@@ -1162,11 +1247,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   answerQuestion (yes: boolean, press?: { timeStamp: number }) {
     // A phone that wakes can press before the page has looked.
     if (yes && this.questionSlept()) return
-    // It may have moved since the last look.
-    if (yes) this.lookAtYes()
+    // It may have moved since the last look. A page back in view since the last look takes its fresh look now, and waits.
+    if (yes && this.yesAway) this.lookAtYesNow()
+    else if (yes) this.lookAtYes()
     const pressedAt = this.pressTime(press)
     // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
-    if (yes && pressedAt - Math.max(this.shownAt, this.yesMovedAt) < YES_WAITS_MS && yesInTime(pressedAt)) return
+    if (yes && (this.yesAway || !this.yesWaited(pressedAt)) && yesInTime(pressedAt)) {
+      // Not silent: it looks not ready until the wait is over (KAN-15204).
+      this.yesReady = false
+      return
+    }
     if (yes) {
       this.yesAt = pressedAt
       this.yesOnWall = Date.now()
@@ -1178,6 +1268,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     window.removeEventListener('keydown', this.onQuestionKey)
     window.removeEventListener('resize', this.onWindowResized)
     this.watchTheYes(false)
+    this.watchYesOften(false)
     answer?.(yes)
   }
 
@@ -1202,7 +1293,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Nothing arrives from the printer any more, and the connection isn't given up yet: what is sent now may get there much later. */
   silent (): boolean {
-    return !!this.$store.state?.socket?.stalled
+    return silentIn(this.$store.state)
   }
 
   /** The last look before something goes out: the yes is fresh, and the printer is heard. */
@@ -1332,19 +1423,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Klipper is running something, a print or not: the rule updates use. Only a Klipper that is ready says so. */
   get atWork (): boolean {
-    if (!this.klippyReady) return false
-    const printer = this.$store.state.printer?.printer
-    return printerAtWork(this.printerState, printer?.print_stats?.state ?? '', printer?.idle_timeout?.state ?? '')
+    return atWorkOf(this.klippyReady, this.printerState, this.$store.state?.printer?.printer)
   }
 
   /** A heater is on or still hot, by the same rule. */
   get hotNow (): boolean {
-    return this.klippyReady && heatersHot((this.$store.getters['printer/getHeaters'] as Heater[]) ?? [])
+    return hotNowOf(this.klippyReady, this.$store.getters['printer/getHeaters'] as Heater[])
   }
 
   /** The printer doesn't report by itself yet: what is held is a first picture, or from before. */
   get notReporting (): boolean {
-    return this.$store.state.socket?.acceptingNotifications === false
+    return notReportingIn(this.$store.state)
   }
 
   /** The printer doesn't say how hot it is. */
@@ -1383,20 +1472,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return null
   }
 
-  /**
-   * It isn't known whether a print is on the printer: what is held of it is missing, or from before the connection dropped.
-   * A Klipper that has halted (error or shutdown) runs no print: what it was printing is lost already, so that is known,
-   * and the restart that clears it asks nothing about a print.
-   */
+  /** It isn't known whether a print is on the printer. */
   get printUnknown (): boolean {
-    if (!this.klippyReady) return !this.klippyFailure
-    const printer = this.$store.state.printer?.printer
-    return this.notReporting || !!printer?.readingsStale || !printer?.print_stats?.state
+    return printUnknownOf(this.klippyReady, !!this.klippyFailure, this.notReporting, this.$store.state?.printer?.printer)
   }
 
   /** A print is known to be running or paused. A halted Klipper's page still holds one; it runs no more. */
   printNow (): boolean {
-    return !!this.klippyReady && !this.printUnknown && !!(this.printerPrinting || this.printerPaused)
+    return printNowOf(!!this.klippyReady, !!this.printUnknown, !!(this.printerPrinting || this.printerPaused))
   }
 
   /** A print would be lost, or might be: the question says so. */
@@ -1507,21 +1590,22 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Asks when a print would stop, or when the printer is busy or heating; otherwise only when it is to ask `always`. */
   async askKlipperRestart (what: string, always: boolean): Promise<boolean> {
     const fan = hotRestartLine(this.nozzleNow(), 'Klipper', this.nozzleTarget())
-    if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.printerName}`, undefined, fan)
-    if (!this.atWork && !this.hotNow) return !always ? this.unasked() : this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.printerName}?`, 'Restart')
+    if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.questionName}`, undefined, fan)
+    if (klipperRestartAtRest({ printAtStake: false, atWork: this.atWork, hotNow: this.hotNow })) return !always ? this.unasked() : this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.questionName}?`, 'Restart')
     // This question speaks of both, whichever of them it is.
     const said = { ...this.goingOn(), busy: true, heating: true }
-    return this.askSaid(said, [RESTART_WORDS.busyKlipper, fan].filter(Boolean).join(' '), `${what} on ${this.printerName}?`, 'Restart')
+    return this.askSaid(said, [RESTART_WORDS.busyKlipper, fan].filter(Boolean).join(' '), `${what} on ${this.questionName}?`, 'Restart')
   }
 
   get klippyFailure (): string | null {
     const state = ((this.$store.state.server.info?.klippy_state as string | undefined) ?? '').toLowerCase()
-    if (state !== 'error' && state !== 'shutdown') return null
+    if (!klipperHalted(state)) return null
     return (this.$store.getters['printer/getKlippyStateMessage'] as string) || `Klipper reports ${state}.`
   }
 
   /** `always`: pressed somewhere else, so it asks here even where the row itself would not. */
   async runRow (id: RestartRowId, always = false) {
+    this.askedForAnother = false
     if (this.checking || this.refusal(id) || this.rowBusy(id)) return
     if (this.question) return this.sayQuestionStands()
     this.yesAt = 0
@@ -1553,7 +1637,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** KAN-13065: the printer decides whether it restarts now, and says why not. An older one is told, as before. */
   async restartPrinter (): Promise<void> {
     const trial = this.updateHeld === 'trial'
-    const title = `Restart ${this.printerName}?`
+    const title = `Restart ${this.questionName}?`
     const said = this.goingOn()
     const askedAboutPrint = this.printAtStake()
     // Where its heat or state is not seen, the person is told.
@@ -1567,9 +1651,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // Klipper stopped while the question was open: that yes was given before it.
     const stopped = RESTART_WORDS.hasStoppedNotRestarted
     if (!(await (askedAboutPrint
-      ? this.confirmPrintStop(`Restart ${this.printerName}`, 'Stop print and restart', (trial ? `${RESTART_WORDS.onTrial(this.printerName)} ` : '') + RESTART_WORDS.confirm + more, stopped)
+      ? this.confirmPrintStop(`Restart ${this.questionName}`, 'Stop print and restart', (trial ? `${RESTART_WORDS.onTrial(this.questionName)} ` : '') + RESTART_WORDS.confirm + more, stopped)
       : trial
-        ? this.askSaid(said, RESTART_WORDS.onTrial(this.printerName) + more, title, 'Restart', 'Not now', stopped)
+        ? this.askSaid(said, RESTART_WORDS.onTrial(this.questionName) + more, title, 'Restart', 'Not now', stopped)
         : this.askSaid(said, RESTART_WORDS.confirm + more, title, 'Restart', undefined, stopped)))) return
     if (this.updateHeld === 'installing') return this.warn(RESTART_WORDS.updating)
     if (this.refusal('computer') || this.rowBusy('computer')) return
@@ -1643,16 +1727,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const waits = said.print || !!heatThen?.hot || !!heatThen?.heating
     const text = [
       'It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.',
-      updating ? UPDATE_STOPS_WARNING : trial ? RESTART_WORDS.onTrialOff(this.printerName) : '',
+      updating ? UPDATE_STOPS_WARNING : trial ? RESTART_WORDS.onTrialOff(this.questionName) : '',
       this.shutdownHeatWords(),
       busy ? (saidItWaits ? BUSY_COOLING_WARNING : BUSY_WARNING) : '',
-      waits ? RESTART_WORDS.keepOpen(this.printerName) : '',
+      waits ? RESTART_WORDS.keepOpen(this.questionName) : '',
       unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''
     ].filter(Boolean).join(' ')
     const stopped = RESTART_WORDS.hasStoppedNotOff
     if (!(await (askedAboutPrint
-      ? this.confirmPrintStop(`Shut down ${this.printerName}`, 'Stop print and shut down', text, stopped)
-      : this.askSaid(said, text, `Shut down ${this.printerName}?`, 'Shut down', undefined, stopped)))) return
+      ? this.confirmPrintStop(`Shut down ${this.questionName}`, 'Stop print and shut down', text, stopped)
+      : this.askSaid(said, text, `Shut down ${this.questionName}?`, 'Shut down', undefined, stopped)))) return
     if (this.refusal('shutdown')) return
     // An update began, or went on trial, since it was asked: it asks again, and says so.
     if ((this.updateWriting && !updating) || (!trial && (this.updateNow as string | null) === 'trial')) return this.shutDown()
@@ -1810,6 +1894,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   keepItOn () {
+    this.askedForAnother = false
     if (this.askingNow) this.answerQuestion(false)
     this.endWait(RESTART_WORDS.calledOff)
   }
@@ -1932,6 +2017,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** A busy or hot printer is asked about once more, never refused: it was said to finish first, and to cool. */
   async shutdownNow () {
+    this.askedForAnother = false
     const bound = this.coolingFor
     if (!bound || this.checking || this.endIfAsleep()) return
     this.leaveChosenAt = 0
@@ -1941,10 +2027,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       let yes = false
       this.askingNow = true
       const said = this.goingOn()
+      // The wait holds the name it was asked under; this page's own printer is named as every question here names it.
+      const name = bound.target === this.target ? this.questionName : bound.name
       const text = [said.busy ? BUSY_WARNING : '', said.heating ? HEATING_WARNING : '', hotShutdownLine(this.nozzleNow(), this.nozzleTarget())].filter(Boolean).join(' ')
       try {
         yes = this.atWork || needsCooling(this.nozzleNow())
-          ? await this.askSaid(said, text, `Shut down ${bound.name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
+          ? await this.askSaid(said, text, `Shut down ${name} now?`, 'Shut down now', 'Keep waiting', RESTART_WORDS.hasStoppedNotOff)
           : await this.unasked()
       } finally {
         this.askingNow = false
@@ -2121,7 +2209,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (name === 'klipper') {
       if (!(await this.confirmKlipperRestart(`Restart ${name}`))) return
     } else if (name === this.moonrakerServiceName && this.printNow()) {
-      if (!(await this.confirmPrintStop(`Restart ${name} on ${this.printerName}`))) return
+      if (!(await this.confirmPrintStop(`Restart ${name} on ${this.questionName}`))) return
     } else if (this.away && !canStopService(name, true)) {
       if (!(await this.ask('This page reaches the printer through it, so it drops for a few seconds.', `Restart ${name}?`, 'Restart', false))) return
     } else if (!(await this.unasked())) return
@@ -2526,6 +2614,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     color: var(--m3d-warn, #f0b429) !important;
   }
 
+  .sys__another { margin: 0 0 8px; }
+
   .sys__ask {
     margin: 0 0 8px;
     padding: 14px 16px;
@@ -2558,6 +2648,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     white-space: nowrap;
     pointer-events: none;
     transform: translateX(-50%);
+  }
+
+  // The yes while it takes no press (KAN-15204): the look of a button that is off. It still gets the press, which then
+  // does nothing. It does not move, and it is not given the focus (Tab still reaches it).
+  .sys__yes--waits.cbtn,
+  .sys__yes--waits.cbtn:hover,
+  .sys__yes--waits.cbtn:active {
+    opacity: 0.45;
+    cursor: default;
+    filter: none;
+    transform: none;
   }
 
   .sys__ask-acts {

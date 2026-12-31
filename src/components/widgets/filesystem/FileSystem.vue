@@ -183,6 +183,8 @@ import { downloadsOnly, opensInEditor, tapDownloads } from '@/services/files/mod
 import { filesView } from '@/services/files/view'
 import { trimThumbnails } from '@/services/jobs/thumbnail'
 import { scopedPath } from '@/router/printerPagePaths'
+import { calledOffSince, leadPress, leadToSystem } from '@/services/system/lead'
+import { haltedSincePress, heardIn, klipperRestartAtRest, restFactsFrom } from '@/services/system/at-rest'
 
 /**
  * Represents the filesystem, bound to moonrakers supplied roots.
@@ -901,17 +903,41 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
     // An emptied file is saved too (the tile); the older cards still skip it.
     if (contents.length > 0 || (this.tile && typeof contents === 'string')) {
       const file = new File([contents], this.fileEditorDialogState.filename)
-      if (!restart && this.fileEditorDialogState.open) this.fileEditorDialogState.loading = true
+      if ((!restart || restart === 'klipper') && this.fileEditorDialogState.open) this.fileEditorDialogState.loading = true
+      // Klipper's restart was pressed now, not once the file is saved: a stop or another printer meanwhile calls it off.
+      const press = restart === 'klipper' ? leadPress(this.$store.state.config?.apiUrl) : null
+      const readyAtPress = !!press && !!this.$store.getters['printer/getKlippyReady']
 
-      await this.uploadFile(file, this.visiblePath, this.currentRoot, false)
-      this.fileEditorDialogState.loading = false
+      try {
+        // Saving that fails says so as it always has, and restarts nothing.
+        await this.uploadFile(file, this.visiblePath, this.currentRoot, false)
+      } catch (error) {
+        press?.letGo()
+        throw error
+      } finally {
+        this.fileEditorDialogState.loading = false
+      }
       if (restart) {
         if (restart === 'moonraker') {
           this.serviceRestartMoonraker()
           return
         }
-        if (restart === 'klipper') {
-          this.firmwareRestartKlippy()
+        if (restart === 'klipper' && press) {
+          // Saved. Called off during the save (a stop, another printer): nothing is sent, the editor stays open and the
+          // page stays where it is, so nothing closes or moves after a stop.
+          const before = calledOffSince(press)
+          if (!before) this.fileEditorDialogState.open = false
+          // At rest, judged now and not at the press, the editor's OK (or Always) was the yes: the restart goes out once.
+          // Otherwise (a print, busy, hot, or not known) the System page asks first, and so it does where Klipper halted
+          // during the save, or isn't connected or heard now: what it last said may be old (KAN-15328).
+          if (!before && heardIn(this.$store) && !haltedSincePress(readyAtPress, this.$store) && klipperRestartAtRest(restFactsFrom(this.$store))) {
+            press.letGo()
+            this.firmwareRestartKlippy()
+            return
+          }
+          const why = before || await leadToSystem(this.$router, this.$store.state.config?.apiUrl, 'boards', undefined, press)
+          press.letGo()
+          if (why) EventBus.$emit(`Saved. Klipper wasn't restarted: ${why}`, { type: 'warning', timeout: 15000 })
           return
         }
         this.serviceRestartByName(restart)

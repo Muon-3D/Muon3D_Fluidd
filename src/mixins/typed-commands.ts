@@ -1,18 +1,19 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
-import type { Heater } from '@/store/printer/types'
-import { heatersHot, printerAtWork } from '@/services/updates/after-print'
+import { printerAtWork } from '@/services/updates/after-print'
 import { sendScript } from '@/services/print-start/send-script'
 import { typedIsStop, typedStartsPrint } from '@/services/print-start/typed'
 import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
-import { printerNameParts } from '@/util/printer-name'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { CHECKING_RIGHTS, checkingRightsFor, grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
+import { STOP_PRESSED, SYSTEM_NOT_OPENED } from '@/services/system/restart'
+import { onStopPressed } from '@/services/print-start/interrupt'
+import type { leadToSystem as LeadToSystem } from '@/services/system/lead'
 
 /** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
 export function commandControlAvailableFor (store: { state: { config?: { apiUrl?: string } }; getters: Record<string, any> }): boolean {
@@ -114,25 +115,23 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
   }
 
   /**
-   * What the printer is doing doesn't refuse a restart, it is asked about: on the System page, the one place that says what
-   * is lost and takes the yes (KAN-15200). Without the right to control the printer there is nothing to ask.
+   * A restart is asked about on the System page, the one place that says what is lost and takes the yes, whatever the
+   * printer is doing (KAN-15200, KAN-15204). Without the right to control the printer there is nothing to ask.
    */
   get restartAsksOnSystem (): boolean {
-    return this.commandControlAvailable && (!!this.restartRefusal || this.printerHot)
+    return this.commandControlAvailable
   }
 
-  /** A heater is on or still hot, by the rule the System page asks by. */
-  get printerHot (): boolean {
-    return !!this.klippyReady && heatersHot((this.$store?.getters?.['printer/getHeaters'] as Heater[] | undefined) ?? [])
-  }
-
-  async confirmCommandRestart (kind: 'restart' | 'save' = 'restart'): Promise<boolean> {
+  /** SAVE_CONFIG's own question. A restart has none here: see `restartAsksOnSystem`. */
+  async confirmCommandRestart (kind: 'save'): Promise<boolean> {
     this.commandRefusal = this.restartRefusal
     if (this.commandRefusal) return false
     const target = this.commandTarget
-    const name = printerNameParts(this.$store?.getters?.['config/getDisplayName'] || 'the printer').name
-    const ok = await this.$confirm(kind === 'save' ? 'Saving keeps the new results in printer.cfg. Klipper restarts to use them. The printer must be idle.' : 'Klipper reloads its settings. The printer must be idle before it can restart.', {
-      title: kind === 'save' ? 'Save the results?' : `Restart Klipper on ${name}?`, buttonTrueText: kind === 'save' ? 'Save and restart Klipper' : 'Restart', buttonFalseText: 'Keep running', danger: true
+    const question = {
+      save: { text: 'Saving keeps the new results in printer.cfg. Klipper restarts to use them. The printer must be idle.', title: 'Save the results?', yes: 'Save and restart Klipper' }
+    }[kind]
+    const ok = await this.$confirm(question.text, {
+      title: question.title, buttonTrueText: question.yes, buttonFalseText: 'Keep running', danger: true
     })
     if (!ok) return false
     this.commandRefusal = target !== this.commandTarget ? 'Not sent. The selected printer or account changed. Try again.' : this.restartRefusal
@@ -152,13 +151,49 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
       return false
     }
     const batch = inspectTypedGcode(gcode, this.$store.state.printer.printer.configfile)
+    if (batch.namesRestart) {
+      if (!batch.onlyRestarts) {
+        this.commandRefusal = 'Not sent. Send the restart on its own.'
+        return false
+      }
+      // The System page asks and sends it, in every state: nothing about the printer is checked here (KAN-15204).
+      const target = this.commandTarget
+      // Loaded here, after the stop above, not at the top: the way to the System page reaches the store and the router, and
+      // every panel uses this mixin. Imported at the top, the router's own $route stood in for a page's in their tests, so a
+      // change of printer there went unseen (ManualProbeDialog.spec). The Console and the panels that lead load it with
+      // their page, so this needs no network.
+      let leadToSystem: typeof LeadToSystem
+      // A stop pressed while it loads keeps the page where it is, as one pressed later does (lead.ts).
+      let stopPressed = false
+      const offStop = onStopPressed(() => { stopPressed = true })
+      try {
+        ({ leadToSystem } = await import('@/services/system/lead'))
+      } catch {
+        // A page left open over a new version, or no network just then: nothing was asked for, and that is said.
+        this.commandRefusal = SYSTEM_NOT_OPENED
+        return false
+      } finally {
+        offStop()
+      }
+      if (stopPressed) {
+        this.commandRefusal = STOP_PRESSED
+        return false
+      }
+      // The printer may have changed while it loaded.
+      if (target !== this.commandTarget) {
+        this.commandRefusal = 'Not sent. The selected printer or account changed. Try again.'
+        return false
+      }
+      this.commandRefusal = await leadToSystem(this.$router, this.$store.state.config?.apiUrl, batch.firmware ? 'boards' : 'klipper')
+      return !this.commandRefusal
+    }
     this.commandRefusal = batch.refusal ?? ''
     if (this.commandRefusal) return false
     if (batch.savesConfig && (!this.klippyConnected || !this.klippyReady)) {
       this.commandRefusal = 'Not sent. Klipper must be running to save settings.'
       return false
     }
-    if (!this.klippyConnected && !(batch.restarts && batch.onlyRestarts)) {
+    if (!this.klippyConnected) {
       this.commandRefusal = 'Not sent. Klipper is not connected.'
       return false
     }
@@ -166,12 +201,12 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
       this.commandRefusal = this.haltedRefusal
       return false
     }
-    if (batch.restarts && !await this.confirmCommandRestart()) return false
+    if (batch.savesConfig && !await this.confirmCommandRestart('save')) return false
     if (batch.savesConfig && (!this.klippyConnected || !this.klippyReady)) {
       this.commandRefusal = 'Not sent. Klipper must be running to save settings.'
       return false
     }
-    if (!this.klippyConnected && !batch.onlyRestarts) {
+    if (!this.klippyConnected) {
       this.commandRefusal = 'Not sent. Klipper is not connected.'
       return false
     }

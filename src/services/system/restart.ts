@@ -7,6 +7,7 @@ import { currentAccount } from '@/services/muon-cloud/account-events'
 import Vue from 'vue'
 import { HEATER_HOT_WARN_C } from '@/services/heater'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
+import { isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 
 export type RestartRowId = 'klipper' | 'boards' | 'computer' | 'shutdown'
 
@@ -67,6 +68,21 @@ export function yesInTime (yesAt: number, now = performance.now()): boolean {
 }
 
 export const ANSWER_TOO_LATE = 'Nothing was sent: the answer came too late. Press it again.'
+
+/** A restart asked for one printer, on the System page of another. */
+export const ANOTHER_PRINTER = 'This is another printer now. Nothing was sent. To restart this one, choose Restart here.'
+
+/** The System page did not open, or the way to it did not load. Here so that the typed-commands mixin can say it without loading that way. */
+export const SYSTEM_NOT_OPENED = "Control couldn't open the System page. Try again."
+
+/** The stop was pressed while the System page loaded: the page stays where it is (KAN-15204). */
+export const STOP_PRESSED = 'Nothing was sent. The emergency stop was pressed.'
+
+/** Another printer or account was opened while the System page loaded. */
+export const PRINTER_CHANGED = 'Not sent. The selected printer or account changed. Try again.'
+
+/** A restart asked for longer ago than the System page waits for it: never asked about late, but said. */
+export const ASKED_TOO_LATE = 'That took too long. Nothing was sent. Choose Restart again.'
 
 /** Said instead of what is lost when it isn't known whether a print is on the printer. */
 export const UNKNOWN_PRINT_WARNING = "We can't tell if it's printing. A print would stop and couldn't be resumed."
@@ -210,7 +226,7 @@ export function serviceLog (name: string): string | null {
 export const hostPower = Vue.observable({
   offAt: null as number | null,
   /** Asked for outside the System page (KAN-13065); see `askOnSystemPage`. */
-  asked: null as { id: RestartRowId, printer: string | null, at: number } | null,
+  asked: null as { id: RestartRowId, printer: string | null, key: string | null, at: number } | null,
   /** The connection this printer refused a restart or shut down over (the way and the printer), or null. */
   refusedOn: null as string | null,
   /** A restart or shut down of the printer at this address is being waited for, until then at the latest; see `printerAwaited`. */
@@ -259,17 +275,42 @@ export function printerAwaited (apiUrl: string, connected: boolean, now = Date.n
 
 /**
  * The System page opens and asks: there is one place that restarts a printer or shuts it down, with one rule. `printer`: the
- * open one's name in addresses, which this is meant for.
+ * open one's name in addresses, which this is meant for. `key`: with no name yet, what `openPrinterKey` says of it.
  */
-export function askOnSystemPage (id: RestartRowId, printer: string | null, at = Date.now()) {
-  hostPower.asked = { id, printer, at }
+export function askOnSystemPage (id: RestartRowId, printer: string | null, at = Date.now(), key: string | null = null) {
+  hostPower.asked = { id, printer, key, at }
 }
 
-/** What was asked for, once. A page that opens later than this, or for another printer, was opened for something else. */
-export function takeAsked (isIt: (printer: string) => boolean, now = Date.now()): RestartRowId | null {
+/**
+ * What tells for certain which printer is open, for one with no name in addresses yet; null when nothing does. An
+ * address does, with the printer's id where one is known: another printer can take the same address. Bluetooth and
+ * Muon3D share one placeholder, and so do all WebTransport sessions: there the printer's id is needed.
+ */
+export function openPrinterKey (apiUrl: unknown, cloudId: string | null | undefined, wtId: string | null | undefined, lanId: string | null = null): string | null {
+  if (typeof apiUrl !== 'string' || !apiUrl) return null
+  if (!isTransportApiUrl(apiUrl)) return lanId ? `${apiUrl}|${lanId}` : apiUrl
+  const id = isWebTransportApiUrl(apiUrl) ? wtId : cloudId
+  return id ? `${apiUrl}|${id}` : null
+}
+
+/**
+ * The same printer by `openPrinterKey`: the same key, or the same plain address where no id was known when it was asked
+ * for and one has been learned since. A known id that differs is another printer.
+ */
+const sameOpenPrinter = (asked: string, now: string | null): boolean =>
+  !!now && (asked === now || (!asked.includes('|') && now.startsWith(`${asked}|`)))
+
+/**
+ * What was asked for, once. Null when nothing was. `'late'` when the page opens later than 10 s after it: no question
+ * then, it is only said. `'another'` when it was meant for another printer than the one open here.
+ */
+export function takeAsked (isIt: (printer: string) => boolean, now = Date.now(), key: string | null = null): RestartRowId | 'another' | 'late' | null {
   const asked = hostPower.asked
   hostPower.asked = null
-  return asked?.printer && now - asked.at < 10_000 && isIt(asked.printer) ? asked.id : null
+  if (!asked) return null
+  if (now - asked.at >= 10_000) return 'late'
+  const meant = asked.printer ? isIt(asked.printer) : !!asked.key && sameOpenPrinter(asked.key, key)
+  return meant ? asked.id : 'another'
 }
 
 /**

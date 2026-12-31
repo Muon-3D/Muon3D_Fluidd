@@ -3,7 +3,7 @@ import Vue from 'vue'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
 import { EventBus } from '@/eventBus'
-import { askOnSystemPage, ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
+import { askOnSystemPage, ANOTHER_PRINTER, ASKED_TOO_LATE, ANSWER_TOO_LATE, BUSY_COOLING_WARNING, BUSY_WARNING, clearHostOff, hotRestartLine, hostPower, printerAwaited, printStopWarning, UNKNOWN_PRINT_WARNING, UNSENT_SAID_MS } from '@/services/system/restart'
 import { SocketActions } from '@/api/socketActions'
 import { activeSlug } from '@/services/printer-pages'
 import { dismissStop, sendStop, stopNotSent, useStopRoutes, type StopRoutes } from '@/services/control/emergency-stop'
@@ -47,6 +47,7 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
     get openSlug () { return activeSlug() },
     shownFor: 'walnut',
     printerName: 'Walnut',
+    get questionName () { return this.printerName },
     socketConnected: true,
     checksItself: options.checksItself ?? true,
     hostWay: options.checksItself === false ? 'tell' : 'ask',
@@ -2109,6 +2110,106 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(sent(p.ctx)).toBe(1)
     })
 
+    it('KAN-15204: rows drawn around the question move the yes 2 s before the press: the first press is taken', async () => {
+      const { p, at, press, done } = await open()
+      at.y += 50
+      await wait(2000)
+      expect(p.ctx.yesReady).toBe(true)
+      press()
+      expect(p.ctx.question).toBeNull()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('KAN-15204: a move 200 ms before the press: nothing is sent, the yes looks not ready, and is ready 600 ms after the move', async () => {
+      const { p, at, press, done } = await open()
+      at.y += 50
+      await wait(200)
+      expect(p.ctx.yesReady).toBe(false)
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      expect(sent(p.ctx)).toBe(0)
+      expect(p.ctx.yesReady).toBe(false)
+      await wait(400)
+      expect(p.ctx.yesReady).toBe(false)
+      await wait(100)
+      expect(p.ctx.yesReady).toBe(true)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('KAN-15204: the yes looks not ready for the wait after its question appears, and the looks end with the question', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.ctx.$refs.ask = box()
+      p.ctx.$refs.yesButton = { getBoundingClientRect: vi.fn(() => ({ left: 100, top: 600, width: 200, height: 44 })) }
+      const done = p.ctx.runRow('computer')
+      await wait(500)
+      expect(p.ctx.yesReady).toBe(false)
+      await wait(200)
+      expect(p.ctx.yesReady).toBe(true)
+      p.ctx.answerQuestion(false)
+      await done
+      expect(p.ctx.yesLookTimer).toBe(0)
+      expect(p.ctx.yesReady).toBe(false)
+      const looks = p.ctx.$refs.yesButton.getBoundingClientRect.mock.calls.length
+      await wait(1000)
+      expect(p.ctx.$refs.yesButton.getBoundingClientRect.mock.calls.length).toBe(looks)
+    })
+
+    it('KAN-15204: a hidden page is not looked at; back in view, the yes is taken where it is and waits again', async () => {
+      const { p, press, done } = await open()
+      const look = vi.fn(() => ({ left: 100, top: 600, width: 200, height: 44 }))
+      p.ctx.$refs.yesButton = { getBoundingClientRect: look }
+      let isHidden = true
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden })
+      await wait(500)
+      expect(look).not.toHaveBeenCalled()
+      expect(p.ctx.yesReady).toBe(false)
+      isHidden = false
+      await wait(100)
+      expect(look).toHaveBeenCalled()
+      expect(p.ctx.yesReady).toBe(false)
+      press()
+      expect(sent(p.ctx)).toBe(0)
+      await wait(600)
+      expect(p.ctx.yesReady).toBe(true)
+      delete (document as any).hidden
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('KAN-15204: a move seen by the scroll listener makes the yes look not ready at once, not first at the next look', async () => {
+      const { p, at, done } = await open()
+      expect(p.ctx.yesReady).toBe(true)
+      at.y += 50
+      window.dispatchEvent(new Event('scroll'))
+      expect(p.ctx.yesReady).toBe(false)
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
+    it('KAN-15204: a press on a page back in view before its next look takes that look first, and waits', async () => {
+      const { p, press, done } = await open()
+      let isHidden = true
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden })
+      await wait(200)
+      expect(p.ctx.yesAway).toBe(true)
+      isHidden = false
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      expect(sent(p.ctx)).toBe(0)
+      expect(p.ctx.yesReady).toBe(false)
+      delete (document as any).hidden
+      await wait(700)
+      expect(p.ctx.yesReady).toBe(true)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
     it('and one whose question became taller than the screen by the height of the window alone', async () => {
       const { p, ask, press, done } = await open()
       ask.offsetHeight = 5000
@@ -2463,6 +2564,35 @@ describe('KAN-15200: a yes is for what its question said', () => {
     expect(p.ctx[sends]).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['klipper', 'Klipper is starting', (p: any) => { p.info.klippy_state = 'startup' }],
+    ['boards', 'Klipper is starting', (p: any) => { p.info.klippy_state = 'startup' }],
+    ['klipper', 'what is held is from before', (p: any) => { p.printer.readingsStale = true }],
+    ['boards', 'no print state has arrived', (p: any) => { p.printer.print_stats = { state: '', filename: '' } }]
+  ] as const)('KAN-15204: %s led there while %s: the question says a print would be lost', (row, _, unknown) => {
+    const p = printerPage()
+    unknown(p)
+    askOnSystemPage(row, 'walnut')
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.question?.text).toContain(UNKNOWN_PRINT_WARNING)
+    p.ctx.answerQuestion(false)
+    expect(sent(p.ctx)).toBe(0)
+  })
+
+  it('KAN-15204: asked for before the printer had a name: the question opens and says "this printer"', () => {
+    const p = printerPage()
+    open.slug = null
+    p.ctx.$store.getters['config/getDisplayName'] = 'Muon3D'
+    Object.defineProperty(p.ctx, 'questionName', { get: () => computed.questionName.get.call(p.ctx), configurable: true })
+    askOnSystemPage('klipper', null, Date.now(), AT)
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.question?.title).toBe('Restart Klipper on this printer?')
+    // Only the question's words: the page's header and its other lines keep the name they have always shown.
+    expect(computed.printerName.get.call(p.ctx)).not.toBe('this printer')
+    p.ctx.answerQuestion(false)
+    expect(sent(p.ctx)).toBe(0)
+  })
+
   describe('the last look before something goes out', () => {
     /** The printer answers after `ms`, or never. */
     const answers = (p: any, ms: number | null) => {
@@ -2664,6 +2794,59 @@ describe('KAN-15200: a yes is for what its question said', () => {
     p.ctx.onAskedElsewhere()
     expect(p.ctx.question).toBeNull()
     expect(hostPower.asked).toBeNull()
+  })
+
+  it.each([
+    ['another name', () => askOnSystemPage('shutdown', 'boxwood')],
+    ['another id at the same address', () => { open.slug = null; askOnSystemPage('klipper', null, Date.now(), `${AT}|hazel`) }]
+  ])('KAN-15204: asked for a printer of %s: says so, asks and sends nothing, until the next press on a row', async (_, ask) => {
+    const p = printerPage()
+    ask()
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.askedForAnother).toBe(true)
+    expect(ANOTHER_PRINTER).toBe('This is another printer now. Nothing was sent. To restart this one, choose Restart here.')
+    expect(p.ctx.question).toBeNull()
+    expect(sent(p.ctx)).toBe(0)
+    p.ctx.runRow('computer')
+    expect(p.ctx.askedForAnother).toBe(false)
+    p.ctx.answerQuestion(false)
+    expect(sent(p.ctx)).toBe(0)
+  })
+
+  it('KAN-15204: asked for longer than 10 s ago: says it took too long, asks and sends nothing', () => {
+    const p = printerPage()
+    askOnSystemPage('klipper', 'walnut', Date.now() - 10_001)
+    p.ctx.onAskedElsewhere()
+    expect(p.ctx.askedForAnother).toBe(true)
+    expect(p.ctx.anotherWords).toBe(ASKED_TOO_LATE)
+    expect(ASKED_TOO_LATE).toBe('That took too long. Nothing was sent. Choose Restart again.')
+    expect(p.ctx.question).toBeNull()
+    expect(sent(p.ctx)).toBe(0)
+  })
+
+  it.each([
+    ['"Keep it on"', (ctx: any) => ctx.keepItOn()],
+    ['"Shut down now"', (ctx: any) => ctx.shutdownNow()],
+    ['another printer being opened', (ctx: any) => openBoxwood(ctx)]
+  ])('KAN-15204: that sentence is gone after %s', (_, happens) => {
+    const p = printerPage()
+    p.ctx.askedForAnother = true
+    p.ctx.questionAbout = { name: 'Walnut' }
+    happens(p.ctx)
+    expect(p.ctx.askedForAnother).toBe(false)
+  })
+
+  it('KAN-15204: "Shut down … now?" says "this printer" for one with no name of its own', async () => {
+    const p = printerPage()
+    p.ctx.$store.getters['config/getDisplayName'] = 'Muon3D'
+    Object.defineProperty(p.ctx, 'questionName', { get: () => computed.questionName.get.call(p.ctx), configurable: true })
+    p.reports({ ...MOVES, ...HOT })
+    await under('shutdown', p, () => {})
+    const done = p.ctx.shutdownNow()
+    expect(p.ctx.question.title).toBe('Shut down this printer now?')
+    p.ctx.answerQuestion(false)
+    await done
+    p.ctx.untrack('shutdown')
   })
 
   describe('"Shut down now" while the printer cools and is busy', () => {

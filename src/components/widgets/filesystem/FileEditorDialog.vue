@@ -219,7 +219,7 @@ import { CALIBRATION_FILE, CALIBRATION_ROOT, DEFAULTS_ROOT, RESET_DONE, isCalibr
 import FileEditor from './FileEditor.vue'
 import FileEditorTextOnly from './FileEditorTextOnly.vue'
 import isWebAssemblySupported from '@/util/is-web-assembly-supported'
-import { changedLines, restartNote } from '@/services/files/model'
+import { changedLines, linesChanged, restartNote } from '@/services/files/model'
 import { printerNameParts } from '@/util/printer-name'
 import { editorFontPx, saveAndRestartMode, type SaveAndRestart } from '@/services/settings/editor'
 
@@ -369,17 +369,21 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
     return saveAndRestartMode(this.$store.state.config.uiSettings.editor.saveAndRestart)
   }
 
-  // Only someone who may write the file, and only for a file a service reads.
+  // Only someone who may write the file, and only for a file a service reads. Klipper's is saved in every state: its restart
+  // is asked about on the System page (KAN-15328). The other services keep today's rule.
   get canSaveAndRestart (): boolean {
-    return !this.readonly && !this.printerPrinting && !!this.configMap?.serviceSupported && this.saveAndRestartMode !== 'never'
+    return !this.readonly && (!this.printerPrinting || this.restartsKlipper) && !!this.configMap?.serviceSupported && this.saveAndRestartMode !== 'never'
+  }
+
+  get restartsKlipper (): boolean {
+    return this.configMap?.service === 'klipper'
   }
 
   async saveAndRestart () {
     if (!this.canSaveAndRestart) return
     if (this.saveAndRestartMode === 'ask') {
       const service = String(this.configMap.service)
-      const lines = this.changed
-      const what = lines > 0 ? `${lines} ${lines === 1 ? 'line changes' : 'lines change'} in ${this.filename}.` : `${this.filename} has no changes to write.`
+      const what = linesChanged(this.changed, this.filename)
       const ok = await this.$confirm(
         `${what} ${this.restartInfo}`.trim(),
         { title: `Save and restart ${service}?`, buttonTrueText: 'Save and restart', buttonFalseText: 'Cancel' }
@@ -414,7 +418,7 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
   get restartInfo (): string {
     const service = this.configMap?.serviceSupported && this.configMap?.service ? this.configMap.service as string : null
     const name = printerNameParts(this.$store.getters['config/getDisplayName'] as string).name
-    return restartNote(service, name, this.printerPrinting || this.printerPaused)
+    return restartNote(service, name, this.printerPaused ? 'paused' : this.printerPrinting ? 'printing' : 'idle')
   }
 
   @Watch('dirty', { immediate: true })
@@ -457,7 +461,8 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
     if (this.editorReady) {
       if (this.configMap.serviceSupported && restart) {
         this.$emit('save', this.updatedContent, this.configMap.service)
-        this.open = false
+        // Klipper's stays open until it is saved: where saving fails, the text is still here (FileSystem closes it).
+        if (!this.restartsKlipper) this.open = false
       } else {
         this.$emit('save', this.updatedContent)
       }

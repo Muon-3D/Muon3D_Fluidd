@@ -7,6 +7,14 @@
       :autofocus="fullscreen"
       @send="sendCommand"
     />
+    <p
+      v-if="!readonly && flipLayout && commandRefusal"
+      role="alert"
+      class="console-refusal"
+      data-tid="console-widget-refusal"
+    >
+      {{ commandRefusal }}
+    </p>
     <v-card
       ref="console-wrapper"
       flat
@@ -51,12 +59,20 @@
       :autofocus="fullscreen"
       @send="sendCommand"
     />
+    <p
+      v-if="!readonly && !flipLayout && commandRefusal"
+      role="alert"
+      class="console-refusal"
+      data-tid="console-widget-refusal"
+    >
+      {{ commandRefusal }}
+    </p>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Mixins, Watch, Ref, PropSync } from 'vue-property-decorator'
-import StateMixin from '@/mixins/state'
+import TypedCommandsMixin from '@/mixins/typed-commands'
 import ConsoleCommand from './ConsoleCommand.vue'
 import ConsoleItem from './ConsoleItem.vue'
 import { sendScript } from '@/services/print-start/send-script'
@@ -75,7 +91,7 @@ import type { UpdateResponse } from '@/store/version/types'
     DynamicScrollerItem
   }
 })
-export default class Console extends Mixins(StateMixin) {
+export default class Console extends Mixins(TypedCommandsMixin) {
   @Prop({ type: [Array<ConsoleEntry>, Array<UpdateResponse>], default: () => [] })
   readonly items!: ConsoleEntry[] | UpdateResponse[]
 
@@ -189,6 +205,7 @@ export default class Console extends Mixins(StateMixin) {
 
   async sendCommand (command?: string) {
     if (command && command.length) {
+      this.commandRefusal = ''
       // M112 is an emergency stop, not a line of G-code to queue.
       const how = { store: this.$store, echo: (line: string) => this.addConsoleEntry(line) }
       if (typedIsStop(command)) {
@@ -196,8 +213,10 @@ export default class Console extends Mixins(StateMixin) {
       } else if (typedStartsPrint(command)) {
         // A typed start is checked against the printer first; the line stays in the box if it is not sent.
         if (!await sendScript(how, command).sent) return
-      } else {
-        this.sendGcode(command)
+      } else if (!await this.sendTypedGcode(command)) {
+        // The same way as the Console page's line (KAN-15328): a restart leads to the System page's question, SAVE_CONFIG
+        // asks, and a refusal is said under the box. The line stays.
+        return
       }
       this.currentCommand = ''
     }
@@ -217,6 +236,12 @@ export default class Console extends Mixins(StateMixin) {
 
   .console-item {
     white-space: pre-wrap;
+  }
+
+  .console-refusal {
+    margin: 6px 0 0;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
   }
 
   .console-wrapper {

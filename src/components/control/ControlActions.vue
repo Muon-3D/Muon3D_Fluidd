@@ -72,17 +72,17 @@
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
-import { leadToSystem } from '@/services/system/lead'
+import { leadLater } from '@/services/system/lead-later'
 
 /** Cool down up front on a phone, and the restarts; homing and Motors off are in the Move tile. */
 @Component({})
 export default class ControlActions extends Mixins(ControlMixin) {
   @Prop({ type: Boolean }) readonly phone?: boolean
 
-  /** A busy or hot printer is asked about on the System page; at rest, sendTypedGcode asks here. */
-  restart (gcode: 'RESTART' | 'FIRMWARE_RESTART') {
-    if (this.restartAsksOnSystem) return leadToSystem(this.$router, gcode === 'RESTART' ? 'klipper' : 'boards')
-    return this.sendTypedGcode(gcode)
+  /** A restart is asked about on the System page (KAN-15204). */
+  async restart (gcode: 'RESTART' | 'FIRMWARE_RESTART') {
+    if (!this.restartAsksOnSystem) return this.sendTypedGcode(gcode)
+    this.commandRefusal = await leadLater(this.$router, this.$store.state.config?.apiUrl, gcode === 'RESTART' ? 'klipper' : 'boards')
   }
 
   get savePending (): boolean { return this.$store.state.printer.printer.configfile?.save_config_pending === true }

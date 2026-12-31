@@ -37,7 +37,7 @@ describe('Klipper typed sensor preflight', () => {
   })
 
   it.each(['RESTART', 'firmware_restart'])('recognises recovery restarts: %s', script => {
-    expect(inspectTypedGcode(script, config)).toEqual({ refusal: null, restarts: true, onlyRestarts: true, savesConfig: false, onlyRecovery: true })
+    expect(inspectTypedGcode(script, config)).toEqual({ refusal: null, restarts: true, onlyRestarts: true, savesConfig: false, namesRestart: true, firmware: script === 'firmware_restart', onlyRecovery: true })
   })
 
   it.each([
@@ -48,8 +48,15 @@ describe('Klipper typed sensor preflight', () => {
     expect(inspectTypedGcode(script as string, config).onlyRecovery).toBe(only)
   })
 
+  it('names a FIRMWARE_RESTART line also when a sensor refusal ends the reading before it (KAN-15204)', () => {
+    const batch = inspectTypedGcode('SET_FILAMENT_SENSOR SENSOR=loader ENABLE=0\nFIRMWARE_RESTART', config)
+    expect(batch.namesRestart).toBe(true)
+    expect(batch.firmware).toBe(true)
+    expect(batch.onlyRestarts).toBe(false)
+  })
+
   it('distinguishes SAVE_CONFIG from recovery-only batches', () => {
-    expect(inspectTypedGcode('N2 SAVE_CONFIG*34', config)).toEqual({ refusal: null, restarts: true, onlyRestarts: false, savesConfig: true, onlyRecovery: false })
-    expect(inspectTypedGcode('RESTART\nSAVE_CONFIG', config)).toEqual({ refusal: null, restarts: true, onlyRestarts: false, savesConfig: true, onlyRecovery: false })
+    expect(inspectTypedGcode('N2 SAVE_CONFIG*34', config)).toEqual({ refusal: null, restarts: true, onlyRestarts: false, savesConfig: true, namesRestart: false, firmware: false, onlyRecovery: false })
+    expect(inspectTypedGcode('RESTART\nSAVE_CONFIG', config)).toEqual({ refusal: null, restarts: true, onlyRestarts: false, savesConfig: true, namesRestart: true, firmware: false, onlyRecovery: false })
   })
 })
