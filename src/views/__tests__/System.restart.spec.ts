@@ -1436,6 +1436,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
     Object.assign(ctx, {
       question: null,
       movedAt: -Infinity,
+      yesMovedAt: -Infinity,
       updateHeld: null,
       refusal: methods.refusal.bind(ctx),
       inlineQuestion: methods.inlineQuestion.bind(ctx),
@@ -2050,6 +2051,58 @@ describe('KAN-15200: a yes is for what its question said', () => {
       expect(p.ctx.questionTall).toBe(false)
       p.ctx.answerQuestion(false)
       await again
+    })
+
+    /** An open question whose yes lies where `at.y` says; `press` is a tap on it, now. */
+    async function open () {
+      const p = printerPage()
+      p.reports(PRINT())
+      const at = { y: 600 }
+      const ask = box()
+      p.ctx.$refs.ask = ask
+      p.ctx.$refs.yesButton = { getBoundingClientRect: () => ({ left: 100, top: at.y, width: 200, height: 44 }) }
+      const done = p.ctx.runRow('computer')
+      await wait(5000)
+      const press = () => { p.ctx.lastLookAt = Date.now(); p.ctx.answerQuestion(true, { timeStamp: performance.now() }) }
+      return { p, at, ask, press, done }
+    }
+
+    it.each([['resize', () => window], ['scroll', () => window]] as const)('a yes that has moved on the screen waits a moment again (%s): the browser hid its toolbar', async (event, target) => {
+      const { p, at, press, done } = await open()
+      at.y += 50
+      target().dispatchEvent(new Event(event))
+      await wait(100)
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      expect(sent(p.ctx)).toBe(0)
+      await wait(600)
+      press()
+      expect(p.ctx.question).toBeNull()
+      await done
+    })
+
+    it('so does one that moved without a word of it: it is looked at before the press counts', async () => {
+      const { p, at, press, done } = await open()
+      at.y += 50
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      await wait(700)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
+    })
+
+    it('and one whose question became taller than the screen by the height of the window alone', async () => {
+      const { p, ask, press, done } = await open()
+      ask.offsetHeight = 5000
+      window.dispatchEvent(new Event('resize'))
+      expect(p.ctx.questionTall).toBe(true)
+      press()
+      expect(p.ctx.question).not.toBeNull()
+      await wait(700)
+      press()
+      await done
+      expect(sent(p.ctx)).toBe(1)
     })
 
     it('one taller than the screen is scrolled to its start', async () => {

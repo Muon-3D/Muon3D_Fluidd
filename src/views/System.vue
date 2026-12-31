@@ -66,6 +66,7 @@
               {{ question.no }}
             </button>
             <button
+              ref="yesButton"
               type="button"
               class="cbtn cbtn--sm"
               :class="{ 'cbtn--danger': question.danger }"
@@ -777,6 +778,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The bars and the width as last measured. */
   barsNow = ''
   questionTall = false
+  /** Where the middle of the yes was on the screen at the last look. */
+  yesPlace: { x: number, y: number } | null = null
+  /** When the yes last moved. Apart from shownAt: a second row still answers "answer the question first" meanwhile. */
+  yesMovedAt = -Infinity
   readonly askingWords = 'Asking the printer…'
   /** When the yes was taken, by the wall clock. */
   yesOnWall = 0
@@ -1017,6 +1022,30 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   showQuestion () {
     (this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus({ preventScroll: true })
     this.intoView(this.$refs.ask as HTMLElement | undefined)
+    this.lookAtYes()
+  }
+
+  /**
+   * The yes takes nothing for a moment after it has moved on the screen, whatever moved it: the browser hiding its own
+   * toolbar slides the answers to where a tap meant for something else was on its way. Its middle is compared, so that
+   * the look of a press is not a move.
+   */
+  lookAtYes () {
+    const box = this.question ? (this.$refs.yesButton as HTMLElement | undefined)?.getBoundingClientRect?.() : undefined
+    if (!box) return
+    const view = window.visualViewport
+    const at = { x: box.left + box.width / 2 - (view?.offsetLeft ?? 0), y: box.top + box.height / 2 - (view?.offsetTop ?? 0) }
+    const was = this.yesPlace
+    this.yesPlace = at
+    if (was && (Math.abs(at.x - was.x) > 4 || Math.abs(at.y - was.y) > 4)) this.yesMovedAt = performance.now()
+  }
+
+  /** Whatever can move the yes without this page doing it. */
+  watchTheYes (on: boolean) {
+    const way = on ? 'addEventListener' : 'removeEventListener'
+    window[way]('scroll', this.lookAtYes, true)
+    window.visualViewport?.[way]('resize', this.lookAtYes)
+    window.visualViewport?.[way]('scroll', this.lookAtYes)
   }
 
   /**
@@ -1051,6 +1080,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The window changed or the phone was turned under a question. The bars are drawn anew a moment later. */
   onWindowResized () {
     this.measureQuestion()
+    this.lookAtYes()
     window.clearTimeout(this.timers.resized)
     this.timers.resized = window.setTimeout(() => this.measureQuestion(), 300)
   }
@@ -1059,9 +1089,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const ask = this.$refs.ask as HTMLElement | undefined
     if (!this.question || !ask?.style) return
     const before = this.barsNow
+    const tall = this.questionTall
     this.fitBetweenBars(ask)
     // The answers may lie elsewhere now.
     if (this.barsNow !== before) this.shownAt = this.movedAt = performance.now()
+    if (this.questionTall !== tall) this.yesMovedAt = performance.now()
   }
 
   /** Puts the question into the page; the safe answer has the focus. */
@@ -1072,6 +1104,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.shownAt = performance.now()
       window.addEventListener('keydown', this.onQuestionKey)
       window.addEventListener('resize', this.onWindowResized)
+      this.yesPlace = null
+      this.yesMovedAt = -Infinity
+      this.watchTheYes(true)
       this.questionLookAt = Date.now()
       this.questionTimer = window.setInterval(this.questionSlept, 1000)
       this.$nextTick(() => {
@@ -1125,9 +1160,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   answerQuestion (yes: boolean, press?: { timeStamp: number }) {
     // A phone that wakes can press before the page has looked.
     if (yes && this.questionSlept()) return
+    // It may have moved since the last look.
+    if (yes) this.lookAtYes()
     const pressedAt = this.pressTime(press)
     // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
-    if (yes && pressedAt - this.shownAt < YES_WAITS_MS && yesInTime(pressedAt)) return
+    if (yes && pressedAt - Math.max(this.shownAt, this.yesMovedAt) < YES_WAITS_MS && yesInTime(pressedAt)) return
     if (yes) {
       this.yesAt = pressedAt
       this.yesOnWall = Date.now()
@@ -1138,6 +1175,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     window.clearInterval(this.questionTimer)
     window.removeEventListener('keydown', this.onQuestionKey)
     window.removeEventListener('resize', this.onWindowResized)
+    this.watchTheYes(false)
     answer?.(yes)
   }
 
