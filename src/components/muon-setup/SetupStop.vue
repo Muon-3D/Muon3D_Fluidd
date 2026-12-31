@@ -30,7 +30,7 @@
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import StopOctagon from '@/components/layout/StopOctagon.vue'
-import { sendStop, stopNotSent, stopShown, stopState, type StopTarget } from '@/services/control/emergency-stop'
+import { sendStop, stopNotSent, stopShown, stopState, type StopTarget, type StopWay } from '@/services/control/emergency-stop'
 import { holdStopKey } from '@/services/muon-setup/stop-key'
 import type { SetupClient } from '@/services/muon-setup/client'
 
@@ -96,6 +96,14 @@ export default class SetupStop extends Vue {
       lateId,
       extra: () => ways.flatMap(way => way.extra?.() ?? [])
     }
+  }
+
+  /** For that printer's own page under this window (stop-key.ts). An id proven on the connection goes before one it was heard by. */
+  waysTo (id: string): (() => StopWay[]) | null {
+    const its = [this.client, this.lan === this.client ? null : this.lan]
+      .map(client => client?.stopTarget(this.name) ?? null)
+      .filter((way): way is StopTarget => (way?.id || (way && this.printerId) || '').toLowerCase() === id.toLowerCase())
+    return its.length ? () => its.flatMap(way => way.extra?.() ?? []) : null
   }
 
   /** Every press sends afresh. With no way to this printer, the press says so at once. */

@@ -9,7 +9,7 @@
   >
     <!--
       No button in a first set-up. A printer that is set up already is none: the stop is drawn for it, while this window
-      has a way to it. The stop key is this window's while it is open.
+      has a way to it. The stop key is this window's while it is open, but not over a printer's own page (stop-key.ts).
     -->
     <setup-stop
       over-page
@@ -30,7 +30,7 @@
     <setup-moving
       v-if="moving"
       :can-open="answers && !!listPage"
-      :key-open="answers && !!stopClient"
+      :key-open="answers && !!stopClient && !overPrinterPage"
       key-too
       @open="openPrinterPage"
     />
@@ -394,6 +394,7 @@ import SetupScreenPicture from '@/components/muon-setup/SetupScreenPicture.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { sameSuffix, suffixOf } from '@/services/muon-setup/route'
+import { isPrinterPage } from '@/services/muon-setup/stop-key'
 import { statedSuffix } from '@/services/muon-setup/waiting'
 import { SetupVisit, mayBeMoving, normalPageFor, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
@@ -507,6 +508,11 @@ export default class BluetoothSetupDialog extends Vue {
   /** The printer is heard over this window's connection just now. */
   get answers (): boolean {
     return ['compare', 'gate', 'no-code', 'setup'].includes(this.phase) && !!this.session && !setupState.unreachable
+  }
+
+  /** A printer's own page lies under this window: the stop key is that printer's, and is not named here. */
+  get overPrinterPage (): boolean {
+    return isPrinterPage(this.$route)
   }
 
   /** This window has read this printer's state. */
@@ -742,7 +748,7 @@ export default class BluetoothSetupDialog extends Vue {
   theyMatch () {
     this.link.compared = true
     this.client?.keepToken()
-    this.client?.post('driver/live', { live: { step: setupState.state?.cursor } }, { rev: false })
+    this.client?.post('driver/live', { live: { step: setupState.state?.cursor } }, { rev: false }).catch(() => null)
     this.waits(false)
     this.phase = 'setup'
   }

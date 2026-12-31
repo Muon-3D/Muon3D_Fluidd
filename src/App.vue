@@ -234,9 +234,9 @@ import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
-import { isSetupPage, setupStopForKey } from '@/services/muon-setup/stop-key'
+import { isPrinterPage, isSetupPage, setupStopForKey, withWindowsWays } from '@/services/muon-setup/stop-key'
 import SetupLine from '@/components/muon-setup/SetupLine.vue'
-import { klipperShutdowns, useStopRoutes } from '@/services/control/emergency-stop'
+import { klipperShutdowns, openPrinter, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { stopRoutes } from '@/services/control/stop-ways'
 
@@ -1246,16 +1246,20 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
    * for convenience, and the stop is never behind it (KAN-13219).
    */
   onStopKey (event: KeyboardEvent) {
-    // With the Bluetooth set-up window open, or on a set-up's own page, the key is the stop of the printer being set up.
+    // A printer's own page keeps the key for its printer. Elsewhere, with the Bluetooth set-up window open or on a set-up's
+    // own page, it is the stop of the printer being set up.
     const held = setupStopForKey()
-    const setup = held && (held.overPage || isSetupPage(this.$route.name)) ? held : undefined
+    const onIts = isPrinterPage(this.$route)
+    const setup = held && !onIts && (held.overPage || isSetupPage(this.$route.name)) ? held : undefined
     if (keyboardEventToKeyboardShortcut(event) !== 'Ctrl+Shift+E' || (!setup && this.foreignPrinterRoute)) return
     event.preventDefault()
     event.stopImmediatePropagation()
 
     // Held down, the key repeats: one press is one stop. A new press is a new one.
     if (event.repeat) return
+    const joined = onIts && held ? withWindowsWays(openPrinter(this.$store), held) : null
     if (setup) setup.stop()
+    else if (joined) sendStop(joined)
     else this.emergencyStop()
   }
 

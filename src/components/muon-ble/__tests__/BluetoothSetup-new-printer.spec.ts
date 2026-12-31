@@ -1,5 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+import VueRouter from 'vue-router'
 import BluetoothSetupDialog from '../BluetoothSetupDialog.vue'
 import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -8,6 +10,8 @@ import { NewPrinter, SETUP } from '@/services/muon-setup/__tests__/new-printer'
 import messages from '@/locales/en.yaml'
 import { dismissStop, stopState } from '@/services/control/emergency-stop'
 import { setupStopForKey } from '@/services/muon-setup/stop-key'
+
+Vue.use(VueRouter)
 
 /** Set-up over Bluetooth, from the first word to the last, with a printer that keeps the real one's rules. */
 const MALLOW: NearbyPrinter = { deviceId: 'dev', device: {} as NearbyPrinter['device'], localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: null, advert: null, heardAt: 1 }
@@ -20,7 +24,7 @@ const said = (key: string, values: Record<string, unknown> = {}): string => {
 const Btn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
 const Slot = { render (this: any, h: any) { return h('div', this.$slots.default) } }
 
-function open (printer: NewPrinter, props: Record<string, unknown> = {}) {
+function open (printer: NewPrinter, props: Record<string, unknown> = {}, page = '/') {
   const transport = {
     async fetch (path: string, init?: RequestInit) {
       const url = new URL(path, 'http://printer.invalid')
@@ -33,10 +37,13 @@ function open (printer: NewPrinter, props: Record<string, unknown> = {}) {
     ok: true,
     session: { printerId: printer.printerId, pageId: printer.clientId, code: 'F6QTDH', transport, state: printer.ask({ via: 'bluetooth', method: 'GET', path: SETUP }).body, close, closed: new Promise(() => {}) }
   })
+  const router = new VueRouter({ mode: 'abstract', routes: [{ path: '/' }, { path: '/:printer' }] })
+  router.push(page).catch(() => {})
   const wrapper = mount(BluetoothSetupDialog, {
     propsData: { value: true, printer: MALLOW, connector, ...props },
     stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VTextField: true, VProgressCircular: true, VProgressLinear: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
-    mocks: { $t: said }
+    mocks: { $t: said },
+    router
   })
   const tid = (id: string) => wrapper.find(`[data-tid="${id}"]`)
   const settle = async (ms = 0) => { await vi.dynamicImportSettled(); await vi.advanceTimersByTimeAsync(ms); await wrapper.vm.$nextTick() }
@@ -351,6 +358,38 @@ describe('a new printer over Bluetooth', () => {
     await wrapper.vm.$nextTick()
     expect(name()).toBe('M1')
     expect(tid('setup-moving').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('over a printer\'s own page, whose printer has the key, the line names the screen and the power alone', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const { wrapper, tid, settle } = open(new NewPrinter(), {}, '/boxwood-367a')
+    await settle()
+    await settle()
+    await tid('ble-sas-match').trigger('click')
+    await settle()
+    setupState.state = { ...setupState.state!, cursor: 'ready', op: null }
+    await settle()
+    expect(tid('setup-moving').text()).toMatch(/To stop it, use the stop on the printer's screen if it shows one, or switch it off at the power\.$/)
+    vi.unstubAllGlobals()
+    wrapper.destroy()
+  })
+
+  it('a word to the printer that it refuses is not an error of the page', async () => {
+    const printer = new NewPrinter()
+    const ask = printer.ask.bind(printer)
+    printer.ask = request => request.path === `${SETUP}/driver/live` ? { status: 400, body: { error: { code: 400, message: 'no' } } } : ask(request)
+    const refused = vi.fn()
+    process.on('unhandledRejection', refused)
+    const { wrapper, tid, settle } = open(printer)
+    await settle()
+    await settle()
+    await tid('ble-sas-match').trigger('click')
+    await settle()
+    vi.useRealTimers()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    process.off('unhandledRejection', refused)
+    expect(refused).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 
