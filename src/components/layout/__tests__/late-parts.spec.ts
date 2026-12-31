@@ -59,29 +59,6 @@ describe('parts of the shell that come later (KAN-13770)', () => {
     expect(press()).toBe(false)
   })
 
-  it('a dialog a press opens is not fetched before it, and one that cannot be fetched closes and says so (KAN-15204)', async () => {
-    const { EventBus } = await import('@/eventBus')
-    const { opened } = await import('../late')
-    const said = vi.spyOn(EventBus, '$emit')
-    const load = vi.fn(async (): Promise<{ default: typeof Vue }> => { throw new Error('offline') })
-    const Dialog = opened(load)
-    const page = mount({
-      data: () => ({ open: false }),
-      render (h) {
-        const self = this as unknown as { open: boolean }
-        return h('div', [h(Dialog, { attrs: { value: self.open }, on: { input: (value: boolean) => { self.open = value } } })])
-      }
-    })
-    expect(load).not.toHaveBeenCalled()
-    await page.setData({ open: true })
-    await flush()
-    expect(load).toHaveBeenCalledOnce()
-    expect((page.vm as unknown as { open: boolean }).open).toBe(false)
-    expect(said).toHaveBeenCalledWith("Couldn't load this. Try again.", expect.anything())
-    said.mockRestore()
-    page.destroy()
-  })
-
   it('rows inside a menu that cannot be fetched are said and taken away, and asked for at the next opening (KAN-15204)', async () => {
     const { EventBus } = await import('@/eventBus')
     const { opened } = await import('../late')

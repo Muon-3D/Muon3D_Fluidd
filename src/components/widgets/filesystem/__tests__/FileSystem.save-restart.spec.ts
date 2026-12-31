@@ -151,7 +151,7 @@ describe('the config editor\'s Save and restart for Klipper (KAN-15328)', () => 
 describe('KAN-15342: the editor\'s own question before Save and restart says what happens now', () => {
   /** The editor's Save and restart in Ask mode, for `service`'s file, with `lines` changed, in `state`. */
   async function question (service: string, state: 'printing' | 'paused' | 'idle', lines = 1) {
-    const $confirm = vi.fn(async (_text: string, _options?: unknown) => false)
+    const $confirm = vi.fn<[string, unknown?], Promise<boolean>>(async () => false)
     const ctx: any = {
       canSaveAndRestart: true,
       saveAndRestartMode: 'ask',

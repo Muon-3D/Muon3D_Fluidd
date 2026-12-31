@@ -357,6 +357,7 @@ import SignInCard from './SignInCard.vue'
 import AccountBanner from './AccountBanner.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar } from '@/services/account/avatar'
+import UserPasswordDialog from '@/components/settings/auth/UserPasswordDialog.vue'
 
 /** A trusted client or an API key has no name to show, password or log out. */
 const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
@@ -371,11 +372,11 @@ export function signedOut (store: { getters: Record<string, any> }): boolean {
 @Component({
   components: {
     CloudAccountDialog: opened(() => import('./CloudAccountDialog.vue')),
-    // The printer login's rows and its password dialog come when the menu or the dialog is opened (KAN-15204). The
-    // signed-out menu, with its stop, has nothing that comes later.
+    // The printer login's rows come when the menu is opened (KAN-15204): at its end, with nothing to type into. The
+    // signed-out menu, with its stop, has nothing that comes later. A dialog that is typed into is never late.
     // Under another name than its file's: under that one the build's auto-import would bring it at once.
     LateAppUserMenu: opened(() => import('@/components/layout/AppUserMenu.vue'), { inline: true }),
-    UserPasswordDialog: opened(() => import('@/components/settings/auth/UserPasswordDialog.vue')),
+    UserPasswordDialog,
     AccountMenuSections,
     AccountMenuTheme,
     SignInCard,

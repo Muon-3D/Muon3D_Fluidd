@@ -43,7 +43,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
-import { opened } from './late'
+import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import type { DirectoryEntry, LinkedTo } from '@/services/muon-cloud/directory'
 import { dismissLinkOffer, linkOfferDismissed, shouldOfferLink } from '@/services/muon-cloud/link-offer'
@@ -52,8 +52,7 @@ import { dismissLinkOffer, linkOfferDismissed, shouldOfferLink } from '@/service
  * After a local connect to a printer that is linked to no account, while signed in: one dismissible line offering
  * to link it (I-879). It never blocks the connection or the page.
  */
-// The dialog is fetched when Link is pressed, not with the banner, which is part of the first page (KAN-15204).
-@Component({ components: { LinkPrinterDialog: opened(() => import('@/components/muon-cloud/LinkPrinterDialog.vue')) } })
+@Component({ components: { LinkPrinterDialog } })
 export default class LinkOfferBanner extends Mixins(PrinterEntriesMixin) {
   /** Counts "Not now" presses, so the line re-reads the browser's stored choice. */
   dismissals = 0

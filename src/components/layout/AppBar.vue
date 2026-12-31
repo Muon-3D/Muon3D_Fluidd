@@ -183,7 +183,7 @@ import StopMenu from './StopMenu.vue'
 import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
 import { emergencyStop, NO_NAME, openPrinter } from '@/services/control/emergency-stop'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
-import { opened } from './late'
+import PendingChangesDialog from '@/components/settings/PendingChangesDialog.vue'
 import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
 import CloudSuiteSelector from './ProductSwitcher.vue'
@@ -213,8 +213,7 @@ import type { Device } from '@/store/power/types'
   components: {
     CloudAccountMenu,
     NoticesBell,
-    // Fetched when its button is pressed, not with the bar (KAN-15204).
-    PendingChangesDialog: opened(() => import('@/components/settings/PendingChangesDialog.vue')),
+    PendingChangesDialog,
     HeaderStop,
     StopMenu,
     AppSaveConfigAndRestartBtn,
