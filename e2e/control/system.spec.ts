@@ -680,6 +680,36 @@ test.describe('System', () => {
     expect(sent(printer)).toEqual([])
   })
 
+  /** Seen and reachable: between the top bar and the tab bar, nothing lying over it. */
+  const clear = (page: import('@playwright/test').Page, tids: string[]) => page.evaluate(tids => tids.filter(tid => {
+    const el = document.querySelector(`[data-tid=${tid}]`)!
+    const box = el.getBoundingClientRect()
+    return ![box.top + 2, box.bottom - 2].every(y => el.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+  }), tids)
+
+  for (const [width, height] of [[390, 844], [390, 560], [844, 330]]) {
+    test(`KAN-15200: the question opens with its answers in view at ${width}x${height}, and so does the waiting row`, async ({ page, open }) => {
+      await page.setViewportSize({ width, height })
+      const printer = await system(page, { extruder: { temperature: 210, target: 210 } })
+      await open('/system')
+      await settle(page)
+      // Pressed from as high up as the row can be, so the question grows downwards out of sight.
+      await page.getByTestId('system-shutdown').evaluate(button => window.scrollBy(0, button.getBoundingClientRect().bottom - window.innerHeight + 90))
+      await page.getByTestId('system-shutdown').click()
+      await expect(page.getByTestId('system-question-no')).toBeFocused()
+      await expect.poll(() => clear(page, ['system-question-no', 'system-question-yes'])).toEqual([])
+      // The title is under the top bar, not behind it; all of the question where it fits.
+      const fits = await dialog(page).evaluate(q => (q as HTMLElement).offsetHeight < window.innerHeight - 160)
+      await expect.poll(() => clear(page, fits ? ['system-question'] : [])).toEqual([])
+      const header = (await page.locator('.app-header').boundingBox())!
+      expect((await page.locator('#system-question-title').boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height)
+      expect(sent(printer)).toEqual([])
+      await ok(page)
+      await expect(page.getByTestId('system-run-shutdown')).toHaveAttribute('data-phase', 'cooling')
+      await expect.poll(() => clear(page, ['system-keep-on', 'system-shutdown-now'])).toEqual([])
+    })
+  }
+
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')

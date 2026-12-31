@@ -1655,7 +1655,18 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.leaveChosenAt = 0
     this.lastLookAt = Date.now()
     cooling()
-    if (this.runs.shutdown) this.timers.shutdown = window.setInterval(cooling, 1000)
+    if (this.runs.shutdown) {
+      this.timers.shutdown = window.setInterval(cooling, 1000)
+      this.showWait(bound)
+    }
+  }
+
+  /** The waiting row's two buttons come into view too: not under a finger that has just pressed the yes. */
+  showWait (bound: CoolingWait) {
+    this.timers.shutdownShow = window.setTimeout(() => {
+      if (this.coolingFor !== bound || this.question) return
+      this.intoView(this.$el?.querySelector<HTMLElement>('.sys__restart [data-tid="system-run-shutdown"]'))
+    }, Math.max(0, this.yesAt + YES_WAITS_MS - performance.now()))
   }
 
   /**

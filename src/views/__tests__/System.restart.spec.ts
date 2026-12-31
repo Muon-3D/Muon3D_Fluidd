@@ -1979,6 +1979,20 @@ describe('KAN-15200: a yes is for what its question said', () => {
       p.ctx.answerQuestion(false)
       await done
     })
+
+    it('the waiting row is scrolled to, not before the yes has been pressed for 600 ms', async () => {
+      const p = printerPage()
+      p.reports(HOT)
+      const row = box()
+      p.ctx.$el = { querySelector: () => row }
+      await under('shutdown', p, () => {}, 1000)
+      await wait(500)
+      expect(row.scrollIntoView).not.toHaveBeenCalled()
+      await wait(200)
+      expect(row.scrollIntoView).toHaveBeenCalledTimes(1)
+      await wait(5000)
+      expect(row.scrollIntoView).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('the page stood still under the question', () => {
