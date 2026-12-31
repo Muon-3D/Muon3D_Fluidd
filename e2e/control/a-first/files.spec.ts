@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, PRINTER } from '../../fixtures'
 import { usePrinter, PRESETS, type PrinterHandle } from '../printer'
+import { pressSystemYes } from '../system-yes'
 
 const NOW = Date.now() / 1000
 const file = (filename: string, size = 2048) => ({ filename, modified: NOW - 3600, size, permissions: 'rw' })
@@ -280,8 +281,27 @@ test('an emptied file is saved empty', async ({ page, open }) => {
   expect(seen[0]).not.toContain('mesh_min')
 })
 
-test('Save and restart asks (Settings: Ask), saves, then restarts Klipper', async ({ page, open }) => {
+/** Every way a restart could have reached the printer. */
+const restarts = (printer: PrinterHandle) => [
+  ...printer.calls.filter(c => /^(printer\.(firmware_)?restart|machine\.services\.restart)$/.test(c.method)).map(c => c.method),
+  ...printer.gcode.filter(script => /RESTART/i.test(script))
+]
+
+/** The System page's question for Klipper's file: nothing is sent before its yes, and exactly one restart after. */
+async function restartAsked (page: Page, printer: PrinterHandle, heading: RegExp) {
+  await expect(page).toHaveURL(/\/system$/)
+  await expect(page.getByTestId('system-question').getByRole('heading', { name: heading })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(restarts(printer)).toEqual([])
+  await pressSystemYes(page)
+  await expect.poll(() => restarts(printer)).toEqual(['printer.firmware_restart'])
+  await page.waitForTimeout(500)
+  expect(restarts(printer)).toEqual(['printer.firmware_restart'])
+}
+
+test('Save and restart asks (Settings: Ask), saves, then asks on the System page and restarts once', async ({ page, open }) => {
   const printer = await files(page)
+  printer.state.answers['printer.firmware_restart'] = 'ok'
   const seen = await uploads(page)
   await open('/configure')
   await config(page).getByText('printer.cfg').click()
@@ -291,19 +311,28 @@ test('Save and restart asks (Settings: Ask), saves, then restarts Klipper', asyn
   expect(seen).toHaveLength(0)
   await page.getByTestId('confirm-ok').last().click()
   await expect.poll(() => seen.length).toBe(1)
-  await expect.poll(() => printer.called('printer.firmware_restart').length).toBe(1)
   await expect(page.getByTestId('files-editor-title')).toHaveCount(0)
+  await restartAsked(page, printer, /^Restart Klipper and the boards on .+\?$/)
+  expect(seen).toHaveLength(1)
 })
 
-test('while printing there is no restart, and the editor says why', async ({ page, open }) => {
+test('while printing Klipper\'s file is still saved with a restart, which the System page asks about', async ({ page, open }) => {
   const printer = await files(page)
+  printer.state.answers['printer.firmware_restart'] = 'ok'
   printer.state.status = { ...PRESETS.idleHomed(), idle_timeout: { state: 'Printing' }, print_stats: { state: 'printing', filename: 'part.gcode', message: '' }, virtual_sdcard: { is_active: true, progress: 0.4, file_path: 'part.gcode' } }
+  const seen = await uploads(page)
   await open('/configure')
   await config(page).getByText('printer.cfg').click()
   await editorOpen(page)
-  await expect(page.getByTestId('files-restart-note')).toContainText('Restarting Klipper stops a print. Boxwood is printing')
-  await expect(page.getByRole('button', { name: 'Save & Restart', exact: true })).toHaveCount(0)
-  expect(printer.called('printer.firmware_restart')).toEqual([])
+  await expect(page.getByTestId('files-restart-note')).toContainText('Save the file now. Control then asks whether to restart Klipper during the print.')
+  await typeAtEnd(page, 'x: 1')
+  await page.getByRole('button', { name: 'Save & Restart', exact: true }).click()
+  await expect(page.getByTestId('confirm-message').last()).toContainText('1 line changed in printer.cfg.')
+  expect(seen).toHaveLength(0)
+  await page.getByTestId('confirm-ok').last().click()
+  await expect.poll(() => seen.length).toBe(1)
+  await restartAsked(page, printer, /^Restart Klipper and the boards on .+ during the print\?$/)
+  expect(seen).toHaveLength(1)
 })
 
 test('the X closes the sheet while a save is still in flight', async ({ page, open }) => {
