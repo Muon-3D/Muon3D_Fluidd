@@ -249,4 +249,8 @@ export default class FindChecks extends Vue {
     color: var(--m3d-danger);
     font-size: 12px;
   }
+
+  @supports (-webkit-touch-callout: none) {
+    .checks__field { min-width: min(100%, 164px); }
+  }
 </style>

@@ -726,13 +726,26 @@ test.describe('System', () => {
   }
 
   for (const [asked, other] of [['system-shutdown', 'system-reboot'], ['system-reboot', 'system-shutdown']]) {
-    test(`KAN-15200: a question scrolled partly away, a double press on ${other}: the second press is not its yes`, async ({ page, open }) => {
+    test(`KAN-15200: a question scrolled partly away, a double press on ${other}: the second press is not its yes`, async ({ page, open, isMobile }) => {
       await page.setViewportSize({ width: 390, height: 844 })
       const printer = await system(page, PRINTING)
       await open('/system')
       await page.getByTestId(asked).click()
       await expect(page.getByTestId('system-question-no')).toBeFocused()
       await settle(page)
+      if (isMobile) {
+        // The question stays put. Both presses still land on the other row.
+        const yes = page.getByTestId('system-question-yes')
+        const place = await yes.boundingBox()
+        const row = page.getByTestId(other)
+        await row.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+        await row.dblclick({ delay: 75 })
+        await expect(page.getByText('Answer the question first.')).toBeVisible()
+        expect(await yes.boundingBox()).toEqual(place)
+        expect(sent(printer)).toEqual([])
+        expect(printer.called('printer.print.cancel')).toEqual([])
+        return
+      }
       // Scrolled on by as far as the row's button lies under the yes: brought back, the yes lands where it was.
       const at = await page.evaluate(([other]) => {
         const middle = (tid: string) => {

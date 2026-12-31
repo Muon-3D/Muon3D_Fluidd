@@ -1376,6 +1376,61 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     expect(sends(ctx)).toBe(1)
   })
 
+  it.each(['Enter', 'pointer cancel', 'other click', 'Space and pointer cancel', 'Space and Enter'])(
+    'an early press on Yes stays early through %s', async overlap => {
+      const ctx = real({ printerPrinting: true })
+      const done = ctx.runRow('computer')
+      const space = overlap.startsWith('Space')
+      vi.advanceTimersByTime(200)
+      if (space) ctx.onYesKey({ key: ' ', timeStamp: 200 })
+      else ctx.onYesDown({ pointerId: 1, timeStamp: 200 })
+      vi.advanceTimersByTime(100)
+      if (overlap.endsWith('Enter')) {
+        ctx.onYesKey({ key: 'Enter', timeStamp: 300 })
+        ctx.answerQuestion(true, { detail: 0, pointerId: -1, timeStamp: 300 })
+      } else {
+        ctx.onYesDown({ pointerId: 2, timeStamp: 300 })
+        if (overlap === 'other click') ctx.answerQuestion(true, { pointerId: 2, timeStamp: 300 })
+        else ctx.onYesCancel({ pointerId: 2 })
+      }
+      vi.advanceTimersByTime(410)
+      if (space) ctx.onYesSpaceUp()
+      ctx.answerQuestion(true, { detail: space ? 0 : 1, pointerId: space ? -1 : 1, timeStamp: 710 })
+      expect(ctx.question).not.toBeNull()
+      expect(sends(ctx)).toBe(0)
+      ctx.answerQuestion(true, { detail: 0, timeStamp: 710 })
+      await done
+      expect(sends(ctx)).toBe(1)
+    })
+
+  it('a mouse click without a pointerId belongs to the released pointer, even with Space held', async () => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow('computer')
+    vi.advanceTimersByTime(200)
+    ctx.onYesDown({ pointerId: 1, timeStamp: 200 })
+    vi.advanceTimersByTime(500)
+    ctx.onYesKey({ key: ' ', timeStamp: 700 })
+    ctx.yesPointer = 1
+    ctx.answerQuestion(true, { detail: 1, timeStamp: 700 })
+    expect(ctx.question).not.toBeNull()
+    ctx.onYesSpaceUp()
+    ctx.answerQuestion(true, { detail: 0, timeStamp: 700 })
+    await done
+    expect(sends(ctx)).toBe(1)
+  })
+
+  it('an early pointer does not prevent a later pointer from answering', async () => {
+    const ctx = real({ printerPrinting: true })
+    const done = ctx.runRow('computer')
+    vi.advanceTimersByTime(200)
+    ctx.onYesDown({ pointerId: 1, timeStamp: 200 })
+    vi.advanceTimersByTime(500)
+    ctx.onYesDown({ pointerId: 2, timeStamp: 700 })
+    ctx.answerQuestion(true, { pointerId: 2, timeStamp: 700 })
+    await done
+    expect(sends(ctx)).toBe(1)
+  })
+
   it('KAN-15200: a key held down on the yes does nothing', async () => {
     const ctx = real({ printerPrinting: true })
     const done = ctx.runRow('computer')
@@ -1956,6 +2011,25 @@ describe('KAN-15200: a yes is for what its question said', () => {
 
   describe('the question and the waiting row come into view (follow-up)', () => {
     const box = (height = 300) => ({ style: { setProperty: vi.fn() } as any, offsetHeight: height, scrollIntoView: vi.fn() })
+
+    it('a fixed question takes focus without scrolling or measuring the page, including on a second request', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      const ask = document.createElement('div')
+      ask.style.position = 'fixed'
+      ask.scrollIntoView = vi.fn()
+      p.ctx.$refs.ask = ask
+      const done = p.ctx.runRow('shutdown')
+      await wait(700)
+      p.ctx.sayQuestionStands()
+      p.ctx.onWindowResized()
+      await wait(310)
+      expect(p.ctx.$refs.safeAnswer.focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(ask.scrollIntoView).not.toHaveBeenCalled()
+      expect(ask.style.getPropertyValue('--sys-bar')).toBe('')
+      p.ctx.answerQuestion(false)
+      await done
+    })
 
     it('the whole question is scrolled to once it is drawn, and the focus does no scrolling of its own', async () => {
       const p = printerPage()

@@ -1,7 +1,7 @@
 <template>
   <div
     class="sys"
-    :class="{ 'sys--phone': isMobileViewport }"
+    :class="{ 'sys--phone': isMobileViewport, 'sys--asking': question }"
     data-tid="system-page"
   >
     <div class="sys__top">
@@ -37,7 +37,7 @@
           <frame-icon name="refresh" />
           <h2>Restart or stop</h2>
         </header>
-        <!-- In the page, never an overlay: the emergency stop stays in reach while a question stands. -->
+        <!-- The emergency stop stays in reach while a question stands. -->
         <div
           v-if="question"
           ref="ask"
@@ -48,12 +48,14 @@
           aria-describedby="system-question-text"
           data-tid="system-question"
         >
-          <h3 id="system-question-title">
-            {{ question.title }}
-          </h3>
-          <p id="system-question-text">
-            {{ question.text }}
-          </p>
+          <div class="sys__words">
+            <h3 id="system-question-title">
+              {{ question.title }}
+            </h3>
+            <p id="system-question-text">
+              {{ question.text }}
+            </p>
+          </div>
           <div class="sys__ask-acts">
             <button
               ref="safeAnswer"
@@ -72,6 +74,10 @@
               :class="{ 'cbtn--danger': question.danger, 'sys__yes--waits': !yesReady }"
               :aria-disabled="yesReady ? 'false' : 'true'"
               data-tid="system-question-yes"
+              @pointerdown="onYesDown"
+              @pointercancel="onYesCancel"
+              @pointerup="yesPointer = $event.pointerId"
+              @keyup.space="onYesSpaceUp"
               @click="answerQuestion(true, $event)"
               @keydown.enter="onYesKey"
               @keydown.space="onYesKey"
@@ -799,6 +805,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   yesMovedAt = -Infinity
   /** The yes has stood still, and its question been there, for the whole wait: it takes a press, and looks it. */
   yesReady = false
+  yesStarts = new Map<number | string, number>()
+  yesPointer: number | 'mouse' = 'mouse'
   /** The yes is looked at while its question stands; 0 when it is not. */
   yesLookTimer = 0
   /** The page was hidden at the last look. */
@@ -1062,7 +1070,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The safe answer gets the focus; then the whole question is brought into view. */
   showQuestion () {
     (this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus({ preventScroll: true })
-    this.intoView(this.$refs.ask as HTMLElement | undefined)
+    const ask = this.$refs.ask as HTMLElement | undefined
+    if (!this.fixedQuestion(ask)) this.intoView(ask)
     this.lookAtYes()
   }
 
@@ -1170,9 +1179,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.timers.resized = window.setTimeout(() => this.measureQuestion(), 300)
   }
 
+  fixedQuestion (ask?: HTMLElement) {
+    return ask instanceof HTMLElement && getComputedStyle(ask).position === 'fixed'
+  }
+
   measureQuestion () {
     const ask = this.$refs.ask as HTMLElement | undefined
-    if (!this.question || !ask?.style) return
+    if (!this.question || !ask?.style || this.fixedQuestion(ask)) return
     const before = this.barsNow
     const tall = this.questionTall
     this.fitBetweenBars(ask)
@@ -1185,6 +1198,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   inlineQuestion (text: string, options: { title: string, buttonTrueText: string, buttonFalseText?: string, danger?: boolean }): Promise<boolean> {
     return new Promise(resolve => {
       this.question = { title: options.title, text, yes: options.buttonTrueText, no: options.buttonFalseText ?? 'Cancel', danger: !!options.danger }
+      this.yesStarts = new Map()
+      this.yesPointer = 'mouse'
       this.answerer = resolve
       this.shownAt = performance.now()
       window.addEventListener('keydown', this.onQuestionKey)
@@ -1244,15 +1259,27 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return this.pressTime(press) - this.movedAt >= YES_WAITS_MS
   }
 
-  answerQuestion (yes: boolean, press?: { timeStamp: number }) {
+  onYesDown (event: PointerEvent) {
+    this.yesStarts.set(event.pointerId, this.pressTime(event))
+  }
+
+  onYesCancel (event: PointerEvent) {
+    this.yesStarts.delete(event.pointerId)
+  }
+
+  answerQuestion (yes: boolean, press?: MouseEvent & { pointerId?: number }) {
     // A phone that wakes can press before the page has looked.
     if (yes && this.questionSlept()) return
     // It may have moved since the last look. A page back in view since the last look takes its fresh look now, and waits.
     if (yes && this.yesAway) this.lookAtYesNow()
     else if (yes) this.lookAtYes()
+    // Keyboard clicks have pointerId -1. Older browsers send a MouseEvent for the pointer just released.
+    const id = press?.pointerId ?? (press?.detail ? this.yesPointer : -1)
+    const start = yes ? this.yesStarts.get(id) : undefined
+    if (yes) this.yesStarts.delete(id)
     const pressedAt = this.pressTime(press)
     // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
-    if (yes && (this.yesAway || !this.yesWaited(pressedAt)) && yesInTime(pressedAt)) {
+    if (yes && (this.yesAway || !this.yesWaited(start ?? pressedAt)) && (start !== undefined || yesInTime(pressedAt))) {
       // Not silent: it looks not ready until the wait is over (KAN-15204).
       this.yesReady = false
       return
@@ -1275,6 +1302,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** A key that is held down is never a yes. */
   onYesKey (event: KeyboardEvent) {
     if (event.repeat) event.preventDefault()
+    else this.yesStarts.set(event.key === 'Enter' ? -1 : 'space', this.pressTime(event))
+  }
+
+  // Enter clicks on keydown, Space on keyup. Enter can be pressed while Space is held.
+  onYesSpaceUp () {
+    const start = this.yesStarts.get('space')
+    if (start !== undefined) this.yesStarts.set(-1, start)
+    this.yesStarts.delete('space')
   }
 
   /** Esc is the safe answer, wherever the focus is. */
@@ -2688,6 +2723,46 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       height: 24px;
       background: linear-gradient(transparent, var(--m3d-surface-2));
       pointer-events: none;
+    }
+  }
+
+  .sys__words { display: contents; }
+
+  @media (any-pointer: coarse) and (max-width: 1024px) {
+    .sys--asking {
+      --screen: 100vh;
+      --bottom: env(safe-area-inset-bottom, 0px);
+      // Leave a row of the page in reach, even with a long question.
+      --room: calc(var(--screen) - var(--muon-bar-height) - var(--bottom));
+      --panel: min(320px, var(--room), max(180px, var(--room) - 112px));
+      // Reserve the maximum so the last row stays reachable as the text wraps.
+      padding-bottom: calc(var(--panel) + var(--bottom));
+
+      @supports (height: 100dvh) { --screen: 100dvh; }
+    }
+
+    // AppTabBar has a 48px row, 8px above and below and a 1px border.
+    .muon-shell--tabbed .sys--asking {
+      --bottom: calc(65px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .sys__ask {
+      position: fixed;
+      z-index: 4;
+      right: max(8px, env(safe-area-inset-right));
+      bottom: var(--bottom);
+      left: calc(var(--muon-rail-width, 0px) + max(8px, env(safe-area-inset-left)));
+      display: flex;
+      flex-direction: column;
+      max-height: var(--panel);
+      margin: 0;
+      padding: 12px;
+      overflow-wrap: anywhere;
+
+      .sys__words { display: block; overflow-y: auto; }
+      .sys__ask-acts { position: static; flex: none; padding-bottom: 0; }
+      .sys__ask-acts::before { content: none; }
+      .cbtn { height: auto; min-height: 44px; max-width: 100%; white-space: normal; }
     }
   }
 
