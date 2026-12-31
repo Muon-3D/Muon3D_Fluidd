@@ -70,7 +70,7 @@ describe('parts of the shell that come later (KAN-13770)', () => {
     }
     vi.useFakeTimers()
     try {
-      const wrapper = mount(Dialog, { attrs: { value: true } })
+      const wrapper = mount({ render: h => h('div', [h(Dialog, { attrs: { value: true } })]) })
       expect(press('Enter')).toBe(true)
       expect(press('a')).toBe(true)
       arrive({ default: Vue.extend({ render: h => h('i') }) })
