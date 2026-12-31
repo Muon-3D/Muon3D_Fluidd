@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SetupVisit, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage } from '../arrival'
+import { takeSetupPage } from '../page-from-setup'
 import { atWork } from '../waiting'
 import { dismissStop, stopNotSent } from '@/services/control/emergency-stop'
 import { running } from '@/services/control/stop-running'
@@ -215,5 +216,55 @@ describe('whether the printer in set-up may be moving', () => {
     openOwnPage({ name: 'Mallow', suffix: '' }, location)
     expect(location.assign).not.toHaveBeenCalled()
     expect(ownPage({ name: 'Mallow', suffix: '' }, location.href)).toBeNull()
+  })
+})
+
+describe('KAN-15082 the next load from set-up', () => {
+  const own = 'http://10.42.0.1/'
+  const shared = 'http://muon3d.local/'
+  const location = (origin: string) => ({ href: origin + 'setup', assign: vi.fn(), replace: vi.fn() })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+    sessionStorage.clear()
+  })
+
+  it('on the printer’s own address the front page carries its origin once', () => {
+    const here = location(own)
+    here.assign.mockImplementation(() => expect(takeSetupPage(own)).toBe('http://10.42.0.1'))
+    openOwnPage(mallow, here)
+    expect(here.assign).toHaveBeenCalledOnce()
+    expect(takeSetupPage(own)).toBeNull()
+  })
+
+  it('another printer on the shared address uses up the mark without taking it', async () => {
+    await moveToNormalPage(mallow, location(shared), async () => new Response())
+    expect(takeSetupPage(shared + 'oak-1234')).toBeNull()
+    expect(takeSetupPage(shared + 'mallow-8a7f')).toBeNull()
+  })
+
+  it('expires after three minutes', () => {
+    vi.useFakeTimers()
+    openOwnPage(mallow, location(own))
+    vi.advanceTimersByTime(180_001)
+    expect(takeSetupPage(own)).toBeNull()
+  })
+
+  it('leaves nothing when the page cannot open', async () => {
+    const here = location(own)
+    expect(await moveToNormalPage(mallow, here, async () => new Response(null, { status: 401 }))).toBe(false)
+    expect(takeSetupPage(own)).toBeNull()
+    here.assign.mockImplementation(() => { throw new Error('Navigation cancelled') })
+    expect(() => openOwnPage(mallow, here)).toThrow('Navigation cancelled')
+    expect(takeSetupPage(own)).toBeNull()
+  })
+
+  it('still opens the page when the tab cannot store a mark', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Unavailable') })
+    const here = location(own)
+    openOwnPage(mallow, here)
+    expect(here.assign).toHaveBeenCalledWith(own)
+    expect(takeSetupPage(own)).toBeNull()
   })
 })

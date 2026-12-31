@@ -531,9 +531,10 @@ export default class PrinterOpening extends Vue {
     }
     if (!listed) return null
     const failed = this.plain?.reach === 'no' || listingFailed(row)
-    const title = listingLimit(id, access) ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
+    const limit = listingLimit(id, access)
+    const title = limit ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
     const hint = hotspotPossible(row.localAddrs) ? listingText('hotspot') : ''
-    return { title, line: [hint, listingText('help')].filter(Boolean).join(' '), unreachable: failed }
+    return { title, line: [hint, listingText('help')].filter(Boolean).join(' '), unreachable: !!limit || failed }
   }
 
   get short (): string {

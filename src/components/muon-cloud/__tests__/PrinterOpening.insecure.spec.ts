@@ -378,6 +378,25 @@ it('KAN-14831: an unsaved page helps from the first render through silence, unti
   }
 })
 
+it.each([['denied', 'Local access blocked'], ['prompt', 'Permission needed']] as const)(
+  'KAN-15082: %s keeps the stop while the listing still waits', (access, title) => {
+    const before = page.target
+    const previous = discoveryState.lanAccess
+    page.target = null as never
+    page.state.notOpened = null
+    discoveryState.lanAccess = access
+    const w = show()
+    try {
+      expect(w.find('h2').text()).toBe(title)
+      expect(w.vm.loading).toBe(false)
+    } finally {
+      w.destroy()
+      page.target = before
+      discoveryState.lanAccess = previous
+    }
+  }
+)
+
 // KAN-14831: following a direct link skips Home's permission check. Do not infer silence or hide an identity error.
 it('KAN-14831: a fresh link checks browser access without asking to connect', async () => {
   const before = page.target

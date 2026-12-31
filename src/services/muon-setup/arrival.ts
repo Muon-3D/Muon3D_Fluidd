@@ -6,6 +6,7 @@
 import { stopOrItsAnswer } from '@/services/control/leave-page'
 import { isPrintersOwnPage, knownPrinters, printerPath } from '@/services/printer-pages'
 import { slugForIdentity, slugSuffix } from '@/services/printer-pages/slug'
+import { leaveSetup } from './page-from-setup'
 import { holdsSetup } from './screen'
 import type { SetupLocal } from './state'
 import { isSettledPhase, type SetupState } from './types'
@@ -98,7 +99,7 @@ export function ownPage (printer: SetupPrinter, href: string = window.location.h
 /** Goes there at once: Back leads back to the set-up. */
 export function openOwnPage (printer: SetupPrinter, location: Pick<Location, 'href' | 'assign'> = window.location) {
   const page = ownPage(printer, location.href)
-  if (page) location.assign(page)
+  if (page) leaveSetup(page, () => location.assign(page))
 }
 
 /** The page the list opens for this printer, by its full id, its address, or else the one known printer with its four characters. */
@@ -149,6 +150,6 @@ export async function moveToNormalPage (
   }
   // Still on this page, and nothing to lose with it?
   if (location.href !== from || stopOrItsAnswer()) return false
-  location.replace(page)
+  leaveSetup(page, () => location.replace(page))
   return true
 }

@@ -3,7 +3,7 @@ import HeaderStop from '../HeaderStop.vue'
 import AppBar from '../AppBar.vue'
 
 /** The top bar of one printer's page, as AppBarTopBar.spec.ts draws it: for whether its stop is there (KAN-15084). */
-export function bar () {
+export function bar (route = { name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' } }) {
   return shallowMount(AppBar, {
     computed: {
       phone: () => false,
@@ -27,7 +27,7 @@ export function bar () {
     },
     mocks: {
       $store: { state: { config: { uiSettings: { general: {} } } }, getters: { 'config/getHostConfig': { hosted: false } } },
-      $route: { name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' } },
+      $route: route,
       $globals: { HEADER_HEIGHT: 64, HEADER_HEIGHT_PHONE: 56 },
       $tc: (key: string) => key,
       $t: (key: string) => key,

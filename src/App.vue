@@ -183,6 +183,7 @@ import {
   foreignRecordForSlug,
   isActiveSlug,
   isForeignSlug,
+  isPrintersOwnPage,
   printerHomePath,
   printerPageNeedsLogin,
   samePageFor,
@@ -212,7 +213,9 @@ import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/u
 import { printerNameParts, shownPrinterName } from '@/util/printer-name'
 import { cameraPage } from '@/services/camera/page-state'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
-import { watchPageStands } from '@/services/control/loading-page'
+import { watchPageStands, watchPrinterVisit } from '@/services/control/loading-page'
+import { takeSetupPage } from '@/services/muon-setup/page-from-setup'
+import { printerNames } from '@/services/control/printer-names'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import { accountAppearance } from '@/services/settings/account-appearance'
@@ -237,7 +240,7 @@ import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
 import { isSetupPage, setupStopForKey } from '@/services/muon-setup/stop-key'
 import SetupLine from '@/components/muon-setup/SetupLine.vue'
-import { klipperShutdowns, useStopRoutes } from '@/services/control/emergency-stop'
+import { klipperShutdowns, stopState, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { stopRoutes } from '@/services/control/stop-ways'
 
@@ -343,6 +346,15 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   created () {
     watchPageStands(() => this.pageStands)
+    const setup = takeSetupPage()
+    const fromSetup = setup === window.location.origin
+      ? (isPrintersOwnPage(this.$store.state.config.apiUrl) ? activeSlug() : null)
+      : setup
+    watchPrinterVisit(() => {
+      const slug = this.$route.params.printer
+      if (!this.routerReady || this.blankedForLanguage || this.managedConsoleRoute || !this.printerFrame) return null
+      return this.foreignPrinterRoute ? [] : printerNames(slug)
+    }, () => stopState.phase !== 'idle', fromSetup)
     const ready = () => { this.routerReady = true }
     this.$router.onReady(ready, ready)
   }

@@ -1,4 +1,4 @@
-import Vue, { watch } from 'vue'
+import Vue, { ref, shallowRef, watch, watchPostEffect } from 'vue'
 import { WAIT_SAYS_MS } from '@/services/connection/view'
 
 /**
@@ -13,13 +13,36 @@ import { WAIT_SAYS_MS } from '@/services/connection/view'
  * printer's page (or any other page) standing ends it.
  */
 export const loadingPage = Vue.observable({ count: 0, pageStands: false, waitedOut: false })
+const keepStop = ref(false)
 
 /**
  * Whether the top bar treats this moment as a loading page. Once the printer's page itself stands (App.vue says so), a
  * count left over by a screen that never cleared what it said cannot take the stop away from that page.
  */
 export function onLoadingPage (): boolean {
-  return loadingPage.count > 0 && !loadingPage.pageStands && !loadingPage.waitedOut
+  return !keepStop.value && waiting()
+}
+
+function waiting (): boolean {
+  return clock.value !== null && loadingPage.count > 0 && !loadingPage.pageStands && !loadingPage.waitedOut
+}
+
+/**
+ * A change of connection can put a loading screen back over an open printer. Keep its stop across those changes,
+ * including a retry after the stop stood on a message. Look after the screens have reported for this render:
+ * the bar mounts before them, and a page can stand for just one step of a switch.
+ */
+export function watchPrinterVisit (printer: () => string[] | null, stopping: () => boolean, fromSetup: string | null) {
+  const visit = new Set(fromSetup ? [fromSetup] : [])
+  keepStop.value = !!fromSetup
+  return watchPostEffect(() => {
+    const names = printer()
+    if (!names) return
+    const same = names.some(name => visit.has(name))
+    if (!same) visit.clear()
+    for (const name of names) visit.add(name)
+    keepStop.value = names.length > 0 && ((same && keepStop.value) || !waiting() || stopping())
+  })
 }
 
 /** The bar must see the page as soon as it stands, even before the loading screen is destroyed. */
@@ -42,15 +65,15 @@ export function setLoadingPage (screen: object, loading: boolean, printer: Array
 }
 
 const clockOf = new Set<string>()
-let clock: ReturnType<typeof setTimeout> | null = null
+const clock = shallowRef<ReturnType<typeof setTimeout> | null>(null)
 
 function joinClock (printer: Array<string | null | undefined>) {
   const names = printer.map(name => (name ?? '').toLowerCase())
     .filter(Boolean)
   // An id learned, or a slug changed, part way through an open: the other name still says which printer it is.
-  if (clock === null || (names.length && !names.some(name => clockOf.has(name)))) {
+  if (clock.value === null || (names.length && !names.some(name => clockOf.has(name)))) {
     forgetLoadingClock()
-    clock = setTimeout(() => { loadingPage.waitedOut = true }, WAIT_SAYS_MS)
+    clock.value = setTimeout(() => { loadingPage.waitedOut = true }, WAIT_SAYS_MS)
   }
   for (const name of names) clockOf.add(name)
 }
@@ -61,8 +84,8 @@ export function waitedFor (printer: Array<string | null | undefined>): boolean {
 }
 
 export function forgetLoadingClock (): void {
-  if (clock !== null) clearTimeout(clock)
-  clock = null
+  if (clock.value !== null) clearTimeout(clock.value)
+  clock.value = null
   clockOf.clear()
   loadingPage.waitedOut = false
 }

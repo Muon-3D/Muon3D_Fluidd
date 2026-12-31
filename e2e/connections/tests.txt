@@ -487,6 +487,7 @@ src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14835
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14835: a saved link needs permission and a failure for its current name
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14835: newer local work vetoes an older idle observation and vice versa
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-14835: power cycling is suggested only for a fresh unlinked listing with a failed name
+src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: KAN-15082: %s keeps the stop while the listing still waits
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: a printer saved by its address alone
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: changes by itself when more is known
 src/components/muon-cloud/__tests__/PrinterOpening.insecure.spec.ts :: is %s

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { WAIT_SAYS_MS } from '@/services/connection/view'
 import { forgetLoadingClock, loadingPage, onLoadingPage, setLoadingPage, waitedFor, watchPageStands } from '../loading-page'
 
@@ -16,6 +16,15 @@ describe('KAN-15082 the loading page to the top bar', () => {
   it('KAN-15082: a loading screen that says so is a loading page', () => {
     setLoadingPage(screen, true)
     expect(onLoadingPage()).toBe(true)
+  })
+
+  it('KAN-15082: a screen still counted after the clock ends cannot hide the stop', () => {
+    const loading = computed(onLoadingPage)
+    setLoadingPage(screen, true, ['p1'])
+    expect(loading.value).toBe(true)
+    forgetLoadingClock()
+    expect(loadingPage.count).toBe(1)
+    expect(loading.value).toBe(false)
   })
 
   it('KAN-15082: once the printer\'s page itself stands, a count left over takes nothing away', () => {
