@@ -40,6 +40,7 @@ function page (options: { answer?: Answer | Answer[], uptime?: () => number | nu
   const answers = ([] as Answer[]).concat(options.answer ?? YES)
   const ctx: any = {
     ...methods,
+    movedAt: -Infinity,
     timers: {},
     runs: {},
     target: 'walnut over http',
@@ -1381,10 +1382,10 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     const done = ctx.runRow('computer')
     vi.advanceTimersByTime(700)
     const held = { repeat: true, preventDefault: vi.fn() }
-    ctx.onYesKey(held)
+    ctx.onYesDown(held)
     expect(held.preventDefault).toHaveBeenCalled()
     const first = { repeat: false, preventDefault: vi.fn() }
-    ctx.onYesKey(first)
+    ctx.onYesDown(first)
     expect(first.preventDefault).not.toHaveBeenCalled()
     expect(ctx.question).not.toBeNull()
     ctx.answerQuestion(false)
@@ -1436,7 +1437,6 @@ describe('KAN-15200: a yes is for what its question said', () => {
     for (const name of Object.keys(reads)) Object.defineProperty(ctx, name, { get: reads[name], configurable: true })
     Object.assign(ctx, {
       question: null,
-      movedAt: -Infinity,
       yesMovedAt: -Infinity,
       updateHeld: null,
       refusal: methods.refusal.bind(ctx),
@@ -2018,10 +2018,19 @@ describe('KAN-15200: a yes is for what its question said', () => {
         vi.unstubAllGlobals()
       })
 
-      async function phone (scale = 1) {
+      let mounted: any
+      afterEach(() => {
+        if (!mounted.closed) (System as any).options.beforeDestroy.at(-1).call(mounted)
+      })
+
+      async function phone (scale = 1, beforeOpening?: () => void) {
         const view = Object.assign(new EventTarget(), { height: 384, scale })
         vi.stubGlobal('visualViewport', view)
         const { ctx } = printerPage()
+        mounted = ctx
+        ctx.watchNavigation = ctx.endWaitsOnStop = vi.fn()
+        ;(System as any).options.mounted.at(-1).call(ctx)
+        beforeOpening?.()
         const ask = {
           ...box(),
           top: 100,
@@ -2189,24 +2198,86 @@ describe('KAN-15200: a yes is for what its question said', () => {
         ctx.answerQuestion(false)
       })
 
-      it('leaves a page zoomed by hand where it is, but the yes still waits after a move', async () => {
-        const { ctx, ask, view, resize } = await phone(2)
-        // At the opening the question comes into view as ever.
-        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
-        ask.style.setProperty.mockClear()
+      it('waits for both fingers, including one already down when the question opened', async () => {
+        const { ctx, ask } = await phone(1, () => finger('touchstart', 1))
         ask.top = 425
-        resize()
-        window.dispatchEvent(new Event('resize'))
-        await wait(1000)
-        expect(ask.style.setProperty).not.toHaveBeenCalled()
+        await wait(500)
+        expect(ask.scrollIntoView).not.toHaveBeenCalled()
+        finger('touchstart', 2)
+        finger('touchend', 1)
+        await wait(500)
+        expect(ask.scrollIntoView).not.toHaveBeenCalled()
+        finger('touchcancel', 0)
+        await wait(200)
+        expect(ask.scrollIntoView).not.toHaveBeenCalled()
+        await wait(200)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        ctx.answerQuestion(false)
+        finger('touchstart', 1)
+        expect(ctx.fingerDown).toBe(true)
+        ;(System as any).options.beforeDestroy.at(-1).call(ctx)
+        finger('touchend', 0)
+        expect(ctx.fingerDown).toBe(true)
+      })
+
+      it('leaves a scroll without touch alone after a quiet second, until the width changes', async () => {
+        const { ctx, ask } = await phone()
+        let scroll = 0
+        const move = (by: number) => {
+          ask.top -= by
+          vi.stubGlobal('scrollY', scroll += by)
+          window.dispatchEvent(new Event('scroll'))
+        }
+        // A late row, then a scroll while the layout is settling.
+        ask.top += 10
+        await wait(200)
+        move(200)
+        ask.scrollIntoView.mockImplementation(() => move(ask.top - 100))
+        await wait(1600)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        move(200)
+        await wait(1500)
+        ask.top -= 20
+        await wait(500)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        width = 844
+        await wait(500)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(3)
+        ctx.answerQuestion(false)
+      })
+
+      it('waits again when a taller bar shifts the sticky answers by just four pixels without a resize', async () => {
+        const { ctx, ask } = await phone()
+        ask.offsetHeight = 800
+        await wait(1500)
+        expect(ctx.yesReady).toBe(true)
+        bar.getBoundingClientRect = () => ({ height: 69, top: 645 }) as DOMRect
+        await wait(500)
+        expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '69px')
+        ctx.answerQuestion(true)
+        expect(ctx.question).not.toBeNull()
+        await wait(600)
+        expect(ctx.yesReady).toBe(true)
+        ctx.answerQuestion(false)
+      })
+
+      it('measures the bars while zoomed without scrolling, even on opening or showing again', async () => {
+        const { ctx, ask, view, resize } = await phone(2)
+        expect(ask.scrollIntoView).not.toHaveBeenCalled()
+        ask.top = 425
+        bar.getBoundingClientRect = () => ({ height: 74, top: 640 }) as DOMRect
+        resize()
+        expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '74px')
+        await wait(1000)
+        ctx.showQuestion()
+        expect(ask.scrollIntoView).not.toHaveBeenCalled()
         expect(ctx.yesReady).toBe(true)
         ctx.$refs.yesButton.getBoundingClientRect.mockReturnValue({ left: 100, top: 500, width: 120, height: 44 })
         await wait(100)
         expect(ctx.yesReady).toBe(false)
         view.scale = 1
         await wait(200)
-        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
         ctx.answerQuestion(false)
       })
 
@@ -2468,12 +2539,15 @@ describe('KAN-15200: a yes is for what its question said', () => {
       await done
     })
 
-    it('the waiting row is scrolled to, not before the yes has been pressed for 600 ms', async () => {
+    it.each([0, 700])('the waiting row moves 600 ms after release, even when Yes was held for %i ms', async held => {
       const p = printerPage()
       p.reports(HOT)
       const row = box()
       p.ctx.$el = { querySelector: () => row }
-      await under('shutdown', p, () => {}, 1000)
+      await under('shutdown', p, () => {
+        vi.advanceTimersByTime(1000)
+        if (held) p.ctx.onYesDown({ type: 'pointerdown', timeStamp: performance.now() })
+      }, held)
       await wait(500)
       expect(row.scrollIntoView).not.toHaveBeenCalled()
       await wait(200)

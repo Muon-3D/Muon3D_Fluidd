@@ -39,7 +39,8 @@
         } catch (e) {}
         /* An iPhone or iPad zooms in on a small field that takes the focus and stays there, with the top bar and its stop
            off the screen (KAN-15384). Two fingers still zoom in Safari; other phones would lose them, so only here. */
-        if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+        var ua = navigator.userAgent
+        if (/Version\/.*Safari\//.test(ua) && (/iP(hone|ad)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) {
           document.querySelector('meta[name="viewport"]').content += ',maximum-scale=1'
         }
         /* A head start to the printer and the console. Never on /setup or

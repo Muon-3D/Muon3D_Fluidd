@@ -75,3 +75,88 @@ describe('KAN-15204: a restart meant for another printer', () => {
     page.destroy()
   })
 })
+
+describe('KAN-15384: a press belongs to the place where it began', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('at 320×640 a touch at the former Keep printing position cannot restart the printer', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const root = document.documentElement
+    vi.spyOn(root, 'clientWidth', 'get').mockReturnValue(320)
+    vi.spyOn(root, 'clientHeight', 'get').mockReturnValue(640)
+    const bar = document.body.appendChild(document.createElement('nav'))
+    bar.className = 'app-tab-bar__tabs'
+    bar.getBoundingClientRect = () => new DOMRect(0, 575, 320, 65)
+    const page = show()
+    try {
+      const vm = page.vm as any
+      vm.printAtStake = () => true
+      vm.lookForUpdate = vi.fn()
+      vm.stillMeant = vi.fn(async () => true)
+      vm.hostReboot = vi.fn()
+      vm.restartPrinter()
+      await vm.$nextTick()
+      const yes = page.find('[data-tid="system-question-yes"]')
+      expect(page.find('[data-tid="system-question-no"]').text()).toBe('Keep printing')
+      const ask = vm.$refs.ask
+      let top = 100
+      ask.getBoundingClientRect = () => new DOMRect(0, top, 320, 300)
+      ask.scrollIntoView = () => { top = 575 - 8 - 300 }
+      // Two 44 px answers with an 8 px gap, sticky just above the tabs.
+      const yesTop = () => Math.min(top + 300 - 23, 575 - 8) - 44
+      vm.$refs.yesButton.getBoundingClientRect = () => new DOMRect(100, yesTop(), 180, 44)
+      await vi.advanceTimersByTimeAsync(1500)
+      top = 350
+      expect(yesTop() - 52).toBe(471)
+      await vi.advanceTimersByTimeAsync(400)
+      expect(yesTop()).toBe(500)
+      await vi.advanceTimersByTimeAsync(250)
+      await yes.trigger('touchstart', { touches: [{ clientY: 508 }] })
+      await vi.advanceTimersByTimeAsync(460)
+      expect(vm.yesReady).toBe(true)
+      await yes.trigger('touchend', { touches: [] })
+      await yes.trigger('click', { clientY: 508 })
+      expect(vm.stillMeant).not.toHaveBeenCalled()
+      expect(vm.hostReboot).not.toHaveBeenCalled()
+      expect(vm.question).not.toBeNull()
+    } finally {
+      page.destroy()
+      bar.remove()
+    }
+  })
+
+  it.each(['touch', 'pointer', 'Space', 'held Space', 'pointer then touch'])('%s starts during the wait and ends after it', async input => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+    const page = show()
+    try {
+      const vm = page.vm as any
+      const answer = vm.inlineQuestion('Stop the print?', { title: 'Restart?', buttonTrueText: 'Restart' })
+      await vm.$nextTick()
+      const yes = page.find('[data-tid="system-question-yes"]')
+      await vi.advanceTimersByTimeAsync(1000)
+      const space = input.endsWith('Space')
+      if (space) vm.yesMovedAt = performance.now()
+      else if (input === 'touch') vm.shownAt = performance.now()
+      else vm.onRowsMoved()
+      await vi.advanceTimersByTimeAsync(250)
+      const key = { key: ' ', keyCode: 32 }
+      if (space) await yes.trigger('keydown', key)
+      else await yes.trigger(input === 'touch' ? 'touchstart' : 'pointerdown')
+      await vi.advanceTimersByTimeAsync(input === 'held Space' ? 3200 : 460)
+      if (input === 'pointer then touch') await yes.trigger('touchstart')
+      if (space) await yes.trigger('keyup', key)
+      else await yes.trigger(input === 'touch' ? 'touchend' : 'pointerup')
+      await yes.trigger('click')
+      expect(vm.question).not.toBeNull()
+      // A fresh activation without a preceding press uses its own time.
+      await yes.trigger('click')
+      expect(await answer).toBe(true)
+    } finally {
+      page.destroy()
+    }
+  })
+})

@@ -7,6 +7,7 @@
  * stopping the update. The printer's answers are laid per test by
  * usePrinter and page.route, so nothing here changes the shared mock.
  */
+import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 import { BOXWOOD_STAGED } from '../../src/services/updates/__tests__/fixtures/boxwood-staged'
@@ -798,6 +799,100 @@ test.describe('System', () => {
     await yes.click()
     await expect.poll(() => printer.called('printer.print.cancel')).toHaveLength(1)
   })
+
+  // A late row pushes the question past the tabs. The answers stick until the page brings it back.
+  async function underTabs (page: Page, below = 40) {
+    await page.addStyleTag({ content: 'html { overflow-anchor: none }' })
+    return dialog(page).evaluate((q, below) => {
+      const tabs = document.querySelector('.app-tab-bar__tabs')!.getBoundingClientRect()
+      const gap = document.createElement('div')
+      gap.style.height = (tabs.top + below - q.getBoundingClientRect().bottom) + 'px'
+      q.before(gap)
+      const safe = q.querySelector('[data-tid=system-question-no]')!.getBoundingClientRect()
+      const yes = q.querySelector('[data-tid=system-question-yes]')!.getBoundingClientRect()
+      const events: Array<{ type: string, at: number }> = []
+      ;(window as any).presses = events
+      for (const type of ['touchstart', 'touchend', 'keydown', 'keyup', 'pointerdown', 'pointerup', 'click']) {
+        q.querySelector('[data-tid=system-question-yes]')!.addEventListener(type, () => events.push({ type, at: performance.now() }))
+      }
+      return { safe: safe.toJSON(), yes: yes.toJSON(), scroll: window.scrollY }
+    }, below)
+  }
+
+  for (const input of ['touch', 'Space']) {
+    test(`KAN-15384: 320×640, ${input} starts where Keep printing was and ends after the wait`, async ({ page, open, isMobile }) => {
+      test.skip(!isMobile)
+      await page.setViewportSize({ width: 320, height: 640 })
+      const printer = await system(page, PRINTING)
+      await open('/system')
+      await settle(page)
+      await page.getByTestId('system-reboot').click()
+      const yes = page.getByTestId('system-question-yes')
+      await expect(page.getByTestId('system-question-no')).toHaveText('Keep printing')
+      await expect(yes).toHaveAttribute('aria-disabled', 'false')
+      const cdp = await page.context().newCDPSession(page)
+      const old = await underTabs(page)
+      expect(old.safe.bottom).toBeLessThan(old.yes.top)
+      const point = { x: old.safe.right - 24, y: old.safe.bottom - 7 }
+      const moved = await page.evaluate(async ({ scroll, x, y }) => {
+        for (let i = 0; i < 120 && window.scrollY === scroll; i++) await new Promise(requestAnimationFrame)
+        if (window.scrollY === scroll || !document.elementFromPoint(x, y)?.closest('[data-tid=system-question-yes]')) throw new Error('Yes did not move into the former Keep printing position')
+        return performance.now()
+      }, { ...point, scroll: old.scroll })
+      const at = (ms: number) => page.evaluate(until => new Promise(resolve => setTimeout(resolve, until - performance.now())), moved + ms)
+      if (input === 'Space') await yes.evaluate(el => (el as HTMLElement).focus({ preventScroll: true }))
+      await at(250)
+      if (input === 'touch') await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+      else await page.keyboard.down('Space')
+      await at(710)
+      if (input === 'touch') await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      else await page.keyboard.up('Space')
+      await settle(page)
+      const events: Array<{ type: string, at: number }> = await page.evaluate(() => (window as any).presses)
+      const time = (type: string) => events.find(event => event.type === type)!.at - moved
+      expect(time(input === 'touch' ? 'touchstart' : 'keydown')).toBeLessThan(600)
+      expect(time(input === 'touch' ? 'touchend' : 'keyup')).toBeGreaterThan(600)
+      expect(time('click')).toBeGreaterThan(600)
+      await expect(dialog(page)).toBeVisible()
+      expect(printer.called('printer.print.cancel')).toEqual([])
+      expect(sent(printer)).toEqual([])
+    })
+  }
+
+  for (const resize of [false, true]) {
+    test(`KAN-15384: ${resize ? 'sticky answers as the window grows' : 'a double press on Shut down while hot'} across the automatic correction`, async ({ page, open, isMobile }) => {
+      test.skip(!isMobile)
+      await page.setViewportSize({ width: 390, height: resize ? 600 : 844 })
+      const printer = await system(page, resize ? PRINTING : { extruder: { temperature: 210, target: 0 } })
+      await open('/system')
+      await settle(page)
+      await page.getByTestId('system-shutdown').click()
+      const yes = page.getByTestId('system-question-yes')
+      await expect(yes).toHaveAttribute('aria-disabled', 'false')
+      const old = await underTabs(page, resize ? 90 : 40)
+      if (resize) await page.setViewportSize({ width: 390, height: 650 })
+      const before = (await yes.boundingBox())!
+      if (resize) expect(before.y - old.yes.top).toBeGreaterThan(30)
+      // The upper part of the sticky button still lies on Yes after the correction.
+      const x = before.x + before.width / 2
+      const y = before.y + 8
+      if (!resize) {
+        await page.mouse.click(x, y)
+        await page.waitForTimeout(150)
+      }
+      await page.mouse.move(x, y)
+      expect(await page.evaluate(() => window.scrollY)).toBe(old.scroll)
+      await page.mouse.down()
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(old.scroll)
+      await settle(page)
+      await page.mouse.up()
+      await settle(page)
+      expect(await page.evaluate(() => (window as any).presses.filter((e: Event) => e.type === 'click'))).toHaveLength(resize ? 1 : 2)
+      await expect(dialog(page)).toBeVisible()
+      expect(printer.called('printer.print.cancel')).toEqual([])
+      expect(sent(printer)).toEqual([])
+    })
+  }
 
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {
     const printer = await system(page, PRINTING)

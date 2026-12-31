@@ -73,8 +73,12 @@
               :aria-disabled="yesReady ? 'false' : 'true'"
               data-tid="system-question-yes"
               @click="answerQuestion(true, $event)"
-              @keydown.enter="onYesKey"
-              @keydown.space="onYesKey"
+              @pointerdown="onYesDown"
+              @touchstart.passive="onYesDown"
+              @pointercancel="yesDownAt = null"
+              @touchcancel="yesDownAt = null"
+              @keydown.enter="onYesDown"
+              @keydown.space="onYesDown"
             >
               {{ question.yes }}
             </button>
@@ -808,15 +812,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** A finger is on the glass, and when the last one was lifted. */
   fingerDown = false
   liftedAt = -Infinity
-  /** Where the question and the bars stood at the last look, since when, and the place that was dealt with already. */
+  /** The layout and scroll at the last look, since when, and whether the question was brought into view. */
   placeNow = ''
   placeSince = 0
-  placeDone = ''
+  scrollNow = 0
+  placeDone = false
   questionTall = false
   /** Where the middle of the yes was on the screen when it was drawn, or when it last made a press wait. */
   yesPlace: { x: number, y: number } | null = null
   /** When the yes last moved. Apart from shownAt: a second row still answers "answer the question first" meanwhile. */
   yesMovedAt = -Infinity
+  yesDownAt: number | null = null
   /** The yes has stood still, and its question been there, for the whole wait: it takes a press, and looks it. */
   yesReady = false
   /** The yes is looked at while its question stands; 0 when it is not. */
@@ -850,6 +856,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       : this.socketConnected ? RESTART_WORDS.pageClosed : RESTART_WORDS.unreachable(this.questionAbout.name))
     this.stopPressOff?.()
     this.unwatchNavigation?.()
+    this.watchFingers(false)
     window.removeEventListener('beforeunload', this.onBeforeUnload)
     this.sayWaitLost()
     this.watchYesOften(false)
@@ -887,6 +894,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   mounted () {
     this.watchNavigation(this.$router)
     this.endWaitsOnStop()
+    this.watchFingers(true)
     window.addEventListener('beforeunload', this.onBeforeUnload)
     if (!(this.$store.getters['files/getUsage'] as { total?: number } | undefined)?.total) {
       SocketActions.serverFilesGetDirectory('gcodes', 'gcodes')
@@ -1111,7 +1119,6 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   watchTheYes (on: boolean) {
     const way = on ? 'addEventListener' : 'removeEventListener'
     window[way]('scroll', this.lookAtYes, true)
-    for (const touch of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) window[way](touch, this.onFinger as EventListener, { passive: true, capture: true })
     window[way]('wheel', this.onManualScroll, { passive: true, capture: true })
     window.visualViewport?.[way]('resize', this.onWindowResized)
     window.visualViewport?.[way]('scroll', this.lookAtYes)
@@ -1121,8 +1128,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.scrolledAtWidth = document.documentElement.clientWidth
   }
 
+  // A finger may already be down when the question opens.
+  watchFingers (on: boolean) {
+    const way = on ? 'addEventListener' : 'removeEventListener'
+    for (const touch of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) window[way](touch, this.onFinger as EventListener, { passive: true, capture: true })
+  }
+
   onFinger (event: TouchEvent) {
-    if (event.type === 'touchmove') this.onManualScroll()
+    if (this.question && event.type === 'touchmove') this.onManualScroll()
     this.fingerDown = !!event.touches?.length
     if (!this.fingerDown) this.liftedAt = performance.now()
   }
@@ -1138,30 +1151,36 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const ask = this.$refs.ask as HTMLElement | undefined
     const place = this.placeOf(ask)
     const now = performance.now()
-    if (place !== this.placeNow) {
+    if (this.scrolledAtWidth !== document.documentElement.clientWidth) this.scrolledAtWidth = null
+    if (place !== this.placeNow || window.scrollY !== this.scrollNow) {
+      // A scroll alone after a quiet second can come from Find or a screen reader.
+      if (place === this.placeNow && now - Math.max(this.placeSince, this.shownAt, this.movedAt) >= 1000) this.onManualScroll()
       this.placeNow = place
+      this.scrollNow = window.scrollY
       this.placeSince = now
+      this.placeDone = false
       return
     }
-    if (!place || place === this.placeDone || now - this.placeSince < SETTLED_MS) return
-    if (zoomed() || this.fingerDown || now - this.liftedAt < SETTLED_MS) return
-    if (this.scrolledAtWidth === document.documentElement.clientWidth) return
-    this.scrolledAtWidth = null
+    if (!place || this.placeDone || now - this.placeSince < SETTLED_MS) return
+    if (this.scrolledAtWidth !== null || zoomed() || this.fingerDown || now - this.liftedAt < SETTLED_MS) return
     this.intoView(ask, true)
-    this.placeDone = this.placeNow = this.placeOf(ask)
+    // Record our own scroll before the next look.
+    this.placeNow = this.placeOf(ask)
+    this.scrollNow = window.scrollY
+    this.placeDone = true
   }
 
   placeOf (ask?: HTMLElement): string {
-    const { top, end } = this.barsAt()
+    const bars = this.barsAt()
+    if (ask?.style && bars.key !== this.barsNow) this.fitBetweenBars(ask, bars)
     const rect = ask?.getBoundingClientRect?.()
-    return rect ? [top, end, rect.top, rect.bottom, document.documentElement.clientWidth].map(Math.round).join() : ''
+    return rect ? [bars.top, bars.bottom, bars.end, rect.top + window.scrollY, rect.bottom - rect.top, document.documentElement.clientWidth].map(Math.round).join() : ''
   }
 
   /**
    * While a question stands, its yes is looked at every YES_LOOK_MS, and only then. The rows drawn around a question move
    * it without a scroll or a resize, and a move seen first at the press lost a person's first yes (KAN-15204). So a move is
-   * dated when it happens, and a yes that has stood still for the wait takes the first press. One getBoundingClientRect a
-   * look, nothing written to the page.
+   * dated when it happens, and a yes that has stood still for the wait takes the first press.
    */
   watchYesOften (on: boolean) {
     window.clearInterval(this.yesLookTimer)
@@ -1193,7 +1212,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** At `at`, the question has been there and its yes has stood still for the whole wait. */
   yesWaited (at: number): boolean {
-    return at - Math.max(this.shownAt, this.yesMovedAt) >= YES_WAITS_MS
+    return at - Math.max(this.shownAt, this.movedAt, this.yesMovedAt) >= YES_WAITS_MS
   }
 
   /**
@@ -1203,6 +1222,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   intoView (el?: HTMLElement | null, onlyIfCut = false) {
     if (!el?.scrollIntoView) return
     const { top, end, tall } = this.fitBetweenBars(el)
+    if (zoomed() || this.fingerDown) return
     const rect = el.getBoundingClientRect?.()
     // A pixel for rounding when the start was put at the scroll margin.
     if (onlyIfCut && (!rect || (rect.top >= top && (tall ? rect.top <= top + BAR_GAP + 1 : rect.bottom <= end)))) return
@@ -1224,23 +1244,30 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   barsAt () {
     const tabs = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
     const bottom = tabs?.height ?? 0
+    const top = Math.max(0, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0)
     return {
-      top: Math.max(0, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0),
+      top,
       bottom,
+      key: `${top} ${bottom} ${window.innerWidth}`,
       end: bottom ? tabs!.top : document.documentElement.clientHeight
     }
   }
 
   /** Tells `el` how much of the window the two bars take. Whether it is taller than what is left between them. */
-  fitBetweenBars (el: HTMLElement) {
-    const { top, bottom, end } = this.barsAt()
+  fitBetweenBars (el: HTMLElement, bars = this.barsAt()) {
+    const { top, bottom, end, key } = bars
     el.style.scrollMarginTop = `${top + BAR_GAP}px`
     el.style.scrollMarginBottom = `${bottom + BAR_GAP}px`
     // A question's answers stick here while the rest of it is further down.
     el.style.setProperty('--sys-bar', `${bottom}px`)
-    this.barsNow = `${top} ${bottom} ${window.innerWidth}`
     const tall = el.offsetHeight > end - top - 2 * BAR_GAP
-    if (el === this.$refs.ask) this.questionTall = tall
+    if (el === this.$refs.ask) {
+      if (key !== this.barsNow) this.shownAt = this.movedAt = performance.now()
+      if (tall !== this.questionTall) this.yesMovedAt = performance.now()
+      if (key !== this.barsNow || tall !== this.questionTall) this.yesReady = false
+      this.barsNow = key
+      this.questionTall = tall
+    }
     return { top, end, tall }
   }
 
@@ -1254,13 +1281,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   measureQuestion () {
     const ask = this.$refs.ask as HTMLElement | undefined
-    if (!this.question || !ask?.style || zoomed()) return
-    const before = this.barsNow
-    const tall = this.questionTall
-    this.fitBetweenBars(ask)
-    // The answers may lie elsewhere now.
-    if (this.barsNow !== before) this.shownAt = this.movedAt = performance.now()
-    if (this.questionTall !== tall) this.yesMovedAt = performance.now()
+    if (this.question && ask?.style) this.fitBetweenBars(ask)
   }
 
   /** Puts the question into the page; the safe answer has the focus. */
@@ -1269,8 +1290,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.question = { title: options.title, text, yes: options.buttonTrueText, no: options.buttonFalseText ?? 'Cancel', danger: !!options.danger }
       this.answerer = resolve
       this.scrolledAtWidth = null
-      this.fingerDown = false
-      this.placeNow = this.placeDone = ''
+      this.yesDownAt = null
+      this.placeNow = ''
+      this.placeDone = false
       this.shownAt = performance.now()
       window.addEventListener('keydown', this.onQuestionKey)
       window.addEventListener('resize', this.onWindowResized)
@@ -1336,15 +1358,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // It may have moved since the last look. A page back in view since the last look takes its fresh look now, and waits.
     if (yes && this.yesAway) this.lookAtYesNow()
     else if (yes) this.lookAtYes()
-    const pressedAt = this.pressTime(press)
-    // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
-    if (yes && (this.yesAway || !this.yesWaited(pressedAt)) && yesInTime(pressedAt)) {
+    const down = this.yesDownAt
+    this.yesDownAt = null
+    const clickedAt = this.pressTime(press)
+    // A held press cannot outlast the wait. A delayed click alone still gets the tooLate message.
+    if (yes && (this.yesAway || !this.yesWaited(down ?? clickedAt)) && (down != null || yesInTime(clickedAt))) {
       // Not silent: it looks not ready until the wait is over (KAN-15204).
       this.yesReady = false
       return
     }
     if (yes) {
-      this.yesAt = pressedAt
+      this.yesAt = clickedAt
       this.yesOnWall = Date.now()
     }
     const answer = this.answerer
@@ -1360,9 +1384,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     answer?.(yes)
   }
 
-  /** A key that is held down is never a yes. */
-  onYesKey (event: KeyboardEvent) {
-    if (event.repeat) event.preventDefault()
+  /** The click can come after the wait even though the press began during it. */
+  onYesDown (event: PointerEvent | TouchEvent | KeyboardEvent) {
+    if ('repeat' in event && event.repeat) return event.preventDefault()
+    // One contact can deliver both pointerdown and touchstart. Keep its first time.
+    if (this.yesDownAt != null && (event.type === 'touchstart' || ('isPrimary' in event && !event.isPrimary))) return
+    this.yesDownAt = this.pressTime(event)
   }
 
   /** Esc is the safe answer, wherever the focus is. */
