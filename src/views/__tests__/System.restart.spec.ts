@@ -2026,6 +2026,20 @@ describe('KAN-15200: a yes is for what its question said', () => {
       await wait(0)
       expect(p.ctx.hostShutdown).not.toHaveBeenCalled()
     })
+
+    it('a yes lapses by the wall clock too, which runs on while the press clock stands still', async () => {
+      const p = printerPage()
+      let answer: (heard: boolean) => void = () => {}
+      p.ctx.lineAnswers = () => new Promise<boolean>(resolve => { answer = resolve })
+      const done = p.ctx.runRow('computer')
+      yes(p.ctx)
+      await wait(0)
+      vi.setSystemTime(Date.now() + 60_000)
+      answer(true)
+      await done
+      expect(sent(p.ctx)).toBe(0)
+      expect(words()).toEqual([ANSWER_TOO_LATE])
+    })
   })
 
   describe('the page stood still under the question', () => {

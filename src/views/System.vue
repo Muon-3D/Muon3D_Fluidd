@@ -764,6 +764,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   questionAbout: Meant = { name: '', target: '', way: '', stops: 0, shutdowns: 0, wait: null }
   /** A yes is on its way: the printer is asked whether it is heard. */
   checking = false
+  /** When the yes was taken, by the wall clock. */
+  yesOnWall = 0
   /** The page is gone; what it still waits for must send nothing. */
   closed = false
   /** When that question appeared, by the clock a press is stamped with. */
@@ -938,6 +940,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    */
   async stillMeant (stopped = RESTART_WORDS.hasStopped): Promise<boolean> {
     const { name, target, stops, shutdowns, wait } = this.questionAbout
+    // By the wall clock as well: the press clock can stand still while a phone sleeps.
+    const since = this.yesAt ? this.yesOnWall : Date.now()
     this.checking = true
     const heard = await this.lookOnceMore(this.yesAt || undefined)
     this.checking = false
@@ -949,6 +953,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     else if (shutdowns !== klipperShutdowns()) this.warn(stopped(name))
     else if (target !== this.target) this.sayUnsent(RESTART_WORDS.notSent(name, this.printerName))
     else if (!heard || this.silent()) this.sayUnsent(RESTART_WORDS.unreachable(name))
+    else if (Date.now() - since > YES_LASTS_MS) this.warn(ANSWER_TOO_LATE)
     else return !this.tooLate()
     return false
   }
@@ -1080,7 +1085,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const pressedAt = this.pressTime(press)
     // The yes can appear where the finger already is. A press that is too old to count goes on: that is said (tooLate).
     if (yes && pressedAt - this.shownAt < YES_WAITS_MS && yesInTime(pressedAt)) return
-    if (yes) this.yesAt = pressedAt
+    if (yes) {
+      this.yesAt = pressedAt
+      this.yesOnWall = Date.now()
+    }
     const answer = this.answerer
     this.answerer = null
     this.question = null
