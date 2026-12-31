@@ -268,22 +268,29 @@ export function askOnSystemPage (id: RestartRowId, printer: string | null, at = 
 
 /**
  * What tells for certain which printer is open, for one with no name in addresses yet; null when nothing does. An
- * address does. Bluetooth and Muon3D share one placeholder, and so do all WebTransport sessions: there the printer's id
- * is needed as well.
+ * address does, with the printer's id where one is known: another printer can take the same address. Bluetooth and
+ * Muon3D share one placeholder, and so do all WebTransport sessions: there the printer's id is needed.
  */
-export function openPrinterKey (apiUrl: unknown, cloudId: string | null | undefined, wtId: string | null | undefined): string | null {
+export function openPrinterKey (apiUrl: unknown, cloudId: string | null | undefined, wtId: string | null | undefined, lanId: string | null = null): string | null {
   if (typeof apiUrl !== 'string' || !apiUrl) return null
-  if (!isTransportApiUrl(apiUrl)) return apiUrl
+  if (!isTransportApiUrl(apiUrl)) return lanId ? `${apiUrl}|${lanId}` : apiUrl
   const id = isWebTransportApiUrl(apiUrl) ? wtId : cloudId
   return id ? `${apiUrl}|${id}` : null
 }
+
+/**
+ * The same printer by `openPrinterKey`: the same key, or the same plain address where no id was known when it was asked
+ * for and one has been learned since. A known id that differs is another printer.
+ */
+const sameOpenPrinter = (asked: string, now: string | null): boolean =>
+  !!now && (asked === now || (!asked.includes('|') && now.startsWith(`${asked}|`)))
 
 /** What was asked for, once. A page that opens later than this, or for another printer, was opened for something else. */
 export function takeAsked (isIt: (printer: string) => boolean, now = Date.now(), key: string | null = null): RestartRowId | null {
   const asked = hostPower.asked
   hostPower.asked = null
   if (!asked || now - asked.at >= 10_000) return null
-  const meant = asked.printer ? isIt(asked.printer) : !!asked.key && asked.key === key
+  const meant = asked.printer ? isIt(asked.printer) : !!asked.key && sameOpenPrinter(asked.key, key)
   return meant ? asked.id : null
 }
 

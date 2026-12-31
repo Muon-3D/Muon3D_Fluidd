@@ -2465,10 +2465,12 @@ describe('KAN-15200: a yes is for what its question said', () => {
     const p = printerPage()
     open.slug = null
     p.ctx.$store.getters['config/getDisplayName'] = 'Muon3D'
-    Object.defineProperty(p.ctx, 'printerName', { get: () => computed.printerName.get.call(p.ctx), configurable: true })
+    Object.defineProperty(p.ctx, 'questionName', { get: () => computed.questionName.get.call(p.ctx), configurable: true })
     askOnSystemPage('klipper', null, Date.now(), AT)
     p.ctx.onAskedElsewhere()
     expect(p.ctx.question?.title).toBe('Restart Klipper on this printer?')
+    // Only the question's words: the page's header and its other lines keep the name they have always shown.
+    expect(computed.printerName.get.call(p.ctx)).not.toBe('this printer')
     p.ctx.answerQuestion(false)
     expect(sent(p.ctx)).toBe(0)
   })

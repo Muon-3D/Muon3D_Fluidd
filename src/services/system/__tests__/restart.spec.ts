@@ -218,8 +218,21 @@ describe('a restart asked for before the printer has a name (KAN-15204)', () => 
     expect(takeAsked(none, 1001, open)).toBeNull()
   })
 
+  it('is not taken up by another printer that has taken the same address meanwhile', () => {
+    askOnSystemPage('klipper', null, 1000, openPrinterKey(AT, null, null, 'hazel'))
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null, 'oak'))).toBeNull()
+    askOnSystemPage('klipper', null, 1000, openPrinterKey(AT, null, null, 'hazel'))
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null))).toBeNull()
+  })
+
+  it('is taken up where the id was not known yet when it was asked for, and has been learned since', () => {
+    askOnSystemPage('boards', null, 1000, openPrinterKey(AT, null, null))
+    expect(takeAsked(none, 1001, openPrinterKey(AT, null, null, 'hazel'))).toBe('boards')
+  })
+
   it('knows the open printer by its address, or by its id behind a placeholder', () => {
     expect(openPrinterKey(AT, null, null)).toBe(AT)
+    expect(openPrinterKey(AT, null, null, 'hazel')).toBe(`${AT}|hazel`)
     expect(openPrinterKey(AWAY, 'hazel', 'oak')).toBe(`${AWAY}|hazel`)
     expect(openPrinterKey(NEAR, 'hazel', 'oak')).toBe(`${NEAR}|oak`)
   })

@@ -813,8 +813,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     Object.keys(this.timers).forEach(key => this.untrack(key))
   }
 
-  /** A printer with no name of its own yet is "this printer": the product's name, shown for want of one, is not its name. */
-  get printerName (): string {
+  /**
+   * The printer as a question names it. One with no name of its own yet is "this printer": the product's name, shown for
+   * want of one, is not its name. The page's header and its other lines keep the name they always had.
+   */
+  get questionName (): string {
     const shown = (this.$store.getters['config/getDisplayName'] as string | undefined) ?? ''
     return (shown !== Globals.PRODUCT_NAME && printerNameParts(shown).name) || 'this printer'
   }
@@ -1514,11 +1517,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Asks when a print would stop, or when the printer is busy or heating; otherwise only when it is to ask `always`. */
   async askKlipperRestart (what: string, always: boolean): Promise<boolean> {
     const fan = hotRestartLine(this.nozzleNow(), 'Klipper', this.nozzleTarget())
-    if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.printerName}`, undefined, fan)
-    if (!this.atWork && !this.hotNow) return !always ? this.unasked() : this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.printerName}?`, 'Restart')
+    if (this.printAtStake()) return this.confirmPrintStop(`${what} on ${this.questionName}`, undefined, fan)
+    if (!this.atWork && !this.hotNow) return !always ? this.unasked() : this.askSaid(this.goingOn(), RESTART_WORDS.klipperReloads, `${what} on ${this.questionName}?`, 'Restart')
     // This question speaks of both, whichever of them it is.
     const said = { ...this.goingOn(), busy: true, heating: true }
-    return this.askSaid(said, [RESTART_WORDS.busyKlipper, fan].filter(Boolean).join(' '), `${what} on ${this.printerName}?`, 'Restart')
+    return this.askSaid(said, [RESTART_WORDS.busyKlipper, fan].filter(Boolean).join(' '), `${what} on ${this.questionName}?`, 'Restart')
   }
 
   get klippyFailure (): string | null {
@@ -1560,7 +1563,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** KAN-13065: the printer decides whether it restarts now, and says why not. An older one is told, as before. */
   async restartPrinter (): Promise<void> {
     const trial = this.updateHeld === 'trial'
-    const title = `Restart ${this.printerName}?`
+    const title = `Restart ${this.questionName}?`
     const said = this.goingOn()
     const askedAboutPrint = this.printAtStake()
     // Where its heat or state is not seen, the person is told.
@@ -1574,9 +1577,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     // Klipper stopped while the question was open: that yes was given before it.
     const stopped = RESTART_WORDS.hasStoppedNotRestarted
     if (!(await (askedAboutPrint
-      ? this.confirmPrintStop(`Restart ${this.printerName}`, 'Stop print and restart', (trial ? `${RESTART_WORDS.onTrial(this.printerName)} ` : '') + RESTART_WORDS.confirm + more, stopped)
+      ? this.confirmPrintStop(`Restart ${this.questionName}`, 'Stop print and restart', (trial ? `${RESTART_WORDS.onTrial(this.questionName)} ` : '') + RESTART_WORDS.confirm + more, stopped)
       : trial
-        ? this.askSaid(said, RESTART_WORDS.onTrial(this.printerName) + more, title, 'Restart', 'Not now', stopped)
+        ? this.askSaid(said, RESTART_WORDS.onTrial(this.questionName) + more, title, 'Restart', 'Not now', stopped)
         : this.askSaid(said, RESTART_WORDS.confirm + more, title, 'Restart', undefined, stopped)))) return
     if (this.updateHeld === 'installing') return this.warn(RESTART_WORDS.updating)
     if (this.refusal('computer') || this.rowBusy('computer')) return
@@ -1650,16 +1653,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const waits = said.print || !!heatThen?.hot || !!heatThen?.heating
     const text = [
       'It stays off until someone switches it off and on at the printer. Nobody can turn it on from here.',
-      updating ? UPDATE_STOPS_WARNING : trial ? RESTART_WORDS.onTrialOff(this.printerName) : '',
+      updating ? UPDATE_STOPS_WARNING : trial ? RESTART_WORDS.onTrialOff(this.questionName) : '',
       this.shutdownHeatWords(),
       busy ? (saidItWaits ? BUSY_COOLING_WARNING : BUSY_WARNING) : '',
-      waits ? RESTART_WORDS.keepOpen(this.printerName) : '',
+      waits ? RESTART_WORDS.keepOpen(this.questionName) : '',
       unseen ? `${RESTART_WORDS.unseen} Shut down anyway?` : ''
     ].filter(Boolean).join(' ')
     const stopped = RESTART_WORDS.hasStoppedNotOff
     if (!(await (askedAboutPrint
-      ? this.confirmPrintStop(`Shut down ${this.printerName}`, 'Stop print and shut down', text, stopped)
-      : this.askSaid(said, text, `Shut down ${this.printerName}?`, 'Shut down', undefined, stopped)))) return
+      ? this.confirmPrintStop(`Shut down ${this.questionName}`, 'Stop print and shut down', text, stopped)
+      : this.askSaid(said, text, `Shut down ${this.questionName}?`, 'Shut down', undefined, stopped)))) return
     if (this.refusal('shutdown')) return
     // An update began, or went on trial, since it was asked: it asks again, and says so.
     if ((this.updateWriting && !updating) || (!trial && (this.updateNow as string | null) === 'trial')) return this.shutDown()
@@ -2128,7 +2131,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     if (name === 'klipper') {
       if (!(await this.confirmKlipperRestart(`Restart ${name}`))) return
     } else if (name === this.moonrakerServiceName && this.printNow()) {
-      if (!(await this.confirmPrintStop(`Restart ${name} on ${this.printerName}`))) return
+      if (!(await this.confirmPrintStop(`Restart ${name} on ${this.questionName}`))) return
     } else if (this.away && !canStopService(name, true)) {
       if (!(await this.ask('This page reaches the printer through it, so it drops for a few seconds.', `Restart ${name}?`, 'Restart', false))) return
     } else if (!(await this.unasked())) return
