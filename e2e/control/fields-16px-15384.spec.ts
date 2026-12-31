@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { PRESETS, usePrinter } from './printer'
+import { stopOnTop } from './stop-press'
 
 // Check the production entry styles when built. Vite also compiles the sheets in the dev-only test job.
 const entry = 'dist/index.html'
@@ -31,7 +32,7 @@ async function checkFields (page: Page) {
     probe.style.cssText = 'position:fixed;left:-2000px;font-size:11px'
     probe.innerHTML = '<input><select></select><div contenteditable></div><div class="monaco-editor"><textarea class="inputarea" style="font-size:12px"></textarea></div>'
     document.body.append(probe)
-    const fields = document.querySelectorAll('input, textarea, select, [contenteditable]:not([contenteditable=false])')
+    const fields = document.querySelectorAll('input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=hidden]), textarea, select, [contenteditable]:not([contenteditable=false])')
     const bad = Array.from(fields).filter(el => !el.matches(rules[0].selectorText) || parseFloat(getComputedStyle(el).fontSize) < 16)
       .map(el => el.outerHTML.slice(0, 140))
     probe.remove()
@@ -65,3 +66,43 @@ test('All printers and printer pages keep editable text at least 16 px on iOS', 
   await expect(page.getByRole('dialog').locator('input[type=password]')).toBeVisible()
   await checkFields(page)
 })
+
+/** Every rule of the page that only iOS takes, applied as iOS would: in its own place among the others. */
+async function layOutAsOnIos (page: Page) {
+  const n = await page.evaluate(() => {
+    let n = 0
+    for (const sheet of Array.from(document.styleSheets)) {
+      for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+        const rule = sheet.cssRules[i]
+        if (!(rule instanceof CSSSupportsRule) || !/-webkit-touch-callout:\s*none/.test(rule.conditionText)) continue
+        const inner = Array.from(rule.cssRules, r => r.cssText)
+        sheet.deleteRule(i)
+        inner.reverse().forEach(text => sheet.insertRule(text, i))
+        n++
+      }
+    }
+    return n
+  })
+  expect(n).toBeGreaterThan(1)
+}
+
+for (const [width, height] of [[320, 640], [332, 700], [360, 640], [390, 844], [430, 932], [844, 390]]) {
+  test(`a position is whole while it is typed, and the stop stays, at ${width} x ${height} on iOS`, async ({ page, open }) => {
+    test.setTimeout(45_000)
+    await page.setViewportSize({ width, height })
+    await usePrinter(page, PRESETS.idleHomed(), { database: true })
+    await open('/')
+    await layOutAsOnIos(page)
+    for (const [axis, value] of [['x', '-12.55'], ['y', '123.45'], ['z', '123.45']]) {
+      await page.locator(`[data-tid="axis-edit-${axis}"]`).first().click()
+      const field = page.locator(`[data-tid="axis-input-${axis}"]`)
+      await field.fill(value)
+      const size = await field.evaluate((el: HTMLInputElement) => ({ font: parseFloat(getComputedStyle(el).fontSize), text: el.scrollWidth, box: el.clientWidth }))
+      expect(size.font).toBeGreaterThanOrEqual(16)
+      expect(size.text, `${axis} ${value}`).toBeLessThanOrEqual(size.box)
+      expect(await stopOnTop(page)).toBe(true)
+      await field.press('Escape')
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

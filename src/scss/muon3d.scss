@@ -603,9 +603,10 @@ body {
 @supports (-webkit-touch-callout: none) {
   .printers__rename { --field-size: 20px; }
   .code-boxes__input, .mcoll__rename input { --field-size: 22px; }
-  .po__input { --field-size: 18px; }
+  .po:not(.po--S) .po__input, .muon-cloud-dialog__code input { --field-size: 18px; }
+  .command-bar__field input { --field-size: 20px; }
 
-  input, textarea, select, [contenteditable] {
+  input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=hidden]), textarea, select, [contenteditable]:not([contenteditable=false]) {
     font-size: max(16px, var(--field-size, 1em)) !important;
   }
 }
