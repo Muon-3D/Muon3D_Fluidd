@@ -54,15 +54,29 @@ for (const [width, height, keyboardUp] of [[390, 844, 384], [844, 390, 114]]) {
         window.dispatchEvent(new Event('keyboard-close'))
       })
 
-      // Check the settled position, after the second measurement.
-      await expect(page.getByTestId('system-question-yes')).toHaveAttribute('aria-disabled', 'false')
-      await expect.poll(() => question.evaluate(el => {
+      /** Whole between the bars, or as far as it fits: from its start, with the answers in sight. */
+      const whole = () => expect.poll(() => question.evaluate(el => {
         const header = document.querySelector('.app-header')!.getBoundingClientRect()
         const tabs = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
         const bottom = tabs?.height ? tabs.top : document.documentElement.clientHeight
         const r = el.getBoundingClientRect()
-        return r.top >= header.bottom && r.bottom <= bottom
+        const tall = r.height > bottom - header.bottom - 16
+        return r.top >= header.bottom - 1 && (tall ? r.top <= header.bottom + 10 : r.bottom <= bottom + 1)
       })).toBe(true)
+      await expect(page.getByTestId('system-question-yes')).toHaveAttribute('aria-disabled', 'false')
+      await whole()
+      // Rows above it that come late push it down, and nothing says so.
+      await question.evaluate(el => { el.insertAdjacentHTML('beforebegin', '<div data-late style="height:300px"></div>') })
+      await whole()
+      await page.evaluate(() => document.querySelector('[data-late]')!.remove())
+      // Turned, and back, and again.
+      for (const turned of [true, false, true, false]) {
+        await page.setViewportSize(turned ? { width: height, height: width } : { width, height })
+        await whole()
+        await onTop(headerStop(page))
+        await onTop(cancel)
+      }
+      await expect(page.getByTestId('system-question-yes')).toHaveAttribute('aria-disabled', 'false')
       await expect(cancel).toBeFocused()
       for (const answer of [cancel, page.getByTestId('system-question-yes')]) {
         expect(await answer.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)

@@ -750,6 +750,8 @@ const watchedRouters = new WeakSet<object>()
 /** How often the yes of an open question is looked at (KAN-15204). */
 const YES_LOOK_MS = 100
 const BAR_GAP = 8
+/** How long a question must have stood still before the page moves it. */
+const SETTLED_MS = 300
 /** Who hears that a page failed to load, while it waits to shut a printer down. */
 let routeFailed: (() => void) | null = null
 
@@ -800,9 +802,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   barsNow = ''
   /** The page's width when a person last moved it by hand: it stays there until the phone turns. */
   scrolledAtWidth: number | null = null
-  /** A finger is on the glass; `heldBack`: the question wasn't brought into view because of it. */
+  /** A finger is on the glass, and when the last one was lifted. */
   fingerDown = false
-  heldBack = false
+  liftedAt = -Infinity
+  /** Where the question and the bars stood at the last look, since when, and the place that was dealt with already. */
+  placeNow = ''
+  placeSince = 0
+  placeDone = ''
   questionTall = false
   /** Where the middle of the yes was on the screen when it was drawn, or when it last made a press wait. */
   yesPlace: { x: number, y: number } | null = null
@@ -1104,6 +1110,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     window[way]('scroll', this.lookAtYes, true)
     for (const touch of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) window[way](touch, this.onFinger as EventListener, { passive: true, capture: true })
     window[way]('wheel', this.onManualScroll, { passive: true, capture: true })
+    window[way]('pointerdown', this.onMouse as EventListener, { passive: true, capture: true })
     window.visualViewport?.[way]('resize', this.onWindowResized)
     window.visualViewport?.[way]('scroll', this.lookAtYes)
   }
@@ -1112,13 +1119,44 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.scrolledAtWidth = document.documentElement.clientWidth
   }
 
-  /** The page never moves under a finger. What that held back is looked at once the tap has landed. */
+  /** A mouse can move the page by its scroll bar, which nothing else says. */
+  onMouse (event: PointerEvent) {
+    if (event.pointerType === 'mouse') this.onManualScroll()
+  }
+
   onFinger (event: TouchEvent) {
     if (event.type === 'touchmove') this.onManualScroll()
     this.fingerDown = !!event.touches?.length
-    if (this.fingerDown || !this.heldBack) return
-    this.heldBack = false
-    this.lookOnceSettled()
+    if (!this.fingerDown) this.liftedAt = performance.now()
+  }
+
+  /**
+   * Keeps the question whole between the bars, whatever moved it: a keyboard that goes away, a phone that is turned, rows
+   * above it that come late (KAN-15384). Once for each new place, when all has stood still for a moment. Never under a
+   * finger or before its tap has landed, never on a page zoomed by hand, and not after a person has moved the page, until
+   * the phone turns.
+   */
+  keepInView () {
+    const ask = this.$refs.ask as HTMLElement | undefined
+    const place = this.placeOf(ask)
+    const now = performance.now()
+    if (place !== this.placeNow) {
+      this.placeNow = place
+      this.placeSince = now
+      return
+    }
+    if (!place || place === this.placeDone || now - this.placeSince < SETTLED_MS) return
+    if (zoomed() || this.fingerDown || now - this.liftedAt < SETTLED_MS) return
+    if (this.scrolledAtWidth === document.documentElement.clientWidth) return
+    this.scrolledAtWidth = null
+    this.intoView(ask, true)
+    this.placeDone = this.placeNow = this.placeOf(ask)
+  }
+
+  placeOf (ask?: HTMLElement): string {
+    const { top, end } = this.barsAt()
+    const rect = ask?.getBoundingClientRect?.()
+    return rect ? [top, end, rect.top, rect.bottom, document.documentElement.clientWidth].map(Math.round).join() : ''
   }
 
   /**
@@ -1151,6 +1189,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     } else {
       this.lookAtYes()
     }
+    this.keepInView()
     this.yesReady = this.yesWaited(performance.now())
   }
 
@@ -1163,21 +1202,12 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    * Scrolls all of `el` between the top bar and the tab bar; taller than that, its start. Without an animation: it is
    * there at once, also where motion is reduced. Focusing a button is not enough: WebKit leaves it under the tab bar.
    */
-  intoView (el?: HTMLElement | null, resized = false) {
+  intoView (el?: HTMLElement | null, onlyIfCut = false) {
     if (!el?.scrollIntoView) return
     const { top, end, tall } = this.fitBetweenBars(el)
     const rect = el.getBoundingClientRect?.()
-    if (resized) {
-      // Safari also resizes when a person's scroll hides its toolbar.
-      if (this.scrolledAtWidth === document.documentElement.clientWidth) return
-      if (this.fingerDown) {
-        this.heldBack = true
-        return
-      }
-      this.scrolledAtWidth = null
-      // A pixel for rounding when the start was put at the scroll margin.
-      if (!rect || (rect.top >= top && (tall ? rect.top <= top + BAR_GAP + 1 : rect.bottom <= end))) return
-    }
+    // A pixel for rounding when the start was put at the scroll margin.
+    if (onlyIfCut && (!rect || (rect.top >= top && (tall ? rect.top <= top + BAR_GAP + 1 : rect.bottom <= end)))) return
     el.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
     // Safari leaves the margins out for what is inside the window already, so what still lies under a bar is moved here.
     const now = el.getBoundingClientRect?.()
@@ -1192,13 +1222,20 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     }
   }
 
-  /** Tells `el` how much of the window the two bars take. Whether it is taller than what is left between them. */
-  fitBetweenBars (el: HTMLElement) {
-    // Where the bars are, not what a window's height says: a phone's keyboard shortens that before the page gets it back.
-    const top = Math.max(0, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0)
+  /** Where the bars are, not what a window's height says: a phone's keyboard shortens that before the page gets it back. */
+  barsAt () {
     const tabs = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
     const bottom = tabs?.height ?? 0
-    const end = bottom ? tabs!.top : document.documentElement.clientHeight
+    return {
+      top: Math.max(0, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0),
+      bottom,
+      end: bottom ? tabs!.top : document.documentElement.clientHeight
+    }
+  }
+
+  /** Tells `el` how much of the window the two bars take. Whether it is taller than what is left between them. */
+  fitBetweenBars (el: HTMLElement) {
+    const { top, bottom, end } = this.barsAt()
     el.style.scrollMarginTop = `${top + BAR_GAP}px`
     el.style.scrollMarginBottom = `${bottom + BAR_GAP}px`
     // A question's answers stick here while the rest of it is further down.
@@ -1213,26 +1250,16 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   onWindowResized () {
     this.measureQuestion()
     this.lookAtYes()
-    this.lookOnceSettled()
-  }
-
-  /** Once for a whole row of changes, such as a keyboard going away: only then may the page move. */
-  lookOnceSettled () {
     window.clearTimeout(this.timers.resized)
-    this.timers.resized = window.setTimeout(() => {
-      this.measureQuestion(true)
-      this.lookAtYes()
-    }, 300)
+    this.timers.resized = window.setTimeout(() => this.measureQuestion(), 300)
   }
 
-  /** `settled`: also brings a question that is not whole back into view. A page zoomed by hand is left as it is. */
-  measureQuestion (settled = false) {
+  measureQuestion () {
     const ask = this.$refs.ask as HTMLElement | undefined
     if (!this.question || !ask?.style || zoomed()) return
     const before = this.barsNow
     const tall = this.questionTall
-    if (settled) this.intoView(ask, true)
-    else this.fitBetweenBars(ask)
+    this.fitBetweenBars(ask)
     // The answers may lie elsewhere now.
     if (this.barsNow !== before) this.shownAt = this.movedAt = performance.now()
     if (this.questionTall !== tall) this.yesMovedAt = performance.now()
@@ -1244,7 +1271,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.question = { title: options.title, text, yes: options.buttonTrueText, no: options.buttonFalseText ?? 'Cancel', danger: !!options.danger }
       this.answerer = resolve
       this.scrolledAtWidth = null
-      this.fingerDown = this.heldBack = false
+      this.fingerDown = false
+      this.placeNow = this.placeDone = ''
       this.shownAt = performance.now()
       window.addEventListener('keydown', this.onQuestionKey)
       window.addEventListener('resize', this.onWindowResized)
@@ -1341,7 +1369,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Esc is the safe answer, wherever the focus is. */
   onQuestionKey (event: KeyboardEvent) {
-    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) this.onManualScroll()
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab'].includes(event.key)) this.onManualScroll()
     if (event.key !== 'Escape') return
     event.preventDefault()
     this.answerQuestion(false)

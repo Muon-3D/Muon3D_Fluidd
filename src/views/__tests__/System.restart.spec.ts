@@ -1956,7 +1956,9 @@ describe('KAN-15200: a yes is for what its question said', () => {
 
   describe('the question and the waiting row come into view (follow-up)', () => {
     const box = (height = 300) => ({ style: { setProperty: vi.fn() } as any, offsetHeight: height, scrollIntoView: vi.fn() })
-    beforeEach(() => { vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(714) })
+    // Not spyOn: put back over an inherited getter, it calls itself for ever.
+    beforeEach(() => { Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 714 }) })
+    afterEach(() => { delete (document.documentElement as any).clientHeight })
 
     it('the whole question is scrolled to once it is drawn, and the focus does no scrolling of its own', async () => {
       const p = printerPage()
@@ -2045,16 +2047,15 @@ describe('KAN-15200: a yes is for what its question said', () => {
         ctx.answerQuestion(false)
       })
 
-      it('moves the page once for a whole row of changes, and the yes waits again', async () => {
+      it('moves the page once, when a whole row of changes has come to rest, and the yes waits again', async () => {
         const { ctx, ask, resize } = await phone()
-        ask.top = 386
-        resize()
-        await wait(200)
-        resize()
-        window.dispatchEvent(new Event('resize'))
-        await wait(200)
+        for (const top of [300, 340, 386]) {
+          ask.top = top
+          resize()
+          await wait(200)
+        }
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
-        await wait(100)
+        await wait(300)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
         expect(ctx.yesReady).toBe(false)
         expect(ctx.aimed({ timeStamp: performance.now() })).toBe(false)
@@ -2065,9 +2066,43 @@ describe('KAN-15200: a yes is for what its question said', () => {
         expect(ctx.yesReady).toBe(true)
         // Whole already: nothing moves, and the yes doesn't wait again.
         resize()
-        await wait(300)
+        await wait(600)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
         expect(ctx.yesReady).toBe(true)
+        ctx.answerQuestion(false)
+      })
+
+      it('also when nothing says so: rows above it came late and pushed it under the bar', async () => {
+        const { ctx, ask } = await phone()
+        ask.top = 430
+        await wait(500)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        ask.top = 440
+        await wait(500)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(3)
+        ctx.answerQuestion(false)
+      })
+
+      it('gives up after one go where the page cannot be moved any further', async () => {
+        const { ctx, ask } = await phone()
+        ask.scrollIntoView.mockImplementation(() => {})
+        vi.stubGlobal('scrollBy', vi.fn())
+        ask.top = 430
+        await wait(5000)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        expect(ctx.yesReady).toBe(true)
+        ctx.answerQuestion(false)
+      })
+
+      it('every turn of the phone, there and back and again', async () => {
+        const { ctx, ask } = await phone()
+        let times = 1
+        for (const [w, top] of [[844, 486], [390, 454], [844, 486], [390, 454]]) {
+          width = w
+          ask.top = top
+          await wait(500)
+          expect(ask.scrollIntoView).toHaveBeenCalledTimes(++times)
+        }
         ctx.answerQuestion(false)
       })
 
@@ -2079,14 +2114,13 @@ describe('KAN-15200: a yes is for what its question said', () => {
       ])('moves the rest itself where Safari leaves the bars out: %s', async (_where, top, height, rest) => {
         const scrollBy = vi.fn()
         vi.stubGlobal('scrollBy', scrollBy)
-        const { ctx, ask, resize } = await phone()
+        const { ctx, ask } = await phone()
         // Safari: inside the window already, so it does nothing.
         ask.scrollIntoView.mockImplementation(() => {})
         scrollBy.mockImplementation(({ top: by }) => { ask.top -= by })
         ask.top = top
         ask.offsetHeight = height
-        resize()
-        await wait(300)
+        await wait(500)
         expect(scrollBy.mock.calls).toEqual(rest ? [[{ top: rest, behavior: 'instant' }]] : [])
         if (rest) expect(ctx.aimed({ timeStamp: performance.now() })).toBe(false)
         await wait(2000)
@@ -2095,51 +2129,47 @@ describe('KAN-15200: a yes is for what its question said', () => {
       })
 
       it('the safe answer counts at once, also right after the page moved', async () => {
-        const { ctx, ask, resize } = await phone()
-        ask.top = 386
-        resize()
-        await wait(300)
+        const { ctx, ask } = await phone()
+        ask.top = 430
+        await wait(500)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
         ctx.answerQuestion(false)
         expect(ctx.question).toBeNull()
       })
 
-      it.each(['touchmove', 'wheel', 'PageDown'])('after %s only measures until the phone turns', async event => {
+      const byHand: Record<string, () => void> = {
+        touchmove: () => { finger('touchmove', 1); finger('touchend', 0) },
+        wheel: () => { window.dispatchEvent(new Event('wheel')) },
+        PageDown: () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' })) },
+        Tab: () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })) },
+        'a mouse, perhaps on the scroll bar': () => { window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'mouse' })) }
+      }
+      it.each(Object.keys(byHand))('after %s the page stays where the person left it, until the phone turns', async what => {
         const { ctx, ask, resize } = await phone()
-        if (event === 'touchmove') { finger('touchmove', 1); finger('touchend', 0) } else window.dispatchEvent(event === 'PageDown' ? new KeyboardEvent('keydown', { key: event }) : new Event(event))
+        byHand[what]()
         ask.top = 425
-        ask.style.setProperty.mockClear()
         resize()
-        await wait(300)
-        expect(ask.style.setProperty).toHaveBeenCalled()
+        await wait(3000)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
         width = 844
         ask.offsetHeight = 800
-        resize()
-        await wait(300)
+        await wait(500)
         expect(ask.scrollIntoView).toHaveBeenLastCalledWith({ block: 'start', behavior: 'instant' })
-        await wait(600)
+        await wait(3000)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
         ctx.answerQuestion(false)
       })
 
-      it('never moves the page under a finger, and looks again once the tap has landed', async () => {
-        const { ctx, ask, resize } = await phone()
+      it('never moves the page under a finger, nor before its tap has landed', async () => {
+        const { ctx, ask } = await phone()
         finger('touchstart', 1)
-        ask.top = 386
-        resize()
+        ask.top = 430
         await wait(2000)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
         finger('touchend', 0)
         await wait(200)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
-        await wait(100)
-        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
-        // A tap that held nothing back moves nothing.
-        ask.top = 386
-        finger('touchstart', 1)
-        finger('touchend', 0)
-        await wait(600)
+        await wait(200)
         expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
         ctx.answerQuestion(false)
       })
@@ -2160,27 +2190,26 @@ describe('KAN-15200: a yes is for what its question said', () => {
         await wait(100)
         expect(ctx.yesReady).toBe(false)
         view.scale = 1
-        resize()
-        view.scale = 2
-        await wait(300)
-        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        await wait(200)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
         ctx.answerQuestion(false)
       })
 
-      it.each(['question', 'page'])('removes the listeners and cancels the second look when the %s closes', async closed => {
+      it.each(['question', 'page'])('removes the listeners and looks no more when the %s closes', async closed => {
         const { ctx, ask, resize, view } = await phone()
         const remove = vi.spyOn(view, 'removeEventListener')
-        const initial = vi.getTimerCount()
         resize()
-        expect(vi.getTimerCount()).toBe(initial + 1)
         if (closed === 'page') (System as any).options.beforeDestroy.at(-1).call(ctx)
         else ctx.answerQuestion(false)
         expect(remove).toHaveBeenCalledWith('resize', ctx.onWindowResized)
         expect(vi.getTimerCount()).toBe(0)
+        ask.style.setProperty.mockClear()
+        ask.top = 430
         resize()
         window.dispatchEvent(new Event('resize'))
-        await wait(400)
-        expect(ask.style.setProperty).toHaveBeenCalledTimes(2)
+        await wait(1000)
+        expect(ask.style.setProperty).not.toHaveBeenCalled()
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
       })
     })
 
