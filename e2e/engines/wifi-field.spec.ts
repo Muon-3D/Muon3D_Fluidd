@@ -14,6 +14,7 @@ test('the printer masks a typed Wi-Fi key and discards it on navigation', async 
   const input = page.getByTestId('wifi-key')
   const eye = page.getByRole('button', { name: 'Show password' })
   await input.fill('example-join-key')
+  await input.evaluate((el: HTMLInputElement) => el.setSelectionRange(4, 4))
   await checkMaskedKey(input)
   await expect(eye).toHaveAttribute('aria-pressed', 'false')
   await eye.click()
@@ -21,8 +22,15 @@ test('the printer masks a typed Wi-Fi key and discards it on navigation', async 
   await checkKeyName(input, 'shown')
   await expect(input).toHaveCSS('-webkit-text-security', 'none')
   await expect(input).toHaveValue('example-join-key')
+  // The eye takes neither the focus nor the place of the cursor.
+  await expect(input).toBeFocused()
+  await page.keyboard.type('Z')
+  await expect(input).toHaveValue('examZple-join-key')
   await eye.click()
   await checkMaskedKey(input)
+  await expect(input).toBeFocused()
+  await page.keyboard.type('Y')
+  await expect(input).toHaveValue('examZYple-join-key')
 
   await page.goto('https://printer.test/stand-in')
   await page.goBack()
