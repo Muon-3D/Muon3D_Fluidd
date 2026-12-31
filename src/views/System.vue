@@ -77,6 +77,15 @@
             </button>
           </div>
         </div>
+        <!-- Over the page, so that no row moves; it takes no press. -->
+        <p
+          v-if="checking"
+          class="sys__asking"
+          role="status"
+          data-tid="system-checking"
+        >
+          {{ askingWords }}
+        </p>
         <div class="slist">
           <div
             v-for="row in layout.main.concat(advancedOpen ? layout.advanced : [])"
@@ -764,6 +773,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   questionAbout: Meant = { name: '', target: '', way: '', stops: 0, shutdowns: 0, wait: null }
   /** A yes is on its way: the printer is asked whether it is heard. */
   checking = false
+  readonly askingWords = 'Asking the printer…'
   /** When the yes was taken, by the wall clock. */
   yesOnWall = 0
   /** The page is gone; what it still waits for must send nothing. */
@@ -2458,6 +2468,22 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       margin: 0 0 4px;
       font-size: 14px;
     }
+  }
+
+  .sys__asking {
+    position: fixed;
+    bottom: calc(88px + env(safe-area-inset-bottom));
+    left: 50%;
+    z-index: 6;
+    margin: 0;
+    padding: 8px 14px;
+    border: 1px solid var(--m3d-border);
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-surface);
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateX(-50%);
   }
 
   .sys__ask-acts {

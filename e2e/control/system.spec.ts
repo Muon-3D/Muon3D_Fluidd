@@ -621,7 +621,9 @@ test.describe('System', () => {
     await expect(dialog(page)).toBeVisible()
     printer.state.dropOn['server.info'] = true
     await ok(page)
+    await expect(page.getByTestId('system-checking')).toHaveText('Asking the printer…')
     await expect(page.getByText(/Control can't reach .+, so nothing was sent\. Try again when it answers\./)).toBeVisible()
+    await expect(page.getByTestId('system-checking')).toHaveCount(0)
     expect(sent(printer)).toEqual([])
     // It answers again: the yes is over.
     delete printer.state.dropOn['server.info']
