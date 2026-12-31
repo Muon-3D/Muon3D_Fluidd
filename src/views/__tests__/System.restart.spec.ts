@@ -2022,6 +2022,19 @@ describe('KAN-15200: a yes is for what its question said', () => {
       bar.remove()
     })
 
+    it('where nothing has to be scrolled, the yes does not wait again', async () => {
+      const p = printerPage()
+      p.reports(PRINT())
+      p.ctx.$refs.ask = { ...box(), getBoundingClientRect: () => ({ top: 100 }) }
+      const done = p.ctx.runRow('shutdown')
+      await wait(5000)
+      p.ctx.movedAt = -Infinity
+      await p.ctx.runRow('computer')
+      expect(p.ctx.aimed({ timeStamp: performance.now() })).toBe(true)
+      p.ctx.answerQuestion(false)
+      await done
+    })
+
     it('one taller than the screen is scrolled to its start', async () => {
       const p = printerPage()
       p.reports(PRINT())

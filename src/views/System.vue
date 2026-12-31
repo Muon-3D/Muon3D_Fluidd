@@ -1024,9 +1024,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   intoView (el?: HTMLElement | null) {
     if (!el?.scrollIntoView) return
     const tall = this.fitBetweenBars(el)
+    const was = el.getBoundingClientRect?.().top
     el.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
-    // What lies under a finger has changed: a yes and the rows take no press for a moment, as when they first appear.
-    this.shownAt = this.movedAt = performance.now()
+    // Scrolled, so something else lies under a finger now: a yes and the rows take no press for a moment.
+    if (was === undefined || el.getBoundingClientRect().top !== was) this.shownAt = this.movedAt = performance.now()
   }
 
   /** Tells `el` how much of the window the two bars take. Whether it is taller than what is left between them. */

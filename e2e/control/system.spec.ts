@@ -569,6 +569,8 @@ test.describe('System', () => {
     await ok(page)
     const run = page.getByTestId('system-run-shutdown')
     await expect(run).toHaveAttribute('data-phase', 'cooling')
+    // The row is scrolled to 600 ms after the yes, and takes presses a moment after that.
+    await settle(page)
     await settle(page)
     await page.getByTestId('system-reboot').click()
     printer.report({ ...printer.state.status, extruder: { temperature: 40, target: 0 } })
@@ -652,6 +654,7 @@ test.describe('System', () => {
     await open('/system')
     await page.getByTestId('system-shutdown').click()
     await ok(page)
+    await settle(page)
     await settle(page)
     await page.getByTestId('system-shutdown-now').click()
     await expect(dialog(page)).toContainText("The printer is busy. What it's doing now stops.")
