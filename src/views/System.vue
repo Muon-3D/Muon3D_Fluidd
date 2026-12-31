@@ -749,8 +749,14 @@ function serviceLook (name: string): { icon: string, line: string } {
 const watchedRouters = new WeakSet<object>()
 /** How often the yes of an open question is looked at (KAN-15204). */
 const YES_LOOK_MS = 100
+const BAR_GAP = 8
 /** Who hears that a page failed to load, while it waits to shut a printer down. */
 let routeFailed: (() => void) | null = null
+
+function zoomed () {
+  const scale = window.visualViewport?.scale ?? 1
+  return scale < 0.99 || scale > 1.01
+}
 
 type Points = Array<Record<string, unknown> & { date: Date }>
 
@@ -792,6 +798,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   checking = false
   /** The bars and the width as last measured. */
   barsNow = ''
+  /** The page's width when a person last moved it by hand: it stays there until the phone turns. */
+  scrolledAtWidth: number | null = null
+  /** A finger is on the glass; `heldBack`: the question wasn't brought into view because of it. */
+  fingerDown = false
+  heldBack = false
   questionTall = false
   /** Where the middle of the yes was on the screen when it was drawn, or when it last made a press wait. */
   yesPlace: { x: number, y: number } | null = null
@@ -1091,8 +1102,23 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   watchTheYes (on: boolean) {
     const way = on ? 'addEventListener' : 'removeEventListener'
     window[way]('scroll', this.lookAtYes, true)
-    window.visualViewport?.[way]('resize', this.lookAtYes)
+    for (const touch of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) window[way](touch, this.onFinger as EventListener, { passive: true, capture: true })
+    window[way]('wheel', this.onManualScroll, { passive: true, capture: true })
+    window.visualViewport?.[way]('resize', this.onWindowResized)
     window.visualViewport?.[way]('scroll', this.lookAtYes)
+  }
+
+  onManualScroll () {
+    this.scrolledAtWidth = document.documentElement.clientWidth
+  }
+
+  /** The page never moves under a finger. What that held back is looked at once the tap has landed. */
+  onFinger (event: TouchEvent) {
+    if (event.type === 'touchmove') this.onManualScroll()
+    this.fingerDown = !!event.touches?.length
+    if (this.fingerDown || !this.heldBack) return
+    this.heldBack = false
+    this.lookOnceSettled()
   }
 
   /**
@@ -1137,45 +1163,70 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    * Scrolls all of `el` between the top bar and the tab bar; taller than that, its start. Without an animation: it is
    * there at once, also where motion is reduced. Focusing a button is not enough: WebKit leaves it under the tab bar.
    */
-  intoView (el?: HTMLElement | null) {
+  intoView (el?: HTMLElement | null, resized = false) {
     if (!el?.scrollIntoView) return
-    const tall = this.fitBetweenBars(el)
-    const was = el.getBoundingClientRect?.().top
+    const { top, end, tall } = this.fitBetweenBars(el)
+    const rect = el.getBoundingClientRect?.()
+    if (resized) {
+      // Safari also resizes when a person's scroll hides its toolbar.
+      if (this.scrolledAtWidth === document.documentElement.clientWidth) return
+      if (this.fingerDown) {
+        this.heldBack = true
+        return
+      }
+      this.scrolledAtWidth = null
+      // A pixel for rounding when the start was put at the scroll margin.
+      if (!rect || (rect.top >= top && (tall ? rect.top <= top + BAR_GAP + 1 : rect.bottom <= end))) return
+    }
     el.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: 'instant' as ScrollBehavior })
     // Scrolled, so something else lies under a finger now: a yes and the rows take no press for a moment.
-    if (was === undefined || el.getBoundingClientRect().top !== was) this.shownAt = this.movedAt = performance.now()
+    if (!rect || el.getBoundingClientRect().top !== rect.top) {
+      this.shownAt = this.movedAt = performance.now()
+      this.yesReady = false
+    }
   }
 
   /** Tells `el` how much of the window the two bars take. Whether it is taller than what is left between them. */
-  fitBetweenBars (el: HTMLElement): boolean {
-    const height = window.innerHeight
+  fitBetweenBars (el: HTMLElement) {
+    // Where the bars are, not what a window's height says: a phone's keyboard shortens that before the page gets it back.
     const top = Math.max(0, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0)
     const tabs = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
-    const bottom = tabs?.height ? height - tabs.top : 0
-    el.style.scrollMarginTop = `${top + 8}px`
-    el.style.scrollMarginBottom = `${bottom + 8}px`
+    const bottom = tabs?.height ?? 0
+    const end = bottom ? tabs!.top : document.documentElement.clientHeight
+    el.style.scrollMarginTop = `${top + BAR_GAP}px`
+    el.style.scrollMarginBottom = `${bottom + BAR_GAP}px`
     // A question's answers stick here while the rest of it is further down.
     el.style.setProperty('--sys-bar', `${bottom}px`)
     this.barsNow = `${top} ${bottom} ${window.innerWidth}`
-    const tall = el.offsetHeight > height - top - bottom - 16
+    const tall = el.offsetHeight > end - top - 2 * BAR_GAP
     if (el === this.$refs.ask) this.questionTall = tall
-    return tall
+    return { top, end, tall }
   }
 
   /** The window changed or the phone was turned under a question. The bars are drawn anew a moment later. */
   onWindowResized () {
     this.measureQuestion()
     this.lookAtYes()
-    window.clearTimeout(this.timers.resized)
-    this.timers.resized = window.setTimeout(() => this.measureQuestion(), 300)
+    this.lookOnceSettled()
   }
 
-  measureQuestion () {
+  /** Once for a whole row of changes, such as a keyboard going away: only then may the page move. */
+  lookOnceSettled () {
+    window.clearTimeout(this.timers.resized)
+    this.timers.resized = window.setTimeout(() => {
+      this.measureQuestion(true)
+      this.lookAtYes()
+    }, 300)
+  }
+
+  /** `settled`: also brings a question that is not whole back into view. A page zoomed by hand is left as it is. */
+  measureQuestion (settled = false) {
     const ask = this.$refs.ask as HTMLElement | undefined
-    if (!this.question || !ask?.style) return
+    if (!this.question || !ask?.style || zoomed()) return
     const before = this.barsNow
     const tall = this.questionTall
-    this.fitBetweenBars(ask)
+    if (settled) this.intoView(ask, true)
+    else this.fitBetweenBars(ask)
     // The answers may lie elsewhere now.
     if (this.barsNow !== before) this.shownAt = this.movedAt = performance.now()
     if (this.questionTall !== tall) this.yesMovedAt = performance.now()
@@ -1186,6 +1237,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return new Promise(resolve => {
       this.question = { title: options.title, text, yes: options.buttonTrueText, no: options.buttonFalseText ?? 'Cancel', danger: !!options.danger }
       this.answerer = resolve
+      this.scrolledAtWidth = null
+      this.fingerDown = this.heldBack = false
       this.shownAt = performance.now()
       window.addEventListener('keydown', this.onQuestionKey)
       window.addEventListener('resize', this.onWindowResized)
@@ -1196,6 +1249,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.questionLookAt = Date.now()
       this.questionTimer = window.setInterval(this.questionSlept, 1000)
       this.$nextTick(() => {
+        if (this.answerer !== resolve) return
         this.shownAt = performance.now()
         this.showQuestion()
       })
@@ -1265,6 +1319,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.answerer = null
     this.question = null
     window.clearInterval(this.questionTimer)
+    window.clearTimeout(this.timers.resized)
+    delete this.timers.resized
     window.removeEventListener('keydown', this.onQuestionKey)
     window.removeEventListener('resize', this.onWindowResized)
     this.watchTheYes(false)
@@ -1279,6 +1335,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Esc is the safe answer, wherever the focus is. */
   onQuestionKey (event: KeyboardEvent) {
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) this.onManualScroll()
     if (event.key !== 'Escape') return
     event.preventDefault()
     this.answerQuestion(false)
@@ -2659,6 +2716,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     cursor: default;
     filter: none;
     transform: none;
+  }
+
+  // A sideways phone can have the wide layout.
+  @media (pointer: coarse) {
+    .sys__ask-acts .cbtn {
+      min-height: 44px;
+    }
   }
 
   .sys__ask-acts {

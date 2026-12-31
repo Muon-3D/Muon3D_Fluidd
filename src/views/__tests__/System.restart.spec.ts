@@ -1956,6 +1956,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
 
   describe('the question and the waiting row come into view (follow-up)', () => {
     const box = (height = 300) => ({ style: { setProperty: vi.fn() } as any, offsetHeight: height, scrollIntoView: vi.fn() })
+    beforeEach(() => { vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(714) })
 
     it('the whole question is scrolled to once it is drawn, and the focus does no scrolling of its own', async () => {
       const p = printerPage()
@@ -1991,9 +1992,174 @@ describe('KAN-15200: a yes is for what its question said', () => {
     /** The phone's tab bar, `height` px of the window. */
     const tabBar = (height: () => number) => {
       const bar = document.body.appendChild(Object.assign(document.createElement('nav'), { className: 'app-tab-bar__tabs' }))
-      bar.getBoundingClientRect = () => ({ height: height(), top: window.innerHeight - height() }) as DOMRect
+      bar.getBoundingClientRect = () => ({ height: height(), top: document.documentElement.clientHeight - height() }) as DOMRect
       return bar
     }
+
+    describe('KAN-15384: the keyboard closes under the question', () => {
+      let bar: HTMLElement
+      let width = 390
+      beforeEach(() => {
+        bar = tabBar(() => 65)
+        width = 390
+        vi.stubGlobal('innerHeight', 384)
+        Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, get: () => width })
+      })
+      /** What a finger does: how many are left on the glass after it. */
+      const finger = (type: string, left: number) => window.dispatchEvent(Object.assign(new Event(type), { touches: Array(left) }))
+      afterEach(() => {
+        delete (document.documentElement as any).clientWidth
+        bar.remove()
+        vi.unstubAllGlobals()
+      })
+
+      async function phone (scale = 1) {
+        const view = Object.assign(new EventTarget(), { height: 384, scale })
+        vi.stubGlobal('visualViewport', view)
+        const { ctx } = printerPage()
+        const ask = {
+          ...box(),
+          top: 100,
+          getBoundingClientRect: vi.fn((): { top: number, bottom: number } => ({ top: ask.top, bottom: ask.top + ask.offsetHeight }))
+        }
+        ask.scrollIntoView.mockImplementation(({ block }) => { ask.top = block === 'start' ? 8 : 100 })
+        ctx.$refs.ask = ask
+        ctx.$refs.yesButton = { getBoundingClientRect: vi.fn(() => ({ left: 100, top: 550, width: 120, height: 44 })) }
+        ctx.runRow('computer')
+        await wait(1000)
+        vi.stubGlobal('innerHeight', 714)
+        view.height = 714
+        const resize = () => view.dispatchEvent(new Event('resize'))
+        return { ctx, ask, view, resize }
+      }
+
+      it('takes the bars from where they are, also while the keyboard shortens the window', async () => {
+        const { ctx, ask, resize } = await phone()
+        expect(ask.style.scrollMarginBottom).toBe('73px')
+        expect(ask.style.setProperty).toHaveBeenLastCalledWith('--sys-bar', '65px')
+        expect(ctx.questionTall).toBe(false)
+        // Safari's own toolbar slid away: the bar went down with the page's end.
+        bar.getBoundingClientRect = () => ({ height: 65, top: 689 }) as DOMRect
+        resize()
+        expect(ask.style.scrollMarginBottom).toBe('73px')
+        ctx.answerQuestion(false)
+      })
+
+      it('moves the page once for a whole row of changes, and the yes waits again', async () => {
+        const { ctx, ask, resize } = await phone()
+        ask.top = 386
+        resize()
+        await wait(200)
+        resize()
+        window.dispatchEvent(new Event('resize'))
+        await wait(200)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        await wait(100)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        expect(ctx.yesReady).toBe(false)
+        expect(ctx.aimed({ timeStamp: performance.now() })).toBe(false)
+        ctx.answerQuestion(true)
+        expect(ctx.question).not.toBeNull()
+        await wait(2000)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        expect(ctx.yesReady).toBe(true)
+        // Whole already: nothing moves, and the yes doesn't wait again.
+        resize()
+        await wait(300)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        expect(ctx.yesReady).toBe(true)
+        ctx.answerQuestion(false)
+      })
+
+      it('the safe answer counts at once, also right after the page moved', async () => {
+        const { ctx, ask, resize } = await phone()
+        ask.top = 386
+        resize()
+        await wait(300)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        ctx.answerQuestion(false)
+        expect(ctx.question).toBeNull()
+      })
+
+      it.each(['touchmove', 'wheel', 'PageDown'])('after %s only measures until the phone turns', async event => {
+        const { ctx, ask, resize } = await phone()
+        if (event === 'touchmove') { finger('touchmove', 1); finger('touchend', 0) } else window.dispatchEvent(event === 'PageDown' ? new KeyboardEvent('keydown', { key: event }) : new Event(event))
+        ask.top = 425
+        ask.style.setProperty.mockClear()
+        resize()
+        await wait(300)
+        expect(ask.style.setProperty).toHaveBeenCalled()
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        width = 844
+        ask.offsetHeight = 800
+        resize()
+        await wait(300)
+        expect(ask.scrollIntoView).toHaveBeenLastCalledWith({ block: 'start', behavior: 'instant' })
+        await wait(600)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        ctx.answerQuestion(false)
+      })
+
+      it('never moves the page under a finger, and looks again once the tap has landed', async () => {
+        const { ctx, ask, resize } = await phone()
+        finger('touchstart', 1)
+        ask.top = 386
+        resize()
+        await wait(2000)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        finger('touchend', 0)
+        await wait(200)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        await wait(100)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        // A tap that held nothing back moves nothing.
+        ask.top = 386
+        finger('touchstart', 1)
+        finger('touchend', 0)
+        await wait(600)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(2)
+        ctx.answerQuestion(false)
+      })
+
+      it('leaves a page zoomed by hand where it is, but the yes still waits after a move', async () => {
+        const { ctx, ask, view, resize } = await phone(2)
+        // At the opening the question comes into view as ever.
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        ask.style.setProperty.mockClear()
+        ask.top = 425
+        resize()
+        window.dispatchEvent(new Event('resize'))
+        await wait(1000)
+        expect(ask.style.setProperty).not.toHaveBeenCalled()
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        expect(ctx.yesReady).toBe(true)
+        ctx.$refs.yesButton.getBoundingClientRect.mockReturnValue({ left: 100, top: 500, width: 120, height: 44 })
+        await wait(100)
+        expect(ctx.yesReady).toBe(false)
+        view.scale = 1
+        resize()
+        view.scale = 2
+        await wait(300)
+        expect(ask.scrollIntoView).toHaveBeenCalledTimes(1)
+        ctx.answerQuestion(false)
+      })
+
+      it.each(['question', 'page'])('removes the listeners and cancels the second look when the %s closes', async closed => {
+        const { ctx, ask, resize, view } = await phone()
+        const remove = vi.spyOn(view, 'removeEventListener')
+        const initial = vi.getTimerCount()
+        resize()
+        expect(vi.getTimerCount()).toBe(initial + 1)
+        if (closed === 'page') (System as any).options.beforeDestroy.at(-1).call(ctx)
+        else ctx.answerQuestion(false)
+        expect(remove).toHaveBeenCalledWith('resize', ctx.onWindowResized)
+        expect(vi.getTimerCount()).toBe(0)
+        resize()
+        window.dispatchEvent(new Event('resize'))
+        await wait(400)
+        expect(ask.style.setProperty).toHaveBeenCalledTimes(2)
+      })
+    })
 
     it('the bar is measured again when the window changes under an open question, and then the yes waits a moment', async () => {
       const p = printerPage()
