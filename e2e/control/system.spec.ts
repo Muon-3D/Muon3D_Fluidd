@@ -761,6 +761,32 @@ test.describe('System', () => {
     })
   }
 
+  test('KAN-15200: the window grows by 50 px under a question whose answers stick: a press right then is not its yes', async ({ page, open }) => {
+    await page.setViewportSize({ width: 390, height: 600 })
+    const printer = await system(page, PRINTING)
+    await open('/system')
+    await page.getByTestId('system-shutdown').click()
+    await expect(page.getByTestId('system-question-no')).toBeFocused()
+    // Its end is below the screen, so the answers stick above the tab bar.
+    await page.getByTestId('system-question').evaluate(q => {
+      const bar = document.querySelector('.app-tab-bar__tabs')!.getBoundingClientRect()
+      window.scrollBy(0, q.getBoundingClientRect().bottom - bar.top - 150)
+    })
+    await settle(page)
+    const yes = page.getByTestId('system-question-yes')
+    const before = (await yes.boundingBox())!
+    await page.setViewportSize({ width: 390, height: 650 })
+    const after = (await yes.boundingBox())!
+    expect(after.y - before.y).toBeGreaterThan(30)
+    await page.mouse.click(after.x + after.width / 2, after.y + after.height / 2)
+    await page.waitForTimeout(100)
+    await expect(dialog(page)).toBeVisible()
+    expect(printer.called('printer.print.cancel')).toEqual([])
+    await page.waitForTimeout(700)
+    await yes.click()
+    await expect.poll(() => printer.called('printer.print.cancel')).toHaveLength(1)
+  })
+
   test('while printing, Restart Klipper asks "Stop print and restart" and says where the print stops', async ({ page, open }) => {
     const printer = await system(page, PRINTING)
     await open('/system')
