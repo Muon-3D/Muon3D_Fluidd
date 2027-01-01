@@ -1,17 +1,18 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import Vue from 'vue'
+import VueI18n from 'vue-i18n'
 import SetupFrame from '../SetupFrame.vue'
 import words from '@/locales/setup-stage/en.yaml'
 
-const t = (key: string, params?: { spelled: string }) =>
-  String(key.split('.').reduce((node: any, part) => node[part], words)).replace('{spelled}', params?.spelled ?? '')
+Vue.use(VueI18n)
+const i18n = new VueI18n({ locale: 'en', messages: { en: words } })
 
 function show () {
   return mount(SetupFrame, {
     attachTo: document.body,
     propsData: { view: 'find' },
-    mocks: { $t: t },
+    i18n,
     slots: {
       title: '<span>1</span>',
       body: '<input>',
@@ -57,10 +58,11 @@ it('submits from a field, preserves native button activation and closes on Escap
   expect(frame.emitted('close')).toHaveLength(1)
 })
 
-it('spells zero once for readers and renders both copies with matching delays', () => {
+it('spells zero once for readers and renders both copies with matching delays', async () => {
   frame = mount(SetupFrame, {
-    propsData: { view: 'code', characters: '0WZKVFJ9' }, mocks: { $t: t }
+    propsData: { view: 'code', characters: '0WZKVFJ9' }, i18n
   })
+  await vi.dynamicImportSettled()
   const group = frame.find('main [role=group]')
   expect(group.attributes('aria-label')).toBe('Characters: zero W Z K V F J 9')
   expect(group.findAll('[aria-hidden=true]')).toHaveLength(2)

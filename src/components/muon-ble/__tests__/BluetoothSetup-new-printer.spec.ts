@@ -7,6 +7,7 @@ import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import { NewPrinter, SETUP } from '@/services/muon-setup/__tests__/new-printer'
+import stage from '@/locales/setup-stage/en.yaml'
 import messages from '@/locales/en.yaml'
 import { dismissStop, stopState } from '@/services/control/emergency-stop'
 import { setupStopForKey } from '@/services/muon-setup/stop-key'
@@ -17,12 +18,11 @@ Vue.use(VueRouter)
 const MALLOW: NearbyPrinter = { deviceId: 'dev', device: {} as NearbyPrinter['device'], localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: null, advert: null, heardAt: 1 }
 
 const said = (key: string, values: Record<string, unknown> = {}): string => {
-  const text = key.split('.').reduce((node: any, part) => node?.[part], messages)
+  const text = key.split('.').reduce((node: any, part) => node?.[part], key.startsWith('app.muon.stage.') ? stage : messages)
   return typeof text === 'string' ? text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? '')) : key
 }
 
 const Btn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
-const Slot = { render (this: any, h: any) { return h('div', this.$slots.default) } }
 
 function open (printer: NewPrinter, props: Record<string, unknown> = {}, page = '/') {
   const transport = {
@@ -41,7 +41,7 @@ function open (printer: NewPrinter, props: Record<string, unknown> = {}, page = 
   router.push(page).catch(() => {})
   const wrapper = mount(BluetoothSetupDialog, {
     propsData: { value: true, printer: MALLOW, connector, ...props },
-    stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VTextField: true, VProgressCircular: true, VProgressLinear: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
+    stubs: { SetupStage: true, AppBtn: Btn, VBtn: Btn, VIcon: true, VTextField: true, VProgressCircular: true, VProgressLinear: true, StopOctagon: true, FrameIcon: true },
     mocks: { $t: said },
     router
   })
@@ -89,7 +89,7 @@ describe('a new printer over Bluetooth', () => {
     await settle()
     await settle()
     expect(printer.onScreen).toMatch(/^.{8}$/)
-    expect(tid('ble-sas').text()).toBe(`Does it show ${printer.onScreen!.slice(0, 4)} ${printer.onScreen!.slice(4)}?`)
+    expect(tid('ble-sas').findAll('div[aria-hidden]').wrappers.map(row => row.text())).toEqual([printer.onScreen!.slice(0, 4), printer.onScreen!.slice(4)])
     expect(printer.posts).toEqual(['driver', 'driver/compare', 'driver/compare'])
     expect(printer.doc.state).toBe('new')
     await tid('ble-sas-match').trigger('click')
@@ -117,7 +117,7 @@ describe('a new printer over Bluetooth', () => {
     const claims = ask.mock.calls.map(call => call[0]).filter(request => request.path === `${SETUP}/driver`)
     expect(claims.length).toBeGreaterThan(0)
     expect(claims.filter(request => request.args?.driver_token)).toEqual([])
-    expect(wrapper.text()).toContain("It's free again in about a minute")
+    expect(wrapper.text()).toContain('It’s free again in about a minute')
     printer.wait(31)
     await settle(2000)
     await settle()
@@ -170,6 +170,7 @@ describe('a new printer over Bluetooth', () => {
     await settle()
     await settle()
     await tid('ble-sas-dark').trigger('click')
+    await tid('ble-sas-stays').trigger('click')
     await settle()
     // Nobody has compared the characters: the network is not called by the name the device gives.
     expect(tid('setup-own-wifi-name').text()).toContain('starts with Muon- and ends with 8a7f')
@@ -190,7 +191,7 @@ describe('a new printer over Bluetooth', () => {
     await (wrapper.vm as any).useOtherWay()
     await settle()
     expect(setupState.state?.hotspot?.ssid).toBe('Muon-mallow-8a7f')
-    expect(tid('setup-own-wifi-name').text()).toContain('Join the network that starts with Muon- and ends with 8a7f')
+    expect(tid('setup-own-wifi-name').text()).toContain('join the Wi-Fi network that starts with Muon- and ends with 8a7f')
     expect(tid('setup-own-wifi-name').text()).not.toMatch(/mallow/i)
     wrapper.destroy()
   })
@@ -202,7 +203,7 @@ describe('a new printer over Bluetooth', () => {
     const { wrapper, tid, settle } = open(printer)
     await settle()
     await settle()
-    expect(wrapper.text()).toContain('Say yes at the printer')
+    expect(wrapper.text()).toContain(`Say yes on ${printer.doc.printer.name}`)
     expect(wrapper.text()).toMatch(/\d+ s left/)
     expect(tid('ble-gate-wifi').exists()).toBe(true)
     printer.answerAtScreen(true)
@@ -236,7 +237,7 @@ describe('a new printer over Bluetooth', () => {
     const { wrapper, tid, settle } = open(printer)
     await settle()
     await settle()
-    expect(tid('setup-ble-no-code').text()).toContain("Mallow can't show characters here")
+    expect(tid('setup-ble-no-code').text()).toContain(`${printer.doc.printer.name} can’t show characters here`)
     expect(tid('ble-code-again').exists()).toBe(false)
     expect(tid('ble-sas-match').exists()).toBe(false)
     wrapper.destroy()
@@ -245,7 +246,7 @@ describe('a new printer over Bluetooth', () => {
   it('a printer that says nothing at all is given up on, with what to do', async () => {
     const wrapper = mount(BluetoothSetupDialog, {
       propsData: { value: true, printer: MALLOW, connector: () => new Promise(() => {}) },
-      stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, StopOctagon: true, BluetoothPrinterRow: true, VProgressCircular: true },
+      stubs: { SetupStage: true, AppBtn: Btn, VBtn: Btn, StopOctagon: true, VProgressCircular: true },
       mocks: { $t: said }
     })
     await vi.advanceTimersByTimeAsync(16000)
@@ -264,7 +265,7 @@ describe('a new printer over Bluetooth', () => {
     })
     const wrapper = mount(BluetoothSetupDialog, {
       propsData: { value: true, printer: MALLOW, connector },
-      stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, BluetoothPrinterRow: true },
+      stubs: { SetupStage: true, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true },
       mocks: { $t: said }
     })
     await vi.advanceTimersByTimeAsync(10)
@@ -307,7 +308,7 @@ describe('a new printer over Bluetooth', () => {
   ])('on a printer that turns out to be set up already, %s', async (_, props, drawn) => {
     const wrapper = mount(BluetoothSetupDialog, {
       propsData: { value: true, printer: MALLOW, connector: async (): Promise<BleSetupResult> => ({ ok: false, reason: 'set-up', message: '' }), ...props },
-      stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
+      stubs: { SetupStage: true, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, FrameIcon: true },
       mocks: { $t: said }
     })
     await vi.dynamicImportSettled()
@@ -518,7 +519,7 @@ describe('a connection that fails', () => {
           return { ok: false, reason: 'not-ready', message: '' }
         }
       },
-      stubs: { BluetoothSheet: Slot, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, FrameIcon: true, BluetoothPrinterRow: true },
+      stubs: { SetupStage: true, AppBtn: Btn, VBtn: Btn, VIcon: true, VProgressCircular: true, StopOctagon: true, FrameIcon: true },
       mocks: { $t: said }
     })
     await vi.dynamicImportSettled()

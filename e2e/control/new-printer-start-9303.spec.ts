@@ -11,19 +11,18 @@ import { setupPrinter } from './setup-printer'
 const identity = (page: Page, suffix: string) =>
   page.route('**/server/muon/identity', route => route.fulfill({ json: { result: { suffix } } }))
 
-const rows = (page: Page) => page.getByTestId('new-printer-rows')
+const progress = (page: Page) => page.getByTestId('new-printer-intro').getByRole('progressbar')
 
-test('the start page shows the three steps, and Not now goes back to Printers', async ({ page }) => {
+test('the start page shows the route through set-up, and Not now goes back to Printers', async ({ page }) => {
   await setupPrinter(page)
   await page.goto('/printers/new/8987')
   await ready(page)
   await expect(page.getByTestId('new-printer')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Set up your M1' })).toBeVisible()
-  await expect(page.getByText('NEW PRINTER', { exact: true })).toBeVisible()
-  await expect(rows(page)).toContainText('Join Wi-Fi')
-  await expect(rows(page)).toContainText('Name it')
-  await expect(rows(page)).toContainText('Add to your account')
+  await expect(page.getByRole('heading', { name: 'Find your M1' })).toBeVisible()
+  await expect(page.getByTestId('new-printer-intro').locator('header')).toContainText('MUON3D')
+  await expect(progress(page).locator('span')).toHaveText(['Find', 'Yours', 'Wi-Fi', 'Name', 'Account', 'Ready'])
   await expect(page.getByText('Anyone nearby can set up a new printer.')).toBeVisible()
+  await expect(page.getByTestId('new-printer-connection')).toBeVisible()
   await expect(page.getByTestId('new-printer-start')).toBeVisible()
   await page.getByTestId('new-printer-not-now').click()
   await expect(page).not.toHaveURL(/printers\/new/)
@@ -31,12 +30,12 @@ test('the start page shows the three steps, and Not now goes back to Printers', 
   await expect(page.getByTestId('new-printer')).toHaveCount(0)
 })
 
-test('?from=hotspot makes row 1 the hotspot, and an uppercase id still opens', async ({ page }) => {
+test('?from=hotspot identifies the hotspot, and an uppercase id still opens', async ({ page }) => {
   await setupPrinter(page)
   await identity(page, '8a7f')
   await page.goto('/printers/new/8A7F?from=hotspot')
   await ready(page)
-  await expect(page.getByTestId('new-printer-step-wifi')).toContainText("Join the printer's hotspot")
+  await expect(page.getByTestId('new-printer-connection')).toContainText("Connected through the printer's hotspot")
 })
 
 test('Start set-up goes on to step 1 through the muon-setup service', async ({ page }) => {

@@ -27,6 +27,8 @@ describe('the offline set', () => {
     'sw.js',
     'licenses/muon-link-web/2c5e3b1/LICENSE',
     'monacoeditorwork/json.worker.bundle.js',
+    'assets/SetupStage-abc123.js',
+    'assets/setup-media-abc123.js',
     'assets/setupMonaco-DC9Tm_Th.js',
     'assets/onigasm-kQxuTr47.wasm',
     'assets/codicon-DCmgc-ay.ttf',

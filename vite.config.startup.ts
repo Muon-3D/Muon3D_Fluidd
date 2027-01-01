@@ -383,8 +383,16 @@ function filesOf (bundle: OutputBundle, module: string): string[] {
 }
 
 const vitePluginStartup = (): Plugin => {
+  const printer = process.env.PRINTER_ZIP_VERIFY === '1'
   return {
     name: 'muon-startup',
+    config () {
+      return { define: { 'import.meta.env.PRINTER_ZIP': printer } }
+    },
+    // Vite can emit URLs in an eager glob even when it discards the importing chunk.
+    load (id) {
+      if (printer && id.endsWith('/muon-setup/setup-media.ts')) return 'export const urls = {}'
+    },
     apply: 'build',
     transformIndexHtml: {
       order: 'post',
@@ -447,7 +455,7 @@ export default vitePluginStartup
 const MONACO = /^(?:monacoeditorwork\/|assets\/(?:setupMonaco|onigasm|codicon|jsonMode|cssMode|htmlMode|tsMode))/
 const NEVER = /^(?:licenses\/|LICENSE|licences\.html|robots\.txt|build-info\.json|release_info\.json|config\.json|manifest\.webmanifest|sw\.js)/
 // The pictures on the cards of All printers are fetched when the cards show them, and stay in the runtime cache then.
-const WHEN_SHOWN = /^assets\/print-cards-/
+const WHEN_SHOWN = /^assets\/(?:print-cards|SetupStage|setup-media)-/
 const OFFLINE_ROOTS = /^(?:index\.html$|assets\/|fonts\/|img\/|logo_[^/]+\.svg$|favicon\.ico$|editor\.theme\.json$)/
 
 export const isOffline = (url: string) => OFFLINE_ROOTS.test(url) && !MONACO.test(url) && !NEVER.test(url) && !WHEN_SHOWN.test(url) && !url.endsWith('.map')

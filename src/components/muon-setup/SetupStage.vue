@@ -162,7 +162,7 @@ export default class SetupStage extends Vue {
   private interval = 0
   private generation = 0
 
-  word (key: string) { return this.$t('app.muon.setup.' + key) }
+  word (key: string) { return this.$t('app.muon.stage.' + key) }
   urls: Record<string, string> = {}
   media (file: string) {
     const path = '/src/assets/setup/' + file

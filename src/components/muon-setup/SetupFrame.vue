@@ -1,23 +1,27 @@
 <template>
   <div
     class="setup-frame"
-    :class="{ light, wide: characters, ready: view === 'ready', finishing }"
+    :data-tid="tid"
+    :class="{ light: isLight, wide: characters, ready: view === 'ready', finishing }"
     :style="{ '--panel': panel + 'px' }"
     @click.capture="skip"
+    @animationend="arrived"
   >
     <setup-stage
+      v-if="pictures"
       ref="stage"
       v-bind="$attrs"
       :view="view"
       :characters="characters"
       :panel="panel"
-      :light="light"
+      :light="isLight"
       @finishing="finishing = $event"
     />
     <header>
       <span>{{ $t(prefix + 'product') }}</span>
       <button
         type="button"
+        :data-tid="closeTid"
         :aria-label="$t(prefix + 'close').toString()"
         @click="$emit('close')"
       >
@@ -41,6 +45,7 @@
       <div
         :key="state"
         class="copy"
+        @scroll="fade"
       >
         <slot name="eyebrow" />
         <h1
@@ -59,12 +64,14 @@
           <setup-characters
             v-if="characters"
             :characters="characters"
+            data-tid="ble-sas"
           />
         </slot>
       </div>
       <footer
         v-if="$slots.main || $slots.quiet || $slots.links"
         :key="'actions-' + state"
+        @scroll="fade"
       >
         <div class="actions">
           <div
@@ -106,18 +113,25 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import SetupCharacters from './SetupCharacters.vue'
-import SetupStage from './SetupStage.vue'
+import type SetupStage from './SetupStage.vue'
 import type { View } from './stage'
 
-@Component({ inheritAttrs: false, components: { SetupCharacters, SetupStage } })
+// The printer serves the words and controls without the full pictures.
+const pictures = !import.meta.env.PRINTER_ZIP
+@Component({ inheritAttrs: false, components: { SetupCharacters, ...(pictures ? { SetupStage: () => import('./SetupStage.vue') } : {}) } })
 export default class SetupFrame extends Vue {
   @Prop({ type: String, required: true }) readonly view!: View
+  readonly pictures = pictures
+  @Prop(String) readonly tid?: string
+  @Prop(String) readonly closeTid?: string
   @Prop(String) readonly screen?: string
   @Prop({ type: String, default: null }) readonly characters!: string | null
   @Prop({ type: Number, default: 0 }) readonly step!: number
-  @Prop(Boolean) readonly light!: boolean
+  @Prop({ type: Boolean, default: undefined }) readonly light?: boolean
 
-  readonly prefix = 'app.muon.setup.'
+  get isLight () { return this.light ?? (this.$vuetify?.theme?.dark === false) }
+
+  readonly prefix = 'app.muon.stage.'
   readonly steps = ['find', 'yours', 'wifi', 'name', 'account', 'ready']
   panel = 0
   finishing = false
@@ -127,15 +141,60 @@ export default class SetupFrame extends Vue {
 
   mounted () {
     this.measure()
+    this.focus()
     if (typeof ResizeObserver !== 'undefined') {
       this.observer = new ResizeObserver(this.measure)
+      this.observer.observe(this.$el)
       this.observer.observe(this.$refs.panel as HTMLElement)
+      this.observer.observe(this.$el.querySelector('.progress')!)
+      this.observer.observe(this.$el.querySelector('header span')!)
     }
     document.addEventListener('keydown', this.key)
   }
 
+  updated () { this.measure() }
+
   measure () {
-    this.panel = (this.$refs.panel as HTMLElement).offsetHeight
+    const panel = this.$refs.panel as HTMLElement
+    if (!panel) return
+    const areas = Array.from(panel.querySelectorAll<HTMLElement>('.copy, footer'))
+    // Use the actual translated lines, including the printer name and text zoom.
+    // Give up picture space, then shrink the copy, then the two rows.
+    delete panel.dataset.fit
+    panel.style.removeProperty('--available-row')
+    if (this.characters) {
+      const fits = () => areas.every(el => el.scrollHeight <= el.clientHeight)
+      for (const fit of ['room', 'compact', 'small']) {
+        if (fits()) break
+        panel.dataset.fit = fit
+      }
+      if (!fits()) {
+        const rows = panel.querySelector<HTMLElement>('.characters')
+        if (rows) {
+          const room = areas[0].clientHeight - (rows.getBoundingClientRect().top - areas[0].getBoundingClientRect().top)
+          panel.style.setProperty('--available-row', Math.max(38, Math.floor(room / 2)) + 'px')
+        }
+        if (!fits()) panel.dataset.fit = 'minimum'
+      }
+    }
+    this.panel = panel.offsetHeight
+    areas.forEach(this.showMore)
+    const progress = this.$el.querySelector<HTMLElement>('.progress')!
+    const clipped = Array.from(progress.children).some(el => el.scrollWidth > el.clientWidth)
+    progress.classList.toggle('line-only', clipped)
+  }
+
+  arrived (event: AnimationEvent) {
+    if (event.animationName === 'setup-arrive') this.measure()
+  }
+
+  fade (event: Event) { this.showMore(event.currentTarget as HTMLElement) }
+
+  showMore (el: HTMLElement) {
+    const scrolls = el.clientHeight + 1 < el.scrollHeight
+    el.classList.toggle('more', el.scrollTop + el.clientHeight + 1 < el.scrollHeight)
+    if (scrolls && !this.characters) el.tabIndex = 0
+    else el.removeAttribute('tabindex')
   }
 
   @Watch('state')
@@ -144,12 +203,12 @@ export default class SetupFrame extends Vue {
     this.$nextTick(() => {
       this.measure()
       const heading = this.$refs.heading as HTMLElement
-      heading.focus({ preventScroll: true })
+      heading?.focus({ preventScroll: true })
     })
   }
 
   skip () {
-    (this.$refs.stage as SetupStage).skip()
+    (this.$refs.stage as SetupStage | undefined)?.skip?.()
   }
 
   key (event: KeyboardEvent) {
@@ -178,6 +237,7 @@ export default class SetupFrame extends Vue {
 <style>
 .setup-frame {
   --ink: #f4f6f6;
+  z-index: 1;
   --muted: #8d999b;
   --field: #ffffff11;
   --line: #ffffff21;
@@ -266,7 +326,17 @@ export default class SetupFrame extends Vue {
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.setup-frame .copy { min-height: 0; }
+.setup-frame .more {
+  -webkit-mask-image: linear-gradient(black 0 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(black 0 calc(100% - 22px), transparent);
+}
+.setup-frame .copy { min-height: 0; scroll-padding-bottom: 24px; }
+.setup-frame .copy:focus-visible { outline-offset: -2px; }
+.setup-frame .note, .setup-frame [role="alert"] { margin-top: 14px; font-size: .9375rem; color: var(--muted); }
+.setup-frame [role="alert"] { color: var(--warning); }
+.setup-frame ol, .setup-frame ul { text-align: left; margin: 16px 0 0; }
+.setup-frame li { padding: 10px 0; border-top: 1px solid var(--line); }
+.setup-frame .actions a { color: var(--muted); padding: 10px 6px; text-decoration: none; }
 .setup-frame h1 {
   color: inherit;
   font-size: 2rem;
@@ -278,7 +348,7 @@ export default class SetupFrame extends Vue {
 }
 .setup-frame .sub { font-size: 1rem; line-height: 1.45; color: var(--muted); margin-top: 10px; text-wrap: pretty; }
 .setup-frame footer { flex-shrink: 0; max-height: 48vh; margin-top: 22px; }
-.setup-frame .actions { display: flex; flex-direction: column; gap: 4px; }
+.setup-frame .actions { display: flex; flex-direction: column; gap: 12px; }
 .setup-frame .actions > * { min-width: 0; max-width: 100%; }
 .setup-frame .actions button { min-height: 44px; padding: 5px 6px; color: var(--muted); font-weight: 500; }
 .setup-frame .setup-primary button, .setup-frame .actions button.setup-secondary {
@@ -307,8 +377,11 @@ export default class SetupFrame extends Vue {
   pointer-events: none;
 }
 .setup-frame .progress span {
+  white-space: nowrap;
+  overflow: hidden;
+  min-height: 2px;
   width: 22px;
-  border-top: 2px solid var(--line);
+  background: linear-gradient(var(--line), var(--line)) top / 100% 2px no-repeat;
   font-size: 0;
   text-align: center;
   color: var(--muted);
@@ -317,7 +390,7 @@ export default class SetupFrame extends Vue {
 .setup-frame .progress span::after {
   content: '';
   position: absolute;
-  inset: -2px auto auto 0;
+  inset: 0 auto auto 0;
   height: 2px;
   background: var(--accent);
   width: 0;
@@ -325,6 +398,7 @@ export default class SetupFrame extends Vue {
 }
 .setup-frame .progress .done::after { width: 100%; }
 .setup-frame .progress .current { color: var(--ink); }
+.setup-frame .progress.line-only span { color: transparent; }
 @media (max-height: 699px) {
   .setup-frame header { padding: 12px 18px; }
   .setup-frame .progress { top: 56px; }
@@ -402,6 +476,40 @@ export default class SetupFrame extends Vue {
   .setup-frame.light:not(.ready) main { padding-top: 12px; }
   .setup-frame footer { max-height: 38vh; margin-top: 8px; }
 }
+@media (max-width: 899px), (orientation: portrait) {
+  .setup-frame.wide main { max-height: calc(100% - 82px); }
+  .setup-frame.wide main[data-fit] { max-height: calc(100% - 64px); }
+  .setup-frame.wide header { padding-block: 10px; }
+  .setup-frame.wide .progress { top: 52px; }
+}
+.setup-frame.wide main[data-fit] { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+.setup-frame.wide main[data-fit] footer { margin-top: 10px; max-height: none; }
+.setup-frame.wide main[data-fit] .links { margin-top: 6px; }
+.setup-frame.wide main[data-fit] .characters { margin-block: 6px 0; }
+.setup-frame.wide main[data-fit]:not([data-fit="room"]) h1 { font-size: min(1.6875rem, 30px); }
+.setup-frame.wide main[data-fit]:not([data-fit="room"]) .sub { font-size: min(1rem, 19px); line-height: 1.25; margin-top: 6px; }
+.setup-frame.wide main[data-fit]:not([data-fit="room"]) .links { font-size: min(.875rem, 18px); }
+.setup-frame.wide main[data-fit]:not([data-fit="room"]) .actions button { font-size: min(1.0625rem, 24px); padding: 6px 10px; }
+.setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) h1 { font-size: 21px; }
+.setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) .sub { font-size: 15px; }
+.setup-frame.wide main[data-fit="minimum"] .characters { --row: 38px; --type: 34px; --cell: 36px; }
+.setup-frame.wide main[data-fit="minimum"] .actions button { font-size: 17px; min-height: 44px; }
+.setup-frame.wide main[data-fit="minimum"] .links { font-size: 14px; }
+@media (max-height: 460px) and (orientation: landscape) {
+  .setup-frame.wide main { inset: 54px 12px 6px; width: auto; transform: none; padding: 6px 12px; justify-content: center; max-height: none; }
+  .setup-frame.wide .setup-stage { display: none; }
+  .setup-frame.wide .progress { top: 24px; bottom: auto; }
+  .setup-frame.wide .actions { flex-direction: row; justify-content: center; }
+  .setup-frame.wide .actions button.setup-secondary { width: auto; }
+}
+@media (max-height: 500px) and (max-width: 500px) {
+  .setup-frame.wide main[data-fit="minimum"] { max-height: calc(100% - 48px); padding: 4px 12px; }
+  .setup-frame.wide main[data-fit="minimum"] h1 { font-size: 18px; }
+  .setup-frame.wide main[data-fit="minimum"] .sub { font-size: 14px; }
+  .setup-frame.wide .progress { top: 43px; }
+  .setup-frame.wide header { padding-block: 4px; }
+}
+.setup-frame.wide .copy { overflow: hidden; }
 .setup-frame .copy > :not(.characters), .setup-frame footer { animation: setup-arrive .9s var(--arrival) both; }
 .setup-frame .copy > :nth-child(2) { animation-delay: .07s; }
 .setup-frame .copy > :nth-child(3), .setup-frame footer { animation-delay: .14s; }

@@ -217,7 +217,7 @@ export default class SetupHarness extends Vue {
   get nearby () { return this.id === 'found' ? ['found.row'] : ['many.near', 'many.further', 'many.far'] }
 
   word (key: string) {
-    return String(this.$t('app.muon.setup.' + key, {
+    return String(this.$t('app.muon.stage.' + key, {
       name: this.name,
       ssid: this.ssid,
       country: this.country,

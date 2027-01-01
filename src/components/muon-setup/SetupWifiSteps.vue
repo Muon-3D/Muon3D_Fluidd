@@ -24,7 +24,7 @@
     </p>
     <!-- No answer, or only a gateway's: the page keeps asking, and goes on when the printer answers. -->
     <p
-      v-if="unreachable && !writeError"
+      v-if="unreachable && !writeError && !connectingFrame"
       class="muon-setup-steps__muted"
       role="status"
       data-tid="setup-unreachable"
@@ -56,6 +56,46 @@
       </button>
     </setup-step-card>
 
+    <setup-frame
+      v-else-if="connectingFrame"
+      view="search"
+      tid="setup-connecting"
+      :close-tid="overBluetooth ? 'ble-setup-close' : undefined"
+      @close="$emit('close')"
+    >
+      <template #title>
+        {{ $t('app.muon.stage.connecting.title') }}
+      </template>
+      <template
+        v-if="waitedLong"
+        #sub
+      >
+        {{ state?.hotspot?.ssid ? $t('app.muon.stage.connecting.stay_on_wifi', { ssid: hotspotSsid }) : $t('app.muon.stage.same_network') }}
+      </template>
+      <template
+        v-if="unreachable && !writeError"
+        #body
+      >
+        <div
+          role="status"
+          class="note"
+          data-tid="setup-unreachable"
+        >
+          {{ $t('app.muon.setup.reconnecting.unreachable', { name }) }}
+        </div>
+      </template>
+      <template
+        v-if="waitedLong"
+        #main
+      >
+        <button
+          data-tid="setup-connecting-again"
+          @click="client.get()"
+        >
+          {{ $t('app.muon.stage.gate.again') }}
+        </button>
+      </template>
+    </setup-frame>
     <!-- S0 Connecting: nothing heard from the printer yet (never the S9 card below) -->
     <setup-step-card
       v-else-if="screen === 'S0'"
@@ -87,13 +127,48 @@
     <setup-gate-card
       v-else-if="screen === 'S9w' && gate"
       :gate="gate"
+      :staged="framed"
+      :close-tid="overBluetooth ? 'ble-setup-close' : undefined"
       :body="pressStart && gate.kind === 'held' ? freeWords : ''"
       :name="name"
       :flat="overBluetooth"
       :busy="busy"
+      @close="$emit('close')"
       @again="start"
     />
 
+    <setup-frame
+      v-else-if="framed && screen === 'S1'"
+      view="find"
+      :name="name"
+      :step="overBluetooth ? 2 : 0"
+      :close-tid="overBluetooth ? 'ble-setup-close' : undefined"
+      @close="$emit('close')"
+    >
+      <template #title>
+        {{ $t('app.muon.stage.start.title') }}
+      </template>
+      <template #sub>
+        {{ display }}
+      </template>
+      <template
+        v-if="writeError"
+        #body
+      >
+        <div role="alert">
+          {{ writeError }}
+        </div>
+      </template>
+      <template #main>
+        <button
+          :disabled="busy"
+          data-tid="setup-start"
+          @click="start"
+        >
+          {{ $t('app.muon.new_printer.start') }}
+        </button>
+      </template>
+    </setup-frame>
     <!-- S1 Start (05 §3) -->
     <setup-step-card
       v-else-if="screen === 'S1'"
@@ -955,6 +1030,7 @@ import { setLocal, setupState, type SetupGate } from '@/services/muon-setup/stat
 import type { LinkState, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
 import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
+import SetupFrame from './SetupFrame.vue'
 import SetupStepCard from './SetupStepCard.vue'
 import SetupGateCard from './SetupGateCard.vue'
 import SetupPressCard from './SetupPressCard.vue'
@@ -983,10 +1059,16 @@ const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'interne
  * network and enterprise Wi-Fi) stay on its screen. Every wait here ends: by
  * itself, or with what to do next.
  */
-@Component({ components: { WifiEye, SetupStepCard, SetupGateCard, SetupPressCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
+@Component({ components: { SetupFrame, WifiEye, SetupStepCard, SetupGateCard, SetupPressCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
 export default class SetupWifiSteps extends Vue {
   @Prop({ type: Object, required: true })
   readonly client!: SetupClient
+
+  @Prop(Boolean) readonly staged!: boolean
+
+  get connectingFrame () { return this.staged && !this.unavailable && this.screen === 'S0' && !this.addressAdvice && this.lostFor < 5 }
+
+  get framed () { return this.staged && !this.addressAdvice && this.lostFor < 5 && !this.unreachable }
 
   @Prop({ type: Boolean, default: false })
   readonly overBluetooth!: boolean
@@ -1163,6 +1245,7 @@ export default class SetupWifiSteps extends Vue {
   }
 
   get eyebrow (): string {
+    if (this.staged) return ''
     const steps = frameSteps(this.state, this.screen)
     const at = steps.findIndex(step => step.status === 'on')
     if (at < 0) return ''
@@ -1325,6 +1408,15 @@ export default class SetupWifiSteps extends Vue {
 
   @Watch('screen', { immediate: true })
   onScreen (screen: ScreenId) {
+    if (this.staged) {
+      this.$nextTick(() => {
+        const heading = this.$el?.querySelector<HTMLElement>('.setup-step h1')
+        if (heading) {
+          heading.tabIndex = -1
+          heading.focus()
+        }
+      })
+    }
     if (this.claimAgain !== null) {
       clearTimeout(this.claimAgain)
       this.claimAgain = null

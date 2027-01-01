@@ -7,12 +7,12 @@
     :aria-label="$t(prefix + 'compare.characters', { spelled }).toString()"
   >
     <div
-      v-for="row in [0, 1]"
+      v-for="(group, row) in groups"
       :key="row"
       aria-hidden="true"
     >
       <span
-        v-for="(letter, index) in characters.slice(row * 4, row * 4 + 4)"
+        v-for="(letter, index) in group"
         :key="index"
         :style="{ animationDelay: (450 + row * 220 + index * 45) + 'ms' }"
       >{{ letter }}</span>
@@ -28,7 +28,12 @@ export default class SetupCharacters extends Vue {
   @Prop({ type: String, required: true }) readonly characters!: string
   @Prop(Boolean) readonly lcd!: boolean
 
-  readonly prefix = 'app.muon.setup.'
+  readonly prefix = 'app.muon.stage.'
+
+  get groups () {
+    const half = this.characters.length / 2
+    return [this.characters.slice(0, half), this.characters.slice(half)]
+  }
 
   get spelled () {
     return Array.from(this.characters, c => c === '0' ? this.$t(this.prefix + 'zero') : c).join(' ')
@@ -47,11 +52,11 @@ export default class SetupCharacters extends Vue {
   font-feature-settings: "zero" 1, "tnum" 1;
   font-variant-numeric: slashed-zero tabular-nums;
 }
-.characters > div { display: flex; align-items: center; justify-content: center; height: var(--row); }
+.characters > div { display: flex; align-items: center; justify-content: center; height: min(var(--row), var(--available-row, 200px)); }
 span {
-  width: var(--cell);
+  width: min(var(--cell), var(--available-row, 200px));
   text-align: center;
-  font-size: var(--type);
+  font-size: min(var(--type), calc(var(--available-row, 200px) * .92));
   letter-spacing: 0;
   line-height: 1;
   animation: settle 1.1s cubic-bezier(.16,1,.3,1) both;

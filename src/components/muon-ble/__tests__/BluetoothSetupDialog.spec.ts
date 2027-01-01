@@ -1,12 +1,11 @@
-import { shallowMount } from '@vue/test-utils'
+import { mount as mountPage } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BluetoothSetupDialog from '../BluetoothSetupDialog.vue'
-import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
-import BluetoothCodeBoxes from '../BluetoothCodeBoxes.vue'
 import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
+import stage from '@/locales/setup-stage/en.yaml'
 import messages from '@/locales/en.yaml'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import completeState from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
@@ -23,7 +22,7 @@ const WALNUT: NearbyPrinter = {
 
 /** The words themselves, as the person reads them. */
 const said = (key: string, values: Record<string, unknown> = {}): string => {
-  const text = key.split('.').reduce((node: any, part) => node?.[part], messages)
+  const text = key.split('.').reduce((node: any, part) => node?.[part], key.startsWith('app.muon.stage.') ? stage : messages)
   return typeof text === 'string' ? text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? '')) : key
 }
 
@@ -54,9 +53,9 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
 }
 
 function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT, connectRequested = false) {
-  return shallowMount(BluetoothSetupDialog, {
+  return mountPage(BluetoothSetupDialog, {
     propsData: { value: true, printer, connector, connectRequested },
-    stubs: { SetupStepCard, BluetoothCodeBoxes, BluetoothSheet: { template: '<div><slot /></div>' } },
+    stubs: { AppBtn: true, SetupStage: true, SetupWifiSteps: true, SetupStop: true, SetupOwnWifi: true, SetupMoving: true },
     mocks: { $t: (k: string, v?: Record<string, unknown>) => said(k, v) }
   })
 }
@@ -73,11 +72,11 @@ describe('setup over Bluetooth from the hosted page', () => {
   it('connects, then shows the code grouped as the printer shows it', async () => {
     const s = session()
     const wrapper = mount(async () => s.result)
-    expect(tid(wrapper, 'setup-ble-connecting').text()).toContain('Find your printer')
+    expect(tid(wrapper, 'setup-ble-connecting').text()).toContain('Looking nearby')
     await flush(wrapper)
     expect(tid(wrapper, 'setup-ble-compare').exists()).toBe(true)
-    expect(tid(wrapper, 'ble-sas').text()).toBe('Does it show F6Q TDH?')
-    expect(tid(wrapper, 'ble-sas').attributes('aria-label')).toBe('F 6 Q T D H')
+    expect(tid(wrapper, 'ble-sas').findAll('div[aria-hidden]').wrappers.map(row => row.text())).toEqual(['F6Q', 'TDH'])
+    expect(tid(wrapper, 'ble-sas').attributes('aria-label')).toBe('Characters: F 6 Q T D H')
     wrapper.destroy()
   })
 
@@ -117,7 +116,7 @@ describe('setup over Bluetooth from the hosted page', () => {
       await (wrapper.vm as any).theyDiffer()
       await wrapper.vm.$nextTick()
       expect(s.close).toHaveBeenCalled()
-      expect(tid(wrapper, 'setup-ble-mismatch').text()).toContain("That wasn't your printer")
+      expect(tid(wrapper, 'setup-ble-mismatch').text()).toContain('This may not be your printer')
       await vi.advanceTimersByTimeAsync(2500)
       // Nothing more after hanging up.
       expect(s.requests.length).toBe(reads)
@@ -131,13 +130,14 @@ describe('setup over Bluetooth from the hosted page', () => {
     }
   })
 
+  const name = ADVERTISED.display.split(' · ')[0]
   it.each([
-    ['unreachable', "Couldn't reach Walnut", true],
-    ['busy', 'Walnut is connected to another device', true],
-    ['dropped', 'The Bluetooth connection to Walnut dropped', true],
-    ['not-ready', "Walnut isn't ready yet", true],
-    ['set-up', 'Walnut is set up already', false],
-    ['unsupported', "can't set printers up over Bluetooth yet", false]
+    ['unreachable', `Couldn’t reach ${name}`, true],
+    ['busy', `${name} is connected to another device`, true],
+    ['dropped', `The Bluetooth connection to ${name} dropped`, true],
+    ['not-ready', `${name} isn’t ready yet`, true],
+    ['set-up', `${name} is set up already`, false],
+    ['unsupported', 'can’t set printers up over Bluetooth yet', false]
   ] as const)('says why a session did not start: %s', async (reason, title, canRetry) => {
     const wrapper = mount(async () => ({ ok: false, reason, message: '' }), ADVERTISED)
     await flush(wrapper)
@@ -181,9 +181,9 @@ describe('setup over Bluetooth from the hosted page', () => {
     const unreachable = mount(async () => ({ ok: false, reason: 'unreachable', message: '' }))
     await flush(unreachable)
     expect(tid(unreachable, 'ble-pair-instead').exists()).toBe(false)
-    const noId = shallowMount(BluetoothSetupDialog, {
+    const noId = mountPage(BluetoothSetupDialog, {
       propsData: { value: true, printer: { ...WALNUT, endpointId: null }, connector: async () => ({ ok: false, reason: 'set-up', message: '' }) },
-      stubs: { SetupStepCard, BluetoothCodeBoxes, BluetoothSheet: { template: '<div><slot /></div>' } },
+      stubs: { AppBtn: true, SetupStage: true, SetupWifiSteps: true, SetupStop: true, SetupOwnWifi: true, SetupMoving: true },
       mocks: { $t: (k: string) => k }
     })
     await flush(noId)
@@ -303,7 +303,7 @@ describe('setup over Bluetooth from the hosted page', () => {
     const wrapper = mount(connector as never)
     await flush(wrapper)
     expect(tid(wrapper, 'setup-ble-connecting').text()).toContain('Preparing the printer')
-    expect(tid(wrapper, 'setup-ble-connecting').text()).not.toContain('Find your printer')
+    expect(tid(wrapper, 'setup-ble-connecting').text()).not.toContain('Looking nearby')
     // A person's own "try again" starts a fresh clock.
     ;(wrapper.vm as any).connect()
     await flush(wrapper)
@@ -343,19 +343,19 @@ describe('setup over Bluetooth from the hosted page', () => {
   })
 })
 
-describe('setup over Bluetooth as the Bluetooth sheet', () => {
-  it('is step 1 while finding and checking, 2 in setup, 3 once set up', async () => {
+describe('full page Bluetooth set-up', () => {
+  it('shows progress from finding and checking to setup and completion', async () => {
     const s = session()
     const wrapper = mount(async () => s.result)
-    const vm = wrapper.vm as unknown as { step: number, phase: string, theyMatch: () => void, useOtherWay: () => Promise<void> }
-    expect(vm.step).toBe(1)
+    expect(wrapper.find('[role=progressbar]').attributes('aria-label')).toBe('Find')
     await flush(wrapper)
-    expect(vm.phase).toBe('compare')
-    expect(vm.step).toBe(1)
-    vm.theyMatch()
-    expect(vm.step).toBe(2)
+    expect(tid(wrapper, 'setup-ble-compare').exists()).toBe(true)
+    expect(wrapper.find('[role=progressbar]').attributes('aria-label')).toBe('Yours')
+    await tid(wrapper, 'ble-sas-match').trigger('click')
+    expect(tid(wrapper, 'setup-ble-steps').find('progress').attributes('aria-label')).toBe('Wi-Fi')
     setupState.state = { ...(setupState.state as object), state: 'complete' } as never
-    expect(vm.step).toBe(3)
+    await wrapper.vm.$nextTick()
+    expect(tid(wrapper, 'setup-ble-steps').find('progress').attributes('aria-label')).toBe('Ready')
     wrapper.destroy()
   })
 

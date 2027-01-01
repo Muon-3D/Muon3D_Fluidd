@@ -1,0 +1,61 @@
+import { expect, test } from '@playwright/test'
+
+const samples = {
+  en: [],
+  de: ['Ist es wirklich dein Drucker?', 'Schau auf das runde Display von ', 'Sie stimmen überein', 'Sie stimmen nicht überein', 'Bildschirm dunkel?', 'Dreh den Knopf ein wenig'],
+  fi: ['Onko tämä varmasti tulostimesi?', 'Katso tulostimen pyöreää näyttöä. ', 'Merkit täsmäävät', 'Merkit eivät täsmää', 'Onko näyttö pimeä?', 'Käännä säädintä hieman']
+}
+
+for (const [language, sample] of Object.entries(samples)) {
+  test(`both rows and decisions fit at enlarged text sizes in ${language}`, async ({ page, isMobile }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const theme = isMobile ? 'light' : 'dark'
+    await page.goto(`/e2e/setup/harness.html?state=code&theme=${theme}&name=` + 'W'.repeat(40))
+    await expect(page.locator('main .characters span')).toHaveCount(8)
+    if (sample.length) {
+      await page.evaluate(strings => {
+        const targets = ['h1', '.sub', '.setup-primary button', '.setup-secondary', '.links', '.links button']
+        targets.forEach((selector, i) => {
+          const node = document.querySelector(selector)!.firstChild!
+          node.textContent = strings[i] + (i === 1 ? 'W'.repeat(40) : '')
+        })
+      }, sample)
+    }
+    for (const [width, height] of [[320, 480], [320, 568], [360, 640], [390, 844], [844, 390], [900, 600], [1024, 700], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width, height })
+      for (const scale of [100, 150, 200]) {
+        const result = await page.evaluate(async size => {
+          document.documentElement.style.fontSize = size + '%'
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const targets = document.querySelectorAll<HTMLElement>('main .characters span, .actions button')
+          const problems = Array.from(targets).filter(el => {
+            const box = el.getBoundingClientRect()
+            const area = el.closest('.copy, footer')!.getBoundingClientRect()
+            return box.top < Math.max(0, area.top) - 0.5 || box.bottom > Math.min(innerHeight, area.bottom) + 0.5 ||
+              box.left < 0 || box.right > innerWidth || (el.tagName === 'SPAN' && parseFloat(getComputedStyle(el).fontSize) < 34)
+          }).map(el => el.textContent)
+          const [first, second] = Array.from(document.querySelectorAll('.actions button'), el => el.getBoundingClientRect())
+          if (innerWidth < 600 && Math.abs(second.top - first.bottom - 12) > 0.5) problems.push('gap')
+          const progress = document.querySelector('.progress')!
+          if (!progress.classList.contains('line-only') && Array.from(progress.children).some(el => el.scrollWidth > el.clientWidth)) problems.push('progress')
+          return problems
+        }, scale)
+        expect(result, `${width}×${height} at ${scale}%`).toEqual([])
+        await expect(page.locator('.actions button')).toHaveCount(2)
+      }
+    }
+  })
+}
+
+test('a long body signals scrolling until its final line is visible', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/e2e/setup/harness.html?state=nobt&text=200')
+  const body = page.locator('main .copy')
+  await expect(body).toHaveClass(/more/)
+  await expect(page.locator('footer button')).toBeInViewport({ ratio: 1 })
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect(body).not.toHaveClass(/more/)
+  const end = await body.evaluate(el => el.querySelector('li:last-child')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)
+  expect(end).toBeLessThanOrEqual(1)
+})

@@ -1,12 +1,17 @@
 <template>
   <ol class="hotspot">
-    <li>{{ $t(phone ? 'app.muon.setup.own_wifi.phone' : 'app.muon.setup.own_wifi.settings') }}</li>
+    <li v-if="!staged">
+      {{ $t(phone ? 'app.muon.setup.own_wifi.phone' : 'app.muon.setup.own_wifi.settings') }}
+    </li>
     <li data-tid="setup-own-wifi-name">
       {{ joinLine }}
-      <span class="hotspot__password">{{ $t('app.muon.setup.own_wifi.password') }}</span>
+      <span
+        v-if="!staged"
+        class="hotspot__password"
+      >{{ $t('app.muon.setup.own_wifi.password') }}</span>
     </li>
     <li>
-      {{ $t('app.muon.setup.own_wifi.opens') }}
+      {{ staged ? $t('app.muon.stage.own_wifi.open_at') : $t('app.muon.setup.own_wifi.opens') }}
       <a
         href="http://10.42.0.1/setup"
         target="_blank"
@@ -37,6 +42,8 @@ export default class HotspotSteps extends Vue {
   @Prop({ type: String, default: '' })
   readonly ssid!: string
 
+  @Prop(Boolean) readonly staged!: boolean
+
   address = OWN_HOTSPOT
   phone = ['iphone', 'android'].includes(thisDevice())
   feedback = ''
@@ -45,8 +52,9 @@ export default class HotspotSteps extends Vue {
     const whole = /^(?:muon-)?([a-z]{3,22}-[0-9a-f]{4})$/i.exec(this.hint)?.[1]
     const end = /([0-9a-f]{4})$/i.exec(this.hint)?.[1]?.toLowerCase()
     const said = /^Muon-[a-z0-9-]{1,22}-[0-9a-f]{4}$/i.test(this.ssid) && (!end || this.ssid.toLowerCase().endsWith(end))
-    if (said || whole) return this.$t('app.muon.setup.own_wifi.join', { ssid: said ? this.ssid : `Muon-${whole?.toLowerCase()}` })
-    return this.$t(end ? 'app.muon.setup.own_wifi.join_like' : 'app.muon.setup.own_wifi.join_any', { end })
+    const prefix = this.staged ? 'app.muon.stage.own_wifi.' : 'app.muon.setup.own_wifi.'
+    if (said || whole) return this.$t(prefix + 'join', { ssid: said ? this.ssid : `Muon-${whole?.toLowerCase()}` })
+    return this.$t(prefix + (end ? 'join_like' : 'join_any'), { end })
   }
 
   async copy () {

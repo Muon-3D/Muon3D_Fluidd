@@ -1,6 +1,6 @@
 app:
   muon:
-    setup:
+    stage:
       start: {title: "Find your M1", sub: "Switch it on and stay close to it. We look for it over Bluetooth.", search: "Search", own_wifi: "Use the printer’s own Wi-Fi"}
       search: {title: "Looking nearby", sub: "This takes a few seconds.", stop: "Stop"}
       chooser: {title: "Pick it in your browser’s list", sub: "Your browser asks which device to use. Choose your printer there.", not_listed: "It isn’t in the list"}
@@ -14,6 +14,7 @@ app:
         join: "On this device, join the Wi-Fi network {ssid}. It has no password."
         join_any: "On this device, join the Wi-Fi network that starts with Muon-. It has no password."
         join_like: "On this device, join the Wi-Fi network that starts with Muon- and ends with {end}. It has no password."
+        open_at: "Its set-up opens by itself. If it doesn’t, open"
         opens: "Its set-up opens by itself. If it doesn’t, open {address}."
         stay: "If your device says there is no internet, stay on it."
         use_bluetooth: "Search over Bluetooth instead"
@@ -56,6 +57,17 @@ app:
         unsupported: "Use {name}’s Wi-Fi instead."
         retry: "Try again"
         use_wifi: "Use its Wi-Fi instead"
+        pair: Pair over Bluetooth
+      printer: Printer
+      same_network: Make sure this device is still on the same Wi-Fi network as the printer.
+      bluetooth:
+        done: "{name} is on its Wi-Fi. Search again to open it from this page."
+        back: Back to the list
+        restarting: "{name} is restarting to finish its update"
+        restart: The Bluetooth link ends while it restarts. Carry on at its screen, or search again in a few minutes to find it.
+        joined: "{name} is on {ssid}. Search again to find it there, or carry on at its screen."
+        network: its network
+        lost: "Bring this device closer and try again, or use {name}’s Wi-Fi instead."
       connecting: {title: "Connecting to your printer…", preparing: "Preparing the printer…", stay_on_wifi: "Make sure this phone is still on the Wi-Fi network {ssid}."}
       wifi:
         title: "Choose your Wi-Fi"
