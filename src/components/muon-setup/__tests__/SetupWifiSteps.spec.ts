@@ -356,7 +356,7 @@ describe('S3 Wi-Fi', () => {
     expect(tid(wrapper, 'wifi-key').exists()).toBe(true)
     client.networks.mockResolvedValueOnce({
       ...euNetworks,
-      networks: euNetworks.networks.map((n: any) => n.ssid === 'HomeWiFi' ? { ...n, security: 'wpa2-wpa3' } : n)
+      networks: euNetworks.networks.map((n: any) => n.ssid === 'HomeWiFi' ? { ...n, security: 'wpa2_wpa3' } : n)
     })
     await wrapper.vm.scan(true)
     await flush(wrapper)

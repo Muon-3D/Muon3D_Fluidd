@@ -1476,7 +1476,7 @@ export default class SetupWifiSteps extends Vue {
     const current = this.selectedNetwork
     if (!current) this.showPassword = false
     // A key typed for a protected network never stands in the row of an open one of that name.
-    else if (this.unusable(current) || (this.password && !this.needsPassword(current))) {
+    else if (this.password && !this.needsPassword(current)) {
       this.selected = null
       this.clearPassword()
     }
