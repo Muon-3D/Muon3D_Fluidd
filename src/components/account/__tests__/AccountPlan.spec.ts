@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AccountPlan from '../AccountPlan.vue'
 import { CREDITS_CATALOGUE, catalogue, setCatalogue } from '@/services/account/credits-catalogue'
 import { SERVICE_CATALOGUE } from '@/services/account/__tests__/catalogue-fixture'
@@ -12,6 +12,10 @@ vi.mock('@/services/account/credits', async (actual) => ({ ...(await actual<obje
 
 vi.mock('@/services/account/api', () => ({ accountApi: { plan: async () => ({ plan: { name: 'Plus' } }) } }))
 vi.mock('@/services/library/store', async (actual) => ({ ...(await actual<object>()), watchLibraryAccount: vi.fn(), refreshLibrary: vi.fn(async () => {}) }))
+
+// The page names the year only when it isn't this one, so these dates need their own today.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 9, 30, 12) })
+afterAll(() => { vi.useRealTimers() })
 
 const settle = () => new Promise(resolve => setTimeout(resolve))
 const monday = new Date(2026, 10, 2, 9).getTime()
