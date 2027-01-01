@@ -772,18 +772,13 @@ export default class HotspotManagerCard extends Vue {
     if (!this.apCredentials) return
     this.applying = true
     try {
-      const payload: APCredentials = {
-        ssid: this.form.ssid,
-        password: this.form.securityEnabled
-          ? this.form.password
-          : null
-      }
+      const form = { ...this.form }
+      const payload: APCredentials = { ssid: form.ssid, password: form.securityEnabled ? form.password : null }
+      const change = hotspotChangeBody(form, this.original.ssid, this.original.securityEnabled)
       const route = routeFor('hotspot-edit', refusedHere)
       // Over a managed route there is no /wifi/ap/modify: muon-link takes /change only.
       if (this.remote || (route.kind === 'call' && route.path === '/wifi/ap/change')) {
-        await this.changeAtPrinter()
-        this.applying = false
-        this.toggleEditing()
+        await this.changeAtPrinter(change)
         return
       }
       try {
@@ -794,37 +789,29 @@ export default class HotspotManagerCard extends Vue {
         // An older one answers it; this runs only on a 403 or 404.
         if (!fallsBack(e)) throw e
         refusedHere.hotspotEdit = true
-        await this.changeAtPrinter()
-        this.applying = false
-        this.toggleEditing()
+        await this.changeAtPrinter(change)
         return
       }
-      // on success, commit new “original” snapshot
-      // this.original = { ...this.form }
       await this.fetchConfig() // re-fetch to get the latest config
       // Re-activate once so NetworkManager applies the saved profile. This is
       // also the only activation request when the hotspot was previously off.
       await this.changeHotspotState(true)
     } catch (e) {
       if (isDropped(e)) return
-      if (this.takePermissionRefusal(e)) {
-        this.applying = false
-        this.toggleEditing()
-        return
-      }
+      if (this.takePermissionRefusal(e)) return
       if ((e as any)?.response?.status === 403) this.$store.dispatch('protection/onRefused')
       EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.apply_error')} ${this.errorText(e)}`, { type: 'error', timeout: 5000 })
+    } finally {
+      this.applying = false
+      if (this.editing) this.toggleEditing()
     }
-    this.applying = false
-    this.toggleEditing() // close the form
   }
 
   /**
    * POST /wifi/ap/change: the printer's screen asks the person standing there,
    * and the new name or key applies when they confirm. Nothing changes here.
    */
-  private async changeAtPrinter () {
-    const body = hotspotChangeBody(this.form, this.original.ssid, this.original.securityEnabled)
+  private async changeAtPrinter (body: ReturnType<typeof hotspotChangeBody>) {
     if (!body) {
       // /wifi/ap/change cannot make a hotspot open.
       EventBus.$emit(panelOnlyMessage('make the hotspot open'), { type: 'error', timeout: 8000 })

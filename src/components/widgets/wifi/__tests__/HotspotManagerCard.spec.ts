@@ -763,6 +763,27 @@ describe('HotspotManagerCard on a printer with MuonOS #492 (KAN-1799)', () => {
     expect(apChange).toHaveBeenCalledTimes(2)
   })
 
+  it.each(['pagehide', 'edit'])('keeps the confirmed rename and key together after %s during /modify', async action => {
+    apShowCredentials.mockResolvedValueOnce({ data: { ssid: 'Muon-M1', password: null, security_enabled: false } })
+    const wrapper = await mountLoaded()
+    const card = wrapper.vm
+    card.toggleEditing()
+    const change = { ssid: 'Workshop', password: 'new-password-1' }
+    Object.assign(card.form, change, { securityEnabled: true })
+    await card.$nextTick()
+    apModify.mockImplementationOnce(async () => {
+      if (action === 'pagehide') window.dispatchEvent(new Event('pagehide'))
+      else Object.assign(card.form, { ssid: 'Other', password: '', securityEnabled: false })
+      throw Object.assign(new Error('Not found'), { response: { status: 404 } })
+    })
+
+    await card.confirmApply()
+
+    expect(apModify).toHaveBeenCalledWith(change)
+    expect(apChange).toHaveBeenCalledWith(change)
+    expect(card.editing).toBe(false)
+  })
+
   it('falls back on a 404 too, for a printer that does not have /wifi/ap/modify', async () => {
     apModify.mockRejectedValueOnce(Object.assign(new Error('nf'), { response: { status: 404, data: {} } }))
     const wrapper = await mountLoaded()

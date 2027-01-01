@@ -1,5 +1,6 @@
 import { enableAutoDestroy, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
 import WifiManagerCard from '../WifiManagerCard.vue'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { refusedHere } from '@/services/wifi/panel-only'
@@ -90,6 +91,22 @@ describe('WifiManagerCard under network protection (SEC-8)', () => {
     expect(wrapper.find('[data-tid=wifi-networks]').exists()).toBe(false)
     expect(wifiScan).not.toHaveBeenCalled()
     wrapper.destroy()
+  })
+
+  it('closes the network dialog and forgets its key when this browser loses access', async () => {
+    const $store = Vue.observable(mocks().$store)
+    const wrapper = shallowMount(WifiManagerCard, { mocks: { ...mocks(), $store } })
+    await vi.advanceTimersByTimeAsync(0)
+    await wrapper.setData({ selectedNetwork: { ssid: 'HomeWiFi', security: 'WPA2' } })
+    await wrapper.vm.promptOrConnect()
+    await wrapper.setData({ password: 'correct horse', showKey: true })
+    expect(wrapper.vm.showPasswordDialog).toBe(true)
+
+    $store.getters['protection/isLocked'] = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.vm.showPasswordDialog).toBe(false)
+    expect(wrapper.vm.password).toBe('')
+    expect(wrapper.vm.showKey).toBe(false)
   })
 
   it('scans as before when protection leaves this browser alone', async () => {

@@ -184,24 +184,36 @@ describe('S3 Wi-Fi', () => {
     setupState.state = copy(networkPhone)
     await flush(wrapper)
     expect(wrapper.vm).toMatchObject({ selected: 'HomeWiFi', password: 'correct horse', showPassword: false })
-    expect(tid(wrapper, 'wifi-key').exists()).toBe(true)
+    expect(tid(wrapper, 'wifi-key').exists()).toBe(false)
+    expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
     wrapper.destroy()
   })
 
-  it.each([true, false])('drops the key for another printer, with a gap: %s', async gap => {
-    const wrapper = mount(fakeClient().client)
+  it.each([true, false])('starts a fresh scan for another printer and ignores the previous scan, with a gap: %s', async gap => {
+    const { client } = fakeClient()
+    const wrapper = mount(client)
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
     await wrapper.setData({ password: 'correct horse' })
+    let reply!: (result: typeof euNetworks) => void
+    client.networks.mockReturnValueOnce(new Promise<typeof euNetworks>(resolve => { reply = resolve }))
+    const previous = wrapper.vm.scan(true)
     if (gap) {
       setupState.state = null
       await flush(wrapper)
     }
     const other = copy(networkPhone)
     other.printer.fingerprint = 'another'
+    client.networks.mockResolvedValueOnce({ ok: false, networks: [] })
     setupState.state = other
     await flush(wrapper)
     expect(wrapper.vm.password).toBe('')
+    expect(wrapper.vm.selected).toBeNull()
+    expect(wrapper.vm.networks).toEqual([])
+    expect(tid(wrapper, 'wifi-scan-error').exists()).toBe(true)
+    reply(euNetworks)
+    await previous
+    expect(wrapper.vm.networks).toEqual([])
     wrapper.destroy()
   })
 
@@ -238,7 +250,7 @@ describe('S3 Wi-Fi', () => {
     wrapper.destroy()
   })
 
-  it('expires after ten minutes even while reconnecting', async () => {
+  it('keeps a typed key beyond ten minutes while reconnecting', async () => {
     const wrapper = mount(fakeClient().client)
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
@@ -249,8 +261,8 @@ describe('S3 Wi-Fi', () => {
       setupState.state = null
       await wrapper.vm.$nextTick()
       expect(wrapper.vm.password).toBe('correct horse')
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(wrapper.vm.password).toBe('')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(wrapper.vm.password).toBe('correct horse')
     } finally {
       vi.useRealTimers()
       wrapper.destroy()
@@ -312,16 +324,19 @@ describe('S3 Wi-Fi', () => {
     wrapper.destroy()
   })
 
-  it('reopens the row with its key hidden when a scan misses the network', async () => {
+  it.each(['missing', 'failed', 'unanswered'])('hides the row until its network returns when a scan is %s', async result => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
     await wrapper.setData({ password: 'correct horse', showPassword: true })
-    client.networks.mockResolvedValueOnce({ ...euNetworks, networks: [] })
+    if (result === 'unanswered') client.networks.mockRejectedValueOnce(new Error('Offline'))
+    else client.networks.mockResolvedValueOnce({ ...euNetworks, ok: result === 'missing', networks: [] })
     await tid(wrapper, 'wifi-scan').trigger('click')
     await flush(wrapper)
-    expect(tid(wrapper, 'wifi-key').exists()).toBe(false)
+    expect(tid(wrapper, 'wifi-HomeWiFi').exists()).toBe(false)
+    expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
+    expect(wrapper.vm.showPassword).toBe(false)
     await wrapper.vm.scan(true)
     await wrapper.vm.$nextTick()
     expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')

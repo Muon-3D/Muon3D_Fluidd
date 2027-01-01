@@ -1049,9 +1049,9 @@ export default class SetupWifiSteps extends Vue {
   acceptEnter = acceptEnter
   keyField = keyField
   password = ''
-  private expiry: number | null = null
-  private draftPrinter = ''
-  private draftSecurity?: SetupNetwork['security']
+  private lastPrinter = ''
+  private scanId = 0
+  private selectedSecurity?: SetupNetwork['security']
   private generation = 0
   showPassword = false
   passwordError: string | null = null
@@ -1325,7 +1325,7 @@ export default class SetupWifiSteps extends Vue {
   }
 
   @Watch('screen', { immediate: true })
-  onScreen (screen: ScreenId, before?: ScreenId) {
+  onScreen (screen: ScreenId) {
     if (this.claimAgain !== null) {
       clearTimeout(this.claimAgain)
       this.claimAgain = null
@@ -1333,7 +1333,6 @@ export default class SetupWifiSteps extends Vue {
     this.since = this.now = Date.now()
     if (screen === 'S0') this.showPassword = false
     else if (screen !== 'S3') this.clearPassword()
-    if (screen === 'S3' && before !== 'S3') this.scan(true)
     if (screen === 'S7f') this.finish()
     this.maybeAutoStart()
   }
@@ -1440,54 +1439,52 @@ export default class SetupWifiSteps extends Vue {
     return !['open', 'owe'].includes(n.security)
   }
 
+  // Keep the selection through a gap only when the same printer answers again.
+  @Watch('state.printer.fingerprint', { immediate: true })
+  onPrinter (printer?: string) {
+    if (!this.state || (printer && printer === this.lastPrinter)) return
+    this.lastPrinter = printer ?? ''
+    this.networks = []
+    this.cable = null
+    this.selected = null
+    this.clearPassword()
+  }
+
+  get wifiPrinter (): string | null {
+    return this.screen === 'S3' ? this.lastPrinter : null
+  }
+
+  @Watch('wifiPrinter', { immediate: true })
+  onWifiPrinter (printer: string | null) {
+    if (printer === null) this.scanId++
+    else this.scan(true)
+  }
+
   async scan (rescan: boolean) {
+    const id = ++this.scanId
     this.scanning = true
     this.scanError = null
-    try {
-      const result = await this.client.networks(rescan)
-      this.cable = result.ethernet?.carrier ? result.ethernet.address : null
-      if (!result.ok) {
-        this.scanError = `${this.name} couldn't scan for networks. Scan again.`
-        return
-      }
-      const security = this.selectedNetwork?.security ?? this.draftSecurity
-      this.networks = result.networks ?? []
-      const current = this.selectedNetwork
-      if (!current) this.showPassword = false
-      else if ((security && current.security !== security) || this.unusable(current)) {
-        this.selected = null
-        this.clearPassword()
-      }
-    } catch {
-      this.scanError = `${this.name} didn't answer the scan. Scan again.`
-    } finally {
-      this.scanning = false
-    }
-  }
+    const result = await this.client.networks(rescan).catch(() => null)
+    if (id !== this.scanId) return
+    this.scanning = false
+    this.cable = result?.ethernet?.carrier ? result.ethernet.address : null
+    if (!result) this.scanError = `${this.name} didn't answer the scan. Scan again.`
+    else if (!result.ok) this.scanError = `${this.name} couldn't scan for networks. Scan again.`
 
-  // A gap in the state says nothing about identity. Check the next answer even when the screen stays S3.
-  @Watch('state.printer.fingerprint')
-  onPrinter (fingerprint?: string) {
-    if (this.state && (!fingerprint || fingerprint !== this.draftPrinter)) this.clearPassword()
-  }
-
-  @Watch('password')
-  onPassword (value: string) {
-    if (!value) {
-      if (this.expiry !== null) window.clearTimeout(this.expiry)
-      this.expiry = null
-      this.draftSecurity = undefined
-    } else if (this.expiry === null) {
-      this.draftSecurity = this.selectedNetwork?.security
-      this.draftPrinter = this.state?.printer.fingerprint ?? ''
-      this.expiry = window.setTimeout(this.clearPassword, 10 * 60 * 1000)
+    if (this.selectedNetwork) this.selectedSecurity = this.selectedNetwork.security
+    this.networks = result?.ok ? result.networks ?? [] : []
+    const current = this.selectedNetwork
+    if (!current) this.showPassword = false
+    else if ((this.selectedSecurity && current.security !== this.selectedSecurity) || this.unusable(current)) {
+      this.selected = null
+      this.clearPassword()
     }
   }
 
   @Watch('client')
   private clearPassword () {
     this.generation++
-    this.onPassword('')
+    this.selectedSecurity = undefined
     this.password = ''
     this.passwordError = null
     this.showPassword = false

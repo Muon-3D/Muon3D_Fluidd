@@ -34,6 +34,18 @@ describe('TypeOnPhone', () => {
   beforeEach(() => { vi.useFakeTimers(); printer.keyboard = kb; printer.texts = [] })
   afterEach(() => { vi.useRealTimers(); hide(false) })
 
+  it('names the eye for its current action', async () => {
+    const w = await mount()
+    const eye = w.get('[data-tid=type-eye]')
+    const name = () => eye.attributes('aria-label') ?? eye.text()
+    expect(name()).toBe('app.muon.type.show')
+    await eye.trigger('click')
+    expect(name()).toBe('app.muon.type.hide')
+    await eye.trigger('click')
+    expect(name()).toBe('app.muon.type.show')
+    w.destroy()
+  })
+
   it('uses a neutral masked input, labels both states and empties it before page caching', async () => {
     const w = await mount()
     const input = w.get('[data-tid=type-input]')

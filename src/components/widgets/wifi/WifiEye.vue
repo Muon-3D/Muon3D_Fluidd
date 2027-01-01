@@ -1,7 +1,7 @@
 <template>
   <button
     type="button"
-    aria-label="Show password"
+    :aria-label="$slots.default ? undefined : 'Show password'"
     :aria-pressed="value ? 'true' : 'false'"
     @mousedown.prevent
     @click.stop="$emit('input', !value)"

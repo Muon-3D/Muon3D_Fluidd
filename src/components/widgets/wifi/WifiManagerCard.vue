@@ -853,6 +853,7 @@ export default class WifiManagerCard extends Vue {
 
   @Watch('locked')
   onLockChanged () {
+    if (this.locked) this.clearJoin()
     this.stopPolling()
     this.openDevice()
   }
@@ -895,9 +896,7 @@ export default class WifiManagerCard extends Vue {
     // A join sent to the last printer is nobody's now: this card is for the new one, which is scanned and polled again.
     this.joining = false
     this.joinCheck = null
-    this.plainAsk = null
-    this.showPasswordDialog = false
-    this.showManualDialog = false
+    this.clearJoin()
     this.stopPolling()
     this.openDevice()
   }
@@ -1002,15 +1001,19 @@ export default class WifiManagerCard extends Vue {
     }
   }
 
+  private clearJoin () {
+    this.pageGeneration++
+    this.showWarningDialog = false
+    this.showManualDialog = false
+    this.showPasswordDialog = false
+    this.password = ''
+    this.showKey = false
+    this.plainAsk = null
+  }
+
   // Lifecycle
   mounted () {
-    watchKeyField(this, this.onVisibilityChange, () => {
-      this.pageGeneration++
-      this.showPasswordDialog = false
-      this.password = ''
-      this.showKey = false
-      this.plainAsk = null
-    })
+    watchKeyField(this, this.onVisibilityChange, this.clearJoin)
     this.openDevice()
     if (!this.notSetUp && this.joinRule === undefined) refreshGatePermissions(this.remote)
   }
