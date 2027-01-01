@@ -1252,7 +1252,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Puts the question into the page; the safe answer has the focus. */
   inlineQuestion (text: string, options: { title: string, buttonTrueText: string, buttonFalseText?: string, danger?: boolean }): Promise<boolean> {
     return new Promise(resolve => {
-      this.questionSheet = !!this.isMobileViewport || !!window.matchMedia?.('(any-pointer: coarse) and (max-width: 1024px)').matches
+      // While it cools for a shut down the question stays in the card: nothing may lie over "Keep it on".
+      this.questionSheet = !this.cooling && (!!this.isMobileViewport || !!window.matchMedia?.('(any-pointer: coarse) and (max-width: 1024px)').matches)
       this.question = { title: options.title, text, yes: options.buttonTrueText, no: options.buttonFalseText ?? 'Cancel', danger: !!options.danger }
       this.answerer = resolve
       this.shownAt = performance.now()
@@ -1287,6 +1288,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       }
     })
   }
+
+  get cooling () { return Object.values(this.runs).some(run => run?.phase === 'cooling') }
 
   onYesDown (press: PointerEvent) {
     if (!this.questionSheet) return

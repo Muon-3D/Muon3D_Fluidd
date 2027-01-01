@@ -231,6 +231,20 @@ describe('where the System question is answered', () => {
     page.destroy()
   })
 
+  it('stays in the card while the printer cools for a shut down: nothing lies over "Keep it on"', async () => {
+    const { vm, answer, page } = setup()
+    vm.answerQuestion(false)
+    await answer
+    vm.$set(vm.runs, 'shutdown', { phase: 'cooling', title: 'Cooling the hotend: 210 °C', line: '', startedAt: 0 })
+    const second = ask(vm)
+    await tick(300)
+    expect(sheet()).toBeNull()
+    expect(page.element.contains(question())).toBe(true)
+    vm.answerQuestion(false)
+    expect(await second).toBe(false)
+    page.destroy()
+  })
+
   it('waits until the command search has closed', async () => {
     const search = document.body.appendChild(document.createElement('div'))
     search.className = 'v-dialog__content--active'
