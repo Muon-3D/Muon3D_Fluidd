@@ -7,6 +7,8 @@
  * stopping the update. The printer's answers are laid per test by
  * usePrinter and page.route, so nothing here changes the shared mock.
  */
+import type { Page } from '@playwright/test'
+import { headerStop, stopOnTop } from './stop-press'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 import { BOXWOOD_STAGED } from '../../src/services/updates/__tests__/fixtures/boxwood-staged'
@@ -81,12 +83,14 @@ const klipperRow = (page: import('@playwright/test').Page, tid: string) => ({
   }
 })
 
-/** The question in the restart card (KAN-15200): not a dialog over the page. */
+/** The same question in the restart card or in the sheet. */
 const dialog = (page: import('@playwright/test').Page) => page.getByTestId('system-question')
 /** The yes takes nothing for 600 ms after the question appears. */
 const ok = async (page: import('@playwright/test').Page) => {
-  await page.waitForTimeout(700)
-  await page.getByTestId('system-question-yes').click()
+  const yes = page.getByTestId('system-question-yes')
+  await yes.scrollIntoViewIfNeeded()
+  await expect(yes).toHaveAttribute('aria-disabled', 'false')
+  await yes.click()
 }
 const cancel = async (page: import('@playwright/test').Page) => {
   await page.getByTestId('system-question-no').click()
@@ -430,6 +434,12 @@ test.describe('System', () => {
         await page.mouse.click(...spot)
         await page.waitForTimeout(200)
         await page.mouse.click(...spot)
+        // A second press outside the sheet cancels. Only a fresh press can ask again.
+        if (width < 600) {
+          await settle(page)
+          expect(sent(printer)).toEqual([])
+          if (!await dialog(page).count()) await restart.click()
+        }
         await expect(dialog(page)).toBeVisible()
         expect(sent(printer)).toEqual([])
 
@@ -456,6 +466,7 @@ test.describe('System', () => {
       await expect(dialog(page)).toHaveCount(0)
       await restart.click()
       await expect(page.getByTestId('system-question-no')).toBeFocused()
+      await expect(yes).toHaveAttribute('aria-disabled', 'false')
       const place = await middle(yes)
       await cancel(page)
       await expect(dialog(page)).toHaveCount(0)
@@ -472,6 +483,10 @@ test.describe('System', () => {
         }, true)
       })
       await page.mouse.click(...await middle(restart))
+      if (width < 600) {
+        await waitForSheet(page)
+        await page.evaluate(() => { (window as any).__seen.shown = performance.now() })
+      }
       await page.waitForTimeout(200)
       await page.mouse.click(...place)
       const seen = await page.evaluate(() => (window as any).__seen)
@@ -502,7 +517,7 @@ test.describe('System', () => {
           await expect(page.getByTestId('system-question-no')).toBeFocused()
           // The same view both times, with room below the question for what comes after it.
           await page.getByTestId('system-restart').evaluate(card => card.scrollIntoView({ block: 'start', behavior: 'instant' }))
-          await settle(page)
+          await expect(page.getByTestId('system-question-yes')).toHaveAttribute('aria-disabled', 'false')
           return middle('system-question-yes')
         }
         // Once to learn where "Shut down now" will lie, then called off.
@@ -516,14 +531,16 @@ test.describe('System', () => {
         const yes = await ask()
         await page.evaluate(() => {
           const on: Array<string | undefined> = (window as any).__on = []
-          window.addEventListener('click', event => { on.push((event.target as HTMLElement).closest<HTMLElement>('[data-tid]')?.dataset.tid) }, true)
+          document.addEventListener('click', event => { on.push((event.target as HTMLElement).closest<HTMLElement>('[data-tid]')?.dataset.tid) }, true)
         })
         await page.mouse.click(...yes)
         await page.waitForTimeout(200)
         await page.mouse.click(...(where === 'at the same place' ? yes : now))
         const on = await page.evaluate(() => (window as any).__on)
         expect(on[0]).toBe('system-question-yes')
-        if (where !== 'at the same place') expect(on[1]).toBe('system-shutdown-now')
+        // Under the sheet nothing takes the second press. In the card it reaches the button, which takes none so soon.
+        if (width < 600) expect(on).toHaveLength(1)
+        else if (where !== 'at the same place') expect(on[1]).toBe('system-shutdown-now')
         await page.waitForTimeout(1500)
         expect(sent(printer)).toEqual([])
         await expect(dialog(page)).toHaveCount(0)
@@ -678,7 +695,10 @@ test.describe('System', () => {
     await expect(no).toBeFocused()
     await expect.poll(inReach).toBe(true)
     await page.waitForTimeout(700)
-    await page.getByTestId('system-shutdown').click()
+    // A request from elsewhere can still arrive while the sheet blocks the rows.
+    const shutdown = page.getByTestId('system-shutdown')
+    if (await page.locator('.sys-question-sheet').count()) await shutdown.dispatchEvent('click')
+    else await shutdown.click()
     await expect(page.getByText('Answer the question first.')).toBeVisible()
     await expect(no).toBeFocused()
     await cancel(page)
@@ -702,7 +722,10 @@ test.describe('System', () => {
       await page.getByTestId('system-shutdown').evaluate(button => window.scrollBy(0, button.getBoundingClientRect().bottom - window.innerHeight + 90))
       await page.getByTestId('system-shutdown').click()
       await expect(page.getByTestId('system-question-no')).toBeFocused()
+      const sheet = await page.locator('.sys-question-sheet').count()
+      if (sheet) await dialog(page).evaluate(el => { el.scrollTop = el.scrollHeight })
       await expect.poll(() => clear(page, ['system-question-no', 'system-question-yes'])).toEqual([])
+      if (sheet) await dialog(page).evaluate(el => { el.scrollTop = 0 })
       // Where more text follows below the answers, a soft edge says so.
       const edge = () => page.locator('.sys__ask-acts').evaluate(el => getComputedStyle(el, '::before').backgroundImage)
       const tall = await dialog(page).evaluate(q => {
@@ -710,7 +733,7 @@ test.describe('System', () => {
         const room = window.innerHeight - document.querySelector('.app-header')!.getBoundingClientRect().bottom - (bar?.height ? window.innerHeight - bar.top : 0) - 16
         return (q as HTMLElement).offsetHeight > room
       })
-      await expect.poll(edge).toContain(tall ? 'linear-gradient' : 'none')
+      await expect.poll(edge).toContain(!sheet && tall ? 'linear-gradient' : 'none')
       // The title is under the top bar, not behind it; all of the question where it fits.
       const fits = await dialog(page).evaluate(q => (q as HTMLElement).offsetHeight < window.innerHeight - 160)
       await expect.poll(() => clear(page, fits ? ['system-question'] : [])).toEqual([])
@@ -727,7 +750,8 @@ test.describe('System', () => {
 
   for (const [asked, other] of [['system-shutdown', 'system-reboot'], ['system-reboot', 'system-shutdown']]) {
     test(`KAN-15200: a question scrolled partly away, a double press on ${other}: the second press is not its yes`, async ({ page, open }) => {
-      await page.setViewportSize({ width: 390, height: 844 })
+      // Scrolling a second row into the question's place is specific to the card.
+      await page.setViewportSize({ width: 1280, height: 844 })
       const printer = await system(page, PRINTING)
       await open('/system')
       await page.getByTestId(asked).click()
@@ -761,19 +785,14 @@ test.describe('System', () => {
     })
   }
 
-  test('KAN-15200: the window grows by 50 px under a question whose answers stick: a press right then is not its yes', async ({ page, open }) => {
+  test('KAN-15200: the window grows by 50 px under the sheet: a press right then is not its yes', async ({ page, open }) => {
     await page.setViewportSize({ width: 390, height: 600 })
     const printer = await system(page, PRINTING)
     await open('/system')
     await page.getByTestId('system-shutdown').click()
     await expect(page.getByTestId('system-question-no')).toBeFocused()
-    // Its end is below the screen, so the answers stick above the tab bar.
-    await page.getByTestId('system-question').evaluate(q => {
-      const bar = document.querySelector('.app-tab-bar__tabs')!.getBoundingClientRect()
-      window.scrollBy(0, q.getBoundingClientRect().bottom - bar.top - 150)
-    })
-    await settle(page)
     const yes = page.getByTestId('system-question-yes')
+    await expect(yes).toHaveAttribute('aria-disabled', 'false')
     const before = (await yes.boundingBox())!
     await page.setViewportSize({ width: 390, height: 650 })
     const after = (await yes.boundingBox())!
@@ -1282,12 +1301,46 @@ test.describe('Wi-Fi on a printer with MuonOS #492 (KAN-1799): panel-only routes
 })
 
 test.describe('System: power devices, Klipper and activity', () => {
-  async function withDevice (page: import('@playwright/test').Page) {
-    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD }, { components: ['power'] })
+  async function withDevice (page: Page, status = {}) {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COLD, ...status }, { components: ['power'] })
     printer.state.results['machine.system_info'] = SYSTEM_INFO
     printer.state.answers['machine.device_power.devices'] = { devices: [{ device: 'printer_psu', status: 'on', locked_while_printing: false, type: 'gpio' }] }
     for (const method of ['machine.device_power.on', 'machine.device_power.off', 'printer.restart', 'printer.firmware_restart']) printer.state.answers[method] = 'ok'
     return printer
+  }
+
+  for (const answer of ['no', 'yes']) {
+    test(`a second tap on ${answer} cannot switch off the printer underneath`, async ({ page, open, hasTouch }) => {
+      await page.setViewportSize({ width: 320, height: 568 })
+      const printer = await withDevice(page, PRINTING)
+      printer.state.answers['machine.reboot'] = 'ok'
+      await open('/system')
+      await page.getByTestId('system-reboot').click()
+      await waitForSheet(page)
+      const button = page.getByTestId(`system-question-${answer}`)
+      await button.scrollIntoViewIfNeeded()
+      await expect(page.getByTestId('system-question-yes')).toHaveAttribute('aria-disabled', 'false')
+      const b = (await button.boundingBox())!
+      const x = b.x + b.width - 28
+      const y = b.y + b.height / 2
+      const power = page.getByRole('switch', { name: 'printer_psu' })
+      await power.evaluate((el, { x, y }) => {
+        Object.assign(el.style, { position: 'fixed', left: x - 22 + 'px', top: y - 13 + 'px' })
+      }, { x, y })
+      expect(await button.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), { x, y })).toBe(true)
+      const press = () => hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y)
+      await press()
+      await page.waitForTimeout(200)
+      await press()
+      await settle(page)
+      await expect(dialog(page)).toHaveCount(0)
+      expect(printer.called('machine.device_power.off')).toEqual([])
+      expect(sent(printer)).toEqual(answer === 'yes' ? ['machine.reboot'] : [])
+      expect(printer.called('printer.print.cancel')).toEqual([])
+      // The switch really is there and accepts a later press.
+      await press()
+      await expect.poll(() => printer.called('machine.device_power.off')).toHaveLength(1)
+    })
   }
 
   test('a power device switches at once when the setting is off, as it did', async ({ page, open }) => {
@@ -1408,4 +1461,225 @@ test('System points to Updates for software versions and installing updates', as
   await link.click()
   await expect(page).toHaveURL(/\/settings#versions$/)
   await expect(page.getByTestId('page-title')).toHaveText('Updates')
+})
+
+async function waitForSheet (page: Page) {
+  const sheet = page.locator('.v-bottom-sheet.sys-question-sheet.v-dialog--active')
+  await expect(sheet).toBeVisible()
+  await sheet.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await Promise.all(el.getAnimations().map(a => a.finished))
+  })
+}
+
+test.describe('System question on phones, tablets and computers', () => {
+  for (const [width, height] of [[320, 568], [390, 844], [844, 390], [820, 1180], [1280, 800]]) {
+    test(`placement, Stop and retry on landing at ${width}x${height}`, async ({ page, open, hasTouch }) => {
+      await page.setViewportSize({ width, height })
+      const printer = await system(page, PRINTING)
+      printer.state.dropOn['printer.emergency_stop'] = true
+      await page.route('**/printer/emergency_stop*', route => route.abort())
+      await open('/system')
+      const sheet = width < 600 || (hasTouch && width <= 1024)
+      const ask = async () => {
+        await page.getByTestId('system-reboot').click()
+        await expect(dialog(page)).toContainText('M1_bracket')
+        if (sheet) await waitForSheet(page)
+        else await expect(page.getByTestId('system-restart').getByRole('alertdialog')).toBeInViewport()
+        await expect.poll(() => stopOnTop(page)).toBe(true)
+      }
+
+      await ask()
+      if (sheet) {
+        await expect(page.locator('.sys__grip')).toHaveAttribute('aria-hidden', 'true')
+        await dialog(page).evaluate(el => { el.scrollTop = el.scrollHeight })
+        const no = (await page.getByTestId('system-question-no').boundingBox())!
+        const yes = (await page.getByTestId('system-question-yes').boundingBox())!
+        expect(Math.min(no.height, yes.height)).toBeGreaterThanOrEqual(46)
+        if (width > height) expect(no.x + no.width).toBeLessThan(yes.x)
+        else expect(no.y + no.height).toBeLessThan(yes.y)
+        const tabs = page.locator('.app-tab-bar__tabs')
+        const bottom = await tabs.count() ? (await tabs.boundingBox())!.y : height
+        const q = (await dialog(page).boundingBox())!
+        expect(q.y + q.height).toBeCloseTo(bottom, 0)
+        expect(yes.y + yes.height).toBeLessThanOrEqual(bottom)
+      } else {
+        await expect(page.locator('.sys__grip')).toHaveCount(0)
+      }
+
+      const client = hasTouch ? await page.context().newCDPSession(page) : null
+      const stops = () => printer.called('printer.emergency_stop').length
+      const press = async (button: ReturnType<typeof headerStop>) => {
+        const { x, y } = await button.evaluate(el => {
+          const r = el.getBoundingClientRect()
+          const x = r.left + r.width / 2
+          const y = r.top + r.height / 2
+          if (!el.contains(document.elementFromPoint(x, y))) throw new Error('Stop control is covered')
+          return { x, y }
+        })
+        await expect(dialog(page)).toBeVisible()
+        const before = stops()
+        if (client) await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        else {
+          await page.mouse.move(x, y)
+          await page.mouse.down()
+        }
+        // The mock has received a stop before the finger or mouse button lifts.
+        await expect.poll(stops, { timeout: 1000 }).toBeGreaterThan(before)
+        if (client) await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        else await page.mouse.up()
+      }
+
+      await press(headerStop(page))
+      const retry = page.getByTestId('stop-try-again')
+      await expect(retry).toBeVisible({ timeout: 15000 })
+      // A stop outside the sheet may also dismiss it. Ask again with the failed notice still present.
+      if (!await dialog(page).count()) await ask()
+      await expect.poll(() => stopOnTop(page)).toBe(true)
+      await press(retry)
+      await expect(retry).toBeVisible({ timeout: 15000 })
+      if (!await dialog(page).count()) await ask()
+      await press(headerStop(page))
+      expect(sent(printer)).toEqual([])
+      expect(printer.called('printer.print.cancel')).toEqual([])
+    })
+  }
+
+  test('Escape, grip, outside tap and browser Back all leave the print running', async ({ page, open, hasTouch }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const printer = await system(page, PRINTING)
+    await open('/console')
+    const previous = page.url()
+    await page.evaluate(async () => {
+      const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
+      await router.push(location.pathname.replace(/console$/, 'system'))
+    })
+    for (const way of ['Escape', 'grip', 'outside', 'Back']) {
+      await settle(page)
+      await page.getByTestId('system-shutdown').click()
+      await waitForSheet(page)
+      if (way === 'Escape') await page.keyboard.press('Escape')
+      if (way === 'grip') await page.locator('.sys__grip').click()
+      if (way === 'outside') {
+        // Below the note that says once that the page is saved on this device.
+        if (hasTouch) await page.touchscreen.tap(60, 200)
+        else await page.mouse.click(60, 200)
+      }
+      if (way === 'Back') await page.goBack()
+      await expect(dialog(page)).toHaveCount(0)
+      expect(sent(printer)).toEqual([])
+      expect(printer.called('printer.print.cancel')).toEqual([])
+    }
+    await expect(page).toHaveURL(previous)
+    await expect(page.locator('.v-overlay--active')).toHaveCount(0)
+  })
+
+  test('a double tap on Restart during the slide is never a yes', async ({ page, open, hasTouch }) => {
+    test.skip(!hasTouch, 'touch input')
+    await page.setViewportSize({ width: 390, height: 844 })
+    const printer = await system(page, PRINTING)
+    await open('/system')
+    const restart = page.getByTestId('system-reboot')
+    await expect(restart).toBeVisible()
+    const b = (await restart.boundingBox())!
+    const tap = () => page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+    await tap()
+    await expect(dialog(page)).toBeAttached()
+    await page.waitForTimeout(150)
+    await tap()
+    await settle(page)
+    expect(sent(printer)).toEqual([])
+    expect(printer.called('printer.print.cancel')).toEqual([])
+  })
+
+  test('from Services, the question follows a change of width and the menu stays behind it', async ({ page, open, hasTouch }) => {
+    const narrow = hasTouch ? { width: 820, height: 1180 } : { width: 390, height: 844 }
+    await page.setViewportSize(narrow)
+    const printer = await system(page, PRINTING)
+    const info = SYSTEM_INFO.system_info
+    printer.state.results['machine.system_info'] = {
+      system_info: {
+        ...info,
+        available_services: [...info.available_services, 'crowsnest'],
+        instance_ids: { ...info.instance_ids, crowsnest: 'crowsnest' },
+        service_state: { ...info.service_state, crowsnest: { active_state: 'active', sub_state: 'running' } }
+      }
+    }
+    await open('/system')
+    const yes = page.getByTestId('system-question-yes')
+    await page.getByTestId('system-svc-menu-klipper').click()
+    await page.getByTestId('system-svc-restart-klipper').click()
+    await waitForSheet(page)
+    await expect(page.getByTestId('system-svc-items-klipper')).toBeHidden()
+    const words = await dialog(page).innerText()
+    expect(words).toContain('Restart klipper')
+    await expect(yes).toHaveAttribute('aria-disabled', 'false')
+    // Widened and back: the same question, in the same sheet.
+    for (const size of [{ width: 1280, height: 800 }, narrow]) {
+      await page.setViewportSize(size)
+      await expect(page.locator('.v-bottom-sheet').getByRole('alertdialog')).toBeInViewport()
+      expect(await dialog(page).innerText()).toBe(words)
+      await expect(yes).toHaveAttribute('aria-disabled', 'false')
+    }
+    await cancel(page)
+    await page.getByTestId('system-svc-menu-crowsnest').click()
+    const stop = page.getByTestId('system-svc-stop-crowsnest')
+    await expect(stop).toBeVisible()
+    const b = (await stop.boundingBox())!
+    await stop.click()
+    await expect(dialog(page)).toContainText('Stop crowsnest?')
+    await expect(stop).toBeHidden()
+    await waitForSheet(page)
+    // The next tap where the service menu stood may close the sheet, never confirm it.
+    if (hasTouch) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+    else await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+    await settle(page)
+    expect(sent(printer)).toEqual([])
+    expect(printer.called('printer.print.cancel')).toEqual([])
+  })
+
+  test('the upload, reload and hotspot controls cannot take taps on the answers', async ({ page, open }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await system(page, PRINTING)
+    await page.route('**/server/aux/wifi/ap/stations', route => route.fulfill({ json: { up: true, count: 2, auto_off_at: null } }))
+    await open('/system')
+    await page.getByTestId('system-reboot').click()
+    await waitForSheet(page)
+    await page.evaluate(async () => {
+      const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+      store.state.files.uploads = [{ filepath: 'part.gcode', percent: 42, loaded: 420, size: 1000 }]
+      const { pageLoads } = await import(/* @vite-ignore */ ['', 'src', 'services', 'control', 'leave-page.ts'].join('/'))
+      pageLoads.missed++
+    })
+    for (const id of ['upload-progress', 'needs-refresh', 'hotspot-count']) {
+      await expect(page.getByTestId(id)).toBeVisible()
+    }
+    for (const answer of ['no', 'yes']) {
+      expect(await page.getByTestId(`system-question-${answer}`).evaluate(el => {
+        const b = el.getBoundingClientRect()
+        return [b.x + 16, b.right - 16].every(x => el.contains(document.elementFromPoint(x, b.bottom - 8)))
+      })).toBe(true)
+    }
+  })
+
+  test('large text on a short screen scrolls from a readable line to both answers', async ({ page, open }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await system(page, { ...PRINTING, ...HOT })
+    await open('/system')
+    await expect(page.locator('.m3-toast')).toHaveCount(0, { timeout: 20_000 })
+    await page.getByTestId('system-shutdown').click()
+    await waitForSheet(page)
+    await page.setViewportSize({ width: 280, height: 240 })
+    await page.addStyleTag({ content: '.sys__ask h3, .sys__ask p, .sys__ask button { font-size: 2rem !important; line-height: 1.3 !important }' })
+    for (const selector of ['#system-question-text', '[data-tid=system-question-no]', '[data-tid=system-question-yes]']) {
+      await expect.poll(() => page.locator(selector).evaluate(el => {
+        const panel = el.closest<HTMLElement>('[role=alertdialog]')!
+        panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top - 4
+        const b = el.getBoundingClientRect()
+        const r = panel.getBoundingClientRect()
+        return panel.scrollWidth <= panel.clientWidth && b.top >= r.top && b.top + parseFloat(getComputedStyle(el).lineHeight) <= r.bottom &&
+          el.contains(document.elementFromPoint(b.left + 20, b.top + 20))
+      })).toBe(true)
+    }
+  })
 })
