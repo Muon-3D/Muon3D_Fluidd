@@ -243,6 +243,26 @@ for (const width of [390, 560, 1100, 1280]) {
   })
 }
 
+for (const width of [390, 1120, 1280]) {
+  test(`on Overview a number that ends leaves its tile as high as it was at ${width}px`, async ({ page, open }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const printer = await usePrinter(page, idle(), { ticks: false, database: true })
+    await open('/')
+    const tile = page.locator('[data-tile="hotend"]')
+    const field = tile.getByRole('textbox', { name: 'Hotend target' })
+    await field.fill('215')
+    await page.waitForTimeout(700)
+    const height = () => tile.evaluate(el => (el as HTMLElement).offsetHeight)
+    const typing = await height()
+    await field.blur()
+    await expect(tile.getByTestId('number-discard')).toBeVisible()
+    expect(await height()).toBe(typing)
+    printer.report({ extruder: { temperature: 204, target: 220 } })
+    await expect(tile.getByTestId('number-actions')).toContainText('Not sent: the printer changed.')
+    expect(await height()).toBe(typing)
+  })
+}
+
 for (const action of ['number-send', 'number-discard']) {
   test(`a double tap on ${action} cannot move the head when the pad moves up`, async ({ page, open, isMobile }) => {
     const printer = await usePrinter(page, idle(), { ticks: false, database: true })

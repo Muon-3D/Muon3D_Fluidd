@@ -109,6 +109,9 @@ export default class NumberField extends Vue {
     return { min: panel.axisMin[i], max: panel.axisMax[i] }
   }
 
+  /** With its number: on a phone the field itself can lie under the top bar once the number pad has closed. */
+  get unsent () { return `${(this.draft ?? '').trim()} ${this.axis ? 'mm' : '°C'} · ${this.words.pending}` }
+
   get notice () {
     const { pending, changed } = this.words
     return this.why ? `${pending.charAt(0).toLocaleUpperCase()}${pending.slice(1)}: ${this.why}` : changed

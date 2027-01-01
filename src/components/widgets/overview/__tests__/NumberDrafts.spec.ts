@@ -99,7 +99,7 @@ describe.each(cases)('$name draft', ({ component, name, selector, command, live 
     await Vue.nextTick()
     expect(sent()).toEqual([])
     expect(el.value).toBe('70')
-    expect(w.get('.number-actions strong').text()).toBe('not sent')
+    expect(w.get('.number-actions strong').text()).toBe(`70 ${axis ? 'mm' : '°C'} · not sent`)
     expect(w.get(tick).element.nextElementSibling).toBe(w.get(discard).element)
     w.destroy()
     expect(sent()).toEqual([])

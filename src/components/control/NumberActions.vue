@@ -2,6 +2,7 @@
   <span
     class="number-actions"
     :class="{ 'number-actions--notice': !field.open }"
+    :style="{ minHeight: kept ? kept + 'px' : undefined }"
     :data-axis="field.axis"
     data-tid="number-actions"
     @keydown.esc.stop.prevent="field.cancel()"
@@ -27,7 +28,7 @@
         <strong
           :class="{ 'number-actions__kept': !field.pending }"
           role="status"
-        >{{ field.words.pending }}</strong>
+        >{{ field.unsent }}</strong>
         <span>{{ field.now }}</span>
       </template>
     </span>
@@ -69,6 +70,9 @@ import type NumberField from './NumberField.vue'
 export default class NumberActions extends Vue {
   @Prop(Object) readonly field!: NumberField
 
+  /** How high it was as its number ended: the notice takes that room, so nothing below it moves. */
+  kept = 0
+
   press (send: boolean) {
     const place = this.$el.getBoundingClientRect()
     if (send) this.field.commit()
@@ -80,6 +84,8 @@ export default class NumberActions extends Vue {
 
   @Watch('field.open')
   reveal () {
+    // Before the page is drawn anew.
+    this.kept = this.field.open ? 0 : (this.$el as HTMLElement).offsetHeight
     if (!this.field.open) return
     this.$nextTick(() => {
       const el = this.$el as HTMLElement
@@ -93,7 +99,7 @@ export default class NumberActions extends Vue {
 
 <style scoped lang="scss">
 .number-actions {
-  display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; align-items: center; column-gap: 4px;
+  box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; align-items: center; column-gap: 4px;
   width: min(100%, 248px); margin: 10px 0 0 auto; padding: 4px 5px 4px 16px; scroll-margin-block: 72px 80px;
   border: 1px solid var(--m3d-border); border-radius: 28px;
   background: var(--m3d-glass-thick, var(--m3d-raised)); backdrop-filter: var(--m3d-glass-filter, blur(20px));
