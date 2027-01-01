@@ -37,49 +37,66 @@
           <frame-icon name="refresh" />
           <h2>Restart or stop</h2>
         </header>
-        <!-- In the page, never an overlay: the emergency stop stays in reach while a question stands. -->
-        <div
-          v-if="question"
-          ref="ask"
-          class="sys__ask"
-          :class="{ 'sys__ask--tall': questionTall }"
-          role="alertdialog"
-          aria-labelledby="system-question-title"
-          aria-describedby="system-question-text"
-          data-tid="system-question"
+        <component
+          :is="questionSheet ? 'v-bottom-sheet' : 'inline-question'"
+          :value="!!question"
+          scrollable
+          content-class="sys-question-sheet"
+          @input="!$event && answerQuestion(false)"
         >
-          <h3 id="system-question-title">
-            {{ question.title }}
-          </h3>
-          <p id="system-question-text">
-            {{ question.text }}
-          </p>
-          <div class="sys__ask-acts">
-            <button
-              ref="safeAnswer"
-              type="button"
-              class="cbtn cbtn--sm"
-              autofocus
-              data-tid="system-question-no"
+          <div
+            v-if="question"
+            ref="ask"
+            class="sys__ask"
+            :class="{ 'sys__ask--tall': !questionSheet && questionTall }"
+            role="alertdialog"
+            aria-labelledby="system-question-title"
+            aria-describedby="system-question-text"
+            data-tid="system-question"
+          >
+            <div
+              v-if="questionSheet"
+              class="sys__grip"
+              aria-hidden="true"
               @click="answerQuestion(false)"
-            >
-              {{ question.no }}
-            </button>
-            <button
-              ref="yesButton"
-              type="button"
-              class="cbtn cbtn--sm"
-              :class="{ 'cbtn--danger': question.danger, 'sys__yes--waits': !yesReady }"
-              :aria-disabled="yesReady ? 'false' : 'true'"
-              data-tid="system-question-yes"
-              @click="answerQuestion(true, $event)"
-              @keydown.enter="onYesKey"
-              @keydown.space="onYesKey"
-            >
-              {{ question.yes }}
-            </button>
+            />
+            <h3 id="system-question-title">
+              <frame-icon
+                v-if="questionSheet"
+                name="alert"
+              />
+              {{ question.title }}
+            </h3>
+            <p id="system-question-text">
+              {{ question.text }}
+            </p>
+            <div class="sys__ask-acts">
+              <button
+                ref="safeAnswer"
+                type="button"
+                class="cbtn cbtn--sm"
+                autofocus
+                data-tid="system-question-no"
+                @click="answerQuestion(false)"
+              >
+                {{ question.no }}
+              </button>
+              <button
+                ref="yesButton"
+                type="button"
+                class="cbtn cbtn--sm"
+                :class="{ 'cbtn--danger': question.danger, 'sys__yes--waits': !yesReady }"
+                :aria-disabled="yesReady ? 'false' : 'true'"
+                data-tid="system-question-yes"
+                @click="answerQuestion(true, $event)"
+                @keydown.enter="onYesKey"
+                @keydown.space="onYesKey"
+              >
+                {{ question.yes }}
+              </button>
+            </div>
           </div>
-        </div>
+        </component>
         <!-- Over the page, so that no row moves; it takes no press. -->
         <p
           v-if="checking"
@@ -687,6 +704,9 @@
 </template>
 
 <script lang="ts">
+import type { FunctionalComponentOptions } from 'vue'
+import { VBottomSheet } from 'vuetify/lib'
+import { dropNumberPress } from '@/services/control/second-press'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import type VueRouter from 'vue-router'
 import type { NavigationGuardNext, Route } from 'vue-router'
@@ -746,6 +766,12 @@ function serviceLook (name: string): { icon: string, line: string } {
   return { icon: 'code', line: '' }
 }
 
+// In the card the question remains a direct child, with no wrapper.
+const InlineQuestion: FunctionalComponentOptions = {
+  functional: true,
+  render: (_, { children }) => children[0]
+}
+
 const watchedRouters = new WeakSet<object>()
 /** How often the yes of an open question is looked at (KAN-15204). */
 const YES_LOOK_MS = 100
@@ -766,7 +792,7 @@ interface CoolingWait { target: string, name: string, shutdowns: number, print: 
  * power devices, and how busy Klipper, Moonraker and each board have been.
  * Reboot and Shut down are red pills at the top and each asks to confirm.
  */
-@Component({ components: { ToggleSwitch, TonePill, PeripheralsDialog, RolloverLogsDialog, McuInformationDialog } })
+@Component({ components: { InlineQuestion, VBottomSheet, ToggleSwitch, TonePill, PeripheralsDialog, RolloverLogsDialog, McuInformationDialog } })
 export default class System extends Mixins(OverviewMixin, ServicesMixin, BrowserMixin) {
   devicesOpen = false
   rolloverOpen = false
@@ -783,7 +809,26 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The printer a shut down went to, since the question about leaving was asked. */
   sentTo: string | null = null
 
-  /** The question that stands in the restart card, one at a time. */
+  readonly tablet = window.matchMedia?.('(any-pointer: coarse) and (max-width: 1024px)')
+  touchTablet = this.tablet?.matches ?? false
+
+  readTablet () {
+    this.touchTablet = !!this.tablet?.matches
+  }
+
+  get questionSheet () {
+    return this.isMobileViewport || this.touchTablet
+  }
+
+  @Watch('questionSheet')
+  onQuestionPlaceChanged () {
+    if (!this.question) return
+    this.yesReady = false
+    this.yesMovedAt = performance.now()
+    this.$nextTick(this.showQuestion)
+  }
+
+  /** One question at a time. */
   question: { title: string, text: string, yes: string, no: string, danger: boolean } | null = null
   answerer: ((yes: boolean) => void) | null = null
   /** The printer that question is about, by which way it was reached, and the wait it is to cut short, if it is about one. */
@@ -823,6 +868,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   yesAt = 0
 
   beforeDestroy () {
+    this.tablet?.removeEventListener?.('change', this.readTablet)
     this.closed = true
     // Left by hand, or taken down for another printer or with this one lost: a question never goes without a word.
     this.callOffQuestion(this.questionAbout.way !== this.way
@@ -865,6 +911,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Moonraker reports the disk's use with a folder's listing; the G-code folder's is cheap. */
   mounted () {
+    this.tablet?.addEventListener?.('change', this.readTablet)
     this.watchNavigation(this.$router)
     this.endWaitsOnStop()
     window.addEventListener('beforeunload', this.onBeforeUnload)
@@ -1061,8 +1108,14 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** The safe answer gets the focus; then the whole question is brought into view. */
   showQuestion () {
-    (this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus({ preventScroll: true })
-    this.intoView(this.$refs.ask as HTMLElement | undefined)
+    const focus = () => (this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus({ preventScroll: true })
+    if (this.questionSheet) {
+      this.measureQuestion()
+      this.$nextTick(focus)
+    } else {
+      focus()
+      this.intoView(this.$refs.ask as HTMLElement | undefined)
+    }
     this.lookAtYes()
   }
 
@@ -1072,8 +1125,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
    * the look of a press is not a move.
    */
   lookAtYes () {
-    const box = this.question ? (this.$refs.yesButton as HTMLElement | undefined)?.getBoundingClientRect?.() : undefined
+    const button = this.$refs.yesButton as HTMLElement | undefined
+    const box = this.question ? button?.getBoundingClientRect?.() : undefined
     if (!box) return
+    // Even the last few pixels of the slide count. Start the wait at the first still position.
+    if (this.questionSheet && button?.closest('.bottom-sheet-transition-enter-active, .dialog-bottom-transition-enter-active')) {
+      this.yesPlace = null
+      this.yesMovedAt = performance.now()
+      this.yesReady = false
+      return
+    }
+    if (this.questionSheet && !this.yesPlace) this.yesMovedAt = performance.now()
     const view = window.visualViewport
     const at = { x: box.left + box.width / 2 - (view?.offsetLeft ?? 0), y: box.top + box.height / 2 - (view?.offsetTop ?? 0) }
     // Against where it was when the wait last started, not at the last look: small steps add up.
@@ -1154,8 +1216,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const bottom = tabs?.height ? height - tabs.top : 0
     el.style.scrollMarginTop = `${top + 8}px`
     el.style.scrollMarginBottom = `${bottom + 8}px`
-    // A question's answers stick here while the rest of it is further down.
-    el.style.setProperty('--sys-bar', `${bottom}px`)
+    // Reserve the measured tabs below the sheet, or below the sticky answers in the card.
+    const surface = this.questionSheet ? el.closest<HTMLElement>('.sys-question-sheet') ?? el : el
+    surface.style.setProperty('--sys-bar', `${bottom}px`)
     this.barsNow = `${top} ${bottom} ${window.innerWidth}`
     const tall = el.offsetHeight > height - top - bottom - 16
     if (el === this.$refs.ask) this.questionTall = tall
@@ -1245,6 +1308,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   answerQuestion (yes: boolean, press?: { timeStamp: number }) {
+    // The sheet lives outside the route that normally blocks a stale page's controls.
+    if (yes && this.questionSheet && this.$el.closest('.muon-stale')) {
+      return this.callOffQuestion(RESTART_WORDS.unreachable(this.questionAbout.name))
+    }
     // A phone that wakes can press before the page has looked.
     if (yes && this.questionSlept()) return
     // It may have moved since the last look. A page back in view since the last look takes its fresh look now, and waits.
@@ -1261,6 +1328,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.yesAt = pressedAt
       this.yesOnWall = Date.now()
     }
+    // A second press of a double one on an answer does nothing to what lies under the sheet. Not when the page is left.
+    const sheet = this.questionSheet && this.question && !this.closed ? (this.$refs.ask as HTMLElement | undefined) : undefined
+    if (sheet) dropNumberPress(sheet.getBoundingClientRect())
     const answer = this.answerer
     this.answerer = null
     this.question = null
@@ -1279,7 +1349,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Esc is the safe answer, wherever the focus is. */
   onQuestionKey (event: KeyboardEvent) {
-    if (event.key !== 'Escape') return
+    if (this.questionSheet || event.key !== 'Escape') return
     event.preventDefault()
     this.answerQuestion(false)
   }
@@ -2831,6 +2901,71 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       .srow__act {
         margin-left: auto;
       }
+    }
+  }
+</style>
+
+<style lang="scss">
+  .v-dialog.v-bottom-sheet.sys-question-sheet {
+    margin-bottom: var(--sys-bar, 0px);
+    border-radius: 22px 22px 0 0 !important;
+
+    .sys__ask {
+      width: 100%;
+      --bars: calc(var(--muon-bar-height, 64px) + var(--sys-bar, 0px));
+      max-height: calc(100vh - var(--bars));
+      max-height: calc(100dvh - var(--bars));
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+      margin: 0;
+      padding: 0 5% 16px;
+      border: none;
+      border-radius: inherit;
+      color: var(--m3d-text);
+      background: var(--m3d-surface);
+    }
+
+    .sys__grip {
+      display: grid;
+      place-items: center;
+      height: 32px;
+      cursor: pointer;
+
+      &::before {
+        content: '';
+        width: 38px;
+        height: 4px;
+        border-radius: 4px;
+        background: var(--m3d-border-strong);
+      }
+    }
+
+    h3 { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 17px; }
+    .frame-icon { flex: none; color: var(--m3d-danger); }
+    p { font-size: 15px; }
+
+    .sys__ask-acts {
+      position: static;
+      padding: 12px 0 0;
+      flex-flow: column nowrap;
+      background: transparent;
+    }
+
+    .cbtn {
+      height: auto;
+      min-height: 46px;
+      min-width: 0;
+      padding: 8px 14px;
+      white-space: normal;
+      border-radius: 14px;
+      font-size: 15px;
+    }
+
+    .cbtn--danger { background: var(--m3d-danger); color: var(--m3d-surface) !important; }
+
+    @media (orientation: landscape) {
+      .sys__ask-acts { flex-direction: row; }
+      .cbtn { flex: 0 1 auto; min-width: min(180px, 45%); }
     }
   }
 </style>
