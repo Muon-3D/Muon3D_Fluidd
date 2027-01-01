@@ -39,7 +39,7 @@
         </header>
         <component
           :is="questionSheet ? 'v-bottom-sheet' : 'inline-question'"
-          :value="!!question"
+          :value="!!question && questionUp"
           scrollable
           content-class="sys-question-sheet"
           @input="!$event && answerQuestion(false)"
@@ -88,7 +88,8 @@
                 :class="{ 'cbtn--danger': question.danger, 'sys__yes--waits': !yesReady }"
                 :aria-disabled="yesReady ? 'false' : 'true'"
                 data-tid="system-question-yes"
-                @click="answerQuestion(true, $event)"
+                @pointerdown="onYesDown"
+                @click="onYesClick"
                 @keydown.enter="onYesKey"
                 @keydown.space="onYesKey"
               >
@@ -812,6 +813,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Chosen as the question opens and kept while it stands: a sheet on phones and tablets, else in the card. */
   questionSheet = false
+  /** The sheet comes a moment after its question: what it was asked from, like the command search, has closed by then. */
+  questionUp = false
+  /** The press now on the yes of the sheet began before the yes took one. */
+  yesEarly = false
 
   /** One question at a time. */
   question: { title: string, text: string, yes: string, no: string, danger: boolean } | null = null
@@ -1258,11 +1263,34 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.watchYesOften(true)
       this.questionLookAt = Date.now()
       this.questionTimer = window.setInterval(this.questionSlept, 1000)
-      this.$nextTick(() => {
+      this.questionUp = !this.questionSheet
+      const { question } = this
+      const show = () => this.$nextTick(() => {
+        if (this.question !== question) return
         this.shownAt = performance.now()
         this.showQuestion()
       })
+      if (this.questionUp) show()
+      else {
+        window.setTimeout(() => {
+          if (this.question !== question) return
+          this.questionUp = true
+          show()
+        }, 50)
+      }
     })
+  }
+
+  onYesDown (press: PointerEvent) {
+    if (!this.questionSheet) return
+    this.lookAtYes()
+    this.yesEarly = !this.yesWaited(this.pressTime(press))
+  }
+
+  onYesClick (press: MouseEvent) {
+    const early = this.yesEarly && press.detail > 0
+    this.yesEarly = false
+    if (!early) this.answerQuestion(true, press)
   }
 
   /** A gap between two looks means the page stood still: what it holds may be from before. The question goes, as a wait does (endIfAsleep). */
@@ -1328,9 +1356,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.yesAt = pressedAt
       this.yesOnWall = Date.now()
     }
-    // A second press of a double one on an answer does nothing to what lies under the sheet. Not when the page is left.
-    const sheet = this.questionSheet && this.question && !this.closed ? (this.$refs.ask as HTMLElement | undefined) : undefined
-    if (sheet) dropNumberPress(sheet.getBoundingClientRect())
+    // The second press of a double one, on an answer or beside the sheet, does nothing to the page that lay under it.
+    if (this.questionSheet && this.question && !this.closed) dropNumberPress(new DOMRect(0, 0, window.innerWidth, window.innerHeight))
     const answer = this.answerer
     this.answerer = null
     this.question = null

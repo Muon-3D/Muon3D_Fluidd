@@ -538,8 +538,8 @@ test.describe('System', () => {
         await page.mouse.click(...(where === 'at the same place' ? yes : now))
         const on = await page.evaluate(() => (window as any).__on)
         expect(on[0]).toBe('system-question-yes')
-        if (width < 600) expect(on.slice(1)).not.toContain('system-shutdown-now')
-        else if (where !== 'at the same place') expect(on[1]).toBe('system-shutdown-now')
+        // It reaches that button, which takes no press so soon after it appeared.
+        if (where !== 'at the same place') expect(on[1]).toBe('system-shutdown-now')
         await page.waitForTimeout(1500)
         expect(sent(printer)).toEqual([])
         await expect(dialog(page)).toHaveCount(0)

@@ -137,13 +137,15 @@ describe('where the System question is answered', () => {
 
   it('starts the wait when the sheet finishes entering even if the last few pixels barely move', async () => {
     const { vm, page } = setup()
-    await tick()
+    // A moment after it was asked: a command search it came from has closed by then.
+    expect(sheet()).toBeNull()
+    await tick(60)
     sheet()!.classList.add('bottom-sheet-transition-enter-active')
     await tick(800)
     vm.answerQuestion(true)
     expect(vm.question).toBeTruthy()
     sheet()!.classList.remove('bottom-sheet-transition-enter-active')
-    await tick(699)
+    await tick(639)
     vm.answerQuestion(true)
     expect(vm.question).toBeTruthy()
     await tick(1)
@@ -225,6 +227,38 @@ describe('where the System question is answered', () => {
     vm.answerQuestion(true)
     expect(await answer).toBe(true)
     document.elementFromPoint = real
+    page.destroy()
+  })
+
+  it('a press that began before the yes took one is none, however late it is let go', async () => {
+    const { vm, answer, page } = setup()
+    await tick(300)
+    const yes = vm.$refs.yesButton as HTMLElement
+    const down = () => yes.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    const up = () => yes.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    down()
+    await tick(1500)
+    expect(vm.yesReady).toBe(true)
+    up()
+    expect(vm.question).not.toBeNull()
+    down()
+    up()
+    expect(await answer).toBe(true)
+    page.destroy()
+  })
+
+  it('beside the sheet, the second press of a double one reaches nothing on the page', async () => {
+    const { vm, answer, page } = setup()
+    await tick(900)
+    vm.answerQuestion(false)
+    expect(await answer).toBe(false)
+    const power = document.body.appendChild(document.createElement('button'))
+    power.onclick = vi.fn()
+    power.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, detail: 1 }))
+    expect(power.onclick).not.toHaveBeenCalled()
+    await tick(500)
+    power.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, detail: 1 }))
+    expect(power.onclick).toHaveBeenCalledOnce()
     page.destroy()
   })
 
