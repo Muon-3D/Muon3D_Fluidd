@@ -78,7 +78,10 @@
           <span>{{ word('screen.gate') }}</span>
           <small><b>{{ word('screen.decline') }}</b><b>{{ word('screen.allow') }}</b></small>
         </template>
-        <span v-else-if="face === 'expired' || face === 'press'">{{ word('screen.' + face) }}</span>
+        <span
+          v-else-if="face === 'expired' || face === 'press'"
+          :class="{ instruction: face === 'press' }"
+        >{{ word('screen.' + face) }}</span>
       </div>
       <svg
         v-if="line !== null"
@@ -127,6 +130,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { liteViews } from './lite'
 import pictures from '@/assets/setup/meta.json'
 import SetupCharacters from './SetupCharacters.vue'
 import { nextFilm, ringPath, screenMatrix, stageBox, travel, type Arrow, type Box, type Display, type Film, type View } from './stage'
@@ -170,7 +174,11 @@ export default class SetupStage extends Vue {
     return import.meta.env.DEV ? path : this.urls[path]
   }
 
-  still (view: View) { return this.media(view + '.avif') }
+  get cameraView () { return import.meta.env.PRINTER_ZIP ? liteViews[this.view] : this.view }
+  still (view: View) {
+    return this.media((import.meta.env.PRINTER_ZIP ? 'lite-' + liteViews[view] : view) + '.avif')
+  }
+
   movie (id: Film | 'wave') { return this.media(id + '.mp4') }
 
   get face (): Display {
@@ -181,13 +189,13 @@ export default class SetupStage extends Vue {
   }
 
   get nameSize () { return Math.min(this.face === 'ready' ? 88 : 52, 440 / Math.max(1, this.name.length)) }
-  get closeup () { return this.view === 'code' || this.view === 'knob' }
-  get film () { return this.from && nextFilm(this.from, this.view) }
+  get closeup () { return this.cameraView === 'code' || this.cameraView === 'knob' }
+  get film () { return !import.meta.env.PRINTER_ZIP && this.from && nextFilm(this.from, this.view) }
   get previous () { return !this.film && this.from }
-  get source () { return !this.reduced && (this.film || nextFilm(this.view)) }
-  get showWaves () { return this.waves && !this.reduced && !this.from && !!this.movie('wave') }
-  get path () { return ringPath(this.view) }
-  get knob () { return `translate(${pictures.still[this.view].knob.map(n => n * 1600).join(' ')})` }
+  get source () { return !import.meta.env.PRINTER_ZIP && !this.reduced && (this.film || nextFilm(this.view)) }
+  get showWaves () { return !import.meta.env.PRINTER_ZIP && this.waves && !this.reduced && !this.from && !!this.movie('wave') }
+  get path () { return ringPath(this.cameraView) }
+  get knob () { return `translate(${pictures.still[this.cameraView].knob.map(n => n * 1600).join(' ')})` }
 
   get lineStyle () {
     return {
@@ -202,13 +210,13 @@ export default class SetupStage extends Vue {
   }
 
   get matrix () {
-    if (!this.film) return screenMatrix(pictures.still[this.view].quad)
+    if (!this.film) return screenMatrix(pictures.still[this.cameraView].quad)
     const { quads, fps } = pictures.film[this.film]
     return screenMatrix(quads[Math.min(quads.length - 1, Math.round(this.seconds * fps))])
   }
 
   get box () {
-    return stageBox(this.view, {
+    return stageBox(this.cameraView, {
       width: this.width,
       height: this.height,
       panel: this.panel,
@@ -247,7 +255,7 @@ export default class SetupStage extends Vue {
     this.lastBox = this.box
     if (this.showWaves) this.pulse()
     // Bluetooth hands off to a fresh frame after the comparison.
-    if (this.entry && nextFilm(this.entry, this.view)) {
+    if (!import.meta.env.PRINTER_ZIP && this.entry && nextFilm(this.entry, this.view)) {
       this.lastBox = stageBox(this.entry, { width: this.width, height: this.height, panel: this.panel, light: this.light, characters: true })
       this.change(this.view, this.entry)
     }
@@ -290,7 +298,7 @@ export default class SetupStage extends Vue {
   async change (view: View, old: View) {
     this.cancel()
     this.$emit('finishing', false)
-    if (this.reduced) return this.updateLine()
+    if (import.meta.env.PRINTER_ZIP || this.reduced) return this.updateLine()
     this.from = old
     this.origin = this.lastBox
     const token = this.generation
@@ -398,9 +406,11 @@ export default class SetupStage extends Vue {
   font: 34px 'Krona One', sans-serif;
   text-align: center;
 }
-.display span { max-width: 300px; font-size: 26px; }
+.display span { max-width: 320px; font-size: 26px; line-height: 1.5; padding-block: 16px; }
+/* The low camera angle compresses the vertical axis by a factor of three. */
+.display .instruction { transform: translateY(-22px) scaleY(2.25); text-wrap: balance; line-height: 1.2; }
 .display strong { max-width: 85%; overflow-wrap: anywhere; font-weight: 400; }
-.display small { margin-top: 12px; color: #8c989a; font: 500 24px system-ui; }
+.display small { max-width: 340px; overflow-wrap: anywhere; margin-top: 12px; color: #8c989a; font: 500 24px system-ui; }
 .display .ask { margin-top: 26px; color: #aab5b7; font-size: 20px; }
 .display b { display: inline-block; margin: 22px 7px 0; border-radius: 99px; padding: 14px 28px; background: #1c2325; }
 .display b + b { background: #80d6d1; color: #04110f; }

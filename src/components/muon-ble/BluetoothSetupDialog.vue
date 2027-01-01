@@ -15,13 +15,6 @@
       :active="open"
       :name="shortName"
     />
-    <setup-moving
-      v-if="moving"
-      :can-open="answers && !!listPage"
-      :key-open="answers && !!stopClient && !overPrinterPage"
-      key-too
-      @open="openPrinterPage"
-    />
     <template v-if="open">
       <div
         v-if="phase === 'setup' && client"
@@ -175,7 +168,6 @@ import type { View } from '@/components/muon-setup/stage'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import SetupGateCard from '@/components/muon-setup/SetupGateCard.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
-import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { sameSuffix, suffixOf } from '@/services/muon-setup/route'
 import { isPrinterPage } from '@/services/muon-setup/stop-key'
@@ -195,7 +187,10 @@ const CONNECT_LIMIT_MS = 75000
 /** A wait this long gets a line on what to expect, or on what else to do. */
 const SLOW_AFTER_MS = 15000
 
-@Component({ components: { SetupFrame, SetupGateCard, SetupMoving, SetupOwnWifi, SetupStop, SetupWifiSteps } })
+@Component<BluetoothSetupDialog>({
+  provide () { return { setupWarning: this.warning } },
+  components: { SetupFrame, SetupGateCard, SetupOwnWifi, SetupStop, SetupWifiSteps }
+})
 export default class BluetoothSetupDialog extends Vue {
   @VModel({ type: Boolean })
     open!: boolean
@@ -272,6 +267,16 @@ export default class BluetoothSetupDialog extends Vue {
   }
 
   /** Of the printer this window reached: nothing is carried over from one looked at before. */
+  warning () {
+    return this.moving
+      ? {
+          canOpen: this.answers && !!this.listPage,
+          keyOpen: this.answers && !!this.stopClient && !this.overPrinterPage,
+          open: this.openPrinterPage
+        }
+      : null
+  }
+
   get moving (): boolean {
     if (this.setUpAlready || this.phase === 'mismatch' || !this.reached) return false
     return mayBeMoving(this.itsState)
@@ -689,6 +694,6 @@ export default class BluetoothSetupDialog extends Vue {
   overflow-wrap: anywhere;
 }
 .walk { display: flex; flex-direction: column; flex: 1 0 280px; min-height: 0; }
-.setup-moving, .setup-stop { box-sizing: border-box; width: min(100%, 680px); margin: 0 auto; padding: 16px; }
-.setup-moving, .setup-stop { position: relative; display: flex; z-index: 2; background: var(--m3d-surface); }
+.setup-stop { box-sizing: border-box; width: min(100%, 680px); margin: 0 auto; padding: 16px; }
+.setup-stop { position: relative; display: flex; z-index: 2; background: var(--m3d-surface); }
 </style>

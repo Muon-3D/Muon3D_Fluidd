@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { liteViews } from './src/components/muon-setup/lite'
 import type { Plugin } from 'vite'
 import type { OutputBundle, OutputChunk } from 'rollup'
 
@@ -387,11 +390,31 @@ const vitePluginStartup = (): Plugin => {
   return {
     name: 'muon-startup',
     config () {
-      return { define: { 'import.meta.env.PRINTER_ZIP': printer } }
+      // The page opened via the printer's code has two independent CSS backgrounds.
+      const alias = printer
+        ? ['find', 'hot'].map(view => ({
+            find: `../assets/m1/${view}.avif`,
+            replacement: resolve(__dirname, `src/assets/setup/lite-${view === 'hot' ? 'knob' : 'find'}.avif?no-inline`)
+          }))
+        : []
+      return { define: { 'import.meta.env.PRINTER_ZIP': printer }, resolve: { alias } }
     },
     // Vite can emit URLs in an eager glob even when it discards the importing chunk.
     load (id) {
-      if (printer && id.endsWith('/muon-setup/setup-media.ts')) return 'export const urls = {}'
+      if (!printer) return
+      if (id.endsWith('/muon-setup/setup-media.ts')) {
+        return `export const urls = import.meta.glob('/src/assets/setup/lite-*.avif', {
+          eager: true, query: '?url&no-inline', import: 'default'
+        })`
+      }
+      if (id.endsWith('/assets/setup/meta.json')) {
+        const { still } = JSON.parse(readFileSync(id, 'utf8'))
+        const entries = [...new Set(Object.values(liteViews))].map(view => {
+          const { quad, knob, box, ring, hidden } = still[view]
+          return [view, { quad, knob, box, ...(view === 'join' && { ring, hidden }) }]
+        })
+        return JSON.stringify({ still: Object.fromEntries(entries) })
+      }
     },
     apply: 'build',
     transformIndexHtml: {

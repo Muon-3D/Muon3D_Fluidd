@@ -64,8 +64,6 @@ test('before the printer answers the walk says it is connecting, not that someon
 test('a printer that is already set up gets its own page, with no Start set-up', async ({ page }) => {
   const printer = await setupPrinter(page)
   await identity(page, '8987')
-  await expect(page.getByTestId('ready-later')).toBeVisible()
-  await capture(page)
   printer.finishAtPanel()
   await page.goto('/printers/new/8987')
   await expect(page).not.toHaveURL(/printers\/new/, { timeout: 30_000 })

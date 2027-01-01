@@ -139,3 +139,23 @@ describe('set-up stage', () => {
     expect(play).not.toHaveBeenCalled()
   })
 })
+
+it('uses only the six still cameras without video on the printer', async () => {
+  vi.stubEnv('PRINTER_ZIP', '1')
+  stage = show()
+  const cameras = {
+    find: ['find', 'found', 'none', 'name', 'dark'],
+    search: ['search', 'many'],
+    knob: ['knob', 'hot', 'pass'],
+    join: ['join', 'wifi', 'region', 'joined', 'account'],
+    code: ['code'],
+    ready: ['ready']
+  }
+  for (const [camera, views] of Object.entries(cameras)) {
+    for (const view of views) {
+      await stage.setProps({ view, waves: true })
+      expect(stage.get('img').attributes('src')).toBe('/src/assets/setup/lite-' + camera + '.avif')
+      expect(stage.find('video').exists()).toBe(false)
+    }
+  }
+})

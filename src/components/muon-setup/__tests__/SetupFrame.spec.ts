@@ -116,3 +116,21 @@ it('leaves the keyboard to the confirmation dialog while a send is awaiting cons
   expect(main).not.toHaveBeenCalled()
   expect(frame.emitted('close')).toBeUndefined()
 })
+
+it('only indicates overflow while content remains below the visible area', async () => {
+  frame = show()
+  const copy = frame.get('.copy')
+  const body = copy.element as HTMLElement
+  const last = body.lastElementChild!
+  let offset = 60
+  Object.defineProperties(body, { clientHeight: { value: 100 }, scrollHeight: { value: 150 } })
+  Object.defineProperties(last, { offsetHeight: { value: 40 }, offsetTop: { get: () => offset } })
+  frame.vm.measure()
+  expect(copy.classes()).not.toContain('more')
+  offset = 110
+  frame.vm.measure()
+  expect(copy.classes()).toContain('more')
+  body.scrollTop = 50
+  await copy.trigger('scroll')
+  expect(copy.classes()).not.toContain('more')
+})

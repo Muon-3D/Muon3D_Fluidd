@@ -1583,6 +1583,8 @@ small, .scan, .optional { display: block; color: var(--muted); font-size: .875re
   justify-content: space-between;
   gap: 12px;
 }
+.scan, .region { flex-wrap: wrap; }
+.region select, .choice > span { max-width: 100%; min-width: 0; }
 .scan, .region, [role=radiogroup] { margin-top: 18px; }
 .scan button, .checks button { color: var(--accent); min-height: 44px; }
 button.choice {

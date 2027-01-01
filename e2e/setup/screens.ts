@@ -8,17 +8,16 @@ interface ReviewWindow extends Window {
   captureSetup?: () => Promise<void>
 }
 
-// Hold a screen before the next action, even in the keyboard-only walk.
+// Screenshots are optional. Never make an action or teardown wait on a capture.
 export async function capture (page: Page) {
-  if (process.env.SHOTS_DIR) await page.evaluate(() => (window as unknown as ReviewWindow).captureSetup?.())
+  if (process.env.SHOTS_DIR) {
+    page.evaluate(() => { (window as unknown as ReviewWindow).captureSetup?.().catch(() => {}) }).catch(() => {})
+  }
 }
 
 export async function clickStep (page: Page, id: string, within: Page | Locator = page) {
   const target = within.getByTestId(id)
-  if (process.env.SHOTS_DIR) {
-    await target.waitFor({ state: 'visible' })
-    await capture(page)
-  }
+  await capture(page)
   await target.click()
 }
 
@@ -31,13 +30,16 @@ export const test = base.extend<{ screens: void }>({
     const { width, height } = page.viewportSize()!
     const prefix = `${dir}/${info.file.split('/').pop()!.split('.')[0]}-${info.line}-${info.testId.slice(-6)}-${width}x${height}`
     let count = 0
-    let pending = Promise.resolve()
+    let busy = false
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.exposeFunction('recordSetup', (screen: string) => {
+    await page.exposeFunction('recordSetup', async (screen: string) => {
+      if (busy || page.isClosed()) return
+      busy = true
       const index = String(++count).padStart(3, '0')
       const path = `${prefix}-${index}-${screen.replace(/[^a-z0-9_-]/gi, '-')}.png`
-      pending = pending.then(async () => { await page.screenshot({ path, scale: 'css' }) })
-      return pending
+      try {
+        await page.screenshot({ path, scale: 'css', timeout: 1500 })
+      } catch { /* The page may already have moved on. */ } finally { busy = false }
     })
     await page.addInitScript(({ width, height }) => {
       if (window !== window.top) return
@@ -85,7 +87,5 @@ export const test = base.extend<{ screens: void }>({
       new MutationObserver(observe).observe(document, { attributes: true, childList: true, subtree: true })
     }, { width, height })
     await use()
-    if (!page.isClosed()) await capture(page)
-    await pending
   }, { auto: true }]
 })

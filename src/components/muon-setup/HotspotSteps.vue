@@ -52,9 +52,13 @@ export default class HotspotSteps extends Vue {
     const whole = /^(?:muon-)?([a-z]{3,22}-[0-9a-f]{4})$/i.exec(this.hint)?.[1]
     const end = /([0-9a-f]{4})$/i.exec(this.hint)?.[1]?.toLowerCase()
     const said = /^Muon-[a-z0-9-]{1,22}-[0-9a-f]{4}$/i.test(this.ssid) && (!end || this.ssid.toLowerCase().endsWith(end))
-    const prefix = this.staged ? 'app.muon.stage.own_wifi.' : 'app.muon.setup.own_wifi.'
-    if (said || whole) return this.$t(prefix + 'join', { ssid: said ? this.ssid : `Muon-${whole?.toLowerCase()}` })
-    return this.$t(prefix + (end ? 'join_like' : 'join_any'), { end })
+    if (said || whole) {
+      return this.$t(this.staged ? 'app.muon.stage.own_wifi.join' : 'app.muon.setup.own_wifi.join', {
+        ssid: said ? this.ssid : `Muon-${whole?.toLowerCase()}`
+      })
+    }
+    if (end) return this.$t(this.staged ? 'app.muon.stage.own_wifi.join_like' : 'app.muon.setup.own_wifi.join_like', { end })
+    return this.$t(this.staged ? 'app.muon.stage.own_wifi.join_any' : 'app.muon.setup.own_wifi.join_any')
   }
 
   async copy () {

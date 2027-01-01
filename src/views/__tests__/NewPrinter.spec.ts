@@ -2,6 +2,7 @@ import { enableAutoDestroy, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import VueRouter from 'vue-router'
 import Vue from 'vue'
+import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import NewPrinter from '../NewPrinter.vue'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
 import stage from '@/locales/setup-stage/en.yaml'
@@ -52,7 +53,7 @@ const mountPage = (props: Record<string, unknown> = { id: '8987' }, router = new
   router,
   mocks: { $t: t },
   stubs: {
-    SetupWifiSteps: { template: '<div data-tid="wifi-steps-stub"><slot name="done" /></div>' },
+    SetupWifiSteps: { components: { SetupFrame }, template: '<setup-frame view="hot" tid="wifi-steps-stub"><template #body><slot name="done" /></template></setup-frame>' },
     SetupStage: true,
     BluetoothSetupDialog: { props: ['printer', 'value'], template: '<div data-tid="ble-dialog-stub">{{ printer.localName }}</div>' }
   }

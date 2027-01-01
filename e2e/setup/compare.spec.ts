@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 const samples = {
   en: [],
   de: ['Ist es wirklich dein Drucker?', 'Schau auf das runde Display von ', 'Sie stimmen überein', 'Sie stimmen nicht überein', 'Bildschirm dunkel?', 'Dreh den Knopf ein wenig'],
+  pl: ['Czy to twoja drukarka?', 'Spójrz na okrągły ekran ', 'Zgodne', 'Różne', 'Ciemny ekran?', 'Lekko obróć pokrętło'],
   fi: ['Onko tämä varmasti tulostimesi?', 'Katso tulostimen pyöreää näyttöä. ', 'Merkit täsmäävät', 'Merkit eivät täsmää', 'Onko näyttö pimeä?', 'Käännä säädintä hieman']
 }
 

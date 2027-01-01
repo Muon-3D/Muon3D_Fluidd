@@ -10,7 +10,6 @@
     @animationend="arrived"
   >
     <setup-stage
-      v-if="pictures"
       ref="stage"
       v-bind="$attrs"
       :view="view"
@@ -41,6 +40,14 @@
         </svg>
       </button>
     </header>
+    <setup-moving
+      v-if="warning"
+      ref="notice"
+      :can-open="warning.canOpen"
+      :key-open="warning.keyOpen"
+      key-too
+      @open="warning.open"
+    />
     <main
       ref="panel"
       aria-live="polite"
@@ -115,16 +122,18 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import SetupMoving from './SetupMoving.vue'
 import SetupCharacters from './SetupCharacters.vue'
 import type SetupStage from './SetupStage.vue'
 import type { View } from './stage'
 
-// The printer serves the words and controls without the full pictures.
-const pictures = !import.meta.env.PRINTER_ZIP
-@Component({ inheritAttrs: false, components: { SetupCharacters, ...(pictures ? { SetupStage: () => import('./SetupStage.vue') } : {}) } })
+@Component({
+  inheritAttrs: false,
+  inject: { setupWarning: { default: null } },
+  components: { SetupCharacters, SetupMoving, SetupStage: () => import('./SetupStage.vue') }
+})
 export default class SetupFrame extends Vue {
   @Prop({ type: String, required: true }) readonly view!: View
-  readonly pictures = pictures
   @Prop(String) readonly tid?: string
   @Prop({ type: Boolean, default: true }) readonly closable!: boolean
   @Prop(Boolean) readonly suspended!: boolean
@@ -135,6 +144,9 @@ export default class SetupFrame extends Vue {
   @Prop({ type: Number, default: 0 }) readonly step!: number
   @Prop({ type: Boolean, default: undefined }) readonly light?: boolean
 
+  declare readonly setupWarning: (() => { canOpen: boolean, keyOpen: boolean, open: () => void } | null) | null
+
+  get warning () { return this.setupWarning?.() }
   get isLight () { return this.light ?? (this.$vuetify?.theme?.dark === false) }
 
   readonly prefix = 'app.muon.stage.'
@@ -142,6 +154,20 @@ export default class SetupFrame extends Vue {
   panel = 0
   finishing = false
   private observer?: ResizeObserver
+
+  get language () {
+    const locale = this.$i18n?.locale
+    return locale && this.$i18n.availableLocales.includes(locale) ? locale : 'en'
+  }
+
+  @Watch('language', { immediate: true })
+  async translate (language: string) {
+    if (language === 'en') return
+    try {
+      const { loadStageWords } = await import('./stage-translations')
+      await loadStageWords(language)
+    } catch { /* The bundled English copy is always usable. */ }
+  }
 
   get state () { return this.screen || this.view }
 
@@ -187,6 +213,11 @@ export default class SetupFrame extends Vue {
   measure () {
     const panel = this.$refs.panel as HTMLElement
     if (!panel) return
+    const notice = (this.$refs.notice as Vue | undefined)?.$el as HTMLElement | undefined
+    if (notice) {
+      this.observer?.observe(notice)
+      panel.style.setProperty('--notice', notice.offsetTop + notice.offsetHeight + 8 + 'px')
+    } else panel.style.removeProperty('--notice')
     const areas = Array.from(panel.querySelectorAll<HTMLElement>('.copy, footer'))
     // Use the actual translated lines, including the printer name and text zoom.
     // Give up picture space, then shrink the copy, then the two rows.
@@ -222,8 +253,13 @@ export default class SetupFrame extends Vue {
   fade (event: Event) { this.showMore(event.currentTarget as HTMLElement) }
 
   showMore (el: HTMLElement) {
-    const scrolls = el.clientHeight + 1 < el.scrollHeight
-    el.classList.toggle('more', el.scrollTop + el.clientHeight + 1 < el.scrollHeight)
+    // Ignore ink overflow and the translation during arrival.
+    const last = el.lastElementChild as HTMLElement | null
+    const end = last ? last.offsetTop + last.offsetHeight : 0
+    const scrolls = end > el.clientHeight + 1
+    el.classList.toggle('more', scrolls && el.scrollTop + el.clientHeight + 1 < end)
+    const heading = el.querySelector('h1')
+    el.classList.toggle('fade', !heading || heading.offsetTop + heading.offsetHeight <= el.scrollTop + el.clientHeight - 22)
     if (scrolls) el.tabIndex = 0
     else el.removeAttribute('tabindex')
   }
@@ -334,7 +370,7 @@ export default class SetupFrame extends Vue {
 .setup-frame button:disabled { opacity: .5; cursor: default; }
 .setup-frame button:active { transform: scale(.97); }
 .setup-frame :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.setup-frame h1:focus { outline: none; }
+.setup-frame h1[tabindex="-1"]:focus { outline: none !important; }
 .setup-frame header {
   position: absolute;
   inset: 0 0 auto;
@@ -382,10 +418,19 @@ export default class SetupFrame extends Vue {
 }
 .setup-frame .copy, .setup-frame footer {
   overflow: auto;
+  position: relative;
+  padding: 6px;
+  margin-inline: -6px;
+  margin-bottom: -6px;
+  scroll-padding: 6px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.setup-frame .more {
+.setup-frame .copy { margin-top: -6px; }
+.setup-frame.wide .copy { padding-block: 0; margin-block: 0; }
+.setup-frame .more { box-shadow: inset -2px 0 var(--accent); }
+.setup-frame:not(.wide) .more.fade:not(:has(:is(button, a, input, select):focus)) {
+  box-shadow: none;
   -webkit-mask-image: linear-gradient(black 0 calc(100% - 22px), transparent);
   mask-image: linear-gradient(black 0 calc(100% - 22px), transparent);
 }
@@ -569,7 +614,33 @@ export default class SetupFrame extends Vue {
   .setup-frame.wide .progress { top: 43px; }
   .setup-frame.wide header { padding-block: 4px; }
 }
-.setup-frame.wide .copy { position: relative; }
+/* The live warning overlays the stage. Only constrain the copy if it would overlap. */
+.setup-frame .setup-moving {
+  position: absolute;
+  inset: 78px 12px auto;
+  z-index: 1;
+  max-height: max(44%, calc(100% - 310px));
+  overflow: auto;
+  margin: 0 auto;
+  max-width: 660px;
+  background: #191c1d;
+  color: var(--ink);
+  font-size: min(.9375rem, 20px);
+  line-height: 1.35;
+}
+.setup-frame .setup-moving button { min-height: 40px; padding: 4px 8px; color: var(--accent); white-space: normal; font-size: inherit; }
+@media (max-height: 699px) {
+  .setup-frame .setup-moving { top: 62px; padding: 6px 10px; gap: 4px; font-size: min(.9375rem, 18px); }
+}
+@media (max-width: 899px), (orientation: portrait) {
+  .setup-frame .setup-moving ~ main {
+    max-height: calc(100% - var(--notice));
+  }
+  .setup-frame .setup-moving ~ main footer { max-height: min(48vh, max(56px, 100dvh - var(--notice) - 120px)); }
+}
+@media (min-width: 900px) and (orientation: landscape) {
+  .setup-frame .setup-moving { top: 86px; left: 24px; right: max(43vw, 422px); max-height: calc(100% - 164px); }
+}
 .setup-frame .copy > :not(.characters), .setup-frame footer { animation: setup-arrive .9s var(--arrival) both; }
 .setup-frame .copy > :nth-child(2) { animation-delay: .07s; }
 .setup-frame .copy > :nth-child(3), .setup-frame footer { animation-delay: .14s; }

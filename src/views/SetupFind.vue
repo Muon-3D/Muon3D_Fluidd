@@ -22,7 +22,7 @@
       <!-- Map the screen to the three corners of each still. -->
       <svg viewBox="0 0 1000 1000">
         <g
-          :transform="hotspot ? 'matrix(1.053 .233 -.474 .586 279.1 647)' : 'matrix(.805 .26 -.911 .251 314.1 634.4)'"
+          :transform="screenPosition"
           fill="#f4f6f6"
           text-anchor="middle"
         >
@@ -183,6 +183,12 @@ export default class SetupFind extends Vue {
 
   get code () { return scanCode(this.$route.query) }
   get link () { return addPrinterLink(this.code) }
+  get screenPosition () {
+    if (!this.hotspot) return 'matrix(.805 .26 -.911 .251 314.1 634.4)'
+    // The printer uses the knob close-up. Its screen spans 32% by 10.65% of the square.
+    return import.meta.env.PRINTER_ZIP ? 'matrix(3.209 0 0 1.065 339.55 333.7)' : 'matrix(1.053 .233 -.474 .586 279.1 647)'
+  }
+
   get hotspot () { return this.browsing && !this.choosing }
   get target () { return this.choices.length === 1 ? this.choices[0] : null }
 

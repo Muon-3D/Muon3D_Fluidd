@@ -36,14 +36,6 @@
         {{ $t('app.muon.stage.reconnecting.check_screen', { name: printerName, ssid: hotspotSsid }) }}
       </template>
     </div>
-    <setup-moving
-      v-if="moving"
-      class="muon-setup__moving"
-      :can-open="answers && !!itsPage"
-      :key-open="answers"
-      key-too
-      @open="openPrinterPage"
-    />
 
     <setup-frame
       v-if="unavailable"
@@ -164,12 +156,10 @@ import { setupClient, type SetupClient } from '@/services/muon-setup/client'
 import { pageLanguageFor } from '@/services/muon-setup/language'
 import { isMeant, readWho, type Who } from '@/services/muon-setup/route'
 import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
-import { frameSteps, type FrameStep } from '@/services/muon-setup/steps'
 import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import '@/components/muon-setup/stage-words'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
-import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { OPENS_WITHIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import { statedSuffix } from '@/services/muon-setup/waiting'
@@ -183,7 +173,8 @@ const CHECK_SCREEN_AFTER_MS = 30000
 const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
-  components: { SetupMoving, SetupFrame, SetupStop, SetupWifiSteps },
+  provide () { return { setupWarning: this.warning } },
+  components: { SetupFrame, SetupStop, SetupWifiSteps },
   metaInfo () {
     return {
       title: this.$t('app.muon.setup.title', { name: this.printerName }).toString()
@@ -269,6 +260,16 @@ export default class Setup extends Vue {
     }
   }
 
+  warning () {
+    return this.moving
+      ? {
+          canOpen: this.answers && !!this.itsPage,
+          keyOpen: this.answers,
+          open: this.openPrinterPage
+        }
+      : null
+  }
+
   get moving (): boolean {
     return !this.heldHere && !this.leaving && mayBeMoving(setupState.state)
   }
@@ -342,11 +343,6 @@ export default class Setup extends Vue {
   @Watch('screen')
   onScreen (screen: ScreenId, before: ScreenId) {
     this.returningToWifi = screen === 'S0' && before === 'S3'
-  }
-
-  get steps (): FrameStep[] {
-    // The printer can still add or hide steps. Only count those reached, including in the phone dots.
-    return frameSteps(this.state, this.screen).filter(step => step.status !== 'todo')
   }
 
   get printerName (): string {
@@ -441,7 +437,7 @@ export default class Setup extends Vue {
 .muon-setup__header { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding-inline: 16px; }
 .muon-setup__language select { color: inherit; appearance: auto; min-height: 44px; max-width: 100%; }
 .muon-setup__language option { color: CanvasText; background: Canvas; }
-.muon-setup__stop, .muon-setup__moving { background: var(--m3d-surface); color: var(--m3d-text); }
+.muon-setup__stop { background: var(--m3d-surface); color: var(--m3d-text); }
 .muon-setup__status { padding: 8px 16px; }
 .muon-setup__visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>

@@ -25,13 +25,6 @@
         :name="printerName"
       />
     </header>
-    <setup-moving
-      v-if="moving"
-      :can-open="answers && canOpenPrinterPage"
-      :key-open="answers && !!(wayClient || wayId)"
-      key-too
-      @open="openPrinterPage"
-    />
     <v-progress-circular
       v-if="leaving"
       indeterminate
@@ -226,7 +219,6 @@ import type { View } from '@/components/muon-setup/stage'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
-import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { OPENS_WITHIN_MS, READ_AGAIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
 import type { SetupClient } from '@/services/muon-setup/client'
@@ -239,8 +231,9 @@ import { holdsSetup } from '@/services/muon-setup/screen'
 import { statedSuffix } from '@/services/muon-setup/waiting'
 import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 
-@Component({
-  components: { SetupFrame, SetupMoving, SetupOwnWifi, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
+@Component<NewPrinter>({
+  provide () { return { setupWarning: this.warning } },
+  components: { SetupFrame, SetupOwnWifi, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
   metaInfo () {
     return { title: this.$t('app.muon.stage.start.title').toString() }
   }
@@ -344,6 +337,16 @@ export default class NewPrinter extends Vue {
   }
 
   /** The Bluetooth page gives its own warning. */
+  warning () {
+    return this.moving
+      ? {
+          canOpen: this.answers && this.canOpenPrinterPage,
+          keyOpen: this.answers && !!(this.wayClient || this.wayId),
+          open: this.openPrinterPage
+        }
+      : null
+  }
+
   get moving (): boolean {
     return !this.heldHere && !this.leaving && !this.btOpen && !this.mismatch && !this.otherThere &&
       mayBeMoving(this.itsState)
@@ -791,12 +794,11 @@ export default class NewPrinter extends Vue {
 
 <style scoped>
 .new-printer { color: var(--m3d-text); background: var(--m3d-bg, #07090a); }
-.new-printer__top:not(:has(> *)) { display: none; }
-.new-printer__top { display: flex; align-items: center; padding: 16px 24px; }
-.new-printer__top p, .new-printer__stop, .setup-moving { position: relative; z-index: 2; background: var(--m3d-surface); }
+.new-printer__top { display: flex; align-items: center; }
+.new-printer__top > * { margin-block: 16px; margin-inline: 24px; }
+.new-printer__top p, .new-printer__stop { position: relative; z-index: 2; background: var(--m3d-surface); }
 .new-printer__stop { margin-left: auto; }
 .new-printer__walk { display: flex; flex-direction: column; flex: 1 0 280px; min-height: 0; }
-.setup-moving { width: min(100%, 680px); margin: 0 auto; padding: 16px; }
 .new-printer__walk > a, .new-printer__open { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
 .new-printer__walk:has(.setup-frame) > a { display: none; }
 .note span { display: block; }

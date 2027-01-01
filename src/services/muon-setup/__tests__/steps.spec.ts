@@ -12,8 +12,8 @@ const copy = (fixture: unknown): SetupState => JSON.parse(JSON.stringify(fixture
 describe('the setup frame steps', () => {
   it('lists Welcome, the printer\'s steps and Finish, with Welcome current before Start', () => {
     const steps = frameSteps(copy(newState), 'S1')
-    expect(steps.map(s => s.label)).toEqual([
-      'Welcome', 'Wi-Fi', 'Name your printer', 'Updates', 'Your account', 'First calibration', 'Finish'
+    expect(steps.map(s => s.id)).toEqual([
+      'welcome', 'network', 'name', 'update', 'remote', 'ready', 'finish'
     ])
     expect(steps.map(s => s.status)).toEqual(['on', 'todo', 'todo', 'todo', 'todo', 'todo', 'todo'])
   })

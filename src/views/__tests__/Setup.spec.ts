@@ -1,5 +1,6 @@
 import { enableAutoDestroy, mount as mountPage } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import Setup from '../Setup.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import networks from '@/services/muon-setup/__tests__/fixtures/networks.eu-unit.json'
@@ -44,7 +45,19 @@ const PHONE = '5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10'
 const copy = (fixture: unknown): SetupState => JSON.parse(JSON.stringify(fixture))
 
 const mount = async () => {
-  const wrapper = mountPage(Setup, { stubs: { SetupStage: true, SetupWifiSteps: true, SetupStop: true, SetupMoving: true }, mocks: { $t: (key: string) => key } })
+  const wrapper = mountPage(Setup, {
+    stubs: {
+      SetupStage: true,
+      SetupWifiSteps: {
+        name: 'SetupWifiSteps',
+        components: { SetupFrame },
+        props: ['checkPrinter'],
+        template: '<setup-frame view="hot"><template #main><slot name="start" /></template></setup-frame>'
+      },
+      SetupStop: true
+    },
+    mocks: { $t: (key: string) => key }
+  })
   await new Promise(resolve => setTimeout(resolve, 0))
   await wrapper.vm.$nextTick()
   return wrapper
@@ -92,18 +105,6 @@ describe('the /setup page shell', () => {
     await wrapper.vm.$nextTick()
     expect((wrapper.findComponent(SetupWifiSteps).vm as SetupWifiSteps).password).toBe('correct horse')
     expect(field().attributes('type')).toBe('password')
-  })
-
-  it('counts only steps reached while the printer can still change the plan', async () => {
-    const state = copy(networkPhone)
-    setupState.state = state
-    const wrapper = await mount()
-    const ids = () => wrapper.vm.steps.map(step => step.id)
-    expect(ids()).toEqual(['welcome', 'network'])
-    state.steps.update.status = 'hidden'
-    state.cursor = 'remote'
-    await wrapper.vm.$nextTick()
-    expect(ids()).toEqual(['welcome', 'network', 'name', 'remote'])
   })
 
   it('starts its own client, and asks for the setup languages', async () => {
