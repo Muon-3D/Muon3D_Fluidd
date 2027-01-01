@@ -78,6 +78,7 @@
         :disabled="confirmDisabled"
         :aria-describedby="preprint && confirmDisabled ? hintId : undefined"
         data-tid="confirm-ok"
+        :data-stop-or-cool="stopOrCool || undefined"
         @click="choose(true)"
       >
         {{ okText }}
@@ -129,6 +130,8 @@ export default class M3Confirm extends Vue {
   /** It can't be undone, or it stops the printer: the button is red. */
   @Prop({ type: Boolean })
   readonly danger!: boolean
+
+  @Prop(Boolean) readonly stopOrCool!: boolean
 
   @Prop({ type: Boolean })
   readonly persistent!: boolean

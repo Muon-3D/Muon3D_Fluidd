@@ -27,6 +27,13 @@ app:
     title: "Não é possível acessar {name} daqui."
     hotspot: "A impressora pode estar conectada a um ponto de acesso que este dispositivo não usa."
     help: "Conecte este dispositivo à mesma rede Wi-Fi da impressora. Ou escolha a rede Wi-Fi deste dispositivo na tela da impressora. Ou vincule a impressora à sua conta para abri-la de qualquer lugar."
+  number_field:
+    changed: "Não enviado: o estado da impressora mudou."
+    pending: "não enviado"
+    send: "Enviar"
+    discard: "Descartar alteração"
+    now: "agora"
+    target: "Alvo"
   heater_state:
     unknown: "Sem dados"
     noPlate: "Sem placa"

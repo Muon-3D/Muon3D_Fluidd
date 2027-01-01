@@ -27,6 +27,13 @@ app:
     title: "{name} non è raggiungibile da qui."
     hotspot: "La stampante potrebbe essere collegata a un hotspot a cui questo dispositivo non è connesso."
     help: "Collega questo dispositivo alla stessa rete Wi-Fi della stampante. Oppure scegli la rete Wi-Fi di questo dispositivo sullo schermo della stampante. Oppure associa la stampante al tuo account per aprirla ovunque."
+  number_field:
+    changed: "Non inviato: lo stato della stampante è cambiato."
+    pending: "non inviato"
+    send: "Invia"
+    discard: "Scarta modifica"
+    now: "ora"
+    target: "Obiettivo"
   heater_state:
     unknown: "Sconosciuta"
     noPlate: "Piastra assente"

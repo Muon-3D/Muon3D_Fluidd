@@ -523,7 +523,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   async cancelPalettePrint (target: string): Promise<boolean> {
     const ok = await this.$confirm(
       "The print stops and can't be picked up again. What has printed stays on the plate: take it off before the next print.",
-      { title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true }
+      { title: 'Cancel this print?', buttonTrueText: 'Cancel the print', stopOrCool: true, buttonFalseText: 'Keep printing', danger: true }
     )
     if (!ok) return false
     return this.runPaletteCommand(target, () => {
@@ -533,7 +533,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   async coolDown (target: string): Promise<boolean> {
-    if (this.printerPrinting && !(await this.$confirm('The printer is printing. With the heaters off, the print will most likely fail.', { title: 'Turn the heaters off?', buttonTrueText: 'Turn them off', buttonFalseText: 'Leave them on', danger: true }))) return false
+    if (this.printerPrinting && !(await this.$confirm('The printer is printing. With the heaters off, the print will most likely fail.', { title: 'Turn the heaters off?', buttonTrueText: 'Turn them off', stopOrCool: true, buttonFalseText: 'Leave them on', danger: true }))) return false
     return this.runPaletteCommand(target, () => this.sendGcode('TURN_OFF_HEATERS'))
   }
 

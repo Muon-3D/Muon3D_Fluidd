@@ -21,7 +21,7 @@
         v-for="(a, i) in axes"
         :key="a"
         class="po__axis"
-        :class="{ 'po__axis--off': !isHomed(a), 'po__axis--edit': editing === a }"
+        :class="{ 'po__axis--off': !isHomed(a), 'po__axis--edit': editing.includes(a) }"
         data-tid="axis"
       >
         <span class="po__top">
@@ -32,20 +32,17 @@
           class="po__nohome"
           data-tid="axis-not-homed"
         >not homed</span>
-        <input
-          v-else-if="editing === a"
-          :ref="`edit-${a}`"
-          v-model="draft"
-          class="po__input"
-          type="text"
-          inputmode="decimal"
-          :aria-label="`${a} position`"
-          :aria-invalid="invalid ? 'true' : undefined"
-          :data-tid="`axis-input-${a.toLowerCase()}`"
-          @keydown.enter.prevent="commit(i)"
-          @keydown.esc.prevent="cancel"
-          @blur="commit(i)"
-        >
+        <number-field
+          v-else-if="editing.includes(a) && !printLocked"
+          :command-context="numberContext"
+          :axis="a"
+          :value="position[i]"
+          :decimals="i === 2 ? 2 : 1"
+          :label="`${a} position`"
+          :disabled="!controlReady || !known"
+          @change="commit(a, i, $event)"
+          @finish="finish(a)"
+        />
         <span
           v-else-if="printLocked"
           class="po__val"
@@ -61,12 +58,17 @@
           :aria-label="`${a} ${shown(i)} millimetres. Press to type a new position`"
           :title="canEdit ? `Type where ${a} should go` : 'Not while the printer is busy'"
           :data-tid="`axis-edit-${a.toLowerCase()}`"
-          @click="startEdit(a, i)"
+          @click="startEdit(a)"
         >
           <b>{{ shown(i) }}</b><small>mm</small>
         </button>
       </span>
     </span>
+    <number-actions
+      v-if="numberField"
+      :key="numberField.axis"
+      :field="numberField"
+    />
     <span
       v-if="printLocked"
       class="po__off"
@@ -78,11 +80,6 @@
       role="status"
       data-tid="position-notice"
     >{{ moveNotice }}</span>
-    <span
-      v-if="invalid"
-      class="po__err"
-      role="status"
-    >{{ editing }} goes from {{ axisMin[editIndex] }} to {{ axisMax[editIndex] }}</span>
   </tile-shell>
 </template>
 
@@ -92,6 +89,8 @@ import { OverviewTileMixin } from '@/mixins/overview'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import { homeXYDisabledReason } from '@/services/control/home-readiness'
 import TileShell from './TileShell.vue'
+import NumberField from '@/components/control/NumberField.vue'
+import NumberActions from '@/components/control/NumberActions.vue'
 import HeadToolbar from '@/components/control/HeadToolbar.vue'
 
 /**
@@ -100,54 +99,39 @@ import HeadToolbar from '@/components/control/HeadToolbar.vue'
  * number (it goes through moveTo: the same checks as the Trackpad); an axis
  * that is not homed says so. The endstops are not in a menu here any more.
  */
-@Component({ components: { TileShell, HeadToolbar } })
+@Component({ components: { TileShell, HeadToolbar, NumberField, NumberActions } })
 export default class PositionTile extends Mixins(OverviewTileMixin) {
   readonly axes = ['X', 'Y', 'Z']
   readonly offLine = MOVE_OFF_WHILE_PRINTING
-  editing = ''
-  editIndex = 0
-  draft = ''
-  invalid = false
+  editing: string[] = []
 
-  @Watch('panelTarget')
-  reset () { this.cancel() }
+  @Watch('toolhead.homed_axes')
+  onHoming () { this.editing = this.editing.filter(a => this.isHomed(a)) }
+
+  @Watch('printLocked')
+  reset () { this.editing = [] }
 
   get known (): boolean {
     const p = this.toolhead.position
-    return Array.isArray(p) && p.slice(0, 3).every(Number.isFinite)
+    return Array.isArray(p) && p.length >= 3 && p.slice(0, 3).every(Number.isFinite)
   }
 
   shown (i: number): string { return this.known ? this.position[i].toFixed(i === 2 ? 2 : 1) : '—' }
 
-  get canHome (): boolean { return this.controlReady && !this.busy }
   get canEdit (): boolean { return this.controlReady && !this.busy && this.known }
   get homeXYReason (): string { return homeXYDisabledReason(this.$store.state.printer.printer) }
 
-  startEdit (axis: string, i: number) {
-    if (!this.canEdit) return
-    this.editing = axis
-    this.editIndex = i
-    this.draft = this.position[i].toFixed(i === 2 ? 2 : 1)
-    this.invalid = false
-    this.$nextTick(() => {
-      const el = (this.$refs[`edit-${axis}`] as HTMLInputElement[] | undefined)?.[0]
-      el?.focus()
-      el?.select()
-    })
+  startEdit (axis: string) {
+    if (this.canEdit && this.isHomed(axis)) this.editing.push(axis)
   }
 
-  cancel () { this.editing = ''; this.invalid = false }
+  finish (axis: string) {
+    this.editing = this.editing.filter(a => a !== axis)
+  }
 
-  commit (i: number) {
-    if (!this.editing) return
-    const axis = this.editing
-    const value = Number(this.draft.replace(',', '.'))
-    if (this.draft.trim() === '' || !Number.isFinite(value) || value < this.axisMin[i] || value > this.axisMax[i]) {
-      this.invalid = true
-      return
-    }
-    this.cancel()
-    if (Math.abs(value - this.position[i]) >= 0.005) this.moveTo(axis === 'X' ? { X: value } : axis === 'Y' ? { Y: value } : { Z: value })
+  commit (axis: string, i: number, value: number) {
+    if (!this.known || Math.abs(value - this.position[i]) < 0.005) return
+    this.moveTo({ [axis]: value })
   }
 }
 </script>
@@ -164,6 +148,7 @@ export default class PositionTile extends Mixins(OverviewTileMixin) {
 .po__val b { font-family: var(--m3d-font-mono); font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .po__val small { color: var(--m3d-text-subtle); font-size: 11px; }
 .po__axis--edit { box-shadow: inset 0 0 0 1.5px var(--m3d-accent); }
+.po__axis:has(.number-pending) { box-shadow: inset 0 0 0 1.5px var(--m3d-warning); }
 .po__input { width: 100%; min-width: 0; padding: 2px 4px; margin: 0 -4px; border-radius: 8px; background: var(--m3d-fill); color: var(--m3d-text); font-family: var(--m3d-font-mono); font-size: 18px; font-variant-numeric: tabular-nums; outline: none; }
 .po__xyz .po__axis .po__input:focus-visible { outline: none; } /* KAN-9744: the axis box shows the one ring */
 .po__nohome { color: var(--m3d-warning); font-size: 12px; font-weight: 600; white-space: nowrap; }

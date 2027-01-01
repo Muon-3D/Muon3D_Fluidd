@@ -27,6 +27,13 @@ app:
     title: "{name} is vanaf hier niet bereikbaar."
     hotspot: "De printer is mogelijk verbonden met een hotspot die dit apparaat niet gebruikt."
     help: "Verbind dit apparaat met dezelfde wifi als de printer. Of kies op het scherm van de printer de wifi van dit apparaat. Of koppel de printer aan je account om hem overal te openen."
+  number_field:
+    changed: "Niet verzonden: de printerstatus is gewijzigd."
+    pending: "niet verzonden"
+    send: "Verzenden"
+    discard: "Invoer wissen"
+    now: "nu"
+    target: "Doel"
   heater_state:
     unknown: "Onbekend"
     noPlate: "Geen plaat"

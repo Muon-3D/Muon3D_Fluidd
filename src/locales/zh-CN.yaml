@@ -27,6 +27,13 @@ app:
     title: "从这里无法连接到 {name}。"
     hotspot: "打印机可能连接到了本设备尚未加入的热点。"
     help: "将本设备连接到与打印机相同的 Wi-Fi。或者，在打印机屏幕上选择本设备使用的 Wi-Fi。也可以将打印机关联到你的帐户，随时随地打开它。"
+  number_field:
+    changed: "未发送：打印机状态已更改。"
+    pending: "未发送"
+    send: "发送"
+    discard: "放弃输入"
+    now: "当前"
+    target: "目标"
   heater_state:
     unknown: "未知"
     noPlate: "无打印板"

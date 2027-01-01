@@ -17,6 +17,7 @@ export interface ConfirmOptions {
   buttonTrueText?: string;
   buttonFalseText?: string;
   danger?: boolean;
+  stopOrCool?: boolean;
   /** On a phone too, the answer that does nothing comes first (on top). */
   safeFirst?: boolean;
   persistent?: boolean;

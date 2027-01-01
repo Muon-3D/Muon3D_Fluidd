@@ -27,6 +27,13 @@ app:
     title: "從這裏無法連接到 {name}。"
     hotspot: "打印機可能連接到此裝置尚未加入的熱點。"
     help: "將此裝置連接到與打印機相同的 Wi-Fi。或者，在打印機螢幕上選擇此裝置使用的 Wi-Fi。也可以將打印機連結到你的帳戶，隨時隨地開啟它。"
+  number_field:
+    changed: "未傳送：打印機狀態已變更。"
+    pending: "未傳送"
+    send: "傳送"
+    discard: "捨棄輸入"
+    now: "目前"
+    target: "目標"
   heater_state:
     unknown: "未知"
     noPlate: "沒有打印板"

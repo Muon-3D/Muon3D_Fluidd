@@ -27,6 +27,13 @@ app:
     title: "{name} innen nem érhető el."
     hotspot: "Lehet, hogy a nyomtató olyan hotspothoz csatlakozik, amelyhez ez az eszköz nem."
     help: "Csatlakoztassa ezt az eszközt a nyomtató Wi-Fi-hálózatához. Vagy a nyomtató képernyőjén válassza ki ennek az eszköznek a Wi-Fi-hálózatát. Vagy kapcsolja a nyomtatót a fiókjához, hogy bárhonnan elérhesse."
+  number_field:
+    changed: "Nincs elküldve: a nyomtató állapota megváltozott."
+    pending: "nincs elküldve"
+    send: "Küldés"
+    discard: "Módosítás elvetése"
+    now: "most"
+    target: "Cél"
   heater_state:
     unknown: "Ismeretlen"
     noPlate: "Nincs lap"
