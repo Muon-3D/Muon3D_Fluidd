@@ -153,7 +153,7 @@ describe('People and access on the printer', () => {
     $confirm.mockClear()
     unlinkPrinter.mockClear()
   })
-  afterEach(() => { vi.clearAllMocks() })
+  afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 
   it('shows the owner every group: people, entry rules, the role table, the older-tools key, developer mode and Unlink', async () => {
     asOwner()
@@ -208,6 +208,8 @@ describe('People and access on the printer', () => {
   })
 
   it('shows a viewer no list of people, their end date and who to ask', async () => {
+    // The year is only named when it isn't this one.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 1, 12) })
     asMember('viewer', { ends_at: Math.floor(new Date(2026, 10, 30).getTime() / 1000) })
     const w = open()
     await settle(); await settle()
