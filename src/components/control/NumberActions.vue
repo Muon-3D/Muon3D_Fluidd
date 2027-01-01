@@ -10,8 +10,9 @@
   >
     <span
       v-if="!field.open"
+      class="number-actions__info"
       role="status"
-    >{{ field.words.changed }}</span>
+    >{{ field.notice }}</span>
     <span
       v-else
       class="number-actions__info"
@@ -108,8 +109,9 @@ export default class NumberActions extends Vue {
   &[data-axis="Y"] { margin-inline: auto; --tip: 48%; }
   &[data-axis="Z"] { --tip: calc(100% - 100cqi / 6 + 7px); }
 
-  &--notice { display: block; padding: 10px; text-align: center; }
-  &--notice::before { display: none; }
+  // As high as with its buttons: a number that ends by itself moves nothing below it.
+  &--notice .number-actions__info { grid-column: 1 / -1; padding-right: 11px; text-align: center; }
+  &--notice::before { align-self: center; width: 0; height: 44px; margin: 0; border: 0; transform: none; }
   &__info { display: flex; flex-direction: column; grid-area: 1 / 1; min-width: 0; }
   strong { color: var(--m3d-warning); font-weight: 650; }
   &__kept { visibility: hidden; }
@@ -127,6 +129,7 @@ export default class NumberActions extends Vue {
     padding-inline: 4px;
     &__info { grid-column: 1 / -1; justify-content: center; min-height: 46px; text-align: center; padding: 6px 2px; }
     button { grid-row: 2; }
+    &--notice::before { grid-row: 2; }
   }
 }
 </style>

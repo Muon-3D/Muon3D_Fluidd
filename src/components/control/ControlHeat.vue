@@ -97,6 +97,7 @@
           <number-field
             :command-context="numberContext"
             :heater="h.heater.name"
+            :row="'main-' + h.heater.name"
             :value="h.target"
             unit="°C"
             :label="`${h.label} target`"
@@ -117,7 +118,7 @@
           </button>
         </div>
         <number-actions
-          v-if="numberField && numberField.label === `${h.label} target`"
+          v-if="numberField && numberField.row === 'main-' + h.heater.name"
           :key="'actions-' + h.heater.name"
           :field="numberField"
         />
@@ -154,6 +155,7 @@
             :key="panelTarget"
             :command-context="numberContext"
             :heater="sensor.name"
+            :row="'other-' + (sensor.key || sensor.name)"
             :value="sensor.target"
             unit="°C"
             :label="`${sensor.prettyName || sensor.name} target`"
@@ -164,7 +166,7 @@
           <b class="crow__value heat__other-now">{{ otherReading(sensor) }}</b>
         </div>
         <number-actions
-          v-if="numberField && numberField.label === `${sensor.prettyName || sensor.name} target`"
+          v-if="numberField && numberField.row === 'other-' + (sensor.key || sensor.name)"
           :key="'actions-' + sensor.name"
           :field="numberField"
         />

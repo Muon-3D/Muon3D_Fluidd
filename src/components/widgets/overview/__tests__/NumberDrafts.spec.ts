@@ -429,6 +429,20 @@ it.each(['start', 'pause', 'resume', 'cancel', 'script', 'macro', 'stop'])('ends
   w.destroy()
 })
 
+it('says why a move is refused, in the room its buttons had', async () => {
+  const w = mount(PositionTile, tileMount(tileStore()))
+  await w.get('[data-tid="axis-edit-x"]').trigger('click')
+  await w.get('[data-tid="axis-input-x"]').setValue('70')
+  const panel = w.vm as any
+  vi.spyOn(panel, 'moveRefusal').mockReturnValue('Keep clear of the notch.')
+  await w.get(tick).trigger('click')
+  await Vue.nextTick()
+  expect(w.text()).toContain('Not sent: Keep clear of the notch.')
+  expect(w.find('.number-actions--notice .number-actions__info').exists()).toBe(true)
+  expect(sent()).toEqual([])
+  w.destroy()
+})
+
 it('keeps the room of "not sent" while typing, and of an ended number while something is pressed', async () => {
   const page = document.body.appendChild(document.createElement('div'))
   page.className = 'muon-content'

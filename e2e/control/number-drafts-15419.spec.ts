@@ -223,6 +223,26 @@ for (const width of [320, 390, 1280]) {
   }
 }
 
+for (const width of [390, 560, 1100, 1280]) {
+  test(`a number that ends by itself moves nothing below it at ${width}px`, async ({ page, open }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const printer = await usePrinter(page, idle(), { ticks: false, database: true })
+    await open('/control')
+    const heat = page.getByTestId('control-heat')
+    const field = heat.getByRole('textbox', { name: 'Bed target' })
+    await field.fill('71')
+    const top = () => heat.locator('[data-cooling]').evaluate(el => Math.round(el.getBoundingClientRect().top + scrollY))
+    await page.waitForTimeout(700)
+    const typing = await top()
+    await field.blur()
+    await expect(heat.getByTestId('number-discard')).toBeVisible()
+    expect(await top()).toBe(typing)
+    printer.report({ heater_bed: { temperature: 60, target: 65 } })
+    await expect(heat.getByTestId('number-actions')).toContainText('Not sent: the printer changed.')
+    expect(await top()).toBe(typing)
+  })
+}
+
 for (const action of ['number-send', 'number-discard']) {
   test(`a double tap on ${action} cannot move the head when the pad moves up`, async ({ page, open, isMobile }) => {
     const printer = await usePrinter(page, idle(), { ticks: false, database: true })

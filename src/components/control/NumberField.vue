@@ -67,6 +67,8 @@ export default class NumberField extends Vue {
   @Prop(Object) readonly commandContext?: ControlMixin
   @Prop(String) readonly axis?: string
   @Prop(String) readonly heater?: string
+  /** Which row it is in, where a heater can have more than one. */
+  @Prop(String) readonly row?: string
 
   focused = false
   started?: Context
@@ -74,6 +76,7 @@ export default class NumberField extends Vue {
   unwatch?: () => void
   draft: string | null = null
   invalid = false
+  why = ''
   errorId = `number-error-${++nextErrorId}`
 
   get open () { return !!this.commandContext && this.draft !== null }
@@ -104,6 +107,11 @@ export default class NumberField extends Vue {
     if (this.heater) return { min: 0, max: panel.heaters.find(h => h.name === this.heater)?.maxTemp ?? 300 }
     const i = 'XYZ'.indexOf(this.axis!)
     return { min: panel.axisMin[i], max: panel.axisMax[i] }
+  }
+
+  get notice () {
+    const { pending, changed } = this.words
+    return this.why ? `${pending.charAt(0).toLocaleUpperCase()}${pending.slice(1)}: ${this.why}` : changed
   }
 
   get error () {
@@ -207,9 +215,10 @@ export default class NumberField extends Vue {
     this.invalid = false
   }
 
-  refuse () {
+  refuse (why: unknown = '') {
     const panel = this.commandContext!
     this.clear()
+    this.why = typeof why === 'string' ? why : ''
     panel.numberField = this
     const close = () => {
       // The row below moves up as this goes: never from under a press.
@@ -240,7 +249,8 @@ export default class NumberField extends Vue {
       this.invalid = true
       return
     }
-    if (this.axis && this.commandContext?.moveRefusal({ [this.axis]: n })) return this.refuse()
+    const why = this.axis ? this.commandContext?.moveRefusal({ [this.axis]: n }) : ''
+    if (why) return this.refuse(why)
     this.clear()
     if (n !== this.value) this.$emit('change', n)
     if (this.axis) this.$emit('finish')
