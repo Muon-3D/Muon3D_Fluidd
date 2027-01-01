@@ -31,7 +31,7 @@ const LATER_MS = 2500
 
 type Place = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
 
-const inPlace = (event: MouseEvent | Touch, { left, right, top, bottom }: Place) =>
+export const inPlace = (event: MouseEvent | Touch, { left, right, top, bottom }: Place) =>
   event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom
 
 const near = (event: MouseEvent, { x, y }: { x: number, y: number }) => Math.hypot(event.clientX - x, event.clientY - y) <= DOUBLE_CLICK_PX
@@ -74,26 +74,4 @@ function dropPresses (opened: NonNullable<OpeningPress>, dots: Place, stands: ()
   // Captured on the window: before the page's links, and before what closes a menu at a click beside it.
   window.addEventListener('click', heard, true)
   const timer = setTimeout(end, close ? LATER_MS : DOUBLE_CLICK_MS)
-}
-
-/** A row may move into the space just vacated by a number's buttons. */
-export function dropNumberPress (place: Place) {
-  const exceptions = [
-    '.app-header__stop', '.header-stop', '.stop-notice', '[data-stop-row]', '[data-tid$="-stop"]', '[data-tid$="estop"]',
-    '[data-tid="command-cancel"]', '[data-tid$="cool-down"]', '[data-tid="quick-cool"]', '[data-tid="m1-heat-off"]',
-    '[data-tid="heater-off"]', '[data-cooling]', '[data-stop-or-cool]'
-  ].join(',')
-  const types = ['pointerdown', 'mousedown', 'touchstart', 'click']
-  const heard = (event: Event) => {
-    const point = 'changedTouches' in event ? (event as TouchEvent).changedTouches[0] : event as MouseEvent
-    if (!point || !inPlace(point, place)) return
-    const target = event.target as Element
-    if (isStop(target) || target.closest?.(exceptions)) return
-    event.preventDefault()
-    event.stopImmediatePropagation()
-  }
-  for (const type of types) window.addEventListener(type, heard, { capture: true, passive: false })
-  window.setTimeout(() => {
-    for (const type of types) window.removeEventListener(type, heard, true)
-  }, 400)
 }

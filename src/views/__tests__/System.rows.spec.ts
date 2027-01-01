@@ -4,6 +4,7 @@ import Vuetify from 'vuetify/lib'
 import { mount } from '@vue/test-utils'
 import VueRouter from 'vue-router'
 import System from '@/views/System.vue'
+import { noteStopPressed } from '@/services/print-start/interrupt'
 import { askOnSystemPage } from '@/services/system/restart'
 
 Vue.use(Vuetify)
@@ -105,7 +106,7 @@ describe('where the System question is answered', () => {
     vi.unstubAllGlobals()
   })
 
-  it.each(['grip', 'Escape', 'yes', 'no'])('%s resolves once and pauses taps on exposed controls for 400 ms', async way => {
+  it.each(['grip', 'Escape', 'yes', 'no'])('%s resolves once and takes no second press of a double one where the sheet was', async way => {
     const { page, answer } = setup()
     await tick(1000)
     expect(sheet()?.contains(question())).toBe(true)
@@ -123,7 +124,7 @@ describe('where the System question is answered', () => {
     stop.className = 'header-stop'
     power.onclick = vi.fn()
     stop.onclick = vi.fn()
-    await tick(399)
+    await tick(499)
     power.click()
     stop.click()
     expect(power.onclick).not.toHaveBeenCalled()
@@ -165,7 +166,7 @@ describe('where the System question is answered', () => {
     page.destroy()
   })
 
-  it('counts the slide and both changes of place as moves of the same question', async () => {
+  it('counts the slide as a move, and stays where it opened when the window changes', async () => {
     const media = new EventTarget() as EventTarget & { matches: boolean }
     media.matches = true
     vi.stubGlobal('matchMedia', (query: string) => query.includes('any-pointer: coarse') ? media : { matches: false })
@@ -183,20 +184,57 @@ describe('where the System question is answered', () => {
     expect(vm.question).toBe(first)
     await tick(1)
     expect(vm.yesReady).toBe(true)
-    for (const matches of [false, true]) {
-      media.matches = matches
-      media.dispatchEvent(new Event('change'))
-      await tick()
-      expect(!!sheet()).toBe(matches)
-      expect(page.element.contains(question())).toBe(!matches)
-      await tick(599)
-      vm.answerQuestion(true)
-      expect(vm.question).toBe(first)
-      await tick(101)
-      expect(vm.yesReady).toBe(true)
-    }
+    // Turned or widened: the question stays where it opened, ready as it was.
+    media.matches = false
+    media.dispatchEvent(new Event('change'))
+    window.dispatchEvent(new Event('resize'))
+    await tick(100)
+    expect(sheet()?.contains(question())).toBe(true)
+    expect(vm.question).toBe(first)
     vm.answerQuestion(true)
     expect(await answer).toBe(true)
+    page.destroy()
+  })
+
+  it('takes no yes while something lies over it, nor right after', async () => {
+    const { vm, answer, page } = setup()
+    await tick(900)
+    const button = vm.$refs.yesButton
+    button.getBoundingClientRect = () => new DOMRect(0, 300, 150, 46)
+    vm.$refs.ask.getBoundingClientRect = () => new DOMRect(0, 100, 300, 300)
+    const prompt = document.body.appendChild(document.createElement('div'))
+    let over: Element = button
+    // Only the lower right corner of it is covered.
+    const real = document.elementFromPoint
+    document.elementFromPoint = (x: number, y: number) => x > 100 && y > 320 ? over : button
+    await tick(700)
+    expect(vm.yesReady).toBe(true)
+    over = prompt
+    await tick(100)
+    expect(vm.yesReady).toBe(false)
+    await tick(2000)
+    vm.answerQuestion(true)
+    expect(vm.question).not.toBeNull()
+    // The press that closes the prompt, and the second one of a double press.
+    over = button
+    await tick(200)
+    vm.answerQuestion(true)
+    expect(vm.question).not.toBeNull()
+    await tick(700)
+    expect(vm.yesReady).toBe(true)
+    vm.answerQuestion(true)
+    expect(await answer).toBe(true)
+    document.elementFromPoint = real
+    page.destroy()
+  })
+
+  it('closes as the stop is pressed, so that Try again is in reach', async () => {
+    const { vm, answer, page } = setup()
+    await tick(900)
+    noteStopPressed()
+    await tick()
+    expect(vm.question).toBeNull()
+    expect(await answer).toBe(false)
     page.destroy()
   })
 

@@ -1613,11 +1613,10 @@ test.describe('System question on phones, tablets and computers', () => {
     const words = await dialog(page).innerText()
     expect(words).toContain('Restart klipper')
     await expect(yes).toHaveAttribute('aria-disabled', 'false')
+    // Widened and back: the same question, in the same sheet.
     for (const size of [{ width: 1280, height: 800 }, narrow]) {
       await page.setViewportSize(size)
-      const place = size === narrow ? page.locator('.v-bottom-sheet') : page.getByTestId('system-restart')
-      await expect(place.getByRole('alertdialog')).toBeInViewport()
-      await expect(yes).toHaveAttribute('aria-disabled', 'true')
+      await expect(page.locator('.v-bottom-sheet').getByRole('alertdialog')).toBeInViewport()
       expect(await dialog(page).innerText()).toBe(words)
       await expect(yes).toHaveAttribute('aria-disabled', 'false')
     }

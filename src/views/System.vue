@@ -706,7 +706,8 @@
 <script lang="ts">
 import type { FunctionalComponentOptions } from 'vue'
 import { VBottomSheet } from 'vuetify/lib'
-import { dropNumberPress } from '@/services/control/second-press'
+import { dropNumberPress } from '@/services/control/number-press'
+import { closeOnStop } from '@/components/layout/close-on-stop'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import type VueRouter from 'vue-router'
 import type { NavigationGuardNext, Route } from 'vue-router'
@@ -809,24 +810,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The printer a shut down went to, since the question about leaving was asked. */
   sentTo: string | null = null
 
-  readonly tablet = window.matchMedia?.('(any-pointer: coarse) and (max-width: 1024px)')
-  touchTablet = this.tablet?.matches ?? false
-
-  readTablet () {
-    this.touchTablet = !!this.tablet?.matches
-  }
-
-  get questionSheet () {
-    return this.isMobileViewport || this.touchTablet
-  }
-
-  @Watch('questionSheet')
-  onQuestionPlaceChanged () {
-    if (!this.question) return
-    this.yesReady = false
-    this.yesMovedAt = performance.now()
-    this.$nextTick(this.showQuestion)
-  }
+  /** Chosen as the question opens and kept while it stands: a sheet on phones and tablets, else in the card. */
+  questionSheet = false
 
   /** One question at a time. */
   question: { title: string, text: string, yes: string, no: string, danger: boolean } | null = null
@@ -868,7 +853,6 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   yesAt = 0
 
   beforeDestroy () {
-    this.tablet?.removeEventListener?.('change', this.readTablet)
     this.closed = true
     // Left by hand, or taken down for another printer or with this one lost: a question never goes without a word.
     this.callOffQuestion(this.questionAbout.way !== this.way
@@ -911,9 +895,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Moonraker reports the disk's use with a folder's listing; the G-code folder's is cheap. */
   mounted () {
-    this.tablet?.addEventListener?.('change', this.readTablet)
     this.watchNavigation(this.$router)
     this.endWaitsOnStop()
+    // As the printer picker's sheet does: nothing stands between a stop and its Try again.
+    closeOnStop(() => !!this.question && this.questionSheet, () => this.answerQuestion(false))
     window.addEventListener('beforeunload', this.onBeforeUnload)
     if (!(this.$store.getters['files/getUsage'] as { total?: number } | undefined)?.total) {
       SocketActions.serverFilesGetDirectory('gcodes', 'gcodes')
@@ -1119,6 +1104,18 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.lookAtYes()
   }
 
+  /** Something lies over a part of the yes that can be seen. */
+  yesCovered (button: HTMLElement, box: DOMRect) {
+    const panel = (this.$refs.ask as HTMLElement).getBoundingClientRect()
+    const top = Math.max(box.top, panel.top) + 6
+    const bottom = Math.min(box.bottom, panel.bottom) - 6
+    if (bottom < top) return false
+    return [box.left + 12, (box.left + box.right) / 2, box.right - 12].some(x => [top, bottom].some(y => {
+      const on = document.elementFromPoint?.(x, y)
+      return !!on && !button.contains(on)
+    }))
+  }
+
   /**
    * The yes takes nothing for a moment after it has moved on the screen, whatever moved it: the browser hiding its own
    * toolbar slides the answers to where a tap meant for something else was on its way. Its middle is compared, so that
@@ -1128,8 +1125,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const button = this.$refs.yesButton as HTMLElement | undefined
     const box = this.question ? button?.getBoundingClientRect?.() : undefined
     if (!box) return
-    // Even the last few pixels of the slide count. Start the wait at the first still position.
-    if (this.questionSheet && button?.closest('.bottom-sheet-transition-enter-active, .dialog-bottom-transition-enter-active')) {
+    // Even the last few pixels of the slide count, and so does all the time something lies over it, like a menu or a
+    // prompt: the press that closes that is followed by none on the yes. The wait starts when it is still and free.
+    if (this.questionSheet && button && (this.yesCovered(button, box) ||
+        button.closest('.bottom-sheet-transition-enter-active, .dialog-bottom-transition-enter-active'))) {
       this.yesPlace = null
       this.yesMovedAt = performance.now()
       this.yesReady = false
@@ -1247,6 +1246,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Puts the question into the page; the safe answer has the focus. */
   inlineQuestion (text: string, options: { title: string, buttonTrueText: string, buttonFalseText?: string, danger?: boolean }): Promise<boolean> {
     return new Promise(resolve => {
+      this.questionSheet = !!this.isMobileViewport || !!window.matchMedia?.('(any-pointer: coarse) and (max-width: 1024px)').matches
       this.question = { title: options.title, text, yes: options.buttonTrueText, no: options.buttonFalseText ?? 'Cancel', danger: !!options.danger }
       this.answerer = resolve
       this.shownAt = performance.now()
