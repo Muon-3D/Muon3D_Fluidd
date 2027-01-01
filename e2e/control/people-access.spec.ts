@@ -162,6 +162,8 @@ test('Leave asks first and says the owner cannot leave; Cancel sends nothing', a
 })
 
 test('a viewer sees no list of people, their end date and who to ask', async ({ page, open, account }) => {
+  // The date shows its year only in another one.
+  await page.clock.setFixedTime(new Date(2026, 9, 1, 12))
   await printerSays(page, 'viewer')
   inAccount(account, 'viewer', { ends_at: Math.floor(new Date(2026, 10, 30, 12).getTime() / 1000) })
   await openAccess(page, open)
