@@ -4,7 +4,7 @@
  * no printer is touched.
  */
 import type { Page } from '@playwright/test'
-import { expect, ready, test } from '../fixtures'
+import { capture, clickStep, expect, ready, test } from '../setup/screens'
 import { checkPhoneField } from './wifi-field'
 import { setupPrinter } from './setup-printer'
 
@@ -24,7 +24,7 @@ test('the start page shows the route through set-up, and Not now goes back to Pr
   await expect(page.getByText('Anyone nearby can set up a new printer.')).toBeVisible()
   await expect(page.getByTestId('new-printer-connection')).toBeVisible()
   await expect(page.getByTestId('new-printer-start')).toBeVisible()
-  await page.getByTestId('new-printer-not-now').click()
+  await clickStep(page, 'new-printer-not-now')
   await expect(page).not.toHaveURL(/printers\/new/)
   await expect(page).toHaveURL(/\/(\?.*)?$/)
   await expect(page.getByTestId('new-printer')).toHaveCount(0)
@@ -43,10 +43,10 @@ test('Start set-up goes on to step 1 through the muon-setup service', async ({ p
   await identity(page, '8987')
   await page.goto('/printers/new/8987')
   await ready(page)
-  await page.getByTestId('new-printer-start').click()
+  await clickStep(page, 'new-printer-start')
   await expect(page.getByTestId('new-printer-walk')).toBeVisible()
   // One Start (KAN-9496): no second "Set up <name>" card; it goes straight to Wi-Fi.
-  await expect(page.locator('.setup-step h1')).toHaveText('Choose Wi-Fi')
+  await expect(page.locator('.setup-frame h1')).toHaveText('Choose your Wi-Fi')
   await expect(page.getByTestId('setup-start')).toHaveCount(0)
   expect(printer.posts.map(p => p.path)).toEqual(['driver', 'clock'])
 })
@@ -56,7 +56,7 @@ test('before the printer answers the walk says it is connecting, not that someon
   await page.route('**/server/muon/setup', route => route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback())
   await page.goto('/printers/new/8987')
   await ready(page)
-  await page.getByTestId('new-printer-start').click()
+  await clickStep(page, 'new-printer-start')
   await expect(page.getByTestId('setup-connecting')).toContainText('Connecting to your printer')
   await expect(page.getByTestId('new-printer-walk')).not.toContainText('Someone is setting')
 })
@@ -64,6 +64,8 @@ test('before the printer answers the walk says it is connecting, not that someon
 test('a printer that is already set up gets its own page, with no Start set-up', async ({ page }) => {
   const printer = await setupPrinter(page)
   await identity(page, '8987')
+  await expect(page.getByTestId('ready-later')).toBeVisible()
+  await capture(page)
   printer.finishAtPanel()
   await page.goto('/printers/new/8987')
   await expect(page).not.toHaveURL(/printers\/new/, { timeout: 30_000 })
@@ -77,8 +79,9 @@ test('the new printer walk gives the Wi-Fi key a full row', async ({ page }) => 
   await identity(page, '8987')
   await page.goto('/printers/new/8987')
   await ready(page)
-  await page.getByTestId('new-printer-start').click()
-  await page.getByTestId('wifi-HomeWiFi').click()
+  await clickStep(page, 'new-printer-start')
+  await clickStep(page, 'wifi-HomeWiFi')
+  await capture(page)
   await checkPhoneField(page, page.getByTestId('wifi-key'), page.getByTestId('wifi-connect'))
 })
 
@@ -87,15 +90,17 @@ test('finishing set-up leaves an Open button', async ({ page }) => {
   await identity(page, '8987')
   await page.goto('/printers/new/8987')
   await ready(page)
-  await page.getByTestId('new-printer-start').click()
-  await page.getByTestId('wifi-HomeWiFi').click()
+  await clickStep(page, 'new-printer-start')
+  await clickStep(page, 'wifi-HomeWiFi')
   await page.getByTestId('wifi-key').fill('correct horse battery staple')
-  await page.getByTestId('wifi-connect').click()
-  await page.getByTestId('join-continue').click()
+  await clickStep(page, 'wifi-connect')
+  await clickStep(page, 'join-continue')
   await page.getByTestId('name-field').fill('Workshop')
-  await page.getByTestId('name-save').click()
-  await page.getByTestId('update-later').click()
-  await page.getByTestId('remote-skip').click()
+  await clickStep(page, 'name-save')
+  await clickStep(page, 'update-later')
+  await clickStep(page, 'remote-skip')
+  await expect(page.getByTestId('ready-later')).toBeVisible()
+  await capture(page)
   printer.finishAtPanel()
   await expect(page.getByTestId('new-printer-open')).toHaveText('Open Workshop')
 })
@@ -129,7 +134,7 @@ test('a printer with no set-up (old software) says so instead of connecting fore
   await page.route('**/server/muon/setup', route => route.fulfill({ status: 404, json: { error: { message: 'Not found' } } }))
   await page.goto('/printers/new/8987')
   await ready(page)
-  await page.getByTestId('new-printer-start').click()
-  await expect(page.getByTestId('setup-unavailable')).toContainText("can't be set up from a phone yet")
+  await clickStep(page, 'new-printer-start')
+  await expect(page.getByTestId('setup-unavailable')).toContainText('can’t be set up from a phone yet')
   await expect(page.getByTestId('setup-connecting')).toHaveCount(0)
 })

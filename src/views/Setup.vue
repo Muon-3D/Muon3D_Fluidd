@@ -1,11 +1,6 @@
 <template>
-  <div class="muon-setup">
+  <div class="muon-setup setup-shell">
     <header class="muon-setup__header">
-      <span class="muon-wordmark">MUON3D</span>
-      <span
-        v-if="state"
-        class="muon-setup__printer"
-      >{{ state.printer.display }}</span>
       <label
         v-if="languages.length > 1"
         class="muon-setup__language"
@@ -31,116 +26,134 @@
     </header>
 
     <div
-      class="muon-setup__status"
+      v-if="showReconnecting"
       role="status"
       aria-live="polite"
+      class="muon-setup__status"
     >
-      <p v-if="showReconnecting">
-        {{ $t('app.muon.setup.reconnecting.title', { name: printerName }) }}
-        <template v-if="showCheckScreen">
-          {{ $t('app.muon.setup.reconnecting.check_screen', { name: printerName, ssid: hotspotSsid }) }}
-        </template>
-      </p>
+      {{ $t('app.muon.stage.reconnecting.title', { name: printerName }) }}
+      <template v-if="showCheckScreen">
+        {{ $t('app.muon.stage.reconnecting.check_screen', { name: printerName, ssid: hotspotSsid }) }}
+      </template>
     </div>
+    <setup-moving
+      v-if="moving"
+      class="muon-setup__moving"
+      :can-open="answers && !!itsPage"
+      :key-open="answers"
+      key-too
+      @open="openPrinterPage"
+    />
 
-    <main
-      class="muon-setup__body"
-      :class="{ 'is-framed': framed }"
+    <setup-frame
+      v-if="unavailable"
+      key="unavailable"
+      view="none"
+      tid="setup-unavailable"
+      :closable="false"
     >
-      <setup-moving
-        v-if="moving"
-        class="muon-setup__moving"
-        :can-open="answers && !!itsPage"
-        :key-open="answers"
-        key-too
-        @open="openPrinterPage"
-      />
-
-      <!-- The printer answered, but its software has no phone setup. -->
-      <setup-step-card
-        v-if="unavailable"
-        :title="$t('app.muon.setup.unavailable.title').toString()"
-      >
-        <p>{{ $t('app.muon.setup.unavailable.body') }}</p>
+      <template #title>
+        {{ $t('app.muon.stage.unavailable.title') }}
+      </template>
+      <template #sub>
+        {{ $t('app.muon.stage.unavailable.body') }}
+      </template>
+      <template #main>
         <a
           class="muon-setup__open"
           :href="fluiddUrl"
-        >{{ $t('app.muon.setup.open_printer') }}</a>
+        >{{ $t('app.muon.stage.unavailable.open') }}</a>
+      </template>
+      <template #quiet>
         <button
           type="button"
-          class="lib-btn"
           data-tid="setup-unavailable-again"
           @click="client.get()"
         >
-          {{ $t('app.muon.setup.gate.again') }}
+          {{ $t('app.muon.stage.gate.again') }}
         </button>
-      </setup-step-card>
-
-      <!-- S0: no footer until the printer answers. -->
-      <setup-step-card
-        v-else-if="(screen === 'S0' && !returningToWifi) || leaving"
-        :title="$t(preparing ? 'app.muon.setup.connecting.preparing' : 'app.muon.setup.connecting.title').toString()"
-        :sub="waitedLong && !preparing ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
-        data-tid="setup-connecting"
+      </template>
+    </setup-frame>
+    <setup-frame
+      v-else-if="(screen === 'S0' && !returningToWifi) || leaving"
+      key="connecting"
+      view="search"
+      :screen="preparing ? 'preparing' : 'connecting'"
+      tid="setup-connecting"
+      :closable="false"
+    >
+      <template #title>
+        {{ $t(preparing ? 'app.muon.stage.connecting.preparing' : 'app.muon.stage.connecting.title') }}
+      </template>
+      <template
+        v-if="waitedLong && !preparing"
+        #sub
       >
-        <v-progress-circular
-          indeterminate
-          color="primary"
-          class="muon-setup__spinner"
-        />
-        <!-- A long wait for a pending printer: a way out of this page. -->
+        {{ $t('app.muon.stage.connecting.stay_on_wifi', { ssid: hotspotSsid }) }}
+      </template>
+      <template
+        v-if="preparingLong"
+        #main
+      >
         <a
-          v-if="preparingLong"
           class="muon-setup__open"
           data-tid="setup-preparing-exit"
           :href="fluiddUrl"
         >{{ $t('app.muon.setup.open_printer') }}</a>
-      </setup-step-card>
-
-      <setup-step-card
-        v-else-if="screen === 'S10'"
-        :title="$t('app.muon.setup.set_up.title', { name: printerName }).toString()"
+      </template>
+    </setup-frame>
+    <setup-frame
+      v-else-if="screen === 'S10'"
+      key="ready"
+      view="ready"
+      :step="5"
+      :name="printerName"
+      :closable="false"
+    >
+      <template #title>
+        {{ printerName }}
+      </template>
+      <template #sub>
+        {{ $t('app.muon.stage.done.ready') }}
+      </template>
+      <template #main>
+        <a
+          class="muon-setup__open"
+          :href="fluiddUrl"
+        >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
+      </template>
+    </setup-frame>
+    <setup-wifi-steps
+      v-else
+      :client="client"
+      :check-printer="checkPrinter"
+      :reconnecting="showReconnecting"
+      press-start
+    >
+      <template
+        v-if="screen === 'S1' && !onlySetup"
+        #start
       >
         <a
           class="muon-setup__open"
           :href="fluiddUrl"
         >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
-      </setup-step-card>
-
-      <template v-else>
-        <setup-step-list
-          v-if="framed"
-          class="muon-setup__steps"
-          :steps="steps"
-        />
-        <div class="muon-setup__card">
-          <setup-wifi-steps
-            :client="client"
-            :check-printer="checkPrinter"
-            press-start
-          >
-            <template #done>
-              <a
-                v-if="screen === 'S8'"
-                class="muon-setup__open"
-                :href="fluiddUrl"
-              >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
-            </template>
-            <template #elsewhere>
-              <p class="muon-setup__muted">
-                {{ $t('app.muon.setup.continue_on_printer', { name: printerName }) }}
-              </p>
-            </template>
-          </setup-wifi-steps>
-          <!-- S1 offers the printer's full page too. -->
-          <a
-            v-if="screen === 'S1' && !onlySetup"
-            class="muon-setup__open muon-setup__full"
-            :href="fluiddUrl"
-          >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
+      </template>
+      <template
+        v-if="screen === 'S8'"
+        #done
+      >
+        <a
+          class="muon-setup__open"
+          :href="fluiddUrl"
+        >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
+      </template>
+      <template #elsewhere>
+        <div class="note">
+          {{ $t('app.muon.setup.continue_on_printer', { name: printerName }) }}
         </div>
       </template>
-    </main>
+    </setup-wifi-steps>
   </div>
 </template>
 
@@ -154,8 +167,8 @@ import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { frameSteps, type FrameStep } from '@/services/muon-setup/steps'
 import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
-import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
-import SetupStepList from '@/components/muon-setup/SetupStepList.vue'
+import '@/components/muon-setup/stage-words'
+import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { OPENS_WITHIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
@@ -170,7 +183,7 @@ const CHECK_SCREEN_AFTER_MS = 30000
 const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
-  components: { SetupMoving, SetupStepCard, SetupStepList, SetupStop, SetupWifiSteps },
+  components: { SetupMoving, SetupFrame, SetupStop, SetupWifiSteps },
   metaInfo () {
     return {
       title: this.$t('app.muon.setup.title', { name: this.printerName }).toString()
@@ -331,11 +344,6 @@ export default class Setup extends Vue {
     this.returningToWifi = screen === 'S0' && before === 'S3'
   }
 
-  /** The step list and card, once there is a step to show. */
-  get framed (): boolean {
-    return !this.unavailable && !this.leaving && this.screen !== 'S0' && this.screen !== 'S10'
-  }
-
   get steps (): FrameStep[] {
     // The printer can still add or hide steps. Only count those reached, including in the phone dots.
     return frameSteps(this.state, this.screen).filter(step => step.status !== 'todo')
@@ -428,112 +436,12 @@ export default class Setup extends Vue {
 }
 </script>
 
-<style lang="scss" scoped>
-.muon-setup {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 24px 16px;
-  min-height: 100vh;
-  color: var(--m3d-text);
-}
-
-.muon-setup__header {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.muon-setup__language {
-  margin-left: auto;
-}
-
-.muon-setup__language select {
-  min-height: 44px;
-  color: inherit;
-  background: transparent;
-}
-
-.muon-setup__moving {
-  grid-column: 1 / -1;
-}
-
-.muon-setup__stop {
-  margin-left: auto;
-  align-self: center;
-}
-
-.muon-setup__language + .muon-setup__stop {
-  margin-left: 0;
-}
-
-.muon-setup__visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-
-.muon-setup__body {
-  max-width: 560px;
-  margin: 0 auto;
-  padding-top: 24px;
-
-  &.is-framed {
-    display: grid;
-    grid-template-columns: 220px minmax(0, 560px);
-    gap: 32px;
-    max-width: none;
-    align-items: start;
-  }
-}
-
-.muon-setup__muted {
-  color: var(--m3d-text-muted);
-  font-size: var(--m3d-text-sm);
-}
-
-.muon-setup__open {
-  display: inline-block;
-  min-height: 44px;
-  line-height: 44px;
-}
-
-.muon-setup__full {
-  margin-top: 8px;
-}
-
-.muon-setup__spinner {
-  margin: 8px 0;
-}
-
-@media (max-width: 1023px) {
-  .muon-setup__body.is-framed {
-    grid-template-columns: 180px minmax(0, 1fr);
-    gap: 20px;
-  }
-}
-
-@media (max-width: 699px) {
-  .muon-setup {
-    padding: 12px;
-  }
-
-  .muon-setup__body {
-    padding-top: 8px;
-
-    &.is-framed {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 12px;
-    }
-  }
-}
-
-:root.m3d-reduced-motion {
-  .muon-setup__spinner ::v-deep svg {
-    animation: none;
-  }
-}
+<style scoped>
+.muon-setup { color: #f4f6f6; }
+.muon-setup__header { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding-inline: 16px; }
+.muon-setup__language select { color: inherit; appearance: auto; min-height: 44px; max-width: 100%; }
+.muon-setup__language option { color: CanvasText; background: Canvas; }
+.muon-setup__stop, .muon-setup__moving { background: var(--m3d-surface); color: var(--m3d-text); }
+.muon-setup__status { padding: 8px 16px; }
+.muon-setup__visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>

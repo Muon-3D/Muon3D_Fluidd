@@ -21,12 +21,20 @@ for (const [language, sample] of Object.entries(samples)) {
         })
       }, sample)
     }
-    for (const [width, height] of [[320, 480], [320, 568], [360, 640], [390, 844], [844, 390], [900, 600], [1024, 700], [1440, 900], [1920, 1080]]) {
+    for (const [width, height] of [[320, 480], [320, 568], [320, 640], [360, 640], [390, 844], [844, 390], [900, 600], [1024, 700], [1440, 900], [1920, 1080]]) {
       await page.setViewportSize({ width, height })
       for (const scale of [100, 150, 200]) {
         const result = await page.evaluate(async size => {
           document.documentElement.style.fontSize = size + '%'
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const copy = document.querySelector<HTMLElement>('main .copy')!
+          const short = innerWidth === 320 && innerHeight === 480
+          const unmarked = Array.from(document.querySelectorAll<HTMLElement>('main .copy, footer'))
+            .some(el => el.scrollHeight > el.clientHeight + 1 && !el.classList.contains('more') && !el.scrollTop)
+          if (short) {
+            copy.scrollTop = copy.scrollHeight
+            await new Promise(resolve => requestAnimationFrame(resolve))
+          }
           const targets = document.querySelectorAll<HTMLElement>('main .characters span, .actions button')
           const problems = Array.from(targets).filter(el => {
             const box = el.getBoundingClientRect()
@@ -34,6 +42,18 @@ for (const [language, sample] of Object.entries(samples)) {
             return box.top < Math.max(0, area.top) - 0.5 || box.bottom > Math.min(innerHeight, area.bottom) + 0.5 ||
               box.left < 0 || box.right > innerWidth || (el.tagName === 'SPAN' && parseFloat(getComputedStyle(el).fontSize) < 34)
           }).map(el => el.textContent)
+          if (unmarked) problems.push('unmarked overflow')
+          const cell = document.querySelector<HTMLElement>('main .characters span')!
+          const type = parseFloat(getComputedStyle(cell).fontSize)
+          const design = new Map([[320, 58], [390, 70], [1024, innerWidth * 0.458333 / 4.5], [1440, 146]])
+          const width = design.get(innerWidth)
+          if (size === 100 && width && innerHeight >= 640) {
+            const expected = innerWidth === 320 ? 62 : innerWidth === 390 ? 76 : innerWidth === 1440 ? 170 : width * 1.16
+            if (Math.abs(type - expected) > 0.5 || Math.abs(cell.offsetWidth - width) > 0.6) problems.push('design size')
+          }
+          if (innerWidth === 390 && size === 200 && type < 60) problems.push('small type')
+          if (!short && copy.scrollTop) problems.push('scrolled')
+          copy.scrollTop = 0
           const [first, second] = Array.from(document.querySelectorAll('.actions button'), el => el.getBoundingClientRect())
           if (innerWidth < 600 && Math.abs(second.top - first.bottom - 12) > 0.5) problems.push('gap')
           const progress = document.querySelector('.progress')!

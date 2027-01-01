@@ -147,6 +147,7 @@ export default class SetupStage extends Vue {
   @Prop(Boolean) readonly light!: boolean
   @Prop(String) readonly display?: Display
   @Prop(String) readonly ssid?: string
+  @Prop(String) readonly entry?: View
   @Prop({ type: Number, default: 0 }) readonly panel!: number
 
   width = window.innerWidth
@@ -229,7 +230,13 @@ export default class SetupStage extends Vue {
     return `translate(${mix(this.origin.x, x)}px,${mix(this.origin.y, y)}px) scale(${mix(this.origin.size, size) / 1600})`
   }
 
+  private sizeObserver?: ResizeObserver
+
   mounted () {
+    if (typeof ResizeObserver !== 'undefined') {
+      this.sizeObserver = new ResizeObserver(this.resize)
+      this.sizeObserver.observe(this.$el)
+    }
     // In development Vite already serves each file directly, without an import per URL.
     if (import.meta.env.PROD) {
       import('./setup-media').then(({ urls }) => { this.urls = urls }).catch(() => this.skip())
@@ -239,6 +246,11 @@ export default class SetupStage extends Vue {
     this.resize()
     this.lastBox = this.box
     if (this.showWaves) this.pulse()
+    // Bluetooth hands off to a fresh frame after the comparison.
+    if (this.entry && nextFilm(this.entry, this.view)) {
+      this.lastBox = stageBox(this.entry, { width: this.width, height: this.height, panel: this.panel, light: this.light, characters: true })
+      this.change(this.view, this.entry)
+    }
   }
 
   resize () {
@@ -341,6 +353,7 @@ export default class SetupStage extends Vue {
   }
 
   beforeDestroy () {
+    this.sizeObserver?.disconnect()
     this.cancel()
     window.clearInterval(this.interval)
     const wave = this.$refs.wave as HTMLVideoElement | undefined

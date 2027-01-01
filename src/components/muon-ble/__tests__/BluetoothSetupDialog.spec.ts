@@ -52,10 +52,10 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
   await wrapper.vm.$nextTick()
 }
 
-function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT, connectRequested = false) {
+function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT, connectRequested = false, stubSteps = true) {
   return mountPage(BluetoothSetupDialog, {
     propsData: { value: true, printer, connector, connectRequested },
-    stubs: { AppBtn: true, SetupStage: true, SetupWifiSteps: true, SetupStop: true, SetupOwnWifi: true, SetupMoving: true },
+    stubs: { AppBtn: true, SetupStage: true, SetupWifiSteps: stubSteps, SetupStop: true, SetupOwnWifi: true, SetupMoving: true },
     mocks: { $t: (k: string, v?: Record<string, unknown>) => said(k, v) }
   })
 }
@@ -346,16 +346,16 @@ describe('setup over Bluetooth from the hosted page', () => {
 describe('full page Bluetooth set-up', () => {
   it('shows progress from finding and checking to setup and completion', async () => {
     const s = session()
-    const wrapper = mount(async () => s.result)
+    const wrapper = mount(async () => s.result, WALNUT, false, false)
     expect(wrapper.find('[role=progressbar]').attributes('aria-label')).toBe('Find')
     await flush(wrapper)
     expect(tid(wrapper, 'setup-ble-compare').exists()).toBe(true)
     expect(wrapper.find('[role=progressbar]').attributes('aria-label')).toBe('Yours')
     await tid(wrapper, 'ble-sas-match').trigger('click')
-    expect(tid(wrapper, 'setup-ble-steps').find('progress').attributes('aria-label')).toBe('Wi-Fi')
+    expect(tid(wrapper, 'setup-ble-steps').find('[role=progressbar]').attributes('aria-label')).toBe('Wi-Fi')
     setupState.state = { ...(setupState.state as object), state: 'complete' } as never
     await wrapper.vm.$nextTick()
-    expect(tid(wrapper, 'setup-ble-steps').find('progress').attributes('aria-label')).toBe('Ready')
+    expect(tid(wrapper, 'setup-ble-steps').find('[role=progressbar]').attributes('aria-label')).toBe('Ready')
     wrapper.destroy()
   })
 

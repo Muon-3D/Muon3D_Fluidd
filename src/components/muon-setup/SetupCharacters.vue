@@ -14,6 +14,7 @@
       <span
         v-for="(letter, index) in group"
         :key="index"
+        :class="{ broad: letter === 'W' || letter === 'M' }"
         :style="{ animationDelay: (450 + row * 220 + index * 45) + 'ms' }"
       >{{ letter }}</span>
     </div>
@@ -55,6 +56,9 @@ export default class SetupCharacters extends Vue {
 .characters > div { display: flex; align-items: center; justify-content: center; height: min(var(--row), var(--available-row, 200px)); }
 span {
   width: min(var(--cell), var(--available-row, 200px));
+  display: grid;
+  justify-content: center;
+  white-space: nowrap;
   text-align: center;
   font-size: min(var(--type), calc(var(--available-row, 200px) * .92));
   letter-spacing: 0;
@@ -70,14 +74,19 @@ span {
 @media (min-width: 900px) and (orientation: landscape) {
   .characters {
     --cell: min(146px, 22.22%);
-    --type: min(170px, 25.78cqw);
+    --type: min(170px, 25.778cqw);
     --row: min(184px, 28cqw);
     margin: 30px 0 4px;
     container-type: inline-size;
   }
   .characters > div { justify-content: flex-start; }
 }
+@media (min-width: 1440px) and (orientation: landscape) {
+  .characters { --type: 170px; }
+}
 .characters.lcd { --cell: 96px; --type: 112px; --row: 132px; margin: 8px 0 0; container-type: normal; }
+/* Keep even consecutive wide letters inside their cells. */
+.broad { scale: .82 1; }
 @keyframes settle {
   from { opacity: 0; transform: translateY(-.22em); filter: blur(12px); }
 }

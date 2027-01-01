@@ -7,1012 +7,689 @@
       {{ addressAdvice }}
       <a
         v-if="onHotspot"
-        class="lib-btn lib-btn--pri"
         href="http://10.42.0.1/setup"
       >{{ $t('app.muon.setup.start.open') }}</a>
     </div>
-    <p
+    <div
       v-if="lostFor >= 5"
-      class="muon-setup-steps__muted"
       role="status"
       data-tid="setup-reconnecting"
     >
-      {{ $t('app.muon.setup.reconnecting.title', { name }) }}
+      {{ word('reconnecting.title') }}
       <template v-if="lostFor >= 15">
-        {{ $t('app.muon.setup.reconnecting.check_screen', { name, ssid: hotspotSsid }) }}
+        {{ word('reconnecting.check_screen', { ssid: hotspotSsid }) }}
       </template>
-    </p>
-    <!-- No answer, or only a gateway's: the page keeps asking, and goes on when the printer answers. -->
-    <p
-      v-if="unreachable && !writeError && !connectingFrame"
-      class="muon-setup-steps__muted"
+    </div>
+    <div
+      v-if="unreachable && !writeError"
       role="status"
       data-tid="setup-unreachable"
     >
-      {{ $t('app.muon.setup.reconnecting.unreachable', { name }) }}
-    </p>
-    <!-- The printer answered, but its software has no set-up (a 404): say so, as /setup does. -->
-    <setup-step-card
-      v-if="unavailable"
-      :flat="overBluetooth"
-      title="This printer can't be set up from a phone yet."
-      data-tid="setup-unavailable"
-    >
-      <p class="muon-setup-steps__muted">
-        Its software is older than phone setup. Finish setting it up on its screen, or open its page.
-      </p>
-      <a
-        class="muon-setup-steps__link"
-        :href="printerPageUrl"
-        data-tid="setup-unavailable-open"
-      >Open the printer's page</a>
-      <button
-        type="button"
-        class="lib-btn"
-        data-tid="setup-unavailable-again"
-        @click="client.get()"
-      >
-        {{ $t('app.muon.setup.gate.again') }}
-      </button>
-    </setup-step-card>
-
-    <setup-frame
-      v-else-if="connectingFrame"
-      view="search"
-      tid="setup-connecting"
-      :close-tid="overBluetooth ? 'ble-setup-close' : undefined"
-      @close="$emit('close')"
-    >
-      <template #title>
-        {{ $t('app.muon.stage.connecting.title') }}
-      </template>
-      <template
-        v-if="waitedLong"
-        #sub
-      >
-        {{ state?.hotspot?.ssid ? $t('app.muon.stage.connecting.stay_on_wifi', { ssid: hotspotSsid }) : $t('app.muon.stage.same_network') }}
-      </template>
-      <template
-        v-if="unreachable && !writeError"
-        #body
-      >
-        <div
-          role="status"
-          class="note"
-          data-tid="setup-unreachable"
-        >
-          {{ $t('app.muon.setup.reconnecting.unreachable', { name }) }}
-        </div>
-      </template>
-      <template
-        v-if="waitedLong"
-        #main
-      >
-        <button
-          data-tid="setup-connecting-again"
-          @click="client.get()"
-        >
-          {{ $t('app.muon.stage.gate.again') }}
-        </button>
-      </template>
-    </setup-frame>
-    <!-- S0 Connecting: nothing heard from the printer yet (never the S9 card below) -->
-    <setup-step-card
-      v-else-if="screen === 'S0'"
-      :flat="overBluetooth"
-      title="Connecting to your printer…"
-      :sub="waitedLong ? waitedHint : ''"
-      data-tid="setup-connecting"
-    >
-      <v-progress-circular
-        indeterminate
-        size="20"
-        width="2"
-      />
-      <template
-        v-if="waitedLong"
-        #footer
-      >
-        <app-btn
-          color="primary"
-          data-tid="setup-connecting-again"
-          @click="client.get()"
-        >
-          {{ $t('app.muon.setup.gate.again') }}
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- The printer has not let this page set it up. -->
+      {{ cannotReach }}
+    </div>
     <setup-gate-card
-      v-else-if="screen === 'S9w' && gate"
+      v-if="screen === 'S9w' && gate"
       :gate="gate"
-      :staged="framed"
-      :close-tid="overBluetooth ? 'ble-setup-close' : undefined"
+      :close-tid="closeTid"
+      :closable="!pressStart"
       :body="pressStart && gate.kind === 'held' ? freeWords : ''"
       :name="name"
-      :flat="overBluetooth"
       :busy="busy"
       @close="$emit('close')"
       @again="start"
     />
-
-    <setup-frame
-      v-else-if="framed && screen === 'S1'"
-      view="find"
+    <setup-press-card
+      v-else-if="screen === 'S8p'"
       :name="name"
-      :step="overBluetooth ? 2 : 0"
-      :close-tid="overBluetooth ? 'ble-setup-close' : undefined"
+      :closable="!pressStart"
+      :close-tid="closeTid"
+      :watched="!overBluetooth"
+      @close="$emit('close')"
+      @pressed="$emit('pressed')"
+    />
+    <setup-frame
+      v-else
+      :tid="page.tid"
+      :line="line"
+      :step="page.step"
+      :display="displayMode"
+      :amber="page.screen === 'wrong'"
+      :position="position"
+      :entry="overBluetooth && page.view === 'wifi' ? 'code' : undefined"
+      :view="reconnecting || lostFor >= 5 ? 'join' : page.view"
+      :screen="page.screen"
+      :name="name"
+      :ssid="joiningSsid"
+      :closable="!pressStart"
+      :close-tid="closeTid"
+      :suspended="!!plainAsk"
       @close="$emit('close')"
     >
-      <template #title>
-        {{ $t('app.muon.stage.start.title') }}
+      <template
+        v-if="page.screen === 'account'"
+        #eyebrow
+      >
+        <div class="optional">
+          {{ word('account.optional') }}
+        </div>
       </template>
-      <template #sub>
-        {{ display }}
+      <template #title>
+        {{ page.title }}
       </template>
       <template
-        v-if="writeError"
-        #body
+        v-if="page.sub"
+        #sub
       >
-        <div role="alert">
+        {{ page.sub }}
+      </template>
+      <template #body>
+        <div
+          v-if="writeError && screen !== 'S7f'"
+          role="alert"
+          data-tid="write-error"
+        >
           {{ writeError }}
         </div>
+        <template v-if="unavailable">
+          <a
+            :href="printerPageUrl"
+            data-tid="setup-unavailable-open"
+          >{{ word('unavailable.open') }}</a>
+        </template>
+        <div
+          v-else-if="screen === 'S1' && overBluetooth"
+          class="note"
+        >
+          {{ word('extra.bluetooth') }}
+        </div>
+        <template v-else-if="screen === 'S3'">
+          <div
+            v-if="selectedNetwork"
+            class="muon-setup-steps__join"
+          >
+            <template v-if="needsPassword(selectedNetwork)">
+              <v-text-field
+                v-model="password"
+                v-bind="keyField(showPassword, selectedNetwork.ssid)"
+                enterkeyhint="go"
+                dense
+                outlined
+                hide-details="auto"
+                :error-messages="passwordError"
+                :readonly="busy || checking || !!plainAsk"
+                data-tid="wifi-key"
+                @keydown.enter="acceptEnter($event) && password && join(selectedNetwork)"
+              >
+                <template #append>
+                  <wifi-eye v-model="showPassword" />
+                </template>
+              </v-text-field>
+              <small>{{ $t('app.wifi.key_hint') }}</small>
+            </template>
+            <div class="setup-primary">
+              <button
+                type="button"
+                :disabled="busy || (needsPassword(selectedNetwork) && !password)"
+                data-tid="wifi-connect"
+                @click="join(selectedNetwork)"
+              >
+                {{ word('wifi.join') }}
+              </button>
+            </div>
+          </div>
+          <div class="scan">
+            <span>{{ scanning ? word('wifi.looking') : word(networks.length === 1 ? 'extra.one' : 'extra.nearby', { n: networks.length }) }}</span>
+            <button
+              :disabled="scanning"
+              data-tid="wifi-scan"
+              @click="scan(true)"
+            >
+              {{ word('wifi.scan') }}
+            </button>
+          </div>
+          <button
+            v-if="cable"
+            class="choice"
+            :disabled="busy"
+            data-tid="wifi-cable"
+            @click="useCable"
+          >
+            {{ word('wifi.cable', { cable }) }} <small>{{ word('wifi.use_cable') }}</small>
+          </button>
+          <div
+            v-if="scanError"
+            role="alert"
+            data-tid="wifi-scan-error"
+          >
+            {{ scanError }}
+          </div>
+          <div
+            v-else-if="!scanning && !networks.length"
+            class="note"
+            data-tid="wifi-none"
+          >
+            {{ word('wifi.nothing') }}
+          </div>
+          <button
+            v-for="n in networks"
+            :key="n.ssid"
+            type="button"
+            class="choice"
+            :disabled="!!unusable(n) || busy"
+            :aria-pressed="selected === n.ssid ? 'true' : 'false'"
+            :data-tid="`wifi-${n.ssid}`"
+            @click="choose(n)"
+          >
+            <span>{{ n.ssid }}<small>{{ unusable(n) || networkMeta(n) }}</small></span>
+            <i
+              :style="{ '--level': Math.ceil(n.signal / 25) }"
+              aria-hidden="true"
+            />
+          </button>
+          <plain-send-dialog
+            v-if="plainAsk"
+            :printer="name"
+            :ways="encryptedWays"
+            :blocked="plainAsk.blocked"
+            :unconfirmed="plainAsk.unconfirmed"
+            @way="takeWay"
+            @send="sendPlainly"
+            @cancel="cancelPlain"
+          />
+        </template>
+        <template v-else-if="screen === 'S4'">
+          <div
+            v-if="applying"
+            class="region-progress"
+            role="progressbar"
+            :aria-label="word('region.title')"
+          />
+          <ul class="checks">
+            <li
+              v-for="item in checklist"
+              :key="item.label"
+              :class="`is-${item.status}`"
+            >
+              <v-progress-circular
+                v-if="item.status === 'now'"
+                indeterminate
+                size="12"
+                width="2"
+              />
+              <v-icon
+                v-else-if="item.status === 'done'"
+                x-small
+              >
+                $check
+              </v-icon>
+              {{ item.label }}
+            </li>
+          </ul>
+          <div
+            v-if="here >= 60"
+            class="note"
+            role="status"
+            data-tid="join-late"
+          >
+            {{ word('joining.late') }}
+          </div>
+        </template>
+        <template v-else-if="screen === 'S4r'">
+          <div
+            v-if="joinError"
+            role="alert"
+            data-tid="join-error"
+          >
+            {{ joinError }}
+          </div>
+          <template v-else>
+            <div
+              class="note"
+              data-tid="join-done"
+            >
+              {{ word('joined.sub', { ssid: network.ssid || word('extra.network') }) }}
+            </div>
+            <div class="note">
+              {{ network.addresses.join(', ') }}<template v-if="network.hostname_local">
+                · {{ network.hostname_local }}
+              </template>
+            </div>
+            <div
+              v-if="network.internet === false"
+              class="note"
+            >
+              {{ word('joined.no_internet') }}
+            </div>
+            <div
+              v-if="network.internet === 'portal'"
+              role="alert"
+            >
+              {{ word('joined.portal', { ssid: network.ssid }) }}
+            </div>
+            <template v-if="!network.region_confirmed">
+              <div
+                v-if="!countries.length"
+                class="note"
+              >
+                {{ word('region.line', { country: countryName(regionCountry) }) }}
+              </div>
+              <label
+                v-else
+                class="region"
+              >
+                {{ word('region.label') }}
+                <select
+                  :value="regionCountry || ''"
+                  data-tid="region-pick"
+                  @change="pickRegion"
+                >
+                  <option
+                    v-if="!regionCountry"
+                    value=""
+                    disabled
+                  />
+                  <option
+                    v-for="country in countries"
+                    :key="country.code"
+                    :value="country.code"
+                  >{{ country.name }}</option>
+                </select>
+              </label>
+              <div
+                v-if="network.region_error"
+                role="alert"
+              >
+                {{ regionError }}
+              </div>
+              <div class="note">
+                {{ word(countries.length ? 'region.pick' : 'region.at_printer') }}
+              </div>
+            </template>
+          </template>
+        </template>
+        <template v-else-if="screen === 'S5'">
+          <form
+            v-if="cursor === 'name'"
+            @submit.prevent="saveName"
+          >
+            <v-text-field
+              v-model="nameDraft"
+              :label="word('name.label')"
+              autocomplete="off"
+              outlined
+              dense
+              hide-details="auto"
+              :placeholder="state ? state.steps.name.derived : ''"
+              data-tid="name-field"
+            />
+          </form>
+          <template v-else-if="cursor === 'update'">
+            <div
+              v-if="overBluetooth && update.available"
+              class="note"
+              data-tid="update-ble-warning"
+            >
+              {{ word('update.sub') }} {{ word('extra.resume') }}
+            </div>
+            <div
+              v-if="update.error"
+              role="alert"
+              data-tid="update-error"
+            >
+              {{ word('update.failed') }}
+            </div>
+          </template>
+          <template v-else>
+            <div
+              role="radiogroup"
+              :aria-label="word('extra.remote')"
+            >
+              <button
+                v-for="option in remoteOptions"
+                :key="option.mode"
+                type="button"
+                role="radio"
+                class="choice"
+                :aria-checked="remoteChoice === option.mode ? 'true' : 'false'"
+                :disabled="!!option.disabled || busy"
+                :data-tid="`remote-${option.mode}`"
+                @click="remoteChoice = option.mode"
+              >
+                <span>{{ option.title }}<small>{{ option.disabled || option.detail }}</small></span>
+              </button>
+            </div>
+            <div
+              v-if="remote.error"
+              role="alert"
+              data-tid="remote-error"
+            >
+              {{ remoteError }}
+            </div>
+          </template>
+        </template>
+        <v-progress-linear
+          v-else-if="screen === 'S5u'"
+          :indeterminate="updateProgress === null"
+          :value="updateProgress === null ? 0 : updateProgress"
+          :aria-label="page.title"
+          rounded
+          data-tid="update-progress"
+        />
+        <template v-else-if="screen === 'S6'">
+          <template v-if="link && link.phase === 'code' && link.code">
+            <div
+              class="link-code"
+              data-tid="link-code"
+              :aria-label="word('extra.code', { code: link.code.split('').join(' ') })"
+            >
+              {{ link.code }}
+            </div>
+            <div class="note">
+              {{ word('extra.enter_code') }}
+            </div>
+            <a
+              v-if="/^https?:\/\//i.test(link.url || '')"
+              :href="link.url"
+              target="_blank"
+              rel="noopener"
+              data-tid="link-open"
+            >{{ word('link.open') }}</a>
+          </template>
+          <div
+            v-else-if="link && link.phase === 'failed'"
+            role="alert"
+            data-tid="link-failed"
+          >
+            {{ word('link.failed') }}
+          </div>
+          <template v-else>
+            <v-progress-circular
+              indeterminate
+              size="20"
+              width="2"
+            />
+            <div
+              v-if="here >= 30 && !(link && link.phase === 'offer')"
+              class="note"
+              role="status"
+              data-tid="link-late"
+            >
+              {{ word('link.late') }}
+            </div>
+          </template>
+        </template>
+        <ul
+          v-else-if="screen === 'S7'"
+          class="checks"
+        >
+          <li
+            v-for="item in readyItems"
+            :key="item.id"
+            :class="`is-${item.status}`"
+            :data-tid="`ready-${item.id}`"
+          >
+            <v-progress-circular
+              v-if="item.running"
+              indeterminate
+              size="12"
+              width="2"
+            />
+            <v-icon
+              v-else-if="item.status === 'done'"
+              x-small
+            >
+              $check
+            </v-icon>
+            <span>{{ item.title }}</span>
+            <small>{{ item.note }}</small>
+            <button
+              v-if="item.skippable"
+              :disabled="busy"
+              :data-tid="`ready-skip-${item.id}`"
+              @click="skipReadyItem(item.id)"
+            >
+              {{ word('link.skip') }}
+            </button>
+          </li>
+        </ul>
+        <template v-else-if="screen === 'S7f'">
+          <v-progress-circular
+            v-if="!finishFailed"
+            indeterminate
+            size="20"
+            width="2"
+          />
+          <div
+            v-else
+            role="alert"
+            data-tid="write-error"
+          >
+            {{ writeError || word('finishing.failed') }}
+          </div>
+        </template>
+        <template v-else-if="screen === 'S8' || screen === 'S10'">
+          <div
+            v-if="checksLeft"
+            class="note"
+          >
+            {{ word('done.checks_left') }}
+          </div>
+          <div
+            v-if="!overBluetooth && network.ssid && screen === 'S8'"
+            class="note"
+            data-tid="setup-back-to-wifi"
+          >
+            {{ word('done.back_to_wifi', { ssid: network.ssid }) }}
+          </div>
+          <slot name="done-note" />
+        </template>
+        <template v-else-if="screen === 'S9'">
+          <div
+            v-if="elsewhere"
+            class="note"
+          >
+            {{ freeWords }}
+          </div>
+          <div
+            v-else-if="network.addresses.length"
+            class="note"
+          >
+            {{ word('joined.sub', { ssid: network.ssid || word('extra.network') }) }}
+          </div>
+          <slot
+            v-if="!elsewhere || overBluetooth"
+            name="elsewhere"
+          />
+        </template>
       </template>
       <template #main>
         <button
-          :disabled="busy"
-          data-tid="setup-start"
-          @click="start"
+          v-if="unavailable"
+          data-tid="setup-unavailable-again"
+          @click="client.get()"
         >
-          {{ $t('app.muon.new_printer.start') }}
+          {{ word('gate.again') }}
         </button>
-      </template>
-    </setup-frame>
-    <!-- S1 Start (05 §3) -->
-    <setup-step-card
-      v-else-if="screen === 'S1'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :title="`Set up ${display}`"
-      sub="About three minutes. Keep this page open until it says you're done."
-    >
-      <p
-        v-if="overBluetooth"
-        class="muon-setup-steps__lede"
-      >
-        This computer stays on its own network and talks to {{ name }} over
-        Bluetooth until {{ name }} is on Wi-Fi too.
-      </p>
-      <ol class="muon-setup-steps__plan">
-        <li>Wi-Fi</li>
-        <li>Name and updates</li>
-        <li>Your account, if you want remote access</li>
-        <li>Last steps at the printer</li>
-      </ol>
-      <p
-        v-if="writeError"
-        class="muon-setup-steps__error"
-      >
-        {{ writeError }}
-      </p>
-      <template #footer>
-        <app-btn
-          color="primary"
-          :loading="busy"
-          data-tid="setup-start"
-          @click="start"
-        >
-          Start
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S3 Wi-Fi: the chosen network opens its password field in place -->
-    <setup-step-card
-      v-else-if="screen === 'S3'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      title="Choose Wi-Fi"
-      :sub="`${name} uses it to take prints and fetch updates.`"
-    >
-      <div class="muon-setup-steps__head">
-        <span class="muon-setup-steps__muted">
-          {{ scanning ? 'Looking for networks…' : networks.length === 1 ? '1 network nearby' : `${networks.length} networks nearby` }}
-        </span>
-        <v-btn
-          small
-          text
-          :loading="scanning"
-          data-tid="wifi-scan"
-          @click="scan(true)"
-        >
-          Scan again
-        </v-btn>
-      </div>
-
-      <div
-        v-if="cable"
-        class="muon-setup-steps__network is-card"
-      >
-        <span class="muon-setup-steps__network-name">Connected by cable · {{ cable }}</span>
-        <v-btn
-          small
-          text
-          :disabled="busy"
-          data-tid="wifi-cable"
-          @click="useCable"
-        >
-          Use this connection
-        </v-btn>
-      </div>
-
-      <p
-        v-if="scanError"
-        class="muon-setup-steps__error"
-        data-tid="wifi-scan-error"
-      >
-        {{ scanError }}
-      </p>
-      <p
-        v-else-if="!scanning && !networks.length"
-        class="muon-setup-steps__muted"
-        data-tid="wifi-none"
-      >
-        {{ name }} can't see any Wi-Fi networks. Scan again, or move it closer to the router.
-      </p>
-
-      <div
-        v-for="n in networks"
-        :key="n.ssid"
-        class="muon-setup-steps__network"
-        :class="{ 'is-open': selected === n.ssid, 'is-disabled': !!unusable(n) }"
-      >
         <button
-          type="button"
-          class="muon-setup-steps__network-row"
-          :disabled="!!unusable(n) || busy"
-          :aria-pressed="selected === n.ssid ? 'true' : 'false'"
-          :data-tid="`wifi-${n.ssid}`"
-          @click="choose(n)"
+          v-else-if="screen === 'S0' && waitedLong"
+          data-tid="setup-connecting-again"
+          @click="client.get()"
         >
-          <span class="muon-setup-steps__network-name">{{ n.ssid }}</span>
-          <span class="muon-setup-steps__network-meta">
-            {{ unusable(n) || networkMeta(n) }}
-          </span>
+          {{ word('gate.again') }}
         </button>
-        <div
-          v-if="selected === n.ssid"
-          class="muon-setup-steps__join"
+        <button
+          v-else-if="screen === 'S1'"
+          :disabled="busy"
+          data-tid="setup-start"
+          @click="start"
         >
-          <div
-            v-if="needsPassword(n)"
-            class="muon-setup-steps__key"
-          >
-            <v-text-field
-              v-model="password"
-              v-bind="keyField(showPassword, n.ssid)"
-              enterkeyhint="go"
-              dense
-              outlined
-              hide-details="auto"
-              :error-messages="passwordError"
-              :readonly="busy || checking || !!plainAsk"
-              data-tid="wifi-key"
-              @keydown.enter="acceptEnter($event) && password && join(n)"
-            >
-              <template #append>
-                <wifi-eye v-model="showPassword" />
-              </template>
-            </v-text-field>
-            <small>{{ $t('app.wifi.key_hint') }}</small>
-          </div>
-          <app-btn
-            color="primary"
-            type="button"
-            :loading="busy"
-            :disabled="needsPassword(n) && !password"
-            data-tid="wifi-connect"
-            @click="join(n)"
-          >
-            Connect and continue
-          </app-btn>
-        </div>
-      </div>
-
-      <p
-        v-if="writeError"
-        class="muon-setup-steps__error"
-        data-tid="write-error"
-      >
-        {{ writeError }}
-      </p>
-
-      <plain-send-dialog
-        v-if="plainAsk"
-        :printer="name"
-        :ways="encryptedWays"
-        :blocked="plainAsk.blocked"
-        :unconfirmed="plainAsk.unconfirmed"
-        @way="takeWay"
-        @send="sendPlainly"
-        @cancel="cancelPlain"
-      />
-
-      <div
-        v-if="confirmSkip"
-        class="muon-setup-steps__confirm"
-        data-tid="wifi-skip-confirm"
-      >
-        <p>{{ name }} will stay offline. You can connect it later from its screen.</p>
-        <v-btn
-          small
-          text
-          @click="confirmSkip = false"
-        >
-          Keep Wi-Fi
-        </v-btn>
-        <v-btn
-          small
-          text
-          color="primary"
-          :loading="busy"
-          data-tid="wifi-skip-yes"
-          @click="skipNetwork"
-        >
-          Skip Wi-Fi
-        </v-btn>
-      </div>
-
-      <template #footer>
-        <v-btn
-          v-if="!confirmSkip"
-          text
-          data-tid="wifi-skip"
-          @click="confirmSkip = true"
-        >
-          Skip for now
-        </v-btn>
-        <!-- Once a row is open its own Connect takes over: one tab stop, not two. -->
-        <app-btn
-          v-if="!selectedNetwork"
-          color="primary"
+          {{ page.screen === 'online' ? word('not_set_up.finish') : $t('app.muon.new_printer.start') }}
+        </button>
+        <button
+          v-else-if="screen === 'S3' && !selectedNetwork"
           disabled
           data-tid="wifi-connect"
         >
-          Connect and continue
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S4 Joining -->
-    <setup-step-card
-      v-else-if="screen === 'S4'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :title="`Joining ${joiningSsid}`"
-      sub="This takes up to a minute."
-    >
-      <ul class="muon-setup-steps__checklist">
-        <li
-          v-for="item in checklist"
-          :key="item.label"
-          :class="`is-${item.status}`"
-        >
-          <v-progress-circular
-            v-if="item.status === 'now'"
-            indeterminate
-            size="12"
-            width="2"
-          />
-          <v-icon
-            v-else-if="item.status === 'done'"
-            x-small
+          {{ word('wifi.join') }}
+        </button>
+        <template v-else-if="screen === 'S4r'">
+          <button
+            v-if="joinError"
+            data-tid="join-retry"
+            @click="tryAgain"
           >
-            $check
-          </v-icon>
-          <span>{{ item.label }}</span>
-        </li>
-      </ul>
-      <p
-        v-if="here >= 60"
-        class="muon-setup-steps__muted"
-        role="status"
-        data-tid="join-late"
-      >
-        {{ $t('app.muon.setup.join_late', { name }) }}
-      </p>
-      <template
-        v-if="state && state.op && state.op.kind === 'join'"
-        #footer
-      >
-        <v-btn
-          text
-          :loading="busy"
+            {{ word('wifi.again') }}
+          </button>
+          <button
+            v-else-if="!network.region_confirmed"
+            :disabled="busy || applying || !regionCountry"
+            data-tid="region-confirm"
+            @click="confirmRegion"
+          >
+            {{ word('region.confirm') }}
+          </button>
+          <button
+            v-else
+            data-tid="join-continue"
+            @click="acknowledge"
+          >
+            {{ word('joined.continue') }}
+          </button>
+        </template>
+        <template v-else-if="screen === 'S5'">
+          <button
+            v-if="cursor === 'name'"
+            :disabled="busy || !nameDraft.trim()"
+            data-tid="name-save"
+            @click="saveName"
+          >
+            {{ word('name.continue') }}
+          </button>
+          <button
+            v-else-if="cursor === 'update'"
+            :disabled="busy"
+            data-tid="update-go"
+            @click="update.available ? installUpdate() : updateLater()"
+          >
+            {{ word(update.available ? 'update.install' : 'name.continue') }}
+          </button>
+          <button
+            v-else
+            :disabled="busy || !remoteChoice || remoteBlocked"
+            data-tid="remote-continue"
+            @click="remoteChoice && chooseRemote(remoteChoice)"
+          >
+            {{ word('name.continue') }}
+          </button>
+        </template>
+        <button
+          v-else-if="screen === 'S6' && link && link.phase === 'failed'"
+          :disabled="busy"
+          data-tid="link-retry"
+          @click="chooseRemote('cloud')"
+        >
+          {{ word('gate.again') }}
+        </button>
+        <button
+          v-else-if="screen === 'S7f' && finishFailed"
+          :disabled="busy"
+          data-tid="setup-finish-again"
+          @click="finish"
+        >
+          {{ word('finishing.again') }}
+        </button>
+        <slot
+          v-else-if="screen === 'S8' || screen === 'S10'"
+          name="done"
+        />
+      </template>
+      <template #quiet>
+        <slot
+          v-if="screen === 'S1'"
+          name="start"
+        />
+        <template v-else-if="screen === 'S3'">
+          <button
+            v-if="!confirmSkip"
+            data-tid="wifi-skip"
+            @click="confirmSkip = true"
+          >
+            {{ word('wifi.skip') }}
+          </button>
+          <div
+            v-else
+            data-tid="wifi-skip-confirm"
+          >
+            {{ word('wifi.skip_ask') }}
+            <button @click="confirmSkip = false">
+              {{ word('wifi.keep') }}
+            </button>
+            <button
+              :disabled="busy"
+              data-tid="wifi-skip-yes"
+              @click="skipNetwork"
+            >
+              {{ word('wifi.skip_yes') }}
+            </button>
+          </div>
+        </template>
+        <button
+          v-else-if="screen === 'S4' && state?.op?.kind === 'join'"
+          :disabled="busy"
           data-tid="join-cancel"
           @click="cancelJoin"
         >
-          Cancel
-        </v-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S4r Result: the join failed -->
-    <setup-step-card
-      v-else-if="screen === 'S4r' && state && joinError"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      title="Wi-Fi didn't connect"
-    >
-      <p
-        class="muon-setup-steps__error"
-        data-tid="join-error"
-      >
-        {{ joinError }}
-      </p>
-      <template #footer>
-        <v-btn
-          text
+          {{ word('joining.cancel') }}
+        </button>
+        <button
+          v-else-if="screen === 'S4r' && joinError"
           data-tid="join-another"
           @click="chooseAnother"
         >
-          Choose another network
-        </v-btn>
-        <app-btn
-          color="primary"
-          data-tid="join-retry"
-          @click="tryAgain"
-        >
-          Try again
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S4r Result: joined, and the region line (§3.1) -->
-    <setup-step-card
-      v-else-if="screen === 'S4r' && state"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      title="Wi-Fi connected"
-    >
-      <p
-        class="muon-setup-steps__done"
-        data-tid="join-done"
-      >
-        {{ name }} is on {{ network.ssid || 'the network' }}
-      </p>
-      <p class="muon-setup-steps__muted">
-        {{ network.addresses.join(', ') }}<template v-if="network.hostname_local">
-          · {{ network.hostname_local }}
-        </template>
-      </p>
-      <p
-        v-if="network.internet === false"
-        class="muon-setup-steps__muted"
-      >
-        No internet. Printing over the network works; updates and remote access are off.
-      </p>
-      <p
-        v-if="network.internet === 'portal'"
-        class="muon-setup-steps__error"
-      >
-        {{ network.ssid }} needs a sign-in page, which a printer can't complete. Printing over this
-        network works, but updates and remote access won't.
-      </p>
-      <template v-if="!network.region_confirmed">
-        <p
-          v-if="!countries.length"
-          class="muon-setup-steps__region"
-        >
-          Region: <strong>{{ countryName(regionCountry) }}</strong>
-        </p>
-        <label
-          v-else
-          class="muon-setup-steps__region"
-        >
-          {{ $t('app.muon.setup.region.label') }}
-          <select
-            :value="regionCountry || ''"
-            data-tid="region-pick"
-            @change="pickRegion"
-          >
-            <option
-              v-if="!regionCountry"
-              value=""
-              disabled
-            />
-            <option
-              v-for="country in countries"
-              :key="country.code"
-              :value="country.code"
-            >{{ country.name }}</option>
-          </select>
-        </label>
-        <p
-          v-if="network.region_error"
-          class="muon-setup-steps__error"
-        >
-          {{ regionError }}
-        </p>
-        <p class="muon-setup-steps__muted">
-          {{ countries.length ? $t('app.muon.setup.region.pick') : `To choose another region, use ${name}'s screen.` }}
-        </p>
-      </template>
-      <template #footer>
-        <app-btn
-          v-if="!network.region_confirmed"
-          color="primary"
-          :loading="busy || !!(state.op && state.op.kind === 'region_apply')"
-          :disabled="!regionCountry"
-          data-tid="region-confirm"
-          @click="confirmRegion"
-        >
-          Confirm
-        </app-btn>
-        <app-btn
-          v-else
-          color="primary"
-          data-tid="join-continue"
-          @click="acknowledge"
-        >
-          Continue
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S5 Name -->
-    <setup-step-card
-      v-else-if="screen === 'S5' && cursor === 'name'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      title="Name your printer"
-      sub="It shows up with this name in Control and on your network."
-    >
-      <form @submit.prevent="saveName">
-        <v-text-field
-          v-model="nameDraft"
-          label="Printer name"
-          autocomplete="off"
-          outlined
-          dense
-          hide-details="auto"
-          :placeholder="state ? state.steps.name.derived : ''"
-          data-tid="name-field"
-        />
-      </form>
-      <p
-        v-if="writeError"
-        class="muon-setup-steps__error"
-        data-tid="write-error"
-      >
-        {{ writeError }}
-      </p>
-      <template #footer>
-        <v-btn
-          v-if="previous"
-          text
-          class="setup-step__back"
-          :disabled="busy"
-          data-tid="setup-back"
-          @click="goBack"
-        >
-          Back
-        </v-btn>
-        <app-btn
-          color="primary"
-          :loading="busy"
-          :disabled="!nameDraft.trim()"
-          data-tid="name-save"
-          @click="saveName"
-        >
-          Continue
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S5 Updates -->
-    <setup-step-card
-      v-else-if="screen === 'S5' && cursor === 'update' && state"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :title="update.available ? 'Update available' : `${name} is up to date`"
-      :sub="update.available
-        ? `${name} runs ${update.current}. ${update.available} is ready to install; it takes a few minutes.`
-        : `${name} runs ${update.current}.`"
-    >
-      <p
-        v-if="overBluetooth && update.available"
-        class="muon-setup-steps__muted"
-        data-tid="update-ble-warning"
-      >
-        {{ name }} restarts to install this, and the Bluetooth link will drop. Setup carries on at the
-        printer, or reconnect once it has restarted.
-      </p>
-      <p
-        v-if="update.error"
-        class="muon-setup-steps__error"
-        data-tid="update-error"
-      >
-        {{ name }} couldn't install the update. You can try again, or update later from Settings.
-      </p>
-      <p
-        v-if="writeError"
-        class="muon-setup-steps__error"
-        data-tid="write-error"
-      >
-        {{ writeError }}
-      </p>
-      <template #footer>
-        <v-btn
-          v-if="previous"
-          text
-          class="setup-step__back"
-          :disabled="busy"
-          data-tid="setup-back"
-          @click="goBack"
-        >
-          Back
-        </v-btn>
-        <v-btn
-          v-if="update.available"
-          text
+          {{ word('wifi.other') }}
+        </button>
+        <button
+          v-else-if="screen === 'S5' && cursor === 'update' && update.available"
           :disabled="busy"
           data-tid="update-later"
           @click="updateLater"
         >
-          Later
-        </v-btn>
-        <app-btn
-          color="primary"
-          :loading="busy"
-          data-tid="update-go"
-          @click="update.available ? installUpdate() : updateLater()"
-        >
-          {{ update.available ? 'Install update' : 'Continue' }}
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S5 Your account (remote access) -->
-    <setup-step-card
-      v-else-if="screen === 'S5' && state"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      title="Your account"
-      :sub="`Link ${name} to your Muon3D account to watch and print from anywhere.`"
-    >
-      <div
-        class="muon-setup-steps__choices"
-        role="radiogroup"
-        aria-label="Remote access"
-      >
-        <button
-          v-for="option in remoteOptions"
-          :key="option.mode"
-          type="button"
-          role="radio"
-          class="muon-setup-steps__network muon-setup-steps__network-row"
-          :class="{ 'is-open': remoteChoice === option.mode, 'is-disabled': !!option.disabled }"
-          :aria-checked="remoteChoice === option.mode ? 'true' : 'false'"
-          :disabled="!!option.disabled || busy"
-          :data-tid="`remote-${option.mode}`"
-          @click="remoteChoice = option.mode"
-        >
-          <span class="muon-setup-steps__network-name">{{ option.title }}</span>
-          <span class="muon-setup-steps__network-meta">{{ option.disabled || option.detail }}</span>
+          {{ word('update.later') }}
         </button>
-      </div>
-      <p
-        v-if="remote.error"
-        class="muon-setup-steps__error"
-        data-tid="remote-error"
-      >
-        {{ remoteError }}
-      </p>
-      <p
-        v-if="writeError"
-        class="muon-setup-steps__error"
-        data-tid="write-error"
-      >
-        {{ writeError }}
-      </p>
-      <template #footer>
-        <v-btn
-          v-if="previous"
-          text
-          class="setup-step__back"
-          :disabled="busy"
-          data-tid="setup-back"
-          @click="goBack"
-        >
-          Back
-        </v-btn>
-        <v-btn
-          text
+        <button
+          v-else-if="page.screen === 'account' || screen === 'S6'"
           :disabled="busy"
           data-tid="remote-skip"
           @click="chooseRemote('later')"
         >
-          Skip for now
-        </v-btn>
-        <app-btn
-          color="primary"
-          :loading="busy"
-          :disabled="!remoteChoice || remoteBlocked"
-          data-tid="remote-continue"
-          @click="remoteChoice && chooseRemote(remoteChoice)"
-        >
-          Continue
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S5u Installing the update -->
-    <setup-step-card
-      v-else-if="screen === 'S5u'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :title="`Updating ${name}`"
-      sub="Keep it switched on. It restarts when it's done, and this page carries on."
-    >
-      <v-progress-linear
-        :indeterminate="updateProgress === null"
-        :value="updateProgress === null ? 0 : updateProgress"
-        rounded
-        data-tid="update-progress"
-      />
-    </setup-step-card>
-
-    <!-- S6 Linking with a code -->
-    <setup-step-card
-      v-else-if="screen === 'S6'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :title="`Link ${name} to your account`"
-      :sub="linkSub"
-    >
-      <template v-if="link && link.phase === 'code' && link.code">
-        <p
-          class="muon-setup-steps__code"
-          data-tid="link-code"
-          :aria-label="`Code ${link.code.split('').join(' ')}`"
-        >
-          {{ link.code }}
-        </p>
-        <a
-          v-if="/^https?:\/\//i.test(link.url || '')"
-          class="muon-setup-steps__link"
-          :href="link.url"
-          target="_blank"
-          rel="noopener"
-          data-tid="link-open"
-        >Open the link page</a>
-      </template>
-      <p
-        v-else-if="link && link.phase === 'failed'"
-        class="muon-setup-steps__error"
-        data-tid="link-failed"
-      >
-        Linking didn't finish. Try again, or skip and link {{ name }} later from Control.
-      </p>
-      <template v-else>
-        <v-progress-circular
-          indeterminate
-          size="20"
-          width="2"
-        />
-        <p
-          v-if="here >= 30 && !(link && link.phase === 'offer')"
-          class="muon-setup-steps__muted"
-          role="status"
-          data-tid="link-late"
-        >
-          {{ $t('app.muon.setup.link_late', { name }) }}
-        </p>
-      </template>
-      <p
-        v-if="writeError"
-        class="muon-setup-steps__error"
-        data-tid="write-error"
-      >
-        {{ writeError }}
-      </p>
-      <template #footer>
-        <v-btn
-          text
-          class="setup-step__back"
-          :disabled="busy"
-          data-tid="link-cancel"
-          @click="cancelLink"
-        >
-          Back
-        </v-btn>
-        <v-btn
-          text
-          :disabled="busy"
-          data-tid="remote-skip"
-          @click="chooseRemote('later')"
-        >
-          Skip for now
-        </v-btn>
-        <app-btn
-          v-if="link && link.phase === 'failed'"
-          color="primary"
-          :loading="busy"
-          data-tid="link-retry"
-          @click="chooseRemote('cloud')"
-        >
-          Try again
-        </app-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S7 First calibration: each item happens at the printer -->
-    <setup-step-card
-      v-else-if="screen === 'S7'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      title="First calibration"
-      :sub="`These happen at ${name}. Follow its screen; this page moves on by itself.`"
-    >
-      <ul class="muon-setup-steps__checklist muon-setup-steps__ready">
-        <li
-          v-for="item in readyItems"
-          :key="item.id"
-          :class="`is-${item.status}`"
-          :data-tid="`ready-${item.id}`"
-        >
-          <v-progress-circular
-            v-if="item.running"
-            indeterminate
-            size="12"
-            width="2"
-          />
-          <v-icon
-            v-else-if="item.status === 'done'"
-            x-small
-          >
-            $check
-          </v-icon>
-          <span class="muon-setup-steps__ready-title">{{ item.title }}</span>
-          <span class="muon-setup-steps__network-meta">{{ item.note }}</span>
-          <v-btn
-            v-if="item.skippable"
-            x-small
-            text
-            :disabled="busy"
-            :data-tid="`ready-skip-${item.id}`"
-            @click="skipReadyItem(item.id)"
-          >
-            Skip
-          </v-btn>
-        </li>
-      </ul>
-      <p
-        v-if="writeError"
-        class="muon-setup-steps__error"
-        data-tid="write-error"
-      >
-        {{ writeError }}
-      </p>
-      <template #footer>
-        <v-btn
-          v-if="previous"
-          text
-          class="setup-step__back"
-          :disabled="busy"
-          data-tid="setup-back"
-          @click="goBack"
-        >
-          Back
-        </v-btn>
-        <v-btn
-          text
+          {{ word(screen === 'S6' ? 'link.skip' : 'account.not_now') }}
+        </button>
+        <button
+          v-else-if="screen === 'S7'"
           :disabled="busy"
           data-tid="ready-later"
           @click="calibrateLater"
         >
-          {{ $t('app.muon.setup.calibration_later') }}
-        </v-btn>
-      </template>
-    </setup-step-card>
-
-    <!-- S7f: nothing is left to answer. The printer stays in set-up until somebody ends it. -->
-    <setup-step-card
-      v-else-if="screen === 'S7f'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :title="$t('app.muon.setup.finishing.title', { name }).toString()"
-      :sub="finishFailed ? '' : $t('app.muon.setup.finishing.sub').toString()"
-      data-tid="setup-finishing"
-    >
-      <v-progress-circular
-        v-if="!finishFailed"
-        indeterminate
-        size="20"
-        width="2"
-      />
-      <template v-else>
-        <p
-          class="muon-setup-steps__error"
-          data-tid="write-error"
+          {{ word('calibration.later') }}
+        </button>
+        <button
+          v-if="(screen === 'S5' || screen === 'S7') && previous"
+          :disabled="busy"
+          data-tid="setup-back"
+          @click="goBack"
         >
-          {{ writeError || $t('app.muon.setup.finishing.failed', { name }) }}
-        </p>
-      </template>
-      <template
-        v-if="finishFailed"
-        #footer
-      >
-        <app-btn
-          color="primary"
-          :loading="busy"
-          data-tid="setup-finish-again"
-          @click="finish"
+          {{ word('name.back') }}
+        </button>
+        <button
+          v-if="screen === 'S6'"
+          :disabled="busy"
+          data-tid="link-cancel"
+          @click="cancelLink"
         >
-          {{ $t('app.muon.setup.finishing.again') }}
-        </app-btn>
+          {{ word('name.back') }}
+        </button>
       </template>
-    </setup-step-card>
-
-    <!-- S8p: set up; its knob opens it -->
-    <setup-press-card
-      v-else-if="screen === 'S8p'"
-      :name="name"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :watched="!overBluetooth"
-      @pressed="$emit('pressed')"
-    />
-
-    <!-- S8, S10: done -->
-    <setup-step-card
-      v-else-if="screen === 'S8' || screen === 'S10'"
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :title="`${name} is set up`"
-      :sub="$t(checksLeft ? 'app.muon.setup.done.checks_left' : 'app.muon.setup.done.ready').toString()"
-    >
-      <p
-        v-if="!overBluetooth && network.ssid && screen === 'S8'"
-        class="muon-setup-steps__muted"
-        data-tid="setup-back-to-wifi"
-      >
-        {{ $t('app.muon.setup.done.back_to_wifi', { name, ssid: network.ssid }) }}
-      </p>
-      <slot name="done" />
-    </setup-step-card>
-
-    <!-- S9: another device is at it. -->
-    <setup-step-card
-      v-else-if="state && state.driver && state.driver.kind !== 'panel'"
-      :flat="overBluetooth"
-      :title="$t('app.muon.setup.elsewhere.title', { name }).toString()"
-      data-tid="setup-elsewhere"
-    >
-      <p>{{ $t('app.muon.setup.elsewhere.body', { name, device: deviceName }) }}</p>
-      <p class="muon-setup-steps__muted">
-        {{ freeWords }}
-      </p>
-      <slot
-        v-if="overBluetooth"
-        name="elsewhere"
-      />
-    </setup-step-card>
-
-    <!-- S9: the printer's screen is in charge. The panel can finish every step on its own. -->
-    <setup-step-card
-      v-else
-      :eyebrow="eyebrow"
-      :flat="overBluetooth"
-      :title="`Carry on at ${name}'s screen`"
-      :sub="network.addresses.length ? `${name} is on ${network.ssid || 'the network'}.` : ''"
-    >
-      <p class="muon-setup-steps__muted">
-        Someone is setting {{ name }} up at the printer. This page follows along.
-      </p>
-      <slot name="elsewhere" />
-    </setup-step-card>
+    </setup-frame>
   </div>
 </template>
 
@@ -1031,7 +708,7 @@ import type { LinkState, SetupNetwork, SetupResult, SetupState, StepId } from '@
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
 import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/services/wifi/plain-send'
 import SetupFrame from './SetupFrame.vue'
-import SetupStepCard from './SetupStepCard.vue'
+import type { View } from './stage'
 import SetupGateCard from './SetupGateCard.vue'
 import SetupPressCard from './SetupPressCard.vue'
 
@@ -1039,11 +716,7 @@ export type PrinterCheck = 'match' | 'mismatch' | 'unknown'
 
 type RemoteMode = 'local' | 'cloud' | 'later'
 
-const READY_TITLES: Record<string, string> = {
-  transport_clips: 'Take out the transport clips',
-  self_test: 'Run the self-test',
-  load_filament: 'Load filament'
-}
+const READY_ITEMS = ['transport_clips', 'self_test', 'load_filament']
 
 /** The printer has been silent this long: the Connecting card adds what to check. */
 const CONNECTING_HINT_AFTER_MS = 15000
@@ -1051,24 +724,77 @@ const CONNECTING_HINT_AFTER_MS = 15000
 const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'internet_check', 'update_check']
 
 /**
- * First-run setup's steps (05-phone-setup-page.md §3), each in the shared
- * step card, for any page with a `SetupClient`: `/setup` on the printer's
+ * First-run setup's steps (05-phone-setup-page.md §3), in the shared
+ * frame, for any page with a `SetupClient`: `/setup` on the printer's
  * hotspot, and Control setting a printer up over Bluetooth. Which screen
  * shows is `screenFor`'s answer alone; this component keeps no step order.
  * Steps that need someone at the printer (the first calibration, other
  * network and enterprise Wi-Fi) stay on its screen. Every wait here ends: by
  * itself, or with what to do next.
  */
-@Component({ components: { SetupFrame, WifiEye, SetupStepCard, SetupGateCard, SetupPressCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
+@Component({ components: { SetupFrame, WifiEye, SetupGateCard, SetupPressCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
 export default class SetupWifiSteps extends Vue {
   @Prop({ type: Object, required: true })
   readonly client!: SetupClient
 
-  @Prop(Boolean) readonly staged!: boolean
+  get closeTid () { return this.overBluetooth ? 'ble-setup-close' : undefined }
+  get applying () { return this.state?.op?.kind === 'region_apply' }
+  get elsewhere () { return this.state?.driver && this.state.driver.kind !== 'panel' }
 
-  get connectingFrame () { return this.staged && !this.unavailable && this.screen === 'S0' && !this.addressAdvice && this.lostFor < 5 }
+  word (key: string, values: Record<string, unknown> = {}): string {
+    return this.$t('app.muon.stage.' + key, { name: this.name, ...values }).toString()
+  }
 
-  get framed () { return this.staged && !this.addressAdvice && this.lostFor < 5 && !this.unreachable }
+  // The printer still decides which step is current. Different prompts can
+  // share a camera view, but each has its own heading and focus.
+  get page () {
+    const show = (screen: string, view: View, step: number, title: string, sub = '', tid?: string) =>
+      ({ screen, view, step, title, sub, tid })
+    if (this.unavailable) return show('unsupported', 'none', 0, this.word('unavailable.title'), this.word('unavailable.body'), 'setup-unavailable')
+    switch (this.screen) {
+      case 'S0': return show('connecting', 'search', 0, this.word('connecting.title'), this.waitedLong ? this.waitedHint : '', 'setup-connecting')
+      case 'S1': return this.network.addresses.length && this.cursor === 'name'
+        ? show('online', 'joined', 3, this.word('not_set_up.title'), this.word('not_set_up.sub'))
+        : show('start', 'find', this.overBluetooth ? 2 : 0, this.word('start.title'), this.display)
+      case 'S3': return this.selectedNetwork
+        ? show('key', 'pass', 2, this.selectedNetwork.ssid)
+        : show('wifi', 'wifi', 2, this.word('wifi.title'))
+      case 'S4': return this.applying
+        ? show('region', 'region', 2, this.word('region.title'), this.word(this.overBluetooth ? 'region.sub' : 'extra.radio'))
+        : show('joining', 'join', 2, this.word('joining.title', { ssid: this.joiningSsid }), this.word('joining.sub'))
+      case 'S4r':
+        if (this.joinError) return show('wrong', 'join', 2, this.word('wifi.failed_title'), String(this.network.error?.detail?.ssid ?? this.joiningSsid))
+        return show(this.network.region_confirmed ? 'joined' : 'country', 'joined', 2, this.word('joined.title'))
+      case 'S5':
+        if (this.cursor === 'name') return show('name', 'name', 3, this.word('name.title'), this.word('name.sub'))
+        if (this.cursor === 'update') {
+          return show('update', 'pass', 3, this.word(this.update.available ? 'update.title' : 'update.current'),
+            this.word(this.update.available ? 'extra.available' : 'extra.version', { current: this.update.current, available: this.update.available }))
+        }
+        return show('account', 'account', 4, this.word('account.title'), this.word('account.sub'))
+      case 'S5u': return show('install', 'pass', 3, this.word('update.updating'), this.word('update.keep_on'))
+      case 'S6': return show('link-' + (this.link?.phase || 'waiting'), 'account', 4, this.word('link.title'), this.linkSub)
+      case 'S7': return show('calibration', 'hot', 4, this.word('calibration.title'), this.word('calibration.sub'))
+      case 'S7f': return show('finishing', 'dark', 4, this.word('finishing.title'), this.finishFailed ? '' : this.word('finishing.sub'), 'setup-finishing')
+      case 'S8':
+      case 'S10': return show('ready', 'ready', 5, this.name, this.word('done.ready'))
+      default: return this.elsewhere
+        ? show('elsewhere', 'region', 2, this.word('elsewhere.title'), this.word('elsewhere.body', { device: this.deviceName }), 'setup-elsewhere')
+        : show('panel', 'region', 2, this.word('at_printer.title'), this.word('at_printer.body'))
+    }
+  }
+
+  get displayMode () {
+    if (this.page.screen === 'wrong' || this.page.screen === 'online') return 'idle'
+    if (['update', 'install', 'calibration', 'finishing'].includes(this.page.screen)) return 'name'
+    return undefined
+  }
+
+  get line () {
+    if (this.applying || this.page.view === 'wifi') return 0
+    if (this.page.view === 'join') return 0.74
+    return this.page.view === 'joined' ? 1 : null
+  }
 
   @Prop({ type: Boolean, default: false })
   readonly overBluetooth!: boolean
@@ -1087,6 +813,8 @@ export default class SetupWifiSteps extends Vue {
   /** The page around this one has no line of its own for a printer that is away for a moment. */
   @Prop({ type: Boolean, default: false })
   readonly saysReconnecting!: boolean
+
+  @Prop(Boolean) readonly reconnecting!: boolean
 
   /** Encrypted ways to this printer that are there now, offered before a plain send (KAN-12698). */
   @Prop({ type: Array, default: () => [] })
@@ -1112,10 +840,7 @@ export default class SetupWifiSteps extends Vue {
   }
 
   get waitedHint (): string {
-    const ssid = this.state?.hotspot?.ssid
-    return ssid
-      ? `Make sure this device is still on the Wi-Fi network ${ssid}.`
-      : 'Make sure this device is still on the same Wi-Fi network as the printer.'
+    return this.state?.hotspot?.ssid ? this.word('connecting.stay_on_wifi', { ssid: this.hotspotSsid }) : this.word('same_network')
   }
 
   /** The printer's own page: a plain link that loads Control fresh, as /setup's "Open" does. */
@@ -1150,7 +875,7 @@ export default class SetupWifiSteps extends Vue {
     if (this.addressAdvice) return
     this.writeError = claim || !(error instanceof SetupHttpError)
       ? message
-      : GATEWAY_STATUSES.includes(error.status) ? this.cannotReach : `${this.name} refused that: ${message}`
+      : GATEWAY_STATUSES.includes(error.status) ? this.cannotReach : this.word('extra.refused', { message })
   }
 
   private refusedResult (result: SetupResult) {
@@ -1185,7 +910,7 @@ export default class SetupWifiSteps extends Vue {
 
   /** When a printer another device holds is free again, and what to do then. */
   get freeWords (): string {
-    if (!this.pressStart) return this.$t('app.muon.setup.elsewhere.free').toString()
+    if (!this.pressStart) return this.word('elsewhere.free')
     // Once something was set, the printer asks about the next device at its own screen.
     const key = this.state?.state === 'new' ? 'app.muon.setup.elsewhere.start' : 'app.muon.setup.elsewhere.start_yes'
     return this.$t(key).toString()
@@ -1219,7 +944,7 @@ export default class SetupWifiSteps extends Vue {
   }
 
   get name (): string {
-    return this.state?.printer.name ?? 'The printer'
+    return this.state?.printer.name ?? this.$t('app.muon.stage.printer').toString()
   }
 
   get display (): string {
@@ -1244,12 +969,11 @@ export default class SetupWifiSteps extends Vue {
     return this.state?.cursor ?? null
   }
 
-  get eyebrow (): string {
-    if (this.staged) return ''
+  get position (): string {
     const steps = frameSteps(this.state, this.screen)
     const at = steps.findIndex(step => step.status === 'on')
     if (at < 0) return ''
-    return this.state?.state === 'complete' ? `Step ${at + 1} of ${steps.length}` : `Step ${at + 1}`
+    return this.word(this.state?.state === 'complete' ? 'extra.total' : 'extra.step', { n: at + 1, total: steps.length })
   }
 
   /** Where Back goes: the printer's `goto` only takes an earlier done or skipped step. */
@@ -1281,9 +1005,9 @@ export default class SetupWifiSteps extends Vue {
   /** Linking needs the internet and a synced clock (02 §5.9); say so rather than offer it. */
   get cloudBlocked (): string | null {
     if (!this.state) return null
-    if (this.state.capabilities.cloud_link === false) return `${this.name} can't link to an account`
-    if (this.network.internet !== true) return `Needs ${this.name} on the internet`
-    if (this.state.clock.synced !== true) return `Waiting for ${this.name}'s clock to set`
+    if (this.state.capabilities.cloud_link === false) return this.word('extra.no_cloud')
+    if (this.network.internet !== true) return this.word('extra.offline')
+    if (this.state.clock.synced !== true) return this.word('extra.clock')
     return null
   }
 
@@ -1296,14 +1020,14 @@ export default class SetupWifiSteps extends Vue {
     return [
       {
         mode: 'cloud' as const,
-        title: 'Link to my Muon3D account',
-        detail: 'See it and print from anywhere',
+        title: this.word('extra.cloud'),
+        detail: this.word('extra.cloud_detail'),
         disabled: this.cloudBlocked
       },
       {
         mode: 'local' as const,
-        title: 'Only on this network',
-        detail: 'Nothing leaves your network',
+        title: this.word('extra.local'),
+        detail: this.word('extra.local_detail'),
         disabled: null
       }
     ]
@@ -1311,19 +1035,19 @@ export default class SetupWifiSteps extends Vue {
 
   get remoteError (): string {
     const code = this.remote.error?.code
-    if (code === 'no_internet') return `${this.name} needs the internet to link.`
-    if (code === 'clock_unsynced') return `${this.name}'s clock isn't set yet. Try again in a moment.`
-    return `${this.name} couldn't start linking. Try again, or skip for now.`
+    if (code === 'no_internet') return this.word('extra.internet')
+    if (code === 'clock_unsynced') return this.word('extra.unsynced')
+    return this.word('extra.link_error')
   }
 
   get linkSub (): string {
     const link = this.link
-    if (link?.phase === 'code') return 'Enter this code on the link page, signed in to your Muon3D account.'
+    if (link?.phase === 'code') return this.word('link.sub')
     // KAN-12833: a printer may keep its owner's email to itself.
-    if (link?.phase === 'offer') return link.account ? `Confirm ${link.account} on ${this.name}'s screen.` : "Confirm on the printer's screen."
-    if (link?.phase === 'linked') return link.account ? `Linked to ${link.account}.` : 'Linked to an account.'
+    if (link?.phase === 'offer') return link.account ? this.word('extra.confirm_account', { account: link.account }) : this.word('extra.confirm')
+    if (link?.phase === 'linked') return link.account ? this.word('extra.linked_account', { account: link.account }) : this.word('extra.linked')
     if (link?.phase === 'failed') return ''
-    return 'Getting a code…'
+    return this.word('extra.getting')
   }
 
   get readyItems () {
@@ -1336,18 +1060,18 @@ export default class SetupWifiSteps extends Vue {
       .map(item => ({
         id: item.id,
         status: item.status,
-        title: READY_TITLES[item.id] ?? item.id.replace(/_/g, ' '),
+        title: READY_ITEMS.includes(item.id) ? this.word('extra.' + item.id) : item.id.replace(/_/g, ' '),
         running: running === item.id,
-        note: running === item.id
-          ? 'Running now'
-          : item.status === 'done' ? 'Done' : item.status === 'skipped' ? 'Skipped' : item.status === 'failed' ? 'Failed: try again at the printer' : required.has(item.id) ? 'Needed' : 'Optional',
+        note: this.word('extra.' + (running === item.id
+          ? 'running'
+          : item.status === 'pending' ? required.has(item.id) ? 'needed' : 'optional' : item.status)),
         // Required items always happen; the phone can only skip the optional ones.
         skippable: !required.has(item.id) && item.status === 'pending' && running !== item.id
       }))
   }
 
   get joiningSsid (): string {
-    return this.state?.op?.target ?? this.selected ?? this.network.ssid ?? 'the network'
+    return this.state?.op?.target ?? this.selected ?? this.network.ssid ?? this.word('extra.network')
   }
 
   get checklist () {
@@ -1358,20 +1082,20 @@ export default class SetupWifiSteps extends Vue {
       return { label, status: at > i ? 'done' : at === i ? 'now' : 'next' }
     }
     const items = [
-      step('Password accepted', 'authenticating'),
-      step('Got an address', 'dhcp'),
-      step('Checking internet', 'internet_check'),
-      step('Checking for updates', 'update_check')
+      step(this.word('extra.accepted'), 'authenticating'),
+      step(this.word('extra.address'), 'dhcp'),
+      step(this.word('extra.checking'), 'internet_check'),
+      step(this.word('extra.updates'), 'update_check')
     ]
-    if (op?.kind === 'region_apply') items.unshift({ label: 'Setting the region', status: 'now' })
+    if (op?.kind === 'region_apply') items.unshift({ label: this.word('extra.setting'), status: 'now' })
     return items
   }
 
   get joinError (): string | null {
     const error = this.network.error
     if (!error || error.code === 'portal_required') return null
-    const ssid = String(error.detail?.ssid ?? this.network.ssid ?? 'the network')
-    return joinErrorCopy(error, this.name, ssid)
+    const ssid = String(error.detail?.ssid ?? this.network.ssid ?? this.word('extra.network'))
+    return error.code === 'wrong_password' ? this.word('wifi.wrong') : joinErrorCopy(error, this.name, ssid)
   }
 
   get regionCountry (): string | null {
@@ -1387,9 +1111,9 @@ export default class SetupWifiSteps extends Vue {
 
   get regionError (): string {
     const code = this.network.region_error?.code
-    if (code === 'region_busy') return 'The Wi-Fi radio is busy. Try again in a moment.'
-    if (code === 'needs_reregistration') return 'This printer needs re-registering. Contact support.'
-    return 'We could not apply that region.'
+    if (code === 'region_busy') return this.word('extra.busy')
+    if (code === 'needs_reregistration') return this.word('extra.registration')
+    return this.word('extra.region_error')
   }
 
   @Watch('cursor', { immediate: true })
@@ -1408,15 +1132,6 @@ export default class SetupWifiSteps extends Vue {
 
   @Watch('screen', { immediate: true })
   onScreen (screen: ScreenId) {
-    if (this.staged) {
-      this.$nextTick(() => {
-        const heading = this.$el?.querySelector<HTMLElement>('.setup-step h1')
-        if (heading) {
-          heading.tabIndex = -1
-          heading.focus()
-        }
-      })
-    }
     if (this.claimAgain !== null) {
       clearTimeout(this.claimAgain)
       this.claimAgain = null
@@ -1504,7 +1219,7 @@ export default class SetupWifiSteps extends Vue {
   }
 
   countryName (code: string | null): string {
-    if (!code) return 'not detected'
+    if (!code) return this.word('extra.undetected')
     try {
       return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code
     } catch {
@@ -1513,16 +1228,16 @@ export default class SetupWifiSteps extends Vue {
   }
 
   unusable (n: SetupNetwork): string | null {
-    if (!n.supported || n.security === 'wep') return 'Not supported'
-    if (n.security === 'enterprise') return `Enterprise: set it up on ${this.name}'s screen`
-    if (!n.channel_permitted) return `Its channel isn't allowed in ${this.name}'s region: use its screen`
+    if (!n.supported || n.security === 'wep') return this.word('extra.unsupported')
+    if (n.security === 'enterprise') return this.word('extra.enterprise')
+    if (!n.channel_permitted) return this.word('extra.channel')
     return null
   }
 
   networkMeta (n: SetupNetwork): string {
     const parts = [`${n.signal}%`, n.band ? `${n.band} GHz` : '']
-    if (this.needsPassword(n)) parts.unshift('Secured')
-    if (n.saved) parts.push('Saved')
+    if (this.needsPassword(n)) parts.unshift(this.word('extra.secured'))
+    if (n.saved) parts.push(this.word('extra.saved'))
     return parts.filter(Boolean).join(' · ')
   }
 
@@ -1558,8 +1273,8 @@ export default class SetupWifiSteps extends Vue {
     const result = await this.client.networks(rescan).catch(() => null)
     if (id !== this.scanId) return
     this.scanning = false
-    if (!result) this.scanError = `${this.name} didn't answer the scan. Scan again.`
-    else if (!result.ok) this.scanError = `${this.name} couldn't scan for networks. Scan again.`
+    if (!result) this.scanError = this.word('extra.no_scan')
+    else if (!result.ok) this.scanError = this.word('extra.scan_error')
     // No answer says nothing about the networks: the list stays as it was.
     if (result) {
       this.networks = result.networks ?? []
@@ -1590,6 +1305,11 @@ export default class SetupWifiSteps extends Vue {
     }
     this.addressAdvice = null
     this.writeError = null
+    this.$nextTick(() => {
+      const copy = this.$el.querySelector('.copy')
+      if (copy) copy.scrollTop = 0
+      this.$el.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
+    })
   }
 
   get unreachable (): boolean {
@@ -1693,7 +1413,7 @@ export default class SetupWifiSteps extends Vue {
   async join (n: SetupNetwork) {
     if (this.busy || this.checking || this.plainAsk) return
     if (this.needsPassword(n) && !validPsk(this.password)) {
-      this.passwordError = 'A Wi-Fi password is 8 to 63 characters, or 64 hexadecimal digits.'
+      this.passwordError = this.word('extra.length')
       return
     }
     this.showPassword = false
@@ -1748,8 +1468,8 @@ export default class SetupWifiSteps extends Vue {
   }
 
   private notSent (found: PrinterCheck): string {
-    if (found === 'mismatch') return 'This address now reaches a different printer. The password was not sent. To set that one up, load this page again.'
-    return `${unconfirmedText(this.name)} The password was not sent.`
+    if (found === 'mismatch') return this.word('extra.changed')
+    return this.word('extra.not_sent', { warning: unconfirmedText(this.name) })
   }
 
   private async sendJoin (n: SetupNetwork, opts?: PostOptions) {
@@ -1768,7 +1488,7 @@ export default class SetupWifiSteps extends Vue {
       eap: null
     }, opts)
     // A printer that repeats the password in its refusal is not quoted.
-    if (psk && this.writeError?.includes(psk)) this.writeError = `${this.name} refused that.`
+    if (psk && this.writeError?.includes(psk)) this.writeError = this.word('extra.refused_key')
     if (sent) setLocal({ joinRev: rev })
   }
 
@@ -1849,167 +1569,49 @@ export default class SetupWifiSteps extends Vue {
 
 </script>
 
-<style lang="scss" scoped>
-.muon-setup-steps {
-  container-type: inline-size;
-
-  &__title {
-    font-size: var(--m3d-text-lg);
-    font-weight: var(--m3d-weight-semibold);
-    color: var(--m3d-text);
-    margin: 0 0 8px;
-  }
-
-  &__lede,
-  &__muted {
-    font-size: var(--m3d-text-sm);
-    color: var(--m3d-text-muted);
-    margin: 0 0 12px;
-  }
-
-  &__error {
-    font-size: var(--m3d-text-sm);
-    color: var(--m3d-danger, #e5484d);
-    margin: 8px 0;
-  }
-
-  &__plan {
-    margin: 0 0 16px;
-    padding-left: 20px;
-    color: var(--m3d-text);
-    font-size: var(--m3d-text-sm);
-
-    li {
-      margin-bottom: 4px;
-    }
-  }
-
-  &__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
-  }
-
-  &__network {
-    border: 1px solid var(--m3d-border);
-    border-radius: var(--m3d-radius-md);
-    background: var(--m3d-surface-2);
-    margin-bottom: 8px;
-
-    &.is-card {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 12px;
-    }
-
-    &.is-open {
-      border-color: var(--m3d-accent-line);
-    }
-
-    &.is-disabled {
-      opacity: 0.6;
-    }
-  }
-
-  &__network-row {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    width: 100%;
-    padding: 10px 12px;
-    background: none;
-    border: 0;
-    color: inherit;
-    text-align: left;
-    cursor: pointer;
-
-    &:disabled {
-      cursor: default;
-    }
-  }
-
-  &__network-name {
-    font-weight: var(--m3d-weight-medium);
-    color: var(--m3d-text);
-  }
-
-  &__network-meta {
-    font-family: var(--m3d-font-mono);
-    font-size: var(--m3d-text-xs);
-    color: var(--m3d-text-muted);
-  }
-
-  &__join {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 0 12px 12px;
-  }
-
-  &__key {
-    flex: 1;
-    min-width: 0;
-  }
-
-  @container (min-width: 480px) {
-    &__join {
-      flex-direction: row;
-      align-items: flex-start;
-    }
-  }
-
-  @container (max-width: 340px) {
-    // Leave room for the eye button inside the field on the narrowest cards.
-    &__network.is-open {
-      margin-inline: -12px;
-    }
-
-    &__join {
-      padding-inline: 4px;
-    }
-  }
-
-  &__confirm {
-    margin-top: 8px;
-    font-size: var(--m3d-text-sm);
-    color: var(--m3d-text-muted);
-  }
-
-  &__skip {
-    margin-top: 4px;
-  }
-
-  &__checklist {
-    list-style: none;
-    padding: 0;
-    margin: 0 0 12px;
-
-    li {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 0;
-      font-size: var(--m3d-text-sm);
-      color: var(--m3d-text-muted);
-
-      &.is-done,
-      &.is-now {
-        color: var(--m3d-text);
-      }
-    }
-  }
-
-  &__region {
-    font-size: var(--m3d-text-sm);
-    margin: 12px 0 4px;
-  }
-
-  &__actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
+<style scoped>
+.muon-setup-steps { display: contents; }
+.muon-setup-steps > [role] { padding: 8px 16px; }
+.muon-setup-steps a { color: var(--accent); }
+.muon-setup-steps__join, form { padding: 24px 0 4px; }
+.muon-setup-steps__join small { margin: 6px 0 16px; }
+small, .scan, .optional { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; }
+.optional { margin-bottom: 12px; color: var(--accent); }
+.scan, .region, .choice, .checks li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
+.scan, .region, [role=radiogroup] { margin-top: 18px; }
+.scan button, .checks button { color: var(--accent); min-height: 44px; }
+button.choice {
+  border-top: 1px solid var(--line);
+  width: 100%;
+  padding: 12px 6px;
+  text-align: left;
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+.choice small { margin-top: 4px; }
+.choice[aria-pressed=true], .choice[aria-checked=true] { color: var(--accent); }
+.choice[aria-checked=true]::after { content: '✓'; }
+.choice i {
+  flex: none;
+  width: 20px;
+  height: 16px;
+  background: linear-gradient(to right, var(--accent) calc(var(--level) * 25%), var(--line) 0);
+  clip-path: polygon(0 100%,0 75%,15% 75%,15% 100%,25% 100%,25% 50%,40% 50%,40% 100%,50% 100%,50% 25%,65% 25%,65% 100%,75% 100%,75% 0,90% 0,90% 100%);
+}
+.region select { color: inherit; background: var(--field); appearance: auto; padding: 10px; border-radius: 12px; min-width: 0; min-height: 48px; }
+.region option { background: Canvas; color: CanvasText; }
+.region-progress { margin-top: 24px; height: 4px; background: var(--line); }
+.region-progress::after { content: ''; display: block; height: 100%; background: var(--accent); animation: region 8s linear both; }
+@keyframes region { from { width: 0; } to { width: 100%; } }
+.link-code { margin-block: 22px; font-size: clamp(32px, 10vw, 56px); font-variant-numeric: tabular-nums; letter-spacing: .12em; }
+ul.checks { list-style: none; padding: 0; }
+.checks li { justify-content: flex-start; flex-wrap: wrap; text-align: left; }
+.checks li.is-next { color: var(--muted); }
+.checks small { margin-left: auto; }
+.checks .is-done, .checks .is-done ::v-deep .v-icon { color: var(--accent); }
 </style>

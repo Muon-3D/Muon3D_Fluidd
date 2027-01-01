@@ -76,7 +76,7 @@ describe('a chosen printer over Bluetooth', () => {
     await settle()
     await settle()
     expect(tid('ble-sas').exists()).toBe(true)
-    expect(wrapper.text()).not.toContain('Choose Wi-Fi')
+    expect(wrapper.text()).not.toContain('Choose your Wi-Fi')
     expect(printer.posts).not.toContain('network')
     wrapper.destroy()
   })
@@ -95,7 +95,7 @@ describe('a new printer over Bluetooth', () => {
     await tid('ble-sas-match').trigger('click')
     await settle()
     // The Wi-Fi networks, with no Start to press again.
-    expect(wrapper.text()).toContain('Choose Wi-Fi')
+    expect(wrapper.text()).toContain('Choose your Wi-Fi')
     wrapper.destroy()
   })
 
@@ -140,7 +140,8 @@ describe('a new printer over Bluetooth', () => {
     await steps.join(steps.networks[0])
     printer.operationOver()
     await settle(2000)
-    expect(wrapper.text()).toContain('Mallow is on HomeWiFi')
+    expect(wrapper.text()).toContain('Mallow is online')
+    expect(wrapper.text()).toContain('It is on HomeWiFi now.')
     await tid('region-pick').setValue('GB')
     await tid('region-confirm').trigger('click')
     await settle()
@@ -157,7 +158,7 @@ describe('a new printer over Bluetooth', () => {
     await settle()
     expect(printer.doc.state).toBe('complete')
     expect(printer.posts.filter(p => p === 'finish')).toHaveLength(1)
-    expect(tid('setup-press').text()).toContain("Press Mallow's knob once")
+    expect(tid('setup-press').text()).toContain('Press Mallow’s knob once')
     // Bluetooth ends with the set-up: the person says that it was pressed.
     await tid('setup-press-done').trigger('click')
     expect(wrapper.emitted('finished')).toHaveLength(1)

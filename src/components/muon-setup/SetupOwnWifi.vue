@@ -1,6 +1,7 @@
 <template>
   <!-- The way that always works: the printer's own Wi-Fi, where its set-up opens by itself. -->
   <div
+    class="own-wifi"
     role="group"
     :aria-label="charactersOnly ? undefined : name"
     data-tid="setup-own-wifi"
@@ -26,7 +27,7 @@ export default class SetupOwnWifi extends Vue {
   @Prop({ type: String, required: true })
   readonly name!: string
 
-  /** What is known of its name when it has not said the network itself: `walnut-8987`, `muon-m1-mal8a7f`, or `8a7f`. */
+  /** The advertised name or suffix, before the printer gives its network name. */
   @Prop({ type: String, default: '' })
   readonly hint!: string
 
@@ -43,3 +44,8 @@ export default class SetupOwnWifi extends Vue {
   }
 }
 </script>
+
+<style scoped>
+.own-wifi { margin-top: 22px; text-align: left; }
+.own-wifi .note { padding-inline-start: 1.5rem; }
+</style>

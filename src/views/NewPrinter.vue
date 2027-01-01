@@ -1,11 +1,11 @@
 <template>
   <div
-    class="new-printer"
+    class="new-printer setup-shell"
     data-tid="new-printer"
   >
     <header class="new-printer__top">
       <span
-        v-if="showWalk || leaving"
+        v-if="leaving"
         class="muon-wordmark"
       >{{ $t('app.muon.stage.product') }}</span>
       <p
@@ -184,18 +184,19 @@
         {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: thereSuffix.toUpperCase() }) }}
       </div>
       <setup-wifi-steps
+        v-show="!btOpen"
         :client="client"
         :auto-start="identityMatches"
         :encrypted-ways="encryptedWays"
         :check-printer="checkPrinter"
-        :staged="!moving && !mismatch && !otherThere && !unavailable && !btOpen"
+        :inert="btOpen || undefined"
         says-reconnecting
         @close="close"
         @encrypted-way="startBluetooth(heardNow())"
       >
         <template #done>
           <a
-            class="lib-btn lib-btn--pri new-printer__open"
+            class="new-printer__open"
             :href="printerUrl"
             data-tid="new-printer-open"
             @click.exact="openFromLink"
@@ -789,14 +790,13 @@ export default class NewPrinter extends Vue {
 </script>
 
 <style scoped>
-.new-printer { min-height: 100vh; color: var(--m3d-text); }
-.new-printer:has(> .setup-frame) { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: auto; min-height: 0; }
-.new-printer:has(> .setup-frame) > .setup-frame { position: relative; flex: 1 0 320px; }
+.new-printer { color: var(--m3d-text); background: var(--m3d-bg, #07090a); }
 .new-printer__top:not(:has(> *)) { display: none; }
 .new-printer__top { display: flex; align-items: center; padding: 16px 24px; }
 .new-printer__top p, .new-printer__stop, .setup-moving { position: relative; z-index: 2; background: var(--m3d-surface); }
 .new-printer__stop { margin-left: auto; }
-.new-printer__walk, .setup-moving { width: min(100%, 512px); margin: auto; padding: 16px; }
+.new-printer__walk { display: flex; flex-direction: column; flex: 1 0 280px; min-height: 0; }
+.setup-moving { width: min(100%, 680px); margin: 0 auto; padding: 16px; }
 .new-printer__walk > a, .new-printer__open { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
 .new-printer__walk:has(.setup-frame) > a { display: none; }
 .note span { display: block; }

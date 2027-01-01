@@ -3,7 +3,7 @@
  * keeps the rules of the real one (./new-printer-fake.ts): nobody has pressed its knob, and nothing but its set-up answers.
  */
 import type { Page } from '@playwright/test'
-import { expect, ready, test } from '../fixtures'
+import { capture, clickStep, expect, ready, test } from '../setup/screens'
 import { lna } from '../fakes/lna'
 import { listed } from '../connections/printer'
 import { HOTSPOT, MALLOW_ID, NewPrinter, SETUP, WEB, carryOn, controlOnTheWeb, newPrinterOverBluetooth, printerAnswersAt, servedByNewPrinter } from './new-printer-fake'
@@ -17,10 +17,11 @@ const SHARED = 'http://muon3d.local'
 
 /** Pictures for a review: only with SHOT_DIR. */
 const shot = async (page: Page, name: string) => {
+  await capture(page)
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}-${test.info().project.name}.png` })
 }
 
-const title = (page: Page) => page.locator('.setup-step h1')
+const title = (page: Page) => page.locator('.setup-frame h1')
 
 /** No refused request is shown as something that went wrong. */
 async function noComplaint (page: Page) {
@@ -62,28 +63,29 @@ async function noStopButKey (page: Page, printer: NewPrinter) {
 }
 
 async function chooseWifi (page: Page, options: { plain: boolean }) {
-  await expect(title(page)).toHaveText('Choose Wi-Fi')
-  await page.getByTestId('wifi-HomeWiFi').click()
+  await expect(title(page)).toHaveText('Choose your Wi-Fi')
+  await clickStep(page, 'wifi-HomeWiFi')
   await page.getByTestId('wifi-key').fill('correct horse battery staple')
-  await page.getByTestId('wifi-connect').click()
+  await clickStep(page, 'wifi-connect')
   // On the printer's own page the password can be read on the way: the person is asked first (KAN-12698).
-  if (options.plain) await page.getByTestId('plain-send-anyway').click()
-  await expect(page.getByTestId('join-done')).toHaveText('Mallow is on HomeWiFi')
+  if (options.plain) await clickStep(page, 'plain-send-anyway')
+  await expect(title(page)).toHaveText('Mallow is online')
+  await expect(page.getByTestId('join-done')).toHaveText('It is on HomeWiFi now.')
 }
 
 /** From the joined Wi-Fi to the last step, with everything that needs the printer's screen left for later. */
 async function nameAndFinish (page: Page) {
   await expect(page.getByTestId('region-pick')).toHaveValue('DE')
   await page.getByTestId('region-pick').selectOption('GB')
-  await page.getByTestId('region-confirm').click()
+  await clickStep(page, 'region-confirm')
   // This page's own join result stands until the person goes on.
-  await page.getByTestId('join-continue').click()
+  await clickStep(page, 'join-continue')
   await expect(title(page)).toHaveText('Name your printer')
-  await page.getByTestId('name-save').click()
-  await expect(title(page)).toHaveText('Your account')
-  await page.getByTestId('remote-skip').click()
+  await clickStep(page, 'name-save')
+  await expect(title(page)).toHaveText('Add Mallow to your account')
+  await clickStep(page, 'remote-skip')
   await expect(title(page)).toHaveText('First calibration')
-  await page.getByTestId('ready-later').click()
+  await clickStep(page, 'ready-later')
 }
 
 test.describe('over the printer\'s hotspot', () => {
@@ -104,7 +106,7 @@ test.describe('over the printer\'s hotspot', () => {
     await servedByNewPrinter(page)
     await page.goto(`${HOTSPOT}/`)
     await ready(page)
-    await page.getByTestId('new-printer-not-now').click()
+    await clickStep(page, 'new-printer-not-now')
     const cards = page.locator('[data-tid^="printer-tile-"], .nearby-card')
     await expect(cards).toHaveCount(1)
     await expect(cards.first()).toContainText('Not set up yet')
@@ -126,7 +128,7 @@ test.describe('over the printer\'s hotspot', () => {
     const opened = page.url()
     await expect(page.getByTestId('setup-line')).toBeVisible()
     await expect(page).toHaveURL(opened)
-    await page.getByTestId('setup-line-finish').click()
+    await clickStep(page, 'setup-line-finish')
     await expect(page.getByRole('heading', { name: 'Find your M1' })).toBeVisible()
     await noComplaint(page)
   })
@@ -148,13 +150,13 @@ test.describe('over the printer\'s hotspot', () => {
     const done = carryOn(printer)
     await page.goto(`${HOTSPOT}/`)
     await ready(page)
-    await page.getByTestId('new-printer-start').click()
+    await clickStep(page, 'new-printer-start')
     await chooseWifi(page, { plain: true })
     await noStopButKey(page, printer)
     await nameAndFinish(page)
 
     // It is set up, and opens with the first press of its knob.
-    await expect(title(page)).toHaveText("Press Mallow's knob once")
+    await expect(title(page)).toHaveText('Press Mallow’s knob once')
     expect(printer.doc.state).toBe('complete')
     await expect(page.getByTestId('setup-press-waiting')).toBeVisible()
     await shot(page, '4-press-the-knob')
@@ -162,9 +164,10 @@ test.describe('over the printer\'s hotspot', () => {
     await noStopButKey(page, printer)
     await noComplaint(page)
     printer.press()
-    await expect(title(page)).toHaveText('Mallow is set up')
+    await expect(title(page)).toHaveText('Mallow')
+    await expect(page.locator('.setup-frame .sub')).toHaveText('is ready for its first print.')
     await shot(page, '5-set-up')
-    await page.getByTestId('new-printer-open').click()
+    await clickStep(page, 'new-printer-open')
     await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 60_000 })
     // Its ordinary page, with what the printer says now.
     await expect(page).not.toHaveURL(/setup|printers\/new/)
@@ -176,26 +179,26 @@ test.describe('over the printer\'s hotspot', () => {
     const { printer } = await servedByNewPrinter(page)
     await page.goto(`${HOTSPOT}/setup`)
     await ready(page)
-    await page.getByTestId('setup-start').click()
-    await expect(title(page)).toHaveText('Choose Wi-Fi')
+    await clickStep(page, 'setup-start')
+    await expect(title(page)).toHaveText('Choose your Wi-Fi')
     expect(printer.posts[0]).toBe('driver')
     await noStopButKey(page, printer)
     // Loaded again in the middle: the same device, and no question at the printer.
     await page.reload()
     await ready(page)
-    await expect(title(page)).toHaveText('Choose Wi-Fi')
+    await expect(title(page)).toHaveText('Choose your Wi-Fi')
   })
 
   test('/setup: another printer is at the address by the time the password would go, and it is not sent', async ({ page }) => {
     const { printer } = await servedByNewPrinter(page)
     await page.goto(`${HOTSPOT}/setup`)
     await ready(page)
-    await page.getByTestId('setup-start').click()
-    await expect(title(page)).toHaveText('Choose Wi-Fi')
+    await clickStep(page, 'setup-start')
+    await expect(title(page)).toHaveText('Choose your Wi-Fi')
     await page.route(`${HOTSPOT}/server/muon/identity`, route => route.fulfill({ json: { result: { suffix: '367a', endpoint_id: 'ab'.repeat(32) } } }))
-    await page.getByTestId('wifi-HomeWiFi').click()
+    await clickStep(page, 'wifi-HomeWiFi')
     await page.getByTestId('wifi-key').fill('correct horse battery staple')
-    await page.getByTestId('wifi-connect').click()
+    await clickStep(page, 'wifi-connect')
     await expect(page.getByText('This address now reaches a different printer. The password was not sent.')).toBeVisible()
     await expect(page.getByTestId('plain-send-anyway')).toHaveCount(0)
     expect(printer.posts).not.toContain('network')
@@ -209,7 +212,7 @@ test.describe('over the printer\'s hotspot', () => {
     await page.goto(`${HOTSPOT}/`)
     await ready(page)
     await expect(page.getByTestId('setup-press-waiting')).toBeVisible()
-    await expect(title(page)).toHaveText("Press Mallow's knob once")
+    await expect(title(page)).toHaveText('Press Mallow’s knob once')
     await noComplaint(page)
     printer.press()
     // Set up, and not by this visit: its own page takes this one's place.
@@ -223,7 +226,7 @@ test.describe('over the printer\'s hotspot', () => {
     await servedByNewPrinter(page, printer)
     await page.goto(`${HOTSPOT}/setup`)
     await ready(page)
-    await expect(page.getByTestId('setup-elsewhere')).toContainText('An iPhone is setting Mallow up')
+    await expect(page.getByTestId('setup-elsewhere')).toContainText('An iPhone is setting it up')
     printer.wait(31)
     await expect(page.getByTestId('setup-start')).toBeVisible()
   })
@@ -235,7 +238,7 @@ test.describe('over the printer\'s hotspot', () => {
     await servedByNewPrinter(page, printer)
     await page.goto(`${HOTSPOT}/setup`)
     await ready(page)
-    await page.getByTestId('setup-start').click()
+    await clickStep(page, 'setup-start')
     await expect(page.getByTestId('setup-gate-ask')).toContainText(/\d+ s left/)
     await shot(page, '7-asked-at-the-printer')
     printer.wait(61)
@@ -292,7 +295,7 @@ test.describe('from Control on the web', () => {
     await page.getByRole('link', { name: 'Look nearby' }).click()
     await page.getByTestId('switcher-found').locator('.muon-card').click()
     const sheet = page.getByTestId('ble-setup')
-    await sheet.getByTestId('ble-sas-match').click()
+    await clickStep(page, 'ble-sas-match', sheet)
     await expect(sheet.getByRole('progressbar', { name: 'Wi-Fi' })).toBeVisible()
     calibrates(printer)
     await expect(sheet.getByTestId('setup-moving')).toContainText('To stop it, use the stop on the printer\'s screen if it shows one, or switch it off at the power.', { timeout: 15_000 })
@@ -319,10 +322,10 @@ test.describe('from Control on the web', () => {
       await expect(sheet.getByTestId('ble-sas')).toBeVisible()
       // Before the characters were compared its answer proves nothing.
       await keyStops(page, printer, NOT_CONFIRMED)
-      await sheet.getByTestId('ble-sas-match').click()
+      await clickStep(page, 'ble-sas-match', sheet)
       await expect(sheet.getByRole('progressbar', { name: 'Wi-Fi' })).toBeVisible()
       await keyStops(page, printer)
-      await page.getByTestId('ble-setup-close').click()
+      await clickStep(page, 'ble-setup-close')
       await expect(sheet).toBeHidden()
       const before = stops(printer)
       await page.keyboard.press('Control+Shift+E')
@@ -346,14 +349,14 @@ test.describe('from Control on the web', () => {
     await noStop(page)
     await keyStops(page, printer, NOT_CONFIRMED)
     expect(printer.doc.state).toBe('new')
-    await sheet.getByTestId('ble-sas-match').click()
+    await clickStep(page, 'ble-sas-match', sheet)
     await expect(sheet.getByRole('progressbar', { name: 'Wi-Fi' })).toBeVisible()
     await chooseWifi(page, { plain: false })
     await noStopButKey(page, printer)
     await nameAndFinish(page)
-    await expect(title(page)).toHaveText("Press Mallow's knob once")
+    await expect(title(page)).toHaveText('Press Mallow’s knob once')
     await expect(sheet.getByRole('progressbar', { name: 'Ready' })).toBeVisible()
-    await sheet.getByTestId('setup-press-done').click()
+    await clickStep(page, 'setup-press-done', sheet)
     await expect(sheet).toBeHidden()
     done()
   })
@@ -362,7 +365,7 @@ test.describe('from Control on the web', () => {
     const printer = await nearby(page)
     await page.getByTestId('found-set-up').click()
     const sheet = page.getByTestId('ble-setup')
-    await sheet.getByTestId('ble-sas-match').click()
+    await clickStep(page, 'ble-sas-match', sheet)
     await expect(sheet.getByRole('progressbar', { name: 'Wi-Fi' })).toBeVisible()
     calibrates(printer)
     const line = sheet.getByTestId('setup-moving')
@@ -377,8 +380,8 @@ test.describe('from Control on the web', () => {
   test('its screen is dark: the way over its own Wi-Fi, by its four characters, and nobody is asked there', async ({ page }) => {
     const printer = await nearby(page)
     await page.getByTestId('found-set-up').click()
-    await page.getByTestId('ble-sas-dark').click()
-    await page.getByTestId('ble-sas-stays').click()
+    await clickStep(page, 'ble-sas-dark')
+    await clickStep(page, 'ble-sas-stays')
     await expect(page.getByTestId('setup-own-wifi-name')).toContainText('starts with Muon- and ends with 8a7f')
     await expect(page.getByTestId('setup-own-wifi-name')).not.toContainText(/mallow/i)
     await shot(page, '3-dark-screen')
@@ -497,7 +500,8 @@ test.describe('a set-up page\'s address, typed or bookmarked', () => {
       const { printer } = await servedByNewPrinter(page)
       await page.goto(`${HOTSPOT}${path}`)
       await ready(page)
-      await expect(page.getByRole('heading', { name: /Set up/ }).first()).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Find your M1' })).toBeVisible()
+      await expect(page.getByTestId(path === '/setup' ? 'setup-start' : 'new-printer-start')).toBeEnabled()
       await expect(page).toHaveURL(`${HOTSPOT}${path}`)
       await noStopButKey(page, printer)
     })

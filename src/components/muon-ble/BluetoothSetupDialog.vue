@@ -1,7 +1,7 @@
 <template>
   <div
     v-show="open"
-    class="ble-setup"
+    class="ble-setup setup-shell"
     data-tid="ble-setup"
     @keydown.esc.stop.prevent="open = false"
     @keydown.tab="cycle"
@@ -28,19 +28,6 @@
         class="walk"
         data-tid="setup-ble-steps"
       >
-        <progress
-          :value="progress.indexOf(current) + 1"
-          :max="progress.length"
-          :aria-label="word('progress.' + current)"
-        />
-        <button
-          class="close"
-          data-tid="ble-setup-close"
-          :aria-label="word('close')"
-          @click="open = false"
-        >
-          ×
-        </button>
         <p
           v-if="setUpAlready && !stopConnected"
           data-tid="ble-stop-by-hand"
@@ -49,34 +36,30 @@
         </p>
         <setup-wifi-steps
           :client="client"
-          staged
           over-bluetooth
           @close="open = false"
           @installing="installing = true"
           @pressed="finish"
         >
+          <template #done-note>
+            <div class="note">
+              {{ word('bluetooth.done') }}
+            </div>
+          </template>
           <template #done>
-            <p>{{ word('bluetooth.done') }}</p>
-            <app-btn
-              color="primary"
-              @click="finish"
-            >
+            <button @click="finish">
               {{ word('bluetooth.back') }}
-            </app-btn>
+            </button>
           </template>
           <template #elsewhere>
-            <app-btn
-              text
-              @click="finish"
-            >
+            <button @click="finish">
               {{ word('bluetooth.back') }}
-            </app-btn>
+            </button>
           </template>
         </setup-wifi-steps>
       </div>
       <setup-gate-card
         v-else-if="phase === 'gate' && gate"
-        staged
         :gate="gate"
         :name="shortName"
         :busy="asking"
@@ -359,15 +342,6 @@ export default class BluetoothSetupDialog extends Vue {
   asleep = false
   @Watch('code')
   wake () { this.asleep = false }
-
-  readonly progress = ['find', 'yours', 'wifi', 'name', 'account', 'ready']
-
-  get current () {
-    const state = setupState.state
-    if (state?.state === 'complete') return 'ready'
-    if (state?.cursor === 'name' || state?.cursor === 'update') return 'name'
-    return state?.cursor === 'remote' || state?.cursor === 'ready' ? 'account' : 'wifi'
-  }
 
   word (key: string): string {
     return this.$t('app.muon.stage.' + key, { name: this.shortName, ssid: key === 'bluetooth.joined' ? this.joinedWifi : '' }).toString()
@@ -707,7 +681,6 @@ export default class BluetoothSetupDialog extends Vue {
 <style scoped>
 .ble-setup {
   position: fixed;
-  inset: 0;
   z-index: 205;
   overflow: auto;
   overscroll-behavior: contain;
@@ -715,11 +688,7 @@ export default class BluetoothSetupDialog extends Vue {
   color: var(--m3d-text);
   overflow-wrap: anywhere;
 }
-.walk, .setup-moving, .setup-stop { box-sizing: border-box; width: min(100%, 480px); margin: 0 auto; padding: 16px; }
-.walk .close { display: block; margin-left: auto; width: 44px; height: 44px; font-size: 26px; }
+.walk { display: flex; flex-direction: column; flex: 1 0 280px; min-height: 0; }
+.setup-moving, .setup-stop { box-sizing: border-box; width: min(100%, 680px); margin: 0 auto; padding: 16px; }
 .setup-moving, .setup-stop { position: relative; display: flex; z-index: 2; background: var(--m3d-surface); }
-.walk > progress { float: left; margin-top: 20px; height: 4px; width: 52%; accent-color: #80d6d1; }
-.ble-setup:has(> .setup-frame) { display: flex; flex-direction: column; }
-.ble-setup:has(> .setup-frame) > .setup-frame { position: relative; flex: 1 0 320px; }
-.walk:has(.setup-frame) > progress, .walk:has(.setup-frame) > .close { display: none; }
 </style>

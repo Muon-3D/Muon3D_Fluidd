@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, ready, test } from '../fixtures'
+import { capture, expect, ready, test } from './screens'
 import { VITE_PORT } from '../ports'
 import { carryOn, controlOnTheWeb, newPrinterOverBluetooth, WEB } from '../control/new-printer-fake'
 
@@ -31,6 +31,7 @@ async function tabTo (page: Page, tid: string) {
 
 async function press (page: Page, tid: string) {
   await tabTo(page, tid)
+  await capture(page)
   await page.keyboard.press('Enter')
 }
 
@@ -41,22 +42,29 @@ test('keyboard from search through comparison, Wi-Fi and the final press', async
     await press(page, 'new-printer-start')
     await expect(page.getByTestId('ble-sas')).toBeVisible()
     await expect(page.getByTestId('setup-ble-compare').locator('h1')).toBeFocused()
+    await capture(page)
     await page.keyboard.press('Enter')
     await press(page, 'wifi-HomeWiFi')
     await tabTo(page, 'wifi-key')
     await page.keyboard.type('correct horse battery staple')
+    await capture(page)
     await page.keyboard.press('Enter')
     await tabTo(page, 'region-pick')
-    const index = await page.getByTestId('region-pick').evaluate(el =>
-      Array.from((el as HTMLSelectElement).options).filter(option => !option.disabled).findIndex(option => option.value === 'GB'))
-    await page.keyboard.press('Home')
-    for (let i = 0; i < index; i++) await page.keyboard.press('ArrowDown')
+    await expect(page.getByTestId('region-pick')).toHaveValue('DE')
+    expect(printer.posts).not.toContain('region')
+    // Native select type-ahead also works where arrow keys open the platform picker.
+    await page.keyboard.press('u')
     await expect(page.getByTestId('region-pick')).toHaveValue('GB')
-    await press(page, 'region-confirm')
+    await tabTo(page, 'region-confirm')
+    await expect(page.getByTestId('region-pick')).toHaveValue('GB')
+    expect(printer.posts).not.toContain('region')
+    await capture(page)
+    await page.keyboard.press('Enter')
     for (const tid of ['join-continue', 'name-save', 'remote-skip', 'ready-later', 'setup-press-done']) {
       await press(page, tid)
     }
     await expect(page.getByTestId('ble-setup')).toBeHidden()
+    expect(printer.doc.region.declared_country).toBe('GB')
     expect(printer.doc.state).toBe('complete')
   } finally {
     done()
@@ -74,6 +82,7 @@ test('back from the knob keeps the comparison, leaving releases the claim', asyn
   await expect(page.getByTestId('ble-sas-match')).toBeVisible()
   expect(printer.onScreen).toBe(code)
   expect(printer.posts).toEqual(posts)
+  await capture(page)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('ble-setup')).toBeHidden()
   await expect(page.getByTestId('new-printer-start')).toBeEnabled()

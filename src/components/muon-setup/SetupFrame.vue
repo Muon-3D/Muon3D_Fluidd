@@ -2,8 +2,10 @@
   <div
     class="setup-frame"
     :data-tid="tid"
+    :data-screen="state"
     :class="{ light: isLight, wide: characters, ready: view === 'ready', finishing }"
     :style="{ '--panel': panel + 'px' }"
+    @focusin="revealField"
     @click.capture="skip"
     @animationend="arrived"
   >
@@ -20,6 +22,7 @@
     <header>
       <span>{{ $t(prefix + 'product') }}</span>
       <button
+        v-if="closable"
         type="button"
         :data-tid="closeTid"
         :aria-label="$t(prefix + 'close').toString()"
@@ -76,7 +79,6 @@
         <div class="actions">
           <div
             v-if="$slots.main"
-            ref="primary"
             class="setup-primary"
           >
             <slot name="main" />
@@ -95,6 +97,7 @@
       class="progress"
       role="progressbar"
       :aria-label="$t(prefix + 'progress.' + steps[step]).toString()"
+      :aria-valuetext="position"
       aria-valuemin="1"
       :aria-valuemax="steps.length"
       :aria-valuenow="step + 1"
@@ -123,6 +126,9 @@ export default class SetupFrame extends Vue {
   @Prop({ type: String, required: true }) readonly view!: View
   readonly pictures = pictures
   @Prop(String) readonly tid?: string
+  @Prop({ type: Boolean, default: true }) readonly closable!: boolean
+  @Prop(Boolean) readonly suspended!: boolean
+  @Prop(String) readonly position?: string
   @Prop(String) readonly closeTid?: string
   @Prop(String) readonly screen?: string
   @Prop({ type: String, default: null }) readonly characters!: string | null
@@ -150,9 +156,33 @@ export default class SetupFrame extends Vue {
       this.observer.observe(this.$el.querySelector('header span')!)
     }
     document.addEventListener('keydown', this.key)
+    window.visualViewport?.addEventListener('resize', this.viewport)
+    window.visualViewport?.addEventListener('scroll', this.viewport)
+    this.viewport()
   }
 
   updated () { this.measure() }
+
+  viewport () {
+    const viewport = window.visualViewport
+    const shell = this.$el.closest<HTMLElement>('.setup-shell')
+    if (!shell || !viewport || viewport.scale !== 1) return
+    shell.style.setProperty('--window-height', viewport.height + 'px')
+    shell.style.setProperty('--window-top', viewport.offsetTop + 'px')
+    shell.classList.toggle('short-window', viewport.height < 430)
+    this.revealField()
+  }
+
+  revealField () {
+    const input = document.activeElement
+    if (!input || !this.$el.contains(input) || !input.matches('input')) return
+    const group = input.closest<HTMLElement>('.muon-setup-steps__join, form')
+    const copy = group?.closest<HTMLElement>('.copy')
+    if (!copy || !group) return
+    const bottom = group.getBoundingClientRect().bottom - copy.getBoundingClientRect().bottom
+    if (bottom > 0) copy.scrollTop += bottom + 24
+    if (input.getBoundingClientRect().top < copy.getBoundingClientRect().top) input.scrollIntoView?.({ block: 'nearest' })
+  }
 
   measure () {
     const panel = this.$refs.panel as HTMLElement
@@ -162,22 +192,23 @@ export default class SetupFrame extends Vue {
     // Give up picture space, then shrink the copy, then the two rows.
     delete panel.dataset.fit
     panel.style.removeProperty('--available-row')
-    if (this.characters) {
-      const fits = () => areas.every(el => el.scrollHeight <= el.clientHeight)
-      for (const fit of ['room', 'compact', 'small']) {
+    const rows = panel.querySelector<HTMLElement>('.characters')
+    if (rows) {
+      // Animated glyphs can extend the scroll bounds even when both lines fit.
+      // Compare layout boxes, independent of animation and fractional rounding.
+      const fits = () => rows.offsetTop + rows.offsetHeight <= areas[0].clientHeight + 1 &&
+        areas.slice(1).every(el => el.scrollHeight <= el.clientHeight + 1)
+      for (const fit of ['room', 'compact', 'small', 'minimum']) {
         if (fits()) break
         panel.dataset.fit = fit
       }
       if (!fits()) {
-        const rows = panel.querySelector<HTMLElement>('.characters')
-        if (rows) {
-          const room = areas[0].clientHeight - (rows.getBoundingClientRect().top - areas[0].getBoundingClientRect().top)
-          panel.style.setProperty('--available-row', Math.max(38, Math.floor(room / 2)) + 'px')
-        }
-        if (!fits()) panel.dataset.fit = 'minimum'
+        const room = areas[0].clientHeight - rows.offsetTop
+        panel.style.setProperty('--available-row', Math.max(38, Math.floor(room / 2)) + 'px')
       }
     }
     this.panel = panel.offsetHeight
+    if (!rows && !this.suspended) this.revealField()
     areas.forEach(this.showMore)
     const progress = this.$el.querySelector<HTMLElement>('.progress')!
     const clipped = Array.from(progress.children).some(el => el.scrollWidth > el.clientWidth)
@@ -185,7 +216,7 @@ export default class SetupFrame extends Vue {
   }
 
   arrived (event: AnimationEvent) {
-    if (event.animationName === 'setup-arrive') this.measure()
+    if (event.animationName === 'setup-arrive' || event.animationName.startsWith('settle')) this.measure()
   }
 
   fade (event: Event) { this.showMore(event.currentTarget as HTMLElement) }
@@ -193,7 +224,7 @@ export default class SetupFrame extends Vue {
   showMore (el: HTMLElement) {
     const scrolls = el.clientHeight + 1 < el.scrollHeight
     el.classList.toggle('more', el.scrollTop + el.clientHeight + 1 < el.scrollHeight)
-    if (scrolls && !this.characters) el.tabIndex = 0
+    if (scrolls) el.tabIndex = 0
     else el.removeAttribute('tabindex')
   }
 
@@ -212,14 +243,16 @@ export default class SetupFrame extends Vue {
   }
 
   key (event: KeyboardEvent) {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
-    if (event.key === 'Escape') {
+    if (this.suspended || this.$el.closest('[inert]') || event.keyCode === 229 || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'Escape' && this.closable) {
       event.preventDefault()
       this.skip()
       this.$emit('close')
     } else if (event.key === 'Enter') {
+      if (event.repeat) return
       if (event.target instanceof Element && event.target.closest('button, a, textarea, select, [contenteditable]')) return
-      const button = (this.$refs.primary as HTMLElement | undefined)?.querySelector<HTMLElement>('button, a')
+      if (event.target instanceof Element && !this.$el.contains(event.target) && event.target !== document.body) return
+      const button = this.$el.querySelector<HTMLElement>('.setup-primary button, .setup-primary a')
       if (button) {
         event.preventDefault()
         button.click()
@@ -230,11 +263,37 @@ export default class SetupFrame extends Vue {
   beforeDestroy () {
     this.observer?.disconnect()
     document.removeEventListener('keydown', this.key)
+    window.visualViewport?.removeEventListener('resize', this.viewport)
+    window.visualViewport?.removeEventListener('scroll', this.viewport)
   }
 }
 </script>
 
 <style>
+.setup-shell {
+  position: fixed;
+  inset: var(--window-top, 0px) 0 auto;
+  height: var(--window-height, 100dvh);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  background: #07090a;
+}
+.setup-shell .setup-frame {
+  position: relative;
+  flex: 1 0 280px;
+  min-height: 0;
+}
+.setup-shell.short-window .setup-frame:not(.wide):has(input) main {
+  max-height: calc(100% - 46px);
+  padding-block: 8px;
+}
+.setup-shell.short-window .setup-frame:has(input) header { padding-block: 4px; }
+.setup-shell.short-window .setup-frame:has(input) .progress { top: 42px; }
+.setup-shell.short-window .setup-frame:has(input) footer { margin-top: 6px; }
+@media (min-width: 900px) and (orientation: landscape) {
+  .setup-frame.wide:not(.light) main[data-fit] { max-height: calc(100% - 150px); }
+}
 .setup-frame {
   --ink: #f4f6f6;
   z-index: 1;
@@ -351,7 +410,8 @@ export default class SetupFrame extends Vue {
 .setup-frame .actions { display: flex; flex-direction: column; gap: 12px; }
 .setup-frame .actions > * { min-width: 0; max-width: 100%; }
 .setup-frame .actions button { min-height: 44px; padding: 5px 6px; color: var(--muted); font-weight: 500; }
-.setup-frame .setup-primary button, .setup-frame .actions button.setup-secondary {
+.setup-frame .setup-primary button, .setup-frame .setup-primary a, .setup-frame .actions button.setup-secondary {
+  display: flex; align-items: center; justify-content: center;
   min-height: 54px;
   padding: 8px 30px;
   width: 100%;
@@ -445,7 +505,7 @@ export default class SetupFrame extends Vue {
     border-radius: 30px;
   }
   .setup-frame.light .progress { right: max(42.36vw, 416px); }
-  .setup-frame.light.wide main { width: calc(48.611vw - 16px); padding-inline: min(2.78vw, 40px); }
+  .setup-frame.light.wide main { width: min(calc(48.611vw - 16px), 700px); padding-inline: min(calc(1.389vw - 8px), 20px); }
   .setup-frame.light.wide .progress { right: 50%; }
   .setup-frame.ready main {
     inset: auto 16px 74px;
@@ -492,7 +552,7 @@ export default class SetupFrame extends Vue {
 .setup-frame.wide main[data-fit]:not([data-fit="room"]) .actions button { font-size: min(1.0625rem, 24px); padding: 6px 10px; }
 .setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) h1 { font-size: 21px; }
 .setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) .sub { font-size: 15px; }
-.setup-frame.wide main[data-fit="minimum"] .characters { --row: 38px; --type: 34px; --cell: 36px; }
+
 .setup-frame.wide main[data-fit="minimum"] .actions button { font-size: 17px; min-height: 44px; }
 .setup-frame.wide main[data-fit="minimum"] .links { font-size: 14px; }
 @media (max-height: 460px) and (orientation: landscape) {
@@ -509,7 +569,7 @@ export default class SetupFrame extends Vue {
   .setup-frame.wide .progress { top: 43px; }
   .setup-frame.wide header { padding-block: 4px; }
 }
-.setup-frame.wide .copy { overflow: hidden; }
+.setup-frame.wide .copy { position: relative; }
 .setup-frame .copy > :not(.characters), .setup-frame footer { animation: setup-arrive .9s var(--arrival) both; }
 .setup-frame .copy > :nth-child(2) { animation-delay: .07s; }
 .setup-frame .copy > :nth-child(3), .setup-frame footer { animation-delay: .14s; }

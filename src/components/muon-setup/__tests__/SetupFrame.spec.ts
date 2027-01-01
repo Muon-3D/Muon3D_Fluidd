@@ -70,3 +70,49 @@ it('spells zero once for readers and renders both copies with matching delays', 
   expect(cells('main')).toHaveLength(8)
   expect(cells('.display')).toEqual(cells('main'))
 })
+
+it('measures the two rows independently of animated overflow and restores full size when space returns', async () => {
+  frame = mount(SetupFrame, {
+    propsData: { view: 'code', characters: '0WZKVFJ9' },
+    stubs: { SetupStage: true },
+    slots: { main: '<button>Match</button>', quiet: '<button>Different</button>' },
+    i18n
+  })
+  await Vue.nextTick()
+  const panel = frame.get('main').element as HTMLElement
+  const body = frame.get('.copy').element
+  const rows = frame.get('.characters').element
+  let height = 520
+  Object.defineProperties(body, {
+    clientHeight: { get: () => height },
+    scrollHeight: { get: () => height + 10 }
+  })
+  Object.defineProperties(rows, {
+    offsetHeight: { value: 368 },
+    offsetTop: { get: () => panel.dataset.fit === 'compact' ? 80 : 120 }
+  })
+  const measure = () => frame.vm.measure()
+  measure()
+  expect(panel.dataset.fit).toBeUndefined()
+  height = 460
+  measure()
+  expect(panel.dataset.fit).toBe('compact')
+  height = 260
+  measure()
+  expect(panel.style.getPropertyValue('--available-row')).toBe('70px')
+  height = 520
+  measure()
+  expect(panel.style.getPropertyValue('--available-row')).toBe('')
+  expect(panel.dataset.fit).toBeUndefined()
+})
+
+it('leaves the keyboard to the confirmation dialog while a send is awaiting consent', async () => {
+  frame = show()
+  await frame.setProps({ suspended: true })
+  const main = vi.fn()
+  frame.get('.setup-primary button').element.addEventListener('click', main)
+  await frame.get('input').trigger('keydown', { key: 'Enter' })
+  await frame.get('input').trigger('keydown', { key: 'Escape' })
+  expect(main).not.toHaveBeenCalled()
+  expect(frame.emitted('close')).toBeUndefined()
+})
