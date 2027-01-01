@@ -218,9 +218,12 @@ export default class GraphTile extends Mixins(OverviewMixin) {
 .gt__swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; vertical-align: -1px; }
 .gt__num { color: var(--m3d-text-muted); font-variant-numeric: tabular-nums; }
 .gt__table td.gt__actual { white-space: normal; overflow-wrap: anywhere; color: var(--m3d-text); font-weight: 600; }
+@container tile (max-width: 380px) {
+  .gt__table th, .gt__table td { white-space: normal; overflow-wrap: anywhere; }
+}
 @container tile (max-width: 310px) {
   .gt__table { font-size: 12px; }
-  .gt__table th, .gt__table td { padding-right: 3px; white-space: normal; overflow-wrap: anywhere; }
+  .gt__table th, .gt__table td { padding-right: 3px; }
   .gt__swatch { margin-right: 3px; }
 }
 .gt__table .number-actions { --tip: 82%; margin-bottom: 8px; }

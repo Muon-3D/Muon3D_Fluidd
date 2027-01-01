@@ -4,13 +4,14 @@ import { inPlace } from './second-press'
 
 /**
  * The second press of a double one on buttons that have just gone does nothing to what lies there now. Only inside the
- * place they had, for as long as a double press takes, and never to a stop or to anything that cools. A press that began in that time is dropped
- * with its release, however late. Another page ends it.
+ * place they had, for as long as a double press takes, and only to the page itself: never to what opened above it, to a
+ * stop, a pause or anything that cools. A press that began in that time is dropped with its release, however late and
+ * wherever it is let go. Another page ends it.
  */
 export function dropNumberPress (place: DOMRect) {
   const exceptions = [
     '.app-header__stop', '.header-stop', '.stop-notice', '[data-stop-row]', '[data-tid$="-stop"]', '[data-tid$="estop"]',
-    '[data-tid="command-cancel"]', '[data-tid$="cool-down"]', '[data-tid="quick-cool"]', '[data-tid="m1-heat-off"]',
+    '[data-tid="command-cancel"]', '[data-tid$="-pause"]', '[data-tid$="cool-down"]', '[data-tid="quick-cool"]', '[data-tid="m1-heat-off"]',
     '[data-tid="heater-off"]', '[data-cooling]', '[data-stop-or-cool]',
     // There again only after something new was typed.
     '[data-tid="number-actions"]'
@@ -27,9 +28,11 @@ export function dropNumberPress (place: DOMRect) {
     // Left for another page, or a new press after the time: everything counts again.
     if (location.href !== page || (over && down)) return end()
     const point = 'changedTouches' in event ? (event as TouchEvent).changedTouches[0] : event as MouseEvent
-    if (!point || !inPlace(point, place)) return
     const target = event.target as Element
-    if (isStop(target) || target.closest?.(exceptions)) return
+    const late = held && !down
+    held = false
+    if (!late && (!point || !inPlace(point, place))) return
+    if (isStop(target) || target.closest?.(exceptions) || document.querySelector('.muon-content')?.contains(target) === false) return
     event.preventDefault()
     event.stopImmediatePropagation()
     held = down

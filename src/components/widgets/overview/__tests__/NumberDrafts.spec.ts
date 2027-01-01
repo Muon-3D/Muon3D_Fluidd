@@ -99,11 +99,29 @@ describe.each(cases)('$name draft', ({ component, name, selector, command, live 
     await Vue.nextTick()
     expect(sent()).toEqual([])
     expect(el.value).toBe('70')
-    expect(document.activeElement).toBe(w.get(tick).element)
     expect(w.get('.number-actions strong').text()).toBe('not sent')
     expect(w.get(tick).element.nextElementSibling).toBe(w.get(discard).element)
     w.destroy()
     expect(sent()).toEqual([])
+  })
+
+  it('what is still typed after the number ended starts no new one', async () => {
+    const { w, p, input, el } = await edit()
+    el.focus()
+    if (axis) p.toolhead.position = [100, 87.5, 12.5, 0]
+    else numberDrafts.active!.refuse()
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(w.text()).toContain(notice)
+    if (!w.find(selector).exists()) return w.destroy()
+    expect(el.readOnly).toBe(true)
+    await input.trigger('keydown.enter')
+    expect(sent()).toEqual([])
+    // Pressed on purpose, it takes a new one at once.
+    await input.trigger('pointerdown')
+    expect(el.readOnly).toBe(false)
+    expect(w.text()).not.toContain(notice)
+    w.destroy()
   })
 
   it.each(['Escape', 'discard'])('restores the live value with %s', async how => {
@@ -402,6 +420,8 @@ it.each(['start', 'pause', 'resume', 'cancel', 'script', 'macro', 'stop'])('ends
     bar.destroy()
   }
   if (action === 'macro') w.vm.sendGcode('custom_macro')
+  // Before any other press can come.
+  await Promise.resolve()
   button.click()
   await Vue.nextTick()
   expect(wire).toHaveBeenCalledTimes(1)
@@ -471,8 +491,6 @@ it.each([tick, discard])('opens again in the same field after %s', async action 
     expect(w.get(tick).element.closest('.muon-content')).toBe(page)
     expect(scroll).toHaveBeenCalledTimes(2)
     expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ block: 'nearest' }))
-    await field.trigger('keydown.tab')
-    expect(document.activeElement).toBe(w.get(tick).element)
   } finally {
     w.destroy()
     page.remove()

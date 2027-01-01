@@ -67,6 +67,25 @@ describe('the place of buttons that have just gone', () => {
     expect(press('click', 50, under.appendChild(document.createElement('i')))).toBe(true)
   })
 
+  it('drops the release of a dropped press also beside that place', () => {
+    dropNumberPress(PLACE)
+    press('pointerdown')
+    expect(press('click', 140)).toBe(false)
+    expect(press('click', 140)).toBe(true)
+  })
+
+  it('leaves what opened above the page alone, and a pause', () => {
+    const page = document.body.appendChild(document.createElement('div'))
+    page.className = 'muon-content'
+    const row = page.appendChild(document.createElement('button'))
+    dropNumberPress(PLACE)
+    expect(press('click', 50, row)).toBe(false)
+    expect(press('click')).toBe(true)
+    row.dataset.tid = 'job-pause'
+    expect(press('click', 50, row)).toBe(true)
+    page.remove()
+  })
+
   it('a key is no press in that place', () => {
     dropNumberPress(PLACE)
     expect(under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(true)

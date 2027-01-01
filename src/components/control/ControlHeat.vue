@@ -164,7 +164,7 @@
           <b class="crow__value heat__other-now">{{ otherReading(sensor) }}</b>
         </div>
         <number-actions
-          v-if="numberField && numberField.heater === sensor.name"
+          v-if="numberField && numberField.heater === sensor.name && otherHeater(sensor.name)"
           :key="'actions-' + sensor.name"
           :field="numberField"
         />

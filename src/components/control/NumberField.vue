@@ -13,13 +13,14 @@
       inputmode="decimal"
       :value="draft ?? shown"
       :disabled="disabled"
+      :readonly="ended"
       :aria-label="label"
       :aria-invalid="invalid ? 'true' : undefined"
       :aria-describedby="invalid ? errorId : undefined"
+      @pointerdown="endNotice"
       @focus="focused = true"
       @input="onInput"
       @keydown.enter="enter"
-      @keydown.tab.exact="tab"
       @blur="onBlur"
     >
     <span
@@ -123,16 +124,19 @@ export default class NumberField extends Vue {
   get input () { return this.$refs.input as HTMLInputElement }
   focusInput () { this.input.focus() }
 
-  tab (event: KeyboardEvent) {
-    if (!this.open) return
-    event.preventDefault()
-    this.commandContext!.$el.querySelector<HTMLButtonElement>('[data-tid="number-send"]')?.focus()
-  }
-
   enter (event: KeyboardEvent) {
     if (this.commandContext && (event.target !== this.input || event.repeat || event.isComposing || event.keyCode === 229)) return
     event.preventDefault()
     this.commit()
+  }
+
+  /** "Not sent" stands. What is still being typed belongs to the number that ended: none of it starts a new one. */
+  get ended (): boolean { return !!this.commandContext && !this.open && this.commandContext.numberField === this }
+
+  endNotice () {
+    if (!this.ended) return
+    window.clearTimeout(this.timeout)
+    this.commandContext!.numberField = null
   }
 
   onBlur () {

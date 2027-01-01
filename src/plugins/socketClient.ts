@@ -693,8 +693,11 @@ export class WebSocketClient {
       this.requests.push(request)
       this.connection.send(JSON.stringify(packet))
       if (numberDrafts.active && (ACTS.test(method) || method === 'printer.emergency_stop')) {
-        // Dispatch first. A failure in the field cannot affect this request or its answer.
-        try { numberDrafts.active.refuse() } catch { /* The command has left. */ }
+        // After everything this press still sends: a stop goes other ways too. Nothing here can reach the request.
+        const draft = numberDrafts.active
+        queueMicrotask(() => {
+          try { if (numberDrafts.active === draft) draft.refuse() } catch (error) { consola.error(error) }
+        })
       }
       return response
     } else {

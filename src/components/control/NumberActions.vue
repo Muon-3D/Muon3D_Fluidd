@@ -16,16 +16,19 @@
       v-else
       class="number-actions__info"
     >
-      <strong
-        v-if="field.pending"
-        role="status"
-      >{{ field.words.pending }}</strong>
-      <span>{{ field.now }}</span>
+      <!-- Leaving the field adds no line: nothing below may move away from under a press. -->
       <span
         v-if="field.invalid"
         :id="field.errorId"
         role="status"
       >{{ field.error }}</span>
+      <template v-else>
+        <strong
+          v-if="field.pending"
+          role="status"
+        >{{ field.words.pending }}</strong>
+        <span>{{ field.now }}</span>
+      </template>
     </span>
     <button
       v-if="field.open"
@@ -33,7 +36,6 @@
       class="number-actions__send"
       data-tid="number-send"
       :aria-label="field.words.send"
-      @keydown.shift.tab.prevent="field.focusInput()"
       @click="press(true)"
     >
       <svg
@@ -47,7 +49,6 @@
       class="number-actions__discard"
       data-tid="number-discard"
       :aria-label="field.words.discard"
-      @keydown.tab.exact="field.focusInput()"
       @click="press(false)"
     >
       <svg
@@ -122,7 +123,7 @@ export default class NumberActions extends Vue {
 @container tile (max-width: 200px) {
   .number-actions {
     padding-inline: 4px;
-    &__info { grid-column: 1 / -1; text-align: center; padding: 6px 2px; }
+    &__info { grid-column: 1 / -1; justify-content: center; min-height: 46px; text-align: center; padding: 6px 2px; }
     button { grid-row: 2; }
   }
 }
