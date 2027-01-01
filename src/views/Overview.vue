@@ -761,4 +761,8 @@ export default class Overview extends Mixins(DevGuardMixin) {
   .overview__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .overview__cell { grid-column: span var(--phone); }
 }
+
+@supports (-webkit-touch-callout: none) {
+  .overview__search { min-width: 0; width: 100%; }
+}
 </style>

@@ -1041,4 +1041,8 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
       display: none;
     }
   }
+
+  @supports (-webkit-touch-callout: none) {
+    .cons__send textarea { min-height: 42px; }
+  }
 </style>
