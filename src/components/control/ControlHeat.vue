@@ -121,6 +121,7 @@
     <button
       type="button"
       class="cbtn cbtn--wide"
+      data-cooling
       :disabled="!ready"
       @click="coolDown"
     >

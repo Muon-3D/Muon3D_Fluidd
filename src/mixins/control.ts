@@ -27,7 +27,6 @@ import {
   type MaterialChoice
 } from '@/services/control/model'
 import { muonSetFilamentCommand, readFilamentRecord } from '@/services/control/filament-record'
-import { numberDrafts } from '@/services/control/number-drafts'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
 import { tellHeadOrder, type Place3 } from '@/services/control/head-orders'
@@ -94,11 +93,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return `${this.commandTarget}|${cloudState.account?.id ?? ''}`
   }
 
-  /** Read again on confirmation, even before the next render. */
-  numberContext (): string {
-    return JSON.stringify([this.panelTarget, this.$route?.path, this.controlReady,
-      this.$store.state.printer.printer.print_stats?.state, this.printerPrinting, this.printerPaused])
-  }
+  /** Give command fields access to live controls, including before the next render. */
+  get numberContext () { return this }
 
   get controlLock (): string {
     if (!this.commandControlAvailable) return this.noControlReason
@@ -450,16 +446,12 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   sendTemperaturePreset (preset: TemperaturePreset) {
-    for (const [name, item] of Object.entries(preset.values ?? {})) {
-      if (item.type === 'heater' && item.active && item.value > -1) numberDrafts.$emit('heater', name)
-    }
     presetCommands(preset).forEach(g => this.sendGcode(g))
   }
 
   setHeater (heater: Heater | null, target: number) {
     const current = this.heaters.find(h => h.name === heater?.name)
     if (!this.controlReady || !current || !Number.isFinite(target) || target < 0 || target > (current.maxTemp ?? 300)) return
-    numberDrafts.$emit('heater', current.name)
     this.sendGcode(`SET_HEATER_TEMPERATURE HEATER=${current.name} TARGET=${Math.round(target)}`)
   }
 
@@ -483,7 +475,6 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       if (!ok) return
     }
     if (this.controlReady && target === this.panelTarget) {
-      numberDrafts.$emit('heater')
       this.sendGcode('TURN_OFF_HEATERS')
     }
   }

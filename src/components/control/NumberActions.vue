@@ -2,14 +2,14 @@
   <span
     class="number-actions"
     data-tid="number-actions"
-    popover="manual"
+    @keydown.esc.stop.prevent="$emit('discard')"
     @mousedown.prevent
     @click.stop
   >
     <span class="number-actions__info">
       <strong
         v-if="pending"
-        aria-hidden="true"
+        role="status"
       >{{ words.pending }}</strong>
       <span>{{ now }}</span>
       <span
@@ -23,6 +23,7 @@
       class="number-actions__send"
       data-tid="number-send"
       :aria-label="words.send"
+      @keydown.shift.tab.prevent="$emit('back')"
       @click="send"
     >
       <svg
@@ -36,6 +37,7 @@
       class="number-actions__discard"
       data-tid="number-discard"
       :aria-label="words.discard"
+      @keydown.tab.exact="$emit('back')"
       @click="$emit('discard')"
     >
       <svg
@@ -48,7 +50,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import { dropPressAt } from '@/services/control/second-press'
+import { pauseTaps, stopTargets } from '@/services/control/pause-taps'
 
 @Component
 export default class NumberActions extends Vue {
@@ -58,106 +60,67 @@ export default class NumberActions extends Vue {
   @Prop(String) readonly error!: string
   @Prop(String) readonly errorId!: string
 
-  observer?: ResizeObserver
+  resize?: ResizeObserver
+  visibility?: IntersectionObserver
 
-  send (event: MouseEvent) {
-    // A second tap can land on the control that was under the tick.
-    if (event.detail) dropPressAt((event.currentTarget as HTMLElement).getBoundingClientRect())
+  send () {
+    pauseTaps()
     this.$emit('send')
   }
 
-  onKey (event: Event) {
-    if (event instanceof KeyboardEvent && event.key === 'Escape' && event.target === document.body) this.$emit('discard')
-  }
-
-  // Keep the buttons in tab order beside the input, outside tile clipping.
   mounted () {
     const bubble = this.$el as HTMLElement
-    if (bubble.isConnected) bubble.showPopover?.()
-    this.reveal()
-    this.listen('addEventListener')
-    if (typeof ResizeObserver !== 'undefined') {
-      this.observer = new ResizeObserver(this.place)
-      this.observer.observe(bubble)
-      this.observer.observe(this.anchor)
+    const field = bubble.closest<HTMLElement>('.po__axis, .numfield')!
+    const row = field.closest('.heat__stepper, .ht__row, .crow, tr') ?? field
+    const page = field.closest('.muon-content')
+    if (!page) return
+    page.appendChild(bubble)
+
+    const place = () => {
+      const bounds = page.getBoundingClientRect()
+      const box = field.getBoundingClientRect()
+      const { top, bottom } = row.getBoundingClientRect()
+      const { width, height } = bubble.getBoundingClientRect()
+      const centre = box.left + box.width / 2
+      const left = Math.max(bounds.left + 6, Math.min(centre - width / 2, bounds.right - width - 6))
+      const obstacles = Array.from(page.querySelectorAll(`${stopTargets}, [data-cooling], [data-tid="cool-down"], [data-tid="heater-off"], .heat__step`))
+        .map(el => el.getBoundingClientRect()).filter(r => r.width && r.left < left + width && r.right > left)
+      const free = (y: number) => obstacles.every(r => r.bottom <= y || r.top >= y + height)
+      const below = [bottom, ...obstacles.map(r => r.bottom)].filter(y => y >= bottom).sort((a, b) => a - b)
+        .map(y => y + 8).find(free)!
+      const above = [top, ...obstacles.map(r => r.top)].filter(y => y <= top).sort((a, b) => b - a)
+        .map(y => y - height - 8).find(y => y >= bounds.top && free(y))
+      const y = below + height <= bounds.bottom ? below : above ?? below
+      bubble.style.left = `${left - bounds.left}px`
+      bubble.style.top = `${y - bounds.top}px`
+      bubble.style.setProperty('--tip', `${Math.max(24, Math.min(centre - left, width - 24))}px`)
+      bubble.classList.toggle('number-actions--above', y < top)
     }
+    place()
+    this.resize = new ResizeObserver(place)
+    for (const el of [field, row, page, bubble]) this.resize.observe(el)
+    const bar = (selector: string) => document.querySelector(selector)?.getBoundingClientRect().height ?? 0
+    this.visibility = new IntersectionObserver(([entry]) => {
+      bubble.style.visibility = entry.isIntersecting ? '' : 'hidden'
+    }, { rootMargin: `-${bar('.app-header')}px 0px -${bar('.app-tab-bar__tabs')}px` })
+    this.visibility.observe(field)
+    bubble.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
 
   beforeDestroy () {
-    this.listen('removeEventListener')
-    this.observer?.disconnect()
-  }
-
-  listen (method: 'addEventListener' | 'removeEventListener') {
-    window[method]('keydown', this.onKey)
-    window[method]('scroll', this.place, true)
-    window[method]('resize', this.reveal)
-    window.visualViewport?.[method]('scroll', this.place)
-    window.visualViewport?.[method]('resize', this.reveal)
-  }
-
-  get anchor () {
-    return this.$el.closest<HTMLElement>('.po__axis, .heat__stepper') ?? this.$el.closest<HTMLElement>('.numfield')!
-  }
-
-  // Make room when the keyboard appears, without fighting manual scrolling.
-  reveal () { this.layout(true) }
-
-  place () { this.layout(false) }
-
-  layout (reveal: boolean) {
-    const bubble = this.$el as HTMLElement
-    const box = this.anchor.getBoundingClientRect()
-    const view = window.visualViewport
-    const x = view?.offsetLeft ?? 0
-    const y = view?.offsetTop ?? 0
-    const width = view?.width ?? window.innerWidth
-    const height = view?.height ?? window.innerHeight
-    const top = Math.max(y, document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0) + 6
-    const tabs = document.querySelector('.app-tab-bar__tabs')?.getBoundingClientRect()
-    const bottom = Math.min(y + height, tabs?.height ? tabs.top : Infinity) - 6
-
-    bubble.style.maxWidth = `${width - 12}px`
-    const rect = bubble.getBoundingClientRect()
-    const field = bubble.closest('.numfield')?.getBoundingClientRect() ?? box
-    const centre = field.left + field.width / 2
-    const left = Math.max(x + 6, Math.min(centre - rect.width / 2, x + width - rect.width - 6))
-    const obstacles = (selector: string) => Array.from(document.querySelectorAll(selector))
-      .map(el => el.getBoundingClientRect())
-      .filter(r => r.width && r.left < left + rect.width && r.right > left && r.bottom > top && r.top < bottom)
-    const keepClear = obstacles('[data-tid="estop"], [data-tid$="-stop"], .heat__step')
-    const nearby = obstacles('.hp__presets, .heat__material, .numfield')
-    const below = box.bottom + 8
-    const above = box.top - rect.height - 8
-    const alternatives = [...keepClear, ...nearby].flatMap(r => [r.bottom + 8, r.top - rect.height - 8])
-    const distance = (t: number) => Math.min(Math.abs(t - below), Math.abs(t - above))
-    alternatives.sort((a, b) => distance(a) - distance(b))
-    const overlaps = (t: number, r: DOMRect) => r.bottom > t && r.top < t + rect.height
-    const choices = [below, above, ...alternatives, top, bottom - rect.height].filter(t =>
-      t >= top && t + rect.height <= bottom && !overlaps(t, box) && !keepClear.some(r => overlaps(t, r)))
-    const pos = choices.find(t => !nearby.some(r => overlaps(t, r))) ?? choices[0]
-
-    if (reveal && field.width && this.anchor.contains(document.activeElement) &&
-        (field.bottom > bottom || field.top < top || pos === undefined)) {
-      window.scrollBy(0, field.top + field.height / 2 - (top + bottom - rect.height - 8) / 2)
-      this.place()
-      return
-    }
-    const visible = pos !== undefined && box.width > 0 && box.bottom > top && box.top < bottom
-    bubble.style.visibility = visible ? 'visible' : 'hidden'
-    bubble.style.left = `${left}px`
-    bubble.style.top = `${pos ?? top}px`
-    bubble.style.setProperty('--tip', `${Math.max(24, Math.min(centre - left, rect.width - 24))}px`)
-    bubble.classList.toggle('number-actions--above', pos !== undefined && pos < box.top)
+    this.resize?.disconnect()
+    this.visibility?.disconnect()
+    this.$el.remove()
   }
 }
 </script>
 
 <style scoped lang="scss">
 .number-actions {
-  position: fixed;
-  inset: auto;
-  z-index: 4;
+  position: absolute;
+  z-index: 1;
+  max-width: calc(100% - 12px);
+  scroll-margin-block: 72px 96px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -193,7 +156,7 @@ export default class NumberActions extends Vue {
   &__info {
     display: flex;
     flex-direction: column;
-    width: 98px;
+    width: 130px;
     min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;

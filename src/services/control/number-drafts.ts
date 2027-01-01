@@ -1,5 +1,2 @@
-import Vue from 'vue'
-
-// Drafts belong to the inputs. Only the open bubble and local target changes
-// are shared, including between a heater tile and the temperatures table.
-export const numberDrafts = new Vue({ data: { active: '' } })
+// Only the field being edited needs to hear about commands sent by the page.
+export const numberDrafts: { active?: { reset: () => void, check: (script: string) => boolean } } = {}

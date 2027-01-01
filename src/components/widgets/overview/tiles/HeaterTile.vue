@@ -77,6 +77,7 @@
             type="button"
             class="hp__preset"
             :disabled="!controlReady"
+            data-cooling
             @click.stop="setHeater(heater, 0)"
           >
             {{ offLabel }}
