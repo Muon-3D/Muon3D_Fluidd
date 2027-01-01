@@ -324,14 +324,13 @@ describe('S3 Wi-Fi', () => {
     wrapper.destroy()
   })
 
-  it.each(['missing', 'failed', 'unanswered'])('hides the row until its network returns when a scan is %s', async result => {
+  it.each(['missing', 'failed'])('hides the row until its network returns when a scan is %s', async result => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
     await wrapper.setData({ password: 'correct horse', showPassword: true })
-    if (result === 'unanswered') client.networks.mockRejectedValueOnce(new Error('Offline'))
-    else client.networks.mockResolvedValueOnce({ ...euNetworks, ok: result === 'missing', networks: [] })
+    client.networks.mockResolvedValueOnce({ ...euNetworks, ok: result === 'missing', networks: [] })
     await tid(wrapper, 'wifi-scan').trigger('click')
     await flush(wrapper)
     expect(tid(wrapper, 'wifi-HomeWiFi').exists()).toBe(false)
@@ -340,6 +339,28 @@ describe('S3 Wi-Fi', () => {
     await wrapper.vm.scan(true)
     await wrapper.vm.$nextTick()
     expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')
+    expect(wrapper.vm.password).toBe('correct horse')
+    wrapper.destroy()
+  })
+
+  it('keeps the list, the row and the key when a scan gets no answer, or the router changes its protection', async () => {
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse' })
+    client.networks.mockRejectedValueOnce(new Error('Offline'))
+    await wrapper.vm.scan(true)
+    await flush(wrapper)
+    expect(tid(wrapper, 'wifi-scan-error').exists()).toBe(true)
+    expect(tid(wrapper, 'wifi-key').exists()).toBe(true)
+    client.networks.mockResolvedValueOnce({
+      ...euNetworks,
+      networks: euNetworks.networks.map((n: any) => n.ssid === 'HomeWiFi' ? { ...n, security: 'wpa2-wpa3' } : n)
+    })
+    await wrapper.vm.scan(true)
+    await flush(wrapper)
+    expect(wrapper.vm.selected).toBe('HomeWiFi')
     expect(wrapper.vm.password).toBe('correct horse')
     wrapper.destroy()
   })

@@ -1051,7 +1051,6 @@ export default class SetupWifiSteps extends Vue {
   password = ''
   private lastPrinter = ''
   private scanId = 0
-  private selectedSecurity?: SetupNetwork['security']
   private generation = 0
   showPassword = false
   passwordError: string | null = null
@@ -1467,15 +1466,17 @@ export default class SetupWifiSteps extends Vue {
     const result = await this.client.networks(rescan).catch(() => null)
     if (id !== this.scanId) return
     this.scanning = false
-    this.cable = result?.ethernet?.carrier ? result.ethernet.address : null
     if (!result) this.scanError = `${this.name} didn't answer the scan. Scan again.`
     else if (!result.ok) this.scanError = `${this.name} couldn't scan for networks. Scan again.`
-
-    if (this.selectedNetwork) this.selectedSecurity = this.selectedNetwork.security
-    this.networks = result?.ok ? result.networks ?? [] : []
+    // No answer says nothing about the networks: the list stays as it was.
+    if (result) {
+      this.networks = result.networks ?? []
+      this.cable = result.ethernet?.carrier ? result.ethernet.address : null
+    }
     const current = this.selectedNetwork
     if (!current) this.showPassword = false
-    else if ((this.selectedSecurity && current.security !== this.selectedSecurity) || this.unusable(current)) {
+    // A key typed for a protected network never stands in the row of an open one of that name.
+    else if (this.unusable(current) || (this.password && !this.needsPassword(current))) {
       this.selected = null
       this.clearPassword()
     }
@@ -1484,7 +1485,6 @@ export default class SetupWifiSteps extends Vue {
   @Watch('client')
   private clearPassword () {
     this.generation++
-    this.selectedSecurity = undefined
     this.password = ''
     this.passwordError = null
     this.showPassword = false
