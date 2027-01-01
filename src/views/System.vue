@@ -185,6 +185,7 @@
                   type="button"
                   class="cbtn cbtn--sm"
                   data-tid="system-keep-on"
+                  data-stop-or-cool
                   @click="keepItOn"
                 >
                   {{ keepItOnWords }}
@@ -813,7 +814,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
 
   /** Chosen as the question opens and kept while it stands: a sheet on phones and tablets, else in the card. */
   questionSheet = false
-  /** The sheet comes a moment after its question: what it was asked from, like the command search, has closed by then. */
+  /** The sheet comes when what it was asked from, like the command search, has closed. */
   questionUp = false
   /** The press now on the yes of the sheet began before the yes took one. */
   yesEarly = false
@@ -1272,11 +1273,17 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       })
       if (this.questionUp) show()
       else {
-        window.setTimeout(() => {
+        // Never over a search or another question: a stop may be in reach there, and only there.
+        const up = () => {
           if (this.question !== question) return
+          if (document.querySelector('.v-dialog__content--active')) {
+            window.setTimeout(up, 100)
+            return
+          }
           this.questionUp = true
           show()
-        }, 50)
+        }
+        window.setTimeout(up, 50)
       }
     })
   }

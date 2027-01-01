@@ -81,7 +81,8 @@ describe('the place of buttons that have just gone', () => {
     dropNumberPress(PLACE)
     expect(press('click', 50, row)).toBe(false)
     expect(press('click')).toBe(true)
-    row.dataset.tid = 'job-pause'
+    // Pause says so itself. The same button as Resume does not.
+    row.dataset.stopOrCool = ''
     expect(press('click', 50, row)).toBe(true)
     page.remove()
   })

@@ -11,7 +11,7 @@ import { inPlace } from './second-press'
 export function dropNumberPress (place: DOMRect) {
   const exceptions = [
     '.app-header__stop', '.header-stop', '.stop-notice', '[data-stop-row]', '[data-tid$="-stop"]', '[data-tid$="estop"]',
-    '[data-tid="command-cancel"]', '[data-tid$="-pause"]', '[data-tid$="cool-down"]', '[data-tid="quick-cool"]', '[data-tid="m1-heat-off"]',
+    '[data-tid="command-cancel"]', '[data-tid$="cool-down"]', '[data-tid="quick-cool"]', '[data-tid="m1-heat-off"]',
     '[data-tid="heater-off"]', '[data-cooling]', '[data-stop-or-cool]',
     // There again only after something new was typed.
     '[data-tid="number-actions"]'
@@ -25,6 +25,8 @@ export function dropNumberPress (place: DOMRect) {
   }
   const heard = (event: Event) => {
     const down = event.type !== 'click'
+    // A key's click has no place, and another button of the mouse presses nothing.
+    if ((!down && !(event as MouseEvent).detail) || (event as MouseEvent).button > 0) return
     // Left for another page, or a new press after the time: everything counts again.
     if (location.href !== page || (over && down)) return end()
     const point = 'changedTouches' in event ? (event as TouchEvent).changedTouches[0] : event as MouseEvent

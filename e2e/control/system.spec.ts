@@ -538,8 +538,9 @@ test.describe('System', () => {
         await page.mouse.click(...(where === 'at the same place' ? yes : now))
         const on = await page.evaluate(() => (window as any).__on)
         expect(on[0]).toBe('system-question-yes')
-        // It reaches that button, which takes no press so soon after it appeared.
-        if (where !== 'at the same place') expect(on[1]).toBe('system-shutdown-now')
+        // Under the sheet nothing takes the second press. In the card it reaches the button, which takes none so soon.
+        if (width < 600) expect(on).toHaveLength(1)
+        else if (where !== 'at the same place') expect(on[1]).toBe('system-shutdown-now')
         await page.waitForTimeout(1500)
         expect(sent(printer)).toEqual([])
         await expect(dialog(page)).toHaveCount(0)
@@ -1671,7 +1672,7 @@ test.describe('System question on phones, tablets and computers', () => {
     await page.setViewportSize({ width: 280, height: 240 })
     await page.addStyleTag({ content: '.sys__ask h3, .sys__ask p, .sys__ask button { font-size: 2rem !important; line-height: 1.3 !important }' })
     for (const selector of ['#system-question-text', '[data-tid=system-question-no]', '[data-tid=system-question-yes]']) {
-      expect(await page.locator(selector).evaluate(el => {
+      await expect.poll(() => page.locator(selector).evaluate(el => {
         const panel = el.closest<HTMLElement>('[role=alertdialog]')!
         panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top - 4
         const b = el.getBoundingClientRect()

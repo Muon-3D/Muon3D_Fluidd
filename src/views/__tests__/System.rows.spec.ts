@@ -124,13 +124,14 @@ describe('where the System question is answered', () => {
     stop.className = 'header-stop'
     power.onclick = vi.fn()
     stop.onclick = vi.fn()
+    const press = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
     await tick(499)
-    power.click()
-    stop.click()
+    press(power)
+    press(stop)
     expect(power.onclick).not.toHaveBeenCalled()
     expect(stop.onclick).toHaveBeenCalledOnce()
     await tick(1)
-    power.click()
+    press(power)
     expect(power.onclick).toHaveBeenCalledOnce()
     page.destroy()
   })
@@ -227,6 +228,21 @@ describe('where the System question is answered', () => {
     vm.answerQuestion(true)
     expect(await answer).toBe(true)
     document.elementFromPoint = real
+    page.destroy()
+  })
+
+  it('waits until the command search has closed', async () => {
+    const search = document.body.appendChild(document.createElement('div'))
+    search.className = 'v-dialog__content--active'
+    const { vm, answer, page } = setup()
+    await tick(3000)
+    expect(vm.question).not.toBeNull()
+    expect(sheet()).toBeNull()
+    search.className = ''
+    await tick(200)
+    expect(sheet()?.contains(question())).toBe(true)
+    vm.answerQuestion(false)
+    expect(await answer).toBe(false)
     page.destroy()
   })
 
