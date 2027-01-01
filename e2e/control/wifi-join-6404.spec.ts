@@ -204,6 +204,8 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     test('out of reach: says contact was lost, where it goes back to, and how to reconnect', async ({ page, open }) => {
       const hits = await routeCurrent(page, () => 'drop')
       await open('/wifi')
+      // The list is there before the printer goes out of reach.
+      await expect(page.getByTestId('wifi-networks').locator('[data-ssid="Office"]')).toBeVisible()
       await page.route(`${AUX}/wifi/scan**`, route => route.abort('failed'))
       await joinDropped(page)
       await checksUntil(page, hits, page.locator('[data-tid=wifi-join-check][data-phase=lost]'))
