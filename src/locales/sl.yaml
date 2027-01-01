@@ -23,6 +23,12 @@ app:
     title: "Tiskalnik {name} od tu ni dosegljiv."
     hotspot: "Tiskalnik je morda povezan z dostopno točko, ki je ta naprava ne uporablja."
     help: "To napravo povežite z istim omrežjem Wi-Fi kot tiskalnik. Ali pa na zaslonu tiskalnika izberite omrežje Wi-Fi te naprave. Tiskalnik lahko tudi povežete z računom in ga odprete od koder koli."
+  number_field:
+    pending: "ni poslano"
+    send: "Pošlji"
+    discard: "Zavrzi spremembo"
+    now: "zdaj"
+    target: "Cilj"
   heater_state:
     unknown: "Neznano"
     noPlate: "Brez plošče"

@@ -31,6 +31,8 @@
             <template v-for="context in [panelTarget]">
               <number-field
                 :key="context"
+                :command-context="numberContext"
+                :heater="heater.name"
                 class="ht__target"
                 :value="reading.target"
                 unit="°"
@@ -251,7 +253,7 @@ export default class HeaterTile extends Mixins(OverviewTileMixin, FilamentAction
   }
 
   get locked (): boolean { return !this.heater || this.disconnected }
-  get maxTemp (): number { return this.heater?.maxTemp || 300 }
+  get maxTemp (): number { return this.heater?.maxTemp ?? 300 }
   get reading () { return liveHeater(this.$store, this.seriesKey, this.heater) }
   get status () { return heaterText(this, this.reading) }
   get offLabel () { return heaterWord(this, 'off') }

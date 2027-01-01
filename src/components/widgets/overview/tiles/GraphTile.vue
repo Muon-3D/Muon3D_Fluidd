@@ -53,11 +53,13 @@
           <td>
             <number-field
               v-if="row.heater"
+              :command-context="numberContext"
+              :heater="row.heater.name"
               :value="row.target"
               unit="°"
               :label="`${row.label} target`"
               :min="0"
-              :max="row.heater.maxTemp || 350"
+              :max="row.heater.maxTemp ?? 300"
               :disabled="!controlReady"
               class="gt__target"
               @change="commitTarget(row.context, row.heater, $event)"

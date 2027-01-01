@@ -23,6 +23,12 @@ app:
     title: "{name} can't be reached from here."
     hotspot: "It may be connected to a hotspot that this device hasn't joined."
     help: "Connect this device to the same Wi-Fi as the printer. Or choose this device's Wi-Fi on the printer's screen. Or link the printer to your account to open it from anywhere."
+  number_field:
+    pending: "not sent"
+    send: "Send"
+    discard: "Discard draft"
+    now: "now"
+    target: "Target"
   heater_state:
     unknown: "Unknown"
     noPlate: "No plate"

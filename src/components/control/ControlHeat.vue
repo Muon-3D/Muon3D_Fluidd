@@ -94,10 +94,12 @@
           />
         </button>
         <number-field
+          :command-context="numberContext"
+          :heater="h.heater.name"
           :value="h.target"
           unit="°C"
           :min="0"
-          :max="h.heater.maxTemp || 300"
+          :max="h.heater.maxTemp ?? 300"
           :label="`${h.label} target`"
           :disabled="!ready"
           @change="setHeater(h.heater, $event)"
@@ -140,10 +142,12 @@
         <number-field
           v-if="otherHeater(sensor.name)"
           :key="panelTarget"
+          :command-context="numberContext"
+          :heater="sensor.name"
           :value="sensor.target"
           unit="°C"
           :min="0"
-          :max="sensor.maxTemp || 300"
+          :max="sensor.maxTemp ?? 300"
           :label="`${sensor.prettyName || sensor.name} target`"
           :disabled="!ready"
           @change="setHeater(otherHeater(sensor.name), $event)"

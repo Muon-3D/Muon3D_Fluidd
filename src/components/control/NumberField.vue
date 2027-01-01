@@ -1,47 +1,64 @@
 <template>
-  <label
-    class="numfield"
-    :class="{ 'numfield--disabled': disabled, 'numfield--accent': accent }"
+  <component
+    :is="commandContext ? 'span' : 'label'"
+    :class="[axis ? 'number-axis' : 'numfield', { 'number-pending': pending, 'numfield--disabled': disabled, 'numfield--accent': accent }]"
+    @keydown.esc.stop.prevent="cancel"
+    @click.self="focusInput"
   >
     <input
       ref="input"
+      :class="{ po__input: axis }"
+      :data-tid="axis ? `axis-input-${axis.toLowerCase()}` : undefined"
       type="text"
       inputmode="decimal"
       :value="text"
       :disabled="disabled"
       :aria-label="label"
       :aria-invalid="invalid ? 'true' : undefined"
-      :aria-describedby="invalid ? errorId : undefined"
-      @focus="editing = true"
+      :aria-describedby="invalid && (!commandContext || open) ? errorId : undefined"
+      @focus="onFocus"
       @input="onInput"
       @keydown.enter.prevent="commit"
-      @keydown.esc="cancel"
-      @blur="commit"
+      @blur="onBlur"
     >
     <span
       v-if="unit"
       class="numfield__unit"
+      @click="focusInput"
     >{{ unit }}</span>
     <span
-      v-if="invalid"
+      v-if="invalid && !commandContext"
       :id="errorId"
       class="numfield__error"
       role="status"
     >Enter a number{{ rangeHint }}.</span>
-  </label>
+    <span
+      v-if="commandContext"
+      role="status"
+      class="number-status"
+    >{{ pending ? words.pending : '' }}</span>
+    <number-actions
+      v-if="open"
+      :pending="pending"
+      :now="now"
+      :words="words"
+      :error-id="errorId"
+      :error="invalid ? error : ''"
+      @send="commit"
+      @discard="cancel"
+    />
+  </component>
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { numberDrafts } from '@/services/control/number-drafts'
+import NumberActions from './NumberActions.vue'
 
 let nextErrorId = 0
 
-/**
- * An exact value: it shows the live value until you type,
- * and sends only when you press Enter or leave it, and only a number in
- * range. Esc puts the live value back.
- */
-@Component({})
+/** Settings accept blur. A printer command requires Enter or the tick. */
+@Component({ components: { NumberActions } })
 export default class NumberField extends Vue {
   @Prop({ type: Number, default: null })
   readonly value!: number | null
@@ -68,10 +85,87 @@ export default class NumberField extends Vue {
   @Prop({ type: Boolean })
   readonly accent?: boolean
 
-  editing = false
+  @Prop(Function) readonly commandContext?: () => string
+  @Prop(String) readonly axis?: string
+  @Prop(String) readonly heater?: string
+
+  focused = false
+  started = ''
   draft: string | null = null
   invalid = false
   errorId = `number-error-${++nextErrorId}`
+
+  get context () { return this.commandContext?.() ?? '' }
+  get open () { return !!this.commandContext && this.draft !== null && numberDrafts.active === this.errorId }
+  get pending () { return !!this.commandContext && this.draft !== null && !this.focused }
+
+  get words () {
+    const word = (key: string, fallback: string) => String(this.$i18n?.t(`app.number_field.${key}`) ?? fallback)
+    return {
+      pending: word('pending', 'not sent'),
+      send: word('send', 'Send'),
+      discard: word('discard', 'Discard draft'),
+      now: word('now', 'now'),
+      target: word('target', 'Target')
+    }
+  }
+
+  get now () {
+    const live = this.shown || '—'
+    return this.axis ? `${this.axis} ${this.words.now} ${live} mm` : `${this.words.target} ${live} °C`
+  }
+
+  get error () {
+    return this.axis ? `${this.axis} goes from ${this.min} to ${this.max}` : `Enter a number${this.rangeHint}.`
+  }
+
+  mounted () {
+    if (!this.commandContext) return
+    window.addEventListener('pagehide', this.reset)
+    if (this.heater) numberDrafts.$on('heater', this.onHeater)
+    if (this.axis) {
+      this.focusInput()
+      this.input.select()
+    }
+  }
+
+  beforeDestroy () {
+    if (!this.commandContext) return
+    window.removeEventListener('pagehide', this.reset)
+    numberDrafts.$off('heater', this.onHeater)
+    this.clear()
+  }
+
+  deactivated () { if (this.commandContext) this.reset() }
+
+  onHeater (name?: string) {
+    if (!name || name === this.heater) this.reset()
+  }
+
+  @Watch('context')
+  reset () {
+    this.clear()
+    if (this.axis) this.$emit('finish')
+  }
+
+  @Watch('disabled')
+  onDisabled () {
+    if (this.disabled && this.commandContext) this.reset()
+  }
+
+  get input () { return this.$refs.input as HTMLInputElement }
+  focusInput () { this.input.focus() }
+
+  onFocus () {
+    this.focused = true
+    if (this.commandContext) numberDrafts.active = this.errorId
+  }
+
+  onBlur () {
+    this.focused = false
+    if (!this.commandContext) this.commit()
+    else if (this.axis && this.draft === null) this.$emit('finish')
+  }
 
   get rangeHint (): string {
     if (Number.isFinite(this.min) && Number.isFinite(this.max)) return ` from ${this.min} to ${this.max}${this.unit ? ` ${this.unit}` : ''}`
@@ -89,34 +183,41 @@ export default class NumberField extends Vue {
   }
 
   onInput (event: Event) {
+    if (this.commandContext) {
+      if (this.draft === null) this.started = this.context
+      numberDrafts.active = this.errorId
+    }
     this.draft = (event.target as HTMLInputElement).value
     this.invalid = false
   }
 
   commit () {
     const draft = this.draft
-    if (this.disabled) {
+    if (draft === null) return
+    if (this.disabled || (this.commandContext && this.started !== this.context)) {
       this.cancel()
       return
     }
-    if (draft === null) return
     const text = draft.trim().replace(',', '.')
     const n = Number(text)
     if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) || !Number.isFinite(n) || !(n >= this.min && n <= this.max)) {
       this.invalid = true
       return
     }
-    this.editing = false
+    this.clear()
+    if (n !== this.value) this.$emit('change', n)
+    if (this.axis) this.$emit('finish')
+  }
+
+  clear () {
     this.draft = null
     this.invalid = false
-    if (n !== this.value) this.$emit('change', n)
+    if (this.commandContext && numberDrafts.active === this.errorId) numberDrafts.active = ''
   }
 
   cancel () {
-    this.draft = null
-    this.invalid = false
-    this.editing = false;
-    (this.$refs.input as HTMLInputElement).blur()
+    this.reset()
+    this.input.blur()
   }
 }
 </script>
@@ -160,6 +261,19 @@ export default class NumberField extends Vue {
       text-align: right;
     }
   }
+
+  .number-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .number-axis { display: contents; }
+
+  .numfield.number-pending { box-shadow: inset 0 0 0 1.5px var(--m3d-warning); }
+  .number-pending input { color: var(--m3d-warning); }
 
   .numfield--accent input {
     color: var(--m3d-accent);

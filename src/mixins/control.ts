@@ -27,6 +27,7 @@ import {
   type MaterialChoice
 } from '@/services/control/model'
 import { muonSetFilamentCommand, readFilamentRecord } from '@/services/control/filament-record'
+import { numberDrafts } from '@/services/control/number-drafts'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
 import { tellHeadOrder, type Place3 } from '@/services/control/head-orders'
@@ -91,6 +92,12 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
 
   get panelTarget (): string {
     return `${this.commandTarget}|${cloudState.account?.id ?? ''}`
+  }
+
+  /** Read again on confirmation, even before the next render. */
+  numberContext (): string {
+    return JSON.stringify([this.panelTarget, this.$route?.path, this.controlReady,
+      this.$store.state.printer.printer.print_stats?.state, this.printerPrinting, this.printerPaused])
   }
 
   get controlLock (): string {
@@ -435,16 +442,24 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     if (this.refuseTooHot(choice.name, choice.nozzle)) return
     const preset = choice.presetId === null ? undefined : this.presets.find(p => p.id === choice.presetId)
     if (preset) {
-      presetCommands(preset).forEach(g => this.sendGcode(g))
+      this.sendTemperaturePreset(preset)
       return
     }
     if (choice.nozzle !== null) this.setHeater(this.nozzle, choice.nozzle)
     if (choice.bed !== null) this.setHeater(this.bed, choice.bed)
   }
 
+  sendTemperaturePreset (preset: TemperaturePreset) {
+    for (const [name, item] of Object.entries(preset.values ?? {})) {
+      if (item.type === 'heater' && item.active && item.value > -1) numberDrafts.$emit('heater', name)
+    }
+    presetCommands(preset).forEach(g => this.sendGcode(g))
+  }
+
   setHeater (heater: Heater | null, target: number) {
     const current = this.heaters.find(h => h.name === heater?.name)
     if (!this.controlReady || !current || !Number.isFinite(target) || target < 0 || target > (current.maxTemp ?? 300)) return
+    numberDrafts.$emit('heater', current.name)
     this.sendGcode(`SET_HEATER_TEMPERATURE HEATER=${current.name} TARGET=${Math.round(target)}`)
   }
 
@@ -452,7 +467,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     if (!this.controlReady) return
     if (this.refuseTooHot(material.name, material.nozzle)) return
     const preset = this.presets.find(p => p.id === material.id)
-    if (preset) presetCommands(preset).forEach(g => this.sendGcode(g))
+    if (preset) this.sendTemperaturePreset(preset)
   }
 
   async coolDown () {
@@ -467,7 +482,10 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       })
       if (!ok) return
     }
-    if (this.controlReady && target === this.panelTarget) this.sendGcode('TURN_OFF_HEATERS')
+    if (this.controlReady && target === this.panelTarget) {
+      numberDrafts.$emit('heater')
+      this.sendGcode('TURN_OFF_HEATERS')
+    }
   }
 
   // -- move ------------------------------------------------------------------
