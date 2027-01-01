@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import { expect } from '@playwright/test'
 
 export async function checkKeyName (input: Locator, state: 'shown' | 'hidden') {
+  await expect(input).toHaveAttribute('type', state === 'hidden' ? 'password' : 'text')
   await expect(input).toHaveAccessibleName(/Wi-Fi key/)
   await expect(input).not.toHaveAccessibleName(/pass/i)
   await expect(input).toHaveAccessibleName(new RegExp(`, ${state}$`))
@@ -16,8 +17,6 @@ export async function checkKeyName (input: Locator, state: 'shown' | 'hidden') {
 }
 
 export async function checkMaskedKey (input: Locator) {
-  await expect(input).toHaveAttribute('type', 'text')
-  await expect(input).toHaveCSS('-webkit-text-security', 'disc')
   await checkKeyName(input, 'hidden')
   await expect(input).toHaveAttribute('autocomplete', 'off')
   await expect(input).toHaveAttribute('autocapitalize', 'none')

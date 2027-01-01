@@ -32,15 +32,14 @@ const mount = async () => {
 
 describe('TypeOnPhone', () => {
   beforeEach(() => { vi.useFakeTimers(); printer.keyboard = kb; printer.texts = [] })
-  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); hide(false) })
+  afterEach(() => { vi.useRealTimers(); hide(false) })
 
   it('uses a neutral masked input, labels both states and empties it before page caching', async () => {
-    vi.stubGlobal('CSS', { supports: (key: string, value: string) => key === '-webkit-text-security' && value === 'disc' })
     const w = await mount()
     const input = w.get('[data-tid=type-input]')
     expect(w.get('label').text()).toBe('Wi-Fi key')
     expect(input.attributes()).toMatchObject({
-      type: 'text',
+      type: 'password',
       inputmode: 'text',
       autocapitalize: 'none',
       autocorrect: 'off',
@@ -59,12 +58,14 @@ describe('TypeOnPhone', () => {
     w.destroy()
   })
 
-  it('falls back to a native password until explicitly revealed', async () => {
-    vi.stubGlobal('CSS', { supports: () => false })
+  it.each([{ isComposing: true }, { keyCode: 229 }])('leaves Enter to the input method for %j', async options => {
     const w = await mount()
-    expect(w.get('input').attributes('type')).toBe('password')
-    await w.get('button.muon-type__eye').trigger('click')
-    expect(w.get('input').attributes('type')).toBe('text')
+    await w.get('input').setValue('correct horse')
+    const event = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, ...options })
+    w.get('input').element.dispatchEvent(event)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(event.defaultPrevented).toBe(false)
+    expect(printer.texts).toEqual([])
     w.destroy()
   })
 
@@ -86,8 +87,12 @@ describe('TypeOnPhone', () => {
     const vm = w.vm as any
     expect(vm.open).toBe(true)
     vm.text = 'hunter2'
+    await w.get('button.muon-type__eye').trigger('click')
+    expect(w.get('input').attributes('type')).toBe('text')
     hide(true)
-    vm.onVisibility()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await w.vm.$nextTick()
+    expect(w.get('input').attributes('type')).toBe('password')
     await vi.advanceTimersByTimeAsync(500)
     expect(printer.texts).toEqual([])
     hide(false)

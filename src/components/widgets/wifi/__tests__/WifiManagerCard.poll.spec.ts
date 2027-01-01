@@ -95,11 +95,12 @@ describe('WifiManagerCard polling (KAN-3356)', () => {
   })
 
   it('makes no calls while hidden, and one refresh when it becomes visible', async () => {
-    shallowMount(WifiManagerCard, { mocks: mocks() })
+    const wrapper = shallowMount(WifiManagerCard, { mocks: mocks() })
     await vi.advanceTimersByTimeAsync(0)
     expect(wifiScan).toHaveBeenCalledTimes(1)
-
+    await wrapper.setData({ showPasswordDialog: true, password: 'correct horse', showKey: true })
     setVisibility('hidden')
+    expect(wrapper.vm).toMatchObject({ showKey: false, password: 'correct horse' })
     await vi.advanceTimersByTimeAsync(60000)
     expect(wifiScan).toHaveBeenCalledTimes(1)
     expect(wifiSaved).toHaveBeenCalledTimes(1)

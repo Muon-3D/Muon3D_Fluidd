@@ -205,12 +205,15 @@ describe('S3 Wi-Fi', () => {
     wrapper.destroy()
   })
 
-  it('keeps the draft but masks it again when the connection drops with S3 still mounted', async () => {
+  it.each(['background', 'disconnect'])('keeps the draft but hides the key on %s', async reason => {
     const wrapper = mount(fakeClient().client)
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
     await wrapper.setData({ password: 'correct horse', showPassword: true })
-    setupState.disconnectedSince = Date.now()
+    if (reason === 'background') {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+    } else setupState.disconnectedSince = Date.now()
     await wrapper.vm.$nextTick()
     expect(wrapper.vm).toMatchObject({ password: 'correct horse', showPassword: false })
     setupState.disconnectedSince = null
@@ -219,12 +222,16 @@ describe('S3 Wi-Fi', () => {
     wrapper.destroy()
   })
 
-  it('treats a change of security on the same SSID as a different network', async () => {
+  it.each([true, false])('drops the draft if security changes, with a missed scan: %s', async gap => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
     await wrapper.setData({ password: 'correct horse' })
+    if (gap) {
+      client.networks.mockResolvedValueOnce({ ...euNetworks, networks: [] })
+      await wrapper.vm.scan(true)
+    }
     client.networks.mockResolvedValueOnce({ ...euNetworks, networks: [{ ...euNetworks.networks[0], security: 'open' }] })
     await wrapper.vm.scan(true)
     expect(wrapper.vm).toMatchObject({ password: '', selected: null })
@@ -269,7 +276,7 @@ describe('S3 Wi-Fi', () => {
     await flush(wrapper)
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
     const field = tid(wrapper, 'wifi-key')
-    expect(field.attributes('type')).toBe('text')
+    expect(field.attributes('type')).toBe('password')
     expect(field.attributes('label')).toBe('Wi-Fi key for HomeWiFi')
     expect(field.attributes('aria-label')).toBe('Wi-Fi key for HomeWiFi, hidden')
     expect(field.attributes('autocomplete')).toBe('off')
@@ -294,7 +301,18 @@ describe('S3 Wi-Fi', () => {
     wrapper.destroy()
   })
 
-  it('forgets the key when the selected network disappears from the scan', async () => {
+  it('offers the cable address even when the first Wi-Fi scan fails', async () => {
+    const { client } = fakeClient()
+    client.networks.mockResolvedValueOnce({ ok: false, networks: [], ethernet: { carrier: true, address: '192.0.2.1' } })
+    const wrapper = mount(client)
+    await flush(wrapper)
+    expect(tid(wrapper, 'wifi-scan-error').exists()).toBe(true)
+    expect(tid(wrapper, 'wifi-cable').exists()).toBe(true)
+    expect(wrapper.text()).toContain('192.0.2.1')
+    wrapper.destroy()
+  })
+
+  it('reopens the row with its key hidden when a scan misses the network', async () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
@@ -303,7 +321,11 @@ describe('S3 Wi-Fi', () => {
     client.networks.mockResolvedValueOnce({ ...euNetworks, networks: [] })
     await tid(wrapper, 'wifi-scan').trigger('click')
     await flush(wrapper)
-    expect(wrapper.vm).toMatchObject({ password: '', showPassword: false, selected: null })
+    expect(tid(wrapper, 'wifi-key').exists()).toBe(false)
+    await wrapper.vm.scan(true)
+    await wrapper.vm.$nextTick()
+    expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')
+    expect(wrapper.vm.password).toBe('correct horse')
     wrapper.destroy()
   })
 

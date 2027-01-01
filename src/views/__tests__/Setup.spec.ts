@@ -92,7 +92,7 @@ describe('the /setup page shell', () => {
     setupState.state = copy(networkPhone)
     await wrapper.vm.$nextTick()
     expect((wrapper.findComponent(SetupWifiSteps).vm as SetupWifiSteps).password).toBe('correct horse')
-    expect(field().attributes('data-wifi-key')).toBe('hidden')
+    expect(field().attributes('type')).toBe('password')
   })
 
   it('counts only steps reached while the printer can still change the plan', async () => {

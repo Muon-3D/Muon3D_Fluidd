@@ -115,7 +115,7 @@
           dense
           hide-details="auto"
           :rules="ssidRules"
-          @keydown.enter.prevent="!$event.isComposing && requestApplyChanges()"
+          @keydown.enter="acceptEnter($event) && requestApplyChanges()"
         />
         <div class="hs__row">
           <span>Needs a password</span>
@@ -137,7 +137,7 @@
           dense
           hide-details="auto"
           :disabled="!form.securityEnabled || !editing || applying"
-          @keydown.enter.prevent="!$event.isComposing && requestApplyChanges()"
+          @keydown.enter="acceptEnter($event) && requestApplyChanges()"
         >
           <template #append>
             <wifi-eye v-model="passwordVisible" />
@@ -359,7 +359,7 @@
 
 <script lang="ts">
 import './settingsWords'
-import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
+import { acceptEnter, keyField, watchKeyField } from '@/components/widgets/wifi/keyField'
 import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import { Vue, Component, Prop, Watch } from 'vue-property-decorator'
 import { useAuxApi } from '@/aux_api/useAuxApi'
@@ -601,6 +601,7 @@ export default class HotspotManagerCard extends Vue {
 
   private original = { ...this.form }
 
+  acceptEnter = acceptEnter
   keyField = keyField
   passwordVisible = false
   private statusPollId: number | null = null
@@ -641,7 +642,7 @@ export default class HotspotManagerCard extends Vue {
   }
 
   async mounted () {
-    clearOnLeave(this, () => {
+    watchKeyField(this, () => { if (document.hidden) this.passwordVisible = false }, () => {
       this.showChangeWarningDialog = false
       this.editing = false
       this.passwordVisible = false

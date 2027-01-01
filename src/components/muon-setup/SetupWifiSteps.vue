@@ -224,7 +224,7 @@
               :error-messages="passwordError"
               :readonly="busy || checking || !!plainAsk"
               data-tid="wifi-key"
-              @keydown.enter.prevent="!$event.isComposing && password && join(n)"
+              @keydown.enter="acceptEnter($event) && password && join(n)"
             >
               <template #append>
                 <wifi-eye v-model="showPassword" />
@@ -942,7 +942,7 @@
 </template>
 
 <script lang="ts">
-import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
+import { acceptEnter, keyField, watchKeyField } from '@/components/widgets/wifi/keyField'
 import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { GATEWAY_STATUSES, POLL_INTERVAL_MS, SetupHttpError, type PostOptions, type SetupClient } from '@/services/muon-setup/client'
@@ -1046,10 +1046,12 @@ export default class SetupWifiSteps extends Vue {
   scanning = false
   scanError: string | null = null
   selected: string | null = null
+  acceptEnter = acceptEnter
   keyField = keyField
   password = ''
   private expiry: number | null = null
   private draftPrinter = ''
+  private draftSecurity?: SetupNetwork['security']
   private generation = 0
   showPassword = false
   passwordError: string | null = null
@@ -1374,7 +1376,7 @@ export default class SetupWifiSteps extends Vue {
   private optionsLoaded: Promise<unknown> = Promise.resolve()
 
   created () {
-    clearOnLeave(this, this.clearPassword)
+    watchKeyField(this, () => { if (document.hidden) this.showPassword = false }, this.clearPassword)
     this.$watch(() => setupState.disconnectedSince, () => { this.showPassword = false })
     this.hintTimer = setTimeout(() => { this.waitedLong = true }, CONNECTING_HINT_AFTER_MS)
     this.ticker = setInterval(() => { this.now = Date.now() }, 1000)
@@ -1443,18 +1445,19 @@ export default class SetupWifiSteps extends Vue {
     this.scanError = null
     try {
       const result = await this.client.networks(rescan)
+      this.cable = result.ethernet?.carrier ? result.ethernet.address : null
       if (!result.ok) {
         this.scanError = `${this.name} couldn't scan for networks. Scan again.`
         return
       }
-      const security = this.selectedNetwork?.security
+      const security = this.selectedNetwork?.security ?? this.draftSecurity
       this.networks = result.networks ?? []
       const current = this.selectedNetwork
-      if (this.selected && (!current || (security && current.security !== security) || this.unusable(current))) {
+      if (!current) this.showPassword = false
+      else if ((security && current.security !== security) || this.unusable(current)) {
         this.selected = null
         this.clearPassword()
       }
-      this.cable = result.ethernet?.carrier ? result.ethernet.address : null
     } catch {
       this.scanError = `${this.name} didn't answer the scan. Scan again.`
     } finally {
@@ -1473,7 +1476,9 @@ export default class SetupWifiSteps extends Vue {
     if (!value) {
       if (this.expiry !== null) window.clearTimeout(this.expiry)
       this.expiry = null
+      this.draftSecurity = undefined
     } else if (this.expiry === null) {
+      this.draftSecurity = this.selectedNetwork?.security
       this.draftPrinter = this.state?.printer.fingerprint ?? ''
       this.expiry = window.setTimeout(this.clearPassword, 10 * 60 * 1000)
     }

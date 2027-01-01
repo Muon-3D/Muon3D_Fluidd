@@ -1,6 +1,5 @@
 import type Vue from 'vue'
 import i18n from '@/plugins/i18n'
-import './keyField.css'
 
 // Safari looks at both names when deciding whether to offer a new account password.
 export function keyLabel (ssid?: string) {
@@ -14,10 +13,9 @@ export function keyField (shown: boolean, ssid?: string) {
 
 /** Native inputs and Vuetify both put these attributes on the input itself. */
 export function keyInput (shown: boolean, label: string) {
-  const masked = !shown && typeof CSS !== 'undefined' && CSS.supports?.('-webkit-text-security', 'disc')
   return {
-    type: shown || masked ? 'text' : 'password',
-    'data-wifi-key': shown ? 'shown' : 'hidden',
+    type: shown ? 'text' : 'password',
+    'data-wifi-key': '',
     'aria-label': `${label}, ${shown ? 'shown' : 'hidden'}`,
     autocomplete: 'off',
     autocapitalize: 'none',
@@ -27,16 +25,24 @@ export function keyInput (shown: boolean, label: string) {
   } as const
 }
 
+export function acceptEnter (event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return false
+  event.preventDefault()
+  return true
+}
+
 /** A page entering the back/forward cache need not destroy Vue or flush its pending DOM updates. */
-export function clearOnLeave (vm: Vue, clear: () => void) {
+export function watchKeyField (vm: Vue, onVisibility: () => void, clear: () => void) {
   const leave = () => {
     clear()
     // Vuetify dialogs can be mounted outside vm.$el.
     const root = vm.$el.isConnected ? document : vm.$el
     root.querySelectorAll<HTMLInputElement>('input[data-wifi-key]').forEach(input => { input.value = '' })
   }
+  document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('pagehide', leave)
   vm.$once('hook:beforeDestroy', () => {
+    document.removeEventListener('visibilitychange', onVisibility)
     window.removeEventListener('pagehide', leave)
     clear()
   })

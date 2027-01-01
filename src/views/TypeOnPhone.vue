@@ -37,7 +37,7 @@
               enterkeyhint="send"
               data-tid="type-input"
               @input="onInput"
-              @keydown.enter.prevent="!$event.isComposing && onSubmit()"
+              @keydown.enter="acceptEnter($event) && onSubmit()"
             >
             <wifi-eye
               v-if="isPassword"
@@ -75,7 +75,7 @@
 </template>
 
 <script lang="ts">
-import { clearOnLeave, keyInput, keyLabel } from '@/components/widgets/wifi/keyField'
+import { acceptEnter, keyInput, keyLabel, watchKeyField } from '@/components/widgets/wifi/keyField'
 import { Component, Vue } from 'vue-property-decorator'
 import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
@@ -114,6 +114,7 @@ let uid = 0
 export default class TypeOnPhone extends Vue {
   inputId = `muon-type-${++uid}`
   text = ''
+  acceptEnter = acceptEnter
   reveal = false
   sending = false
   target: TypeTarget | null = null
@@ -198,16 +199,14 @@ export default class TypeOnPhone extends Vue {
   }
 
   mounted () {
-    clearOnLeave(this, () => {
+    watchKeyField(this, this.onVisibility, () => {
       if (this.isPassword) this.onClosed()
     })
-    document.addEventListener('visibilitychange', this.onVisibility)
     if (this.target) this.connect(this.target).catch(() => {})
   }
 
   beforeDestroy () {
     this.stopped = true
-    document.removeEventListener('visibilitychange', this.onVisibility)
     this.stopPolling()
     this.sender?.cancel()
     // Nothing typed stays in memory once the page goes.
@@ -248,6 +247,7 @@ export default class TypeOnPhone extends Vue {
   /** Nothing goes to the printer while the page is hidden. */
   onVisibility () {
     if (document.hidden) {
+      this.reveal = false
       this.stopPolling()
       this.sender?.cancel()
     } else {

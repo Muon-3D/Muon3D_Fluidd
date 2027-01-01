@@ -107,7 +107,6 @@ test('a password is masked, with a show toggle, and the text is never stored', a
   await input(page).fill('hunter2hunter2')
   await page.getByTestId('type-eye').click()
   await expect(page.getByTestId('type-eye')).toHaveAttribute('aria-pressed', 'true')
-  await expect(input(page)).toHaveCSS('-webkit-text-security', 'none')
   await checkKeyName(input(page), 'shown')
   await page.getByTestId('type-eye').click()
   await checkMaskedKey(input(page))

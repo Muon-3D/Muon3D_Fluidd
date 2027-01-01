@@ -470,7 +470,7 @@
           hide-details="auto"
           data-tid="wifi-key"
           @input="passwordError = null"
-          @keydown.enter.prevent="!$event.isComposing && connectWithPassword()"
+          @keydown.enter="acceptEnter($event) && connectWithPassword()"
         >
           <template #append>
             <wifi-eye v-model="showKey" />
@@ -520,7 +520,7 @@
           hide-details="auto"
           data-tid="wifi-manual-name"
           @input="manualError = null"
-          @keyup.enter="useTypedName"
+          @keydown.enter="acceptEnter($event) && useTypedName()"
         />
         <div class="wf__buttons">
           <button
@@ -556,7 +556,7 @@
 
 <script lang="ts">
 import './settingsWords'
-import { clearOnLeave, keyField } from '@/components/widgets/wifi/keyField'
+import { acceptEnter, keyField, watchKeyField } from '@/components/widgets/wifi/keyField'
 import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import '@/icons/more'
@@ -690,6 +690,7 @@ export default class WifiManagerCard extends Vue {
   // Dialog & connection state
   disconnectConfirmDialog = false
   showWarningDialog = false
+  acceptEnter = acceptEnter
   keyField = keyField
   showKey = false
   showPasswordDialog = false
@@ -1003,15 +1004,13 @@ export default class WifiManagerCard extends Vue {
 
   // Lifecycle
   mounted () {
-    clearOnLeave(this, () => {
+    watchKeyField(this, this.onVisibilityChange, () => {
       this.pageGeneration++
       this.showPasswordDialog = false
       this.password = ''
       this.showKey = false
       this.plainAsk = null
     })
-    this.visibilityHandler = () => this.onVisibilityChange()
-    document.addEventListener('visibilitychange', this.visibilityHandler)
     this.openDevice()
     if (!this.notSetUp && this.joinRule === undefined) refreshGatePermissions(this.remote)
   }
@@ -1021,7 +1020,6 @@ export default class WifiManagerCard extends Vue {
     this.revision++
     this.destroyed = true
     this.nmcliOwner.drop()
-    if (this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler)
     this.stopPolling()
   }
 
@@ -1039,10 +1037,9 @@ export default class WifiManagerCard extends Vue {
     this.intervalId = null
   }
 
-  private visibilityHandler: (() => void) | null = null
-
   onVisibilityChange () {
     if (document.visibilityState === 'hidden') {
+      this.showKey = false
       this.stopPolling()
     } else if (!this.intervalId) {
       this.fetchDevices()
