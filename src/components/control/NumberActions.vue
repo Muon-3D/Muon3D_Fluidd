@@ -16,7 +16,7 @@
       v-else
       class="number-actions__info"
     >
-      <!-- Leaving the field adds no line: nothing below may move away from under a press. -->
+      <!-- Leaving the field adds no line, its place is kept: nothing below may move away from under a press. -->
       <span
         v-if="field.invalid"
         :id="field.errorId"
@@ -24,7 +24,7 @@
       >{{ field.error }}</span>
       <template v-else>
         <strong
-          v-if="field.pending"
+          :class="{ 'number-actions__kept': !field.pending }"
           role="status"
         >{{ field.words.pending }}</strong>
         <span>{{ field.now }}</span>
@@ -112,6 +112,8 @@ export default class NumberActions extends Vue {
   &--notice::before { display: none; }
   &__info { display: flex; flex-direction: column; grid-area: 1 / 1; min-width: 0; }
   strong { color: var(--m3d-warning); font-weight: 650; }
+  &__kept { visibility: hidden; }
+  &__kept + span { transform: translateY(-50%); }
 
   button { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; touch-action: manipulation; }
   &__send { grid-area: 1 / 3; background: var(--m3d-accent); color: var(--m3d-on-accent, #102726); }

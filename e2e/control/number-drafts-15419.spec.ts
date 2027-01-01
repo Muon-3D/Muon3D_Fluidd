@@ -32,7 +32,7 @@ test('Position restores X when typing starts in Y and sends only Y', async ({ pa
     way.push(await focused())
   }
   expect(way).toContain('number-discard')
-  expect(way.at(-1)).not.toMatch(/^number-/)
+  expect(String(way.at(-1))).not.toMatch(/^number-/)
   await expect(page.getByTestId('number-actions')).toContainText('not sent')
   expect(printer.gcode).toEqual([])
   await tick.dblclick()

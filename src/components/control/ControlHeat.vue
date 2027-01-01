@@ -117,7 +117,7 @@
           </button>
         </div>
         <number-actions
-          v-if="numberField && numberField.heater === h.heater.name"
+          v-if="numberField && numberField.label === `${h.label} target`"
           :key="'actions-' + h.heater.name"
           :field="numberField"
         />
@@ -164,7 +164,7 @@
           <b class="crow__value heat__other-now">{{ otherReading(sensor) }}</b>
         </div>
         <number-actions
-          v-if="numberField && numberField.heater === sensor.name && otherHeater(sensor.name)"
+          v-if="numberField && numberField.label === `${sensor.prettyName || sensor.name} target`"
           :key="'actions-' + sensor.name"
           :field="numberField"
         />
@@ -321,6 +321,7 @@ export default class ControlHeat extends Mixins(ControlMixin) {
 
   // In a narrow card the graph gives way, not the last button.
   .heat__steppers {
+    container: tile / inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;

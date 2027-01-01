@@ -211,9 +211,17 @@ export default class NumberField extends Vue {
     const panel = this.commandContext!
     this.clear()
     panel.numberField = this
-    this.timeout = window.setTimeout(() => {
+    const close = () => {
+      // The row below moves up as this goes: never from under a press.
+      if (document.querySelector('.muon-content :active')) {
+        this.timeout = window.setTimeout(close, 300)
+        return
+      }
+      // What is still typed then goes nowhere. The field may be gone with its tile.
+      if (this.focused) this.input?.blur()
       if (panel.numberField === this) panel.numberField = null
-    }, 4000)
+    }
+    this.timeout = window.setTimeout(close, 4000)
     if (!this.focused && this.axis) this.$emit('finish')
     this.$nextTick(() => {
       if (!this.open && this.input === document.activeElement) this.input.select()

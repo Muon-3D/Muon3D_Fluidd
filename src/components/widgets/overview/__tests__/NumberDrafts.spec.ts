@@ -429,6 +429,35 @@ it.each(['start', 'pause', 'resume', 'cancel', 'script', 'macro', 'stop'])('ends
   w.destroy()
 })
 
+it('keeps the room of "not sent" while typing, and of an ended number while something is pressed', async () => {
+  const page = document.body.appendChild(document.createElement('div'))
+  page.className = 'muon-content'
+  const w = mount(ControlHeat, tileMount(tileStore(), { attachTo: page.appendChild(document.createElement('div')) }))
+  const field = w.get('input')
+  ;(field.element as HTMLInputElement).focus()
+  await field.setValue('230')
+  const lines = () => w.findAll('.number-actions__info > *').length
+  const typing = lines()
+  ;(field.element as HTMLInputElement).blur()
+  await Vue.nextTick()
+  expect(lines()).toBe(typing)
+  numberDrafts.active!.refuse()
+  await Vue.nextTick()
+  const real = document.querySelector
+  let pressed: Element | null = page
+  document.querySelector = ((q: string) => q === '.muon-content :active' ? pressed : real.call(document, q)) as typeof real
+  vi.advanceTimersByTime(4200)
+  await Vue.nextTick()
+  expect(w.text()).toContain(notice)
+  pressed = null
+  vi.advanceTimersByTime(300)
+  await Vue.nextTick()
+  expect(w.text()).not.toContain(notice)
+  document.querySelector = real
+  w.destroy()
+  page.remove()
+})
+
 it('dispatches a stop before notifying the field and preserves the answer if the field throws', async () => {
   const refuse = vi.fn(() => { throw new Error('field unavailable') })
   numberDrafts.active = { refuse }

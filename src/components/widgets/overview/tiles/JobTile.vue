@@ -77,6 +77,7 @@
           class="cbtn cbtn--grow"
           :disabled="!controlReady"
           data-tid="job-pause"
+          :data-stop-or-cool="printerPaused ? undefined : ''"
           @click="pauseCurrent"
         >
           <v-icon
