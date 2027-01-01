@@ -732,7 +732,6 @@ export default class Overview extends Mixins(DevGuardMixin) {
   content: ''; position: absolute; inset: 0; z-index: 4; border-radius: 22px; pointer-events: none;
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--m3d-accent) 55%, transparent);
 }
-.overview__cell:has(.tm__menu, .ot--open) { z-index: 6; }
 /* A box shadow, not a filter: a filter re-draws the whole tile (the 3D view too) on every pointer move. */
 .overview__cell--moving { z-index: 6; pointer-events: none; border-radius: 22px; box-shadow: 0 14px 28px rgb(0 0 0 / 22%); }
 .overview__cell--over::after { box-shadow: inset 0 0 0 3px var(--m3d-accent) !important; background: color-mix(in srgb, var(--m3d-accent) 10%, transparent); }

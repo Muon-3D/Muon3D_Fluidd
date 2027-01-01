@@ -2,6 +2,8 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from './typed-commands'
 import { cloudState } from '@/services/muon-cloud/state'
 import ToolheadMixin from './toolhead'
+import type NumberField from '@/components/control/NumberField.vue'
+import type { HistoryItem } from '@/store/history/types'
 import type { TemperaturePreset } from '@/store/config/types'
 import type { Fan, Heater, Led, OutputPin, Sensor } from '@/store/printer/types'
 import {
@@ -95,6 +97,11 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
 
   /** Give command fields access to live controls, including before the next render. */
   get numberContext () { return this }
+  numberField: NumberField | null = null
+
+  jobIdFor (file: string) {
+    return this.$store.state.history?.jobs?.find((j: HistoryItem) => j.status === 'in_progress' && j.filename === file)?.job_id
+  }
 
   get controlLock (): string {
     if (!this.commandControlAvailable) return this.noControlReason
@@ -438,15 +445,11 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     if (this.refuseTooHot(choice.name, choice.nozzle)) return
     const preset = choice.presetId === null ? undefined : this.presets.find(p => p.id === choice.presetId)
     if (preset) {
-      this.sendTemperaturePreset(preset)
+      presetCommands(preset).forEach(g => this.sendGcode(g))
       return
     }
     if (choice.nozzle !== null) this.setHeater(this.nozzle, choice.nozzle)
     if (choice.bed !== null) this.setHeater(this.bed, choice.bed)
-  }
-
-  sendTemperaturePreset (preset: TemperaturePreset) {
-    presetCommands(preset).forEach(g => this.sendGcode(g))
   }
 
   setHeater (heater: Heater | null, target: number) {
@@ -459,7 +462,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     if (!this.controlReady) return
     if (this.refuseTooHot(material.name, material.nozzle)) return
     const preset = this.presets.find(p => p.id === material.id)
-    if (preset) this.sendTemperaturePreset(preset)
+    if (preset) presetCommands(preset).forEach(g => this.sendGcode(g))
   }
 
   async coolDown () {
@@ -469,14 +472,13 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       const ok = await this.$confirm('The printer is busy. With the heaters off, what it is doing now will most likely fail.', {
         title: 'Turn the heaters off?',
         buttonTrueText: 'Turn them off',
+        stopOrCool: true,
         buttonFalseText: 'Leave them on',
         danger: true
       })
       if (!ok) return
     }
-    if (this.controlReady && target === this.panelTarget) {
-      this.sendGcode('TURN_OFF_HEATERS')
-    }
+    if (this.controlReady && target === this.panelTarget) this.sendGcode('TURN_OFF_HEATERS')
   }
 
   // -- move ------------------------------------------------------------------

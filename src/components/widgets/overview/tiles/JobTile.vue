@@ -175,7 +175,6 @@ import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { SocketActions } from '@/api/socketActions'
 import { spanText } from '@/services/overview/tiles'
-import type { HistoryItem } from '@/store/history/types'
 import TileShell from './TileShell.vue'
 import TileDialog from './TileDialog.vue'
 import ObjectsList from './ObjectsList.vue'
@@ -246,9 +245,9 @@ export default class JobTile extends Mixins(OverviewMixin, DevGuardMixin) {
     const target = this.panelTarget
     const file = this.jobFile
     const duration = this.printStats.total_duration ?? 0
-    const job = this.$store.state.history?.jobs?.find((j: HistoryItem) => j.status === 'in_progress' && j.filename === file)?.job_id
-    const ok = await this.$confirm('The print stops and cannot be picked up again. Remove it from the plate before the next print.', { title: 'Stop this print?', buttonTrueText: 'Stop print', danger: true })
-    const sameJob = job === this.$store.state.history?.jobs?.find((j: HistoryItem) => j.status === 'in_progress' && j.filename === this.jobFile)?.job_id
+    const job = this.jobIdFor(file)
+    const ok = await this.$confirm('The print stops and cannot be picked up again. Remove it from the plate before the next print.', { title: 'Stop this print?', buttonTrueText: 'Stop print', stopOrCool: true, danger: true })
+    const sameJob = job === this.jobIdFor(this.jobFile)
     if (ok && sameJob && target === this.panelTarget && file === this.jobFile && (this.printStats.total_duration ?? 0) >= duration && this.controlReady && (this.printerPrinting || this.printerPaused)) {
       SocketActions.printerPrintCancel()
       this.addConsoleEntry('CANCEL_PRINT')

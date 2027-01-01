@@ -38,8 +38,6 @@
           :axis="a"
           :value="position[i]"
           :decimals="i === 2 ? 2 : 1"
-          :min="axisMin[i]"
-          :max="axisMax[i]"
           :label="`${a} position`"
           :disabled="!controlReady || !known"
           @change="commit(a, i, $event)"
@@ -66,6 +64,11 @@
         </button>
       </span>
     </span>
+    <number-actions
+      v-if="numberField"
+      :key="numberField.axis"
+      :field="numberField"
+    />
     <span
       v-if="printLocked"
       class="po__off"
@@ -87,6 +90,7 @@ import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import { homeXYDisabledReason } from '@/services/control/home-readiness'
 import TileShell from './TileShell.vue'
 import NumberField from '@/components/control/NumberField.vue'
+import NumberActions from '@/components/control/NumberActions.vue'
 import HeadToolbar from '@/components/control/HeadToolbar.vue'
 
 /**
@@ -95,7 +99,7 @@ import HeadToolbar from '@/components/control/HeadToolbar.vue'
  * number (it goes through moveTo: the same checks as the Trackpad); an axis
  * that is not homed says so. The endstops are not in a menu here any more.
  */
-@Component({ components: { TileShell, HeadToolbar, NumberField } })
+@Component({ components: { TileShell, HeadToolbar, NumberField, NumberActions } })
 export default class PositionTile extends Mixins(OverviewTileMixin) {
   readonly axes = ['X', 'Y', 'Z']
   readonly offLine = MOVE_OFF_WHILE_PRINTING
@@ -109,12 +113,11 @@ export default class PositionTile extends Mixins(OverviewTileMixin) {
 
   get known (): boolean {
     const p = this.toolhead.position
-    return Array.isArray(p) && p.slice(0, 3).every(Number.isFinite)
+    return Array.isArray(p) && p.length >= 3 && p.slice(0, 3).every(Number.isFinite)
   }
 
   shown (i: number): string { return this.known ? this.position[i].toFixed(i === 2 ? 2 : 1) : '—' }
 
-  get canHome (): boolean { return this.controlReady && !this.busy }
   get canEdit (): boolean { return this.controlReady && !this.busy && this.known }
   get homeXYReason (): string { return homeXYDisabledReason(this.$store.state.printer.printer) }
 
@@ -128,10 +131,7 @@ export default class PositionTile extends Mixins(OverviewTileMixin) {
 
   commit (axis: string, i: number, value: number) {
     if (!this.known || Math.abs(value - this.position[i]) < 0.005) return
-    const place = { [axis]: value }
-    const reason = this.moveRefusal(place)
-    if (reason) this.refuseMove(reason)
-    else this.moveTo(place)
+    this.moveTo({ [axis]: value })
   }
 }
 </script>

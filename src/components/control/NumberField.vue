@@ -11,7 +11,7 @@
       :data-tid="axis ? `axis-input-${axis.toLowerCase()}` : undefined"
       type="text"
       inputmode="decimal"
-      :value="text"
+      :value="draft ?? shown"
       :disabled="disabled"
       :aria-label="label"
       :aria-invalid="invalid ? 'true' : undefined"
@@ -33,18 +33,6 @@
       class="numfield__error"
       role="status"
     >Enter a number{{ rangeHint }}.</span>
-    <number-actions
-      v-if="open"
-      ref="actions"
-      :pending="pending"
-      :now="now"
-      :words="words"
-      :error-id="errorId"
-      :error="invalid ? error : ''"
-      @back="focusInput"
-      @send="commit"
-      @discard="cancel"
-    />
   </component>
 </template>
 
@@ -52,50 +40,36 @@
 import { watch } from 'vue'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type ControlMixin from '@/mixins/control'
-import { commandOf } from '@/services/console/typed-gcode'
 import { headStatus } from '@/services/control/safe-move'
 import { liveHeater } from '@/services/heater'
 import { numberDrafts } from '@/services/control/number-drafts'
-import NumberActions from './NumberActions.vue'
 
 let nextErrorId = 0
-const motion = new Set(['G0', 'G1', 'G2', 'G3', 'G28', 'M18', 'M84', 'MUON_JOG', 'SET_GCODE_OFFSET',
-  'LOAD_FILAMENT', 'UNLOAD_FILAMENT', 'FILAMENT_LOAD', 'FILAMENT_UNLOAD', 'M701', 'M702'])
+interface Context {
+  key: string
+  duration: number
+  position: number[]
+}
 
 /** Settings accept blur. A printer command requires Enter or the tick. */
-@Component({ components: { NumberActions } })
+@Component
 export default class NumberField extends Vue {
-  @Prop({ type: Number, default: null })
-  readonly value!: number | null
-
-  @Prop({ type: String, default: '' })
-  readonly unit!: string
-
-  @Prop({ type: String, default: '' })
-  readonly label!: string
-
-  @Prop({ type: Number, default: -Infinity })
-  readonly min!: number
-
-  @Prop({ type: Number, default: Infinity })
-  readonly max!: number
-
+  @Prop({ type: Number, default: null }) readonly value!: number | null
+  @Prop({ type: String, default: '' }) readonly unit!: string
+  @Prop({ type: String, default: '' }) readonly label!: string
+  @Prop({ type: Number, default: -Infinity }) readonly min!: number
+  @Prop({ type: Number, default: Infinity }) readonly max!: number
   /** Digits after the point shown. */
-  @Prop({ type: Number, default: 0 })
-  readonly decimals!: number
-
-  @Prop({ type: Boolean })
-  readonly disabled?: boolean
-
-  @Prop({ type: Boolean })
-  readonly accent?: boolean
-
+  @Prop({ type: Number, default: 0 }) readonly decimals!: number
+  @Prop({ type: Boolean }) readonly disabled?: boolean
+  @Prop({ type: Boolean }) readonly accent?: boolean
   @Prop(Object) readonly commandContext?: ControlMixin
   @Prop(String) readonly axis?: string
   @Prop(String) readonly heater?: string
 
   focused = false
-  started = ''
+  started?: Context
+  timeout?: number
   unwatch?: () => void
   draft: string | null = null
   invalid = false
@@ -107,6 +81,7 @@ export default class NumberField extends Vue {
   get words () {
     const word = (key: string, fallback: string) => String(this.$i18n?.t(`app.number_field.${key}`) ?? fallback)
     return {
+      changed: word('changed', 'Not sent: the printer changed.'),
       pending: word('pending', 'not sent'),
       send: word('send', 'Send'),
       discard: word('discard', 'Discard draft'),
@@ -122,8 +97,17 @@ export default class NumberField extends Vue {
     return `${name} ${this.words.target} ${live} °C`
   }
 
+  get limits () {
+    const panel = this.commandContext
+    if (!panel) return { min: this.min, max: this.max }
+    if (this.heater) return { min: 0, max: panel.heaters.find(h => h.name === this.heater)?.maxTemp ?? 300 }
+    const i = 'XYZ'.indexOf(this.axis!)
+    return { min: panel.axisMin[i], max: panel.axisMax[i] }
+  }
+
   get error () {
-    return this.axis ? `${this.axis} goes from ${this.min} to ${this.max}` : `Enter a number${this.rangeHint}.`
+    const { min, max } = this.limits
+    return this.axis ? `${this.axis} goes from ${min} to ${max}` : `Enter a number${this.rangeHint}.`
   }
 
   mounted () {
@@ -133,13 +117,8 @@ export default class NumberField extends Vue {
     }
   }
 
-  beforeDestroy () { this.clear() }
-  deactivated () { if (this.open) this.reset() }
-
-  reset () {
-    this.clear()
-    if (this.axis) this.$emit('finish')
-  }
+  beforeDestroy () { if (this.open) this.refuse() }
+  deactivated () { if (this.open) this.refuse() }
 
   get input () { return this.$refs.input as HTMLInputElement }
   focusInput () { this.input.focus() }
@@ -147,8 +126,7 @@ export default class NumberField extends Vue {
   tab (event: KeyboardEvent) {
     if (!this.open) return
     event.preventDefault()
-    const actions = this.$refs.actions as NumberActions
-    actions.$el.querySelector('button')?.focus()
+    this.commandContext!.$el.querySelector<HTMLButtonElement>('[data-tid="number-send"]')?.focus()
   }
 
   enter (event: KeyboardEvent) {
@@ -164,9 +142,10 @@ export default class NumberField extends Vue {
   }
 
   get rangeHint (): string {
-    if (Number.isFinite(this.min) && Number.isFinite(this.max)) return ` from ${this.min} to ${this.max}${this.unit ? ` ${this.unit}` : ''}`
-    if (Number.isFinite(this.min)) return ` of at least ${this.min}${this.unit ? ` ${this.unit}` : ''}`
-    if (Number.isFinite(this.max)) return ` no greater than ${this.max}${this.unit ? ` ${this.unit}` : ''}`
+    const { min, max } = this.limits
+    if (Number.isFinite(min) && Number.isFinite(max)) return ` from ${min} to ${max}${this.unit ? ` ${this.unit}` : ''}`
+    if (Number.isFinite(min)) return ` of at least ${min}${this.unit ? ` ${this.unit}` : ''}`
+    if (Number.isFinite(max)) return ` no greater than ${max}${this.unit ? ` ${this.unit}` : ''}`
     return ''
   }
 
@@ -174,60 +153,82 @@ export default class NumberField extends Vue {
     return this.value === null || !Number.isFinite(this.value) ? '' : this.value.toFixed(this.decimals)
   }
 
-  get text (): string {
-    return this.draft ?? this.shown
-  }
-
-  /** The same check on first input, on changes, on outgoing commands and at the press. */
-  context (script = ''): string {
+  context (): Context | undefined {
     const panel = this.commandContext!
     const { printer: { printer }, socket } = panel.$store.state
-    if (!panel.controlReady || printer.readingsStale || socket?.stalled || socket?.disconnecting ||
-        socket?.open === false || socket?.apiConnected === false) return ''
+    if (this.disabled || !panel.controlReady || printer.readingsStale || socket?.stalled || socket?.disconnecting ||
+        socket?.open === false || socket?.apiConnected === false) return
+    const stats = printer.print_stats
+    const file = stats?.filename ?? ''
+    const key: unknown[] = [panel.panelTarget, panel.$route?.path, stats?.state, file, panel.jobIdFor(file),
+      panel.printerPrinting, panel.printerPaused]
+    let position: number[] = []
     if (this.heater) {
       const h = panel.heaters.find(h => h.name === this.heater)
-      if (!h || liveHeater(panel.$store, h.key || h.name, h).target === null ||
-          script.includes(`SET_HEATER_TEMPERATURE HEATER=${h.name} `) || script.includes('TURN_OFF_HEATERS')) return ''
+      const target = h && liveHeater(panel.$store, h.key || h.name, h).target
+      if (target == null) return
+      key.push(target)
     } else {
-      if (!headStatus.fresh || !printer.toolhead?.position || printer['mcu toolhead']?.non_critical_disconnected) return ''
-      if (script && script.split('\n').some(line => motion.has(commandOf(line)))) return ''
+      if (!headStatus.fresh || !printer.toolhead?.position || printer['mcu toolhead']?.non_critical_disconnected) return
+      position = panel.position.slice(0, 3)
+      if (position.length !== 3 || !position.every(Number.isFinite)) return
+      key.push(panel.homedAxes, panel.gcodeOffset, printer.gcode_move?.homing_origin)
     }
-    return JSON.stringify([panel.panelTarget, panel.$route?.path, printer.print_stats?.state, printer.print_stats?.filename,
-      panel.printerPrinting, panel.printerPaused, panel.homedAxes])
+    return { key: JSON.stringify(key), duration: stats?.total_duration ?? 0, position }
+  }
+
+  current () {
+    const now = this.context()
+    const start = this.started
+    return !!now && !!start && now.key === start.key && now.duration >= start.duration &&
+      now.position.every((v, i) => v >= start.position[i] - 0.05 && v <= start.position[i] + 0.05)
   }
 
   onInput (event: Event) {
     if (this.commandContext && !this.open) {
-      numberDrafts.active?.reset()
+      numberDrafts.active?.refuse()
+      window.clearTimeout(this.timeout)
+      this.commandContext.numberField = this
       this.started = this.context()
-      if (!this.started || this.disabled) {
+      if (!this.started) {
         this.input.value = this.shown
-        return
+        return this.refuse()
       }
       numberDrafts.active = this
       // Even loss and return in one render cycle ends the draft.
-      this.unwatch = watch(this.context, this.reset, { flush: 'sync' })
-      window.addEventListener('pagehide', this.reset)
+      this.unwatch = watch(this.current, this.refuse, { flush: 'sync' })
+      window.addEventListener('pagehide', this.refuse)
     }
     this.draft = (event.target as HTMLInputElement).value
     this.invalid = false
   }
 
-  check (script = '') {
-    if (!this.disabled && (!this.commandContext || this.started === this.context(script))) return true
-    this.reset()
-    return false
+  refuse () {
+    const panel = this.commandContext!
+    this.clear()
+    panel.numberField = this
+    this.timeout = window.setTimeout(() => {
+      if (panel.numberField === this) panel.numberField = null
+    }, 4000)
+    if (!this.focused && this.axis) this.$emit('finish')
+    this.$nextTick(() => {
+      if (!this.open && this.input === document.activeElement) this.input.select()
+    })
   }
 
   commit () {
     const draft = this.draft
-    if (draft === null || !this.check()) return
+    if (draft === null) return
+    if (this.disabled && !this.commandContext) return this.clear()
+    if (this.commandContext && !this.current()) return this.refuse()
     const text = draft.trim().replace(',', '.')
     const n = Number(text)
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) || !Number.isFinite(n) || !(n >= this.min && n <= this.max)) {
+    const { min, max } = this.limits
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) || !Number.isFinite(n) || !(n >= min && n <= max)) {
       this.invalid = true
       return
     }
+    if (this.axis && this.commandContext?.moveRefusal({ [this.axis]: n })) return this.refuse()
     this.clear()
     if (n !== this.value) this.$emit('change', n)
     if (this.axis) this.$emit('finish')
@@ -239,11 +240,13 @@ export default class NumberField extends Vue {
     if (numberDrafts.active !== this) return
     numberDrafts.active = undefined
     this.unwatch?.()
-    window.removeEventListener('pagehide', this.reset)
+    window.removeEventListener('pagehide', this.refuse)
+    this.commandContext!.numberField = null
   }
 
   cancel () {
-    this.reset()
+    this.clear()
+    if (this.axis) this.$emit('finish')
     this.input.blur()
   }
 }

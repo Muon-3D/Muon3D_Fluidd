@@ -1,15 +1,27 @@
 import Vue from 'vue'
-import { mount } from '@vue/test-utils'
+import { mount, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handMoveLock, headStatus, ownMotion } from '@/services/control/safe-move'
 import { cloudState } from '@/services/muon-cloud/state'
+import CommandBar from '@/components/layout/CommandBar.vue'
 import ControlHeat from '@/components/control/ControlHeat.vue'
 import PositionTile from '../tiles/PositionTile.vue'
 import HeaterTile from '../tiles/HeaterTile.vue'
 import GraphTile from '../tiles/GraphTile.vue'
-import { resetSocket, sent, tileMount, tileStore } from './fixture'
+import { numberDrafts } from '@/services/control/number-drafts'
+import { WebSocketClient } from '@/plugins/socketClient'
+import { SocketActions } from '@/api/socketActions'
+import { tileMount, tileStore } from './fixture'
 
-vi.mock('@/api/socketActions', async () => ({ SocketActions: (await import('./fixture')).socket }))
+const wire = vi.fn()
+const sent = (): string[] => wire.mock.calls.map(([packet]) => JSON.parse(packet).params?.script).filter(Boolean)
+const store = tileStore()
+store.state.socket = {}
+const client = new WebSocketClient({ url: '', store: store as never })
+client.connection = { readyState: 1, send: wire } as never
+const previous = Vue.$socket
+const notice = 'Not sent: the printer changed.'
+
 vi.mock('@/services/printer-pages', async orig => ({ ...(await orig() as object), activeSlug: () => 'mock' }))
 
 const tick = '[data-tid="number-send"]'
@@ -26,13 +38,16 @@ const cases = [
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   headStatus.fresh = true
+  Vue.$socket = client
+  wire.mockImplementation(() => client.requests.pop()?.resolve?.(true))
 })
 
 afterEach(() => {
-  vi.advanceTimersByTime(401)
+  vi.advanceTimersByTime(4001)
   vi.useRealTimers()
   cloudState.account = null
-  resetSocket()
+  Vue.$socket = previous
+  wire.mockReset()
   handMoveLock.target = null
   ownMotion.until = 0
 })
@@ -91,26 +106,49 @@ describe.each(cases)('$name draft', ({ component, name, selector, command, live 
     expect(sent()).toEqual([])
   })
 
-  it.each(['Escape', 'discard'])('restores a newer report with %s', async how => {
-    const { w, input, el, p, heater } = await edit()
-    if (axis) p.toolhead.position = [81, 87, 12, 0]
-    else heater.target = 81
-    await Vue.nextTick()
-    expect(el.value).toBe('70')
-    expect(w.get('[data-tid="number-actions"]').text()).toContain('81')
+  it.each(['Escape', 'discard'])('restores the live value with %s', async how => {
+    const { w, input, el } = await edit()
     if (how === 'Escape') await input.trigger('keydown.esc')
     else {
       await input.trigger('blur')
       await w.get(discard).trigger('click')
     }
     expect(w.find(tick).exists()).toBe(false)
-    expect(axis ? w.get('[data-tid="axis-edit-x"]').text() : el.value).toContain('81')
+    expect(axis ? w.get('[data-tid="axis-edit-x"]').text() : el.value).toContain(live)
+    expect(w.text()).not.toContain(notice)
     expect(sent()).toEqual([])
     w.destroy()
   })
 
+  it('keeps ordinary reports and selects the new live value when the draft ends', async () => {
+    const { w, p, heater, input, el } = await edit()
+    heater.temperature++
+    p.toolhead.position = [100, 87.05, 12.4, 0]
+    if (!axis) {
+      p.toolhead.homed_axes = 'xy'
+      p.toolhead.homed_axes = 'xyz'
+      p.toolhead.position = [81, 87, 12, 0]
+      p.gcode_move.homing_origin = [0, 0, 1, 0]
+    }
+    await Vue.nextTick()
+    expect(el.value).toBe('70')
+    expect(w.find(tick).exists()).toBe(true)
+    if (axis) p.toolhead.position = [81, 87, 12, 0]
+    else heater.target = 81
+    await Vue.nextTick()
+    expect(el.value).toContain('81')
+    expect(document.activeElement).toBe(el)
+    expect([el.selectionStart, el.selectionEnd]).toEqual([0, el.value.length])
+    expect(w.get('.number-actions [role="status"]').text()).toBe(notice)
+    expect(w.find('.number-actions button').exists()).toBe(false)
+    await input.setValue('2')
+    expect(w.text()).not.toContain(notice)
+    expect(w.find(tick).exists()).toBe(true)
+    w.destroy()
+  })
+
   it.each(['printer', 'account', 'route', 'disconnect', 'api', 'closed', 'stalled', 'rights', 'ready', 'klippy',
-    'stale', 'printing', 'filename', 'homing', 'page'])('drops the draft on %s change', async how => {
+    'stale', 'printing', 'filename', 'page', ...(axis ? ['homing', 'other axis', 'offset', 'origin'] : [])])('drops the draft on %s change', async how => {
     const { w, p, store, route } = await edit()
     const button = w.get(tick).element as HTMLButtonElement
     if (how === 'account') Object.assign(cloudState, { account: { id: 'another' } })
@@ -123,6 +161,9 @@ describe.each(cases)('$name draft', ({ component, name, selector, command, live 
     if (how === 'klippy') store.getters['printer/getKlippyConnected'] = false
     if (how === 'stale') Vue.set(p, 'readingsStale', true)
     if (how === 'filename') p.print_stats.filename = 'other.gcode'
+    if (how === 'other axis') p.toolhead.position = [100, 87.051, 12.4, 0]
+    if (how === 'offset') Vue.set(p.gcode_move, 'gcode_position', [99, 87, 12.4, 0])
+    if (how === 'origin') p.gcode_move.homing_origin = [0, 0, 0, 0]
     if (how === 'homing') p.toolhead.homed_axes = 'xy'
     if (how === 'printer') store.state.config.apiUrl = 'http://other.local'
     if (how === 'disconnect') store.getters['socket/getConnectionState'] = false
@@ -132,8 +173,14 @@ describe.each(cases)('$name draft', ({ component, name, selector, command, live 
     await Vue.nextTick()
     await Vue.nextTick()
     expect(w.find(tick).exists()).toBe(false)
-    if (axis) expect(w.find(selector).exists()).toBe(false)
-    else expect((w.get(selector).element as HTMLInputElement).value).not.toBe('70')
+    if (w.find(selector).exists()) expect((w.get(selector).element as HTMLInputElement).value).not.toBe('70')
+    expect(w.text()).toContain(notice)
+    vi.advanceTimersByTime(3999)
+    await Vue.nextTick()
+    expect(w.text()).toContain(notice)
+    vi.advanceTimersByTime(1)
+    await Vue.nextTick()
+    expect(w.text()).not.toContain(notice)
     expect(sent()).toEqual([])
     w.destroy()
   })
@@ -152,6 +199,7 @@ describe.each(cases)('$name draft', ({ component, name, selector, command, live 
     button.click()
     await Vue.nextTick()
     expect(w.find(tick).exists()).toBe(false)
+    expect(w.text()).toContain(notice)
     expect(sent()).toEqual([])
     w.destroy()
   })
@@ -170,7 +218,6 @@ describe.each(cases)('$name draft', ({ component, name, selector, command, live 
     const { w, input, p, heater } = await edit()
     if (axis) p.toolhead.axis_maximum = [65, 174, 160]
     else heater.maxTemp = 65
-    await Vue.nextTick()
     await w.get(tick).trigger('click')
     expect(input.attributes('aria-invalid')).toBe('true')
     expect(w.text()).toContain('65')
@@ -221,12 +268,11 @@ it.each(['home-xy', 'home-all', 'motors-off', 'jog', 'live', 'extrude', 'adjust'
   w.destroy()
 })
 
-it.each(['preset', 'cool', 'step'])('only a command for the same heater ends its draft (%s)', async action => {
+it.each(['preset', 'cool', 'step', 'other'])('any heater command ends the draft (%s)', async action => {
   const w = mount(ControlHeat, tileMount(tileStore()))
   const bed = w.get('input[aria-label="Bed target"]')
   await bed.setValue('71')
-  await w.get('[aria-label="Nozzle hotter"]').trigger('click')
-  expect(w.find(tick).exists()).toBe(true)
+  if (action === 'other') await w.get('[aria-label="Nozzle hotter"]').trigger('click')
   if (action === 'preset') await w.get('[data-tid="material-PLA"]').trigger('click')
   if (action === 'cool') await w.get('[data-cooling]').trigger('click')
   if (action === 'step') await w.get('[aria-label="Bed hotter"]').trigger('click')
@@ -236,12 +282,14 @@ it.each(['preset', 'cool', 'step'])('only a command for the same heater ends its
   w.destroy()
 })
 
-it('checks current state at the press even without a reactive notification', async () => {
+it.each(['tick', 'Enter'])('checks current state at %s even without a reactive notification', async how => {
   const w = mount(PositionTile, tileMount(tileStore(), { attachTo: document.body }))
   await w.get('[data-tid="axis-edit-x"]').trigger('click')
   await w.get('input').setValue('80')
   headStatus.fresh = false
-  await w.get(tick).trigger('click')
+  if (how === 'tick') await w.get(tick).trigger('click')
+  else await w.get('input').trigger('keydown.enter')
+  expect(w.text()).toContain(notice)
   expect(w.find(tick).exists()).toBe(false)
   expect(sent()).toEqual([])
   w.destroy()
@@ -261,49 +309,132 @@ it('only a keydown originating on the input sends, and consumes the draft before
   w.destroy()
 })
 
-it('drops all presses for 400 ms after the tick except on stops and captures a held pointer', async () => {
+const press = (target: Element, type = 'click', x = 50) => {
+  const event = new MouseEvent(type, { clientX: x, clientY: 50, detail: 1, cancelable: true, bubbles: true })
+  if (type === 'touchstart') Object.assign(event, { changedTouches: [{ clientX: x, clientY: 50 }] })
+  return target.dispatchEvent(event)
+}
+
+it.each([tick, discard])('guards only the vacated actions, for a double press, after %s', async action => {
   const w = mount(ControlHeat, tileMount(tileStore(), { attachTo: document.body }))
   await w.get('input').setValue('222')
-  const listen = vi.spyOn(window, 'addEventListener')
-  await w.get(tick).trigger('click')
-  const handler = listen.mock.calls.find(([type]) => String(type) === 'pointerdown')![1] as EventListener
-  listen.mockRestore()
+  w.get('.number-actions').element.getBoundingClientRect = () => new DOMRect(30, 30, 60, 60)
+  await w.get(action).trigger('click')
+  vi.advanceTimersByTime(50)
   const target = w.get('[aria-label="Bed hotter"]').element
-  const press = (type: string) => target.dispatchEvent(new Event(type, { cancelable: true, bubbles: true }))
-  vi.advanceTimersByTime(399)
-  for (const type of ['pointerdown', 'mousedown', 'touchstart', 'click']) expect(press(type)).toBe(false)
-  expect(sent()).toHaveLength(1)
-  const capture = vi.fn()
-  document.body.setPointerCapture = capture
-  handler({ target, type: 'pointerdown', isTrusted: true, pointerId: 7, preventDefault: vi.fn(), stopImmediatePropagation: vi.fn() } as unknown as Event)
-  expect(capture).toHaveBeenCalledWith(7)
-  Reflect.deleteProperty(document.body, 'setPointerCapture')
-  for (const cls of ['app-header__stop', 'header-stop', 'stop-notice']) {
-    target.classList.add(cls)
-    expect(press('pointerdown')).toBe(true)
-    target.classList.remove(cls)
+  for (const type of ['pointerdown', 'mousedown', 'touchstart', 'click']) {
+    expect(press(target, type)).toBe(false)
+    expect(press(target, type, 91)).toBe(true)
   }
-  for (const id of ['job-stop', 'trackpad-stop', 'command-estop']) {
-    target.setAttribute('data-tid', id)
-    expect(press('mousedown')).toBe(true)
+  const answer = document.body.appendChild(document.createElement('button'))
+  const answered = vi.fn()
+  answer.onclick = answered
+  answer.dataset.tid = 'confirm-ok'
+  expect(press(answer, 'click', 20)).toBe(true)
+  expect(answered).toHaveBeenCalledOnce()
+  answer.dataset.stopOrCool = ''
+  expect(press(answer)).toBe(true)
+  delete answer.dataset.stopOrCool
+  for (const id of ['job-stop', 'trackpad-stop', 'command-estop', 'command-cancel', 'heater-off', 'cool-down']) {
+    answer.dataset.tid = id
+    expect(press(answer)).toBe(true)
   }
-  target.removeAttribute('data-tid')
-  target.setAttribute('data-stop-row', '')
-  expect(press('touchstart')).toBe(true)
-  target.removeAttribute('data-stop-row')
+  answer.remove()
+  expect(press(w.get('[aria-label="Bed cooler"]').element)).toBe(true)
+  expect(press(w.get('[data-cooling]').element)).toBe(true)
+  expect(sent()).toContain('TURN_OFF_HEATERS')
+  vi.advanceTimersByTime(449)
+  expect(press(target)).toBe(false)
   vi.advanceTimersByTime(1)
-  expect(press('click')).toBe(true)
-  expect(sent()).toHaveLength(2)
+  expect(press(target)).toBe(true)
   w.destroy()
 })
 
-it('does not apply a target from one file to another while printing', async () => {
+it('lets Off cool the same heater 50 ms after accepting the target', async () => {
+  const w = mount(HeaterTile, tileMount(tileStore(), { attachTo: document.body, propsData: { size: 'M', kind: 'bed' } }))
+  await w.get('input').setValue('71')
+  w.get('.number-actions').element.getBoundingClientRect = () => new DOMRect(30, 30, 60, 60)
+  await w.get(tick).trigger('click')
+  vi.advanceTimersByTime(50)
+  press(w.get('[data-cooling]').element)
+  expect(sent()).toEqual(['SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=71', 'SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0'])
+  w.destroy()
+})
+
+it('keeps a status in the card when the heater row disappears', async () => {
+  const store = tileStore()
+  const w = mount(ControlHeat, tileMount(store))
+  await w.get('input[aria-label="Bed target"]').setValue('71')
+  store.getters['printer/getHeaters'].pop()
+  await Vue.nextTick()
+  expect(w.find(tick).exists()).toBe(false)
+  expect(w.text()).toContain(notice)
+  w.destroy()
+})
+
+it('leaves presses alone after a range error', async () => {
+  const w = mount(ControlHeat, tileMount(tileStore(), { attachTo: document.body }))
+  await w.get('input').setValue('999')
+  w.get('.number-actions').element.getBoundingClientRect = () => new DOMRect(30, 30, 60, 60)
+  await w.get(tick).trigger('click')
+  expect(press(w.get('[aria-label="Bed hotter"]').element)).toBe(true)
+  w.destroy()
+})
+
+it.each(['start', 'pause', 'resume', 'cancel', 'script', 'macro', 'stop'])('ends a draft immediately on %s before a report', async action => {
+  const w = mount(ControlHeat, tileMount(tileStore()))
+  await w.get('input[aria-label="Bed target"]').setValue('71')
+  const button = w.get(tick).element as HTMLButtonElement
+  if (action === 'start') SocketActions.printerPrintStart('file')
+  if (action === 'pause') SocketActions.printerPrintPause()
+  if (action === 'resume') SocketActions.printerPrintResume()
+  if (action === 'cancel') SocketActions.printerPrintCancel()
+  if (action === 'stop') SocketActions.printerEmergencyStop()
+  if (action === 'script') {
+    const options = tileMount(tileStore())
+    const bar = shallowMount(CommandBar, {
+      ...options,
+      computed: { isMobileViewport: () => false, sectionContext: () => ({ foreign: false }), printerName: () => 'Printer' },
+      data: () => ({ query: '>M140 S0' })
+    })
+    bar.vm.gcodeCommands[0].run()
+    expect(sent()).toEqual(['M140 S0'])
+    bar.destroy()
+  }
+  if (action === 'macro') w.vm.sendGcode('custom_macro')
+  button.click()
+  await Vue.nextTick()
+  expect(wire).toHaveBeenCalledTimes(1)
+  expect(w.text()).toContain(notice)
+  w.destroy()
+})
+
+it('dispatches a stop before notifying the field and preserves the answer if the field throws', async () => {
+  const refuse = vi.fn(() => { throw new Error('field unavailable') })
+  numberDrafts.active = { refuse }
+  try {
+    await expect(SocketActions.printerEmergencyStop()).resolves.toBe(true)
+    expect(wire.mock.invocationCallOrder[0]).toBeLessThan(refuse.mock.invocationCallOrder[0])
+  } finally {
+    numberDrafts.active = undefined
+  }
+})
+
+it.each(['filename', 'job id', 'elapsed time'])('does not reuse a target across jobs when the %s changes', async how => {
   const store = tileStore({ printing: true })
+  const stats = store.state.printer.printer.print_stats
+  const job = { filename: stats.filename, status: 'in_progress', job_id: 'a' }
+  Vue.set(store.state, 'history', { jobs: [job] })
   const w = mount(ControlHeat, tileMount(store, { attachTo: document.body }))
   const input = w.get('input')
   await input.setValue('230')
   const button = w.get(tick).element as HTMLButtonElement
-  store.state.printer.printer.print_stats.filename = 'next.gcode'
+  stats.total_duration++
+  await Vue.nextTick()
+  expect(w.find(tick).exists()).toBe(true)
+  if (how === 'filename') stats.filename = 'next.gcode'
+  if (how === 'job id') job.job_id = 'b'
+  if (how === 'elapsed time') stats.total_duration = 0
   button.click()
   await Vue.nextTick()
   expect(w.find(tick).exists()).toBe(false)
@@ -326,43 +457,25 @@ it.each(['stale', 'bed removed', 'incomplete report'])('does not retain new inpu
   w.destroy()
 })
 
-it('moves into page coordinates, clears cooling controls, resizes and leaves with its field', async () => {
-  const page = document.createElement('div')
+it.each([tick, discard])('opens again in the same field after %s', async action => {
+  const page = document.body.appendChild(document.createElement('div'))
   page.className = 'muon-content'
-  document.body.append(page)
-  let resize!: () => void
-  let visible!: (entries: { isIntersecting: boolean }[]) => void
-  const observer = { observe: vi.fn(), disconnect: vi.fn() }
-  vi.stubGlobal('ResizeObserver', vi.fn(fn => { resize = fn; return observer }))
-  vi.stubGlobal('IntersectionObserver', vi.fn(fn => { visible = fn; return observer }))
-  const rect = (left: number, top: number, width: number, height: number) =>
-    ({ left, top, width, height, right: left + width, bottom: top + height } as DOMRect)
+  const scroll = vi.fn()
+  HTMLElement.prototype.scrollIntoView = scroll
   const w = mount(ControlHeat, tileMount(tileStore(), { attachTo: page.appendChild(document.createElement('div')) }))
   try {
-    const field = w.get('input[aria-label="Bed target"]')
-    page.getBoundingClientRect = () => rect(40, -100, 320, 800)
-    field.element.closest('.numfield')!.getBoundingClientRect = () => rect(230, 180, 90, 32)
-    field.element.closest('.heat__stepper')!.getBoundingClientRect = () => rect(52, 160, 296, 72)
-    w.get('[data-cooling]').element.getBoundingClientRect = () => rect(52, 248, 296, 44)
-    await field.setValue('72')
-    const bubble = page.querySelector<HTMLElement>('.number-actions')!
-    expect(bubble.parentElement).toBe(page)
-    bubble.getBoundingClientRect = () => rect(0, 0, 240, 54)
-    resize()
-    expect(bubble.style.left).toBe('74px')
-    expect(bubble.style.top).toBe('400px')
-    page.getBoundingClientRect = () => rect(40, -100, 320, 400)
-    resize()
-    expect(bubble.style.top).toBe('198px')
-    visible([{ isIntersecting: false }])
-    expect(bubble.style.visibility).toBe('hidden')
-    visible([{ isIntersecting: true }])
+    const field = w.get('input')
+    await field.setValue('230')
+    await w.get(action).trigger('click')
+    await field.setValue('0')
+    expect(w.get(tick).element.closest('.muon-content')).toBe(page)
+    expect(scroll).toHaveBeenCalledTimes(2)
+    expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ block: 'nearest' }))
     await field.trigger('keydown.tab')
-    expect(document.activeElement).toBe(bubble.querySelector(tick))
-    w.destroy()
-    expect(page.querySelector(tick)).toBeNull()
+    expect(document.activeElement).toBe(w.get(tick).element)
   } finally {
+    w.destroy()
     page.remove()
-    vi.unstubAllGlobals()
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
   }
 })

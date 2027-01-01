@@ -37,14 +37,16 @@
                 :value="reading.target"
                 unit="°"
                 :label="`${name} target`"
-                :min="0"
-                :max="maxTemp"
                 :disabled="!controlReady"
                 @change="commitTarget(context, $event)"
               />
             </template>
           </template>
         </div>
+        <number-actions
+          v-if="numberField"
+          :field="numberField"
+        />
         <span
           v-if="heater && !disconnected"
           class="ot__bar"
@@ -217,6 +219,7 @@ import FilamentActionsMixin from '@/mixins/filament-actions'
 import type { Heater } from '@/store/printer/types'
 import TileShell from './TileShell.vue'
 import NumberField from '@/components/control/NumberField.vue'
+import NumberActions from '@/components/control/NumberActions.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import HeaterSparkline from '@/components/control/HeaterSparkline.vue'
 
@@ -227,7 +230,7 @@ type Kind = 'hotend' | 'bed'
  * a bar, and how close it is in words. Tapping it opens the full controls:
  * an exact target, the materials, show on graph, PID, and cool down.
  */
-@Component({ components: { TileShell, NumberField, ToggleSwitch, HeaterSparkline } })
+@Component({ components: { TileShell, NumberField, NumberActions, ToggleSwitch, HeaterSparkline } })
 export default class HeaterTile extends Mixins(OverviewTileMixin, FilamentActionsMixin) {
   @Prop({ type: String, default: 'hotend' }) readonly kind!: Kind
 

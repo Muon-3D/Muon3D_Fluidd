@@ -3,7 +3,6 @@
  * buttons, macros, prompts and typed lines all go through here, so the stop and
  * start rules hold for every one of them. A script is never taken apart.
  */
-import { numberDrafts } from '@/services/control/number-drafts'
 import { SocketActions } from '@/api/socketActions'
 import { openPrinter } from '@/services/control/emergency-stop'
 import { sendTypedStart, sendTypedStop } from './selected'
@@ -39,7 +38,6 @@ export function sendScript (how: ScriptHow, ...args: Parameters<typeof SocketAct
   let answer: Promise<unknown> | undefined
   const post = () => {
     answer = SocketActions.printerGcodeScript(...args)
-    numberDrafts.active?.check(script)
     how.echo?.(script)
     return answer
   }

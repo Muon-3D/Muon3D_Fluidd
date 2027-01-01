@@ -37,6 +37,20 @@ test('Position restores X when typing starts in Y and sends only Y', async ({ pa
 })
 
 for (const path of ['/', '/control']) {
+  test(`Edit layout makes the pending target inert on ${path}`, async ({ page, open }) => {
+    const printer = await usePrinter(page, idle(), { ticks: false, database: true })
+    await open(path)
+    const card = path === '/' ? page.locator('[data-tile="bed"]') : page.getByTestId('control-heat')
+    await card.getByRole('textbox', { name: 'Bed target' }).fill('65')
+    await page.getByTestId('edit-open').click()
+    const tick = card.getByTestId('number-send')
+    await expect(tick).toBeVisible()
+    expect(await tick.evaluate(el => !!el.closest('[inert]'))).toBe(true)
+    await tick.focus()
+    await expect(tick).not.toBeFocused()
+    expect(printer.gcode).toEqual([])
+  })
+
   test(`Bed on ${path} follows reports and discards with × or a print state change`, async ({ page, open }) => {
     const printer = await usePrinter(page, idle(), { ticks: false, database: true })
     await open(path)
@@ -50,14 +64,15 @@ for (const path of ['/', '/control']) {
     })
     const bubble = page.getByTestId('number-actions')
     await expect(bubble).toContainText('not sent')
-    printer.report({ heater_bed: { temperature: 59, target: 62 } })
-    await expect(bubble).toContainText('Bed target 62 °C')
+    printer.report({ heater_bed: { temperature: 59, target: 60 } })
+    await expect(bubble).toContainText('Bed target 60 °C')
     await expect(field).toHaveValue('65')
     await page.getByTestId('number-discard').click()
-    await expect(field).toHaveValue('62')
+    await expect(field).toHaveValue('60')
     await field.fill('67')
     printer.report({ print_stats: { state: 'printing', filename: 'part.gcode' } })
-    await expect(bubble).toHaveCount(0)
+    await expect(bubble.getByRole('status')).toHaveText('Not sent: the printer changed.')
+    await expect(field).toHaveValue('60')
     expect(printer.gcode).toEqual([])
   })
 }
@@ -69,7 +84,7 @@ test('a lost connection clears the draft before the printer returns', async ({ p
   await target.fill('220')
   await expect(page.getByTestId('number-actions')).toBeVisible()
   await printer.offline()
-  await expect(page.getByTestId('number-actions')).toHaveCount(0)
+  await expect(page.getByTestId('number-send')).toHaveCount(0)
   printer.online()
   await expect(target).toBeEnabled({ timeout: 30_000 })
   await expect(target).toHaveValue('210')
@@ -124,56 +139,119 @@ for (const overlay of ['question', 'menu', 'command search', 'failed stop']) {
   })
 }
 
-test('at 320 px Bed leaves Cool down and both steppers clear', async ({ page, open }) => {
+test('at 320 px the bed actions fit between the stepper and Cool down', async ({ page, open }) => {
   await page.setViewportSize({ width: 320, height: 680 })
   const printer = await usePrinter(page, idle(), { ticks: false, database: true })
   await open('/control')
   const heat = page.getByTestId('control-heat')
   await heat.getByRole('textbox', { name: 'Bed target' }).fill('71')
-  const bubble = page.getByTestId('number-actions')
-  await expect(bubble).toContainText('Bed target 60 °C')
-  await expect.poll(() => bubble.evaluate(el => {
+  const actions = heat.getByTestId('number-actions')
+  await expect(actions).toContainText('Bed target 60 °C')
+  expect(await actions.evaluate(el => {
     const b = el.getBoundingClientRect()
     const cool = document.querySelector('[data-tid="control-heat"] [data-cooling]')!.getBoundingClientRect()
-    return b.left >= 0 && b.right <= 320 && b.top >= cool.bottom &&
-      Array.from(document.querySelectorAll('.heat__step')).every(step => step.getBoundingClientRect().bottom <= b.top)
+    return b.bottom <= cool.top && [...document.querySelectorAll('.heat__step')].every(step => step.getBoundingClientRect().bottom <= b.top)
   })).toBe(true)
-  expect(await stopOnTop(page)).toBe(true)
   await heat.getByRole('button', { name: 'Bed hotter' }).click()
-  await expect(bubble).toHaveCount(0)
+  await expect(actions.getByRole('status')).toHaveText('Not sent: the printer changed.')
   await expect.poll(() => printer.gcode).toEqual(['SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=65'])
 })
 
-test('a double tap over the On release trackpad sends heat once and no move', async ({ page, open, isMobile }) => {
+test('command search turns off the bed and ends its pending target', async ({ page, open }) => {
   const printer = await usePrinter(page, idle(), { ticks: false, database: true })
-  await open('/')
-  const tile = page.locator('[data-tile="trackpad"]')
-  await expect(tile.getByRole('radio', { name: 'On release' })).toHaveAttribute('aria-checked', 'true')
-  const pad = tile.getByTestId('move-trackpad')
-  await expect(pad).not.toHaveAttribute('aria-disabled', 'true')
-  await page.locator('[data-tile="bed"]').getByRole('textbox', { name: 'Bed target' }).fill('71')
-  const tick = page.getByTestId('number-send')
-  await expect(tick).toBeVisible()
-  const { x, y } = await pad.evaluate(el => {
-    const a = document.querySelector('[data-tid="number-send"]')!.getBoundingClientRect()
-    const b = el.getBoundingClientRect()
-    const x = a.left + a.width / 2
-    const y = a.top + a.height / 2
-    const cell = el.closest<HTMLElement>('.overview__cell')!
-    cell.style.zIndex = '1'
-    cell.style.translate = (x - b.left - b.width / 2) + 'px ' + (y - b.top - b.height / 2) + 'px'
-    return { x, y }
-  })
-  expect(await tick.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y })).toBe(true)
-  const tap = () => isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y)
-  await tap()
-  await tap()
-  await expect(tick).toHaveCount(0)
-  expect(await pad.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y })).toBe(true)
-  await page.waitForTimeout(500)
-  expect(printer.moves()).toEqual([])
-  expect(printer.gcode).toEqual(['SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=71'])
+  await open('/control')
+  await page.getByRole('textbox', { name: 'Bed target' }).fill('71')
+  await page.keyboard.press('Control+k')
+  await page.getByTestId('command-bar').getByRole('textbox').fill('>M140 S0')
+  await page.getByTestId('command-send-gcode').click()
+  await expect(page.getByTestId('number-send')).toHaveCount(0)
+  await expect(page.getByTestId('number-actions')).toContainText('Not sent: the printer changed.')
+  expect(printer.gcode).toEqual(['M140 S0'])
 })
+
+for (const width of [320, 390, 1280]) {
+  for (const path of ['/', '/control']) {
+    test(`actions have their own room on ${path} at ${width}px`, async ({ page, open }) => {
+      await page.setViewportSize({ width, height: 720 })
+      await usePrinter(page, idle(), { ticks: false, database: true })
+      await open(path)
+      const check = async (card: Locator, field: Locator, axis?: string) => {
+        await expect(card).toBeVisible()
+        // The page has settled: fonts and the first reports change a card's height once.
+        await page.waitForTimeout(700)
+        const height = () => card.evaluate(el => el.offsetHeight)
+        const before = await height()
+        if (axis) await card.getByTestId('axis-edit-' + axis).click()
+        await field.fill('71')
+        await field.blur()
+        const actions = card.getByTestId('number-actions')
+        await expect(actions).toBeVisible()
+        await expect.poll(() => actions.evaluate(el => {
+          const b = el.getBoundingClientRect()
+          const fits = b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth
+          return fits && [...document.querySelectorAll('button, input, [role="button"]')].every(button => {
+            const r = button.getBoundingClientRect()
+            const x = r.left + r.width / 2
+            const y = r.top + r.height / 2
+            return el.contains(button) || !r.width || !r.height || x < b.left || x > b.right || y < b.top || y > b.bottom
+          })
+        })).toBe(true)
+        expect(await stopOnTop(page)).toBe(true)
+        await actions.getByTestId('number-discard').click()
+        await expect(actions).toHaveCount(0)
+        await expect.poll(height).toBe(before)
+      }
+      if (path === '/') {
+        const position = page.locator('[data-tile="position"]')
+        for (const axis of ['x', 'y', 'z']) await check(position, position.getByTestId('axis-input-' + axis), axis)
+        const bed = page.locator('[data-tile="bed"]')
+        await check(bed, bed.getByRole('textbox', { name: 'Bed target' }))
+        const graph = page.locator('[data-tile="graph"]')
+        await graph.getByTestId('tile-more').click()
+        await graph.locator('[data-menu="table"]').click()
+        await check(graph, graph.getByRole('textbox').first())
+      } else {
+        const heat = page.getByTestId('control-heat')
+        for (const name of ['Nozzle target', 'Bed target']) await check(heat, heat.getByRole('textbox', { name }))
+      }
+    })
+  }
+}
+
+for (const action of ['number-send', 'number-discard']) {
+  test(`a double tap on ${action} cannot move the head when the pad moves up`, async ({ page, open, isMobile }) => {
+    const printer = await usePrinter(page, idle(), { ticks: false, database: true })
+    await open('/')
+    const tile = page.locator('[data-tile="trackpad"]')
+    await expect(tile.getByRole('radio', { name: 'On release' })).toHaveAttribute('aria-checked', 'true')
+    const pad = tile.getByTestId('move-trackpad')
+    await expect(pad).not.toHaveAttribute('aria-disabled', 'true')
+    const bed = page.locator('[data-tile="bed"]').getByRole('textbox', { name: 'Bed target' })
+    await bed.fill('71')
+    await bed.blur()
+    const button = page.getByTestId(action)
+    await button.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    const { x, y } = await button.evaluate(el => {
+      const b = el.getBoundingClientRect()
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 }
+    })
+    const tap = () => isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y)
+    await tap()
+    // Put a live pad at the vacated point regardless of the saved tile order.
+    expect(await pad.evaluate((el, p) => {
+      const b = el.getBoundingClientRect()
+      const cell = el.closest<HTMLElement>('.overview__cell')!
+      cell.style.zIndex = '1'
+      cell.style.translate = (p.x - b.left - b.width / 2) + 'px ' + (p.y - b.top - b.height / 2) + 'px'
+      return el.contains(document.elementFromPoint(p.x, p.y))
+    }, { x, y })).toBe(true)
+    await tap()
+    await expect(button).toHaveCount(0)
+    await page.waitForTimeout(500)
+    expect(printer.moves()).toEqual([])
+    expect(printer.gcode).toEqual(action === 'number-send' ? ['SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=71'] : [])
+  })
+}
 
 test('page zoom and scrolling keep the bubble tied to the row', async ({ page, open }) => {
   await page.setViewportSize({ width: 390, height: 640 })
@@ -194,8 +272,6 @@ test('page zoom and scrolling keep the bubble tied to the row', async ({ page, o
   await expect.poll(() => page.evaluate(() => visualViewport!.scale)).toBeCloseTo(2)
   await page.evaluate(() => window.scrollBy(0, 32))
   expect(await gap()).toEqual(before)
-  await field.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().bottom + 1))
-  await expect(page.getByTestId('number-send')).toBeHidden()
 })
 
 test('with 300 px of a 568 px screen above the keyboard the actions scroll into reach', async ({ page, open }) => {
@@ -203,12 +279,13 @@ test('with 300 px of a 568 px screen above the keyboard the actions scroll into 
   const printer = await usePrinter(page, idle(), { ticks: false, database: true })
   await open('/control')
   const field = page.getByRole('textbox', { name: 'Bed target' })
-  await field.fill('71')
+  await field.focus()
+  await field.selectText()
   await field.evaluate(el => {
     Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: 300 })
-    window.visualViewport!.dispatchEvent(new Event('resize'))
-    window.scrollBy(0, el.getBoundingClientRect().top - 80)
+    window.scrollBy(0, el.getBoundingClientRect().top - 240)
   })
+  await page.keyboard.insertText('71')
   await expect(field).toBeFocused()
   const tick = page.getByTestId('number-send')
   await expect(tick).toBeVisible()

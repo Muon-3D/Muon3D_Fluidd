@@ -33,11 +33,11 @@
           <th>Target</th>
         </tr>
       </thead>
-      <tbody>
-        <tr
-          v-for="row in rows"
-          :key="row.context + row.key"
-        >
+      <tbody
+        v-for="row in rows"
+        :key="row.context + row.key"
+      >
+        <tr>
           <td>
             <i
               class="gt__swatch"
@@ -58,8 +58,6 @@
               :value="row.target"
               unit="°"
               :label="`${row.label} target`"
-              :min="0"
-              :max="row.heater.maxTemp ?? 300"
               :disabled="!controlReady"
               class="gt__target"
               @change="commitTarget(row.context, row.heater, $event)"
@@ -70,6 +68,11 @@
             >—</span>
           </td>
         </tr>
+        <tr v-if="numberField && row.heater && numberField.heater === row.heater.name">
+          <td colspan="4">
+            <number-actions :field="numberField" />
+          </td>
+        </tr>
       </tbody>
     </table>
     <thermal-graph
@@ -77,6 +80,10 @@
       :events="markers"
       :window-seconds="windowSeconds"
       :phone="phone || size === 'M'"
+    />
+    <number-actions
+      v-if="numberField && !hasTarget"
+      :field="numberField"
     />
   </tile-shell>
 </template>
@@ -89,10 +96,10 @@ import { chartWindows, defaultChartWindow, sensorRows, type SensorRow } from '@/
 import { observedEvents, type Observation } from '@/services/overview/timeline'
 import type { TileMenuItem } from '@/services/overview/tiles'
 import type { Heater, Sensor } from '@/store/printer/types'
-import type { HistoryItem } from '@/store/history/types'
 import TileShell from './TileShell.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 import NumberField from '@/components/control/NumberField.vue'
+import NumberActions from '@/components/control/NumberActions.vue'
 import ThermalGraph from '@/components/charts/ThermalGraph.vue'
 
 const COLORS: Record<string, string> = { extruder: '#ff8c42', heater_bed: '#6aa8ff' }
@@ -105,7 +112,7 @@ const MORE_COLORS = ['#b38cff', '#4fd1a5', '#e6c84a', '#ff6b9a', '#8ab4c8', '#c4
  * time shown, with observed markers (layer changes, pauses). The three dots
  * swap it for a table of every sensor with exact targets.
  */
-@Component({ components: { TileShell, SegPicker, NumberField, ThermalGraph } })
+@Component({ components: { TileShell, SegPicker, NumberField, NumberActions, ThermalGraph } })
 export default class GraphTile extends Mixins(OverviewMixin) {
   table = false
   pickedWindow: number | null = null
@@ -135,6 +142,8 @@ export default class GraphTile extends Mixins(OverviewMixin) {
   get sensors (): Sensor[] {
     return (this.$store.getters['printer/getSensors'] as Sensor[] | undefined) ?? []
   }
+
+  get hasTarget () { return this.heaters.some(h => h.name === this.numberField?.heater) }
 
   get allKeys (): string[] {
     const main = ['extruder', 'heater_bed'].filter(k => this.heaters.some(h => h.name === k))
@@ -174,12 +183,8 @@ export default class GraphTile extends Mixins(OverviewMixin) {
   }
 
   // What has been seen happen to the print, drawn on the graph. Only real changes are kept.
-  get currentHistory (): HistoryItem | undefined {
-    return this.$store.state.history?.jobs?.find((j: HistoryItem) => j.status === 'in_progress' && j.filename === this.jobFile)
-  }
-
   get historyContext (): string {
-    return `${this.panelTarget}|${this.currentHistory?.job_id ?? this.jobFile}|${this.socketConnected && this.klippyConnected}`
+    return `${this.panelTarget}|${this.jobIdFor(this.jobFile) ?? this.jobFile}|${this.socketConnected && this.klippyConnected}`
   }
 
   get liveObservation (): Observation {
@@ -213,6 +218,12 @@ export default class GraphTile extends Mixins(OverviewMixin) {
 .gt__swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; vertical-align: -1px; }
 .gt__num { color: var(--m3d-text-muted); font-variant-numeric: tabular-nums; }
 .gt__table td.gt__actual { white-space: normal; overflow-wrap: anywhere; color: var(--m3d-text); font-weight: 600; }
+@container tile (max-width: 310px) {
+  .gt__table { font-size: 12px; }
+  .gt__table th, .gt__table td { padding-right: 3px; white-space: normal; overflow-wrap: anywhere; }
+  .gt__swatch { margin-right: 3px; }
+}
+.gt__table .number-actions { --tip: 82%; margin-bottom: 8px; }
 .gt__target { width: 88px; }
 .gt__none { color: var(--m3d-text-subtle); }
 </style>

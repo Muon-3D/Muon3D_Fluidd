@@ -24,6 +24,7 @@ app:
     hotspot: "Puede que la impresora esté conectada a un punto de acceso que este dispositivo no usa."
     help: "Conecta este dispositivo a la misma red Wi-Fi que la impresora. O elige la red Wi-Fi de este dispositivo en la pantalla de la impresora. O vincula la impresora a tu cuenta para abrirla desde cualquier lugar."
   number_field:
+    changed: "No se envió: cambió el estado de la impresora."
     pending: "sin enviar"
     send: "Enviar"
     discard: "Descartar borrador"

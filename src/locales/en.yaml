@@ -24,6 +24,7 @@ app:
     hotspot: "It may be connected to a hotspot that this device hasn't joined."
     help: "Connect this device to the same Wi-Fi as the printer. Or choose this device's Wi-Fi on the printer's screen. Or link the printer to your account to open it from anywhere."
   number_field:
+    changed: "Not sent: the printer changed."
     pending: "not sent"
     send: "Send"
     discard: "Discard draft"

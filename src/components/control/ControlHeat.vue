@@ -64,59 +64,68 @@
     <div
       class="heat__steppers"
     >
-      <div
-        v-for="h in steppers"
-        :key="`${panelTarget}|${h.heater.name}`"
-        class="heat__stepper"
-      >
-        <span class="heat__stepper-name">
-          {{ h.label }}
-          <span class="heat__reading">
-            <b
-              class="heat__now"
-              data-tid="heat-now"
-            >{{ h.reading.value }}</b>
-            <heater-sparkline :series="h.heater.key || h.heater.name" />
+      <template v-for="h in steppers">
+        <div
+          :key="`${panelTarget}|${h.heater.name}`"
+          class="heat__stepper"
+        >
+          <span class="heat__stepper-name">
+            {{ h.label }}
+            <span class="heat__reading">
+              <b
+                class="heat__now"
+                data-tid="heat-now"
+              >{{ h.reading.value }}</b>
+              <heater-sparkline :series="h.heater.key || h.heater.name" />
+            </span>
+            <span class="crow__sub">{{ h.reading.state }}</span>
+            <span class="crow__sub">power {{ Math.round((h.heater.power || 0) * 100) }}%</span>
           </span>
-          <span class="crow__sub">{{ h.reading.state }}</span>
-          <span class="crow__sub">power {{ Math.round((h.heater.power || 0) * 100) }}%</span>
-        </span>
-        <button
-          type="button"
-          class="heat__step"
-          :aria-label="`${h.label} cooler`"
-          :disabled="!ready || !h.heater.target"
-          @click="setHeater(h.heater, nextTarget(h, -1))"
-        >
-          <frame-icon
-            name="minus"
-            small
+          <button
+            type="button"
+            class="heat__step"
+            data-stop-or-cool
+            :aria-label="`${h.label} cooler`"
+            :disabled="!ready || !h.heater.target"
+            @click="setHeater(h.heater, nextTarget(h, -1))"
+          >
+            <frame-icon
+              name="minus"
+              small
+            />
+          </button>
+          <number-field
+            :command-context="numberContext"
+            :heater="h.heater.name"
+            :value="h.target"
+            unit="°C"
+            :label="`${h.label} target`"
+            :disabled="!ready"
+            @change="setHeater(h.heater, $event)"
           />
-        </button>
-        <number-field
-          :command-context="numberContext"
-          :heater="h.heater.name"
-          :value="h.target"
-          unit="°C"
-          :min="0"
-          :max="h.heater.maxTemp ?? 300"
-          :label="`${h.label} target`"
-          :disabled="!ready"
-          @change="setHeater(h.heater, $event)"
+          <button
+            type="button"
+            class="heat__step"
+            :aria-label="`${h.label} hotter`"
+            :disabled="!ready"
+            @click="setHeater(h.heater, nextTarget(h, 1))"
+          >
+            <frame-icon
+              name="plus"
+              small
+            />
+          </button>
+        </div>
+        <number-actions
+          v-if="numberField && numberField.heater === h.heater.name"
+          :key="'actions-' + h.heater.name"
+          :field="numberField"
         />
-        <button
-          type="button"
-          class="heat__step"
-          :aria-label="`${h.label} hotter`"
-          :disabled="!ready"
-          @click="setHeater(h.heater, nextTarget(h, 1))"
-        >
-          <frame-icon
-            name="plus"
-            small
-          />
-        </button>
-      </div>
+      </template>
+      <number-actions
+        v-if="numberField && !otherHeater(numberField.heater || '')"
+        :field="numberField"
+      />
     </div>
     <button
       type="button"
@@ -134,28 +143,32 @@
       title="Other temperatures"
       :summary="`${otherTemperatures.length} sensors`"
     >
-      <div
-        v-for="sensor in otherTemperatures"
-        :key="sensor.name"
-        class="crow"
-      >
-        <span class="crow__name">{{ sensor.prettyName || sensor.name }}</span>
-        <number-field
-          v-if="otherHeater(sensor.name)"
-          :key="panelTarget"
-          :command-context="numberContext"
-          :heater="sensor.name"
-          :value="sensor.target"
-          unit="°C"
-          :min="0"
-          :max="sensor.maxTemp ?? 300"
-          :label="`${sensor.prettyName || sensor.name} target`"
-          :disabled="!ready"
-          @change="setHeater(otherHeater(sensor.name), $event)"
+      <template v-for="sensor in otherTemperatures">
+        <div
+          :key="sensor.name"
+          class="crow"
+        >
+          <span class="crow__name">{{ sensor.prettyName || sensor.name }}</span>
+          <number-field
+            v-if="otherHeater(sensor.name)"
+            :key="panelTarget"
+            :command-context="numberContext"
+            :heater="sensor.name"
+            :value="sensor.target"
+            unit="°C"
+            :label="`${sensor.prettyName || sensor.name} target`"
+            :disabled="!ready"
+            @change="setHeater(otherHeater(sensor.name), $event)"
+          />
+          <heater-sparkline :series="sensor.key || sensor.name" />
+          <b class="crow__value heat__other-now">{{ otherReading(sensor) }}</b>
+        </div>
+        <number-actions
+          v-if="numberField && numberField.heater === sensor.name"
+          :key="'actions-' + sensor.name"
+          :field="numberField"
         />
-        <heater-sparkline :series="sensor.key || sensor.name" />
-        <b class="crow__value heat__other-now">{{ otherReading(sensor) }}</b>
-      </div>
+      </template>
     </control-task-fold>
   </control-card>
 </template>
@@ -172,6 +185,7 @@ import type { Heater, Sensor } from '@/store/printer/types'
 import ControlTaskFold from './ControlTaskFold.vue'
 import ControlCard from './ControlCard.vue'
 import NumberField from './NumberField.vue'
+import NumberActions from './NumberActions.vue'
 import HeaterSparkline from './HeaterSparkline.vue'
 const AddMaterialDialog = () => import('@/components/settings/presets/AddMaterialDialog.vue')
 
@@ -186,7 +200,7 @@ interface Stepper {
 /**
  * Materials, nudges and exact targets share one panel at every width.
  */
-@Component({ components: { ControlCard, NumberField, ControlTaskFold, AddMaterialDialog, HeaterSparkline } })
+@Component({ components: { ControlCard, NumberField, NumberActions, ControlTaskFold, AddMaterialDialog, HeaterSparkline } })
 export default class ControlHeat extends Mixins(ControlMixin) {
   @Prop({ type: Boolean })
   readonly phone?: boolean
@@ -305,9 +319,10 @@ export default class ControlHeat extends Mixins(ControlMixin) {
     font-size: 13px;
   }
 
+  // In a narrow card the graph gives way, not the last button.
   .heat__steppers {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -330,6 +345,7 @@ export default class ControlHeat extends Mixins(ControlMixin) {
   }
 
   .heat__reading { display: flex; align-items: center; gap: 8px; }
+  .heat__reading .spark { flex: 0 1 64px; min-width: 0; }
 
   // Larger and bolder, in the normal text colour (Jack: "more pronounced, but don't colour them").
   .heat__now {
@@ -353,6 +369,7 @@ export default class ControlHeat extends Mixins(ControlMixin) {
   .heat__step {
     display: inline-flex;
     align-items: center;
+    flex: none;
     justify-content: center;
     width: 32px;
     height: 32px;
@@ -434,13 +451,6 @@ export default class ControlHeat extends Mixins(ControlMixin) {
     margin: 4px 0 0;
     color: var(--m3d-text-subtle);
     font-size: 12px;
-  }
-
-  // On a phone the graph gives way, not the last button.
-  @media (max-width: 480px) {
-    .heat__steppers { grid-template-columns: minmax(0, 1fr); }
-    .heat__reading .spark { flex: 0 1 64px; min-width: 0; }
-    .heat__step { flex: none; }
   }
 
   @supports (-webkit-touch-callout: none) {
