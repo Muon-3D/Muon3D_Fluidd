@@ -2,6 +2,8 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from './typed-commands'
 import { cloudState } from '@/services/muon-cloud/state'
 import ToolheadMixin from './toolhead'
+import type NumberField from '@/components/control/NumberField.vue'
+import type { HistoryItem } from '@/store/history/types'
 import type { TemperaturePreset } from '@/store/config/types'
 import type { Fan, Heater, Led, OutputPin, Sensor } from '@/store/printer/types'
 import {
@@ -91,6 +93,14 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
 
   get panelTarget (): string {
     return `${this.commandTarget}|${cloudState.account?.id ?? ''}`
+  }
+
+  /** Give command fields access to live controls, including before the next render. */
+  get numberContext () { return this }
+  numberField: NumberField | null = null
+
+  jobIdFor (file: string) {
+    return this.$store.state.history?.jobs?.find((j: HistoryItem) => j.status === 'in_progress' && j.filename === file)?.job_id
   }
 
   get controlLock (): string {
@@ -462,6 +472,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       const ok = await this.$confirm('The printer is busy. With the heaters off, what it is doing now will most likely fail.', {
         title: 'Turn the heaters off?',
         buttonTrueText: 'Turn them off',
+        stopOrCool: true,
         buttonFalseText: 'Leave them on',
         danger: true
       })

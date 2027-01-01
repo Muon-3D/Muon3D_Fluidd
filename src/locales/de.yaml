@@ -23,6 +23,13 @@ app:
     title: "{name} ist von hier aus nicht erreichbar."
     hotspot: "Der Drucker ist möglicherweise mit einem Hotspot verbunden, den dieses Gerät nicht nutzt."
     help: "Verbinde dieses Gerät mit demselben WLAN wie den Drucker. Oder wähle auf dem Druckerdisplay das WLAN dieses Geräts aus. Oder verknüpfe den Drucker mit deinem Konto, um ihn von überall aus zu öffnen."
+  number_field:
+    changed: "Nicht gesendet: Der Druckerstatus hat sich geändert."
+    pending: "nicht gesendet"
+    send: "Senden"
+    discard: "Eingabe verwerfen"
+    now: "jetzt"
+    target: "Sollwert"
   heater_state:
     unknown: "Unbekannt"
     noPlate: "Keine Platte"

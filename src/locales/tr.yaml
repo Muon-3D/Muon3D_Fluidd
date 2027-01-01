@@ -23,6 +23,13 @@ app:
     title: "{name} adlı yazıcıya buradan erişilemiyor."
     hotspot: "Yazıcı, bu cihazın bağlı olmadığı bir erişim noktasına bağlı olabilir."
     help: "Bu cihazı yazıcıyla aynı Wi-Fi ağına bağlayın. Veya yazıcının ekranında bu cihazın Wi-Fi ağını seçin. Yazıcıyı her yerden açabilmek için hesabınıza da bağlayabilirsiniz."
+  number_field:
+    changed: "Gönderilmedi: yazıcı durumu değişti."
+    pending: "gönderilmedi"
+    send: "Gönder"
+    discard: "Taslağı sil"
+    now: "şimdi"
+    target: "Hedef"
   heater_state:
     unknown: "Bilinmiyor"
     noPlate: "Plaka yok"

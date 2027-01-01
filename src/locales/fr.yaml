@@ -23,6 +23,13 @@ app:
     title: "{name} est inaccessible d’ici."
     hotspot: "L’imprimante utilise peut-être un partage de connexion auquel cet appareil n’est pas connecté."
     help: "Connectez cet appareil au même réseau Wi-Fi que l’imprimante. Ou choisissez le Wi-Fi de cet appareil sur l’écran de l’imprimante. Ou associez l’imprimante à votre compte pour y accéder de partout."
+  number_field:
+    changed: "Non envoyé : l’état de l’imprimante a changé."
+    pending: "non envoyé"
+    send: "Envoyer"
+    discard: "Annuler la saisie"
+    now: "actuel"
+    target: "Cible"
   heater_state:
     unknown: "Inconnue"
     noPlate: "Sans plateau"

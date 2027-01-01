@@ -23,6 +23,7 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { overTheRadio } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
 import { carriesSecret, plainAddress } from '@/services/printer-credentials'
+import { numberDrafts } from '@/services/control/number-drafts'
 import { noteSocketRequest } from '@/services/print-start/interrupt'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import { EventBus } from '@/eventBus'
@@ -691,6 +692,13 @@ export class WebSocketClient {
       const response = new Promise<unknown>(resolve => { request.resolve = resolve })
       this.requests.push(request)
       this.connection.send(JSON.stringify(packet))
+      if (numberDrafts.active && (ACTS.test(method) || method === 'printer.emergency_stop')) {
+        // After everything this press still sends: a stop goes other ways too. Nothing here can reach the request.
+        const draft = numberDrafts.active
+        queueMicrotask(() => {
+          try { if (numberDrafts.active === draft) draft.refuse() } catch (error) { consola.error(error) }
+        })
+      }
       return response
     } else {
       consola.debug(`${this.logPrefix} Not ready, or closed.`, method, options, this.connection?.readyState)

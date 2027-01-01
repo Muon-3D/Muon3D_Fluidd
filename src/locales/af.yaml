@@ -23,6 +23,13 @@ app:
     title: "{name} kan nie van hier af bereik word nie."
     hotspot: "Die drukker is dalk aan ’n warmkol gekoppel waarby dié toestel nie aangesluit het nie."
     help: "Koppel dié toestel aan dieselfde Wi-Fi as die drukker. Of kies dié toestel se Wi-Fi op die drukker se skerm. Of koppel die drukker aan jou rekening om dit van enige plek af oop te maak."
+  number_field:
+    changed: "Nie gestuur nie: die drukker het verander."
+    pending: "nie gestuur nie"
+    send: "Stuur"
+    discard: "Gooi konsep weg"
+    now: "nou"
+    target: "Teiken"
   heater_state:
     unknown: "Onbekend"
     noPlate: "Geen plaat"

@@ -153,7 +153,7 @@ RESTORE_GCODE_STATE NAME=_ui_retract`
   async cancelPrint () {
     const result = await this.$confirm(
       "The print stops and can't be picked up again. What has printed stays on the plate: take it off before the next print.",
-      { title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true }
+      { title: 'Cancel this print?', buttonTrueText: 'Cancel the print', stopOrCool: true, buttonFalseText: 'Keep printing', danger: true }
     )
 
     if (result) {
