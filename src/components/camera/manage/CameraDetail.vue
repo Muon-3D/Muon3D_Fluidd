@@ -618,4 +618,8 @@ export default class CameraDetail extends Vue {
       font-size: 12px;
     }
   }
+
+  @supports (-webkit-touch-callout: none) {
+    .cdet__field--num { width: 84px; }
+  }
 </style>

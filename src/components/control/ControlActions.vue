@@ -72,7 +72,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
-import { leadLater } from '@/services/system/press'
+import { leadLater } from '@/services/system/lead-later'
 
 /** Cool down up front on a phone, and the restarts; homing and Motors off are in the Move tile. */
 @Component({})

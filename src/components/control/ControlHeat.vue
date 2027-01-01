@@ -430,4 +430,15 @@ export default class ControlHeat extends Mixins(ControlMixin) {
     color: var(--m3d-text-subtle);
     font-size: 12px;
   }
+
+  // On a phone the graph gives way, not the last button.
+  @media (max-width: 480px) {
+    .heat__steppers { grid-template-columns: minmax(0, 1fr); }
+    .heat__reading .spark { flex: 0 1 64px; min-width: 0; }
+    .heat__step { flex: none; }
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    .heat__stepper ::v-deep .numfield input { width: 60px; }
+  }
 </style>

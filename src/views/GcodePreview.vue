@@ -937,4 +937,8 @@ export default class GcodePreviewPage extends Mixins(JobsMixin, BrowserMixin) {
       height: 52svh;
     }
   }
+
+  @supports (-webkit-touch-callout: none) {
+    .prev__num input { width: 76px; }
+  }
 </style>

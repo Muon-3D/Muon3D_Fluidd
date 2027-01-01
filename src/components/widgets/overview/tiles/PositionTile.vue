@@ -185,4 +185,8 @@ export default class PositionTile extends Mixins(OverviewTileMixin) {
   .po__input { margin: 0 -2px; padding: 2px; width: calc(100% + 4px); }
   .po__nohome { font-size: 10.5px; }
 }
+
+@supports (-webkit-touch-callout: none) {
+  .po__xyz:has(.po__axis--edit) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr)); }
+}
 </style>

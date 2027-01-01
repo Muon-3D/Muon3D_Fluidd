@@ -188,4 +188,8 @@ export default class NumberField extends Vue {
     color: var(--m3d-text);
     font-size: 11px;
   }
+
+  @supports (-webkit-touch-callout: none) {
+    .numfield input { width: 70px; }
+  }
 </style>
