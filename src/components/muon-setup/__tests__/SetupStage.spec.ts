@@ -1,0 +1,141 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+import SetupStage from '../SetupStage.vue'
+
+const play = vi.fn()
+const pause = vi.fn()
+const show = (view = 'find') => mount(SetupStage, { propsData: { view }, mocks: { $t: String } })
+let stage: ReturnType<typeof show>
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(play.mockResolvedValue(undefined))
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(pause)
+})
+afterEach(() => {
+  stage.destroy()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+async function go (view: string) {
+  await stage.setProps({ view })
+  await vi.advanceTimersByTimeAsync(0)
+}
+
+describe('set-up stage', () => {
+  it('starts with just the current picture and the next muted film', () => {
+    stage = show()
+    expect(stage.attributes('aria-hidden')).toBe('true')
+    expect(stage.findAll('img')).toHaveLength(1)
+    expect(stage.findAll('video')).toHaveLength(1)
+    expect(stage.find('img').attributes('src')).toMatch(/find\.avif$/)
+    expect(stage.find('video').attributes('poster')).toEqual(stage.find('img').attributes('src'))
+    expect(stage.find('video').attributes('src')).toMatch(/find-search\.mp4$/)
+    expect(play).not.toHaveBeenCalled()
+  })
+
+  it('shows the destination immediately when refused', async () => {
+    play.mockRejectedValueOnce(new Error())
+    stage = show()
+    await go('search')
+    expect(stage.find('img').classes()).not.toContain('concealed')
+    expect(stage.find('img').attributes('src')).toMatch(/search\.avif$/)
+    expect(stage.find('video').attributes('src')).toMatch(/search-found\.mp4$/)
+  })
+
+  it.each(['pending', 'stalled'])('abandons a %s film by 900ms', async kind => {
+    if (kind === 'pending') play.mockReturnValueOnce(new Promise(() => {}))
+    stage = show()
+    await go('search')
+    await vi.advanceTimersByTimeAsync(899)
+    expect(stage.find('img').classes()).toContain('concealed')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stage.find('img').classes()).not.toContain('concealed')
+    expect(pause).toHaveBeenCalled()
+  })
+
+  it('interrupts travel and ignores the old play rejection', async () => {
+    let fail!: () => void
+    play.mockReturnValueOnce(new Promise((resolve, reject) => { fail = reject }))
+    stage = show()
+    await go('search')
+    await go('found')
+    fail()
+    await Vue.nextTick()
+    expect(pause).toHaveBeenCalled()
+    expect(stage.find('video').attributes('src')).toMatch(/search-found\.mp4$/)
+    expect(stage.find('img').classes()).toContain('concealed')
+    await stage.find('video').trigger('ended')
+    expect(stage.find('img').classes()).not.toContain('concealed')
+    expect(stage.find('img').attributes('src')).toMatch(/found\.avif$/)
+  })
+
+  it('moves the display with playback and wakes it during the finish', async () => {
+    stage = show('account')
+    await go('ready')
+    const display = stage.find('.display').element as HTMLElement
+    expect(display.style.opacity).toBe('0')
+    const start = display.style.transform
+    const video = stage.find('video').element as HTMLVideoElement
+    video.currentTime = 3.05
+    await vi.advanceTimersByTimeAsync(30)
+    expect(display.style.transform).not.toBe(start)
+    expect(Number(display.style.opacity)).toBeCloseTo(0.5)
+    await stage.find('video').trigger('ended')
+    expect(display.style.opacity).toBe('1')
+    expect(stage.find('video').exists()).toBe(false)
+  })
+
+  it('waits for the camera before tracing the ring, and retracts it for the region', async () => {
+    stage = show('pass')
+    await stage.setProps({ view: 'join', line: 0.74 })
+    await vi.advanceTimersByTimeAsync(0)
+    const line = () => (stage.find('.ring path:last-child').element as SVGElement).style.strokeDashoffset
+    expect(stage.find('.ring').classes()).toContain('concealed')
+    expect(line()).toBe('100')
+    await stage.find('video').trigger('ended')
+    expect(line()).toBe('26')
+    await stage.setProps({ view: 'joined', line: 1 })
+    await vi.advanceTimersByTimeAsync(0)
+    await stage.find('video').trigger('ended')
+    expect(line()).toBe('0')
+    await stage.setProps({ view: 'region', line: 0 })
+    await vi.advanceTimersByTimeAsync(900)
+    expect(line()).toBe('100')
+  })
+
+  it('repeats the waves only while searching', async () => {
+    stage = show('search')
+    await stage.setProps({ waves: true })
+    await vi.advanceTimersByTimeAsync(3300)
+    expect(play).toHaveBeenCalledTimes(2)
+    await stage.setProps({ waves: false })
+    await vi.advanceTimersByTimeAsync(3300)
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(stage.find('.wave').exists()).toBe(false)
+  })
+
+  it('omits video, waves and dissolves for reduced motion', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    stage = show()
+    await stage.setProps({ waves: true })
+    await go('search')
+    await go('find')
+    expect(stage.find('video').exists()).toBe(false)
+    expect(stage.findAll('img')).toHaveLength(1)
+    expect(play).not.toHaveBeenCalled()
+  })
+
+  it.each(['find', 'many'])('dissolves from search to %s without playing backwards', async view => {
+    stage = show('search')
+    await go(view)
+    expect(stage.find('.outgoing').attributes('src')).toMatch(/search\.avif$/)
+    await vi.advanceTimersByTimeAsync(900)
+    expect(stage.findAll('img')).toHaveLength(1)
+    expect(play).not.toHaveBeenCalled()
+  })
+})

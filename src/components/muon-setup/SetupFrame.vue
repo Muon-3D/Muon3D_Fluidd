@@ -1,0 +1,415 @@
+<template>
+  <div
+    class="setup-frame"
+    :class="{ light, wide: characters, ready: view === 'ready', finishing }"
+    :style="{ '--panel': panel + 'px' }"
+    @click.capture="skip"
+  >
+    <setup-stage
+      ref="stage"
+      v-bind="$attrs"
+      :view="view"
+      :characters="characters"
+      :panel="panel"
+      :light="light"
+      @finishing="finishing = $event"
+    />
+    <header>
+      <span>{{ $t(prefix + 'product') }}</span>
+      <button
+        type="button"
+        :aria-label="$t(prefix + 'close').toString()"
+        @click="$emit('close')"
+      >
+        <svg
+          width="16"
+          height="16"
+          aria-hidden="true"
+        >
+          <path
+            d="M3 3l10 10M3 13L13 3"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+        </svg>
+      </button>
+    </header>
+    <main
+      ref="panel"
+      aria-live="polite"
+    >
+      <div
+        :key="state"
+        class="copy"
+      >
+        <slot name="eyebrow" />
+        <h1
+          ref="heading"
+          tabindex="-1"
+        >
+          <slot name="title" />
+        </h1>
+        <div
+          v-if="$slots.sub"
+          class="sub"
+        >
+          <slot name="sub" />
+        </div>
+        <slot name="body">
+          <setup-characters
+            v-if="characters"
+            :characters="characters"
+          />
+        </slot>
+      </div>
+      <footer
+        v-if="$slots.main || $slots.quiet || $slots.links"
+        :key="'actions-' + state"
+      >
+        <div class="actions">
+          <div
+            v-if="$slots.main"
+            ref="primary"
+            class="setup-primary"
+          >
+            <slot name="main" />
+          </div>
+          <slot name="quiet" />
+        </div>
+        <div
+          v-if="$slots.links"
+          class="links"
+        >
+          <slot name="links" />
+        </div>
+      </footer>
+    </main>
+    <div
+      class="progress"
+      role="progressbar"
+      :aria-label="$t(prefix + 'progress.' + steps[step]).toString()"
+      aria-valuemin="1"
+      :aria-valuemax="steps.length"
+      :aria-valuenow="step + 1"
+    >
+      <span
+        v-for="(key, i) in steps"
+        :key="key"
+        :class="{ done: i <= step, current: i === step }"
+      >
+        {{ $t(prefix + 'progress.' + key) }}
+      </span>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import SetupCharacters from './SetupCharacters.vue'
+import SetupStage from './SetupStage.vue'
+import type { View } from './stage'
+
+@Component({ inheritAttrs: false, components: { SetupCharacters, SetupStage } })
+export default class SetupFrame extends Vue {
+  @Prop({ type: String, required: true }) readonly view!: View
+  @Prop(String) readonly screen?: string
+  @Prop({ type: String, default: null }) readonly characters!: string | null
+  @Prop({ type: Number, default: 0 }) readonly step!: number
+  @Prop(Boolean) readonly light!: boolean
+
+  readonly prefix = 'app.muon.setup.'
+  readonly steps = ['find', 'yours', 'wifi', 'name', 'account', 'ready']
+  panel = 0
+  finishing = false
+  private observer?: ResizeObserver
+
+  get state () { return this.screen || this.view }
+
+  mounted () {
+    this.measure()
+    if (typeof ResizeObserver !== 'undefined') {
+      this.observer = new ResizeObserver(this.measure)
+      this.observer.observe(this.$refs.panel as HTMLElement)
+    }
+    document.addEventListener('keydown', this.key)
+  }
+
+  measure () {
+    this.panel = (this.$refs.panel as HTMLElement).offsetHeight
+  }
+
+  @Watch('state')
+  focus () {
+    this.finishing = false
+    this.$nextTick(() => {
+      this.measure()
+      const heading = this.$refs.heading as HTMLElement
+      heading.focus({ preventScroll: true })
+    })
+  }
+
+  skip () {
+    (this.$refs.stage as SetupStage).skip()
+  }
+
+  key (event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      this.skip()
+      this.$emit('close')
+    } else if (event.key === 'Enter') {
+      if (event.target instanceof Element && event.target.closest('button, a, textarea, select, [contenteditable]')) return
+      const button = (this.$refs.primary as HTMLElement | undefined)?.querySelector<HTMLElement>('button, a')
+      if (button) {
+        event.preventDefault()
+        button.click()
+      }
+    }
+  }
+
+  beforeDestroy () {
+    this.observer?.disconnect()
+    document.removeEventListener('keydown', this.key)
+  }
+}
+</script>
+
+<style>
+.setup-frame {
+  --ink: #f4f6f6;
+  --muted: #8d999b;
+  --field: #ffffff11;
+  --line: #ffffff21;
+  --accent: #80d6d1;
+  --on-accent: #04110f;
+  --warning: #ffb86b;
+  --travel: cubic-bezier(.62,0,.18,1);
+  --arrival: cubic-bezier(.16,1,.3,1);
+  --fade-start: calc(100% - var(--panel) - 40px);
+  --fade-end: calc(100% - var(--panel) + 12px);
+  position: fixed;
+  inset: 0;
+  background: #07090a;
+  color: var(--ink);
+  font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+.setup-frame *, .setup-frame *::before, .setup-frame *::after { box-sizing: border-box; }
+.setup-frame button {
+  cursor: pointer;
+  line-height: 1.3;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  color: inherit;
+  border: none;
+  background: none;
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  transition: transform .35s var(--arrival);
+}
+.setup-frame button:disabled { opacity: .5; cursor: default; }
+.setup-frame button:active { transform: scale(.97); }
+.setup-frame :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.setup-frame h1:focus { outline: none; }
+.setup-frame header {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 20px;
+  z-index: 1;
+  pointer-events: none;
+  font: .75rem 'Krona One', sans-serif;
+  letter-spacing: .04em;
+}
+.setup-frame header button {
+  display: grid;
+  padding: 0;
+  place-items: center;
+  pointer-events: auto;
+  background: var(--field);
+  color: var(--muted);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+.setup-frame main {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 184px);
+  padding: 0 24px max(30px, env(safe-area-inset-bottom));
+  text-align: center;
+}
+.setup-frame.light main {
+  --ink: #0f1719;
+  --muted: #586467;
+  --field: #e9eded;
+  --line: #0f171924;
+  --accent: #1e7f79;
+  --on-accent: white;
+  --warning: #a54a08;
+  color: var(--ink);
+  background: #f6f7f7;
+  border-radius: 28px 28px 0 0;
+  padding-top: 24px;
+}
+.setup-frame .copy, .setup-frame footer {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.setup-frame .copy { min-height: 0; }
+.setup-frame h1 {
+  color: inherit;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -.026em;
+  text-wrap: balance;
+  margin: 0;
+}
+.setup-frame .sub { font-size: 1rem; line-height: 1.45; color: var(--muted); margin-top: 10px; text-wrap: pretty; }
+.setup-frame footer { flex-shrink: 0; max-height: 48vh; margin-top: 22px; }
+.setup-frame .actions { display: flex; flex-direction: column; gap: 4px; }
+.setup-frame .actions > * { min-width: 0; max-width: 100%; }
+.setup-frame .actions button { min-height: 44px; padding: 5px 6px; color: var(--muted); font-weight: 500; }
+.setup-frame .setup-primary button, .setup-frame .actions button.setup-secondary {
+  min-height: 54px;
+  padding: 8px 30px;
+  width: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  font-size: 1.0625rem;
+}
+.setup-frame .actions button.setup-secondary { background: var(--field); color: var(--ink); }
+.setup-frame .links { color: var(--muted); font-size: .875rem; margin-top: 12px; }
+.setup-frame .links button { min-height: 32px; font-size: inherit; color: var(--accent); }
+.setup-frame.ready h1 { font-size: 4.25rem; line-height: 1; letter-spacing: -.045em; }
+.setup-frame.light.ready h1 { font-size: 3.75rem; }
+.setup-frame .progress {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  left: 0;
+  right: 0;
+  top: 70px;
+  gap: 5px;
+  pointer-events: none;
+}
+.setup-frame .progress span {
+  width: 22px;
+  border-top: 2px solid var(--line);
+  font-size: 0;
+  text-align: center;
+  color: var(--muted);
+  position: relative;
+}
+.setup-frame .progress span::after {
+  content: '';
+  position: absolute;
+  inset: -2px auto auto 0;
+  height: 2px;
+  background: var(--accent);
+  width: 0;
+  transition: width 1.1s var(--travel);
+}
+.setup-frame .progress .done::after { width: 100%; }
+.setup-frame .progress .current { color: var(--ink); }
+@media (max-height: 699px) {
+  .setup-frame header { padding: 12px 18px; }
+  .setup-frame .progress { top: 56px; }
+  .setup-frame main { padding: 0 20px max(16px, env(safe-area-inset-bottom)); max-height: calc(100% - min(150px, 25vh)); }
+  .setup-frame .sub { margin-top: 6px; font-size: .875rem; }
+  .setup-frame footer { margin-top: 12px; }
+  .setup-frame .setup-primary button { min-height: 48px; }
+}
+@media (max-height: 699px), (max-width: 340px) {
+  .setup-frame h1 { font-size: 1.6875rem; }
+}
+@media (max-width: 340px) {
+  .setup-frame main { padding-left: 16px; padding-right: 16px; }
+}
+@media (min-width: 900px) and (orientation: landscape) {
+  .setup-frame header { padding: 34px 44px; font-size: .875rem; }
+  .setup-frame header button { width: 40px; height: 40px; }
+  .setup-frame main {
+    inset: 50% clamp(24px, 7vw, 200px) auto auto;
+    transform: translateY(-50%);
+    width: clamp(360px, 33vw, 560px);
+    max-height: calc(100% - 170px);
+    text-align: left;
+    padding: 0;
+  }
+  .setup-frame.wide main { right: 4.1667vw; width: min(45.8333vw, 660px); }
+  .setup-frame h1 { font-size: clamp(2.5rem, 3.62vw, 3.25rem); letter-spacing: -.032em; }
+  .setup-frame .sub { font-size: 1.1875rem; margin-top: 16px; }
+  .setup-frame footer { margin-top: 36px; }
+  .setup-frame .actions { flex-flow: row wrap; align-items: center; gap: 12px; }
+  .setup-frame .actions button.setup-secondary { width: auto; }
+  .setup-frame .links { margin-top: 18px; }
+  .setup-frame .progress { inset: auto 44px 30px; gap: 8px; }
+  .setup-frame .progress span { width: 96px; padding-top: 11px; font-size: .75rem; }
+  .setup-frame.light header button { background: #7f7f7f38; color: #586467; }
+  .setup-frame.light main {
+    inset: 16px 16px 16px auto;
+    width: min(calc(42.36vw - 16px), 680px);
+    min-width: 400px;
+    max-height: none;
+    transform: none;
+    padding: 68px min(3.61vw, 52px);
+    justify-content: center;
+    border-radius: 30px;
+  }
+  .setup-frame.light .progress { right: max(42.36vw, 416px); }
+  .setup-frame.light.wide main { width: calc(48.611vw - 16px); padding-inline: min(2.78vw, 40px); }
+  .setup-frame.light.wide .progress { right: 50%; }
+  .setup-frame.ready main {
+    inset: auto 16px 74px;
+    width: auto;
+    transform: none;
+    text-align: center;
+    max-height: 55%;
+  }
+  .setup-frame.ready h1 { font-size: 7rem; }
+  .setup-frame.ready .sub { font-size: 1.5rem; margin-top: 6px; }
+  .setup-frame.ready footer, .setup-frame.wide footer { margin-top: 28px; }
+  .setup-frame.ready .actions { justify-content: center; gap: 22px; }
+  .setup-frame.light.ready main { bottom: 16px; min-height: 37.33%; padding: 20px; }
+  .setup-frame.light.ready h1 { font-size: 7rem; }
+  .setup-frame.light.ready .progress { inset: 44px 14% auto; }
+  .setup-frame.light.ready header button { color: #8d999b; }
+}
+@media (min-width: 900px) and (orientation: landscape) and (max-height: 520px) {
+  .setup-frame header { padding: 12px 24px; }
+  .setup-frame main { max-height: calc(100% - 120px); }
+  .setup-frame.light main { padding-block: 44px 24px; }
+  .setup-frame .progress { bottom: 16px; }
+  .setup-frame .progress span { font-size: 0; padding: 0; }
+  .setup-frame footer { max-height: 40vh; margin-top: 10px; }
+}
+@media (max-height: 420px) {
+  .setup-frame main { padding-bottom: 10px; }
+  .setup-frame.light:not(.ready) main { padding-top: 12px; }
+  .setup-frame footer { max-height: 38vh; margin-top: 8px; }
+}
+.setup-frame .copy > :not(.characters), .setup-frame footer { animation: setup-arrive .9s var(--arrival) both; }
+.setup-frame .copy > :nth-child(2) { animation-delay: .07s; }
+.setup-frame .copy > :nth-child(3), .setup-frame footer { animation-delay: .14s; }
+.setup-frame.finishing .copy h1 { animation: setup-name 1.6s var(--arrival) 2.7s both; }
+.setup-frame.finishing .copy > :not(h1) { animation-delay: 3.2s; animation-duration: 1.1s; }
+@keyframes setup-arrive { from { opacity: 0; transform: translateY(16px); filter: blur(7px); } }
+@keyframes setup-name { from { opacity: 0; letter-spacing: .06em; filter: blur(16px); } }
+@media (prefers-reduced-motion: reduce) {
+  .setup-frame *, .setup-frame *::after { animation: none !important; transition: none !important; }
+}
+</style>
