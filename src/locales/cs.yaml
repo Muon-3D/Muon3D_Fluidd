@@ -23,6 +23,13 @@ app:
     title: "Tiskárna {name} není odsud dostupná."
     hotspot: "Možná je připojená k hotspotu, ke kterému toto zařízení připojené není."
     help: "Připojte toto zařízení ke stejné Wi-Fi jako tiskárnu. Nebo na displeji tiskárny vyberte Wi-Fi tohoto zařízení. Nebo tiskárnu propojte se svým účtem a otevřete ji odkudkoli."
+  number_field:
+    changed: "Neodesláno: stav tiskárny se změnil."
+    pending: "neodesláno"
+    send: "Odeslat"
+    discard: "Zahodit změnu"
+    now: "nyní"
+    target: "Cíl"
   heater_state:
     unknown: "Neznámá"
     noPlate: "Bez podložky"

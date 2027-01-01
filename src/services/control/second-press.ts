@@ -31,7 +31,7 @@ const LATER_MS = 2500
 
 type Place = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
 
-const inPlace = (event: MouseEvent, { left, right, top, bottom }: Place) =>
+export const inPlace = (event: MouseEvent | Touch, { left, right, top, bottom }: Place) =>
   event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom
 
 const near = (event: MouseEvent, { x, y }: { x: number, y: number }) => Math.hypot(event.clientX - x, event.clientY - y) <= DOUBLE_CLICK_PX

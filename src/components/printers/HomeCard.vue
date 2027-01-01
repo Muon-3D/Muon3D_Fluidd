@@ -555,7 +555,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       return view.control(async () => {
         if (entry.active) return view.cancelPrint()
         const confirmed = await view.$confirm(`Stop the print on ${tile.name}? This cannot be undone.`, {
-          title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true
+          title: 'Cancel this print?', buttonTrueText: 'Cancel the print', stopOrCool: true, buttonFalseText: 'Keep printing', danger: true
         })
         if (!confirmed) return
         // A role may change while the confirmation is open.

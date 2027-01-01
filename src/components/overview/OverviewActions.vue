@@ -9,6 +9,7 @@
         class="ov-actions__btn"
         :disabled="!klippyReady"
         data-tid="overview-pause"
+        :data-stop-or-cool="printerPaused ? undefined : ''"
         @click="printerPaused ? resumePrint() : pausePrint()"
       >
         <v-icon small>
