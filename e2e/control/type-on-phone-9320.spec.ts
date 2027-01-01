@@ -6,6 +6,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
+import { checkKeyName, checkMaskedKey, checkPhoneField } from './wifi-field'
 
 const K = 'abcdefghijklmnopqrstuv'
 const P = 'f'.repeat(64)
@@ -93,15 +94,22 @@ test('a keyboard with no max_len caps at 128', async ({ page }) => {
   await expect(input(page)).toHaveValue('x'.repeat(128))
 })
 
+test('a Wi-Fi key sent to the panel fits on a phone', async ({ page }) => {
+  await fakePrinter(page, kb({ kind: 'password', label: 'Wi-Fi password' }))
+  await open(page)
+  await checkPhoneField(page, input(page))
+})
+
 test('a password is masked, with a show toggle, and the text is never stored', async ({ page }) => {
   const fake = await fakePrinter(page, kb({ kind: 'password', label: 'Wi-Fi password', title: 'Join HomeWiFi', max_len: 63 }))
   await open(page)
-  await expect(input(page)).toHaveAttribute('type', 'password')
+  await checkMaskedKey(input(page))
   await input(page).fill('hunter2hunter2')
   await page.getByTestId('type-eye').click()
-  await expect(input(page)).toHaveAttribute('type', 'text')
+  await expect(page.getByTestId('type-eye')).toHaveAttribute('aria-pressed', 'true')
+  await checkKeyName(input(page), 'shown')
   await page.getByTestId('type-eye').click()
-  await expect(input(page)).toHaveAttribute('type', 'password')
+  await checkMaskedKey(input(page))
   await expect.poll(() => fake.calls.at(-1)?.params.text).toBe('hunter2hunter2')
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))
   expect(stored).not.toContain('hunter2')

@@ -5,6 +5,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
+import { checkPhoneField } from './wifi-field'
 import { setupPrinter, WRONG_PASSWORD } from './setup-printer'
 
 const card = (page: Page) => page.locator('.setup-step')
@@ -22,12 +23,33 @@ async function startSetup (page: Page) {
 
 async function joinHome (page: Page, password: string) {
   await page.getByTestId('wifi-HomeWiFi').click()
-  await page.getByTestId('wifi-password').fill(password)
+  await page.getByTestId('wifi-key').fill(password)
   // One Connect, under the password field: no second one in the footer.
   await expect(page.getByTestId('wifi-connect')).toHaveCount(1)
-  await expect(page.locator('form').getByTestId('wifi-connect')).toBeVisible()
+  await expect(page.locator('.muon-setup-steps__join').getByTestId('wifi-connect')).toBeVisible()
   await page.getByTestId('wifi-connect').click()
 }
+
+test('the Wi-Fi key and Connect each have a row on phones', async ({ page }) => {
+  await startSetup(page)
+  await page.getByTestId('wifi-HomeWiFi').click()
+  const key = page.getByTestId('wifi-key')
+  await page.setViewportSize({ width: 360, height: 640 })
+  await expect(page.getByText('The password of your Wi-Fi.', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('wifi-connect')).toBeInViewport({ ratio: 1 })
+  await checkPhoneField(page, key, page.getByTestId('wifi-connect'))
+  const secret = 'example-join-key'
+  const messages: string[] = []
+  page.on('console', message => messages.push(message.text()))
+  page.on('pageerror', error => messages.push(error.message))
+  await key.fill(secret)
+  await key.press('Enter')
+  await expect(page.getByTestId('join-done')).toBeVisible()
+  expect(page.url()).not.toContain(secret)
+  expect(messages.join(' ')).not.toContain(secret)
+  const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
+  expect(stored).not.toContain(secret)
+})
 
 test('a new printer goes from Welcome to Finish, one step card at a time', async ({ page }, info) => {
   const printer = await startSetup(page)
@@ -35,7 +57,7 @@ test('a new printer goes from Welcome to Finish, one step card at a time', async
   // A list beside the card on a desktop; dots above it on a phone.
   await expect(page.getByTestId('step-network')).toBeVisible({ visible: !phone })
   await expect(page.getByTestId('step-dots')).toBeVisible({ visible: phone })
-  await expect(page.getByTestId('step-eyebrow')).toHaveText('Step 2 of 7')
+  await expect(page.getByTestId('step-eyebrow')).toHaveText('Step 2')
   // The printer first hears who is there. The language goes with the network, the first thing the person sets.
   expect(printer.posts.map(p => p.path)).toEqual(['driver', 'clock'])
 
@@ -80,7 +102,7 @@ test('a wrong password says so, and Try again reopens the same network', async (
   await expect(page.getByTestId('join-error')).toHaveText("HomeWiFi didn't accept that password.")
   await page.getByTestId('join-retry').click()
   await expect(title(page)).toHaveText('Choose Wi-Fi')
-  await expect(page.getByTestId('wifi-password')).toHaveValue('')
+  await expect(page.getByTestId('wifi-key')).toHaveValue('')
 })
 
 test('a short password is refused before anything is sent', async ({ page }) => {

@@ -62,7 +62,7 @@ beforeEach(() => {
   setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
 })
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('a write from a page that is not at the printer\'s own address', () => {
   it('says where the set-up is, not the printer\'s own sentence', async () => {
@@ -159,6 +159,212 @@ describe('S1 Start', () => {
 describe('S3 Wi-Fi', () => {
   beforeEach(() => { setupState.state = copy(networkPhone) })
 
+  it.each([
+    [0, '0 networks nearby'],
+    [1, '1 network nearby'],
+    [2, '2 networks nearby']
+  ] as const)('reports %i networks after scanning', async (count, expected) => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await wrapper.setData({ networks: euNetworks.networks.slice(0, count) })
+    expect(wrapper.text()).toContain(expected)
+    expect(tid(wrapper, 'wifi-none').exists()).toBe(count === 0)
+    wrapper.destroy()
+  })
+
+  it('keeps an unsent key masked through a lost state and a failed rescan', async () => {
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse', showPassword: true })
+    setupState.state = null
+    await flush(wrapper)
+    client.networks.mockResolvedValueOnce({ ok: false, networks: [] })
+    setupState.state = copy(networkPhone)
+    await flush(wrapper)
+    expect(wrapper.vm).toMatchObject({ selected: 'HomeWiFi', password: 'correct horse', showPassword: false })
+    expect(tid(wrapper, 'wifi-key').exists()).toBe(false)
+    expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
+    wrapper.destroy()
+  })
+
+  it.each([true, false])('starts a fresh scan for another printer and ignores the previous scan, with a gap: %s', async gap => {
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse' })
+    let reply!: (result: typeof euNetworks) => void
+    client.networks.mockReturnValueOnce(new Promise<typeof euNetworks>(resolve => { reply = resolve }))
+    const previous = wrapper.vm.scan(true)
+    if (gap) {
+      setupState.state = null
+      await flush(wrapper)
+    }
+    const other = copy(networkPhone)
+    other.printer.fingerprint = 'another'
+    client.networks.mockResolvedValueOnce({ ok: false, networks: [] })
+    setupState.state = other
+    await flush(wrapper)
+    expect(wrapper.vm.password).toBe('')
+    expect(wrapper.vm.selected).toBeNull()
+    expect(wrapper.vm.networks).toEqual([])
+    expect(tid(wrapper, 'wifi-scan-error').exists()).toBe(true)
+    reply(euNetworks)
+    await previous
+    expect(wrapper.vm.networks).toEqual([])
+    wrapper.destroy()
+  })
+
+  it.each(['background', 'disconnect'])('keeps the draft but hides the key on %s', async reason => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse', showPassword: true })
+    if (reason === 'background') {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+    } else setupState.disconnectedSince = Date.now()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.vm).toMatchObject({ password: 'correct horse', showPassword: false })
+    setupState.disconnectedSince = null
+    await tid(wrapper, 'wifi-BT-Hub-8JX2').trigger('click')
+    expect(wrapper.vm.password).toBe('')
+    wrapper.destroy()
+  })
+
+  it.each([true, false])('drops the draft if security changes, with a missed scan: %s', async gap => {
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse' })
+    if (gap) {
+      client.networks.mockResolvedValueOnce({ ...euNetworks, networks: [] })
+      await wrapper.vm.scan(true)
+    }
+    client.networks.mockResolvedValueOnce({ ...euNetworks, networks: [{ ...euNetworks.networks[0], security: 'open' }] })
+    await wrapper.vm.scan(true)
+    expect(wrapper.vm).toMatchObject({ password: '', selected: null })
+    wrapper.destroy()
+  })
+
+  it('keeps a typed key beyond ten minutes while reconnecting', async () => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    vi.useFakeTimers()
+    try {
+      await wrapper.setData({ password: 'correct horse' })
+      await vi.advanceTimersByTimeAsync(599000)
+      setupState.state = null
+      await wrapper.vm.$nextTick()
+      expect(wrapper.vm.password).toBe('correct horse')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(wrapper.vm.password).toBe('correct horse')
+    } finally {
+      vi.useRealTimers()
+      wrapper.destroy()
+    }
+  })
+
+  it('drops an unsent key when leaving the page in S0', async () => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse' })
+    setupState.state = null
+    await flush(wrapper)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(wrapper.vm.password).toBe('')
+    wrapper.destroy()
+  })
+
+  it('accepts Enter without submitting an account form', async () => {
+    vi.stubGlobal('CSS', { supports: () => true })
+    const { client, posts } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    const field = tid(wrapper, 'wifi-key')
+    expect(field.attributes('type')).toBe('password')
+    expect(field.attributes('label')).toBe('Wi-Fi key for HomeWiFi')
+    expect(field.attributes('aria-label')).toBe('Wi-Fi key for HomeWiFi, hidden')
+    expect(field.attributes('autocomplete')).toBe('off')
+    expect(field.attributes('name')).toBeUndefined()
+    expect(field.element.closest('form')).toBeNull()
+    await wrapper.setData({ password: 'correct horse' })
+    tid(wrapper, 'wifi-key').vm.$emit('keydown', new KeyboardEvent('keydown', { key: 'Enter' }))
+    await flush(wrapper)
+    expect(posts.map(p => p[0])).toEqual(['network'])
+    wrapper.destroy()
+  })
+
+  it('clears a revealed key when leaving Wi-Fi without joining', async () => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse', showPassword: true })
+    expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('text')
+    setupState.state = { ...copy(networkPhone), cursor: 'name' }
+    await flush(wrapper)
+    expect(wrapper.vm).toMatchObject({ password: '', showPassword: false })
+    wrapper.destroy()
+  })
+
+  it('offers the cable address even when the first Wi-Fi scan fails', async () => {
+    const { client } = fakeClient()
+    client.networks.mockResolvedValueOnce({ ok: false, networks: [], ethernet: { carrier: true, address: '192.0.2.1' } })
+    const wrapper = mount(client)
+    await flush(wrapper)
+    expect(tid(wrapper, 'wifi-scan-error').exists()).toBe(true)
+    expect(tid(wrapper, 'wifi-cable').exists()).toBe(true)
+    expect(wrapper.text()).toContain('192.0.2.1')
+    wrapper.destroy()
+  })
+
+  it.each(['missing', 'failed'])('hides the row until its network returns when a scan is %s', async result => {
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse', showPassword: true })
+    client.networks.mockResolvedValueOnce({ ...euNetworks, ok: result === 'missing', networks: [] })
+    await tid(wrapper, 'wifi-scan').trigger('click')
+    await flush(wrapper)
+    expect(tid(wrapper, 'wifi-HomeWiFi').exists()).toBe(false)
+    expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
+    expect(wrapper.vm.showPassword).toBe(false)
+    await wrapper.vm.scan(true)
+    await wrapper.vm.$nextTick()
+    expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')
+    expect(wrapper.vm.password).toBe('correct horse')
+    wrapper.destroy()
+  })
+
+  it('keeps the list, the row and the key when a scan gets no answer, or the router changes its protection', async () => {
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
+    await wrapper.setData({ password: 'correct horse' })
+    client.networks.mockRejectedValueOnce(new Error('Offline'))
+    await wrapper.vm.scan(true)
+    await flush(wrapper)
+    expect(tid(wrapper, 'wifi-scan-error').exists()).toBe(true)
+    expect(tid(wrapper, 'wifi-key').exists()).toBe(true)
+    client.networks.mockResolvedValueOnce({
+      ...euNetworks,
+      networks: euNetworks.networks.map((n: any) => n.ssid === 'HomeWiFi' ? { ...n, security: 'wpa2_wpa3' } : n)
+    })
+    await wrapper.vm.scan(true)
+    await flush(wrapper)
+    expect(wrapper.vm.selected).toBe('HomeWiFi')
+    expect(wrapper.vm.password).toBe('correct horse')
+    wrapper.destroy()
+  })
+
   it("scans on entry, and says which networks it can't join here", async () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
@@ -246,12 +452,12 @@ describe('S4 and S4r', () => {
     await flush(wrapper)
     await tid(wrapper, 'join-retry').trigger('click')
     await flush(wrapper)
-    expect(tid(wrapper, 'wifi-password').attributes('type')).toBe('password')
+    expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')
     // Revealed by the owner, then another row opens: hidden again.
     ;(wrapper.vm as any).showPassword = true
     await tid(wrapper, 'wifi-BT-Hub-8JX2').trigger('click')
     await wrapper.vm.$nextTick()
-    expect(tid(wrapper, 'wifi-password').attributes('type')).toBe('password')
+    expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')
   })
 
   it('hides a revealed password when the owner chooses another network', async () => {
@@ -283,8 +489,23 @@ describe('the step card', () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
-    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 2 of 7')
+    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 2')
     expect(wrapper.find('h1').text()).toBe('Choose Wi-Fi')
+    const state = copy(networkPhone)
+    state.cursor = 'remote'
+    state.steps.update.status = 'hidden'
+    setupState.state = state
+    await flush(wrapper)
+    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 4')
+    state.steps.update.status = 'skipped'
+    await flush(wrapper)
+    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 5')
+    state.state = 'complete'
+    state.cursor = 'finish'
+    setLocal({ droveSetup: true })
+    await flush(wrapper)
+    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 7 of 7')
+    wrapper.destroy()
   })
 
   it('opens the chosen network\'s password in place with Connect under it, and drops the footer one', async () => {
@@ -295,16 +516,16 @@ describe('the step card', () => {
     expect(wrapper.findAll('[data-tid="wifi-connect"]').length).toBe(1)
     expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
     await tid(wrapper, 'wifi-HomeWiFi').trigger('click')
-    expect(tid(wrapper, 'wifi-password').exists()).toBe(true)
-    // One Connect, inside the open row's form: no second tab stop in the footer.
+    expect(tid(wrapper, 'wifi-key').exists()).toBe(true)
+    // One Connect, inside the open row: no second tab stop in the footer.
     expect(wrapper.findAll('[data-tid="wifi-connect"]').length).toBe(1)
-    expect(tid(wrapper, 'wifi-connect').element.closest('form')).not.toBeNull()
+    expect(tid(wrapper, 'wifi-connect').attributes('type')).toBe('button')
     expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeDefined()
     ;(wrapper.vm as any).password = 'correct horse battery staple'
     await wrapper.vm.$nextTick()
     expect(tid(wrapper, 'wifi-connect').attributes('disabled')).toBeUndefined()
     expect((wrapper.vm as any).selectedNetwork.ssid).toBe('HomeWiFi')
-    tid(wrapper, 'wifi-password').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await tid(wrapper, 'wifi-connect').trigger('click')
     await flush(wrapper)
     expect(posts.map(p => p[0])).toEqual(['network'])
   })
@@ -646,6 +867,16 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
     await join()
     expect(vm.plainAsk).not.toBeNull()
     expect(posts).toHaveLength(1)
+  })
+
+  it('drops a pending confirmation on pagehide, even during the second identity check', async () => {
+    const { vm, join, posts } = await open(async () => 'match')
+    await join()
+    const sending = vm.sendPlainly()
+    window.dispatchEvent(new Event('pagehide'))
+    await sending
+    expect(vm.password).toBe('')
+    expect(posts).toEqual([])
   })
 
   it('says before the yes that the printer could not be confirmed', async () => {

@@ -1,6 +1,8 @@
-import { enableAutoDestroy, shallowMount } from '@vue/test-utils'
+import { enableAutoDestroy, mount as mountPage, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Setup from '../Setup.vue'
+import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
+import networks from '@/services/muon-setup/__tests__/fixtures/networks.eu-unit.json'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
@@ -12,6 +14,7 @@ import completeWithSkips from '@/services/muon-setup/__tests__/fixtures/state.08
 
 const client = vi.hoisted(() => ({
   start: vi.fn(),
+  networks: vi.fn(async () => networks),
   get: vi.fn(),
   stop: vi.fn(),
   post: vi.fn(async () => null),
@@ -36,7 +39,7 @@ vi.mock('@/services/muon-setup/arrival', async importOriginal => ({
 }))
 
 const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
-vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: loadLocale }))
+vi.mock('@/plugins/i18n', () => ({ default: { t: (key: string) => key }, loadLocaleMessagesAsync: loadLocale }))
 
 const PHONE = '5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10'
 const copy = (fixture: unknown): SetupState => JSON.parse(JSON.stringify(fixture))
@@ -70,6 +73,38 @@ describe('the /setup page shell', () => {
   afterEach(() => {
     its.page = `${window.location.origin}/`
     vi.restoreAllMocks()
+  })
+
+  it('keeps the Wi-Fi step instance across the connecting card', async () => {
+    setupState.state = copy(networkPhone)
+    const wrapper = mountPage(Setup, {
+      stubs: { SetupStop: true, SetupStepList: true, VIcon: true, AppBtn: true, VTextField: true, VBtn: true, VProgressCircular: true },
+      mocks: { $t: (key: string) => key }
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.get('[data-tid="wifi-HomeWiFi"]').trigger('click')
+    const field = () => wrapper.get('[data-tid="wifi-key"]')
+    field().vm.$emit('input', 'correct horse')
+    await wrapper.vm.$nextTick()
+    setupState.state = null
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-tid="setup-connecting"]').exists()).toBe(true)
+    setupState.state = copy(networkPhone)
+    await wrapper.vm.$nextTick()
+    expect((wrapper.findComponent(SetupWifiSteps).vm as SetupWifiSteps).password).toBe('correct horse')
+    expect(field().attributes('type')).toBe('password')
+  })
+
+  it('counts only steps reached while the printer can still change the plan', async () => {
+    const state = copy(networkPhone)
+    setupState.state = state
+    const wrapper = await mount()
+    const ids = () => wrapper.vm.steps.map(step => step.id)
+    expect(ids()).toEqual(['welcome', 'network'])
+    state.steps.update.status = 'hidden'
+    state.cursor = 'remote'
+    await wrapper.vm.$nextTick()
+    expect(ids()).toEqual(['welcome', 'network', 'name', 'remote'])
   })
 
   it('starts its own client, and asks for the setup languages', async () => {

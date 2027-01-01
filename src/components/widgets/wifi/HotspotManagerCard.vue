@@ -98,22 +98,24 @@
       >
         Reading the hotspot's settings…
       </p>
-      <v-form
+      <div
         v-else
-        ref="apForm"
-        v-model="formIsValid"
-        :disabled="!editing || applying"
-        lazy-validation
         class="hs__form"
-        @submit.prevent="requestApplyChanges"
       >
         <v-text-field
           v-model="form.ssid"
           label="Name (SSID)"
+          autocomplete="off"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          data-tid="hotspot-name"
+          :disabled="!editing || applying"
           outlined
           dense
           hide-details="auto"
           :rules="ssidRules"
+          @keydown.enter="acceptEnter($event) && requestApplyChanges()"
         />
         <div class="hs__row">
           <span>Needs a password</span>
@@ -128,16 +130,20 @@
         <v-text-field
           ref="passwordInput"
           v-model="form.password"
-          :label="$t('app.general.label.password')"
-          :type="passwordVisible ? 'text' : 'password'"
-          :append-icon="passwordVisible ? '$eyeOff' : '$eye'"
+          v-bind="keyField(passwordVisible)"
+          data-tid="hotspot-key"
           :rules="passwordRules"
           outlined
           dense
           hide-details="auto"
           :disabled="!form.securityEnabled || !editing || applying"
-          @click:append.stop="passwordVisible = !passwordVisible"
-        />
+          @keydown.enter="acceptEnter($event) && requestApplyChanges()"
+        >
+          <template #append>
+            <wifi-eye v-model="passwordVisible" />
+          </template>
+        </v-text-field>
+        <small>{{ $t('app.wifi.hotspot_key_hint') }}</small>
         <div class="hs__buttons">
           <button
             v-if="!editing"
@@ -151,10 +157,11 @@
           </button>
           <template v-else>
             <button
-              type="submit"
+              type="button"
               class="cbtn cbtn--primary"
               :disabled="!isDirty || !formIsValid || applying"
               data-tid="hotspot-apply"
+              @click="requestApplyChanges"
             >
               {{ $t('app.wifi.change') }}
             </button>
@@ -168,7 +175,7 @@
             </button>
           </template>
         </div>
-      </v-form>
+      </div>
 
       <div
         v-if="apCredentials && apState && !editing"
@@ -351,6 +358,9 @@
 </template>
 
 <script lang="ts">
+import './settingsWords'
+import { acceptEnter, keyField, watchKeyField } from '@/components/widgets/wifi/keyField'
+import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import { Vue, Component, Prop, Watch } from 'vue-property-decorator'
 import { useAuxApi } from '@/aux_api/useAuxApi'
 import { PANEL_ONLY_NOTE, classifyRefusal, fallsBack, hotspotChangeBody, isPanelOnlyRefusal, panelOnlyMessage, refusedHere, routeFor } from '@/services/wifi/panel-only'
@@ -361,7 +371,6 @@ import QrcodeVue from 'qrcode.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import i18n from '@/plugins/i18n'
 import { useHotspotCheck } from '@/aux_api/useHotspotCheck'
-import type { VForm } from '@/types'
 import { EventBus } from '@/eventBus'
 import { moonrakerErrorMessage } from '@/store/protection/helpers'
 import { NmcliDropped, NmcliOwner, isDropped, nmcli, nmcliPrinterKey } from '@/services/wifi/nmcli-queue'
@@ -407,6 +416,7 @@ const { onHotspot } = useHotspotCheck()
     }
   },
   components: {
+    WifiEye,
     QrcodeVue,
     ToggleSwitch,
     PermissionRefusalNotice
@@ -416,7 +426,10 @@ export default class HotspotManagerCard extends Vue {
   /** The rail's quick menu: on or off and its name, without the form. */
   @Prop({ type: Boolean }) readonly compact?: boolean
 
-  formIsValid: boolean = false
+  get formIsValid (): boolean {
+    return this.ssidRules.every(rule => rule(this.form.ssid) === true) &&
+      this.passwordRules.every(rule => rule(this.form.password) === true)
+  }
 
   get onHotspot () {
     return onHotspot.value
@@ -506,9 +519,7 @@ export default class HotspotManagerCard extends Vue {
   }
 
   async requestApplyChanges () {
-    // trigger Vuetify’s validation UI
-    const form = this.$refs.apForm as VForm
-    if (!form || !(form.validate() && this.isDirty)) return
+    if (!this.editing || this.applying || !this.isDirty || !this.formIsValid) return
 
     if (onHotspot.value || this.remote) {
       // on the hotspot, or reaching the printer over a managed route: warn first
@@ -590,8 +601,9 @@ export default class HotspotManagerCard extends Vue {
 
   private original = { ...this.form }
 
-  /** The known key starts shown, readable (KAN-9222); the eye hides it. */
-  passwordVisible = true
+  acceptEnter = acceptEnter
+  keyField = keyField
+  passwordVisible = false
   private statusPollId: number | null = null
   private destroyed = false
   private requestedApState: boolean | null = null
@@ -630,6 +642,12 @@ export default class HotspotManagerCard extends Vue {
   }
 
   async mounted () {
+    watchKeyField(this, () => { if (document.hidden) this.passwordVisible = false }, () => {
+      this.showChangeWarningDialog = false
+      this.editing = false
+      this.passwordVisible = false
+      this.form.password = ''
+    })
     this.stopHotspotPoll = startHotspotPoll()
     await this.fetchConfig()
     if (!this.destroyed) {
@@ -740,10 +758,10 @@ export default class HotspotManagerCard extends Vue {
   private resetForm () {
     if (!this.apCredentials) return
     this.form.ssid = this.apCredentials.ssid
-    // The key the printer reports is shown, readable (KAN-9222); a redacted
-    // one stays blank and a new key can still be typed here.
+    // The printer's current key has a separate readout beside the QR code.
+    // Editing always starts masked, including when the printer redacts the key.
     this.form.password = this.apCredentials.password ?? ''
-    this.passwordVisible = true
+    this.passwordVisible = false
     // Older Aux versions do not expose the safe boolean. Keep the secure
     // fallback until the matching OS update reaches the printer.
     this.form.securityEnabled = this.apCredentials.security_enabled ?? true
@@ -754,18 +772,13 @@ export default class HotspotManagerCard extends Vue {
     if (!this.apCredentials) return
     this.applying = true
     try {
-      const payload: APCredentials = {
-        ssid: this.form.ssid,
-        password: this.form.securityEnabled
-          ? this.form.password
-          : null
-      }
+      const form = { ...this.form }
+      const payload: APCredentials = { ssid: form.ssid, password: form.securityEnabled ? form.password : null }
+      const change = hotspotChangeBody(form, this.original.ssid, this.original.securityEnabled)
       const route = routeFor('hotspot-edit', refusedHere)
       // Over a managed route there is no /wifi/ap/modify: muon-link takes /change only.
       if (this.remote || (route.kind === 'call' && route.path === '/wifi/ap/change')) {
-        await this.changeAtPrinter()
-        this.applying = false
-        this.toggleEditing()
+        await this.changeAtPrinter(change)
         return
       }
       try {
@@ -776,38 +789,29 @@ export default class HotspotManagerCard extends Vue {
         // An older one answers it; this runs only on a 403 or 404.
         if (!fallsBack(e)) throw e
         refusedHere.hotspotEdit = true
-        await this.changeAtPrinter()
-        this.applying = false
-        this.toggleEditing()
+        await this.changeAtPrinter(change)
         return
       }
-      // on success, commit new “original” snapshot
-      // this.original = { ...this.form }
       await this.fetchConfig() // re-fetch to get the latest config
       // Re-activate once so NetworkManager applies the saved profile. This is
       // also the only activation request when the hotspot was previously off.
       await this.changeHotspotState(true)
     } catch (e) {
       if (isDropped(e)) return
-      console.error('Failed to apply hotspot config', e)
-      if (this.takePermissionRefusal(e)) {
-        this.applying = false
-        this.toggleEditing()
-        return
-      }
+      if (this.takePermissionRefusal(e)) return
       if ((e as any)?.response?.status === 403) this.$store.dispatch('protection/onRefused')
       EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.apply_error')} ${this.errorText(e)}`, { type: 'error', timeout: 5000 })
+    } finally {
+      this.applying = false
+      if (this.editing) this.toggleEditing()
     }
-    this.applying = false
-    this.toggleEditing() // close the form
   }
 
   /**
    * POST /wifi/ap/change: the printer's screen asks the person standing there,
    * and the new name or key applies when they confirm. Nothing changes here.
    */
-  private async changeAtPrinter () {
-    const body = hotspotChangeBody(this.form, this.original.ssid, this.original.securityEnabled)
+  private async changeAtPrinter (body: ReturnType<typeof hotspotChangeBody>) {
     if (!body) {
       // /wifi/ap/change cannot make a hotspot open.
       EventBus.$emit(panelOnlyMessage('make the hotspot open'), { type: 'error', timeout: 8000 })
@@ -852,6 +856,7 @@ export default class HotspotManagerCard extends Vue {
     if (!newVal) {
       // switching security off wipes the password
       this.form.password = ''
+      this.passwordVisible = false
     } else {
       // switching on → focus the password field
       this.$nextTick(() => {
@@ -896,25 +901,8 @@ export default class HotspotManagerCard extends Vue {
           return i18n.t('app.wifi.password.too-long').toString()
         }
 
-        // 3) catch any non-printable-ASCII chars
-        const invalidChars = Array.from(v)
-          .filter(ch => {
-            const code = ch.charCodeAt(0)
-            return code < 32 || code > 126
-          })
-          // dedupe same character in the list
-          .filter((ch, idx, arr) => arr.indexOf(ch) === idx)
-        if (invalidChars.length) {
-          return i18n.t('app.wifi.password.invalid-character').toString() + ': ' +
-            invalidChars.map(c => {
-              const code = c.charCodeAt(0)
-              // show either the literal or its hex code if whitespace
-              return /\s/.test(c)
-                ? `0x${code.toString(16).padStart(2, '0')}`
-                : `'${c}'`
-            }).join(', ')
-        }
-
+        // Keep the validation message safe to display while the key is masked.
+        if (!/^[ -~]+$/.test(v)) return i18n.t('app.wifi.password.invalid-character').toString()
         // if we made it here, it's valid ASCII & length
         return true
       }

@@ -10,6 +10,7 @@
 import type { Page } from '@playwright/test'
 import { headerStop, stopOnTop } from './stop-press'
 import { test, expect } from '../fixtures'
+import { checkKeyName } from './wifi-field'
 import { usePrinter, PRESETS } from './printer'
 import { BOXWOOD_STAGED } from '../../src/services/updates/__tests__/fixtures/boxwood-staged'
 
@@ -978,17 +979,17 @@ test.describe('Wi-Fi and network', () => {
     await expect.poll(() => changes.length).toBeGreaterThan(0)
   })
 
-  test('the hotspot has its name and password as fields, the password readable until the eye hides it, and changing them is a separate step', async ({ page, open }) => {
+  test('the hotspot has its name and password as fields, the editable password masked until revealed, and changing them is a separate step', async ({ page, open }) => {
     await usePrinter(page)
     const changes = watchChanges(page)
     await open('/wifi')
     const hotspot = page.getByTestId('hotspot-card')
     await expect(page.getByTestId('hotspot-state')).toHaveCount(0)
     await expect(hotspot.getByLabel('Name (SSID)')).toHaveValue('Muon-boxwood-367a')
-    // The known key starts shown, readable (KAN-9222).
-    const password = hotspot.getByLabel('Password', { exact: true })
+    // The join code has its own readout. Editing starts masked.
+    const password = hotspot.getByTestId('hotspot-key')
     await expect(password).toHaveValue('muon-setup')
-    await expect(password).toHaveAttribute('type', 'text')
+    await checkKeyName(password, 'hidden')
     // Fields are read-only until "Change the name or password"; opening that sends nothing.
     await expect(hotspot.getByLabel('Name (SSID)')).toBeDisabled()
     await page.getByTestId('hotspot-edit').click()
@@ -1230,7 +1231,7 @@ test.describe('Wi-Fi on a printer with MuonOS #492 (KAN-1799): panel-only routes
 
   async function editHotspot (page: import('@playwright/test').Page) {
     await page.getByTestId('hotspot-edit').click()
-    await page.getByTestId('hotspot-card').getByLabel('Password', { exact: true }).fill('a-new-passphrase')
+    await page.getByTestId('hotspot-card').getByTestId('hotspot-key').fill('a-new-passphrase')
     await page.getByTestId('hotspot-apply').click()
     const proceed = page.getByRole('dialog').getByRole('button', { name: /proceed/i })
     if (await proceed.isVisible().catch(() => false)) await proceed.click()

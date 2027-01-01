@@ -50,9 +50,8 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { SetupGate } from '@/services/muon-setup/state'
 import SetupStepCard from './SetupStepCard.vue'
-import SetupScreenPicture from './SetupScreenPicture.vue'
 
-@Component({ components: { SetupStepCard, SetupScreenPicture } })
+@Component({ components: { SetupStepCard, SetupScreenPicture: () => import('./SetupScreenPicture.vue') } })
 export default class SetupGateCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly gate!: SetupGate

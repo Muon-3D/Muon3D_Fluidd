@@ -52,12 +52,11 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import SetupStepCard from './SetupStepCard.vue'
-import SetupScreenPicture from './SetupScreenPicture.vue'
 
 /** After this long without a press the card says what else to try. */
 const LATE_AFTER_MS = 30000
 
-@Component({ components: { SetupStepCard, SetupScreenPicture } })
+@Component({ components: { SetupStepCard, SetupScreenPicture: () => import('./SetupScreenPicture.vue') } })
 export default class SetupPressCard extends Vue {
   @Prop({ type: String, required: true })
   readonly name!: string

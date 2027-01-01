@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Wi-Fi 金鑰"
+    key_for: "{ssid} 的 Wi-Fi 金鑰"
+    key_hint: "你的 Wi-Fi 密碼。"
   recovery:
     warning: "全新安裝的 MuonOS {build} 可能會拒絕此更新。請使用 USB 記憶棒更新或聯絡 Muon3D 尋求協助。"
     try: "仍要嘗試"

@@ -17,11 +17,9 @@
           {{ blocked }}
         </p>
 
-        <form
+        <div
           v-else
           class="muon-type__form"
-          autocomplete="off"
-          @submit.prevent="onSubmit"
         >
           <label
             class="muon-type__label"
@@ -33,38 +31,34 @@
               ref="input"
               v-model="text"
               class="muon-type__input"
-              :type="masked ? 'password' : 'text'"
+              v-bind="field"
               :disabled="!open"
               :readonly="sending"
-              autocomplete="off"
-              autocapitalize="off"
-              autocorrect="off"
-              spellcheck="false"
               enterkeyhint="send"
               data-tid="type-input"
               @input="onInput"
+              @keydown.enter="acceptEnter($event) && onSubmit()"
             >
-            <button
+            <wifi-eye
               v-if="isPassword"
-              type="button"
+              v-model="reveal"
               class="muon-type__eye"
-              :aria-pressed="reveal ? 'true' : 'false'"
-              :aria-label="reveal ? $t('app.muon.type.hide').toString() : $t('app.muon.type.show').toString()"
               data-tid="type-eye"
-              @click="reveal = !reveal"
             >
               {{ reveal ? $t('app.muon.type.hide') : $t('app.muon.type.show') }}
-            </button>
+            </wifi-eye>
           </div>
+          <small v-if="isPassword">{{ $t('app.wifi.key_hint') }}</small>
           <button
-            type="submit"
+            type="button"
             class="muon-type__send"
             :disabled="!open || sending"
             data-tid="type-send"
+            @click="onSubmit"
           >
             {{ $t('app.muon.type.send') }}
           </button>
-        </form>
+        </div>
 
         <p
           class="muon-type__status"
@@ -81,7 +75,9 @@
 </template>
 
 <script lang="ts">
+import { acceptEnter, keyInput, keyLabel, watchKeyField } from '@/components/widgets/wifi/keyField'
 import { Component, Vue } from 'vue-property-decorator'
+import WifiEye from '@/components/widgets/wifi/WifiEye.vue'
 import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import {
   STATE_POLL_MS,
@@ -110,7 +106,7 @@ let uid = 0
  * never logged, stored, or put in the address (services/panel-keyboard).
  */
 @Component({
-  components: { SetupStepCard },
+  components: { SetupStepCard, WifiEye },
   metaInfo () {
     return { title: this.$t('app.muon.type.page_title').toString() }
   }
@@ -118,6 +114,7 @@ let uid = 0
 export default class TypeOnPhone extends Vue {
   inputId = `muon-type-${++uid}`
   text = ''
+  acceptEnter = acceptEnter
   reveal = false
   sending = false
   target: TypeTarget | null = null
@@ -143,8 +140,10 @@ export default class TypeOnPhone extends Vue {
     return this.open && this.keyboard?.kind === 'password'
   }
 
-  get masked (): boolean {
-    return this.isPassword && !this.reveal
+  get field () {
+    return this.isPassword
+      ? keyInput(this.reveal, this.label)
+      : { type: 'text', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false' } as const
   }
 
   get maxLen (): number {
@@ -156,6 +155,7 @@ export default class TypeOnPhone extends Vue {
   }
 
   get label (): string {
+    if (this.isPassword) return keyLabel()
     return this.open && this.keyboard!.label ? this.keyboard!.label : this.$t('app.muon.type.field').toString()
   }
 
@@ -199,13 +199,14 @@ export default class TypeOnPhone extends Vue {
   }
 
   mounted () {
-    document.addEventListener('visibilitychange', this.onVisibility)
+    watchKeyField(this, this.onVisibility, () => {
+      if (this.isPassword) this.onClosed()
+    })
     if (this.target) this.connect(this.target).catch(() => {})
   }
 
   beforeDestroy () {
     this.stopped = true
-    document.removeEventListener('visibilitychange', this.onVisibility)
     this.stopPolling()
     this.sender?.cancel()
     // Nothing typed stays in memory once the page goes.
@@ -246,6 +247,7 @@ export default class TypeOnPhone extends Vue {
   /** Nothing goes to the printer while the page is hidden. */
   onVisibility () {
     if (document.hidden) {
+      this.reveal = false
       this.stopPolling()
       this.sender?.cancel()
     } else {
@@ -268,8 +270,9 @@ export default class TypeOnPhone extends Vue {
     this.linkFailure = 'none'
     this.heard = true
     const wasOpen = this.open
+    const secret = this.isPassword
     this.keyboard = read.keyboard
-    if (wasOpen && !this.open) this.onClosed()
+    if (wasOpen && (!this.open || secret !== this.isPassword)) this.onClosed()
   }
 
   onClosed () {
@@ -310,6 +313,10 @@ export default class TypeOnPhone extends Vue {
     if (result.ok) {
       this.failure = null
       this.sent = what === 'submit'
+      if (this.sent && this.isPassword) {
+        this.text = ''
+        this.reveal = false
+      }
       return
     }
     this.sent = false
@@ -346,11 +353,12 @@ export default class TypeOnPhone extends Vue {
 
 .muon-type__row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .muon-type__input {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
   min-height: 48px;
   padding: 0 12px;

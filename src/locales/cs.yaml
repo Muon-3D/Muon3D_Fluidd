@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Klíč Wi-Fi"
+    key_for: "Klíč Wi-Fi pro {ssid}"
+    key_hint: "Heslo k vaší Wi-Fi."
   recovery:
     warning: "Po čisté instalaci může MuonOS {build} tuto aktualizaci odmítnout. Použijte USB flash disk nebo požádejte Muon3D o pomoc."
     try: "Přesto zkusit"

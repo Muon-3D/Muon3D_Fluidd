@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Wifi-sleutel"
+    key_for: "Wifi-sleutel voor {ssid}"
+    key_hint: "Het wachtwoord van je wifi."
   recovery:
     warning: "Na een schone installatie kan MuonOS {build} deze update weigeren. Gebruik een USB-stick of vraag Muon3D om hulp."
     try: "Toch proberen"

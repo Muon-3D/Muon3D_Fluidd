@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Wi-Fi-sleutel"
+    key_for: "Wi-Fi-sleutel vir {ssid}"
+    key_hint: "Die wagwoord van jou Wi-Fi."
   recovery:
     warning: "MuonOS {build} kan ná ’n nuwe installasie hierdie opdatering weier. Gebruik ’n USB-stokkie of vra Muon3D vir hulp."
     try: "Probeer tog"

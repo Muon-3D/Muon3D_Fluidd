@@ -107,6 +107,32 @@ describe('HotspotManagerCard', () => {
     })
   })
 
+  it('keeps the hotspot key out of account autofill when hidden or shown', async () => {
+    const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const key = () => wrapper.get('[data-tid=hotspot-key]')
+    await wrapper.setData({ passwordVisible: true })
+    expect(key().attributes('type')).toBe('text')
+    expect(key().attributes('label')).toBe('Wi-Fi key')
+    expect(key().attributes('aria-label')).toBe('Wi-Fi key, shown')
+    expect(key().attributes('autocomplete')).toBe('off')
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    hidden.mockRestore()
+    await wrapper.vm.$nextTick()
+    expect(key().attributes('type')).toBe('password')
+    expect(key().attributes('autocomplete')).toBe('off')
+  })
+
+  it('says whose password it is, and leaves the name as it was typed', async () => {
+    const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(wrapper.get('.hs__form small').text()).toBe('app.wifi.hotspot_key_hint')
+    expect(wrapper.get('[data-tid=hotspot-name]').attributes()).toMatchObject({
+      autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false'
+    })
+  })
+
   it('lists who is on the hotspot when the printer says (KAN-4297)', async () => {
     const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -184,20 +210,29 @@ describe('HotspotManagerCard', () => {
     expect((wrapper.vm as any).form.securityEnabled).toBe(false)
   })
 
-  it('shows the password by default, and the eye hides it (KAN-9222)', async () => {
-    const wrapper = shallowMount(HotspotManagerCard, {
-      mocks: mocks(),
-      stubs: { 'v-text-field': true }
-    })
+  it('refuses an invalid key without quoting its characters or sending it on Enter', async () => {
+    const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
     await new Promise(resolve => setTimeout(resolve, 0))
-
-    const passwordField = wrapper.findAll('v-text-field-stub').at(1)
-    expect(passwordField.attributes('type')).toBe('text')
-
-    passwordField.vm.$emit('click:append', new MouseEvent('click'))
+    await wrapper.get('[data-tid=hotspot-edit]').trigger('click')
+    wrapper.vm.form.password = 'example-ß'
+    const message = wrapper.vm.passwordRules[0](wrapper.vm.form.password)
+    expect(message).not.toBe(true)
+    expect(message).not.toContain('ß')
+    wrapper.get('[data-tid=hotspot-key]').vm.$emit('keydown', new KeyboardEvent('keydown', { key: 'Enter' }))
     await wrapper.vm.$nextTick()
+    expect(apModify).not.toHaveBeenCalled()
+    expect(apChange).not.toHaveBeenCalled()
+  })
 
-    expect(wrapper.findAll('v-text-field-stub').at(1).attributes('type')).toBe('password')
+  it('masks an editable hotspot key and discards changes on pagehide', async () => {
+    const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.get('[data-tid="hotspot-edit"]').trigger('click')
+    expect(wrapper.find('v-form-stub').exists()).toBe(false)
+    expect(wrapper.get('[data-tid=hotspot-key]').attributes('type')).toBe('password')
+    wrapper.vm.form.password = 'correct horse'
+    window.dispatchEvent(new Event('pagehide'))
+    expect(wrapper.vm.form.password).toBe('')
   })
 
   it('updates the hotspot switch when the device changes outside Fluidd', async () => {
@@ -601,7 +636,6 @@ describe('HotspotManagerCard over Iroh (07 §3)', () => {
     const vm = wrapper.vm as any
     vm.toggleEditing()
     vm.form.ssid = 'Muon-New'
-    vm.$refs.apForm = { validate: () => true }
     await vm.requestApplyChanges()
     expect(vm.showChangeWarningDialog).toBe(true)
     expect(apChange).not.toHaveBeenCalled()
@@ -727,6 +761,27 @@ describe('HotspotManagerCard on a printer with MuonOS #492 (KAN-1799)', () => {
 
     expect(apModify).toHaveBeenCalledTimes(1)
     expect(apChange).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['pagehide', 'edit'])('keeps the confirmed rename and key together after %s during /modify', async action => {
+    apShowCredentials.mockResolvedValueOnce({ data: { ssid: 'Muon-M1', password: null, security_enabled: false } })
+    const wrapper = await mountLoaded()
+    const card = wrapper.vm
+    card.toggleEditing()
+    const change = { ssid: 'Workshop', password: 'new-password-1' }
+    Object.assign(card.form, change, { securityEnabled: true })
+    await card.$nextTick()
+    apModify.mockImplementationOnce(async () => {
+      if (action === 'pagehide') window.dispatchEvent(new Event('pagehide'))
+      else Object.assign(card.form, { ssid: 'Other', password: '', securityEnabled: false })
+      throw Object.assign(new Error('Not found'), { response: { status: 404 } })
+    })
+
+    await card.confirmApply()
+
+    expect(apModify).toHaveBeenCalledWith(change)
+    expect(apChange).toHaveBeenCalledWith(change)
+    expect(card.editing).toBe(false)
   })
 
   it('falls back on a 404 too, for a printer that does not have /wifi/ap/modify', async () => {

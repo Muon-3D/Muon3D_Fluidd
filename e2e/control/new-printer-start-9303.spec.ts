@@ -5,6 +5,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
+import { checkPhoneField } from './wifi-field'
 import { setupPrinter } from './setup-printer'
 
 const identity = (page: Page, suffix: string) =>
@@ -72,6 +73,16 @@ test('a printer that is already set up gets its own page, with no Start set-up',
   await expect(page.getByTestId('new-printer')).toHaveCount(0)
 })
 
+test('the new printer walk gives the Wi-Fi key a full row', async ({ page }) => {
+  await setupPrinter(page)
+  await identity(page, '8987')
+  await page.goto('/printers/new/8987')
+  await ready(page)
+  await page.getByTestId('new-printer-start').click()
+  await page.getByTestId('wifi-HomeWiFi').click()
+  await checkPhoneField(page, page.getByTestId('wifi-key'), page.getByTestId('wifi-connect'))
+})
+
 test('finishing set-up leaves an Open button', async ({ page }) => {
   const printer = await setupPrinter(page)
   await identity(page, '8987')
@@ -79,7 +90,7 @@ test('finishing set-up leaves an Open button', async ({ page }) => {
   await ready(page)
   await page.getByTestId('new-printer-start').click()
   await page.getByTestId('wifi-HomeWiFi').click()
-  await page.getByTestId('wifi-password').fill('correct horse battery staple')
+  await page.getByTestId('wifi-key').fill('correct horse battery staple')
   await page.getByTestId('wifi-connect').click()
   await page.getByTestId('join-continue').click()
   await page.getByTestId('name-field').fill('Workshop')

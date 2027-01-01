@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Chiave Wi-Fi"
+    key_for: "Chiave Wi-Fi per {ssid}"
+    key_hint: "La password della tua rete Wi-Fi."
   recovery:
     warning: "Dopo un’installazione pulita, MuonOS {build} potrebbe rifiutare questo aggiornamento. Usa una chiavetta USB o chiedi aiuto a Muon3D."
     try: "Prova comunque"

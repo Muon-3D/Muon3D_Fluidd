@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "Clé Wi-Fi"
+    key_for: "Clé Wi-Fi de {ssid}"
+    key_hint: "Le mot de passe de votre Wi-Fi."
   recovery:
     warning: "Après une nouvelle installation, MuonOS {build} peut refuser cette mise à jour. Utilisez une clé USB ou demandez de l’aide à Muon3D."
     try: "Essayer quand même"

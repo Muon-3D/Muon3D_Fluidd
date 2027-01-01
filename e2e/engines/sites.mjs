@@ -1,4 +1,4 @@
-// Two sites of one name on this machine, for sign-in-beside.spec.ts (KAN-13770): the built Control as
+// Two sites of one name and a separate printer origin on this machine, for sign-in-beside.spec.ts (KAN-13770): the built Control as
 // https://control.muon3d.com and a stand-in for accounts as https://accounts.muon3d.com. Their real names, because what is
 // being tried is what a browser does between two addresses of one site. Browsers get here through the proxy below, which
 // takes every address to this process: nothing leaves the machine.
@@ -120,7 +120,7 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days
   '-addext', 'subjectAltName=DNS:*.muon3d.com', '-keyout', path.join(keys, 'key.pem'), '-out', path.join(keys, 'cert.pem')], { stdio: 'ignore' })
 const sites = https.createServer({ key: readFileSync(path.join(keys, 'key.pem')), cert: readFileSync(path.join(keys, 'cert.pem')) }, (request, response) => {
   const url = new URL(request.url, `https://${request.headers.host}`)
-  const site = { [CONTROL]: control, [ACCOUNTS]: accounts }[url.origin]
+  const site = { [CONTROL]: control, [ACCOUNTS]: accounts, 'https://printer.test': control }[url.origin]
   if (!site) return response.writeHead(404, { 'access-control-allow-origin': '*' }).end()
   site(request, response, url).catch(error => { response.destroy(error) })
 })

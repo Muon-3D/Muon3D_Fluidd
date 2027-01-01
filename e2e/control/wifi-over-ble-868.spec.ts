@@ -99,8 +99,8 @@ test('signed out over Bluetooth on an Open printer: joins, disconnects, forgets 
   // Typing and clearing the password on a secured hotspot keeps security enabled and renames via /hotspot/change.
   await page.getByTestId('hotspot-edit').click()
   await card.getByLabel('Name (SSID)').fill('Muon-Alder-2')
-  await card.getByLabel('Password', { exact: true }).fill('temporary-pw')
-  await card.getByLabel('Password', { exact: true }).fill('')
+  await card.getByTestId('hotspot-key').fill('temporary-pw')
+  await card.getByTestId('hotspot-key').fill('')
   await page.getByTestId('hotspot-apply').click()
   await page.getByRole('dialog').getByRole('button', { name: 'Proceed' }).click()
   await expect.poll(async () => (await bleNetwork(page)).hotspotBodies).toEqual([{ ssid: 'Muon-Alder-2' }])

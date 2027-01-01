@@ -64,7 +64,7 @@ async function noStopButKey (page: Page, printer: NewPrinter) {
 async function chooseWifi (page: Page, options: { plain: boolean }) {
   await expect(title(page)).toHaveText('Choose Wi-Fi')
   await page.getByTestId('wifi-HomeWiFi').click()
-  await page.getByTestId('wifi-password').fill('correct horse battery staple')
+  await page.getByTestId('wifi-key').fill('correct horse battery staple')
   await page.getByTestId('wifi-connect').click()
   // On the printer's own page the password can be read on the way: the person is asked first (KAN-12698).
   if (options.plain) await page.getByTestId('plain-send-anyway').click()
@@ -194,7 +194,7 @@ test.describe('over the printer\'s hotspot', () => {
     await expect(title(page)).toHaveText('Choose Wi-Fi')
     await page.route(`${HOTSPOT}/server/muon/identity`, route => route.fulfill({ json: { result: { suffix: '367a', endpoint_id: 'ab'.repeat(32) } } }))
     await page.getByTestId('wifi-HomeWiFi').click()
-    await page.getByTestId('wifi-password').fill('correct horse battery staple')
+    await page.getByTestId('wifi-key').fill('correct horse battery staple')
     await page.getByTestId('wifi-connect').click()
     await expect(page.getByText('This address now reaches a different printer. The password was not sent.')).toBeVisible()
     await expect(page.getByTestId('plain-send-anyway')).toHaveCount(0)

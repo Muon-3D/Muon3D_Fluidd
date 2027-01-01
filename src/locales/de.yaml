@@ -1,4 +1,8 @@
 app:
+  wifi:
+    key: "WLAN-Schlüssel"
+    key_for: "WLAN-Schlüssel für {ssid}"
+    key_hint: "Das Passwort für dein WLAN."
   recovery:
     warning: "Nach einer Neuinstallation kann MuonOS {build} dieses Update ablehnen. Verwende einen USB-Stick oder bitte Muon3D um Hilfe."
     try: "Trotzdem versuchen"
