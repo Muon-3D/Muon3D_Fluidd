@@ -61,6 +61,14 @@ const item = (w: ReturnType<typeof show>, id: string) => w.find(`[data-tid="quic
 afterEach(() => { vi.clearAllMocks() })
 
 describe('QuickActionsMenu', () => {
+  it('closes before a System question', async () => {
+    const menu = show()
+    await menu.setData({ open: true })
+    window.dispatchEvent(new Event('system-question-opening'))
+    expect(menu.vm.$data.open).toBe(false)
+    menu.destroy()
+  })
+
   it('draws the lightning bolt from the frame icon set', () => {
     const w = show()
     expect(w.find('[data-tid="quick-actions"]').html()).toContain('name="bolt"')

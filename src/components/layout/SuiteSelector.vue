@@ -17,6 +17,7 @@
 </template>
 
 <script lang="ts">
+import { closeBeforeQuestion } from '@/components/layout/question'
 import { defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isNavigationFailure } from 'vue-router'
 import { controlHomeV3 } from '@/services/flags'
@@ -73,6 +74,7 @@ export default defineComponent({
     })
     watch(() => vm.$route.fullPath, () => header.close())
     watch([products, () => open.value && keep()], () => header.update(products()))
+    onBeforeUnmount(closeBeforeQuestion(() => header?.close()))
     onBeforeUnmount(() => header?.destroy())
     return { start, scan }
   }

@@ -196,6 +196,7 @@
 </template>
 
 <script lang="ts">
+import { closeBeforeQuestion } from '@/components/layout/question'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import type { Notice } from '@/services/muon-cloud/api'
@@ -225,6 +226,10 @@ interface WarningGroup {
 export default class NoticesBell extends Mixins(StateMixin) {
   @Prop({ type: Boolean, default: false })
   readonly printer!: boolean
+
+  created () {
+    this.$once('hook:beforeDestroy', closeBeforeQuestion(() => { this.menu = false }))
+  }
 
   menu = false
   stop: (() => void) | null = null

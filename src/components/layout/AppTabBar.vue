@@ -134,6 +134,7 @@
 </template>
 
 <script lang="ts">
+import { closeBeforeQuestion } from '@/components/layout/question'
 import { Component, Mixins } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
 import type { Section, SectionId } from '@/router/printerSections'
@@ -154,6 +155,7 @@ export default class AppTabBar extends Mixins(FrameMixin) {
   more = false
 
   created () {
+    this.$once('hook:beforeDestroy', closeBeforeQuestion(() => { this.more = false }))
     probeSlicer()
     if (!this.sectionContext.foreign) probeDesign()
   }

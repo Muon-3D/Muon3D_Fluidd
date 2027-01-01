@@ -330,6 +330,7 @@
 </template>
 
 <script lang="ts">
+import { closeBeforeQuestion } from '@/components/layout/question'
 import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { type Shot } from '@/directives/stop-press'
@@ -540,6 +541,7 @@ export default class CloudAccountMenu extends Vue {
   holdOpen: () => void = () => {}
 
   created () {
+    this.$once('hook:beforeDestroy', closeBeforeQuestion(() => { this.menu = false }))
     this.holdOpen = closeOnStop(() => this.menu, () => { this.menu = false })
     this.loadPhoto()
     // Signed out: is there a Muon3D service to sign in to?

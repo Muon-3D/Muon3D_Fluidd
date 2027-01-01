@@ -128,6 +128,7 @@
 </template>
 
 <script lang="ts">
+import { closeBeforeQuestion } from '@/components/layout/question'
 import { closeOnStop } from '@/components/layout/close-on-stop'
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import PrinterStatusMixin from '@/mixins/printer-status'
@@ -161,6 +162,7 @@ export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
   open = false
 
   created () {
+    this.$once('hook:beforeDestroy', closeBeforeQuestion(() => { this.open = false }))
     closeOnStop(() => this.open, () => { this.open = false })
     fetchSwitcher().catch(() => {}) // asked again when it opens
   }

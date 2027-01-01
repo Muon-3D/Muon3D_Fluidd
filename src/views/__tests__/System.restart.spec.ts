@@ -1376,6 +1376,67 @@ describe('KAN-15200: a print is asked about, never refused', () => {
     expect(sends(ctx)).toBe(1)
   })
 
+  it.each(['pointer', 'space', 'cancel', 'other', 'moved'])('a sheet press must begin on a still, ready yes (%s)', async kind => {
+    const ctx = real({ printerPrinting: true, isMobileViewport: true })
+    const done = ctx.runRow('computer')
+    const down = (id: number) => ctx.onYesDown({ pointerId: id, timeStamp: performance.now() })
+    const click = (id: number) => ctx.onYesClick({ pointerId: id, detail: id < 0 ? 0 : 1, timeStamp: performance.now() })
+    await wait(kind === 'pointer' || kind === 'space' ? 100 : 700)
+    if (kind === 'space') ctx.onYesKey({ key: ' ', timeStamp: performance.now() })
+    else down(1)
+    if (kind === 'cancel') ctx.clearYesPress()
+    if (kind === 'moved') ctx.yesMovedAt = performance.now() + 1
+    await wait(700)
+    click(kind === 'space' ? -1 : kind === 'other' ? 2 : 1)
+    expect(ctx.question).not.toBeNull()
+    expect(sends(ctx)).toBe(0)
+    down(3)
+    click(3)
+    click(3)
+    await done
+    expect(sends(ctx)).toBe(1)
+  })
+
+  it.each(['keyboard', 'mouse', 'reader'])('accepts a fresh %s activation after an unmatched click', async kind => {
+    const ctx = real({ printerPrinting: true, isMobileViewport: true })
+    const done = ctx.runRow('computer')
+    await wait(700)
+    const timeStamp = performance.now()
+    ctx.onYesClick({ detail: 1, timeStamp })
+    ctx.onYesClick({ detail: 0, timeStamp })
+    expect(ctx.question).not.toBeNull()
+    if (kind === 'keyboard') ctx.onYesKey({ key: 'Enter', timeStamp })
+    if (kind === 'mouse') ctx.onYesDown({ pointerId: 1, timeStamp })
+    ctx.onYesClick({ detail: kind === 'mouse' ? 1 : 0, timeStamp, isTrusted: true })
+    await done
+    expect(sends(ctx)).toBe(1)
+  })
+
+  it('shows the same question in the card when widened and returns to the sheet without sending', async () => {
+    const ctx = real({ printerPrinting: true, isMobileViewport: true })
+    const ask = { scrollIntoView: vi.fn(), style: { setProperty: vi.fn() } }
+    ctx.$refs.sheet = { $refs: { ask } }
+    const done = ctx.runRow('shutdown')
+    const original = ctx.question
+    expect(ctx.sheet).toBe(true)
+    expect(ask.scrollIntoView).not.toHaveBeenCalled()
+    ctx.onYesDown({ pointerId: 3, timeStamp: performance.now() })
+    ctx.isMobileViewport = false
+    ctx.onWindowResized()
+    await wait(700)
+    ctx.onYesClick({ pointerId: 3, detail: 1, timeStamp: performance.now() })
+    expect(ctx.question).toBe(original)
+    expect(ctx.sheet).toBe(false)
+    expect(ask.scrollIntoView).toHaveBeenCalledOnce()
+    ctx.isMobileViewport = true
+    ctx.onWindowResized()
+    expect(ctx.question).toBe(original)
+    expect(ctx.sheet).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await done
+    expect(sends(ctx)).toBe(0)
+  })
+
   it('KAN-15200: a key held down on the yes does nothing', async () => {
     const ctx = real({ printerPrinting: true })
     const done = ctx.runRow('computer')
@@ -1442,7 +1503,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       refusal: methods.refusal.bind(ctx),
       inlineQuestion: methods.inlineQuestion.bind(ctx),
       $nextTick: (done: () => void) => done(),
-      $refs: { safeAnswer: { focus: vi.fn() } },
+      $refs: { safeAnswer: { focus: vi.fn() }, sheet: { $refs: {} } },
       klippyConnected: true,
       track: vi.fn(),
       restartKlippy: vi.fn(),
@@ -1961,7 +2022,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       const p = printerPage()
       p.reports(PRINT())
       const ask = box()
-      p.ctx.$refs.ask = ask
+      p.ctx.$refs.sheet.$refs.ask = ask
       const done = p.ctx.runRow('shutdown')
       await wait(0)
       expect(p.ctx.$refs.safeAnswer.focus).toHaveBeenCalledWith({ preventScroll: true })
@@ -1973,7 +2034,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
     it('a double press on another row, the first scrolling the question in, does not answer yes with the second', async () => {
       const p = printerPage()
       p.reports(PRINT())
-      p.ctx.$refs.ask = box()
+      p.ctx.$refs.sheet.$refs.ask = box()
       const done = p.ctx.runRow('shutdown')
       await wait(5000)
       p.ctx.movedAt = -Infinity
@@ -1999,7 +2060,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       const p = printerPage()
       p.reports(PRINT())
       const ask = box()
-      p.ctx.$refs.ask = ask
+      p.ctx.$refs.sheet.$refs.ask = ask
       let height = 60
       const bar = tabBar(() => height)
       const done = p.ctx.runRow('shutdown')
@@ -2027,7 +2088,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
     it('where nothing has to be scrolled, the yes does not wait again', async () => {
       const p = printerPage()
       p.reports(PRINT())
-      p.ctx.$refs.ask = { ...box(), getBoundingClientRect: () => ({ top: 100 }) }
+      p.ctx.$refs.sheet.$refs.ask = { ...box(), getBoundingClientRect: () => ({ top: 100 }) }
       const done = p.ctx.runRow('shutdown')
       await wait(5000)
       p.ctx.movedAt = -Infinity
@@ -2040,13 +2101,13 @@ describe('KAN-15200: a yes is for what its question said', () => {
     it('one taller than the screen is marked, for the soft edge above its answers', async () => {
       const p = printerPage()
       p.reports(PRINT())
-      p.ctx.$refs.ask = box(5000)
+      p.ctx.$refs.sheet.$refs.ask = box(5000)
       const done = p.ctx.runRow('computer')
       await wait(0)
       expect(p.ctx.questionTall).toBe(true)
       p.ctx.answerQuestion(false)
       await done
-      p.ctx.$refs.ask = box()
+      p.ctx.$refs.sheet.$refs.ask = box()
       const again = p.ctx.runRow('computer')
       await wait(0)
       expect(p.ctx.questionTall).toBe(false)
@@ -2060,7 +2121,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       p.reports(PRINT())
       const at = { y: 600 }
       const ask = box()
-      p.ctx.$refs.ask = ask
+      p.ctx.$refs.sheet.$refs.ask = ask
       p.ctx.$refs.yesButton = { getBoundingClientRect: () => ({ left: 100, top: at.y, width: 200, height: 44 }) }
       const done = p.ctx.runRow('computer')
       await wait(5000)
@@ -2142,7 +2203,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
     it('KAN-15204: the yes looks not ready for the wait after its question appears, and the looks end with the question', async () => {
       const p = printerPage()
       p.reports(PRINT())
-      p.ctx.$refs.ask = box()
+      p.ctx.$refs.sheet.$refs.ask = box()
       p.ctx.$refs.yesButton = { getBoundingClientRect: vi.fn(() => ({ left: 100, top: 600, width: 200, height: 44 })) }
       const done = p.ctx.runRow('computer')
       await wait(500)
@@ -2227,7 +2288,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       const p = printerPage()
       p.reports(PRINT())
       const ask = box(5000)
-      p.ctx.$refs.ask = ask
+      p.ctx.$refs.sheet.$refs.ask = ask
       const done = p.ctx.runRow('computer')
       await wait(0)
       expect(ask.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' })

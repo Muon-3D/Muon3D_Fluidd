@@ -75,6 +75,7 @@
 </template>
 
 <script lang="ts">
+import { closeBeforeQuestion } from '@/components/layout/question'
 import { Component, Mixins } from 'vue-property-decorator'
 import MaintenanceMixin from '@/mixins/maintenance'
 import FilamentActionsMixin from '@/mixins/filament-actions'
@@ -99,6 +100,10 @@ interface MacroLike {
  */
 @Component({})
 export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentActionsMixin) {
+  created () {
+    this.$once('hook:beforeDestroy', closeBeforeQuestion(() => { this.open = false }))
+  }
+
   open = false
   readonly offLine = MOVE_OFF_WHILE_PRINTING
 

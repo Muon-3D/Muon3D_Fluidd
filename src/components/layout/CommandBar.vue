@@ -154,6 +154,7 @@
 </template>
 
 <script lang="ts">
+import { closeBeforeQuestion } from '@/components/layout/question'
 import { closeOnStop } from '@/components/layout/close-on-stop'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
@@ -204,6 +205,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   readonly listId = 'command-bar-list'
 
   created () {
+    this.$once('hook:beforeDestroy', closeBeforeQuestion(() => { this.open = false }))
     closeOnStop(() => this.open, () => { this.open = false })
     window.addEventListener('keydown', this.onKey, false)
     EventBus.bus.$on('command-bar', this.show)

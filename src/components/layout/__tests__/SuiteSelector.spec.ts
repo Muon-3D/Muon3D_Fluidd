@@ -69,6 +69,18 @@ afterEach(async () => {
 describe('SuiteSelector', () => {
   const internet = 'These need the internet.'
 
+  it('closes the product menu before a System question', async () => {
+    const { wrapper, trigger } = selector()
+    try {
+      await trigger.trigger('click')
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      window.dispatchEvent(new Event('system-question-opening'))
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
   it('shows a single offline line only in the printer menu and keeps Discover separate through recovery', async () => {
     const { wrapper, trigger, row, key, push } = selector('/printer', [], false)
     try {

@@ -893,6 +893,7 @@
   }
 
   body:has(
+    .system-sheet,
     .v-dialog--active.command-bar__dialog,
     .v-dialog--active.printer-switch__sheet,
     .menuable__content__active.printer-switch__menu,

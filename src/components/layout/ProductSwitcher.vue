@@ -39,6 +39,7 @@
 </template>
 
 <script lang="ts">
+import { closeBeforeQuestion } from '@/components/layout/question'
 import { defineComponent, nextTick, onBeforeUnmount, ref } from 'vue'
 
 const WAIT_MS = 3000
@@ -98,6 +99,7 @@ export default defineComponent({
       })
     }
 
+    onBeforeUnmount(closeBeforeQuestion(() => pending?.cancel()))
     onBeforeUnmount(() => pending?.cancel())
     return { loading, button, request, onKey, ready }
   }

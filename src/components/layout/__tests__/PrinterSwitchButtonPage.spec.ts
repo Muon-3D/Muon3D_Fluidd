@@ -65,6 +65,14 @@ afterEach(() => {
 })
 
 describe.each([false, true])('the printer button (phone %s)', phone => {
+  it('closes the picker before a System question', async () => {
+    const { w } = button(phone, at('hazel'))
+    await w.setData({ open: true })
+    window.dispatchEvent(new Event('system-question-opening'))
+    expect(w.vm.$data.open).toBe(false)
+    w.destroy()
+  })
+
   it('closes the switcher after any local stop and stops listening on teardown', async () => {
     const { w } = button(phone, at('hazel'))
     await w.setData({ open: true })

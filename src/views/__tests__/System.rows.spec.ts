@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import VueRouter from 'vue-router'
+import SystemQuestion from '@/views/SystemQuestion.vue'
 import System from '@/views/System.vue'
 import { askOnSystemPage } from '@/services/system/restart'
 
@@ -11,7 +12,7 @@ vi.mock('@/api/socketActions', () => {
 vi.mock('@/services/printer-pages', async original => ({ ...await original<Record<string, unknown>>(), activeSlug: () => 'walnut', isActiveSlug: () => true }))
 
 /** The page as it is drawn, for what a press on its rows does (KAN-15200). */
-function show () {
+function show (mobile = false) {
   const heaters = [{ name: 'extruder', key: 'extruder', prettyName: 'Extruder', temperature: 210, target: 0 }]
   const printer = { info: {}, heaters: { available_heaters: ['extruder'] }, extruder: heaters[0], print_stats: { state: 'standby' }, idle_timeout: { state: 'Ready' } }
   const state = {
@@ -32,7 +33,8 @@ function show () {
     'config/getDisplayName': 'Walnut'
   }
   return shallowMount(System, {
-    computed: { isMobileViewport: () => false, factTiles: () => [], bars: () => [], health: () => ({ tone: '', text: '' }), boards: () => [], activity: () => [], hostFacts: () => [], networkingFacts: () => [] },
+    attachTo: mobile ? document.body : undefined,
+    computed: { isMobileViewport: () => mobile, factTiles: () => [], bars: () => [], health: () => ({ tone: '', text: '' }), boards: () => [], activity: () => [], hostFacts: () => [], networkingFacts: () => [] },
     router: new VueRouter(),
     mocks: {
       $store: { state, getters, dispatch: vi.fn(), commit: vi.fn() },
@@ -40,7 +42,7 @@ function show () {
       $confirm: vi.fn(),
       $waits: {}
     },
-    stubs: ['router-link', 'v-menu', 'frame-icon', 'tone-pill']
+    stubs: { SystemQuestion, 'router-link': true, 'v-menu': true, 'frame-icon': true, 'tone-pill': true }
   })
 }
 
@@ -74,4 +76,33 @@ describe('KAN-15204: a restart meant for another printer', () => {
     expect(vm.question).toBeNull()
     page.destroy()
   })
+})
+
+it('closes Services, focuses Keep printing, and returns focus when the sheet goes', async () => {
+  vi.spyOn(history, 'back').mockImplementation(() => { window.dispatchEvent(new PopStateEvent('popstate')) })
+  vi.useFakeTimers()
+  const page = show(true)
+  const vm = page.vm as any
+  try {
+    const opener = page.get('[data-tid=system-shutdown]').element as HTMLElement
+    opener.focus()
+    vm.onServiceMenu('klipper', true)
+    const answer = vm.inlineQuestion('The print stops.', { title: 'Restart?', buttonFalseText: 'Keep printing', buttonTrueText: 'Restart' })
+    await vm.$nextTick()
+    const no = document.querySelector<HTMLButtonElement>('[data-tid=system-question-no]')!
+    expect(no.textContent).toContain('Keep printing')
+    expect(document.activeElement).toBe(no)
+    expect(vm.serviceMenu).toBe('')
+    vm.onServiceMenu('klipper', true)
+    expect(vm.serviceMenu).toBe('')
+    no.click()
+    expect(await answer).toBe(false)
+    await vm.$nextTick()
+    expect(document.activeElement).toBe(opener)
+    expect(document.querySelector('.system-sheet')).toBeNull()
+  } finally {
+    page.destroy()
+    vi.advanceTimersByTime(500)
+    vi.useRealTimers()
+  }
 })

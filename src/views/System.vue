@@ -37,18 +37,19 @@
           <frame-icon name="refresh" />
           <h2>Restart or stop</h2>
         </header>
-        <!-- In the page, never an overlay: the emergency stop stays in reach while a question stands. -->
-        <div
+        <system-question
           v-if="question"
-          ref="ask"
-          class="sys__ask"
-          :class="{ 'sys__ask--tall': questionTall }"
-          role="alertdialog"
-          aria-labelledby="system-question-title"
-          aria-describedby="system-question-text"
-          data-tid="system-question"
+          ref="sheet"
+          :sheet="sheet"
+          :tall="questionTall"
+          @cancel="answerQuestion(false)"
         >
           <h3 id="system-question-title">
+            <frame-icon
+              v-if="sheet && question.danger"
+              name="alert"
+              aria-hidden="true"
+            />
             {{ question.title }}
           </h3>
           <p id="system-question-text">
@@ -59,7 +60,7 @@
               ref="safeAnswer"
               type="button"
               class="cbtn cbtn--sm"
-              autofocus
+              :autofocus="!sheet"
               data-tid="system-question-no"
               @click="answerQuestion(false)"
             >
@@ -72,14 +73,17 @@
               :class="{ 'cbtn--danger': question.danger, 'sys__yes--waits': !yesReady }"
               :aria-disabled="yesReady ? 'false' : 'true'"
               data-tid="system-question-yes"
-              @click="answerQuestion(true, $event)"
+              @pointerdown="onYesDown"
+              @pointercancel="clearYesPress"
+              @blur="clearYesPress"
+              @click="onYesClick"
               @keydown.enter="onYesKey"
               @keydown.space="onYesKey"
             >
               {{ question.yes }}
             </button>
           </div>
-        </div>
+        </system-question>
         <!-- Over the page, so that no row moves; it takes no press. -->
         <p
           v-if="checking"
@@ -408,8 +412,11 @@
                 </button>
                 <v-menu
                   v-else
+                  :value="serviceMenu === service.name"
+                  :disabled="!!question && sheet"
                   offset-y
                   left
+                  @input="onServiceMenu(service.name, $event)"
                 >
                   <template #activator="{ on, attrs }">
                     <button
@@ -703,6 +710,7 @@ import type { ServiceInfo, SystemInfo } from '@/store/server/types'
 import { chartLines } from '@/services/overview/model'
 import { fileSize } from '@/services/jobs/model'
 import { diskUse, frequency, latest, loadBars, loadHealth, networkLines, osName, servicesLine, serviceState } from '@/services/system/model'
+import SystemQuestion from './SystemQuestion.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import TonePill from '@/components/printers/TonePill.vue'
 import PeripheralsDialog from '@/components/common/PeripheralsDialog.vue'
@@ -766,7 +774,7 @@ interface CoolingWait { target: string, name: string, shutdowns: number, print: 
  * power devices, and how busy Klipper, Moonraker and each board have been.
  * Reboot and Shut down are red pills at the top and each asks to confirm.
  */
-@Component({ components: { ToggleSwitch, TonePill, PeripheralsDialog, RolloverLogsDialog, McuInformationDialog } })
+@Component({ components: { SystemQuestion, ToggleSwitch, TonePill, PeripheralsDialog, RolloverLogsDialog, McuInformationDialog } })
 export default class System extends Mixins(OverviewMixin, ServicesMixin, BrowserMixin) {
   devicesOpen = false
   rolloverOpen = false
@@ -793,6 +801,11 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** The bars and the width as last measured. */
   barsNow = ''
   questionTall = false
+  sheet = false
+  shownAsSheet = false
+  serviceMenu = ''
+  yesPress: { id: number, timeStamp: number } | null = null
+
   /** Where the middle of the yes was on the screen when it was drawn, or when it last made a press wait. */
   yesPlace: { x: number, y: number } | null = null
   /** When the yes last moved. Apart from shownAt: a second row still answers "answer the question first" meanwhile. */
@@ -1059,10 +1072,46 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     this.showQuestion()
   }
 
+  onServiceMenu (name: string, open: boolean) {
+    if (open && !(this.question && this.sheet)) this.serviceMenu = name
+    else if (this.serviceMenu === name) this.serviceMenu = ''
+  }
+
+  questionBox () {
+    return (this.$refs.sheet as SystemQuestion | undefined)?.$refs.ask as HTMLElement | undefined
+  }
+
+  // The tabs give way to a rail on a sideways phone and on a tablet.
+  useSheet () {
+    return !!this.isMobileViewport || !!window.matchMedia?.('(any-pointer: coarse) and (max-width: 1024px)').matches
+  }
+
+  @Watch('isMobileViewport')
+  updateLayout () {
+    if (!this.question) return
+    const sheet = this.useSheet()
+    if (this.sheet === sheet) return
+    this.setLayout(sheet)
+    this.clearYesPress()
+    this.yesReady = false
+    this.yesMovedAt = performance.now()
+    this.$nextTick(this.showQuestion)
+  }
+
+  setLayout (sheet: boolean) {
+    this.sheet = sheet
+    if (!sheet) return
+    this.shownAsSheet = true
+    this.serviceMenu = ''
+    this.devicesOpen = false
+    this.rolloverOpen = false
+    this.mcuOpen = null
+  }
+
   /** The safe answer gets the focus; then the whole question is brought into view. */
   showQuestion () {
     (this.$refs.safeAnswer as HTMLButtonElement | undefined)?.focus({ preventScroll: true })
-    this.intoView(this.$refs.ask as HTMLElement | undefined)
+    if (!this.sheet) this.intoView(this.questionBox())
     this.lookAtYes()
   }
 
@@ -1158,12 +1207,13 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     el.style.setProperty('--sys-bar', `${bottom}px`)
     this.barsNow = `${top} ${bottom} ${window.innerWidth}`
     const tall = el.offsetHeight > height - top - bottom - 16
-    if (el === this.$refs.ask) this.questionTall = tall
+    if (el === this.questionBox()) this.questionTall = tall
     return tall
   }
 
   /** The window changed or the phone was turned under a question. The bars are drawn anew a moment later. */
   onWindowResized () {
+    this.updateLayout()
     this.measureQuestion()
     this.lookAtYes()
     window.clearTimeout(this.timers.resized)
@@ -1171,7 +1221,8 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   measureQuestion () {
-    const ask = this.$refs.ask as HTMLElement | undefined
+    if (this.sheet) return
+    const ask = this.questionBox()
     if (!this.question || !ask?.style) return
     const before = this.barsNow
     const tall = this.questionTall
@@ -1184,6 +1235,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   /** Puts the question into the page; the safe answer has the focus. */
   inlineQuestion (text: string, options: { title: string, buttonTrueText: string, buttonFalseText?: string, danger?: boolean }): Promise<boolean> {
     return new Promise(resolve => {
+      this.shownAsSheet = false
+      this.setLayout(this.useSheet())
+      this.clearYesPress()
       this.question = { title: options.title, text, yes: options.buttonTrueText, no: options.buttonFalseText ?? 'Cancel', danger: !!options.danger }
       this.answerer = resolve
       this.shownAt = performance.now()
@@ -1261,6 +1315,7 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
       this.yesAt = pressedAt
       this.yesOnWall = Date.now()
     }
+    this.clearYesPress()
     const answer = this.answerer
     this.answerer = null
     this.question = null
@@ -1272,9 +1327,37 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     answer?.(yes)
   }
 
-  /** A key that is held down is never a yes. */
+  clearYesPress () {
+    this.yesPress = null
+  }
+
+  onYesDown (event: PointerEvent) {
+    this.lookAtYes()
+    this.yesPress = { id: event.pointerId, timeStamp: this.pressTime(event) }
+  }
+
   onYesKey (event: KeyboardEvent) {
-    if (event.repeat) event.preventDefault()
+    if (event.repeat) return event.preventDefault()
+    this.lookAtYes()
+    this.yesPress = { id: -1, timeStamp: this.pressTime(event) }
+  }
+
+  /** Pointer clicks need their own start. Keyboard clicks use the keydown, including Space released later. */
+  onYesClick (event: MouseEvent & { pointerId?: number }) {
+    if (!this.question) return
+    const start = this.yesPress
+    this.clearYesPress()
+    // Widening during a press must not turn the release into a new desktop click.
+    if (!this.shownAsSheet) return this.answerQuestion(true, event)
+    const id = event.detail ? event.pointerId ?? start?.id : -1
+    if (!start) {
+      // A screen reader can activate the button directly, without a pointer or key event.
+      if (event.isTrusted && !event.detail && (event.pointerId ?? -1) === -1) this.answerQuestion(true, event)
+      return
+    }
+    if (id !== start.id || (event.detail && id === -1)) return
+    this.lookAtYes()
+    if (this.yesWaited(start.timeStamp)) this.answerQuestion(true, start)
   }
 
   /** Esc is the safe answer, wherever the focus is. */
@@ -2617,12 +2700,6 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   .sys__another { margin: 0 0 8px; }
 
   .sys__ask {
-    margin: 0 0 8px;
-    padding: 14px 16px;
-    border: 1px solid var(--m3d-danger, #ff5a5a);
-    border-radius: 12px;
-    background: var(--m3d-surface-2);
-
     h3 {
       margin: 0 0 6px;
       font-size: 16px;
@@ -2662,14 +2739,84 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
   }
 
   .sys__ask-acts {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .system-inline .sys__ask-acts {
     position: sticky;
     bottom: var(--sys-bar, 0);
     padding: 8px 0;
     background: var(--m3d-surface-2);
-    display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
+  }
+
+  .system-sheet .sys__ask {
+    h3 {
+      display: flex;
+      gap: 9px;
+      margin: 0 0 10px;
+      font-size: 1rem;
+      line-height: 1.375;
+      font-weight: 650;
+
+      > :first-child {
+        flex: none;
+        color: var(--m3d-danger);
+        width: 20px;
+        height: 20px;
+      }
+    }
+
+    p {
+      margin: 0;
+      font-size: 0.875rem;
+      line-height: 1.43;
+    }
+
+    .sys__ask-acts {
+      position: static;
+      padding: 16px 0 max(16px, env(safe-area-inset-bottom));
+      background: transparent;
+      flex-direction: column;
+      flex-wrap: nowrap;
+    }
+
+    .cbtn {
+      min-height: 46px;
+      max-width: 100%;
+      min-width: 44px;
+      height: auto;
+      padding: 8px 14px;
+      border-radius: 14px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      font-size: 0.875rem;
+      line-height: 1.4;
+    }
+
+    .cbtn--danger {
+      background: var(--m3d-danger);
+      color: white !important;
+    }
+
+    @media (orientation: landscape) {
+      .sys__ask-acts {
+        flex-direction: row;
+        padding-top: 14px;
+      }
+
+      .cbtn {
+        flex: 0 1 auto;
+        min-width: clamp(44px, 45%, 180px);
+        padding-inline: min(24px, 4%);
+      }
+    }
+  }
+
+  .theme--dark .system-sheet .cbtn--danger {
+    color: #2d0c08 !important;
   }
 
   // Taller than the screen: a soft edge above the answers says that more text follows. Its room below the text keeps
