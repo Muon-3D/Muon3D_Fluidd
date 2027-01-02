@@ -650,6 +650,9 @@ Newest first.
   says "took too long" when they are stopped by that, so that a slow machine does not look like a failed test.
 - First version. No test is left out of a browser beforehand: what is red in one is listed on its ticket.
 - First version names one test unsteady: the stop on a locked printer's card (KAN-13784), until 2027-01-02.
+- KAN-13784: no test is named unsteady any more. The stop on a locked printer's card passed 20 times in Chromium and
+  20 times in WebKit, so it counts again. The last red on GitHub was WebKit not starting (a system library was missing):
+  the browser job now starts the browser once before the tests and installs the libraries again if it does not start.
 
 ## Reachability of listed printers (KAN-14831)
 

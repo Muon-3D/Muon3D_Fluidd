@@ -661,14 +661,6 @@
     "src/views/__tests__/SetupFind-14760.spec.ts",
     "src/views/__tests__/SignedOut.spec.ts"
   ],
-  "unsteady": [
-    {
-      "file": "control/stop-locked-12749.spec.ts",
-      "title": "STOP on a locked printer's card stops that printer",
-      "ticket": "KAN-13784",
-      "until": "2027-01-02",
-      "seen": "Sometimes red on develop."
-    }
-  ],
+  "unsteady": [],
   "notIn": []
 }
