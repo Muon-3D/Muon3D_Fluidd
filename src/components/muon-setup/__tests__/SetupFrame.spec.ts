@@ -60,7 +60,7 @@ it('leaves Return and Escape to the focused control and its dialog', async () =>
   expect(frame.emitted('close')).toBeUndefined()
 })
 
-it.each([true, false])('drops a second press after a screen or button change (new screen %s)', async screen => {
+it.each([true, false])('accepts the next press after a screen or button change (new screen %s)', async screen => {
   frame = show()
   const button = () => frame.get('.setup-primary button')
   button().element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
@@ -69,8 +69,6 @@ it.each([true, false])('drops a second press after a screen or button change (ne
   const next = vi.fn()
   button().element.addEventListener('click', next)
   button().element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
-  expect(next).not.toHaveBeenCalled()
-  await button().trigger('click')
   expect(next).toHaveBeenCalledOnce()
 })
 

@@ -5,7 +5,7 @@
     role="status"
     data-tid="setup-moving"
   >
-    <p>{{ $t('app.muon.setup.moving.line') }} {{ $t(`app.muon.setup.moving.${how}`) }}</p>
+    <p>{{ $t('app.muon.setup.moving.line') }} <span>{{ $t(`app.muon.setup.moving.${how}`) }}</span></p>
     <button
       v-if="canOpen"
       type="button"
@@ -60,5 +60,9 @@ export default class SetupMoving extends Vue {
   color: var(--m3d-text);
 
   p { flex: 1 1 240px; margin: 0; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  p { display: flex; flex-direction: column; }
+  span { order: -1; }
 }
 </style>

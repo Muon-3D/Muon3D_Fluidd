@@ -220,20 +220,15 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     wrapper.destroy()
   })
 
-  it('waits for the local claim to be returned before routing away', async () => {
+  it('routes away immediately and releases only on destruction', async () => {
     const router = new VueRouter()
     const push = vi.spyOn(router, 'push').mockResolvedValue(undefined)
     const wrapper = mountPage({ id: '8987' }, router)
     await settled(wrapper)
     await wrapper.get('[data-tid="new-printer-start"]').trigger('click')
     setupState.state = { state: 'new' } as never
-    let done!: () => void
-    client.release.mockReturnValueOnce(new Promise<void>(resolve => { done = resolve }))
-    const leaving = wrapper.vm.close()
-    expect(client.release).toHaveBeenCalledOnce()
-    expect(push).not.toHaveBeenCalled()
-    done()
-    await leaving
+    wrapper.vm.close()
+    expect(client.release).not.toHaveBeenCalled()
     expect(push).toHaveBeenCalledWith('/')
     wrapper.destroy()
     expect(client.release).toHaveBeenCalledOnce()
@@ -395,6 +390,19 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
       expect(wrapper.find('[data-tid="ble-dialog-stub"]').text()).toBe('walnut-8987')
       expect(client.start).not.toHaveBeenCalled()
       expect(hosted.lan.start).not.toHaveBeenCalled()
+    })
+
+    it('retains the closed dialog for release and mounts a fresh one on the next start', async () => {
+      hosted.route = { kind: 'bluetooth', printer: { localName: 'walnut-8987', display: '' } }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      const start = () => wrapper.get('[data-tid="new-printer-start"]').trigger('click')
+      await start()
+      const first = wrapper.get('[data-tid="ble-dialog-stub"]').element
+      await wrapper.setData({ btOpen: false })
+      expect(wrapper.get('[data-tid="ble-dialog-stub"]').element).toBe(first)
+      await start()
+      expect(wrapper.get('[data-tid="ble-dialog-stub"]').element).not.toBe(first)
     })
 
     it('Start with none heard asks the chooser; the printer it picks is used when it is this one', async () => {

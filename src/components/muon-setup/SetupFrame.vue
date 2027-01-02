@@ -5,6 +5,7 @@
     :data-screen="state"
     :class="{ light: isLight, wide: characters, ready: view === 'ready', finishing }"
     :style="{ '--panel': panel + 'px' }"
+    @click.capture="skip"
     @focusin="revealField"
     @animationend="arrived"
   >
@@ -48,8 +49,10 @@
       @open="warning.open"
     />
     <main
+      :key="characters || ''"
       ref="panel"
       aria-live="polite"
+      @scroll="fade"
     >
       <div
         :key="state"
@@ -121,8 +124,6 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { DOUBLE_CLICK_PX } from '@/services/control/card-stop'
-import { dropPressAt } from '@/services/control/second-press'
 import SetupMoving from './SetupMoving.vue'
 import SetupCharacters from './SetupCharacters.vue'
 import type SetupStage from './SetupStage.vue'
@@ -182,7 +183,6 @@ export default class SetupFrame extends Vue {
       this.observer.observe(this.$el.querySelector('.progress')!)
       this.observer.observe(this.$el.querySelector('header span')!)
     }
-    document.addEventListener('click', this.press, true)
     window.visualViewport?.addEventListener('resize', this.viewport)
     window.visualViewport?.addEventListener('scroll', this.viewport)
     this.viewport()
@@ -219,7 +219,7 @@ export default class SetupFrame extends Vue {
       this.observer?.observe(notice)
       panel.style.setProperty('--notice', notice.offsetTop + notice.offsetHeight + 8 + 'px')
     } else panel.style.removeProperty('--notice')
-    const areas = Array.from(panel.querySelectorAll<HTMLElement>('.copy, footer'))
+    const areas = Array.from(panel.children) as HTMLElement[]
     // Use the actual translated lines, including the printer name and text zoom.
     // Give up picture space, then shrink the copy, then the two rows.
     delete panel.dataset.fit
@@ -227,23 +227,25 @@ export default class SetupFrame extends Vue {
     const rows = panel.querySelector<HTMLElement>('.characters')
     if (rows) {
       // A long translation can change the contents without resizing the panel.
-      this.observer?.observe(areas[0])
-      // Animated glyphs can extend the scroll bounds even when both lines fit.
-      // Compare layout boxes, independent of animation and fractional rounding.
-      const fits = () => rows.offsetTop + rows.offsetHeight <= areas[0].clientHeight &&
-        areas.slice(1).every(el => el.scrollHeight <= el.clientHeight + 1)
+      areas.forEach(el => this.observer?.observe(el))
+      // Measure the space left for both rows without counting animated ink overflow.
+      const last = areas[areas.length - 1]
+      const room = () => {
+        const bottom = last.offsetTop + last.offsetHeight + (parseFloat(getComputedStyle(panel).paddingBottom) || 0)
+        return areas[0].clientHeight - rows.offsetTop - Math.max(0, bottom - panel.clientHeight)
+      }
       for (const fit of ['room', 'compact', 'small', 'minimum']) {
-        if (fits()) break
+        if (rows.offsetHeight <= room()) break
         panel.dataset.fit = fit
       }
-      if (!fits()) {
-        const room = areas[0].clientHeight - rows.offsetTop
-        panel.style.setProperty('--available-row', Math.max(38, Math.floor(room / 2)) + 'px')
-      }
+      const available = room()
+      if (available < rows.offsetHeight) panel.style.setProperty('--available-row', Math.max(38, Math.floor(available / 2)) + 'px')
+      this.showMore(panel)
+    } else {
+      areas.forEach(this.showMore)
+      if (!this.suspended) this.revealField()
     }
     this.panel = panel.offsetHeight
-    if (!rows && !this.suspended) this.revealField()
-    areas.forEach(this.showMore)
     const progress = this.$el.querySelector<HTMLElement>('.progress')!
     const clipped = Array.from(progress.children).some(el => el.scrollWidth > el.clientWidth)
     progress.classList.toggle('line-only', clipped)
@@ -277,23 +279,13 @@ export default class SetupFrame extends Vue {
     })
   }
 
-  press (event: MouseEvent) {
-    // The next press can reach a different screen, even after this frame is gone.
-    const target = event.target
-    if (!(target instanceof Element) || (!this.$el.contains(target) && !(this.suspended && target.closest('[data-tid=plain-send]')))) return
-    const control = target.closest('button, a')
-    // The eye stays in place. A second press can always mask the key again.
-    if (event.detail && !control?.matches('.muon-setup-steps__join [aria-pressed]')) {
-      const { clientX: x, clientY: y } = event
-      dropPressAt(control?.getBoundingClientRect() ?? { left: x - DOUBLE_CLICK_PX, right: x + DOUBLE_CLICK_PX, top: y - DOUBLE_CLICK_PX, bottom: y + DOUBLE_CLICK_PX })
-    }
+  skip () {
     const stage = this.$refs.stage as SetupStage | undefined
     stage?.skip?.()
   }
 
   beforeDestroy () {
     this.observer?.disconnect()
-    document.removeEventListener('click', this.press, true)
     window.visualViewport?.removeEventListener('resize', this.viewport)
     window.visualViewport?.removeEventListener('scroll', this.viewport)
   }
@@ -322,7 +314,7 @@ export default class SetupFrame extends Vue {
 .setup-shell.short-window .setup-frame:has(input) header { padding-block: 4px; }
 .setup-shell.short-window .setup-frame:has(input) .progress { top: 42px; }
 .setup-shell.short-window .setup-frame:has(input) footer { margin-top: 6px; }
-@media (min-width: 900px) and (orientation: landscape) {
+@media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) {
   .setup-frame.wide:not(.light) main[data-fit] { max-height: calc(100% - 150px); }
 }
 .setup-frame {
@@ -541,7 +533,7 @@ export default class SetupFrame extends Vue {
     max-height: none;
     transform: none;
     padding: 68px min(3.61vw, 52px);
-    justify-content: center;
+    justify-content: safe center;
     border-radius: 30px;
   }
   .setup-frame.light .progress { right: max(42.36vw, 416px); }
@@ -582,21 +574,23 @@ export default class SetupFrame extends Vue {
   .setup-frame.wide header { padding-block: 10px; }
   .setup-frame.wide .progress { top: 52px; }
 }
+.setup-frame.wide main { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.setup-frame.wide main > :is(.copy, footer) { flex: none; overflow: visible; max-height: none; margin-bottom: 0; }
 .setup-frame.wide main[data-fit] { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-.setup-frame.wide main[data-fit] footer { margin-top: 10px; max-height: calc(100% - 100px); }
+.setup-frame.wide main[data-fit] footer { margin-top: 10px; }
 .setup-frame.wide main[data-fit] .links { margin-top: 6px; }
 .setup-frame.wide main[data-fit] .characters { margin-block: 6px 0; }
-.setup-frame.wide main[data-fit]:not([data-fit="room"]) h1 { font-size: min(1.6875rem, 30px); }
-.setup-frame.wide main[data-fit]:not([data-fit="room"]) .sub { font-size: min(1rem, 19px); line-height: 1.25; margin-top: 6px; }
-.setup-frame.wide main[data-fit]:not([data-fit="room"]) .links { font-size: min(.875rem, 18px); }
-.setup-frame.wide main[data-fit]:not([data-fit="room"]) .actions button { font-size: min(1.0625rem, 24px); padding: 6px 10px; }
+.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) h1 { font-size: min(1.6875rem, 30px); }
+.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .sub { font-size: min(1rem, 19px); line-height: 1.25; margin-top: 6px; }
+.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .links { font-size: min(.875rem, 18px); }
+.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .actions button { font-size: min(1.0625rem, 24px); padding: 6px 10px; }
 .setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) h1 { font-size: 21px; }
 .setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) .sub { font-size: 15px; }
 
 .setup-frame.wide main[data-fit="minimum"] .actions button { font-size: 17px; min-height: 44px; }
 .setup-frame.wide main[data-fit="minimum"] .links { font-size: 14px; }
 @media (max-height: 460px) and (orientation: landscape) {
-  .setup-frame.wide main { inset: 54px 12px 6px; width: auto; transform: none; padding: 6px 12px; justify-content: center; max-height: none; }
+  .setup-frame.wide main, .setup-frame.wide.light main, .setup-frame.wide main[data-fit] { inset: 54px 12px 6px; width: auto; transform: none; padding: 6px 12px; justify-content: safe center; max-height: none; }
   .setup-frame.wide .setup-stage { display: none; }
   .setup-frame.wide .progress { top: 24px; bottom: auto; }
   .setup-frame.wide .actions { flex-direction: row; justify-content: center; }
@@ -622,12 +616,12 @@ export default class SetupFrame extends Vue {
   font-size: .9375rem;
   line-height: 1.35;
 }
-.setup-frame .setup-moving button { min-height: 44px; padding: 4px 8px; border-radius: 8px; background: var(--accent); color: var(--on-accent); white-space: normal; font-size: inherit; }
+.setup-frame .setup-moving button { line-height: 1.25; min-height: 44px; padding: 4px 8px; border-radius: 8px; background: var(--accent); color: var(--on-accent); white-space: normal; font-size: inherit; }
 @media (max-height: 699px) {
-  .setup-frame .setup-moving { top: 60px; inset-inline: 6px; padding: 6px; gap: 4px; font-size: .875rem; line-height: 1.15; }
+  .setup-frame .setup-moving { top: 60px; inset-inline: 6px; padding: 6px; gap: 4px; font-size: .875rem; line-height: 1rem; }
 }
-@media (max-width: 899px), (orientation: portrait) {
-  .setup-frame:has(.setup-moving) { overflow-y: auto; }
+@media (max-width: 899px), (orientation: portrait), (max-height: 460px) {
+  .setup-frame:has(.setup-moving) { flex-basis: 0; overflow-y: auto; scroll-padding-bottom: 12px; }
   .setup-frame .setup-moving ~ main {
     top: max(var(--notice), 100% - var(--panel));
     bottom: auto;
@@ -635,7 +629,12 @@ export default class SetupFrame extends Vue {
   }
   .setup-frame .setup-moving ~ main footer { max-height: min(48vh, max(56px, 100dvh - var(--notice) - 120px)); }
 }
-@media (min-width: 900px) and (orientation: landscape) {
+@media (max-height: 460px) and (orientation: landscape) {
+  .setup-frame .setup-moving { max-width: none; }
+  .setup-frame .setup-moving ~ main { inset: var(--notice) 0 auto; transform: none; width: auto; padding: 10px 20px; }
+  .setup-frame .setup-moving ~ .progress { top: 52px; bottom: auto; }
+}
+@media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) {
   .setup-frame .setup-moving { top: 86px; left: 24px; right: max(43vw, 422px); max-height: calc(100% - 88px); overflow: auto; }
 }
 .setup-frame .copy > :not(.characters), .setup-frame footer { animation: setup-arrive .9s var(--arrival) both; }

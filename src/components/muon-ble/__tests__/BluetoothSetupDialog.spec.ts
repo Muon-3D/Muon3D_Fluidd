@@ -55,7 +55,7 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
 function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT, connectRequested = false, stubSteps = true) {
   return mountPage(BluetoothSetupDialog, {
     propsData: { value: true, printer, connector, connectRequested },
-    stubs: { VDialog: { name: 'VDialog', template: '<div @keydown="$emit(\'keydown\', $event)"><slot /></div>' }, AppBtn: true, SetupStage: true, SetupWifiSteps: stubSteps, SetupStop: true, SetupOwnWifi: true, SetupMoving: true },
+    stubs: { VDialog: { name: 'VDialog', props: ['persistent'], template: '<div @keydown.esc="!persistent && $emit(\'input\', false)"><slot /></div>' }, AppBtn: true, SetupStage: true, SetupWifiSteps: stubSteps, SetupStop: true, SetupOwnWifi: true, SetupMoving: true },
     mocks: { $t: (k: string, v?: Record<string, unknown>) => said(k, v) }
   })
 }
@@ -69,20 +69,28 @@ beforeEach(() => resetSetupState())
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('setup over Bluetooth from the hosted page', () => {
-  it('registers a fullscreen dialog and ignores Escape on comparison and setup', async () => {
+  it('names the fullscreen dialog for assistive technology', async () => {
     const wrapper = mount(async () => session().result)
     await flush(wrapper)
     const dialog = wrapper.getComponent({ name: 'VDialog' })
     expect(dialog.attributes('fullscreen')).toBeDefined()
-    await tid(wrapper, 'setup-ble-compare').trigger('keydown', { key: 'Escape' })
-    wrapper.vm.theyMatch()
-    await wrapper.vm.$nextTick()
-    await tid(wrapper, 'setup-ble-steps').trigger('keydown', { key: 'Escape' })
-    expect(wrapper.emitted('input')).toBeUndefined()
+    expect(wrapper.get('[role=dialog]').attributes('aria-label')).toBe('Set up over Bluetooth')
     wrapper.destroy()
   })
 
-  it('ignores Escape while connecting and restarts the full limit after Close', async () => {
+  it('dismisses on Escape during comparison but stays open during setup', async () => {
+    const wrapper = mount(async () => session().result)
+    await flush(wrapper)
+    await tid(wrapper, 'setup-ble-compare').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.emitted('input')).toEqual([[false]])
+    wrapper.vm.theyMatch()
+    await wrapper.vm.$nextTick()
+    await tid(wrapper, 'setup-ble-steps').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.emitted('input')).toHaveLength(1)
+    wrapper.destroy()
+  })
+
+  it('ignores Escape while connecting and allows it after timeout', async () => {
     vi.useFakeTimers()
     const connector = vi.fn(() => new Promise<BleSetupResult>(() => {}))
     const wrapper = mount(connector)
@@ -90,19 +98,14 @@ describe('setup over Bluetooth from the hosted page', () => {
       await vi.advanceTimersByTimeAsync(5000)
       await tid(wrapper, 'setup-ble-connecting').trigger('keydown', { key: 'Escape' })
       expect(wrapper.emitted('input')).toBeUndefined()
-      await tid(wrapper, 'ble-setup-close').trigger('click')
-      await vi.advanceTimersByTimeAsync(0)
-      expect(wrapper.emitted('input')).toEqual([[false]])
-      await wrapper.setProps({ value: false })
-      await wrapper.setProps({ value: true })
-      await vi.advanceTimersByTimeAsync(74999)
-      expect(connector).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(69999)
+      expect(connector).toHaveBeenCalledOnce()
       expect(tid(wrapper, 'setup-ble-connecting').exists()).toBe(true)
       await vi.advanceTimersByTimeAsync(1)
       expect(tid(wrapper, 'setup-ble-failed').exists()).toBe(true)
       await tid(wrapper, 'setup-ble-failed').trigger('keydown', { key: 'Escape' })
       await vi.advanceTimersByTimeAsync(0)
-      expect(wrapper.emitted('input')).toHaveLength(2)
+      expect(wrapper.emitted('input')).toEqual([[false]])
     } finally {
       wrapper.destroy()
       vi.useRealTimers()

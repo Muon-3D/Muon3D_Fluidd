@@ -197,7 +197,8 @@
       </setup-wifi-steps>
     </div>
     <bluetooth-setup-dialog
-      v-if="btOpen && btPrinter"
+      v-if="btPrinter"
+      :key="btVisit"
       v-model="btOpen"
       :printer="btPrinter"
       :lan="wayClient"
@@ -259,6 +260,7 @@ export default class NewPrinter extends Vue {
   /** The Bluetooth page and the printer selected for it. */
   btPrinter: NearbyPrinter | null = null
   btOpen = false
+  btVisit = 0
   /** The address answered as another printer. */
   otherThere = false
   btNote = ''
@@ -584,14 +586,7 @@ export default class NewPrinter extends Vue {
     return { view: 'find', title: 'start.title', sub: this.route?.kind === 'bluetooth' && !this.mismatch ? 'start.sub' : undefined }
   }
 
-  private closing = false
-
-  async close () {
-    if (this.closing) return
-    this.closing = true
-    if (this.started && setupState.state?.state === 'new') await this.client.release()
-    await this.$router.push('/').catch(() => { this.closing = false })
-  }
+  close () { this.$router.push('/').catch(() => undefined) }
 
   get client (): SetupClient {
     return setupClientFor(this.route)
@@ -766,6 +761,7 @@ export default class NewPrinter extends Vue {
       return
     }
     if (anotherSighting(this.wanted, printer)) return this.onAnother()
+    this.btVisit++
     this.btPrinter = printer
     this.btOpen = true
   }
@@ -789,7 +785,7 @@ export default class NewPrinter extends Vue {
     this.reader = null
     this.lookup?.abort()
     // Left before anything was set: the printer is as new as it was, and free for the next device.
-    if (!this.closing && this.started && setupState.state?.state === 'new') this.client.release()
+    if (this.started && setupState.state?.state === 'new') this.client.release()
   }
 
   destroyed () {

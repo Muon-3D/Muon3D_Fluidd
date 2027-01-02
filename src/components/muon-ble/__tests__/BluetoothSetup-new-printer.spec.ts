@@ -120,49 +120,58 @@ describe('a new printer over Bluetooth', () => {
     }
   })
 
-  it.each([false, true])('releases before telling a parent to remove setup (matched %s)', async matched => {
+  it.each([false, true])('dismisses before release (matched %s)', async matched => {
     const printer = new NewPrinter()
     const { wrapper, tid, settle, close } = open(printer)
     await settle()
     await settle()
     if (matched) await accept(tid)
     await settle()
-    const first = printer.onScreen
     const released = vi.fn()
     wrapper.vm.$on('input', () => released(printer.doc.driver, close.mock.calls.length))
     await tid('ble-setup-close').trigger('click')
-    await settle()
-    expect(released).toHaveBeenCalledWith(null, 1)
-    expect(printer.posts).toContain('driver/release')
+    expect(released).toHaveBeenCalledWith(expect.any(Object), 0)
     await wrapper.setProps({ value: false })
-    await wrapper.setProps({ value: true })
     await settle()
-    await settle()
-    expect(printer.onScreen).toHaveLength(8)
-    expect(printer.onScreen).not.toBe(first)
-    expect(tid('ble-sas-match').attributes('disabled')).toBeDefined()
+    expect(printer.posts).toContain('driver/release')
+    expect(close).toHaveBeenCalledOnce()
     wrapper.destroy()
   })
 
-  it('finishes a pending claim before releasing and closing', async () => {
-    const printer = new NewPrinter()
-    const { wrapper, tid, settle, close } = open(printer)
+  it('dismisses even when a claim has not returned', async () => {
+    const { wrapper, tid, settle } = open(new NewPrinter())
     await settle()
-    await settle()
-    const client = wrapper.vm.client!
-    let finish!: () => void
-    const claim = new Promise<void>(resolve => { finish = resolve })
-    vi.spyOn(client, 'claimDriver').mockImplementationOnce(async () => { await claim; return null })
-    const comparing = wrapper.vm.compare()
+    vi.spyOn(wrapper.vm.client!, 'claimDriver').mockReturnValueOnce(new Promise(() => {}))
+    wrapper.vm.compare()
     await tid('ble-setup-close').trigger('click')
-    await settle()
-    expect(close).not.toHaveBeenCalled()
-    expect(wrapper.emitted('input')).toBeUndefined()
-    finish()
-    await comparing
-    await settle()
-    expect(printer.doc.driver).toBeNull()
     expect(wrapper.emitted('input')).toEqual([[false]])
+    wrapper.destroy()
+  })
+
+  it('requires a full view of each row once before enabling Match', async () => {
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    let report!: (target: Element, intersectionRatio: number) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      observe = observe
+      disconnect = disconnect
+      constructor (notify: IntersectionObserverCallback) {
+        report = (target, intersectionRatio) => notify([{ target, intersectionRatio } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+      }
+    })
+    const { wrapper, tid, settle } = open(new NewPrinter())
+    await settle(1000)
+    const [first, last] = Array.from(tid('ble-sas').element.children)
+    expect(observe.mock.calls).toEqual([[first], [last]])
+    report(first, 1)
+    report(last, 0.99)
+    await settle(600)
+    expect(tid('ble-sas-match').attributes('disabled')).toBeDefined()
+    report(first, 0)
+    report(last, 1)
+    await settle(600)
+    expect(disconnect).toHaveBeenCalledOnce()
+    expect(tid('ble-sas-match').attributes('disabled')).toBeUndefined()
     wrapper.destroy()
   })
 

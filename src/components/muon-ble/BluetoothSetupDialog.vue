@@ -1,17 +1,18 @@
 <template>
   <v-dialog
-    :value="open"
+    v-model="open"
     fullscreen
-    persistent
+    :persistent="phase === 'connecting' || phase === 'setup'"
     no-click-animation
     :transition="false"
-    @keydown.esc.stop="escape"
   >
     <div
       class="ble-setup setup-shell"
       data-tid="ble-setup"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Set up over Bluetooth"
       @keydown.tab="cycle"
-      @click.capture="blockWhileClosing"
     >
       <setup-stop
         over-page
@@ -36,7 +37,7 @@
         <setup-wifi-steps
           :client="client"
           over-bluetooth
-          @close="close"
+          @close="open = false"
           @installing="installing = true"
           @pressed="finish"
         >
@@ -64,7 +65,7 @@
         :busy="asking"
         close-tid="ble-setup-close"
         data-tid="setup-ble-gate"
-        @close="close"
+        @close="open = false"
         @again="compare"
       >
         <template #footer>
@@ -87,7 +88,7 @@
         :waves="page.title === 'search.title'"
         :tid="'setup-ble-' + phase"
         close-tid="ble-setup-close"
-        @close="close"
+        @close="open = false"
       >
         <template #title>
           <span
@@ -312,10 +313,10 @@ export default class BluetoothSetupDialog extends Vue {
     return normalPageFor({ id: this.printer.endpointId ?? '', suffix: suffixOf(name), apiUrl: '' })
   }
 
-  async openPrinterPage () {
+  openPrinterPage () {
     const page = this.listPage
     if (!page) return
-    await this.close()
+    this.open = false
     this.$router.push(page).catch(() => undefined)
   }
 
@@ -357,12 +358,15 @@ export default class BluetoothSetupDialog extends Vue {
   ready = false
   pressed: EventTarget | null = null
 
+  private visibility?: IntersectionObserver
+
   comparisonRows () {
     return (this.$refs.frame as Vue | undefined)?.$el.querySelector('main .characters')
   }
 
   @Watch('code')
   async showCode (code: string) {
+    this.visibility?.disconnect()
     this.ready = false
     this.pressed = null
     if (!code) return
@@ -380,6 +384,19 @@ export default class BluetoothSetupDialog extends Vue {
       }
     }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    if (rows !== this.comparisonRows() || this.code !== code) return
+    if (typeof IntersectionObserver !== 'undefined') {
+      const unseen = new Set(Array.from(rows.children))
+      await new Promise<void>(resolve => {
+        this.visibility = new IntersectionObserver((entries, observer) => {
+          for (const entry of entries) if (entry.intersectionRatio === 1) unseen.delete(entry.target)
+          if (unseen.size) return
+          observer.disconnect()
+          resolve()
+        }, { threshold: 1 })
+        unseen.forEach(row => this.visibility!.observe(row))
+      })
+    }
     await new Promise(resolve => setTimeout(resolve, DOUBLE_CLICK_MS))
     if (rows === this.comparisonRows() && this.code === code) this.ready = true
   }
@@ -446,19 +463,6 @@ export default class BluetoothSetupDialog extends Vue {
     }
   }
 
-  blockWhileClosing (event: MouseEvent) {
-    if (this.closing && !(event.target as Element).closest('.setup-stop')) {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-  }
-
-  escape () {
-    if (this.phase === 'connecting' || this.phase === 'compare' || this.phase === 'setup' || this.asking) return
-    if (this.phase === 'gate' && (this.gate?.kind === 'wait' || this.gate?.kind === 'ask')) return
-    this.close()
-  }
-
   cycle (event: KeyboardEvent) {
     const controls = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('button:enabled, a[href], input:enabled, select:enabled, [tabindex="0"]'))
       .filter(el => el.offsetWidth && el.tabIndex >= 0)
@@ -474,7 +478,12 @@ export default class BluetoothSetupDialog extends Vue {
     return network && network.addresses.length ? network.ssid ?? this.$t('app.muon.stage.bluetooth.network').toString() : null
   }
 
+  created () {
+    this.connect()
+  }
+
   destroyed () {
+    this.visibility?.disconnect()
     this.hangUp()
   }
 
@@ -499,40 +508,19 @@ export default class BluetoothSetupDialog extends Vue {
 
   get printerCode () { return setupState.state?.nearby?.code } @Watch('printerCode') onPrinterCode (now?: string) { if (!now && this.phase === 'compare' && this.code.length === 8 && !this.asking) this.compare() }
 
-  private claiming: ReturnType<SetupClient['claimDriver']> | null = null
-  closing = false
-
-  @Watch('open', { immediate: true })
-  onOpen (value: boolean) {
-    if (value) {
-      this.closing = false
-      this.connect()
-    } else if (!this.closing) this.leave()
-  }
-
-  // Some parents remove this dialog as soon as they receive input.
-  async close () {
-    if (this.closing) return
-    await this.leave()
-    this.open = false
-  }
-
-  private async leave () {
-    this.closing = true
-    if (this.claiming) await this.claiming
-    if (this.session && (this.phase === 'hotspot' || setupState.state?.state === 'new')) await this.client?.release()
+  @Watch('open')
+  async onOpen (value: boolean) {
+    if (value) return
+    // Closed before anything was set: the printer is as new as it was, and free for the next device.
+    if (setupState.state?.state === 'new') await this.client?.release()
     await this.hangUp()
   }
 
   /** `redial` carries the undecided clock on; a person's own try starts it again. */
   async connect (redial: boolean | Event = false) {
     if (redial !== true) this.settle = { from: null, pending: false }
-    const closing = this.hangUp()
-    const attempt = this.attempt
-    await closing
-    if (attempt !== this.attempt || this.closing) return
-    this.client = null
-    this.reached = false
+    await this.hangUp()
+    const attempt = ++this.attempt
     this.installing = false
     this.updateRestart = false
     this.phase = 'connecting'
@@ -614,16 +602,14 @@ export default class BluetoothSetupDialog extends Vue {
   /** Claims the set-up, which the printer wants first, and gets the characters its screen then shows. */
   async compare () {
     const { client, session, attempt } = this
-    if (!client || !session || this.asking || this.closing) return
+    if (!client || !session || this.asking) return
     this.asking = true
     this.code = ''
     if (this.phase !== 'gate') this.phase = 'compare'
     this.waits(true)
     try {
-      this.claiming = client.claimDriver().catch(() => null)
-      const claimed = await this.claiming
-      if (attempt !== this.attempt || this.closing) return
-      this.claiming = null
+      const claimed = await client.claimDriver().catch(() => null)
+      if (attempt !== this.attempt) return
       if (!claimed?.ok) {
         this.canRetry = true
         this.phase = setupState.gate ? 'gate' : 'no-code'
@@ -631,7 +617,7 @@ export default class BluetoothSetupDialog extends Vue {
       }
       this.phase = 'compare'
       const compared = await client.compare({ printer: session.printerId, page: session.pageId })
-      if (attempt !== this.attempt || this.closing) return
+      if (attempt !== this.attempt) return
       if (compared.ok) {
         this.code = compared.code
         this.waits(true)
@@ -646,17 +632,21 @@ export default class BluetoothSetupDialog extends Vue {
     }
   }
 
+  /**
+   * The printer's own Wi-Fi, which needs nothing from its screen. This page lets go of the set-up first: nothing was set, so
+   * whichever device goes on there is not asked about.
+   */
   async useOtherWay () {
-    if (this.closing) return
+    const client = this.client
     this.phase = 'hotspot'
-    await this.leave()
-    this.closing = false
+    await client?.release()
+    await this.hangUp()
   }
 
   match (event: MouseEvent) {
     const pressed = this.pressed
     this.pressed = null
-    if (!this.ready || this.closing || !this.code || this.phase !== 'compare') return
+    if (!this.ready || !this.code || this.phase !== 'compare') return
     if (event.currentTarget !== (event.detail ? pressed : document.activeElement)) return
     this.theyMatch()
   }
@@ -714,8 +704,6 @@ export default class BluetoothSetupDialog extends Vue {
 
   async hangUp () {
     this.attempt++
-    this.code = ''
-    this.claiming = null
     this.asking = false
     this.connected()
     this.waits(false)
@@ -730,8 +718,8 @@ export default class BluetoothSetupDialog extends Vue {
     await session?.close().catch(() => {})
   }
 
-  async finish () {
-    await this.close()
+  finish () {
+    this.open = false
     this.$emit('finished')
   }
 

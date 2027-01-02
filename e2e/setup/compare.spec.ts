@@ -26,7 +26,7 @@ for (const language of [...locales, ...Object.keys(samples).filter(key => key !=
         })
       }, sample)
     }
-    for (const [width, height] of [[320, 480], [320, 568], [320, 640], [360, 640], [390, 844], [844, 390], [900, 600], [1024, 700], [1440, 900], [1920, 1080]]) {
+    for (const [width, height] of [[320, 480], [320, 568], [320, 640], [360, 640], [390, 844], [844, 390], [900, 320], [900, 600], [1024, 700], [1440, 900], [1920, 1080]]) {
       if (!sample.length && language !== 'en' && height !== 480) continue
       await page.setViewportSize({ width, height })
       for (const scale of [100, 150, 200]) {
@@ -34,27 +34,30 @@ for (const language of [...locales, ...Object.keys(samples).filter(key => key !=
           document.documentElement.style.fontSize = size + '%'
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           const copy = document.querySelector<HTMLElement>('main .copy')!
-          const short = innerWidth === 320 && innerHeight === 480
-          const unmarked = Array.from(document.querySelectorAll<HTMLElement>('main .copy, footer'))
-            .some(el => {
-              // Glyph ink and padding can extend scrollHeight without hiding a line.
-              const last = el.lastElementChild!.getBoundingClientRect()
-              return last.bottom > el.getBoundingClientRect().bottom + 1 && !el.classList.contains('more') && !el.scrollTop
-            })
-          if (short) {
-            const rows = copy.querySelector<HTMLElement>('.characters')!
-            copy.scrollTop = rows.offsetTop
-            await new Promise(resolve => requestAnimationFrame(resolve))
-          }
-          const targets = document.querySelectorAll<HTMLElement>('main .characters span, .actions button')
-          const problems = Array.from(targets).filter(el => {
-            if (short && el.tagName === 'BUTTON') el.scrollIntoView({ block: 'nearest' })
+          const panel = copy.parentElement!
+          const footer = panel.querySelector('footer')!
+          const bounds = panel.getBoundingClientRect()
+          const problems: string[] = []
+          if (panel.scrollTop || copy.scrollTop || footer.scrollTop) problems.push('scrolled on arrival')
+          if ([copy, footer].some(el => getComputedStyle(el).overflowY !== 'visible')) problems.push('nested scroll')
+          const visible = (el: Element) => {
             const box = el.getBoundingClientRect()
-            const area = el.closest('.copy, footer')!.getBoundingClientRect()
-            return box.top < Math.max(0, area.top) - 0.5 || box.bottom > Math.min(innerHeight, area.bottom) + 0.5 ||
-              box.left < 0 || box.right > innerWidth || (el.tagName === 'SPAN' && parseFloat(getComputedStyle(el).fontSize) < 34)
-          }).map(el => el.textContent)
-          if (unmarked) problems.push('unmarked overflow')
+            return box.top >= Math.max(0, bounds.top) - 0.5 && box.bottom <= Math.min(innerHeight, bounds.bottom) + 0.5 &&
+              box.left >= 0 && box.right <= innerWidth
+          }
+          // Check the initial view before bringing any decision into view.
+          const rows = copy.querySelector('.characters')!
+          if (!visible(rows) || !Array.from(rows.querySelectorAll('span')).every(visible)) problems.push('clipped rows')
+          if (footer.getBoundingClientRect().top < rows.getBoundingClientRect().bottom) problems.push('overlap')
+          if (footer.getBoundingClientRect().bottom > bounds.bottom + 1 && !panel.classList.contains('more')) problems.push('missing scroll cue')
+          for (const button of footer.querySelectorAll('button')) {
+            if (!visible(button)) {
+              if (innerHeight > 480) problems.push('unexpected scroll')
+              button.scrollIntoView({ block: 'nearest' })
+              if (!visible(button)) problems.push('unreachable decision')
+            }
+          }
+          panel.scrollTop = 0
           const cell = document.querySelector<HTMLElement>('main .characters span')!
           const type = parseFloat(getComputedStyle(cell).fontSize)
           const design = new Map([[320, 58], [390, 70], [1024, innerWidth * 0.458333 / 4.5], [1440, 146]])
@@ -64,9 +67,7 @@ for (const language of [...locales, ...Object.keys(samples).filter(key => key !=
             if (Math.abs(type - expected) > 0.5 || Math.abs(cell.offsetWidth - width) > 0.6) problems.push('design size')
           }
           if (innerWidth === 390 && size === 200 && type < 60) problems.push('small type')
-          if (!short && copy.scrollTop) problems.push('scrolled')
-          copy.scrollTop = 0
-          document.querySelector('footer')!.scrollTop = 0
+          if (type < 34) problems.push('small type')
           const [first, second] = Array.from(document.querySelectorAll('.actions button'), el => el.getBoundingClientRect())
           if (innerWidth < 600 && Math.abs(second.top - first.bottom - 12) > 0.5) problems.push('gap')
           const progress = document.querySelector('.progress')!

@@ -39,6 +39,13 @@ for (const path of ['/setup', '/printers/new/8a7f']) {
         })
         expect(contrast).toBeGreaterThanOrEqual(4.5)
       }
+      for (const [width, height] of [[844, 390], [900, 320]]) {
+        await page.setViewportSize({ width, height })
+        const stop = notice.locator('p span')
+        await expect(stop).toContainText('To stop it')
+        await expect(stop).toBeInViewport({ ratio: 1 })
+        expect(await stop.evaluate(el => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top)).toBeCloseTo(0)
+      }
       await page.setViewportSize({ width: 320, height: 320 })
       expect(await notice.evaluate(el => el.getBoundingClientRect().top)).toBeLessThan(160)
       await button.scrollIntoViewIfNeeded()
