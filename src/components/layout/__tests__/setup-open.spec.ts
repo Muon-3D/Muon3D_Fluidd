@@ -1,9 +1,8 @@
 import Vue from 'vue'
-import { enableAutoDestroy, shallowMount } from '@vue/test-utils'
+import { enableAutoDestroy, mount, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import BluetoothFallbackBanner from '../BluetoothFallbackBanner.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
-import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import network from '@/services/muon-setup/__tests__/fixtures/state.02-network-phone-driver.json'
 import networks from '@/services/muon-setup/__tests__/fixtures/networks.eu-unit.json'
@@ -77,10 +76,10 @@ function banner (route: { name: string, params?: { printer: string } }, saved: b
 }
 
 async function typing () {
-  const steps = shallowMount(SetupWifiSteps, {
+  const steps = mount(SetupWifiSteps, {
     propsData: { client: { options: async () => ({}), networks: async () => networks } },
     stubs: {
-      SetupStepCard,
+      SetupStage: true,
       PlainSendDialog: true,
       VTextField: {
         props: ['value'],

@@ -37,20 +37,33 @@ async function network (page: Page, mismatch = false) {
     return route.fulfill({ response, json: { ...await response.json(), blacklist: [url.hostname, 'localhost', '127.0.0.1'], endpoints: [] } })
   })
   for (const base of [hosted, CONSOLE]) {
-    await page.route(base + '/v1/links/nearby', route => route.fulfill({ headers, json: { printers: [
-      { printer_id: PRINTER.id, name: PRINTER.name, model: 'M1', linked: false, secure_name: PRINTER.secure, local_addrs: [PRINTER.address] },
-      { printer_id: fresh, name: 'New M1', model: 'M1', linked: false, secure_name: secure, local_addrs: [] }
-    ] } }))
+    await page.route(base + '/v1/links/nearby', route => route.fulfill({
+      headers,
+      json: {
+        printers: [
+          { printer_id: PRINTER.id, name: PRINTER.name, model: 'M1', linked: false, secure_name: PRINTER.secure, local_addrs: [PRINTER.address] },
+          { printer_id: fresh, name: 'New M1', model: 'M1', linked: false, secure_name: secure, local_addrs: [] }
+        ]
+      }
+    }))
   }
   await page.route('https://nearby6.muon3d.com/**', route => route.fulfill({ headers, json: { printers: [] } }))
   for (const host of [secure, PRINTER.secure]) {
     await page.routeWebSocket('wss://' + host + '/**', ws => ws.close())
     await page.route('https://' + host + '/**', route => {
       const path = new URL(route.request().url()).pathname
-      if (path === '/server/muon/identity') return route.fulfill({ headers, json: { result: {
-        endpoint_id: host === secure && !mismatch ? fresh : PRINTER.id, setup: host === secure ? 'new' : 'complete',
-        suffix: host === secure ? 'cdcd' : '80ed'
-      } } })
+      if (path === '/server/muon/identity') {
+        return route.fulfill({
+          headers,
+          json: {
+            result: {
+              endpoint_id: host === secure && !mismatch ? fresh : PRINTER.id,
+              setup: host === secure ? 'new' : 'complete',
+              suffix: host === secure ? 'cdcd' : '80ed'
+            }
+          }
+        })
+      }
       if (path.startsWith('/server/muon/setup')) {
         const request = route.request()
         const asks = request.method() === 'OPTIONS' ? ' ' + (request.headers()['access-control-request-method'] ?? '(no method)').toUpperCase() : ''
@@ -80,7 +93,7 @@ test('KAN-14760: just the new printer offers setup and its card starts that prin
   await confirm.click()
   // The finder hands over, zero set-up requests from it.
   await expect(page).toHaveURL(hosted + '/printers/new/cdcd?p=' + fresh)
-  await expect(page.getByTestId('new-printer-rows')).toBeVisible()
+  await expect(page.getByTestId('new-printer-intro')).toBeVisible()
   // Its set-up page may read the chosen printer's state. It writes nothing.
   expect(written(setup)).toEqual([])
 })
@@ -99,7 +112,7 @@ for (const width of [390, 1280]) {
     expect(setup).toEqual([])
     await confirm.click()
     await expect(page).toHaveURL(hosted + '/printers/new/cdcd?p=' + fresh)
-    await expect(page.getByTestId('new-printer-rows')).toBeVisible()
+    await expect(page.getByTestId('new-printer-intro')).toBeVisible()
     expect(written(setup)).toEqual([])
   })
 }
@@ -130,9 +143,11 @@ for (const affected of [true, false]) {
     })
     // KAN-14835: verify the flashed build and its first fixed successor.
     const build = affected ? '20261222154140-fcf0151' : '20261224012020-9eab958'
-    await page.route('**/server/aux/update/status', route => route.fulfill({ json: {
-      state: 'idle', current_version: build, target_version: '2', update_available: true
-    } }))
+    await page.route('**/server/aux/update/status', route => route.fulfill({
+      json: {
+        state: 'idle', current_version: build, target_version: '2', update_available: true
+      }
+    }))
     await open('/settings#versions')
     if (affected) {
       const note = page.getByTestId('software-recovery')
