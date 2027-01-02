@@ -6,6 +6,9 @@ describe('the offline set', () => {
   it.each([
     'index.html',
     'assets/Overview-abc123.js',
+    'assets/SetupStage-abc123.js',
+    'assets/Setup-abc123.js',
+    'assets/Setup-abc123.css',
     'assets/Overview-abc123.css',
     'assets/m1-look-B76ahlzV.bin',
     'assets/m1-stage-dark-xyz.webp',

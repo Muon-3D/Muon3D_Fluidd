@@ -203,6 +203,7 @@ import type { TileTone } from '@/services/printers-page/model'
 import { liveForeign } from '@/services/foreign-printers/live'
 import { emptyStatus } from '@/services/foreign-printers/adapters/base'
 import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@/services/foreign-printers/types'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * A printer page's title on the left and its own actions on the right,
@@ -419,7 +420,7 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     }
     if (this.currentPage === '/settings') {
       const section = this.settingsSection
-      return section && section.id !== 'general' ? section.blurb : 'How Control looks and behaves on this printer'
+      return section && section.id !== 'general' ? section.blurb : `How ${PRODUCT_FULL} looks and behaves on this printer`
     }
     if (this.currentPage === '/history') {
       return `Every print ${printerNameParts(this.displayName).name} has made`

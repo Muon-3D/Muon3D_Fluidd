@@ -153,7 +153,7 @@
       />
       <div class="probe-product-row">
         <ProductTile
-          name="Muon3D Control"
+          :name="product"
           client-id="fluidd"
         />
         <ProductTile
@@ -183,6 +183,7 @@ import InlineAlert from '../../components/InlineAlert.vue'
 import AuthLayout from '../../components/AuthLayout.vue'
 import AuthScreens from '../../components/AuthScreens.vue'
 import type { ArtStep } from '../../components/ArtPanel.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export default defineComponent({
   name: 'LayoutProbe',
@@ -202,6 +203,7 @@ export default defineComponent({
   },
   data () {
     return {
+      product: PRODUCT_FULL,
       step: 'choose' as ArtStep,
       showIdentity: new URLSearchParams(window.location.search).has('identity'),
       email: '',

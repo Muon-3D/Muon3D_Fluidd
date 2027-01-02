@@ -21,10 +21,10 @@
     </h1>
     <div class="connection-page__card">
       <h2 class="connection-page__head">
-        How Control reaches {{ name }}
+        How {{ product }} reaches {{ name }}
       </h2>
       <p class="connection-page__note">
-        Pick how Control connects. Connect tries one way now without changing your pick.
+        Pick how {{ product }} connects. Connect tries one way now without changing your pick.
       </p>
       <connection-submenu
         v-if="facts"
@@ -50,6 +50,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import ConnectionSubmenu from './ConnectionSubmenu.vue'
 import type { ConnectionRowsInput } from './connection-rows'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * Settings › Printers › Workshop M1 › Connection (2.16j to 2.16l): the same
@@ -57,6 +58,8 @@ import type { ConnectionRowsInput } from './connection-rows'
  */
 @Component({ components: { ConnectionSubmenu } })
 export default class PrinterConnectionPage extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: Object, default: null }) readonly facts!: ConnectionRowsInput | null
   @Prop({ type: String, default: undefined }) readonly sharedBy?: string

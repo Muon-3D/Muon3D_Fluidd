@@ -195,7 +195,7 @@ test('a non-staff account is greeted on the staff-only page', async ({ page }) =
   await expect(heading(page, 'This area is for Muon3D staff')).toBeVisible()
   await expect(page.getByText('Signed in as ' + account.name, { exact: true })).toBeVisible()
   await expect(page.locator('.account-chip__email')).toHaveText(account.email)
-  await expect(page.getByRole('link', { name: 'Go to Control' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Go to Muon3D Print' })).toBeVisible()
   await page.getByRole('link', { name: 'Switch account' }).click()
   await expect(page).toHaveURL(url => url.pathname === '/signin' && url.searchParams.get('client') === 'admin' &&
     url.searchParams.get('switch') === '1' && url.searchParams.get('return') === target)

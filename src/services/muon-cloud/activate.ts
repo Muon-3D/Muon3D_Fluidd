@@ -49,6 +49,7 @@ import { holdLanSession, plainBarred } from './wt-route'
 import { hostName, plainKey } from './plain-choice'
 import { lnaSupported } from './ways-in'
 import { LEVEL_PROTECTED } from '@/store/protection/types'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
 
@@ -125,9 +126,9 @@ export const PAIRING_COMING_SOON = "Pairing from the printer is coming soon. For
 const LOCKED_HELP = 'Ask its owner to share it with you, or enter the code shown on the printer.'
 
 const NOT_PAIRED_REASONS: Record<PairableRefusal, string> = {
-  unknown: "This printer is locked, so it won't let Control in over Bluetooth.",
-  expired: "This browser's access expired, so the printer won't let Control in over Bluetooth.",
-  revoked: "This browser was removed from the printer, so it won't let Control in over Bluetooth."
+  unknown: `This printer is locked, so it won't let ${PRODUCT_FULL} in over Bluetooth.`,
+  expired: `This browser's access expired, so the printer won't let ${PRODUCT_FULL} in over Bluetooth.`,
+  revoked: `This browser was removed from the printer, so it won't let ${PRODUCT_FULL} in over Bluetooth.`
 }
 
 /** What Control says when the printer will not let this browser in over Bluetooth, by reason. */

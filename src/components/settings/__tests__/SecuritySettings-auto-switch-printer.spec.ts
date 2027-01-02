@@ -28,7 +28,7 @@ describe('automatic switch setting on a printer page', () => {
     const row = wrapper.find('[data-tid="security-auto-switch"]')
     expect(row.exists()).toBe(true)
     expect(row.text()).toContain('Switch to the secure address automatically')
-    expect(row.text()).toContain('On this browser. When this printer has a secure address that works here, Control opens it by itself.')
+    expect(row.text()).toContain('On this browser. When this printer has a secure address that works here, Muon3D Print opens it by itself.')
     expect(row.find('button').attributes('aria-checked')).toBe('true')
   })
 

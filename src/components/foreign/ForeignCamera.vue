@@ -32,16 +32,19 @@
       <a :href="url">Open its camera URL</a>
     </template>
     <template v-else>
-      This printer doesn't publish a camera Control can show.
+      This printer doesn't publish a camera {{ product }} can show.
     </template>
   </p>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 @Component
 export default class ForeignCamera extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: String, default: null })
   readonly url!: string | null
 

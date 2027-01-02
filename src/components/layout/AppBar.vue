@@ -618,7 +618,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
 <style lang="scss" scoped>
   // Where MUON3D and the product's name do not both fit, one stands alone: SuiteSelector.vue's --suite-narrow-* say which.
-  // At 13px CONTROL, the widest name, is no wider than MUON3D at its 15px, so the bar fits either way.
   @mixin narrow-lockup {
     :deep(.suite__rule) {
       display: none;
@@ -774,7 +773,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   @media (max-width: 379px) {
-    // KAN-9262: Krona One caps are wide: MUON3D and CONTROL do not both fit below 380 px.
+    // KAN-9262: Krona One caps are wide: MUON3D and the product's name do not both fit below 380 px.
     .app-header--suite.app-header--phone:not(.app-header--printer) {
       @include narrow-lockup;
     }
@@ -1130,6 +1129,30 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
         margin-left: 0;
         opacity: .8; // without the name it is the only sign of the switch, also where nothing hovers
       }
+    }
+  }
+
+  // On the computer's bar the search gives way first, never the product's name (KAN-14819).
+  @media (min-width: 960px) {
+    .app-header:not(.app-header--phone) {
+      :deep(.suite-switcher) {
+        flex-shrink: 0;
+      }
+
+      .app-header__cmd {
+        flex-shrink: 100;
+      }
+    }
+  }
+
+  // On a printer's page held sideways (700 to 959 px) the product's own name stays, without MUON3D (KAN-14819).
+  @media (width >= 700px) and (width < 960px) and (orientation: landscape) {
+    .app-header--printer:not(.app-header--phone) {
+      :deep(.suite__lockup) {
+        display: inline-flex;
+      }
+
+      @include narrow-lockup;
     }
   }
 

@@ -15,6 +15,7 @@
 import { MODELS_URL, isAvailable, type CommunitySave, type PublicPublication, type ItemSetup } from './api'
 import { LIBRARY_URL, loadDiscover, safePicture, type DiscoverCatalogue } from './discover'
 import type { StoredFileFacts } from './print-on'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export interface ShelfCard {
   /** 'pub:<id>' or 'cat:<slug>': unique across shelves and kinds. */
@@ -174,7 +175,7 @@ export async function loadPublications (
   const response = await fetcher(`${MODELS_URL}/v1/public/publications?${params}`, { method: 'GET', credentials: 'omit', signal })
   if (!response.ok) throw new Error(response.status === 404 ? 'The Library isn\'t open yet.' : 'The Library didn\'t answer. Try again.')
   const body = await response.json().catch(() => null) as Partial<PublicationsPage> | null
-  if (!body || !Array.isArray(body.items)) throw new Error('The Library sent an answer this version of Control can\'t read.')
+  if (!body || !Array.isArray(body.items)) throw new Error(`The Library sent an answer this version of ${PRODUCT_FULL} can't read.`)
   return { items: body.items.filter(isSummary), next_cursor: text(body.next_cursor) ? body.next_cursor : null }
 }
 
@@ -308,7 +309,7 @@ export async function loadPublication (id: string, fetcher: typeof fetch = fetch
   if (!response.ok) throw Object.assign(new Error(response.status === 404 ? 'That print is no longer public.' : 'The Library didn\'t answer. Try again.'), { status: response.status })
   const body = await response.json().catch(() => null) as PublicPublication | null
   if (!body || typeof body.title !== 'string' || typeof body.version !== 'number' || !Array.isArray(body.files)) {
-    throw new Error('The Library sent an answer this version of Control can\'t read.')
+    throw new Error(`The Library sent an answer this version of ${PRODUCT_FULL} can't read.`)
   }
   return body
 }
@@ -442,7 +443,7 @@ async function searchPublications (query: string, cursor: string | null, fetcher
   if (response.status === 429) throw new Error('Too many searches for a moment. Try again in a minute.')
   if (!response.ok) throw new Error('The Library didn\'t answer. Try again.')
   const body = await response.json().catch(() => null) as Partial<PublicationsPage> | null
-  if (!body || !Array.isArray(body.items)) throw new Error('The Library sent an answer this version of Control can\'t read.')
+  if (!body || !Array.isArray(body.items)) throw new Error(`The Library sent an answer this version of ${PRODUCT_FULL} can't read.`)
   return { cards: body.items.filter(isSummary).map(summaryCard), cursor: text(body.next_cursor) ? body.next_cursor : null }
 }
 
@@ -460,6 +461,6 @@ export async function loadRelated (id: string, kind: 'makes' | 'remixes', fetche
   const response = await fetcher(`${MODELS_URL}/v1/public/publications/${encodeURIComponent(id)}/${kind}?limit=12`, { method: 'GET', credentials: 'omit', signal })
   if (!response.ok) throw new Error('The Library didn\'t answer. Try again.')
   const body = await response.json().catch(() => null) as Partial<PublicationsPage> | null
-  if (!body || !Array.isArray(body.items)) throw new Error('The Library sent an answer this version of Control can\'t read.')
+  if (!body || !Array.isArray(body.items)) throw new Error(`The Library sent an answer this version of ${PRODUCT_FULL} can't read.`)
   return { cards: body.items.filter(isSummary).map(summaryCard), more: text(body.next_cursor) }
 }

@@ -74,7 +74,7 @@ describe('KAN-13070 queued install', () => {
     expect(app.$confirm).not.toHaveBeenCalled()
     vi.advanceTimersByTime(5000)
     vi.useRealTimers()
-    expect(app.$confirm.mock.calls[0][0]).toContain("Control can't read its temperature right now. The printer may still be hot. Restart anyway?")
+    expect(app.$confirm.mock.calls[0][0]).toContain("Muon3D Print can't read its temperature right now. The printer may still be hot. Restart anyway?")
     expect(app.afterPrintRunner.run).not.toHaveBeenCalled()
     app.answer(true)
     await flush()

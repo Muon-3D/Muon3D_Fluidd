@@ -83,12 +83,12 @@ describe('allowlist', () => {
   })
 
   it('names a refused action in plain words, never a method', () => {
-    expect(refusalNote('POST /dev_mode/enter')).toBe("Developer mode is done on the printer itself. Control can't do it for you.")
+    expect(refusalNote('POST /dev_mode/enter')).toBe("Developer mode is done on the printer itself. Muon3D Print can't do it for you.")
     expect(refusalNote('server.muon.protection')).toContain('Changing who can use the printer')
     expect(refusalNote('POST /update/install')).toContain('Installing an update')
     expect(refusalNote('POST /wifi/connect')).toContain('Changing the Wi-Fi')
     expect(refusalNote('machine.reboot')).toContain('Restarting or powering off')
-    expect(refusalNote('something.odd')).toBe("That is done on the printer itself. Control can't do it for you.")
+    expect(refusalNote('something.odd')).toBe("That is done on the printer itself. Muon3D Print can't do it for you.")
   })
 
   it('answers subscribe and identify itself', () => {

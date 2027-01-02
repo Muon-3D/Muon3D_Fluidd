@@ -4,6 +4,7 @@
  * tested here. Times from the console are seconds since the epoch.
  */
 import type { AccountEvent, Me, Session } from './api'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** Public Library origins that may send somebody to Account and receive them back. */
 export const LIBRARY_RETURN_HOSTS = ['library.muon3d.com', 'staging.library.muon3d.com'] as const
@@ -132,7 +133,7 @@ export function listText (items: string[]): string {
 /** A client of the central login, as people know it. */
 export function clientName (clientId: string | null | undefined): string | null {
   switch (clientId) {
-    case 'fluidd': return 'Control'
+    case 'fluidd': return `${PRODUCT_FULL}`
     case 'slicer': return 'Slice'
     case 'models': return 'Muon3D models'
     case 'library': return 'Library'

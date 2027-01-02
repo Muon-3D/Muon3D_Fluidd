@@ -32,6 +32,7 @@ import { registerEndpointBusy } from '@/services/muon-cloud/endpoint-hooks'
 import { carriedByBluetooth } from './carried'
 import { bluetoothRouteFor, releaseBluetoothLink, wantsBluetoothFor } from './link'
 import { readPairingEntry, type PairingEntry } from './entry'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** The printer closes its window after 120 s (muon-link `WINDOW_TTL`). */
 export const PAIRING_WINDOW_MS = 120_000
@@ -113,7 +114,7 @@ const ANOTHER_DEVICE = 'Another device is already pairing with this printer. Wai
 const ENDED = 'The printer ended the pairing, so nothing was added. Try again.'
 const WINDOW_CLOSED = 'The pairing window closed after 2 minutes, so nothing was added. Try again.'
 /** Said whenever Control stops waiting for Confirm: the panel may still be about to write the record. */
-const MAY_HAVE_BEEN_ADDED = "Control stopped waiting. If you pressed Confirm on the printer, Control may have been added. You can remove it from the printer's list of devices."
+const MAY_HAVE_BEEN_ADDED = `${PRODUCT_FULL} stopped waiting. If you pressed Confirm on the printer, ${PRODUCT_FULL} may have been added. You can remove it from the printer's list of devices.`
 
 /** Control's own time limit ran out; `waiting` is true once the code was sent. */
 class Closed extends Error {
@@ -138,7 +139,7 @@ export function pairingMessage (error: unknown): string {
     return 'Three wrong codes. The printer has paused adding devices for 15 minutes, and nothing was added.'
   }
   if (kind === 'comparison-mismatch') {
-    return "The six symbols didn't match, so Control stopped. Something may be between this computer and the printer. Nothing was added."
+    return `The six symbols didn't match, so ${PRODUCT_FULL} stopped. Something may be between this computer and the printer. Nothing was added.`
   }
   if (/no pairing window is open/i.test(text)) return NO_WINDOW
   if (/pairing is busy/i.test(text)) return BUSY
@@ -149,7 +150,7 @@ export function pairingMessage (error: unknown): string {
   if (kind === 'refused') {
     return `The printer refused the pairing: ${text.replace(/^.*refused the pairing:\s*/i, '')}`
   }
-  return `Control couldn't pair with the printer: ${text}`
+  return `${PRODUCT_FULL} couldn't pair with the printer: ${text}`
 }
 
 function clearTimer () {
@@ -267,8 +268,8 @@ export async function startPairing (printerId: string): Promise<void> {
           return 'open' as const
         }
         if (stale()) { letGo(); throw new Stale() }
-        if (typeof endpoint.beginPairing !== 'function') throw new Error("this version of Control can't pair over Bluetooth")
-        const begun = await endpoint.beginPairing(printerId, `Control: ${deviceLabel()}`)
+        if (typeof endpoint.beginPairing !== 'function') throw new Error(`this version of ${PRODUCT_FULL} can't pair over Bluetooth`)
+        const begun = await endpoint.beginPairing(printerId, `${PRODUCT_FULL}: ${deviceLabel()}`)
         if (stale()) {
           try { begun.free?.() } catch { /* already gone */ }
           letGo()

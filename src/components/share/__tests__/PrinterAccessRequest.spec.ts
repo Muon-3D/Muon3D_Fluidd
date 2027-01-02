@@ -71,7 +71,7 @@ it.each([
 it.each([
   ['the unverified address sentence', { status: 403, message: "Confirm this account's address first", body: { error: "confirm this account's address first" } }, 'Verify your email address'],
   ['a console code', { status: 403, message: 'Forbidden', body: { code: 'console.auth.email_unverified' } }, 'Verify your email address'],
-  ['the wrong client sentence', { status: 403, message: 'Ask for access from the app or the browser where you are signed in', body: { error: 'ask for access from the app or the browser where you are signed in' } }, 'Sign in to Muon3D Control in a browser'],
+  ['the wrong client sentence', { status: 403, message: 'Ask for access from the app or the browser where you are signed in', body: { error: 'ask for access from the app or the browser where you are signed in' } }, 'Sign in to Muon3D Print in a browser'],
   ['an unknown 403 (never blamed on the email)', { status: 403, message: 'Forbidden', body: { error: 'forbidden' } }, 'Could not send']
 ])('maps %s to the right line', async (_name, failure, reason) => {
   api.requestAccess.mockRejectedValueOnce(failure)

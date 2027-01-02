@@ -6,7 +6,7 @@
         class="admin-nav"
         aria-label="Staff tools"
       >
-        <span class="admin-label">Control / Staff</span>
+        <span class="admin-label">{{ product }} / Staff</span>
         <button
           v-for="item in sections"
           :key="item.id"
@@ -47,7 +47,7 @@
           v-if="!available"
           class="admin-card"
         >
-          <h2>Open staff tools on Control</h2><p>Use control.muon3d.com to access staff tools.</p>
+          <h2>Open staff tools on {{ product }}</h2><p>Use control.muon3d.com to access staff tools.</p>
         </section>
         <section
           v-else-if="!expires"
@@ -256,9 +256,12 @@ import { adminAvailable, confirmStaff, openFleet, fleetFailure, lookupAccount, r
 import { sessionStamp } from '@/services/muon-cloud/api'
 import AdminModeration from '@/components/admin/AdminModeration.vue'
 import AdminAccountActions from '@/components/admin/AdminAccountActions.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 @Component({ components: { ControlPageHeader, AdminModeration, AdminAccountActions } })
 export default class Admin extends Vue {
+  readonly product = PRODUCT_FULL
+
   sections = [{ id: 'accounts', label: 'Accounts' }, { id: 'audit', label: 'Audit log' }, { id: 'queue', label: 'Review queue' }, { id: 'reservations', label: 'Handle reservations' }]
   actor = ''
   section = 'accounts'

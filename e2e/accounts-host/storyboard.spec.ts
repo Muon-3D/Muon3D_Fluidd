@@ -266,7 +266,7 @@ if (directory) {
           await expect(page.getByRole('heading', { name: 'Approved on your phone' })).toBeVisible()
           await capture(page, '2-5c', theme)
           expect(state.handoffs).toHaveLength(0)
-          await page.getByRole('button', { name: 'Continue to Control' }).click()
+          await page.getByRole('button', { name: 'Continue to Muon3D Print' }).click()
           await expect.poll(() => state.handoffs.length).toBe(1)
           await page.goto('/account/sessions')
           const current = page.locator('[data-tid="session-row"]')
@@ -459,7 +459,7 @@ if (directory) {
         await expect(page.getByRole('heading', { name: "You're signed in" })).toBeVisible()
         await expect(page.locator('.welcome-tile')).toHaveCount(3)
         await expect(page.locator('.welcome-qr svg')).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Continue to Muon3D Control' })).toBeEnabled()
+        await expect(page.getByRole('button', { name: 'Continue to Muon3D Print' })).toBeEnabled()
         await capture(page, '5-3', theme)
       })
 
@@ -558,7 +558,7 @@ if (directory) {
 
       test('6.4a and 6.4b · Connected apps', async ({ page }) => {
         const state = member()
-        state.connectedApps = [{ client_id: 'fluidd', name: 'Control', first_party: true, scopes: ['printers:read'] }]
+        state.connectedApps = [{ client_id: 'fluidd', name: 'Muon3D Print', first_party: true, scopes: ['printers:read'] }]
         await openAccount(page, state, '/apps')
         await expect(page.locator('[data-tid="apps-coming-soon"]')).toBeVisible()
         await expect(page.locator('[data-tid="own-apps-note"]')).toBeVisible()

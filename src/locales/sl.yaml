@@ -56,7 +56,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Connection"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -206,7 +206,7 @@ app:
       view: Pogled
     error:
       app_setup_link: >-
-        Zahteve za namestitve Fluidda lahko najdete <a target="_blank"
+        Zahteve za namestitve @:(app.product) lahko najdete <a target="_blank"
         href="%{url}">tukaj.</a>
       app_warnings_found: 'Aplikacija %{appName} je zaznala opozorila.'
       components_config: >-
@@ -333,14 +333,14 @@ app:
       wrong_password: Ups, nekaj se je zalomilo. Ali ste vnesi pravilno geslo?
       bed_screws_adjust: >-
         Pritisnite <b>Prilagojeno</b>, če je potrebna velika prilagoditev. V nasprotnem primeru pritisnite <b>Sprejmi</b> za nadaljevanje.
-      offline_ready: Fluidd je pripravljen za delo brez povezave.
+      offline_ready: "@:(app.product) je pripravljen za delo brez povezave."
       needs_refresh: Nova vsebina je na voljo. Prosimo, pritisnite na gumb <b>Ponovno naloži</b>, da ponovno naložite stran.
       pending_configuration_sections_deleted: Sledeči odseki so izbrani za izbris
       rolledover_logs: >-
         Sledeči dnevniki aplikacij so bili zaviti: %{applications}
-      not_valid_fluidd_backup_file: Neveljavna datoteka varnostne kopije Fluidd!
-      fluidd_settings_backup_failed: Varnostno kopiranje nastavitev Fluidd ni uspelo!
-      fluidd_settings_restore_failed: Obnovitev nastavitev Fluidd ni uspela!
+      not_valid_fluidd_backup_file: Neveljavna datoteka varnostne kopije @:(app.product)!
+      fluidd_settings_backup_failed: Varnostno kopiranje nastavitev @:(app.product) ni uspelo!
+      fluidd_settings_restore_failed: Obnovitev nastavitev @:(app.product) ni uspela!
     simple_form:
       error:
         arrayofnums: Samo številke
@@ -564,7 +564,7 @@ app:
     label:
       updates_available: Posodobitve so na voljo
       old_component_version: >-
-        Uporabljate staro različico %{name}, ki ne podpira vseh funkcij programa Fluidd.<br>Posodobite %{name} na vsaj %{version}.
+        Uporabljate staro različico %{name}, ki ne podpira vseh funkcij programa @:(app.product).<br>Posodobite %{name} na vsaj %{version}.
     status:
       finished: Posodobitve končane
       updating: Posodabljam...

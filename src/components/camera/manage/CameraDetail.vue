@@ -37,7 +37,7 @@
       <frame-icon name="lock" />
       <div>
         <b>Managed by your Moonraker configuration.</b>
-        Change it in moonraker.conf; Control can only show it.
+        Change it in moonraker.conf; {{ product }} can only show it.
       </div>
     </div>
 
@@ -326,7 +326,7 @@
           <div class="m3-set__row">
             <div class="m3-set__label">
               <b class="cdet__danger">Remove this camera</b>
-              <span>Removes it from Control. The camera itself isn't touched.</span>
+              <span>Removes it from {{ product }}. The camera itself isn't touched.</span>
             </div>
             <div class="m3-set__control">
               <button
@@ -374,6 +374,7 @@ import { STREAM_TYPES, cameraProblem, cameraProblems, cameraToSave, type CameraF
 import SegPicker from '@/components/control/SegPicker.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import CameraPreview from './CameraPreview.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const TURNS: WebcamRotation[] = [0, 90, 180, 270]
 
@@ -384,6 +385,8 @@ const TURNS: WebcamRotation[] = [0, 90, 180, 270]
  */
 @Component({ components: { SegPicker, ToggleSwitch, CameraPreview } })
 export default class CameraDetail extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: Object, required: true })
   readonly camera!: WebcamConfig | NewWebcamConfig
 

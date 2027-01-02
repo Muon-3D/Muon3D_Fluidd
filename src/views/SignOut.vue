@@ -24,7 +24,7 @@
           class="acct-link"
           @click="stay"
         >
-          Back to Control
+          Back to {{ product }}
         </button>
         <div class="so__who">
           <span class="acct-avatar acct-avatar--lg">{{ initials }}</span>
@@ -35,7 +35,7 @@
         </div>
 
         <p class="acct-muted">
-          Control and Slice in this browser will be signed out. Your other devices stay signed in.
+          {{ product }} and Slice in this browser will be signed out. Your other devices stay signed in.
         </p>
         <router-link
           to="/account/sessions"
@@ -106,10 +106,13 @@ import { describe } from '@/services/account/state'
 import { initialsOf, listText } from '@/services/account/model'
 import { signOutNow } from '@/services/account/sign-out'
 import '@/scss/muon3d-account.scss'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** A bookmarked sign-out route. Loading a GET never ends a session. */
 @Component({ components: { ControlPageHeader } })
 export default class SignOut extends Vue {
+  readonly product = PRODUCT_FULL
+
   busy = false
   error = ''
 

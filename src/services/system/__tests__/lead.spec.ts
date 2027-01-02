@@ -34,7 +34,7 @@ describe('the way to the System page with no name for the printer yet (KAN-15204
   ])('%s: says so, records nothing and goes nowhere', async (_, apiUrl, printer) => {
     const to = router(printer)
     expect(await leadToSystem(to as unknown as VueRouter, apiUrl, 'klipper')).toBe(WHICH_PRINTER)
-    expect(WHICH_PRINTER).toBe("Control doesn't know which printer this is yet. Try again in a moment.")
+    expect(WHICH_PRINTER).toBe("Muon3D Print doesn't know which printer this is yet. Try again in a moment.")
     expect(hostPower.asked).toBeNull()
     expect(to.push).not.toHaveBeenCalled()
   })
@@ -51,7 +51,7 @@ describe('the page change is waited for (KAN-15204)', () => {
 
   it('a push turned away: says that the page did not open, and takes the request back', async () => {
     expect(await lead(failing(new Error('Navigation aborted')))).toBe(SYSTEM_NOT_OPENED)
-    expect(SYSTEM_NOT_OPENED).toBe("Control couldn't open the System page. Try again.")
+    expect(SYSTEM_NOT_OPENED).toBe("Muon3D Print couldn't open the System page. Try again.")
     expect(hostPower.asked).toBeNull()
   })
 

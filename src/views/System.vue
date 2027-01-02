@@ -758,12 +758,13 @@ import { atWorkOf, hotNowOf, klipperHalted, klipperRestartAtRest, notReportingIn
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { klipperShutdowns } from '@/services/control/emergency-stop'
 import { poll as readUpdateStatus, updateHold, updateWatch } from '@/services/updates/watch'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** An icon and a line for the services people know; any other has neither. */
 function serviceLook (name: string): { icon: string, line: string } {
   const n = name.toLowerCase()
   if (n.includes('klipper')) return { icon: 'settings', line: 'Runs the printer' }
-  if (n.includes('moonraker')) return { icon: 'cloud', line: 'The API Control talks to' }
+  if (n.includes('moonraker')) return { icon: 'cloud', line: `The API ${PRODUCT_FULL} talks to` }
   if (n.includes('crowsnest') || n.includes('webcam') || n.includes('camera')) return { icon: 'camera', line: 'Streams the camera' }
   if (n.includes('link') || n.includes('iroh')) return { icon: 'wifi', line: 'Remote access' }
   return { icon: 'code', line: '' }

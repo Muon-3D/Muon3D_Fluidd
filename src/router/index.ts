@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { setupRoute } from '@/components/muon-setup/setup-page'
 import { designTabEnabled } from '@/services/suite/design-link'
 import VueRouter, { type NavigationGuard, type RouteConfig, type Route } from 'vue-router'
 import { applyLegacyHash } from './legacyHash'
@@ -700,6 +701,9 @@ const router = new VueRouter({
     return { x: 0, y: 0 }
   }
 })
+
+// Including redirects, history navigation and setup opened from the printer list.
+router.afterEach(to => setupRoute(to.name))
 
 // Account remembers the printer page it was opened from, for its way back.
 router.afterEach((to, from) => noteAccountEntry(to, from))

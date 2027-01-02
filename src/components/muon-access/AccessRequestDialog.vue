@@ -73,6 +73,7 @@ import {
   type AccessClient,
   type AccessRequest
 } from '@/services/muon-access/api'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 type Phase = 'asking' | 'pending' | 'allowed' | 'refused' | 'expired' | 'failed'
 
@@ -132,7 +133,7 @@ export default class AccessRequestDialog extends Vue {
 
   async mounted () {
     try {
-      const request = await this.client.request(this.ask, 'Muon3D Fluidd')
+      const request = await this.client.request(this.ask, PRODUCT_FULL)
       if (this.gone) {
         // Closed while the printer was still being asked: take it off the screen.
         this.client.cancelRequest(request.requestId).catch(() => {})

@@ -85,7 +85,7 @@
         v-if="mode !== 'ended'"
         class="auth-link confirm-back"
         :href="control"
-      >Cancel, back to Control</a>
+      >Cancel, back to {{ product }}</a>
     </template>
     <AuthButton
       v-if="mode === 'ended'"
@@ -134,6 +134,7 @@ import { confirmReturn, staffSite } from '../services/return'
 import { keepPendingSession, retryHandoff, signInIssue, signOut } from '../services/session'
 import AButton from '../ui/AButton.vue'
 import AIcon from '../ui/AIcon.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const OPENED_KEY = 'muon3d.confirm.opened'
 const OPEN_AGAIN_MS = 60_000
@@ -307,6 +308,7 @@ export default defineComponent({
     }
 
     return {
+      product: PRODUCT_FULL,
       app,
       asSomebodyElse,
       asksPasskey,

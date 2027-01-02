@@ -56,7 +56,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Connection"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -208,7 +208,7 @@ app:
       view: Görüntüle
     error:
       app_setup_link: >-
-        Fluidd kurulum gereksinimlerini <a target="_blank"
+        @:(app.product) kurulum gereksinimlerini <a target="_blank"
         href="%{url}">buradan</a> bulabilirsiniz.
       app_warnings_found: '%{appName} uyarıları bulundu.'
       components_config: >-
@@ -337,15 +337,15 @@ app:
       bed_screws_adjust: >-
         Mevcut vida için önemli bir ayarlama gerekiyorsa <b>Düzenlendi</b>'yi tıklayın;
         aksi halde devam etmek için <b>Kabul Et</b>'i tıklayın.
-      offline_ready: Fluidd artık çevrimdışı olarak kullanıma hazır.
+      offline_ready: "@:(app.product) artık çevrimdışı olarak kullanıma hazır."
       needs_refresh: Yeni içerik mevcut, lütfen güncellemek için <b>Yenile</b> düğmesine
         tıklayın.
       pending_configuration_sections_deleted: Aşağıdaki bölümler silinmek üzere işaretlendi
       rolledover_logs: >-
         Aşağıdaki uygulama günlükleri katlanmıştır: %{applications}
-      fluidd_settings_backup_failed: Fluidd ayarlarını yedekleme başarısız oldu!
-      fluidd_settings_restore_failed: Fluidd ayarlarını geri yükleme başarısız oldu!
-      not_valid_fluidd_backup_file: Geçerli bir Fluidd yedek dosyası değil!
+      fluidd_settings_backup_failed: "@:(app.product) ayarlarını yedekleme başarısız oldu!"
+      fluidd_settings_restore_failed: "@:(app.product) ayarlarını geri yükleme başarısız oldu!"
+      not_valid_fluidd_backup_file: Geçerli bir @:(app.product) yedek dosyası değil!
     simple_form:
       error:
         arrayofnums: Sadece rakamlar

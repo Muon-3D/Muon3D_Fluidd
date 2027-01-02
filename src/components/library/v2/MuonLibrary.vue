@@ -503,6 +503,7 @@ import { ago, isNetworkError, loadFeedPage, loadPublication, loadShelves, public
 import { dimensionFit } from '@/services/library/catalogue'
 import { cardSaves, clearCardSaves, readCardSave } from '@/services/library/card-saves'
 import { cloudState } from '@/services/muon-cloud/state'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export type LibraryTab = 'discover' | 'yours'
 
@@ -823,7 +824,7 @@ export default class MuonLibrary extends Vue {
   get pageState (): { kind: 'empty' | 'error', icon: string, title: string, text: string, action: string } | null {
     if (this.busy) return null
     if (this.offline) return { kind: 'error', icon: 'wifi', title: 'You\'re offline', text: 'Discover needs the internet. Your printers on this network still work.', action: 'Try again' }
-    if (this.unreachable) return { kind: 'error', icon: 'alert', title: 'The Library can\'t be reached from here', text: `You're online, but the Library didn't answer Control opened at ${location.host}.`, action: 'Try again' }
+    if (this.unreachable) return { kind: 'error', icon: 'alert', title: 'The Library can\'t be reached from here', text: `You're online, but the Library didn't answer ${PRODUCT_FULL} opened at ${location.host}.`, action: 'Try again' }
     if (this.allFailed) return { kind: 'error', icon: 'alert', title: 'The Library didn\'t answer', text: this.popularError, action: 'Try again' }
     // Nothing at all, whatever the filter (in Control "Fits" is on from the start),
     // and no shelf failed (a failed shelf shows its own Retry instead).

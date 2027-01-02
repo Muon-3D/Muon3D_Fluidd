@@ -9,8 +9,8 @@ import type { Page } from '@playwright/test'
 /** The delays in index.html. */
 const EARLY_AT = 8_000
 const LATE_AT = 25_000
-const EARLY = 'Control is still loading. To stop a printer now, use the stop on its own screen if it shows one, or switch it off at the power.'
-const LATE = "Control isn't loading. To stop a printer, use the stop on its own screen if it shows one, or switch it off at the power."
+const EARLY = 'Muon3D Print is still loading. To stop a printer now, use the stop on its own screen if it shows one, or switch it off at the power.'
+const LATE = "Muon3D Print isn't loading. To stop a printer, use the stop on its own screen if it shows one, or switch it off at the power."
 const APP = /\/src\/main\.ts/
 
 const early = (page: Page) => page.getByText(EARLY)

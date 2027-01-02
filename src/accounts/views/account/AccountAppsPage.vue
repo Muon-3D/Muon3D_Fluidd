@@ -173,7 +173,7 @@
           /></span>
         </div>
         <p class="own-text">
-          <b>Your Muon3D apps aren't listed here.</b> Control, the Library, the slicer and the Muon3D app come with your Muon3D account, so there is nothing to connect or disconnect.
+          <b>Your Muon3D apps aren't listed here.</b> {{ product }}, the Library, the slicer and the Muon3D app come with your Muon3D account, so there is nothing to connect or disconnect.
         </p>
       </div>
     </ACard>
@@ -220,6 +220,7 @@ import AErrorCard from '../../ui/AErrorCard.vue'
 import AIcon from '../../ui/AIcon.vue'
 import { showToast } from '../../ui/toast'
 import { useAccountPage } from './page-state'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export default defineComponent({
   name: 'AccountAppsPage',
@@ -287,6 +288,7 @@ export default defineComponent({
     watch(() => page.reloadKey.value, load)
 
     return {
+      product: PRODUCT_FULL,
       apps,
       loading,
       loadError,

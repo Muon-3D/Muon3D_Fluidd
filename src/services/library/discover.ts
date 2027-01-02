@@ -12,6 +12,7 @@
  */
 import { MODELS_URL } from './api'
 import { modelsResourceUrl } from './transport'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** The standalone Library, where a public print has its page. */
 export const LIBRARY_URL: string = (import.meta.env.VITE_LIBRARY_URL || 'https://library.muon3d.com').replace(/\/+$/, '')
@@ -150,7 +151,7 @@ export function discoverShelves (feed: DiscoverFeed): DiscoverShelf[] {
 export async function loadDiscover (fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<DiscoverFeed> {
   const response = await fetcher(`${MODELS_URL}/v1/public/discover`, { method: 'GET', credentials: 'omit', signal })
   if (!response.ok) throw new Error(response.status === 404 ? 'Discover isn\'t open yet.' : 'Discover didn\'t answer. Try again.')
-  const unreadable = 'Discover sent an answer this version of Control can\'t read.'
+  const unreadable = `Discover sent an answer this version of ${PRODUCT_FULL} can't read.`
   const body = await response.json().catch(() => { throw new Error(unreadable) }) as Partial<DiscoverFeed> | null
   if (!body || !Array.isArray(body.m1_ready) || !Array.isArray(body.trending) || !Array.isArray(body.new)) {
     throw new Error(unreadable)

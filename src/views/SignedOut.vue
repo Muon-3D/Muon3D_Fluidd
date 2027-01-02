@@ -20,7 +20,7 @@
             <span class="sgo__ok"><frame-icon
               name="check"
               small
-            />Control</span>
+            />{{ product }}</span>
             <span class="sgo__ok"><frame-icon
               name="check"
               small
@@ -154,7 +154,7 @@
         class="acct-link"
         aria-label="Muon3D home"
       >
-        Back to Control
+        Back to {{ product }}
       </router-link>
       <span class="sgo__foot">On a shared computer? Close this browser window as well.</span>
     </main>
@@ -189,6 +189,7 @@ import { finishSignIn, forgotPassword, passkeySignIn } from '@/services/account/
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import { forgetSignedOut, readSignedOut, reasonLine, type SignedOutNote } from '@/services/account/signed-out-note'
 import '@/scss/muon3d-account.scss'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * `/signed-out` (the canvas's "Signed out"): what was signed out, that no
@@ -204,6 +205,8 @@ import '@/scss/muon3d-account.scss'
   }
 })
 export default class SignedOut extends Vue {
+  readonly product = PRODUCT_FULL
+
   note: SignedOutNote | null = null
   nearby: Array<{ id: string, name: string, host: string, status: string, secureName: string | null }> = []
   busy = false
@@ -250,7 +253,7 @@ export default class SignedOut extends Vue {
       case 'deleted':
         return 'Your account is being deleted, and you\'re signed out everywhere. Your printers keep working on your network, with no account.'
       case 'browser':
-        return `${who} ${is} signed out of Control and Slice in this browser. Your other devices are still signed in.`
+        return `${who} ${is} signed out of ${PRODUCT_FULL} and Slice in this browser. Your other devices are still signed in.`
       default:
         return 'You\'re signed out of Muon3D in this browser.'
     }

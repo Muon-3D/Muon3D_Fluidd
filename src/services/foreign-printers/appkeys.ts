@@ -1,4 +1,5 @@
 import type { AdapterDeps } from './types'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 interface AppKeyRequest {
   app_token: string
@@ -21,7 +22,7 @@ export async function requestOctoPrintKey (
   const request = await deps.fetch(`${root}/plugin/appkeys/request`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ app: 'Muon3D Fluidd' }),
+    body: JSON.stringify({ app: PRODUCT_FULL }),
     cache: 'no-store'
   })
   if (request.status !== 201) throw new Error(`HTTP ${request.status}`)

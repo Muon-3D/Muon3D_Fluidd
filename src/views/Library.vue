@@ -205,6 +205,7 @@ import { LIBRARY_TURNS_ON_BY_ITSELF } from '@/services/library/promise'
 import { libraryState, turnLibraryOn } from '@/services/library/store'
 import { YOURS_GRIDS, type YoursGridSource } from '@/components/library/v2/LibraryYoursGrid.vue'
 import { readRecents, type RecentEntry } from '@/services/library/recents'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** Automatic consent, by account: asked once per app session, whichever page instance asked (KAN-735). */
 export const autoConsent = Vue.observable({ asked: {} as Record<string, 'pending' | 'done' | 'failed'> })
@@ -314,12 +315,12 @@ export default class Library extends Mixins(LibraryPageMixin, BrowserMixin) {
 
   /** Someone who never had a Library is offered one; someone who turned it off is told so. */
   get offTitle (): string {
-    if (!this.promise) return 'Update Control to use your Library'
+    if (!this.promise) return `Update ${PRODUCT_FULL} to use your Library`
     return libraryState.withdrawn ? 'Your Library is off' : 'Turn on your Library'
   }
 
   get offText (): string {
-    if (!this.promise) return 'Your Library has a promise this version of Control cannot show.'
+    if (!this.promise) return `Your Library has a promise this version of ${PRODUCT_FULL} cannot show.`
     return 'It keeps what you slice and print in your Muon3D account, on every printer. Turning it on means you agree to this:'
   }
 

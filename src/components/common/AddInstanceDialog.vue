@@ -195,7 +195,7 @@
         v-if="mixedContentWarning"
         class="aid__warning"
       >
-        Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open Control in Chrome.
+        Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open {{ product }} in Chrome.
       </p>
       <p class="m3-dlg__text">
         {{ selectedBrand.label }} stays on this network and in this browser.
@@ -279,7 +279,7 @@
         v-if="!canRememberCredentials && (selectedKind === 'moonraker' || selectedKind === 'octoprint')"
         class="m3-dlg__note"
       >
-        Open Control over HTTPS to use a printer key.
+        Open {{ product }} over HTTPS to use a printer key.
       </p>
       <p
         v-if="probeMessage"
@@ -390,6 +390,7 @@ import { lanFetch } from '@/services/muon-cloud/discovery'
 import { blocksForeignHttp } from '@/util/browser-family'
 import { localHost } from '@/services/foreign-printers/address'
 import { v4 as uuidv4 } from 'uuid'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** A printer found on this network that isn't saved yet: one tap adds it. */
 export interface FoundChoice {
@@ -430,6 +431,8 @@ export function plainProbeError (raw: string): string {
  */
 @Component({ components: { M3Dialog, PrinterThumb } })
 export default class AddInstanceDialog extends Mixins(StateMixin) {
+  readonly product = PRODUCT_FULL
+
   @VModel({ type: Boolean })
     open?: boolean
 

@@ -56,7 +56,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Connection"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -209,7 +209,7 @@ app:
       multiply: Vermenigvuldig
     error:
       app_setup_link: >-
-        Fluidd opstart vereisten kan je <a target="_blank" href="%{url}">hier</a>
+        @:(app.product) opstart vereisten kan je <a target="_blank" href="%{url}">hier</a>
         vinden.
       app_warnings_found: '%{appName} waarschuwingen gevonden.'
       components_config: >-
@@ -321,7 +321,7 @@ app:
     msg:
       password_changed: Wachtwoord aangepast
       wrong_password: Oeps! Er is iets fout gegaan, klopt je wachtwoord wel?
-      offline_ready: Fluidd is nu klaar om offline te werken.
+      offline_ready: "@:(app.product) is nu klaar om offline te werken."
       bed_screws_adjust: Klik <b>Aangepast</b> als een significante aanpassing nodig
         is voor de huidige schroef; anders, klik <b>Accepteer</b> om door te gaan.
       pending_configuration_sections_deleted: De volgende secties zijn gemarkeerd

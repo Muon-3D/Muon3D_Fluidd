@@ -5,11 +5,10 @@
     role="status"
     data-tid="setup-moving"
   >
-    <p>{{ $t('app.muon.setup.moving.line') }} {{ $t(`app.muon.setup.moving.${how}`) }}</p>
+    <p>{{ $t('app.muon.setup.moving.line') }} <span>{{ $t(`app.muon.setup.moving.${how}`) }}</span></p>
     <button
       v-if="canOpen"
       type="button"
-      class="lib-btn lib-btn--pri"
       data-tid="setup-moving-open"
       @click="$emit('open')"
     >

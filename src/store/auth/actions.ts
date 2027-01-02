@@ -8,6 +8,7 @@ import router from '@/router'
 import { consola } from 'consola'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { letGoAfterStops } from '@/services/control/after-stops'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export const actions: ActionTree<AuthState, RootState> = {
   /**
@@ -154,7 +155,7 @@ export const actions: ActionTree<AuthState, RootState> = {
   },
 
   async login ({ commit, rootState, rootGetters }, { username, password, source }) {
-    if (!allowsCredentials()) throw new Error('Open Control over HTTPS to sign in.')
+    if (!allowsCredentials()) throw new Error(`Open ${PRODUCT_FULL} over HTTPS to sign in.`)
     if (plainAddress(rootState.config.apiUrl)) throw new PlainAddressRefused()
     const keys = rootGetters['config/getTokenKeys']
 

@@ -11,6 +11,7 @@
  */
 
 /** The wordmark always takes this long to print, however fast the start. */
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 export const LOGO_S = 3.6
 /** The nozzle's run-in before the first layer. */
 export const LEAD = 0.4
@@ -28,7 +29,7 @@ export const FOLLOW = 9
 export const ENTRY_MARK = 0.8
 
 /** The steps of a start-up, in order. Four rim quarters. */
-export const STAGES = ['Opening Control', 'Connecting', 'Starting Klipper', 'Loading the printer'] as const
+export const STAGES = [`Opening ${PRODUCT_FULL}`, 'Connecting', 'Starting Klipper', 'Loading the printer'] as const
 export const STAGE_COUNT = STAGES.length
 
 export interface StartupFacts {

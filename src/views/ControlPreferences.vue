@@ -27,7 +27,7 @@
       v-else-if="!consoleHere"
       data-tid="account-open-console"
       :href="consoleUrl"
-    >Open settings on Control</a>
+    >Open settings on {{ product }}</a>
     <account-plan
       v-else-if="section === 'plan'"
       :key="accountId"
@@ -57,6 +57,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { cloudBaseUrl } from '@/services/muon-cloud/api'
 import { consoleServesPage } from '@/services/muon-cloud/centralLogin'
 import '@/scss/muon3d-account.scss'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export default defineComponent({
   components: {
@@ -66,7 +67,7 @@ export default defineComponent({
     AccountPlan: () => import('@/components/account/AccountPlan.vue')
   },
   props: { section: { type: String, required: true } },
-  data: () => ({ profileSaved: false }),
+  data: () => ({ profileSaved: false, product: PRODUCT_FULL }),
   computed: {
     printerBack (): string | null {
       const slug = activeSlug()

@@ -339,6 +339,9 @@ None at the moment.
 
 Newest first.
 
+- KAN-14819, the web app is called Print now: three tests read the new name in the same sentences, nothing else changed. `nearby-only-reload.spec.ts`, “KAN-14760: its page opened directly and nothing can leave: a press never says Stopped, and says what to do”; `SamePrinterQuestion.spec.ts`, “names both, and changes nothing before the press”; `SignedOut.spec.ts`, “has the public product list, home route and the existing sign-in action in one header”.
+- KAN-15128 `found-14760.spec.ts`, “KAN-14760: just the new printer offers setup and its card starts that printer” and the same page at 390 and 1280 px: the set-up's first page is one picture with one question now, so the test waits for that page (`new-printer-intro`) instead of the former list of rows. Which printer is offered, and which one its card starts, is checked as before.
+- KAN-15128 `bluetooth-signed-out.spec.ts`, “Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi setup for a new printer” and “a printer that has never been set up opens the Bluetooth sheet and its code check, signed out”, now named “a printer that has never been set up opens Bluetooth set-up and its code check, signed out”: set-up over Bluetooth has its own full page instead of the sheet. The test reads the same comparison there (all eight characters, in their order), the new sentence above it, and the steps by name (Yours, Wi-Fi) instead of “Step 1 of 3”. What is sent over Bluetooth, and that nothing goes on before the characters are confirmed, is checked as before.
 - KAN-14952, `PrintersParts.spec.ts`, "offers Set it up for a printer that is new, and nothing for one with no action" is
   renamed "offers its set-up for a printer that is new, and nothing else beside it; nothing for one with no action" and is
   stricter: for cards and for the list it still finds the set-up button, now also checks its words ("Set up Wi-Fi" on a

@@ -44,7 +44,7 @@ describe('offering to pair this browser (KAN-1253)', () => {
     await expect(activateCloudPrinter(EID)).rejects.toThrow()
 
     expect(activationState.pairing).toBe(EID)
-    expect(activationState.error).toMatch(/Control/)
+    expect(activationState.error).toMatch(/Muon3D Print/)
     expect(activationState.error).toMatch(/This printer is locked/)
     expect(activationState.error).toMatch(/Ask its owner to share it with you/)
     expect(activationState.error).not.toMatch(/Add a device/)

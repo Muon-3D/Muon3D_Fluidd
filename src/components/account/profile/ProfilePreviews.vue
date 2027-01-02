@@ -48,7 +48,7 @@
           size="xs"
         />
         <span class="pv__text">
-          <span>Control, library.muon3d.com and the app show the same photo and name.</span>
+          <span>{{ product }}, library.muon3d.com and the app show the same photo and name.</span>
         </span>
       </div>
     </div>
@@ -60,6 +60,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import LibraryModelCard from '@/components/library/v2/LibraryModelCard.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 import type { ShelfCard } from '@/services/library/shelves'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * "How others see you": a Library print card with its maker line (the real
@@ -69,6 +70,8 @@ import type { ShelfCard } from '@/services/library/shelves'
  */
 @Component({ components: { LibraryModelCard, ProfileAvatar } })
 export default class ProfilePreviews extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: String, default: '' }) readonly name!: string
   @Prop({ type: String, default: null }) readonly handle!: string | null
   @Prop({ type: String, default: null }) readonly photo!: string | null

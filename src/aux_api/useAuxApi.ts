@@ -8,6 +8,7 @@ import store from '@/store'
 import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import { managedNetworkUrl } from '@/services/wifi/network-route'
 import { guardPlainRequest } from '@/services/printer-credentials'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const auxAxios = axios.create()
 trackActions(auxAxios)
@@ -26,7 +27,7 @@ auxAxios.interceptors.response.use(resp => {
  */
 export class RemoteAuxRefused extends Error {
   constructor () {
-    super("This connection can't access those settings. Use the printer's screen or open Control at the printer's own address.")
+    super(`This connection can't access those settings. Use the printer's screen or open ${PRODUCT_FULL} at the printer's own address.`)
     this.name = 'RemoteAuxRefused'
   }
 }

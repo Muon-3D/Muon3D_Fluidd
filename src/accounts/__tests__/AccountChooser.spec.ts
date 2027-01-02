@@ -13,7 +13,7 @@ it('offers at most four different remembered accounts, with the last one marked 
   const { page, button } = await signInPage(state)
   try {
     expect(page.get('h1').text()).toBe('Welcome back')
-    expect(page.text()).toContain('Choose an account to continue to Muon3D Control')
+    expect(page.text()).toContain('Choose an account to continue to Muon3D Print')
     const rows = page.findAll('.known-choice')
     expect(rows.length).toBe(4)
     expect(rows.at(0).text()).toContain('Account 1')

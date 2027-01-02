@@ -132,7 +132,7 @@ describe.each([['Bluetooth or Muon3D', MANAGED_API_URL, NO_ROUTE], ['WebTranspor
     expect(tid(wrapper, 'software-unavailable').text()).toBe("Hazel didn't let this connection see its updates. Ask its owner.")
     updateWatch.problem = { kind: 'no-answer' }
     await flush()
-    expect(tid(wrapper, 'software-unavailable').text()).toBe("Hazel isn't answering. Control keeps trying.")
+    expect(tid(wrapper, 'software-unavailable').text()).toBe("Hazel isn't answering. Muon3D Print keeps trying.")
     wrapper.destroy()
   })
 })
@@ -186,7 +186,7 @@ describe('Restart now to update, and how hot the printer is (KAN-13065)', () => 
   it('not read: says so and asks once, never as if it were cold', async () => {
     const { asked } = await press({})
     expect(asked).toHaveLength(1)
-    expect(asked[0]).toContain("Control can't read its temperature right now. The printer may still be hot. Restart anyway?")
+    expect(asked[0]).toContain("Muon3D Print can't read its temperature right now. The printer may still be hot. Restart anyway?")
   })
 
   it('known hot stays refused, with no question', async () => {

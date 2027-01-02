@@ -9,7 +9,7 @@
         class="acct-link"
         aria-label="Muon3D home"
       >
-        Back to Control
+        Back to {{ product }}
       </router-link>
       <div class="acct-solo__box lib-surface eml">
         <!-- The printer's plain-HTTP address: the link is finished on the console (KAN-2192). -->
@@ -19,7 +19,7 @@
             class="acct-muted"
             data-tid="email-link-insecure"
           >
-            That link is for Muon Control. It was opened on the printer's own address, so it was not used here.
+            That link is for {{ product }}. It was opened on the printer's own address, so it was not used here.
           </p>
           <open-in-muon-control route="/account" />
         </template>
@@ -159,6 +159,7 @@ import { resetPassword, verifyEmailAnswer } from '@/services/account/sign-in'
 import '@/scss/muon3d-account.scss'
 import { cloudSessionAllowed } from '@/services/muon-cloud/api'
 import OpenInMuonControl from '@/components/muon-cloud/OpenInMuonControl.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 type Step = 'working' | 'ready' | 'done' | 'failed'
 
@@ -170,6 +171,8 @@ type Step = 'working' | 'ready' | 'done' | 'failed'
  */
 @Component({ components: { OpenInMuonControl } })
 export default class AccountEmailLink extends Vue {
+  readonly product = PRODUCT_FULL
+
   /** False on the printer's plain-HTTP address: no form and no token use, one link to the console (KAN-2192). */
   sessionAllowed = cloudSessionAllowed()
   token = ''

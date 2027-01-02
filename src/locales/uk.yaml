@@ -56,7 +56,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Connection"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -186,7 +186,7 @@ app:
       view: Вигляд
     error:
       app_setup_link: >-
-        Вимоги для встановлення Fluidd можна переглянути <a target="_blank"
+        Вимоги для встановлення @:(app.product) можна переглянути <a target="_blank"
         href="%{url}">тут.</a>
       app_warnings_found: Знайдено попередження у %{appName}.
       components_config: >-
@@ -300,7 +300,7 @@ app:
       bed_screws_adjust: >-
         Натисніть <b>Налаштовано</b> якщо необхідне значне регулювання поточного
         гвинта; інакше натисніть <b>Примінити</b>, щоб продовжити.
-      offline_ready: Fluidd тепер готовий до роботи в автономному режимі.
+      offline_ready: "@:(app.product) тепер готовий до роботи в автономному режимі."
       needs_refresh: >-
         Доступний новий вміст, будь ласка, натисніть кнопку
         <b>Перезавантажити</b>, щоб оновити.

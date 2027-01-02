@@ -80,7 +80,7 @@
         class="sacct__foot"
         data-tid="account-needed-foot"
       >
-        Everything else in Control works without an account.
+        Everything else in {{ product }} works without an account.
       </p>
       <div
         class="sacct__actions"
@@ -120,6 +120,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import PrinterStill from '@/components/printers/PrinterStill.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 let nextId = 0
 
@@ -131,6 +132,8 @@ let nextId = 0
  */
 @Component({ components: { FrameIcon, PrinterStill } })
 export default class AccountNeededSheet extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: Boolean, default: false }) readonly value!: boolean
   @Prop({ type: String, required: true }) readonly printerName!: string
   /** "Wi-Fi · this network": how this browser reaches it now, when known. */

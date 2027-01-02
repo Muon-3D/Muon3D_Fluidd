@@ -40,7 +40,7 @@ it('shows the full account, a two-minute countdown and a number, then waits for 
     expect(page.get('a[href="/account/sessions"]').text()).toBe('Devices & sessions')
     expect(go).not.toHaveBeenCalled()
     expect(state.seen).not.toContain('POST /v1/handoff')
-    const done = button('Continue to Control')
+    const done = button('Continue to Muon3D Print')
     await done.trigger('click')
     await done.trigger('click')
     await vi.dynamicImportSettled()

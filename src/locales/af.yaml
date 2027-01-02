@@ -56,7 +56,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Connection"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -195,7 +195,7 @@ app:
       view: Bekyk
     error:
       app_setup_link: >-
-        Fluidd opstellingsvereistes kan <a target="_blank"
+        @:(app.product) opstellingsvereistes kan <a target="_blank"
         href="%{url}">hier</a> gevind word.
       app_warnings_found: '%{appName} waarskuwings gevind.'
       components_config: >-
@@ -314,7 +314,7 @@ app:
       bed_screws_adjust: >-
         Klik <b>Aangepas</b> as 'n noemenswaardige verstelling van die huidige skroef
         nodig is; anders, klink <b>Aanvaar</b> om te begin.
-      offline_ready: Fluidd is nou gereed om vanlyn te werk.
+      offline_ready: "@:(app.product) is nou gereed om vanlyn te werk."
       needs_refresh: Nuwe inhoud beskikbaar, druk die <b>Herlaai</b> knoppie om op
         te dateer.
       pending_configuration_sections_deleted: Die volgende afdelings is gemerk om

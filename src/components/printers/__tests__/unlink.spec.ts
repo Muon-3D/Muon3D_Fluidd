@@ -62,7 +62,7 @@ describe('Unlink printer from account', () => {
     try {
       await wrapper.vm.$nextTick()
       await wrapper.get('.hcard__more').trigger('click')
-      expect(wrapper.get('[data-tid="card-menu-remove"]').text()).toContain('Remove from Control')
+      expect(wrapper.get('[data-tid="card-menu-remove"]').text()).toContain('Remove from Muon3D Print')
       const button = wrapper.get('[data-tid="card-menu-unlink"]')
       expect(button.text()).toContain('Unlink printer from account')
       await button.trigger('click')

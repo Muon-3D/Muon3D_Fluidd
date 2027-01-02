@@ -3,6 +3,7 @@
  * Fluidd's settings cards, found by their anchors (`#theme` is in General),
  * or links to a page of its own (Wi-Fi, System).
  */
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 export type SettingsSectionId =
   'general' | 'connection' | 'network' | 'access' | 'security' | 'updates' | 'materials' | 'macros' |
   'timelapse' | 'spoolman' | 'console' | 'files' | 'toolhead' | 'gcodePreview' | 'developer' | 'system'
@@ -35,7 +36,7 @@ export interface SettingsSection {
 const has = (component: string) => (c: SettingsContext) => c.components.includes(component)
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  { id: 'general', label: 'General', anchors: ['general', 'layout', 'theme'], icon: 'settings', blurb: 'How Control looks and behaves on this printer', keywords: ['layout', 'language', 'units', 'name', 'backup', 'reset', 'brightness', 'panel'] },
+  { id: 'general', label: 'General', anchors: ['general', 'layout', 'theme'], icon: 'settings', blurb: `How ${PRODUCT_FULL} looks and behaves on this printer`, keywords: ['layout', 'language', 'units', 'name', 'backup', 'reset', 'brightness', 'panel'] },
   { id: 'connection', label: 'Connection', anchors: [], icon: 'bluetooth', blurb: 'Choose a route or pair over Bluetooth', page: '/connection', shows: c => ['muon_access', 'muon_protection'].some(name => c.components.includes(name)) },
   { id: 'network', label: 'Wi-Fi and network', anchors: [], icon: 'wifi', blurb: "The printer's Wi-Fi and how it is reached", keywords: ['wifi', 'wi-fi', 'hotspot', 'ip', 'internet'], page: '/wifi' },
   {
