@@ -27,7 +27,9 @@ for (const mode of ['light', 'dark']) {
     const shell = page.locator('.muon-setup')
     await expect(picker).toBeVisible()
     await expect(page.getByTestId('setup-start')).toBeVisible()
-    await expect.poll(() => edges(page)).toEqual(stage)
+    // The pale sheet reaches the lower edge on an upright phone. The top stays dark.
+    const sheet = mode === 'light' && page.viewportSize()!.width < 900
+    await expect.poll(() => edges(page)).toEqual(sheet ? ['rgb(7, 9, 10)', 'rgb(246, 247, 247)', '#f6f7f7'] : stage)
     for (const [width, height] of [[390, 844], ...sizes]) {
       await page.setViewportSize({ width, height })
       await expect.poll(() => shell.evaluate(el => [

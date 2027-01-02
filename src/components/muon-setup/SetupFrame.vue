@@ -763,6 +763,7 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
     overflow: visible;
   }
   .setup-frame.sideways header { padding-block: 4px; }
+  .setup-frame.sideways .connection { height: 1.125rem; line-height: 1.125rem; }
   .setup-frame.sideways footer { padding-block: 0; margin-top: 10px; }
   .setup-frame.sideways .setup-moving { max-width: calc(100% - 16px); font-size: min(.875rem, 22px); line-height: 1.2; }
   .setup-frame.stacked.sideways main { padding: 10px 20px max(12px, env(safe-area-inset-bottom)); }
