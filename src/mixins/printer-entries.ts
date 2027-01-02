@@ -79,6 +79,7 @@ import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
 import { cantReachLine, lnaSupported, noWayHereLine, otherWaysLine, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
+import { isPrivateAddress } from '@/services/muon-cloud/private-address'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
 import type { RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
@@ -1472,7 +1473,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         }
         if (this.notice === LNA_PREPROMPT) this.notice = null
         if (direct.why === 'stale') return
-        unsupported = direct.why === 'unsupported'
+        // Only where there was an address on a network to ask. With none, the service's word stands: another network.
+        unsupported = direct.why === 'unsupported' && plainWaysOf(e).some(a => isPrivateAddress(a))
         if (direct.why === 'blocked') why = 'blocked'
         // The secure name has its own words for the router blocking it; without one, this was the whole attempt.
         // "Connect anyway" is asked with its own reason, whatever became of the name (KAN-13413).
