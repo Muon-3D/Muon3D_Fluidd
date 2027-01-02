@@ -98,35 +98,71 @@ test('closing Bluetooth setup restores the list background and browser tint', as
   await expect.poll(() => edges(page)).toEqual(original)
 })
 
-test('a small upright phone with its keyboard open keeps the name field whole, and a long status wraps', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 })
+// A phone's keyboard shrinks the visual viewport and leaves the layout as it was.
+const keyboard = (page: Page, height: number) => page.evaluate(height => {
+  Object.assign(window.visualViewport!, { height })
+  window.visualViewport!.dispatchEvent(new Event('resize'))
+}, height)
+
+/** Whole, above the keyboard, and with nothing over it. */
+const seen = (page: Page, tid: string, room: number) => page.getByTestId(tid).evaluate((el, room) => {
+  const slot = el.closest('.v-input__slot') ?? el
+  const box = slot.getBoundingClientRect()
+  return box.top >= 0 && box.bottom <= room + 1 && [box.top + 3, box.bottom - 3].every(y =>
+    slot.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+}, room)
+
+for (const [width, height, room] of [[320, 568, 240], [390, 844, 420]]) {
+  test(`upright at ${width} the keyboard leaves the key and the name in view`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const view = Object.assign(new EventTarget(), { width: innerWidth, height: innerHeight, offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, scale: 1 })
+      Object.defineProperty(window, 'visualViewport', { value: view, configurable: true })
+    })
+    await page.setViewportSize({ width, height })
+    const printer = await setupPrinter(page)
+    printer.state.capabilities.app_setup = true
+    await page.goto('/setup')
+    await ready(page)
+    await page.getByTestId('setup-start').click()
+    await page.getByTestId('wifi-HomeWiFi').click()
+    const key = page.locator('.setup-frame input').first()
+    await key.focus()
+    await keyboard(page, room)
+    await expect.poll(() => key.evaluate((el, room) => {
+      const box = el.closest('.v-input__slot')!.getBoundingClientRect()
+      return box.top >= 0 && box.bottom <= room + 1
+    }, room)).toBe(true)
+    await key.fill('correct horse battery staple')
+    await keyboard(page, height)
+    await page.locator('.setup-primary button').first().click()
+    await page.getByTestId('join-continue').click({ timeout: 30_000 })
+    await page.getByTestId('name-field').focus()
+    await keyboard(page, room)
+    await expect.poll(() => seen(page, 'name-field', room)).toBe(true)
+    await page.getByTestId('name-save').scrollIntoViewIfNeeded()
+    await expect.poll(() => seen(page, 'name-save', room)).toBe(true)
+  })
+}
+
+test('the long reminder wraps, and its panel scrolls with large text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 })
   const printer = await setupPrinter(page)
   printer.state.capabilities.app_setup = true
   await page.goto('/setup')
   await ready(page)
   await page.getByTestId('setup-start').click()
   await page.getByTestId('wifi-HomeWiFi').click()
-  const field = page.locator('.setup-frame input').first()
-  // The keyboard leaves 240 px.
-  await page.setViewportSize({ width: 320, height: 240 })
-  await field.focus()
-  await field.scrollIntoViewIfNeeded()
-  await expect(field).toBeInViewport({ ratio: 1 })
-  const free = await field.evaluate(el => {
-    const slot = el.closest('.v-input__slot')!
-    const box = slot.getBoundingClientRect()
-    return [box.top + 2, box.bottom - 2].every(y => slot.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%'
+    const frame = document.querySelector('.setup-frame')!
+    frame.classList.add('reminder')
+    frame.querySelector('.connection')!.textContent = 'Reconnecting to Mallow. Check the printer’s screen. If this phone left its Wi-Fi, join Muon-mallow-8a7f again.'
   })
-  expect(free).toBe(true)
-  const join = page.locator('.setup-primary button').first()
-  await join.scrollIntoViewIfNeeded()
-  await expect(join).toBeInViewport({ ratio: 0.98 })
-
-  await page.setViewportSize({ width: 320, height: 568 })
-  const line = page.locator('.setup-frame .connection').first()
-  const fits = await line.evaluate(el => {
-    el.textContent = 'Reconnecting to Mallow. Check the printer’s screen. If this phone left its Wi-Fi, join Muon-mallow-8a7f again.'
-    return [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().right <= innerWidth, el.clientHeight > 40]
-  })
-  expect(fits).toEqual([true, true, true])
+  const line = page.locator('.setup-frame .connection')
+  expect(await line.evaluate(el => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().right <= innerWidth])).toEqual([true, true])
+  for (const part of [page.locator('.setup-frame input').first(), line, page.locator('.setup-primary button').first()]) {
+    await part.scrollIntoViewIfNeeded()
+    await expect(part).toBeInViewport({ ratio: 0.5 })
+    expect(await part.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(20)
+  }
 })

@@ -3,7 +3,7 @@
     class="setup-frame"
     :data-tid="tid"
     :data-screen="state"
-    :class="{ light: isLight, wide: characters, stacked, sideways, knob: view === 'knob', ready: view === 'ready', finishing }"
+    :class="{ light: isLight, wide: characters, stacked, sideways, reminder, knob: view === 'knob', ready: view === 'ready', finishing }"
     :style="{ '--panel': panel + 'px' }"
     @click.capture="skip"
     @focusin="keyboardChanged"
@@ -176,6 +176,8 @@ export default class SetupFrame extends Vue {
   @Prop(String) readonly unreachable?: string
   declare readonly setupConnection: (() => string) | null
   get connection () { return this.setupConnection?.() }
+  /** More than the quiet line: what to do about the lost connection. */
+  get reminder () { return (this.connection || this.unreachable || '').length > 40 }
 
   readonly prefix = 'app.muon.stage.'
   readonly steps = ['find', 'yours', 'wifi', 'name', 'account', 'ready']
@@ -244,7 +246,7 @@ export default class SetupFrame extends Vue {
   revealField () {
     const input = document.activeElement
     if (!input || !this.$el.contains(input) || !input.matches('input')) return
-    const group = input.closest<HTMLElement>('.muon-setup-steps__join, form')
+    const group = input.closest<HTMLElement>('.muon-setup-steps__join, form') ?? input.closest<HTMLElement>('.v-input')
     const copy = group?.closest<HTMLElement>('.copy')
     if (!copy || !group) return
     if (this.sideways) {
@@ -259,9 +261,12 @@ export default class SetupFrame extends Vue {
       }
       return
     }
-    const bottom = group.getBoundingClientRect().bottom - copy.getBoundingClientRect().bottom
-    if (bottom > 0) copy.scrollTop += bottom + 24
-    if (input.getBoundingClientRect().top < copy.getBoundingClientRect().top) input.scrollIntoView?.({ block: 'nearest' })
+    const panel = this.$refs.panel as HTMLElement
+    const box = window.getComputedStyle(panel).overflowY === 'auto' ? panel : copy
+    const bottom = group.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom
+    if (bottom > 0) box.scrollTop += bottom + 24
+    const field = input.closest('.v-input__slot') ?? input
+    if (field.getBoundingClientRect().top < box.getBoundingClientRect().top) field.scrollIntoView?.({ block: 'nearest' })
   }
 
   measure () {
@@ -384,12 +389,11 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
 .setup-shell.short-window .setup-frame:has(input) header { padding-block: 4px; }
 .setup-shell.short-window .setup-frame:has(input) .progress { top: 42px; }
 .setup-shell.short-window .setup-frame:has(input) footer { margin-top: 6px; }
-/* A small phone with its keyboard open: the whole form scrolls, no field is squeezed. */
-@media (max-height: 699px) {
-  .setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) { flex: 1 0 auto; }
-  .setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) main { position: relative; inset: auto; max-height: none; margin-top: 52px; }
-  .setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) :is(.copy, footer) { max-height: none; overflow: visible; }
-}
+/* With the keyboard open, or with the long reminder, the whole panel scrolls. Nothing in it is squeezed. */
+.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) main,
+.setup-frame.reminder:not(.sideways) main { overflow-y: auto; overscroll-behavior: contain; }
+.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) main > *,
+.setup-frame.reminder:not(.sideways) main > * { flex-shrink: 0; max-height: none; overflow: visible; }
 .setup-frame {
   --ink: #f4f6f6;
   z-index: 1;
