@@ -28,6 +28,17 @@ export const RESOLVER = '--host-resolver-rules=' + [
   'MAP localhost 127.0.0.1', 'MAP 127.0.0.1 127.0.0.1', 'MAP * ~NOTFOUND'
 ].join(', ')
 
+// Windows refuses a caller when the queue is full, and gives up on an address of its own at once when nothing answers.
+// The nearest it has is a listener that takes the connection and never says a word: the request stays open all the same.
+const TAKES_AND_SAYS_NOTHING = process.platform === 'win32'
+const MUTE = `
+import socket, sys
+s = socket.socket(); s.bind(('127.0.0.1', int(sys.argv[1]))); s.listen(socket.SOMAXCONN)
+print('silent', flush=True)
+held = []
+while True: held.append(s.accept()[0])
+`
+
 const FULL_QUEUE = `
 import socket, sys, time
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', int(sys.argv[1]))); s.listen(0)
@@ -48,7 +59,10 @@ async function mustBeSilent () {
     const socket = connect(Number(port), host)
     const end = (what: string | null) => { clearTimeout(timer); socket.destroy(); resolve(what) }
     const timer = setTimeout(end, 500, null)
-    socket.on('connect', () => end('it answers'))
+    // Where the connection is taken, a word on it is the answer that must not come.
+    socket.on('connect', () => { if (TAKES_AND_SAYS_NOTHING) socket.write('GET / HTTP/1.1\r\nHost: silent\r\n\r\n'); else end('it answers') })
+    socket.on('data', () => end('it answers'))
+    socket.on('close', () => end('it hangs up'))
     socket.on('error', error => end(error.message))
   })
   if (said) throw new Error(`${SILENT} is not silent here (${said}). Is this run in a sandbox that refuses it?`)
@@ -57,7 +71,7 @@ async function mustBeSilent () {
 export async function silentNetwork () {
   let silent: ChildProcess | null = null
   if (process.platform !== 'darwin') {
-    silent = spawn(process.env.PYTHON || 'python', ['-c', FULL_QUEUE, String(SILENT_PORT)], { stdio: ['ignore', 'pipe', 'inherit'] })
+    silent = spawn(process.env.PYTHON || 'python', ['-c', TAKES_AND_SAYS_NOTHING ? MUTE : FULL_QUEUE, String(SILENT_PORT)], { stdio: ['ignore', 'pipe', 'inherit'] })
     // Gone before it said a word: the test fails here and now, not after its whole time.
     const gone = once(silent, 'exit').then(() => { throw new Error(`nothing could be made silent on port ${SILENT_PORT}`) })
     await Promise.race([once(silent.stdout!, 'data'), gone])

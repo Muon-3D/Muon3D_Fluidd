@@ -168,7 +168,7 @@ describe('parts of the shell that come later (KAN-13770)', () => {
         } else if (entry.name.endsWith('.vue')) {
           for (const [, name, file] of readFileSync(at, 'utf8').matchAll(/^\s+(\w+): (?:\w+\()?\(\) => import\('([^']+)'\)/gm)) {
             const target = file.startsWith('@/') ? path.join(SRC, file.slice(2)) : path.resolve(path.dirname(at), file)
-            if (/components\/(?:common|layout|ui)\//.test(target.replace(/\\/g, '/')) && path.basename(target, '.vue') === name) found.push(`${path.relative(SRC, at)}: ${name}`)
+            if (/components\/(?:common|layout|ui)\//.test(target.replace(/\\/g, '/')) && path.basename(target, '.vue') === name) found.push(`${path.relative(SRC, at).replace(/\\/g, '/')}: ${name}`)
           }
         }
       }
