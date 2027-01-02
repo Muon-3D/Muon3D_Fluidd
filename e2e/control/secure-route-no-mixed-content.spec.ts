@@ -17,6 +17,7 @@ import { allowDirectHttp, expectOnlyWho, lna, lanAsks } from '../fakes/lna'
 import { securePrinter } from '../fakes/secure-printer'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
+import { addressRoutes, expectBoxwoodFallback } from './address-fallback'
 import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
@@ -28,9 +29,22 @@ const MOCK = `http://localhost:${MOCK_PORT}`
 
 function webcam (uid: string, streamUrl: string, snapshotUrl: string) {
   return {
-    uid, name: uid, location: 'printer', service: 'mjpegstreamer', enabled: true, icon: 'mdiWebcam', target_fps: 15, target_fps_idle: 5,
-    stream_url: streamUrl, snapshot_url: snapshotUrl, flip_horizontal: false, flip_vertical: false, rotation: 0, aspect_ratio: '16:9',
-    source: 'database', extra_data: {}
+    uid,
+    name: uid,
+    location: 'printer',
+    service: 'mjpegstreamer',
+    enabled: true,
+    icon: 'mdiWebcam',
+    target_fps: 15,
+    target_fps_idle: 5,
+    stream_url: streamUrl,
+    snapshot_url: snapshotUrl,
+    flip_horizontal: false,
+    flip_vertical: false,
+    rotation: 0,
+    aspect_ratio: '16:9',
+    source: 'database',
+    extra_data: {}
   }
 }
 
@@ -224,13 +238,13 @@ test.describe('Old saved state in this browser', () => {
 
 test.describe('The by-address route', () => {
   test('still connects when the secure name does not resolve and Muon3D is out of reach, and alone says "without encryption"', async ({ page, account }) => {
-    await useAllRoutes(page, account)
+    const access = await addressRoutes(page, account)
     account.printers[0].online = false
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
     await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
     await nearby(page, [IP])
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    await lna(page, 'granted', IP)
+    await lna(page, access, IP)
     await page.route(`${MOCK}/server/muon/identity`, route => route.fulfill({
       json: { name: ROUTE_PRINTER.name, display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id },
       headers: { 'access-control-allow-origin': '*' }
@@ -238,8 +252,9 @@ test.describe('The by-address route', () => {
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
-    await allowDirectHttp(page)
+    if (access !== 'native') await allowDirectHttp(page)
     await page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first().click()
+    if (access === 'native') return expectBoxwoodFallback(page, 'auto')
     // Its page asks first (KAN-13413).
     await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
     await expectOnlyWho(page)
