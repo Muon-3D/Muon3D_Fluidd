@@ -1,6 +1,5 @@
 <template>
   <div
-    v-setup-page
     class="muon-setup setup-shell"
   >
     <header class="muon-setup__header">
@@ -27,18 +26,6 @@
         :name="state ? state.printer.name : ''"
       />
     </header>
-
-    <div
-      v-if="showReconnecting"
-      role="status"
-      aria-live="polite"
-      class="muon-setup__status"
-    >
-      {{ $t('app.muon.stage.reconnecting.title', { name: printerName }) }}
-      <template v-if="showCheckScreen">
-        {{ $t('app.muon.stage.reconnecting.check_screen', { name: printerName, ssid: hotspotSsid }) }}
-      </template>
-    </div>
 
     <setup-frame
       v-if="unavailable"
@@ -162,7 +149,7 @@ import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import '@/components/muon-setup/stage-words'
-import { setupPage } from '@/components/muon-setup/setup-page'
+import { walkReady } from '@/components/muon-setup/load-walk'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { OPENS_WITHIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
@@ -177,8 +164,7 @@ const CHECK_SCREEN_AFTER_MS = 30000
 const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
-  provide () { return { setupWarning: this.warning } },
-  directives: { setupPage },
+  provide () { return { setupWarning: this.warning, setupConnection: this.connection } },
   components: { SetupFrame, SetupStop, SetupWifiSteps },
   metaInfo () {
     return {
@@ -384,8 +370,11 @@ export default class Setup extends Vue {
     return this.state !== null && this.disconnectedFor >= BANNER_AFTER_MS
   }
 
-  get showCheckScreen (): boolean {
-    return this.disconnectedFor >= CHECK_SCREEN_AFTER_MS
+  connection () {
+    if (!this.showReconnecting) return ''
+    const values = { name: this.printerName, ssid: this.hotspotSsid }
+    const title = this.$t('app.muon.stage.reconnecting.title', values).toString()
+    return this.disconnectedFor < CHECK_SCREEN_AFTER_MS ? title : title + '. ' + this.$t('app.muon.stage.reconnecting.check_screen', values)
   }
 
   get waitedLong (): boolean {
@@ -419,7 +408,7 @@ export default class Setup extends Vue {
   created () {
     // The page's own client, not Fluidd's socket: it must never run appInit
     // or switch printers (05 §2).
-    setupClient().start()
+    setupClient().start(walkReady)
     setupClient().learnPrinter?.()
     this.opened = readWho('')
     this.loadLanguages()
@@ -443,6 +432,5 @@ export default class Setup extends Vue {
 .muon-setup__language select { color: inherit; appearance: auto; min-height: 44px; max-width: 100%; }
 .muon-setup__language option { color: CanvasText; background: Canvas; }
 .muon-setup__stop { background: var(--m3d-surface); color: var(--m3d-text); }
-.muon-setup__status { padding: 8px 16px; }
 .muon-setup__visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>

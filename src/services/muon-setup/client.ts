@@ -69,7 +69,8 @@ export interface PostOptions {
 }
 
 export interface SetupClient {
-  start (): void;
+  /** Reads and stop are available while the page prepares the steps needed to claim. */
+  start (canClaim?: () => boolean): void;
   stop (): void;
   get (): Promise<SetupState | null>;
   /**
@@ -187,6 +188,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   const driverKind = !overBluetooth && new URL(origin).hostname === HOTSPOT_ADDRESS ? 'phone' : 'web'
 
   let running = false
+  let canClaim: (() => boolean) | undefined
   let socket: WebSocket | null = null
   let socketOpen = false
   let failedBeforeOpen = false
@@ -605,6 +607,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   }
 
   const claimDriver = async () => {
+    // Includes automatic renewals, visibility changes, link codes and gate polling.
+    if (canClaim && !canClaim()) return null
     const result = await post('driver', { kind: driverKind, app_setup: 1, device: thisDevice() }, { rev: false })
     if (result?.driver_token && !gone) {
       // Over a link it is filed, under the link's id, only after the comparison (`keepToken`).
@@ -665,8 +669,9 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   }
 
   return {
-    start () {
+    start (ready) {
       if (running) return
+      canClaim = ready
       running = true
       setConnection('connecting')
       startPolling()

@@ -264,7 +264,16 @@ it('keeps the whole sideways field inside 150px as Safari pans and the user type
     shell.scrollTop = 0
     await input.trigger('input')
     visible()
+
+    vi.useFakeTimers()
+    viewport.dispatchEvent(new Event('resize'))
+    // Safari's final pan happens after resize and need not send a scroll.
+    shell.scrollTop = 245
+    viewport.offsetTop = 80
+    await vi.advanceTimersByTimeAsync(300)
+    visible()
   } finally {
+    vi.useRealTimers()
     shell.remove()
     vi.unstubAllGlobals()
   }

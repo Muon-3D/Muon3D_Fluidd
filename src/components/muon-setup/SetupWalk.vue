@@ -14,6 +14,7 @@
     :closable="!steps.pressStart"
     :close-tid="steps.closeTid"
     :suspended="!!steps.plainAsk"
+    :unreachable="steps.unreachableMessage"
     @close="$emit('close')"
   >
     <template
@@ -812,6 +813,10 @@ export default class SetupWalk extends Vue {
   }
 }
 </script>
+
+<style>
+:root { --setup-walk: 1; }
+</style>
 
 <style scoped>
 .muon-setup-steps a { color: var(--accent); }

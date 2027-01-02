@@ -456,6 +456,10 @@ export default class SetupStage extends Vue {
 }
 </script>
 
+<style>
+:root { --setup-stage: 1; }
+</style>
+
 <style scoped>
 .setup-stage, .veil { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .setup-stage, .picture { background: #07090a; }

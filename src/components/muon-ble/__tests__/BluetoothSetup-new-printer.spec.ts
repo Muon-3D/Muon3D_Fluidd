@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import VueRouter from 'vue-router'
+import * as steps from '@/components/muon-setup/load-walk'
 import BluetoothSetupDialog from '../BluetoothSetupDialog.vue'
 import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -66,6 +67,28 @@ beforeEach(() => {
 afterEach(() => { dismissStop(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('a chosen printer over Bluetooth', () => {
+  it('holds the Bluetooth claim and comparison until the steps arrive', async () => {
+    const load = steps.loadWalk
+    let resume!: () => void
+    const delay = new Promise<void>(resolve => { resume = resolve })
+    const slow = vi.spyOn(steps, 'loadWalk').mockImplementation(() => delay.then(load))
+    const printer = new NewPrinter()
+    const { wrapper, tid, settle } = open(printer)
+    try {
+      await settle()
+      expect(tid('ble-sas-getting').exists()).toBe(true)
+      expect(printer.posts).toEqual([])
+      resume()
+      await settle()
+      await settle()
+      expect(printer.posts.filter(path => path === 'driver')).toHaveLength(1)
+      expect(tid('ble-sas').exists()).toBe(true)
+    } finally {
+      wrapper.destroy()
+      slow.mockRestore()
+    }
+  })
+
   it('another full id at the other end gets nothing: no claim, and the page is told', async () => {
     const printer = new NewPrinter()
     const { wrapper, tid, settle, close } = open(printer, { wanted: 'ef'.repeat(32) })

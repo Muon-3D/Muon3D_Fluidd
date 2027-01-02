@@ -1,6 +1,5 @@
 <template>
   <main
-    v-setup-page
     class="setup-find"
     @keydown.esc="close"
   >
@@ -150,7 +149,6 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
-import { setupPage } from '@/components/muon-setup/setup-page'
 import HotspotSteps from '@/components/muon-setup/HotspotSteps.vue'
 import { heardRecently } from '@/services/muon-ble/heard'
 import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -166,7 +164,7 @@ import words from '@/locales/setup-code/en.yaml'
 // Only somebody with the printer's code opens this page, so its words come with it and not with every first page.
 i18n.mergeLocaleMessage('en', words)
 
-@Component({ directives: { setupPage }, components: { BluetoothSetupDialog, HotspotSteps } })
+@Component({ components: { BluetoothSetupDialog, HotspotSteps } })
 export default class SetupFind extends Vue {
   device = thisDevice()
   mobile = ['iphone', 'ipad', 'android'].includes(this.device)

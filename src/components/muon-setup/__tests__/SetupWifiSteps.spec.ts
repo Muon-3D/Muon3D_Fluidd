@@ -149,6 +149,29 @@ describe('a printer that cannot be reached', () => {
 })
 
 describe('S1 Start', () => {
+  it('reserves the same line above Start for reconnecting and the later reminder', async () => {
+    setupState.state = copy(newState)
+    const page = mountPage(SetupWifiSteps, {
+      propsData: { client: fakeClient().client, saysReconnecting: true },
+      stubs: { SetupStage: true },
+      mocks: { $t: translate }
+    })
+    try {
+      const line = page.get('main .connection').element
+      expect(line.nextElementSibling?.querySelector('[data-tid=setup-start]')).toBeTruthy()
+      setupState.disconnectedSince = page.vm.now - 5000
+      await page.vm.$nextTick()
+      expect(tid(page, 'setup-reconnecting').element).toBe(line)
+      expect(line.textContent?.trim()).toBe('Reconnecting to Walnut')
+      setupState.disconnectedSince -= 10000
+      await page.vm.$nextTick()
+      expect(line.textContent).toContain('Check the printer')
+    } finally {
+      setupState.disconnectedSince = null
+      page.destroy()
+    }
+  })
+
   it("claims the driver first, then posts the owner's clock, and leaves the language for the first thing the person sets", async () => {
     setupState.state = copy(newState)
     const { client, order, posts } = fakeClient()

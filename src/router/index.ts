@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { setupRoute } from '@/components/muon-setup/setup-page'
 import { designTabEnabled } from '@/services/suite/design-link'
 import VueRouter, { type NavigationGuard, type RouteConfig, type Route } from 'vue-router'
 import { applyLegacyHash } from './legacyHash'
@@ -701,10 +702,8 @@ const router = new VueRouter({
   }
 })
 
-// A redirect or an unmatched setup URL may never mount the setup page.
-router.afterEach(to => {
-  if (!['setup', 'setup-find', 'new-printer'].includes(to.name ?? '')) window.muonEndSetupPaint?.()
-})
+// Including redirects, history navigation and setup opened from the printer list.
+router.afterEach(to => setupRoute(to.name))
 
 // Account remembers the printer page it was opened from, for its way back.
 router.afterEach((to, from) => noteAccountEntry(to, from))

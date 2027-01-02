@@ -1,36 +1,34 @@
 import Vue from 'vue'
 import { loadDecoration } from '@/util/decoration'
 
-// Only presentation travels separately. The client, its watchers and every write live on the page.
-type Stage = typeof import('./SetupStage.vue')
 type Walk = typeof import('./walk')
 export const walk = Vue.observable({ loaded: null as Walk | null, failed: false })
-let pending: Promise<void> | undefined
+export const walkReady = () => !!walk.loaded
 
-export function loadWalk () {
-  if (walk.loaded || pending) return pending
-  walk.failed = false
-  pending = loadDecoration(['walk', 'WifiEye', 'PlainSendDialog'], () => import('./walk')).then(parts => {
-    if (!parts?.SetupWalk) throw new Error('Missing setup steps')
-    walk.loaded = Object.freeze({ ...parts })
-  }).catch(() => { walk.failed = true }).finally(() => { pending = undefined })
-  return pending
+// Vite waits for a new stylesheet, but a previously requested link (including
+// a failed one) counts as seen. Check that the rules actually took effect.
+function styled (name: string) {
+  return !import.meta.env.PROD || getComputedStyle(document.documentElement).getPropertyValue('--setup-' + name).trim() === '1'
 }
 
-// Vue caches the async component factory. Keep its resolver across retries so a
-// failed picture can be retried without remounting the page or losing a draft.
-export const stage = Vue.observable({ retry: null as (() => void) | null })
-
+let picture: Promise<typeof import('./SetupStage.vue') | null> | undefined
 export function loadStage () {
-  return new Promise<Stage>(resolve => {
-    const fetchStage = () => {
-      stage.retry = null
-      loadDecoration(['SetupStage', 'SetupCharacters'], () => import('./SetupStage.vue'))
-        .then(part => {
-          if (!part?.default) throw new Error('Missing setup stage')
-          resolve(part)
-        }).catch(() => { stage.retry = fetchStage })
-    }
-    fetchStage()
-  })
+  picture ??= loadDecoration(['SetupStage', 'SetupCharacters'], () => import('./SetupStage.vue'))
+    .then(part => part?.default && styled('stage') && styled('characters') ? part : null)
+    .catch(() => null)
+  return picture
+}
+
+// One attempt per document. Even sideways (no picture now), a later step
+// or a rotation can need the stage. The image and movie bytes are optional.
+let pending: Promise<void> | undefined
+export function loadWalk () {
+  pending ??= Promise.all([
+    loadDecoration(['walk', 'WifiEye', 'PlainSendDialog'], () => import('./walk')),
+    loadStage()
+  ]).then(([parts, stage]) => {
+    if (!stage || !parts?.SetupWalk || !parts.SetupPressCard || !styled('walk')) throw new Error('Missing setup steps')
+    walk.loaded = Object.freeze({ ...parts })
+  }).catch(() => { walk.failed = true })
+  return pending
 }

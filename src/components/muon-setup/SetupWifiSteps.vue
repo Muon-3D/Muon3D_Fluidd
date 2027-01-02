@@ -10,25 +10,20 @@
         href="http://10.42.0.1/setup"
       >{{ $t('app.muon.setup.start.open') }}</a>
     </div>
-    <div
-      v-if="lostFor >= 5"
-      role="status"
-      data-tid="setup-reconnecting"
+    <setup-frame
+      v-if="!later && (needsWalk || parts.failed)"
+      view="search"
+      :load-failed="parts.failed"
+      :closable="!pressStart"
+      :close-tid="closeTid"
+      @close="$emit('close')"
     >
-      {{ word('reconnecting.title') }}
-      <template v-if="lostFor >= 15">
-        {{ word('reconnecting.check_screen', { ssid: hotspotSsid }) }}
+      <template #title>
+        {{ word('connecting.title') }}
       </template>
-    </div>
-    <div
-      v-if="unreachable && !writeError"
-      role="status"
-      data-tid="setup-unreachable"
-    >
-      {{ cannotReach }}
-    </div>
+    </setup-frame>
     <setup-gate-card
-      v-if="screen === 'S9w' && gate"
+      v-else-if="screen === 'S9w' && gate"
       :gate="gate"
       :close-tid="closeTid"
       :closable="!pressStart"
@@ -36,7 +31,7 @@
       :name="name"
       :busy="busy"
       @close="$emit('close')"
-      @again="start"
+      @again="start()"
     />
     <component
       :is="later.SetupPressCard"
@@ -62,29 +57,6 @@
       </template>
     </component>
     <setup-frame
-      v-else-if="needsWalk"
-      view="search"
-      :closable="!pressStart"
-      :close-tid="closeTid"
-      @close="$emit('close')"
-    >
-      <template #title>
-        <span
-          v-if="parts.failed"
-          role="alert"
-        >Couldn't load this.</span>
-        <span v-else>{{ word('connecting.title') }}</span>
-      </template>
-      <template
-        v-if="parts.failed"
-        #main
-      >
-        <button @click="retry">
-          {{ word('gate.again') }}
-        </button>
-      </template>
-    </setup-frame>
-    <setup-frame
       v-else
       :tid="page.tid"
       :line="page.view === 'joined' ? 1 : null"
@@ -98,6 +70,7 @@
       :closable="!pressStart"
       :close-tid="closeTid"
       :suspended="!!plainAsk"
+      :unreachable="unreachableMessage"
       @close="$emit('close')"
     >
       <template #title>
@@ -167,9 +140,14 @@
           v-else-if="screen === 'S1'"
           :disabled="busy"
           data-tid="setup-start"
-          @click="start"
+          @click="start()"
         >
-          {{ page.screen === 'online' ? word('not_set_up.finish') : $t('app.muon.new_printer.start') }}
+          <template v-if="busy && !later">
+            Loading…
+          </template>
+          <template v-else>
+            {{ page.screen === 'online' ? word('not_set_up.finish') : $t('app.muon.new_printer.start') }}
+          </template>
         </button>
       </template>
       <template #quiet>
@@ -216,14 +194,16 @@ const CONNECTING_HINT_AFTER_MS = 15000
  * network and enterprise Wi-Fi) stay on its screen. Every wait here ends: by
  * itself, or with what to do next.
  */
-@Component({ components: { SetupFrame, SetupGateCard } })
+@Component<SetupWifiSteps>({
+  components: { SetupFrame, SetupGateCard },
+  provide () { return this.saysReconnecting ? { setupConnection: this.connection } : {} }
+})
 export default class SetupWifiSteps extends Vue {
   @Prop({ type: Object, required: true })
   readonly client!: SetupClient
 
   get controller () { return this }
   parts = walk
-  retry = loadWalk
   entry: View | null = null
 
   get later () { return this.parts.loaded }
@@ -378,6 +358,12 @@ export default class SetupWifiSteps extends Vue {
     return this.saysReconnecting && this.state && since !== null ? Math.max(0, (this.now - since) / 1000) : 0
   }
 
+  connection () {
+    if (this.lostFor < 5) return ''
+    const title = this.word('reconnecting.title')
+    return this.lostFor < 15 ? title : title + '. ' + this.word('reconnecting.check_screen', { ssid: this.hotspotSsid })
+  }
+
   get hotspotSsid (): string {
     return this.state?.hotspot?.ssid ?? 'Muon-…'
   }
@@ -475,7 +461,6 @@ export default class SetupWifiSteps extends Vue {
     this.since = this.now = Date.now()
     if (screen === 'S0') this.showPassword = false
     else if (screen !== 'S3') this.clearPassword()
-    if (screen === 'S7f') this.finish()
     this.maybeAutoStart()
   }
 
@@ -552,7 +537,7 @@ export default class SetupWifiSteps extends Vue {
       this.autoStarted = false
       return
     }
-    await this.start()
+    await this.start(true)
   }
 
   needsPassword (n: SetupNetwork): boolean {
@@ -570,8 +555,15 @@ export default class SetupWifiSteps extends Vue {
     this.clearPassword()
   }
 
+  get canFinish () { return this.screen === 'S7f' && !!this.later }
+
+  @Watch('canFinish', { immediate: true })
+  onCanFinish (ready: boolean) {
+    if (ready) this.finish()
+  }
+
   get wifiPrinter (): string | null {
-    return this.screen === 'S3' ? this.lastPrinter : null
+    return this.later && this.screen === 'S3' ? this.lastPrinter : null
   }
 
   @Watch('wifiPrinter', { immediate: true })
@@ -626,8 +618,8 @@ export default class SetupWifiSteps extends Vue {
     })
   }
 
-  get unreachable (): boolean {
-    return setupState.unreachable
+  get unreachableMessage () {
+    return setupState.unreachable && !this.writeError ? this.cannotReach : ''
   }
 
   private get cannotReach (): string {
@@ -671,7 +663,7 @@ export default class SetupWifiSteps extends Vue {
    * first thing the person sets (`withLanguage`), so that a page that is left before leaves the printer as it was, free
    * for any other device.
    */
-  async start () {
+  async start (automatic = false) {
     if (this.gone || this.busy || (this.screen !== 'S1' && this.screen !== 'S9w')) return
     if (this.claimAgain !== null) clearTimeout(this.claimAgain)
     this.claimAgain = null
@@ -679,6 +671,12 @@ export default class SetupWifiSteps extends Vue {
     this.addressAdvice = null
     this.writeError = null
     try {
+      if (!this.later) {
+        const { client, screen, lastPrinter } = this
+        await loadWalk()
+        if (!this.later || this.gone || client !== this.client || screen !== this.screen ||
+          lastPrinter !== this.lastPrinter || (automatic && !this.autoStart)) return
+      }
       const claimed = await this.client.claimDriver()
       if (!claimed) {
         this.writeError = this.cannotReach

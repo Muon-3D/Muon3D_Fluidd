@@ -6,7 +6,7 @@
     :class="{ light: isLight, wide: characters, stacked, sideways, knob: view === 'knob', ready: view === 'ready', finishing }"
     :style="{ '--panel': panel + 'px' }"
     @click.capture="skip"
-    @focusin="revealField"
+    @focusin="keyboardChanged"
     @input="sideways && revealField()"
     @animationend="arrived"
   >
@@ -52,28 +52,36 @@
       @open="warning.open"
     />
     <main
-      :key="characters || ''"
+      :key="loadFailed ? 'failed' : characters || ''"
       ref="panel"
       aria-live="polite"
       @scroll="fade"
     >
+      <template v-if="loadFailed">
+        <div class="copy">
+          <h1
+            ref="heading"
+            tabindex="-1"
+            role="alert"
+          >
+            Couldn't load the set-up.
+          </h1>
+        </div>
+        <footer class="setup-primary">
+          <button
+            type="button"
+            @click="reload"
+          >
+            {{ $t(prefix + 'gate.again') }}
+          </button>
+        </footer>
+      </template>
       <div
+        v-else
         :key="state"
         class="copy"
         @scroll="fade"
       >
-        <div
-          v-if="picture.retry && (!stacked || view === 'knob')"
-          role="alert"
-        >
-          Couldn't load this.
-          <button
-            type="button"
-            @click="picture.retry()"
-          >
-            {{ $t(prefix + 'gate.again') }}
-          </button>
-        </div>
         <slot name="eyebrow" />
         <h1
           ref="heading"
@@ -97,8 +105,16 @@
           />
         </slot>
       </div>
+      <div
+        v-if="!loadFailed && (setupConnection || unreachable !== undefined)"
+        class="connection"
+        role="status"
+        :data-tid="connection ? 'setup-reconnecting' : unreachable ? 'setup-unreachable' : null"
+      >
+        {{ connection || unreachable }}
+      </div>
       <footer
-        v-if="$slots.main || $slots.quiet || $slots.links"
+        v-if="!loadFailed && ($slots.main || $slots.quiet || $slots.links)"
         :key="'actions-' + state"
         @scroll="fade"
       >
@@ -141,7 +157,8 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { loadStage, loadWalk, stage } from './load-walk'
+import { loadStage, loadWalk } from './load-walk'
+import { leavePageAfterStops } from '@/services/control/leave-page'
 import SetupMoving from './SetupMoving.vue'
 import type { comparison } from './comparison'
 import type SetupStage from './SetupStage.vue'
@@ -149,8 +166,8 @@ import type { View } from './stage'
 
 @Component({
   inheritAttrs: false,
-  inject: { comparison: { default: null }, setupWarning: { default: null } },
-  components: { SetupMoving, SetupStage: loadStage }
+  inject: { setupConnection: { default: null }, comparison: { default: null }, setupWarning: { default: null } },
+  components: { SetupMoving, SetupStage: async () => (await loadStage())?.default ?? Vue.extend({ render: h => h() }) }
 })
 export default class SetupFrame extends Vue {
   @Prop({ type: String, required: true }) readonly view!: View
@@ -173,7 +190,18 @@ export default class SetupFrame extends Vue {
   get stacked () { return this.sideways || !!(this.characters && this.warning) }
   get isLight () { return this.light ?? (this.$vuetify?.theme?.dark === false) }
 
-  picture = stage
+  @Prop(Boolean) readonly loadFailed!: boolean
+  @Prop(String) readonly unreachable?: string
+  declare readonly setupConnection: (() => string) | null
+  get connection () { return this.setupConnection?.() }
+
+  private gone = false
+
+  reload () {
+    // A new document forgets Safari's failed module and picks up a new deploy.
+    leavePageAfterStops(() => window.location.reload(), () => !this.gone && this.loadFailed)
+  }
+
   readonly prefix = 'app.muon.stage.'
   readonly steps = ['find', 'yours', 'wifi', 'name', 'account', 'ready']
   panel = 0
@@ -194,7 +222,7 @@ export default class SetupFrame extends Vue {
     } catch { /* The bundled English copy is always usable. */ }
   }
 
-  get state () { return this.screen || this.view }
+  get state () { return this.loadFailed ? 'failed' : this.screen || this.view }
 
   mounted () {
     loadWalk()
@@ -208,7 +236,7 @@ export default class SetupFrame extends Vue {
       this.observer.observe(this.$el.querySelector('header span')!)
     }
     this.landscape?.addEventListener?.('change', this.rotate)
-    window.visualViewport?.addEventListener('resize', this.viewport)
+    window.visualViewport?.addEventListener('resize', this.keyboardChanged)
     window.visualViewport?.addEventListener('scroll', this.viewport)
     this.viewport()
   }
@@ -220,10 +248,19 @@ export default class SetupFrame extends Vue {
     this.finishing = false
   }
 
+  private keyboardTimer?: number
+
+  keyboardChanged () {
+    this.viewport()
+    // WebKit can finish panning the layout viewport after the resize event.
+    window.clearTimeout(this.keyboardTimer)
+    this.keyboardTimer = window.setTimeout(this.viewport, 300)
+  }
+
   viewport () {
     const viewport = window.visualViewport
     const shell = this.$el.closest<HTMLElement>('.setup-shell')
-    if (!shell || !viewport || viewport.scale !== 1) return
+    if (!shell || !viewport) return this.revealField()
     shell.style.setProperty('--window-height', viewport.height + 'px')
     shell.style.setProperty('--window-top', viewport.offsetTop + 'px')
     shell.classList.toggle('short-window', viewport.height < 430)
@@ -237,16 +274,14 @@ export default class SetupFrame extends Vue {
     const copy = group?.closest<HTMLElement>('.copy')
     if (!copy || !group) return
     if (this.sideways) {
-      // Safari pans the visual viewport independently of the shell. Include the label
-      // and outline, and move the single scroll area rather than the document.
+      // The fixed shell scrolls the whole setup page, including its header.
       const shell = input.closest<HTMLElement>('.setup-shell') ?? this.$el
-      const bounds = shell.getBoundingClientRect()
       const field = (input.closest('.v-input__slot') ?? input).getBoundingClientRect()
       const viewport = window.visualViewport
-      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0)
-      const bottom = Math.min(bounds.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight)
-      if (field.bottom > bottom - 4 || field.top < top + 4) {
-        shell.scrollTop += (field.top + field.bottom - top - bottom) / 2
+      const top = viewport?.offsetTop ?? shell.getBoundingClientRect().top
+      const height = viewport?.height ?? shell.clientHeight
+      if (field.bottom > top + height - 8 || field.top < top + 8) {
+        shell.scrollTop += (field.top + field.bottom - height) / 2 - top
       }
       return
     }
@@ -336,9 +371,11 @@ export default class SetupFrame extends Vue {
   }
 
   beforeDestroy () {
+    this.gone = true
+    window.clearTimeout(this.keyboardTimer)
     this.landscape?.removeEventListener?.('change', this.rotate)
     this.observer?.disconnect()
-    window.visualViewport?.removeEventListener('resize', this.viewport)
+    window.visualViewport?.removeEventListener('resize', this.keyboardChanged)
     window.visualViewport?.removeEventListener('scroll', this.viewport)
   }
 }
@@ -497,6 +534,16 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
 }
 .setup-frame .sub { font-size: 1rem; line-height: 1.45; color: var(--muted); margin-top: 10px; text-wrap: pretty; }
 .setup-frame footer { flex-shrink: 0; max-height: 48vh; margin-top: 22px; }
+.setup-frame .connection {
+  flex: none;
+  height: 1.375rem;
+  font-size: .875rem;
+  line-height: 1.375rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: auto hidden;
+}
+.setup-frame main .connection + footer { margin-top: 4px; }
 .setup-frame .actions { display: flex; flex-direction: column; gap: 12px; }
 .setup-frame .actions > * { min-width: 0; max-width: 100%; }
 .setup-frame .actions button { min-height: 44px; padding: 5px 6px; color: var(--muted); font-weight: 500; }
