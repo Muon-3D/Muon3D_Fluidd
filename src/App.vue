@@ -18,7 +18,10 @@
       :inert="coveredByCamera ? '' : undefined"
     />
 
-    <app-bar v-if="!managedConsoleRoute" />
+    <app-bar
+      v-if="!managedConsoleRoute"
+      :hide-stop="hideHeaderStop"
+    />
 
     <flash-message
       v-if="!managedConsoleRoute && flashMessageState"
@@ -98,6 +101,8 @@
         <printer-opening
           v-else-if="otherPrinterRoute"
           :slug="$route.params.printer"
+          @loading="openingLoading = $event"
+          @same-printer="samePrinter"
         />
 
         <router-view
@@ -118,6 +123,7 @@
       <connecting-screen
         v-else-if="connection.screen"
         :state="connection.screen"
+        @loading="connectingLoading = $event"
       />
 
       <template v-if="!managedConsoleRoute">
@@ -183,6 +189,7 @@ import {
   foreignRecordForSlug,
   isActiveSlug,
   isForeignSlug,
+  isPrintersOwnPage,
   printerHomePath,
   printerPageNeedsLogin,
   samePageFor,
@@ -211,6 +218,9 @@ import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
 import { printerNameParts, shownPrinterName } from '@/util/printer-name'
 import { cameraPage } from '@/services/camera/page-state'
+import { beingOpened } from '@/services/connection/being-opened'
+import { watchLoadingPage } from '@/services/control/loading-page'
+import { takeSetupPage } from '@/services/muon-setup/page-from-setup'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
@@ -236,7 +246,7 @@ import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
 import { isPrinterPage, isSetupPage, setupStopForKey, withWindowsWays } from '@/services/muon-setup/stop-key'
 import SetupLine from '@/components/muon-setup/SetupLine.vue'
-import { klipperShutdowns, openPrinter, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
+import { klipperShutdowns, openPrinter, sendStop, stopState, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { stopRoutes } from '@/services/control/stop-ways'
 
@@ -340,7 +350,24 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   /** Those 6 s are up. Kept here as the clock is watched by nothing: the remembered `loaderReady` would stand (KAN-14243). */
   loaderHoldOver = false
 
+  openingLoading = true
+  connectingLoading = true
+  hideHeaderStop = true
+  samePrinter: (slug: string) => void = () => {}
+
   created () {
+    const setup = takeSetupPage()
+    const fromSetup = setup === window.location.origin
+      ? (isPrintersOwnPage(this.$store.state.config.apiUrl) ? activeSlug() : null)
+      : setup
+    this.samePrinter = watchLoadingPage(() => {
+      if (!this.routerReady || this.blankedForLanguage || this.managedConsoleRoute || !this.printerFrame || this.foreignPrinterRoute) return null
+      const loading = this.otherPrinterRoute
+        ? !this.deletionCloudView && this.openingLoading
+        : this.connection.screen === 'connecting' && this.connectingLoading
+      return { slug: this.$route.params.printer, loading: loading && stopState.phase === 'idle' }
+    }, hidden => { this.hideHeaderStop = hidden }, fromSetup)
+
     const ready = () => { this.routerReady = true }
     this.$router.onReady(ready, ready)
   }
@@ -818,7 +845,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       authenticated: this.authenticated,
       // A cloud printer being opened is connecting for the whole switch: its
       // first reads take seconds over Iroh, and "Can't reach" showed meanwhile.
-      socketConnecting: this.socketConnecting || (!!activationState.switching && activationState.switching === cloudState.activePrinterId),
+      socketConnecting: beingOpened.token !== 'refused' && (this.socketConnecting || !!beingOpened.load ||
+        beingOpened.token === 'pending' || (!!activationState.switching && activationState.switching === cloudState.activePrinterId)),
       wasConnected: this.wasConnected,
       stalled: this.socketStalled,
       printerIndependent: this.managedConsoleRoute || this.printerIndependentRoute,

@@ -501,7 +501,7 @@ export default class PrinterOpening extends Vue {
   }
 
   // Saved and unsaved printers can both change network. Keep the existing routing, retry, permission and consent decisions independent of this text.
-  get listingHelp (): { title: string, line: string } | null {
+  get listingHelp (): { title: string, line: string, unreachable: boolean } | null {
     if ((activationState.error && !this.plain) || this.noNetwork || this.plain?.reach === 'yes' || activationState.mismatch) return null
     const listed = printerOnPage(this.slug) ? null : unsavedFor(this.slug)
     const id = (listed?.id ?? this.wanted?.id)?.toLowerCase()
@@ -524,13 +524,14 @@ export default class PrinterOpening extends Vue {
       const idle = status?.state === 'standby' || status?.state === 'idle'
       const lastIdle = !status ? local?.idle : !!at && (!local || at > local.at ? idle : local.idle && (local.at > at || idle))
       const line = lastIdle ? [listingText('moved'), listingText('restartIdle')].join(' ') : listingText('moved')
-      return { title: listingText('title', this.short), line }
+      return { title: listingText('title', this.short), line, unreachable: true }
     }
     if (!listed) return null
     const failed = this.plain?.reach === 'no' || listingFailed(row)
-    const title = listingLimit(id, access) ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
+    const limit = listingLimit(id, access)
+    const title = limit ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
     const hint = hotspotPossible(row.localAddrs) ? listingText('hotspot') : ''
-    return { title, line: [hint, listingText('help')].filter(Boolean).join(' ') }
+    return { title, line: [hint, listingText('help')].filter(Boolean).join(' '), unreachable: !!limit || failed }
   }
 
   get short (): string {
@@ -571,7 +572,10 @@ export default class PrinterOpening extends Vue {
     const active = activeSlug()
     // Only from that page still: one who has gone elsewhere meanwhile stays there.
     const onThatPage = this.$route?.params?.printer === this.slug
-    if (outcome === 'opened' && active && active !== this.slug && onThatPage) this.$router?.replace(printerPath(active)).catch(() => {})
+    if (outcome === 'opened' && active && active !== this.slug && onThatPage) {
+      this.$emit('same-printer', active)
+      this.$router?.replace(printerPath(active)).catch(() => {})
+    }
     // The press ended the search over the network, and the page doesn't say that it goes on.
     const plain = this.notOpened?.plain
     if (outcome === 'failed' && plain) Object.assign(plain, { looking: false, gaveUp: true })
@@ -587,6 +591,19 @@ export default class PrinterOpening extends Vue {
     if (this.longTimer) clearTimeout(this.longTimer)
     this.takesLong = false
     this.longTimer = this.spinning ? setTimeout(() => { this.takesLong = true }, PAGE_AFTER_MS) : null
+  }
+
+  get loading (): boolean {
+    if (this.overBluetooth) return true
+    if (this.unreadable) return false
+    if (this.looking) return true
+    if (this.choices || this.missing || this.refusal || (this.plain && !this.noNetwork) || this.error) return false
+    return this.listingHelp ? !this.listingHelp.unreachable : this.presence !== 'reconnecting'
+  }
+
+  @Watch('loading', { immediate: true })
+  onLoading (loading: boolean) {
+    this.$emit('loading', loading)
   }
 
   beforeDestroy () {

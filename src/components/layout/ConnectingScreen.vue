@@ -31,7 +31,7 @@
         eager
       />
       <h1 class="conn-screen__title">
-        {{ offline ? offlineText : state === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
+        {{ title }}
       </h1>
       <p
         v-if="address"
@@ -126,6 +126,7 @@ import { connectedEndpointId } from '@/services/people-access/identity'
 import { noteSeen } from '@/services/control/connection-proof'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import ReconnectMixin from '@/mixins/reconnect'
+import { beingOpened } from '@/services/connection/being-opened'
 import { retryIn } from '@/services/connection/view'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activeSlug, printerPagesState } from '@/services/printer-pages'
@@ -150,6 +151,21 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
 
   shownAt = Date.now()
   reportedId: string | null = null
+
+  get title (): string {
+    if (beingOpened.token === 'refused') return `${this.printerName} asks for a sign-in`
+    if (this.offline) return this.offlineText
+    return this.state === 'unreachable' ? `Can't reach ${this.printerName}` : `Connecting to ${this.printerName}`
+  }
+
+  get loading (): boolean {
+    return this.state === 'connecting' && !this.refusal && !this.offline
+  }
+
+  @Watch('loading', { immediate: true })
+  onLoading (loading: boolean) {
+    this.$emit('loading', loading)
+  }
 
   get refusal () {
     return localSession.refused?.apiUrl === this.activeInstance?.apiUrl ? localSession.refused : null
