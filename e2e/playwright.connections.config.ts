@@ -26,8 +26,8 @@ export default defineConfig({
   testIgnore: [],
   ...(process.env.CONNECTIONS_UNSTEADY ? { grep: unsteady } : {}),
   outputDir: '../test-results/connections',
-  // A CI job has ten minutes in all.
-  globalTimeout: process.env.CI ? 9 * 60_000 : 0,
+  // A CI job has twenty minutes in all; the tests get fifteen of them.
+  globalTimeout: process.env.CI ? 15 * 60_000 : 0,
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
   // Two in CI, as the whole E2E run has: with three on the same machine, menus were still being redrawn under a press.

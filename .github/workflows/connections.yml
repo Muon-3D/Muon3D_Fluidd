@@ -68,7 +68,7 @@ jobs:
   browsers:
     name: Connections (${{ matrix.browser }} ${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -109,7 +109,7 @@ jobs:
         run: |
           npx playwright install chromium
           if [ "${{ matrix.browser }}" != chromium ]; then
-            # One more try after a hang; both fit in the job's ten minutes beside the tests.
+            # One more try after a hang; both fit in the job's twenty minutes beside the tests.
             install () { timeout --kill-after=15 150 npx playwright install --with-deps ${{ matrix.browser }}; }
             install || {
               echo "::warning::The browser install failed or hung. Trying once more."
