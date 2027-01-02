@@ -15,14 +15,11 @@ const fs = require('fs')
 const path = require('path')
 const zlib = require('zlib')
 
-// Same hosted build and awaited-file count on this Mac (/setup, printer list):
-// live f29e832f measured 670.840 and 734.795 KB, this branch 676.669 and 733.437 KB.
-// The old 672 KB limit left out separately hashed styles. GitHub's machines run
-// about 3 KB larger, so add 4 KB to this branch's /setup size and round up.
-// With KAN-15082 (the header knows from the first frame whether a printer's page
-// only connects): 678.4 and 735.0 KB on this Mac.
-const SETUP_BUDGET_KB = 683
-const PRINTERS_BUDGET_KB = 740
+// Mac production build, counting every file the route awaits (also shared styles
+// with a hash of their own): 666.3 KB for /setup, 722.8 KB for the printer list.
+// Leave 4 KB for variation between build machines (about 3 KB on GitHub).
+const SETUP_BUDGET_KB = 670.3
+const PRINTERS_BUDGET_KB = 726.8
 const FORBIDDEN = [/monaco/i, /look-viewer/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 
 const dist = path.resolve(process.argv[2] || 'dist')

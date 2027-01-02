@@ -34,7 +34,7 @@ async function openConnection (page: Page) {
   await expect(page.getByTestId('connection-submenu')).toBeVisible()
 }
 
-async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoutes>[1], browserName: string, retry?: (socket: WebSocketRoute) => void) {
+async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoutes>[1], retry?: (socket: WebSocketRoute) => void) {
   await useAllRoutes(page, account)
   await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
     json: { name: 'Boxwood', display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' },
@@ -64,7 +64,6 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
     // KAN-14567: the separate trial asks for no token. Drop the page's socket just after the move as before.
     if (dropAtOnce && !pageOpening && url.pathname === '/access/oneshot_token' && !url.searchParams.has('e2e_route')) {
       pageOpening = true
-      if (browserName !== 'chromium') await page.evaluate(() => (window as any).__e2eRoute.cloud(true))
     }
     if (up || url.searchParams.has('e2e_route')) return route.fallback()
     // KAN-14549: each local retry asks for a token before opening its socket. Keep discovery down.
@@ -79,7 +78,11 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   await page.locator('.v-list-item').getByText('Connect over the cloud', { exact: true }).click()
   await expect.poll(() => where(page), { timeout: 30_000 }).toMatchObject({ socketOpen: true, mode: 'cloud' })
   await backToPrinters(page)
-  if (!retry && browserName === 'chromium') await reachOnLan(page)
+  const canTrial = await page.evaluate(async () => {
+    const local = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'auto-local.ts'].join('/'))
+    return local.canTrialLanBesideLive() as boolean
+  })
+  if (!retry && canTrial) await reachOnLan(page)
   await page.evaluate(async () => {
     const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
     await m.hearNearby()
@@ -90,7 +93,7 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
   // KAN-14549: let Auto make the move. While the cloud is still loading the click itself can open a visible LAN.
   // KAN-14566: observe the deliberate upgrade and the return dial in the page.
   // Other engines lose the relay on purpose below.
-  const probe = retry && browserName === 'chromium' && await page.evaluateHandle(async id => {
+  const probe = retry && canTrial && await page.evaluateHandle(async id => {
     const choice = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'route-choice.ts'].join('/'))
     const opens = await import(/* @vite-ignore */ ['', 'src', 'services', 'printer-pages', 'generation.ts'].join('/'))
     const before = choice.relayLostAt(id)
@@ -101,16 +104,26 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
       return { countdowns, relayUnchanged: choice.relayLostAt(id) === before, retryCleared: choice.autoRetry.current === null }
     }
   }, ROUTE_PRINTER.id)
-  if (browserName !== 'chromium') {
-    // KAN-14567: Auto can only make this move once the working way drops.
-    // Keep the relay down through retries until LAN opens the page above.
+  if (!canTrial) {
+    // Auto must have seen the live relay before it can notice the loss.
     await expect.poll(() => where(page)).toMatchObject({ mode: 'auto', socketOpen: true, activeCloud: ROUTE_PRINTER.id })
-    await page.waitForTimeout(2000)
-    await page.evaluate(() => (window as any).__e2eRoute.cloud(false))
+    await page.waitForFunction(id => {
+      const find = (vm: any): any => vm.$options.name === 'BluetoothFallbackBanner' ? vm : vm.$children.map(find).find(Boolean)
+      const live = find((document.querySelector('.v-application') as any).__vue__.$root)?.lastLive
+      return live?.id === id && live.route === 'cloud'
+    }, ROUTE_PRINTER.id)
+    const before = await page.evaluate(async id => {
+      const choice = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'route-choice.ts'].join('/'))
+      const lost = choice.relayLostAt(id)
+      ;(window as any).__e2eRoute.cloud(false)
+      return lost
+    }, ROUTE_PRINTER.id)
     await expect.poll(() => where(page)).toMatchObject({ mode: 'auto', socketOpen: false })
-    // LAN comes back near the end of the relay's 15 s grace. The 30 s relay
-    // hold then expires during the local retries, as required for the next move.
-    if (retry) await page.waitForTimeout(13_000)
+    // The local reply must be newer than the loss that Auto recorded.
+    await expect.poll(() => page.evaluate(async ({ id, before }) => {
+      const choice = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'route-choice.ts'].join('/'))
+      return choice.relayLostAt(id) !== before && choice.autoRetry.current
+    }, { id: ROUTE_PRINTER.id, before })).toMatchObject({ id: ROUTE_PRINTER.id, route: 'cloud' })
     await reachOnLan(page)
     await page.evaluate(async () => {
       const discovery = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
@@ -119,12 +132,13 @@ async function dropAfterMove (page: Page, account: Parameters<typeof useAllRoute
     })
   } else if (retry) await reachOnLan(page)
   await expect.poll(() => dropped, { timeout: 45_000 }).toBe(true)
+  if (!canTrial && !retry) await page.evaluate(() => (window as any).__e2eRoute.cloud(true))
   await reachOnLan(page, false)
   return probe
 }
 
-test('KAN-13917: a drop just after Auto moves to the local network is said at once', async ({ page, account, browserName }) => {
-  await dropAfterMove(page, account, browserName)
+test('KAN-13917: a drop just after Auto moves to the local network is said at once', async ({ page, account }) => {
+  await dropAfterMove(page, account)
   // The press on Auto also goes to the printer's page.
   await backToPrinters(page)
   await openConnection(page)
@@ -136,19 +150,28 @@ test('KAN-13917: a drop just after Auto moves to the local network is said at on
   await expect(page.getByTestId('connection-badge-lan')).not.toHaveText('Active')
 })
 
-test('KAN-14549: Auto reaches the cloud when the local socket keeps opening and dropping', async ({ page, account, browserName }) => {
+test('KAN-14549: Auto reaches the cloud when the local socket keeps opening and dropping', async ({ page, account }) => {
   let retries = 0
-  const probe = await dropAfterMove(page, account, browserName, socket => {
+  const probe = await dropAfterMove(page, account, socket => {
     // The first request proves the browser saw an open. Let the client schedule its own next try.
     let opened = false
-    socket.onMessage(() => {
+    socket.onMessage(async () => {
       if (opened) return
       opened = true
+      await socket.close()
       retries++
-      setTimeout(() => socket.close(), 50)
     })
   })
   await expect.poll(() => retries).toBeGreaterThan(1)
+  if (!probe) {
+    // Only bring the relay back after the local retries. Auto also needs a fresh list and the end of its hold.
+    await page.evaluate(() => (window as any).__e2eRoute.cloud(true))
+    await expect.poll(() => page.evaluate(async id => {
+      const choice = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'route-choice.ts'].join('/'))
+      const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
+      return choice.relayTrusted(choice.relayLostAt(id), cloudState.printersAsOf, Date.now())
+    }, ROUTE_PRINTER.id), { timeout: 35_000 }).toBe(true)
+  }
   await expect.poll(() => where(page), { timeout: 20_000 }).toMatchObject({
     mode: 'auto', activeCloud: ROUTE_PRINTER.id, socketOpen: true, carrying: false
   })

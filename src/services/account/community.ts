@@ -1,6 +1,7 @@
 import { accountRequest } from './client'
 import { modelsAssertion } from '@/services/library/assertion'
-import { MODELS_URL, libraryErrorFrom } from '@/services/library/api'
+import { libraryErrorFrom } from '@/services/library/errors'
+import { MODELS_URL } from '@/services/library/transport'
 
 export interface CommunityIdentity {
   declared_age: number | null;

@@ -462,6 +462,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     case 'new': label = 'New'; break
     default: label = 'Connecting'
   }
+  // Safari and Firefox reach nothing unencrypted from this page: opening helps only a printer with a secure address (KAN-13772).
+  const opensHere = e.unasked !== 'unknown' || !!e.beside?.secureName || !!e.beside?.wt || (e.saved ?? []).some(s => /^https:/i.test(s.apiUrl))
   let detail: string
   const waits = state === 'new' && e.section !== 'found'
   if (stale) {
@@ -470,7 +472,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail = jobName(job?.file ?? null) ?? ''
   } else if (state === 'unconfirmed') {
     // The state says that the browser's question is still open. What to do about it stays said beside it (KAN-12442).
-    detail = e.unasked && e.unasked !== 'denied' ? 'Open it to connect' : e.detail
+    detail = e.unasked && e.unasked !== 'denied' ? opensHere ? 'Open it to connect' : '' : e.detail
   } else if ((state === 'printing' || state === 'paused') && job?.file) {
     detail = jobName(job.file) ?? e.detail
   } else if (state === 'ready') {
@@ -483,7 +485,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
   } else if (state === 'here') {
-    detail = e.section === 'found' ? '' : e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? 'Open it to connect' : 'Reading its status'
+    detail = e.section === 'found' ? '' : e.unasked === 'denied' ? 'Your browser blocks local network access' : e.unasked ? opensHere ? 'Open it to connect' : listingText('unsupported') : 'Reading its status'
   } else if (e.elsewhere) {
     detail = e.detail
   } else if (stalled) {

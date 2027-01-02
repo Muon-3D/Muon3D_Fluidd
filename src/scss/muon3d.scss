@@ -935,3 +935,6 @@ body {
     transition-property: opacity !important;
   }
 }
+
+// A way that can't be used says why, or what works instead: read whole, not cut off after three words (KAN-13772).
+.v-application .v-menu__content .v-list-item--disabled[data-action^='connect-'] .v-list-item__subtitle { white-space: normal; }

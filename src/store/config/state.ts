@@ -2,7 +2,7 @@ import type { ConfigState } from './types'
 import { Globals } from '@/globals'
 import { DEFAULT_UI_STYLE } from '@/util/ui-style'
 import { controlDark } from '@/services/suite/control-dark'
-import { defaultConsoleConfig } from '@/services/console/settings'
+import { defaultConsoleConfig } from '@/services/console/config'
 import { defaultMaterials } from './default-materials'
 
 export const defaultState = (): ConfigState => {

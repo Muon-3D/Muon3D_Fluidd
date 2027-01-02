@@ -4,7 +4,7 @@ import type { MutationTree } from 'vuex'
 import { defaultState } from './state'
 import { Globals } from '@/globals'
 import type { ConsoleEntry, ConsoleFilter, ConsoleState, PromptDialogItemButton, PromptDialogItem } from './types'
-import { compileFilter as compileExpression } from '@/services/console/settings'
+import { compileFilter as compileExpression } from '@/services/console/config'
 
 // Readers watch the log for appends and replacements. Recorded lines never change.
 // Freeze a copy so Vue skips their individual fields and the sender still owns its data.

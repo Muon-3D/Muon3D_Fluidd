@@ -205,7 +205,16 @@ it('KAN-14760: a saved printer still says to open it while the browser has not b
   const tile = (lanAccess: DirectorySources['lanAccess']) => listing({ saved: [saved(BOXWOOD)], lanAccess }).groups[0].tiles[0]
   expect(tile('prompt')).toMatchObject({ label: 'Permission needed', detail: 'Open it to connect' })
   expect(rowDetail(tile('prompt'), false)).toBe('Permission needed · Open it to connect')
-  expect(tile('unknown')).toMatchObject({ label: "This browser can't check", detail: 'Open it to connect' })
+  // A browser with no such permission (Safari, Firefox): opening a plain address does nothing there, a secure one opens.
+  expect(tile('unknown')).toMatchObject({ label: "This browser can't check", detail: '' })
+  expect(rowDetail(tile('unknown'), false)).toBe("This browser can't check")
+  const secure = { ...saved(BOXWOOD), apiUrl: 'https://aaaaaaaaaaaaaaaaaaaa.muonlan.net' }
+  const [named] = listing({ saved: [secure], lanAccess: 'unknown' }).groups[0].tiles
+  expect(rowDetail(named, false)).toBe("This browser can't check · Open it to connect")
+  // With no name, the printer's own encrypted way opens it as well (KAN-9628).
+  const row = { printerId: BOXWOOD, name: 'Boxwood', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 4434, cert_hashes: ['aa'] } }
+  const [wt] = listing({ saved: [saved(BOXWOOD)], cloudNearby: [row], lanAccess: 'unknown' }).groups[0].tiles
+  expect(rowDetail(wt, false)).toContain('Open it to connect')
   expect(rowDetail(tile('denied'), false)).toBe('Local access blocked')
 })
 

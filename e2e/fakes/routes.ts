@@ -288,9 +288,9 @@ export const MuonEndpoint = { async create () { return new Endpoint() } }
 /**
  * The printer is on the account, online through Muon3D, and this browser can
  * pick it over Bluetooth. `printer` is where the relay stand-in asks the mock printer. Set `lan` to start with a configured address, or
- * use `reachOnLan` to discover it later.
+ * use `reachOnLan` to discover it later. Set `bluetooth: false` to leave the browser’s own support alone.
  */
-export async function useAllRoutes (page: Page, account: ConsoleState, { lan = false, printer = `http://localhost:${MOCK_PORT}` } = {}) {
+export async function useAllRoutes (page: Page, account: ConsoleState, { lan = false, bluetooth = true, printer = `http://localhost:${MOCK_PORT}` } = {}) {
   // Nothing here is about the 3D model, and the overview behind a sheet or a menu draws it all the time: on software
   // GL (a CI runner, headless Chromium) that keeps the page's main thread busy for seconds at a time, so a sliding
   // sheet is never still, a click is never "stable", and the page answers a request seconds late (measured 14 Nov,
@@ -336,7 +336,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState, { lan = f
     config.endpoints = lan ? [`http://localhost:${MOCK_PORT}`] : []
     await route.fulfill({ response, json: config })
   })
-  await page.addInitScript(([id]) => {
+  await page.addInitScript(({ id, bluetooth }) => {
     const state: any = {
       silent: false,
       radioOn: true,
@@ -428,7 +428,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState, { lan = f
     bt.requestDevice = async () => { state.chooserAsks++; picked = true; return device }
     bt.getDevices = async () => picked ? [device] : []
     bt.getAvailability = async () => state.radioOn
-    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: bt })
+    if (bluetooth) Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: bt })
 
     state.device = device
     state.tx = tx
@@ -445,7 +445,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState, { lan = f
       state.cloudUp = on
       if (!on) for (const p of state.live) if (p.route === 'cloud') p.cut()
     }
-  }, [ROUTE_PRINTER.id])
+  }, { id: ROUTE_PRINTER.id, bluetooth })
 }
 
 /** The printer answers on this page's network (the mock printer's own address). */

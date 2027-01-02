@@ -1,30 +1,8 @@
 import type { ConsoleEntry, GcodeHelp } from '@/store/console/types'
-
-export type EntryKind = 'command' | 'error' | 'warning' | 'info'
+import { entryKind, entryText } from './entry'
+export { entryKind, entryText, type EntryKind } from './entry'
 
 export type LogFilter = 'all' | 'commands' | 'warnings' | 'errors'
-
-/** A console line's text: the store keeps sanitised HTML, with <br /> for line breaks. */
-export function entryText (message: string): string {
-  return message
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&')
-}
-
-/** Klipper starts an error with !!; a warning says so. */
-export function entryKind (entry: Pick<ConsoleEntry, 'message' | 'type'>): EntryKind {
-  if (entry.type === 'command') return 'command'
-  const text = entryText(entry.message)
-  if (text.startsWith('!!')) return 'error'
-  if (/\bwarn(ing)?\b/i.test(text)) return 'warning'
-  return 'info'
-}
 
 /** The lines a filter and a search keep, in order. Warnings include errors: both want a look. */
 export function filterEntries<T extends Pick<ConsoleEntry, 'message' | 'type'>> (entries: T[], filter: LogFilter, find: string): T[] {

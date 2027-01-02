@@ -1,4 +1,6 @@
 import { filamentGrams, historyStatus } from './measure'
+import { dayKey, daysBack, yearSince } from './year-range'
+export { YEAR_LIMIT, dayKey, yearSince } from './year-range'
 
 /**
  * The year of printing behind History's grid and spool ring (design-lab A and
@@ -11,9 +13,6 @@ import { filamentGrams, historyStatus } from './measure'
  *   and failed prints are listed on their day but add nothing.
  * - A streak is consecutive days with at least one finished print.
  */
-
-/** The most jobs asked for in one go; a reply that says there are more is shown as the latest of them. */
-export const YEAR_LIMIT = 5000
 
 export type YearMetric = 'hours' | 'prints' | 'filament'
 
@@ -83,13 +82,6 @@ export interface YearTotals {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** The local calendar day of a moment, as YYYY-MM-DD. */
-export function dayKey (date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
 /** This device's time zone, for the label under the grid. */
 export function deviceTimeZone (): string {
   try {
@@ -108,8 +100,7 @@ export function buildYear (jobs: YearJob[], now: Date = new Date()): Year {
   const y = now.getFullYear()
   const m = now.getMonth()
   const d = now.getDate()
-  const back = 52 * 7 + ((now.getDay() + 6) % 7)
-  const first = new Date(y, m, d - back)
+  const back = daysBack(now)
   const days: YearDay[] = []
   const byKey = new Map<string, YearDay>()
   for (let i = 0; i <= back; i++) {
@@ -136,12 +127,7 @@ export function buildYear (jobs: YearJob[], now: Date = new Date()): Year {
     day.mm += mm
   }
   for (const day of days) day.prints.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
-  return { days, weeks: days[days.length - 1].week + 1, since: Math.floor(first.getTime() / 1000), timeZone: deviceTimeZone() }
-}
-
-/** Unix seconds of the first day of the year ending on `now`: ask the printer for jobs since then. */
-export function yearSince (now: Date = new Date()): number {
-  return buildYear([], now).since
+  return { days, weeks: days[days.length - 1].week + 1, since: yearSince(now), timeZone: deviceTimeZone() }
 }
 
 /**
