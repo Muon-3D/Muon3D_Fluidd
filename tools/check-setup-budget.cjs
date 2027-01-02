@@ -19,7 +19,9 @@ const zlib = require('zlib')
 // live f29e832f measured 670.840 and 734.795 KB, this branch 676.669 and 733.437 KB.
 // The old 672 KB limit left out separately hashed styles. GitHub's machines run
 // about 3 KB larger, so add 4 KB to this branch's /setup size and round up.
-const SETUP_BUDGET_KB = 681
+// With KAN-15082 (the header knows from the first frame whether a printer's page
+// only connects): 678.4 and 735.0 KB on this Mac.
+const SETUP_BUDGET_KB = 683
 const PRINTERS_BUDGET_KB = 740
 const FORBIDDEN = [/monaco/i, /look-viewer/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 
