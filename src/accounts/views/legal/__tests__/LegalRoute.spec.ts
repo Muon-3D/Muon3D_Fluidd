@@ -9,8 +9,8 @@ describe('the legal route', () => {
     expect('component' in route && typeof route.component).toBe('function')
   })
 
-  it('knows the five documents and nothing else', () => {
-    expect(LEGAL_DOC_IDS).toEqual(['privacy', 'terms', 'cookies', 'printer-data', 'beta-terms'])
+  it('knows the six documents and nothing else', () => {
+    expect(LEGAL_DOC_IDS).toEqual(['privacy', 'terms', 'cookies', 'printer-data', 'library', 'beta-terms'])
     expect(isLegalDocId('privacy')).toBe(true)
     expect(isLegalDocId('imprint')).toBe(false)
   })

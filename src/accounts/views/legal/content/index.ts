@@ -1,9 +1,9 @@
 import type { LegalDoc } from './types'
 
-export type LegalDocId = 'privacy' | 'terms' | 'cookies' | 'printer-data' | 'beta-terms'
+export type LegalDocId = 'privacy' | 'terms' | 'cookies' | 'printer-data' | 'library' | 'beta-terms'
 
 /** The order of the left nav. */
-export const LEGAL_DOC_IDS: LegalDocId[] = ['privacy', 'terms', 'cookies', 'printer-data', 'beta-terms']
+export const LEGAL_DOC_IDS: LegalDocId[] = ['privacy', 'terms', 'cookies', 'printer-data', 'library', 'beta-terms']
 
 export function isLegalDocId (id: unknown): id is LegalDocId {
   return typeof id === 'string' && (LEGAL_DOC_IDS as string[]).includes(id)
@@ -16,6 +16,7 @@ export async function loadLegalDoc (id: LegalDocId): Promise<LegalDoc> {
     case 'terms': return (await import('./terms')).default
     case 'cookies': return (await import('./cookies')).default
     case 'printer-data': return (await import('./printer-data')).default
+    case 'library': return (await import('./library')).default
     default: return (await import('./beta-terms')).default
   }
 }
@@ -26,5 +27,6 @@ export const LEGAL_NAV: Record<LegalDocId, string> = {
   terms: 'Terms of service',
   cookies: 'Cookies',
   'printer-data': 'Printer data',
+  library: 'Library',
   'beta-terms': 'Beta terms'
 }

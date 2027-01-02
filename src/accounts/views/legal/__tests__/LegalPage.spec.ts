@@ -4,6 +4,7 @@ import type Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LegalPage, { dateText } from '../LegalPage.vue'
 import { LEGAL_DOC_IDS, loadLegalDoc } from '../content'
+import { libraryPromise } from '@/services/library/promise'
 
 function page (doc: string, query: Record<string, string> = {}) {
   return mount(LegalPage as unknown as ComponentOptions<Vue>, {
@@ -18,7 +19,7 @@ afterEach(() => { vi.useRealTimers() })
 const loaded = (w: Wrapper<Vue>) => vi.waitFor(() => expect(w.find('.legal__article').exists()).toBe(true))
 
 describe('the legal documents', () => {
-  it.each(LEGAL_DOC_IDS)('%s is a draft with a date, a version and sections that have ids and text', async (id) => {
+  it.each(LEGAL_DOC_IDS.filter(id => id !== 'library'))('%s is a draft with a date, a version and sections that have ids and text', async (id) => {
     const doc = await loadLegalDoc(id)
     expect(doc.draft).toBe(true)
     expect(doc.updated).toBe('2026-11-30')
@@ -47,6 +48,16 @@ describe('the legal documents', () => {
     const list = doc.sections.flatMap(s => s.list ?? []).join(' ')
     expect(list).toContain('__Host-muon3d_session')
     expect(list).toContain('__Host-muon3d_known')
+  })
+
+  it('library has, word for word, the texts that Control asks people to agree to', async () => {
+    const doc = await loadLegalDoc('library')
+    expect(doc.draft).toBe(false)
+    for (const [index, version] of ['2026-10-13', '2026-09-26'].entries()) {
+      expect(doc.sections[index].list).toEqual(libraryPromise(version)!.lines)
+    }
+    // The link beside those words in Control leads here.
+    expect(libraryPromise('2026-10-13')!.url).toBe('https://accounts.muon3d.com/legal/library')
   })
 
   it('writes the date as 30 November 2026', () => {
