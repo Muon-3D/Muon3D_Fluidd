@@ -7,8 +7,7 @@ import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
-import stage from '@/locales/setup-stage/en.yaml'
-import messages from '@/locales/en.yaml'
+import messages from '@/locales/setup-parts/english'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import completeState from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
 
@@ -26,7 +25,7 @@ const WALNUT: NearbyPrinter = {
 
 /** The words themselves, as the person reads them. */
 const said = (key: string, values: Record<string, unknown> = {}): string => {
-  const text = key.split('.').reduce((node: any, part) => node?.[part], key.startsWith('app.muon.stage.') ? stage : messages)
+  const text = key.split('.').reduce((node: any, part) => node?.[part], messages)
   return typeof text === 'string' ? text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? '')) : key
 }
 

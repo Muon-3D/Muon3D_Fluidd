@@ -62,6 +62,9 @@ for (const mode of ['light', 'dark']) {
       expect(result).toMatchObject({ ordered: true, together: true, end: true, nested: 0 })
       if (height === 230) expect(result.scrolled).toBe(true)
     }
+    await page.setViewportSize({ width: 844, height: 150 })
+    await page.getByTestId('wifi-key').pressSequentially('sample')
+    await expect(shell.locator('.v-input__slot')).toBeInViewport({ ratio: 1 })
   })
 }
 

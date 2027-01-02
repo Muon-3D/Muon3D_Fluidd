@@ -8,33 +8,29 @@
       class="picture"
       :style="{ transform: placement }"
     >
-      <img
-        ref="destination"
-        :src="still(view)"
-        alt=""
-        :class="{ concealed: film && !stillReady }"
-      >
-      <img
-        v-if="previous"
-        :key="previous"
-        class="outgoing"
-        :src="still(previous)"
-        alt=""
-      >
-      <video
-        v-if="source"
-        :key="source"
-        ref="camera"
-        class="camera"
-        :class="{ concealed: !film }"
-        muted
-        playsinline
-        preload="auto"
-        :poster="still(film && from || view)"
-        :src="movie(source)"
-        @ended="complete"
-        @error="complete"
-      />
+      <!-- Keys follow the physical nodes, including a preloaded film when it starts.
+           Paint in DOM order. Never retarget a visible image or video. -->
+      <template v-for="layer in layers">
+        <video
+          v-if="layer.film"
+          :key="layer.id"
+          :class="{ camera: layer.id === id - 1 && film, preload: layer.id === id + 1, concealed: layer.hidden }"
+          muted
+          playsinline
+          preload="auto"
+          :poster="still(layer.view)"
+          :src="movie(layer.film)"
+          @ended="complete"
+          @error="complete"
+        />
+        <img
+          v-else
+          :key="layer.id"
+          :src="still(layer.view)"
+          alt=""
+          :class="{ destination: layer.id === id, concealed: layer.hidden, dissolve: layer.dissolve }"
+        >
+      </template>
       <video
         v-if="showWaves"
         ref="wave"
@@ -132,10 +128,19 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { urls } from './setup-media'
 import { liteViews } from './lite'
 import pictures from '@/assets/setup/meta.json'
 import SetupCharacters from './SetupCharacters.vue'
 import { nextFilm, ringPath, screenMatrix, stageBox, travel, type Arrow, type Box, type Display, type Film, type View } from './stage'
+
+interface Layer {
+  id: number
+  view: View
+  film?: Film
+  hidden?: boolean
+  dissolve?: boolean
+}
 
 const faces: Partial<Record<View, Display>> = {
   none: 'dark', dark: 'dark', hot: 'hotspot', join: 'joining', joined: 'joined', name: 'name', account: 'name', ready: 'ready'
@@ -163,7 +168,12 @@ export default class SetupStage extends Vue {
   reduced = !!this.motion?.matches
   from: View | null = null
   origin: Box | null = null
-  stillReady = false
+  id = 0
+  current: View = 'find'
+  under: Layer[] = []
+  stillReady = true
+  playing = false
+  dissolve = false
   seconds = 0
   amount = this.line ?? 0
   private frame = 0
@@ -173,10 +183,9 @@ export default class SetupStage extends Vue {
   private settling = false
 
   word (key: string) { return this.$t('app.muon.stage.' + key) }
-  urls: Record<string, string> = {}
   media (file: string) {
     const path = '/src/assets/setup/' + file
-    return import.meta.env.DEV ? path : this.urls[path]
+    return import.meta.env.DEV ? path : urls[path]
   }
 
   get cameraView () { return import.meta.env.PRINTER_ZIP ? liteViews[this.view] : this.view }
@@ -195,12 +204,24 @@ export default class SetupStage extends Vue {
 
   get nameSize () { return Math.min(this.face === 'ready' ? 88 : 52, 440 / Math.max(1, this.name.length)) }
   get closeup () { return this.cameraView === 'code' || this.cameraView === 'knob' }
-  get film () { return !import.meta.env.PRINTER_ZIP && this.from && nextFilm(this.from, this.view) }
-  get previous () { return !this.film && this.from }
-  get source () {
-    if (import.meta.env.PRINTER_ZIP || this.reduced || !this.box.size) return null
+  get film () { return this.from && nextFilm(this.from, this.current) }
+
+  get layers (): Layer[] {
+    const layers = this.under.slice()
+    if (this.from && this.film) {
+      layers.push({ id: this.id - 1, view: this.from, film: this.film, hidden: !this.playing })
+    }
+    layers.push({ id: this.id, view: this.current, hidden: !this.stillReady, dissolve: this.dissolve })
     // The keyboard can leave no stage at all. Only request pass-join on a visible transition.
-    return this.film || (this.view !== 'pass' && nextFilm(this.view))
+    if (!import.meta.env.PRINTER_ZIP && !this.reduced && this.box.size && !this.from && this.current !== 'pass') {
+      const next = nextFilm(this.current)
+      if (next) layers.push({ id: this.id + 1, view: this.current, film: next, hidden: true })
+    }
+    return layers
+  }
+
+  camera () {
+    return this.$el.querySelector<HTMLVideoElement>('video.camera')
   }
 
   get showWaves () { return !import.meta.env.PRINTER_ZIP && this.waves && !this.reduced && !this.from && !!this.movie('wave') }
@@ -251,14 +272,14 @@ export default class SetupStage extends Vue {
 
   private sizeObserver?: ResizeObserver
 
+  created () {
+    this.current = this.entry && !this.reduced && !import.meta.env.PRINTER_ZIP ? this.entry : this.view
+  }
+
   mounted () {
     if (typeof ResizeObserver !== 'undefined') {
       this.sizeObserver = new ResizeObserver(this.resize)
       this.sizeObserver.observe(this.$el)
-    }
-    // In development Vite already serves each file directly, without an import per URL.
-    if (import.meta.env.PROD) {
-      import('./setup-media').then(({ urls }) => { this.urls = urls }).catch(() => this.skip())
     }
     this.motion?.addEventListener?.('change', this.preference)
     window.addEventListener('resize', this.resize)
@@ -266,8 +287,8 @@ export default class SetupStage extends Vue {
     this.lastBox = this.box
     if (this.showWaves) this.pulse()
     // Bluetooth hands off to a fresh frame after the comparison.
-    if (!import.meta.env.PRINTER_ZIP && this.entry && nextFilm(this.entry, this.view)) {
-      this.lastBox = stageBox(this.entry, { width: this.width, height: this.height, panel: this.panel, light: this.light, characters: true })
+    if (this.entry && this.current !== this.view) {
+      this.lastBox = stageBox(this.entry, { width: this.width, height: this.height, panel: this.panel, light: this.light, characters: this.entry === 'code' })
       this.change(this.view, this.entry)
     }
   }
@@ -309,20 +330,33 @@ export default class SetupStage extends Vue {
   async change (view: View, old: View) {
     this.cancel()
     this.$emit('finishing', false)
-    if (import.meta.env.PRINTER_ZIP || this.reduced || !this.box.size || !this.lastBox?.size) return this.updateLine()
-    this.from = old
+    const animate = !import.meta.env.PRINTER_ZIP && !this.reduced && !!this.box.size && !!this.lastBox?.size
+    this.under = this.layers.filter(layer => !layer.hidden)
+    this.id += 2
+    this.current = view
+    this.stillReady = false
+    this.playing = false
+    this.dissolve = false
+    this.seconds = 0
+    this.from = animate ? old : null
     this.origin = this.lastBox
     const token = this.generation
     const started = performance.now()
+    if (!this.film) {
+      await this.$nextTick()
+      if (token === this.generation) this.settle(animate && !this.under.some(layer => layer.film))
+      return
+    }
     this.deadline = window.setTimeout(this.skip, 900)
-    if (!this.film) return
     if (view === 'ready') this.$emit('finishing', true)
     await this.$nextTick()
     if (token !== this.generation) return
-    const video = this.$refs.camera as HTMLVideoElement
+    const video = this.camera()
+    if (!video) return this.skip()
     try {
       await video.play()
       if (token !== this.generation) return
+      this.playing = true
       const tick = () => {
         if (token !== this.generation) return
         if (video.ended) return this.settle()
@@ -346,14 +380,9 @@ export default class SetupStage extends Vue {
   }
 
   complete (event: Event) {
-    if (event.target !== this.$refs.camera || !this.film) return
+    if (event.target !== this.camera() || !this.film) return
     if (event.type === 'ended') this.settle()
     else this.skip()
-  }
-
-  private pause () {
-    const video = this.$refs.camera as HTMLVideoElement | undefined
-    video?.pause()
   }
 
   private cancel () {
@@ -361,43 +390,52 @@ export default class SetupStage extends Vue {
     this.generation++
     window.clearTimeout(this.deadline)
     cancelAnimationFrame(this.frame)
-    if (this.from) this.pause()
-    this.from = null
-    this.stillReady = false
-    this.seconds = 0
+    if (this.from) this.camera()?.pause()
   }
 
-  private async settle () {
+  private async settle (dissolve = false) {
     if (this.settling) return
-    const still = this.$refs.destination as HTMLImageElement
-    if (this.film && still.decode) {
-      this.settling = true
-      // Freeze the current frame, including on a press. A newer view owns its own handoff.
-      const token = ++this.generation
-      window.clearTimeout(this.deadline)
-      cancelAnimationFrame(this.frame)
-      this.pause()
+    this.cancel()
+    this.settling = true
+    const token = this.generation
+    const still = this.$el.querySelector<HTMLImageElement>('img.destination')!
+    if (still.decode) {
       try {
         await still.decode()
-        if (token !== this.generation) return
-        this.stillReady = true
-        // Give the decoded image a paint under the camera before removing the video.
-        this.frame = requestAnimationFrame(() => {
-          this.frame = requestAnimationFrame(() => {
-            if (token === this.generation) this.finish()
-          })
-        })
-        return
       } catch {
+        // A failed or interrupted decode is not permission to discard the last good picture.
         if (token !== this.generation) return
+        if (!still.naturalWidth) {
+          still.addEventListener('load', () => {
+            if (token === this.generation) this.cover(token, dissolve)
+          }, { once: true })
+          return
+        }
       }
     }
-    this.finish()
+    if (token === this.generation) this.cover(token, dissolve)
   }
 
-  private finish () {
-    this.cancel()
+  private async cover (token: number, dissolve: boolean) {
+    // Safari sometimes drops a video plane a paint before it composites an image.
+    // Keep the paused video AND its backing still below the fully opaque destination.
+    if (this.playing && this.film && this.from) {
+      this.under.push({ id: this.id - 1, view: this.from, film: this.film })
+    }
+    this.from = null
+    this.playing = false
+    this.dissolve = dissolve
+    this.stillReady = true
     this.updateLine()
+    await this.$nextTick()
+    if (token !== this.generation) return
+    this.deadline = window.setTimeout(() => {
+      this.frame = requestAnimationFrame(() => {
+        this.frame = requestAnimationFrame(() => {
+          if (token === this.generation) this.under = []
+        })
+      })
+    }, dissolve ? 1100 : 200)
   }
 
   skip () {
@@ -446,11 +484,10 @@ export default class SetupStage extends Vue {
   -webkit-mask-image: linear-gradient(90deg, transparent, black 6% 94%, transparent);
   mask-image: linear-gradient(90deg, transparent, black 6% 94%, transparent);
 }
-.concealed ~ .camera { mix-blend-mode: lighten; }
 .wave, .display { mix-blend-mode: screen; }
 .concealed { opacity: 0; }
-.outgoing { animation: dissolve .9s cubic-bezier(.62,0,.18,1) both; }
-@keyframes dissolve { to { opacity: 0; } }
+.dissolve { animation: dissolve .9s cubic-bezier(.62,0,.18,1) both; }
+@keyframes dissolve { from { opacity: 0; } }
 .display {
   width: 480px;
   height: 480px;

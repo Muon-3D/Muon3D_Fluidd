@@ -168,10 +168,10 @@ test('reduced motion keeps stills and omits films, waves and stagger', async ({ 
   const films: string[] = []
   page.on('request', request => { if (/\.mp4(\?|$)/.test(request.url())) films.push(request.url()) })
   await open(page)
-  await expect(page.locator('.setup-stage img')).toBeVisible()
+  await expect(page.locator('.setup-stage img.destination')).toBeVisible()
   await press(page, 'new-printer-start')
   await expect(page.getByTestId('ble-sas')).toBeVisible()
-  await expect(page.locator('.setup-stage img')).toHaveAttribute('src', /code\.avif$/)
+  await expect(page.locator('.setup-stage img.destination')).toHaveAttribute('src', /code\.avif$/)
   await press(page, 'ble-sas-dark')
   await expect(page.getByTestId('setup-own-wifi-name')).toContainText("printer's screen shows this name")
   await expect(page.getByTestId('ble-sas-match')).toHaveCount(0)

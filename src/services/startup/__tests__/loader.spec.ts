@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
@@ -83,6 +84,25 @@ describe('rememberTheme', () => {
 
 describe('index.html', () => {
   const html = fs.readFileSync(path.resolve(__dirname, '../../../../index.html'), 'utf8')
+
+  it.each(['/setup', '/setup/find', '/#/setup?lang=en', '/printers/new', '/printers/new/ab12?from=hotspot', '/new', '/printers/newer', '/'])('paints the loader and restores the theme on %s', address => {
+    const location = new URL(address, 'http://10.42.0.1')
+    const { doc } = docWithLoader()
+    const setup = !['/', '/printers/newer'].includes(address)
+    const script = html.slice(html.indexOf('var path = location.hash'), html.indexOf('try {', html.indexOf('var path = location.hash')))
+    for (const normal of ['#141414', '#f2f2f7']) {
+      const tint = { content: normal }
+      const off = vi.fn()
+      const host = { muonTheme: { tint, subscribe: () => off }, muonEndSetupPaint: undefined as undefined | (() => void) }
+      runInNewContext(script, { location, document: doc, window: host })
+      expect(doc.documentElement.classList.contains('setup-loading')).toBe(setup)
+      expect(tint.content).toBe(setup ? '#07090a' : normal)
+      host.muonEndSetupPaint?.()
+      expect(doc.documentElement.classList.contains('setup-loading')).toBe(false)
+      expect(tint.content).toBe(normal)
+      expect(off).toHaveBeenCalledTimes(setup ? 1 : 0)
+    }
+  })
 
   it('has the loader before #app', () => {
     expect(html.indexOf('id="muon-loader"')).toBeGreaterThan(-1)

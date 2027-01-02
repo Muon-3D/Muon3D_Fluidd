@@ -701,6 +701,11 @@ const router = new VueRouter({
   }
 })
 
+// A redirect or an unmatched setup URL may never mount the setup page.
+router.afterEach(to => {
+  if (!['setup', 'setup-find', 'new-printer'].includes(to.name ?? '')) window.muonEndSetupPaint?.()
+})
+
 // Account remembers the printer page it was opened from, for its way back.
 router.afterEach((to, from) => noteAccountEntry(to, from))
 

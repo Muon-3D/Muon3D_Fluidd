@@ -760,23 +760,7 @@ app:
     clear: The plate is empty
   muon:
     new_printer:
-      serial: "M1 \u00b7 serial \u2026{id}"
-      back: Printers
-      connected:
-        bluetooth: Connected over Bluetooth
-        found: Found nearby, just now
-        looking: Looking for printer {id}…
-        not_found: Not found yet
-        choose: Pick the printer over Bluetooth when you press Search
-        network: Connected on this network
-        hotspot: Connected through the printer's hotspot
-      hotspot_name_unknown: Muon-…
-      mismatch: This link is for printer …{link}, but this is …{printer}.
-      try_again: Try again
-      nameless: The printer at this address doesn't say which one it is yet.
       start: Start set-up
-      not_now: Not now
-      footer: Anyone nearby can set up a new printer. You can lock it later in Settings.
     type:
       page_title: Type on your phone
       title: Type on your phone
@@ -820,32 +804,6 @@ app:
         wrong_page: Join the printer's own Wi-Fi, then open 10.42.0.1 there.
         hotspot: Open the set-up at 10.42.0.1
         open: Open set-up
-      device:
-        iphone: An iPhone
-        ipad: An iPad
-        android: An Android phone
-        mac: A Mac
-        windows: A Windows computer
-        linux: A Linux computer
-        other: Another device
-      elsewhere:
-        start: "Close the page there. It's free again in about a minute. Then press Start."
-        start_yes: "Close the page there. It's free again in about a minute. Then press Start and say yes at the printer."
-      gate:
-        waiting: Waiting for the answer at the printer…
-        again_in: Try again in {n} s
-        dark: "Is {name}'s screen dark? Then go on with the phone or computer that began the set-up: it isn't asked about."
-      own_wifi:
-        phone: Open your phone's Wi-Fi settings
-        settings: Open Wi-Fi settings on this device
-        join: Join {ssid}
-        join_like: Join the network that starts with Muon- and ends with {end}
-        join_any: Join the network that starts with Muon-
-        password: "Join it only if the printer's screen shows this name. A new printer has no password. If yours asks for one, it's on the screen."
-        opens: Set-up opens by itself. If it doesn't, open
-        copy: Copy
-        copied: Copied
-        manual: Select the address to copy it.
       not_set_up:
         card: Not set up yet
         body: "{name} isn't set up yet. A network is chosen in its set-up, and it takes everything else once its set-up is done."

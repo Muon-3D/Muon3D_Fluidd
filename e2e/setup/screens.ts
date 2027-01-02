@@ -47,7 +47,7 @@ export const test = base.extend<{ screens: void }>({
       let last = ''
       let writing = Promise.resolve()
       const current = () => document.querySelector<HTMLElement>('.ble-setup .setup-frame') ?? document.querySelector<HTMLElement>('.setup-frame')
-      const picture = () => current()?.querySelector<HTMLImageElement>('.setup-stage img')
+      const picture = () => current()?.querySelector<HTMLImageElement>('.setup-stage img.destination')
       const record = () => {
         if (innerWidth !== width || innerHeight !== height || document.querySelector('#muon-loader')) return writing
         const frame = current()

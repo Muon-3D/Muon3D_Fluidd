@@ -5,8 +5,7 @@ import Vue from 'vue'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import NewPrinter from '../NewPrinter.vue'
 import { resetSetupState, setupState } from '@/services/muon-setup/state'
-import stage from '@/locales/setup-stage/en.yaml'
-import en from '@/locales/en.yaml'
+import en from '@/locales/setup-parts/english'
 import { dismissStop, stopState } from '@/services/control/emergency-stop'
 import { setupStopForKey } from '@/services/muon-setup/stop-key'
 
@@ -39,7 +38,7 @@ vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: vi.fn(async () => hos
 
 type Messages = Record<string, unknown>
 const t = (key: string, params: Record<string, string> = {}): string => {
-  const hit = key.split('.').reduce<unknown>((o, k) => (o as Messages | undefined)?.[k], (key.startsWith('app.muon.stage.') ? stage : en) as Messages)
+  const hit = key.split('.').reduce<unknown>((o, k) => (o as Messages | undefined)?.[k], en as Messages)
   return String(hit ?? key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? '')
 }
 

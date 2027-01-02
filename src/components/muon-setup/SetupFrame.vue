@@ -7,6 +7,7 @@
     :style="{ '--panel': panel + 'px' }"
     @click.capture="skip"
     @focusin="revealField"
+    @input="sideways && revealField()"
     @animationend="arrived"
   >
     <setup-stage
@@ -61,6 +62,18 @@
         class="copy"
         @scroll="fade"
       >
+        <div
+          v-if="picture.retry && (!stacked || view === 'knob')"
+          role="alert"
+        >
+          Couldn't load this.
+          <button
+            type="button"
+            @click="picture.retry()"
+          >
+            {{ $t(prefix + 'gate.again') }}
+          </button>
+        </div>
         <slot name="eyebrow" />
         <h1
           ref="heading"
@@ -75,8 +88,9 @@
           <slot name="sub" />
         </div>
         <slot name="body">
-          <setup-characters
-            v-if="characters"
+          <component
+            :is="comparison.rows"
+            v-if="characters && comparison"
             :characters="characters"
             data-tid="ble-sas"
             tabindex="0"
@@ -127,15 +141,16 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { loadStage, loadWalk, stage } from './load-walk'
 import SetupMoving from './SetupMoving.vue'
-import SetupCharacters from './SetupCharacters.vue'
+import type { comparison } from './comparison'
 import type SetupStage from './SetupStage.vue'
 import type { View } from './stage'
 
 @Component({
   inheritAttrs: false,
-  inject: { setupWarning: { default: null } },
-  components: { SetupCharacters, SetupMoving, SetupStage: () => import('./SetupStage.vue') }
+  inject: { comparison: { default: null }, setupWarning: { default: null } },
+  components: { SetupMoving, SetupStage: loadStage }
 })
 export default class SetupFrame extends Vue {
   @Prop({ type: String, required: true }) readonly view!: View
@@ -149,6 +164,7 @@ export default class SetupFrame extends Vue {
   @Prop({ type: Number, default: 0 }) readonly step!: number
   @Prop({ type: Boolean, default: undefined }) readonly light?: boolean
 
+  declare readonly comparison: typeof comparison | null
   declare readonly setupWarning: (() => { canOpen: boolean, keyOpen: boolean, open: () => void } | null) | null
 
   get warning () { return this.setupWarning?.() }
@@ -157,6 +173,7 @@ export default class SetupFrame extends Vue {
   get stacked () { return this.sideways || !!(this.characters && this.warning) }
   get isLight () { return this.light ?? (this.$vuetify?.theme?.dark === false) }
 
+  picture = stage
   readonly prefix = 'app.muon.stage.'
   readonly steps = ['find', 'yours', 'wifi', 'name', 'account', 'ready']
   panel = 0
@@ -180,6 +197,7 @@ export default class SetupFrame extends Vue {
   get state () { return this.screen || this.view }
 
   mounted () {
+    loadWalk()
     this.measure()
     this.focus()
     if (typeof ResizeObserver !== 'undefined') {
@@ -218,7 +236,20 @@ export default class SetupFrame extends Vue {
     const group = input.closest<HTMLElement>('.muon-setup-steps__join, form')
     const copy = group?.closest<HTMLElement>('.copy')
     if (!copy || !group) return
-    if (this.sideways) return input.scrollIntoView?.({ block: 'nearest' })
+    if (this.sideways) {
+      // Safari pans the visual viewport independently of the shell. Include the label
+      // and outline, and move the single scroll area rather than the document.
+      const shell = input.closest<HTMLElement>('.setup-shell') ?? this.$el
+      const bounds = shell.getBoundingClientRect()
+      const field = (input.closest('.v-input__slot') ?? input).getBoundingClientRect()
+      const viewport = window.visualViewport
+      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0)
+      const bottom = Math.min(bounds.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight)
+      if (field.bottom > bottom - 4 || field.top < top + 4) {
+        shell.scrollTop += (field.top + field.bottom - top - bottom) / 2
+      }
+      return
+    }
     const bottom = group.getBoundingClientRect().bottom - copy.getBoundingClientRect().bottom
     if (bottom > 0) copy.scrollTop += bottom + 24
     if (input.getBoundingClientRect().top < copy.getBoundingClientRect().top) input.scrollIntoView?.({ block: 'nearest' })
@@ -241,18 +272,7 @@ export default class SetupFrame extends Vue {
     if (rows && !this.stacked) {
       // A long translation can change the contents without resizing the panel.
       areas.forEach(el => this.observer?.observe(el))
-      // Measure the space left for both rows without counting animated ink overflow.
-      const last = areas[areas.length - 1]
-      const room = () => {
-        const bottom = last.offsetTop + last.offsetHeight + (parseFloat(getComputedStyle(panel).paddingBottom) || 0)
-        return areas[0].clientHeight - rows.offsetTop - Math.max(0, bottom - panel.clientHeight)
-      }
-      for (const fit of ['room', 'compact', 'small', 'minimum']) {
-        if (rows.offsetHeight <= room()) break
-        panel.dataset.fit = fit
-      }
-      const available = room()
-      if (available < rows.offsetHeight) panel.style.setProperty('--available-row', Math.max(38, Math.floor(available / 2)) + 'px')
+      this.comparison?.fit(panel, areas, rows)
       this.showMore(panel)
     } else if (this.stacked) {
       for (const el of [panel, ...areas]) {
@@ -263,6 +283,7 @@ export default class SetupFrame extends Vue {
       areas.forEach(this.showMore)
       if (!this.suspended) this.revealField()
     }
+    if (this.sideways && !this.suspended) this.revealField()
     this.panel = panel.offsetHeight
     const progress = this.$el.querySelector<HTMLElement>('.progress')!
     const clipped = Array.from(progress.children).some(el => el.scrollWidth > el.clientWidth)

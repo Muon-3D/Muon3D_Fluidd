@@ -1,3 +1,4 @@
+import englishWords from '../setup-parts/english'
 import { describe, expect, it } from 'vitest'
 import { SupportedLocales } from '@/globals'
 
@@ -13,8 +14,9 @@ function signature (node: unknown, path = ''): Record<string, string[]> {
 }
 
 describe('set-up translations', () => {
-  const english = signature(stages['../setup-stage/en.yaml'])
+  const english = signature({ app: { muon: { stage: (englishWords as any).app.muon.stage } } })
   const codes = new Set([...SupportedLocales.map(locale => locale.code), ...Object.keys(locales).map(path => path.slice(3, -5))])
+  codes.delete('en')
   it.each([...codes])('uses the English keys and placeholders in %s', code => {
     const messages = stages[`../setup-stage/${code}.yaml`]
     expect(messages).toBeDefined()

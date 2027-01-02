@@ -7,8 +7,7 @@ import type { BleSetupResult } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import { NewPrinter, SETUP } from '@/services/muon-setup/__tests__/new-printer'
-import stage from '@/locales/setup-stage/en.yaml'
-import messages from '@/locales/en.yaml'
+import messages from '@/locales/setup-parts/english'
 import { dismissStop, stopState } from '@/services/control/emergency-stop'
 import { setupStopForKey } from '@/services/muon-setup/stop-key'
 
@@ -18,7 +17,7 @@ Vue.use(VueRouter)
 const MALLOW: NearbyPrinter = { deviceId: 'dev', device: {} as NearbyPrinter['device'], localName: 'muon-m1-mal8a7f', display: 'M1 · 8a7f', endpointId: null, advert: null, heardAt: 1 }
 
 const said = (key: string, values: Record<string, unknown> = {}): string => {
-  const text = key.split('.').reduce((node: any, part) => node?.[part], key.startsWith('app.muon.stage.') ? stage : messages)
+  const text = key.split('.').reduce((node: any, part) => node?.[part], messages)
   return typeof text === 'string' ? text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? '')) : key
 }
 

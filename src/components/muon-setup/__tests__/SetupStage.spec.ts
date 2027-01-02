@@ -32,8 +32,8 @@ describe('set-up stage', () => {
     expect(stage.attributes('aria-hidden')).toBe('true')
     expect(stage.findAll('img')).toHaveLength(1)
     expect(stage.findAll('video')).toHaveLength(1)
-    expect(stage.find('img').attributes('src')).toMatch(/find\.avif$/)
-    expect(stage.find('video').attributes('poster')).toEqual(stage.find('img').attributes('src'))
+    expect(stage.find('img.destination').attributes('src')).toMatch(/find\.avif$/)
+    expect(stage.find('video').attributes('poster')).toEqual(stage.find('img.destination').attributes('src'))
     expect(stage.find('video').attributes('src')).toMatch(/find-search\.mp4$/)
     expect(play).not.toHaveBeenCalled()
   })
@@ -42,8 +42,8 @@ describe('set-up stage', () => {
     play.mockRejectedValueOnce(new Error())
     stage = show()
     await go('search')
-    expect(stage.find('img').classes()).not.toContain('concealed')
-    expect(stage.find('img').attributes('src')).toMatch(/search\.avif$/)
+    expect(stage.find('img.destination').classes()).not.toContain('concealed')
+    expect(stage.find('img.destination').attributes('src')).toMatch(/search\.avif$/)
     expect(stage.find('video').attributes('src')).toMatch(/search-found\.mp4$/)
   })
 
@@ -52,9 +52,9 @@ describe('set-up stage', () => {
     stage = show()
     await go('search')
     await vi.advanceTimersByTimeAsync(899)
-    expect(stage.find('img').classes()).toContain('concealed')
+    expect(stage.find('img.destination').classes()).toContain('concealed')
     await vi.advanceTimersByTimeAsync(1)
-    expect(stage.find('img').classes()).not.toContain('concealed')
+    expect(stage.find('img.destination').classes()).not.toContain('concealed')
     expect(pause).toHaveBeenCalled()
   })
 
@@ -68,10 +68,10 @@ describe('set-up stage', () => {
     await Vue.nextTick()
     expect(pause).toHaveBeenCalled()
     expect(stage.find('video').attributes('src')).toMatch(/search-found\.mp4$/)
-    expect(stage.find('img').classes()).toContain('concealed')
-    await stage.find('video').trigger('ended')
-    expect(stage.find('img').classes()).not.toContain('concealed')
-    expect(stage.find('img').attributes('src')).toMatch(/found\.avif$/)
+    expect(stage.find('img.destination').classes()).toContain('concealed')
+    await stage.get('video.camera').trigger('ended')
+    expect(stage.find('img.destination').classes()).not.toContain('concealed')
+    expect(stage.find('img.destination').attributes('src')).toMatch(/found\.avif$/)
   })
 
   it('moves the display with playback and wakes it during the finish', async () => {
@@ -85,8 +85,10 @@ describe('set-up stage', () => {
     await vi.advanceTimersByTimeAsync(30)
     expect(display.style.transform).not.toBe(start)
     expect(Number(display.style.opacity)).toBeCloseTo(0.5)
-    await stage.find('video').trigger('ended')
+    await stage.get('video.camera').trigger('ended')
     expect(display.style.opacity).toBe('1')
+    expect(stage.element.contains(video)).toBe(true)
+    await vi.advanceTimersByTimeAsync(250)
     expect(stage.find('video').exists()).toBe(false)
   })
 
@@ -97,11 +99,11 @@ describe('set-up stage', () => {
     const line = () => (stage.find('.ring path:last-child').element as SVGElement).style.strokeDashoffset
     expect(stage.find('.ring').classes()).toContain('concealed')
     expect(line()).toBe('100')
-    await stage.find('video').trigger('ended')
+    await stage.get('video.camera').trigger('ended')
     expect(line()).toBe('26')
     await stage.setProps({ view: 'joined', line: 1 })
     await vi.advanceTimersByTimeAsync(0)
-    await stage.find('video').trigger('ended')
+    await stage.get('video.camera').trigger('ended')
     expect(line()).toBe('0')
     await stage.setProps({ view: 'region', line: 0 })
     await vi.advanceTimersByTimeAsync(900)
@@ -126,6 +128,8 @@ describe('set-up stage', () => {
     await go('search')
     await go('find')
     expect(stage.find('video').exists()).toBe(false)
+    expect(stage.find('.dissolve').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(250)
     expect(stage.findAll('img')).toHaveLength(1)
     expect(play).not.toHaveBeenCalled()
   })
@@ -133,18 +137,34 @@ describe('set-up stage', () => {
   it.each(['find', 'many'])('dissolves from search to %s without playing backwards', async view => {
     stage = show('search')
     await go(view)
-    expect(stage.find('.outgoing').attributes('src')).toMatch(/search\.avif$/)
-    await vi.advanceTimersByTimeAsync(900)
+    expect(stage.get('.destination').classes()).toContain('dissolve')
+    expect(stage.get('img:not(.destination)').attributes('src')).toMatch(/search\.avif$/)
+    await vi.advanceTimersByTimeAsync(1150)
     expect(stage.findAll('img')).toHaveLength(1)
     expect(play).not.toHaveBeenCalled()
   })
 })
 
-it.each(['ended', 'press'])('keeps the paused film through a slow decode and a paint on %s', async end => {
-  stage = show('joined')
-  await go('name')
+it.each([
+  ['join', 'joined', 'ended'],
+  ['join', 'joined', 'press'],
+  ['joined', 'name', 'ended'],
+  ['joined', 'name', 'press']
+])('keeps a visible printer from %s to %s through decode, overlap and cleanup on %s', async (from, to, end) => {
+  stage = show(from)
+  const first = stage.get('img').element
+  const video = stage.get('video').element
+  const samples: number[] = []
+  const sample = () => {
+    const visible = stage.element.querySelectorAll('.picture > :is(img, video):not(.concealed)')
+    samples.push(visible.length)
+  }
+  const changes = new MutationObserver(sample)
+  changes.observe(stage.element, { childList: true, attributes: true, subtree: true })
+  await go(to)
   const camera = stage.get('.camera')
-  const still = stage.get('img')
+  expect(camera.element).toBe(video)
+  const still = stage.get('img.destination')
   let release!: () => void
   const decode = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
   Object.defineProperty(still.element, 'decode', { value: decode })
@@ -153,15 +173,22 @@ it.each(['ended', 'press'])('keeps the paused film through a slow decode and a p
   expect(pause).toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(1600)
   expect(decode).toHaveBeenCalledOnce()
-  expect(stage.get('.camera').element).toBe(camera.element)
   expect(camera.classes()).not.toContain('concealed')
   release()
-  await vi.advanceTimersByTimeAsync(16)
+  await vi.advanceTimersByTimeAsync(200)
   expect(still.classes()).not.toContain('concealed')
-  expect(stage.get('.camera').element).toBe(camera.element)
-  await vi.advanceTimersByTimeAsync(16)
-  expect(stage.get('.camera').attributes('src')).toMatch(/name-account\.mp4$/)
-  expect(stage.get('.camera').classes()).toContain('concealed')
+  expect(still.classes()).not.toContain('dissolve')
+  expect(camera.classes()).not.toContain('concealed')
+  expect(video.previousElementSibling).toBe(first)
+  expect(video.nextElementSibling).toBe(still.element)
+  expect(stage.element.contains(video)).toBe(true)
+  await vi.advanceTimersByTimeAsync(40)
+  expect(stage.element.contains(video)).toBe(false)
+  expect(stage.get('img').element).toBe(still.element)
+  expect(stage.get('.preload').attributes('src')).toContain(to === 'joined' ? 'joined-name.mp4' : 'name-account.mp4')
+  changes.disconnect()
+  expect(samples.length).toBeGreaterThan(2)
+  expect(Math.min(...samples)).toBeGreaterThan(0)
 })
 
 it('ignores a late decode after another film starts', async () => {
@@ -169,23 +196,30 @@ it('ignores a late decode after another film starts', async () => {
   await go('name')
   let release!: () => void
   const slow = new Promise<void>(resolve => { release = resolve })
-  Object.defineProperty(stage.get('img').element, 'decode', { value: () => slow })
+  Object.defineProperty(stage.get('img.destination').element, 'decode', { value: () => slow })
+  const old = stage.get('.camera').element
   stage.vm.skip()
   await go('account')
+  expect(stage.element.contains(old)).toBe(true)
+  expect(old.classList.contains('concealed')).toBe(false)
+  expect(old.nextElementSibling).toBe(stage.get('.camera').element)
   release()
   await vi.advanceTimersByTimeAsync(50)
   expect(stage.get('.camera').attributes('src')).toMatch(/name-account\.mp4$/)
   expect(stage.get('.camera').classes()).not.toContain('concealed')
-  expect(stage.get('img').classes()).toContain('concealed')
+  expect(stage.get('img.destination').classes()).toContain('concealed')
 })
 
 it('can still settle if the browser rejects decode', async () => {
   stage = show('name')
   await go('account')
-  Object.defineProperty(stage.get('img').element, 'decode', { value: () => Promise.reject(new Error()) })
+  Object.defineProperty(stage.get('img.destination').element, 'decode', { value: () => Promise.reject(new Error()) })
   await stage.get('.camera').trigger('ended')
   await Vue.nextTick()
-  expect(stage.get('img').classes()).not.toContain('concealed')
+  expect(stage.get('.camera').classes()).not.toContain('concealed')
+  expect(stage.get('img.destination').classes()).toContain('concealed')
+  await stage.get('img.destination').trigger('load')
+  expect(stage.get('img.destination').classes()).not.toContain('concealed')
 })
 
 it('never requests the joining film from a zero-size key picture', async () => {
@@ -215,7 +249,7 @@ it('uses only the six still cameras without video on the printer', async () => {
   for (const [camera, views] of Object.entries(cameras)) {
     for (const view of views) {
       await stage.setProps({ view, waves: true })
-      expect(stage.get('img').attributes('src')).toBe('/src/assets/setup/lite-' + camera + '.avif')
+      expect(stage.get('img.destination').attributes('src')).toBe('/src/assets/setup/lite-' + camera + '.avif')
       expect(stage.find('video').exists()).toBe(false)
     }
   }

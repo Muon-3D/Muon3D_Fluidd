@@ -1,6 +1,8 @@
 import { mount as mountPage, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupWifiSteps from '../SetupWifiSteps.vue'
+import SetupWalk from '../SetupWalk.vue'
+import { loadWalk } from '../load-walk'
 import SetupGateCard from '../SetupGateCard.vue'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
@@ -16,7 +18,7 @@ import linkCode from '@/services/muon-setup/__tests__/fixtures/state.06-remote-l
 import readySelfTest from '@/services/muon-setup/__tests__/fixtures/state.07-ready-self-test.json'
 import pickerOptions from '@/services/muon-setup/__tests__/fixtures/options.picker-eu.json'
 
-import stage from '@/locales/setup-stage/en.yaml'
+import stage from '@/locales/setup-parts/english'
 
 // The fixtures' driver is this tab.
 const PHONE = '5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10'
@@ -49,6 +51,7 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
 }
 
 function translate (key: string, values: Record<string, unknown> = {}) {
+  if (!key.startsWith('app.muon.stage.')) return key
   const text = key.split('.').reduce((node: any, part) => node?.[part], stage)
   return typeof text === 'string' ? text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? '')) : key
 }
@@ -58,6 +61,8 @@ function mount (client: SetupClient) {
 }
 
 const tid = (wrapper: ReturnType<typeof mount>, id: string) => wrapper.find(`[data-tid="${id}"]`)
+
+await loadWalk()
 
 beforeEach(() => {
   resetSetupState()
@@ -383,7 +388,7 @@ describe('S3 Wi-Fi', () => {
     await flush(wrapper)
     expect(client.networks).toHaveBeenCalledWith(true)
     const vm = wrapper.vm as any
-    const byName = Object.fromEntries(vm.networks.map((n: any) => [n.ssid, vm.unusable(n)]))
+    const byName = Object.fromEntries(vm.networks.map((n: any) => [n.ssid, (wrapper.getComponent(SetupWalk).vm as SetupWalk).unusable(n)]))
     expect(byName).toEqual({
       HomeWiFi: null,
       'BT-Hub-8JX2': null,
@@ -440,7 +445,7 @@ describe('S4 and S4r', () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
-    const list = (wrapper.vm as any).checklist
+    const list = (wrapper.getComponent(SetupWalk).vm as SetupWalk).checklist
     expect(list.map((i: any) => i.status)).toEqual(['done', 'now', 'next', 'next'])
   })
 
@@ -857,7 +862,7 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
     if (check) await wrapper.setProps({ checkPrinter: check })
     await flush(wrapper)
     const vm = wrapper.vm as any
-    const network = vm.networks.find((n: any) => vm.needsPassword(n) && !vm.unusable(n))
+    const network = vm.networks.find((n: any) => vm.needsPassword(n) && !(wrapper.getComponent(SetupWalk).vm as SetupWalk).unusable(n))
     const join = async () => { vm.password = 'example-passphrase'; await vm.join(network) }
     return { ...fake, vm, join }
   }
@@ -913,7 +918,7 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
 })
 
 describe('a printer that keeps its owner\u2019s email to itself (KAN-12833)', () => {
-  const sub = Object.getOwnPropertyDescriptor((SetupWifiSteps as any).options.computed, 'linkSub')!.value
+  const sub = Object.getOwnPropertyDescriptor((SetupWalk as any).options.computed, 'linkSub')!.value
   const say = (link: object) => (sub.get ?? sub).call({ link, word: (key: string, values: object) => translate('app.muon.stage.' + key, { ...values }) })
   it('says to confirm on the screen, and that it is linked', () => {
     expect(say({ phase: 'offer', account: '' })).toBe("Confirm on the printer's screen.")

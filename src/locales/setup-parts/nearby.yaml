@@ -1,0 +1,85 @@
+app:
+  muon:
+    stage:
+      search: {title: "Looking nearby", sub: "This takes a few seconds.", stop: "Stop"}
+      chooser: {title: "Pick it in your browser’s list", sub: "Your browser asks which device to use. Choose your printer there.", not_listed: "It isn’t in the list"}
+      found: {title: "Found {name}", row: "M1, nearby", connect: "Connect", again: "Search again"}
+      many: {title: "Which one is yours?", sub: "Not sure? Pick one. The next screen shows which it is.", near: "Nearby", further: "A little further", far: "Further away"}
+      none: {title: "No printer found", on: "Is it switched on?", near: "Stay within about 10 m of it.", other: "Is another device setting it up?", again: "Search again", own_wifi: "Use its own Wi-Fi"}
+      btoff: {title: "Turn Bluetooth on", sub: "It is off on this device. This page goes on by itself once it is on.", own_wifi: "Use the printer’s own Wi-Fi"}
+      own_wifi:
+        title: "Use the printer’s own Wi-Fi"
+        sub: "This browser can’t use Bluetooth."
+        stay: "If your device says there is no internet, stay on it."
+        use_bluetooth: "Search over Bluetooth instead"
+      compare:
+        title: "Is it really yours?"
+        sub: "Look at the round screen on {name}."
+        "yes": "They match"
+        "no": "They don’t"
+        dark_q: "Screen dark?"
+        dark_link: "Turn the knob a little"
+        getting: "Asking {name} for the characters…"
+        connecting_slow: "Still connecting. The first time can take up to a minute; stay close to the printer."
+        hint: "To enable this button, scroll through both rows of characters or focus the character group."
+        characters: "Characters: {spelled}"
+        cannot_title: "{name} can’t show characters here"
+        cannot_body: "Its software has no characters for Bluetooth. Set it up on its own Wi-Fi."
+        failed_title: "{name} didn’t send its characters"
+        failed_body: "Stay close to it and try again, or set it up on its own Wi-Fi."
+      mismatch: {title: "This may not be your printer", sub: "Your Wi-Fi password has not been sent.", again: "Retry the same printer"}
+      expired: {title: "Those characters have expired", sub: "Look again, and {name} shows new ones here and on its screen.", again: "Look again", cancel: "Cancel"}
+      failed:
+        unreachable_title: "Couldn’t reach {name}"
+        unreachable: "It stopped answering over Bluetooth. Bring this device closer, or use {name}’s Wi-Fi instead."
+        dropped_title: "The Bluetooth connection to {name} dropped"
+        dropped: "Another device may be connected to {name}: only one at a time can use its Bluetooth. Check that, then try again, or use {name}’s Wi-Fi instead."
+        busy_title: "{name} is connected to another device"
+        busy: "Only one device at a time can use {name}’s Bluetooth. Disconnect the other one, then try again, or use {name}’s Wi-Fi instead."
+        not_ready_title: "{name} isn’t ready yet"
+        not_ready: "It is near, but not answering yet. It may still be starting. Wait a minute, then try again."
+        set_up_title: "{name} is set up already"
+        set_up: "It only takes a new connection over Bluetooth before it is set up. Join the network it’s on, or link it to your account at the printer."
+        unsupported_title: "This page can’t set printers up over Bluetooth yet"
+        unsupported: "Use {name}’s Wi-Fi instead."
+        retry: "Try again"
+        use_wifi: "Use its Wi-Fi instead"
+        pair: Pair over Bluetooth
+      bluetooth:
+        done: "{name} is on its Wi-Fi. Search again to open it from this page."
+        back: Back to the list
+        restarting: "{name} is restarting to finish its update"
+        restart: The Bluetooth link ends while it restarts. Carry on at its screen, or search again in a few minutes to find it.
+        joined: "{name} is on {ssid}. Search again to find it there, or carry on at its screen."
+        network: its network
+        lost: "Bring this device closer and try again, or use {name}’s Wi-Fi instead."
+      zero: zero
+    new_printer:
+      serial: "M1 \u00b7 serial \u2026{id}"
+      back: Printers
+      connected:
+        bluetooth: Connected over Bluetooth
+        found: Found nearby, just now
+        looking: Looking for printer {id}…
+        not_found: Not found yet
+        choose: Pick the printer over Bluetooth when you press Search
+        network: Connected on this network
+        hotspot: Connected through the printer's hotspot
+      hotspot_name_unknown: Muon-…
+      mismatch: This link is for printer …{link}, but this is …{printer}.
+      try_again: Try again
+      nameless: The printer at this address doesn't say which one it is yet.
+      not_now: Not now
+      footer: Anyone nearby can set up a new printer. You can lock it later in Settings.
+    setup:
+      own_wifi:
+        phone: Open your phone's Wi-Fi settings
+        settings: Open Wi-Fi settings on this device
+        join: Join {ssid}
+        join_like: Join the network that starts with Muon- and ends with {end}
+        join_any: Join the network that starts with Muon-
+        password: "Join it only if the printer's screen shows this name. A new printer has no password. If yours asks for one, it's on the screen."
+        opens: Set-up opens by itself. If it doesn't, open
+        copy: Copy
+        copied: Copied
+        manual: Select the address to copy it.

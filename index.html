@@ -23,6 +23,30 @@
            1.6 MB entry script has been compiled and run: on a slow phone or
            laptop that took seconds before the first request went out (KAN-2011).
            init.ts takes the answer; if this failed it asks again itself. */
+        var path = location.hash.indexOf('#/') === 0 ? location.hash.slice(1).split(/[?#]/)[0] : location.pathname
+        if (/^\/(?:setup|new|printers\/new)(?:\/|$)/.test(path)) {
+          var root = document.documentElement
+          var theme = window.muonTheme
+          root.classList.add('setup-loading')
+          var original
+          var unsubscribe
+          if (theme && theme.tint) {
+            var paint = function () {
+              original = theme.tint.content
+              theme.tint.content = '#07090a'
+            }
+            paint()
+            unsubscribe = theme.subscribe(paint)
+          }
+          window.muonEndSetupPaint = function () {
+            root.classList.remove('setup-loading')
+            if (unsubscribe) {
+              unsubscribe()
+              theme.tint.content = original
+            }
+            delete window.muonEndSetupPaint
+          }
+        }
         try {
           if (!/^\/(?:setup|sign-in|type)(?:\/|$)/.test(window.location.pathname)) {
             /* Same 8 s as init.ts, starting here and including the body. */
@@ -92,6 +116,10 @@
         --muon-loader-muted: #98989d;
       }
       html[data-muon-theme=light] #muon-loader { background: #f2f2f7; color: #1d1d1f; --muon-loader-accent: #2c8782; --muon-loader-line: rgb(60 60 67 / 13%); --muon-loader-muted: #6e6e73; }
+      html.setup-loading, html.setup-loading body, html.setup-loading #muon-loader {
+        background: #07090a !important;
+      }
+      html.setup-loading #muon-loader { color: #f5f5f7; --muon-loader-accent: #80d6d1; }
       /* Leaves in three quarters of a fast step, on the exit curve. */
       #muon-loader.muon-loader--gone { opacity: 0; transition: opacity 120ms cubic-bezier(0.4, 0, 1, 1); pointer-events: none; }
 

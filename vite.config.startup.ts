@@ -401,13 +401,17 @@ const vitePluginStartup = (): Plugin => {
     },
     // Vite can emit URLs in an eager glob even when it discards the importing chunk.
     load (id) {
-      if (!printer) return
       if (id.endsWith('/muon-setup/setup-media.ts')) {
+        if (!printer) {
+          return `export const urls = import.meta.glob(['/src/assets/setup/*.{avif,mp4}', '!/src/assets/setup/lite-*'], {
+            eager: true, query: '?url', import: 'default'
+          })`
+        }
         return `export const urls = import.meta.glob('/src/assets/setup/lite-*.avif', {
           eager: true, query: '?url&no-inline', import: 'default'
         })`
       }
-      if (id.endsWith('/assets/setup/meta.json')) {
+      if (printer && id.endsWith('/assets/setup/meta.json')) {
         const { still } = JSON.parse(readFileSync(id, 'utf8'))
         const entries = [...new Set(Object.values(liteViews))].map(view => {
           const { quad, knob, box, ring, hidden } = still[view]
@@ -478,7 +482,7 @@ export default vitePluginStartup
 const MONACO = /^(?:monacoeditorwork\/|assets\/(?:setupMonaco|onigasm|codicon|jsonMode|cssMode|htmlMode|tsMode))/
 const NEVER = /^(?:licenses\/|LICENSE|licences\.html|robots\.txt|build-info\.json|release_info\.json|config\.json|manifest\.webmanifest|sw\.js)/
 // The pictures on the cards of All printers are fetched when the cards show them, and stay in the runtime cache then.
-const WHEN_SHOWN = /^assets\/(?:print-cards|SetupStage|setup-media)-/
+const WHEN_SHOWN = /^assets\/print-cards-/
 const OFFLINE_ROOTS = /^(?:index\.html$|assets\/|fonts\/|img\/|logo_[^/]+\.svg$|favicon\.ico$|editor\.theme\.json$)/
 
 export const isOffline = (url: string) => OFFLINE_ROOTS.test(url) && !MONACO.test(url) && !NEVER.test(url) && !WHEN_SHOWN.test(url) && !url.endsWith('.map')

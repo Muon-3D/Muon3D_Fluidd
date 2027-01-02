@@ -18,6 +18,13 @@ function apply (el: HTMLElement, { value }: { value?: boolean }) {
   pages.add(el)
   if (pages.size > 1) return
   document.documentElement.classList.add('setup-open')
+  // Take ownership of the first paint without flashing the normal tint between subscribers.
+  if (window.muonEndSetupPaint && window.muonTheme?.tint) {
+    restore = window.muonEndSetupPaint
+    delete window.muonEndSetupPaint
+    return
+  }
+  window.muonEndSetupPaint?.()
   const theme = window.muonTheme
   const tint = theme?.tint ?? document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (!tint) return

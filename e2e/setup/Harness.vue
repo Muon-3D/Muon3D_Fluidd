@@ -189,6 +189,7 @@
 </template>
 
 <script lang="ts">
+import { comparison } from '@/components/muon-setup/comparison'
 import { Component, Vue } from 'vue-property-decorator'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
@@ -202,7 +203,7 @@ const address = () => {
   return Object.keys(states).includes(state) ? state : 'start'
 }
 
-@Component({ components: { SetupFrame, SetupOwnWifi } })
+@Component({ provide: { comparison }, components: { SetupFrame, SetupOwnWifi } })
 export default class SetupHarness extends Vue {
   id = address()
   light = query.get('theme') === 'light'

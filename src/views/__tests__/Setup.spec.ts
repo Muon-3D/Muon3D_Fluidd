@@ -94,6 +94,7 @@ describe('the /setup page shell', () => {
       mocks: { $t: (key: string) => key }
     })
     await new Promise(resolve => setTimeout(resolve, 0))
+    await vi.dynamicImportSettled()
     await wrapper.get('[data-tid="wifi-HomeWiFi"]').trigger('click')
     const field = () => wrapper.get('[data-tid="wifi-key"]')
     field().vm.$emit('input', 'correct horse')

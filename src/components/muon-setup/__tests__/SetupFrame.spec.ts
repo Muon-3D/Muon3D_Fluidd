@@ -1,15 +1,17 @@
+import { comparison } from '@/components/muon-setup/comparison'
 import { mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import VueI18n from 'vue-i18n'
 import SetupFrame from '../SetupFrame.vue'
-import words from '@/locales/setup-stage/en.yaml'
+import words from '@/locales/setup-parts/english'
 
 Vue.use(VueI18n)
 const i18n = new VueI18n({ locale: 'en', messages: { en: words } })
 
 function show () {
   return mount(SetupFrame, {
+    provide: { comparison },
     attachTo: document.body,
     propsData: { view: 'find' },
     i18n,
@@ -76,7 +78,7 @@ it('reserves the entire movement warning and uses the frame button colours', asy
   frame = mount(SetupFrame, {
     propsData: { view: 'hot' },
     stubs: { SetupStage: true },
-    provide: { setupWarning: () => ({ canOpen: true, keyOpen: true, open: vi.fn() }) },
+    provide: { comparison, setupWarning: () => ({ canOpen: true, keyOpen: true, open: vi.fn() }) },
     mocks: { $t: (key: string) => key }
   })
   const notice = frame.get('.setup-moving')
@@ -90,7 +92,7 @@ it.each([true, false])('stacks the warning, characters and decisions in a single
   frame = mount(SetupFrame, {
     propsData: { view: 'code', characters: '0WZKVFJ9', light },
     stubs: { SetupStage: true },
-    provide: { setupWarning: () => ({ canOpen: true, keyOpen: true, open: vi.fn() }) },
+    provide: { comparison, setupWarning: () => ({ canOpen: true, keyOpen: true, open: vi.fn() }) },
     slots: { main: '<button>Match</button>', quiet: '<button>Different</button>' },
     mocks: { $t: (key: string) => key }
   })
@@ -106,7 +108,9 @@ it.each([true, false])('stacks the warning, characters and decisions in a single
 
 it('spells zero once for readers and renders both copies with matching delays', async () => {
   frame = mount(SetupFrame, {
-    propsData: { view: 'code', characters: '0WZKVFJ9' }, i18n
+    provide: { comparison },
+    propsData: { view: 'code', characters: '0WZKVFJ9' },
+    i18n
   })
   await vi.dynamicImportSettled()
   const group = frame.find('main [role=group]')
@@ -119,6 +123,7 @@ it('spells zero once for readers and renders both copies with matching delays', 
 
 it('measures the two rows independently of animated overflow and restores full size when space returns', async () => {
   frame = mount(SetupFrame, {
+    provide: { comparison },
     propsData: { view: 'code', characters: '0WZKVFJ9' },
     stubs: { SetupStage: true },
     slots: { main: '<button>Match</button>', quiet: '<button>Different</button>' },
@@ -189,7 +194,7 @@ it('removes the stage sideways except for the knob and restores it on rotation',
   const landscape = Object.assign(new EventTarget(), { matches: true })
   vi.stubGlobal('matchMedia', () => landscape)
   try {
-    frame = mount(SetupFrame, { propsData: { view: 'pass' }, stubs: { SetupStage: true }, i18n })
+    frame = mount(SetupFrame, { provide: { comparison }, propsData: { view: 'pass' }, stubs: { SetupStage: true }, i18n })
     expect(frame.classes()).toContain('stacked')
     expect(frame.find('setupstage-stub').exists()).toBe(false)
     await frame.setProps({ view: 'knob' })
@@ -212,7 +217,7 @@ it('returns to the full warning when calibration starts on a scrolled page', asy
   frame = mount(SetupFrame, {
     propsData: { view: 'hot' },
     stubs: { SetupStage: true },
-    provide: { setupWarning: () => state.moving ? { canOpen: true, keyOpen: true, open: vi.fn() } : null },
+    provide: { comparison, setupWarning: () => state.moving ? { canOpen: true, keyOpen: true, open: vi.fn() } : null },
     mocks: { $t: (key: string) => key }
   })
   const shell = document.createElement('div')
@@ -226,4 +231,41 @@ it('returns to the full warning when calibration starts on a scrolled page', asy
   expect(shell.scrollTop).toBe(0)
   expect(frame.element.scrollTop).toBe(0)
   expect(frame.get('.setup-moving p + button').exists()).toBe(true)
+})
+
+it('keeps the whole sideways field inside 150px as Safari pans and the user types', async () => {
+  const viewport = Object.assign(new EventTarget(), { scale: 1, offsetTop: 30, height: 150 })
+  vi.stubGlobal('visualViewport', viewport)
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }))
+  const shell = document.createElement('div')
+  shell.className = 'setup-shell'
+  document.body.append(shell)
+  try {
+    frame = mount(SetupFrame, {
+      attachTo: shell.appendChild(document.createElement('div')),
+      propsData: { view: 'pass' },
+      slots: { body: '<form><div class="v-input__slot"><input></div></form>' },
+      i18n
+    })
+    await Vue.nextTick()
+    const input = frame.get('input')
+    const field = frame.get('.v-input__slot').element
+    shell.getBoundingClientRect = () => new DOMRect(0, viewport.offsetTop, 844, 150)
+    field.getBoundingClientRect = () => new DOMRect(0, 280 - shell.scrollTop, 300, 56)
+    const visible = () => {
+      expect(field.getBoundingClientRect().top).toBeGreaterThanOrEqual(viewport.offsetTop)
+      expect(field.getBoundingClientRect().bottom).toBeLessThanOrEqual(viewport.offsetTop + 150)
+    }
+    ;(input.element as HTMLInputElement).focus()
+    visible()
+    viewport.offsetTop = 110
+    viewport.dispatchEvent(new Event('scroll'))
+    visible()
+    shell.scrollTop = 0
+    await input.trigger('input')
+    visible()
+  } finally {
+    shell.remove()
+    vi.unstubAllGlobals()
+  }
 })

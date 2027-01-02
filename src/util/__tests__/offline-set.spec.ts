@@ -6,6 +6,9 @@ describe('the offline set', () => {
   it.each([
     'index.html',
     'assets/Overview-abc123.js',
+    'assets/SetupStage-abc123.js',
+    'assets/walk-abc123.js',
+    'assets/walk-abc123.css',
     'assets/Overview-abc123.css',
     'assets/m1-look-B76ahlzV.bin',
     'assets/m1-stage-dark-xyz.webp',
@@ -27,8 +30,6 @@ describe('the offline set', () => {
     'sw.js',
     'licenses/muon-link-web/2c5e3b1/LICENSE',
     'monacoeditorwork/json.worker.bundle.js',
-    'assets/SetupStage-abc123.js',
-    'assets/setup-media-abc123.js',
     'assets/setupMonaco-DC9Tm_Th.js',
     'assets/onigasm-kQxuTr47.wasm',
     'assets/codicon-DCmgc-ay.ttf',

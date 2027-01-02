@@ -181,6 +181,7 @@
 </template>
 
 <script lang="ts">
+import { comparison } from '@/components/muon-setup/comparison'
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import '@/components/muon-setup/stage-words'
 import { DOUBLE_CLICK_MS } from '@/services/control/card-stop'
@@ -210,7 +211,7 @@ const CONNECT_LIMIT_MS = 75000
 const SLOW_AFTER_MS = 15000
 
 @Component<BluetoothSetupDialog>({
-  provide () { return { setupWarning: this.warning } },
+  provide () { return { comparison, setupWarning: this.warning } },
   directives: { setupPage },
   components: { SetupFrame, SetupGateCard, SetupOwnWifi, SetupStop, SetupWifiSteps }
 })

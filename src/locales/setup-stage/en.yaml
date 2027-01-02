@@ -2,34 +2,6 @@ app:
   muon:
     stage:
       start: {title: "Find your M1", sub: "Switch it on and stay close to it. We look for it over Bluetooth.", search: "Search", own_wifi: "Use the printer’s own Wi-Fi"}
-      search: {title: "Looking nearby", sub: "This takes a few seconds.", stop: "Stop"}
-      chooser: {title: "Pick it in your browser’s list", sub: "Your browser asks which device to use. Choose your printer there.", not_listed: "It isn’t in the list"}
-      found: {title: "Found {name}", row: "M1, nearby", connect: "Connect", again: "Search again"}
-      many: {title: "Which one is yours?", sub: "Not sure? Pick one. The next screen shows which it is.", near: "Nearby", further: "A little further", far: "Further away"}
-      none: {title: "No printer found", on: "Is it switched on?", near: "Stay within about 10 m of it.", other: "Is another device setting it up?", again: "Search again", own_wifi: "Use its own Wi-Fi"}
-      btoff: {title: "Turn Bluetooth on", sub: "It is off on this device. This page goes on by itself once it is on.", own_wifi: "Use the printer’s own Wi-Fi"}
-      own_wifi:
-        title: "Use the printer’s own Wi-Fi"
-        sub: "This browser can’t use Bluetooth."
-        stay: "If your device says there is no internet, stay on it."
-        use_bluetooth: "Search over Bluetooth instead"
-      compare:
-        title: "Is it really yours?"
-        sub: "Look at the round screen on {name}."
-        "yes": "They match"
-        "no": "They don’t"
-        dark_q: "Screen dark?"
-        dark_link: "Turn the knob a little"
-        getting: "Asking {name} for the characters…"
-        connecting_slow: "Still connecting. The first time can take up to a minute; stay close to the printer."
-        hint: "To enable this button, scroll through both rows of characters or focus the character group."
-        characters: "Characters: {spelled}"
-        cannot_title: "{name} can’t show characters here"
-        cannot_body: "Its software has no characters for Bluetooth. Set it up on its own Wi-Fi."
-        failed_title: "{name} didn’t send its characters"
-        failed_body: "Stay close to it and try again, or set it up on its own Wi-Fi."
-      mismatch: {title: "This may not be your printer", sub: "Your Wi-Fi password has not been sent.", again: "Retry the same printer"}
-      expired: {title: "Those characters have expired", sub: "Look again, and {name} shows new ones here and on its screen.", again: "Look again", cancel: "Cancel"}
       gate:
         ask: {title: "Say yes on {name}", body: "Another device began to set {name} up, so {name} asks about this one. Turn its knob to Let it, then press.", left: "Waiting for the answer at the printer. {n} s left."}
         wait: {title: "{name} is asking about another device", body: "This one is next."}
@@ -37,62 +9,11 @@ app:
         no_answer: {title: "Nobody answered at {name}", body: "The question on its screen is over. Go to {name}, try again here, then turn its knob to Let it and press."}
         turned_away: {title: "Somebody at {name} said no", body: "To let this device in after all, choose Let it in after all on {name}’s screen. Then try again here."}
         again: "Try again"
-      failed:
-        unreachable_title: "Couldn’t reach {name}"
-        unreachable: "It stopped answering over Bluetooth. Bring this device closer, or use {name}’s Wi-Fi instead."
-        dropped_title: "The Bluetooth connection to {name} dropped"
-        dropped: "Another device may be connected to {name}: only one at a time can use its Bluetooth. Check that, then try again, or use {name}’s Wi-Fi instead."
-        busy_title: "{name} is connected to another device"
-        busy: "Only one device at a time can use {name}’s Bluetooth. Disconnect the other one, then try again, or use {name}’s Wi-Fi instead."
-        not_ready_title: "{name} isn’t ready yet"
-        not_ready: "It is near, but not answering yet. It may still be starting. Wait a minute, then try again."
-        set_up_title: "{name} is set up already"
-        set_up: "It only takes a new connection over Bluetooth before it is set up. Join the network it’s on, or link it to your account at the printer."
-        unsupported_title: "This page can’t set printers up over Bluetooth yet"
-        unsupported: "Use {name}’s Wi-Fi instead."
-        retry: "Try again"
-        use_wifi: "Use its Wi-Fi instead"
-        pair: Pair over Bluetooth
       printer: Printer
       same_network: Make sure this device is still on the same Wi-Fi network as the printer.
-      bluetooth:
-        done: "{name} is on its Wi-Fi. Search again to open it from this page."
-        back: Back to the list
-        restarting: "{name} is restarting to finish its update"
-        restart: The Bluetooth link ends while it restarts. Carry on at its screen, or search again in a few minutes to find it.
-        joined: "{name} is on {ssid}. Search again to find it there, or carry on at its screen."
-        network: its network
-        lost: "Bring this device closer and try again, or use {name}’s Wi-Fi instead."
       connecting: {title: "Connecting to your printer…", preparing: "Preparing the printer…", stay_on_wifi: "Make sure this phone is still on the Wi-Fi network {ssid}."}
-      wifi:
-        title: "Choose your Wi-Fi"
-        looking: "Looking for networks…"
-        scan: "Scan again"
-        nothing: "{name} can’t see any Wi-Fi networks. Scan again, or move it closer to the router."
-        other: "Another network"
-        cable: "Connected by cable · {cable}"
-        use_cable: "Use this connection"
-        password: "Wi-Fi key"
-        show: "Show"
-        hide: "Hide"
-        join: "Join"
-        skip: "Skip for now"
-        skip_ask: "{name} will stay offline. You can connect it later from its screen."
-        keep: "Keep Wi-Fi"
-        skip_yes: "Skip Wi-Fi"
-        failed_title: "Wi-Fi didn’t connect"
-        wrong: "That password didn’t work. Check it and try again."
-        again: "Try again"
-      region: {line: "Region: {country}", change: "Change", title: "Changing the region", sub: "Wi-Fi is off for about 8 seconds. Bluetooth stays connected.", label: "Region", pick: "Choose where the printer stands. It decides which Wi-Fi channels it may use.", at_printer: "To choose another region, use {name}’s screen.", confirm: "Confirm", back: "Back to the list"}
-      joining: {title: "Joining {ssid}", sub: "Stay close to {name}.", late: "This takes longer than it should. {name} gives up by itself after a minute and a half; then you can choose again.", cancel: "Cancel"}
       joined: {title: "{name} is online", sub: "It is on {ssid} now.", no_internet: "No internet. Printing over the network works; updates and remote access are off.", portal: "{ssid} needs a sign-in page, which a printer can’t complete. Printing over this network works, but updates and remote access won’t.", continue: "Continue"}
       name: {title: "Name your printer", sub: "{name} is its own name. Keep it or change it.", label: "Name", continue: "Continue", back: "Back"}
-      update: {title: "Update available", sub: "{name} restarts to install it, and the Bluetooth link drops for a moment.", install: "Install", later: "Later", current: "{name} is up to date", failed: "{name} couldn’t install the update. You can try again, or update later from Settings.", updating: "Updating {name}", keep_on: "Keep it switched on. It restarts when it’s done, and this page carries on."}
-      account: {optional: "Optional", title: "Add {name} to your account", sub: "Then you can print from anywhere and share it.", sign_in: "Sign in", not_now: "Not now"}
-      link: {title: "Link {name} to your account", sub: "Open the link page and check that it shows this code.", open: "Open the link page", skip: "Skip", failed: "Linking didn’t finish. Try again, or skip and link {name} later from Control.", late: "No code yet. Wait a little longer, or skip this and link {name} later from Control."}
-      calibration: {title: "First calibration", sub: "This happens at {name}. Follow its screen, and this page moves on by itself.", later: "Do this later"}
-      finishing: {title: "Finishing {name}’s set-up", sub: "This takes a few seconds.", again: "Try again", failed: "{name} didn’t finish its set-up. Try again."}
-      press: {title: "Press {name}’s knob once", sub: "It shows that somebody is at the printer. If its screen is dark, the press counts all the same.", done: "I pressed it", waiting: "Waiting for the press…", late: "Nothing yet? Press once more. If that does nothing either, switch {name} off and on, wait a minute and press again."}
       done:
         ready: "is ready for its first print."
         checks_left: "Its first calibration is still to do. Its screen offers it."
@@ -107,7 +28,6 @@ app:
       progress: {find: "Find", yours: "Yours", wifi: "Wi-Fi", name: "Name", account: "Account", ready: "Ready"}
       close: Close set-up
       product: MUON3D
-      zero: zero
       screen:
         idle: Not set up yet
         ask: Same on your phone or computer?
@@ -121,61 +41,32 @@ app:
         press: Press once
       extra:
         bluetooth: "This computer stays on its own network and talks to {name} over Bluetooth until {name} is on Wi-Fi too."
-        one: "1 network nearby"
-        nearby: "{n} networks nearby"
         network: "the network"
-        radio: "Wi-Fi is off for about 8 seconds."
-        resume: "Carry on at the printer, or reconnect once it has restarted."
-        remote: "Remote access"
-        code: "Code {code}"
-        available: "{name} runs {current}. {available} is ready to install. It takes a few minutes."
-        version: "{name} runs {current}."
         step: "Step {n}"
         total: "Step {n} of {total}"
-        transport_clips: "Take out the transport clips"
-        self_test: "Run the self-test"
-        load_filament: "Load filament"
-        running: "Running now"
-        done: "Done"
-        failed: "Failed. Try again at the printer."
-        skipped: "Skipped"
-        needed: "Needed"
-        optional: "Optional"
         refused: "{name} refused that: {message}"
         no_cloud: "{name} can't link to an account"
         offline: "Needs {name} on the internet"
         clock: "Waiting for {name}'s clock to set"
-        cloud: "Link to my Muon3D account"
-        cloud_detail: "See it and print from anywhere"
-        local: "Only on this network"
-        local_detail: "Nothing leaves your network"
-        internet: "{name} needs the internet to link."
-        unsynced: "{name}'s clock isn't set yet. Try again in a moment."
-        link_error: "{name} couldn't start linking. Try again, or skip for now."
-        enter_code: "Sign in to your Muon3D account and enter the code if asked."
-        confirm_account: "Confirm {account} on {name}'s screen."
-        confirm: "Confirm on the printer's screen."
-        linked_account: "Linked to {account}."
-        linked: "Linked to an account."
-        getting: "Getting a code\u2026"
-        accepted: "Password accepted"
-        address: "Got an address"
-        checking: "Checking internet"
-        updates: "Checking for updates"
-        setting: "Setting the region"
-        busy: "The Wi-Fi radio is busy. Try again in a moment."
-        registration: "This printer needs re-registering. Contact support."
-        region_error: "We could not apply that region."
-        undetected: "not detected"
-        unsupported: "Not supported"
-        enterprise: "Enterprise: set it up on {name}'s screen"
-        channel: "Its channel isn't allowed in {name}'s region: use its screen"
-        secured: "Secured"
-        saved: "Saved"
         no_scan: "{name} didn't answer the scan. Scan again."
         scan_error: "{name} couldn't scan for networks. Scan again."
         length: "A Wi-Fi password is 8 to 63 characters, or 64 hexadecimal digits."
         changed: "This address now reaches a different printer. The password was not sent. To set that one up, load this page again."
         not_sent: "{warning} The password was not sent."
         refused_key: "{name} refused that."
-        press: "Press straight down, without turning. The first press opens {name} to this network."
+    setup:
+      device:
+        iphone: An iPhone
+        ipad: An iPad
+        android: An Android phone
+        mac: A Mac
+        windows: A Windows computer
+        linux: A Linux computer
+        other: Another device
+      elsewhere:
+        start: "Close the page there. It's free again in about a minute. Then press Start."
+        start_yes: "Close the page there. It's free again in about a minute. Then press Start and say yes at the printer."
+      gate:
+        waiting: Waiting for the answer at the printer…
+        again_in: Try again in {n} s
+        dark: "Is {name}'s screen dark? Then go on with the phone or computer that began the set-up: it isn't asked about."
