@@ -6,7 +6,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import VueI18n from 'vue-i18n'
-import yaml from 'js-yaml'
 import i18n, { loadLocaleMessagesAsync } from '@/plugins/i18n'
 import { PRODUCT, PRODUCT_FULL } from '../product-name'
 import list from '../muon-products.json'
@@ -30,7 +29,7 @@ const PLACES: Array<[file: string, says: string, why: string]> = [
   ['src/components/settings/ToolheadSettings.vue', "<span>The buttons in Control's Move tile.</span>", 'the page'],
   ['src/components/settings/macros/MacroPanel.vue', "<p>The printer's commands: which show on Overview and Control, in which section, and what they're called</p>", 'the page'],
   ['src/components/settings/macros/QuickCommandPicker.vue', '<p>Tick the ones Overview and Control show. The last one you tick comes first. Print controls (start, pause, resume, cancel) keep their own buttons on the print, so they are not offered here.</p>', 'the page'],
-  ['src/services/settings/general.ts', 'Quick commands on Overview and Control', 'the page'],
+  ['src/services/settings/general-page.ts', 'Quick commands on Overview and Control', 'the page'],
   ['src/services/settings/sections.ts', "How Control's move pad, extrude buttons and quick commands behave", 'the page'],
   ['src/services/console/model.ts', 'The printer needs to home before it can move. Press Home all on Control.', 'the page'],
   ['src/services/console/model.ts', 'Home the printer first: Home all on Control, or G28.', 'the page'],
@@ -115,11 +114,13 @@ describe('the product name', () => {
   })
 
   it('no language file says the earlier name: they name the product as @:(app.product)', () => {
-    const locales = walk(join(root, 'src/locales')).filter(p => p.endsWith('.yaml'))
+    const locales = Object.entries(import.meta.glob<object>('@/locales/*.yaml', { import: 'default', eager: true }))
     expect(locales.length).toBeGreaterThan(20)
-    const stray = locales.flatMap(path => leaves(yaml.load(readFileSync(path, 'utf8')))
+    const stray = locales.flatMap(([path, words]) => leaves(words)
       .filter(text => OLD.test(text) || text.includes('Muon3D Print'))
-      .map(text => `${relative(root, path)}: ${text}`))
+      .map(text => `${path}: ${text}`))
+      // app.product itself: plugins/i18n.ts writes it into the English words.
+      .filter(text => text !== '/src/locales/en.yaml: Muon3D Print')
     expect(stray).toEqual([])
   })
 
