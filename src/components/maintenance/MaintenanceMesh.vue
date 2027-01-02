@@ -44,7 +44,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import MaintenanceMixin from '@/mixins/maintenance'
+import LiveMeshMixin from '@/mixins/live-mesh'
 import MaintenanceTile from './MaintenanceTile.vue'
 import MeshMap from './MeshMap.vue'
 import { daysAgo } from '@/services/maintenance/model'
@@ -58,7 +58,7 @@ import { activeSlug } from '@/services/printer-pages'
  * way into Bed for the rest.
  */
 @Component({ components: { MaintenanceTile, MeshMap } })
-export default class MaintenanceMesh extends Mixins(MaintenanceMixin) {
+export default class MaintenanceMesh extends Mixins(LiveMeshMixin) {
   get meshPageTo (): string {
     return scopedPath('/tune', activeSlug())
   }

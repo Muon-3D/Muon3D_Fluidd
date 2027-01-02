@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { SORT_KEYS, type JobsSort } from './list'
+import { SORT_KEYS, type JobsSort } from './sort-options'
 
 const SORT_KEY = 'muon3d.jobs.sort.v3'
 

@@ -549,11 +549,12 @@ import { activeSlug } from '@/services/printer-pages'
 import { LAYOUT_PAGES, hasSavedLayout, layoutContext, layoutDefs, layoutIsDefault, layoutSavedAt, resetLayout, type LayoutPage } from '@/services/layout/layout-access'
 import { scopedPath } from '@/router/printerPagePaths'
 import { slugify } from '@/services/printer-pages/slug'
+import { serialFromIdentity } from '@/services/settings/general'
 import {
   copyFileName, etaChoiceOf, etaStoredFor, modelLine, progressChoiceOf, progressStoredFor,
-  restoreChanges, serialFromIdentity,
+  restoreChanges,
   type EtaChoice, type ProgressChoice, type RestoreChange
-} from '@/services/settings/general'
+} from '@/services/settings/general-page'
 
 interface PendingRestore {
   fileName: string;

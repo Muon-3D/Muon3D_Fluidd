@@ -78,7 +78,18 @@ describe('KAN-15204: what is not part of the first page', () => {
   it.each([
     'src/services/system/lead.ts',
     'src/components/layout/AppUserMenu.vue',
-    'src/components/settings/PendingChangesDialog.vue'
+    'src/components/settings/PendingChangesDialog.vue',
+    // The store and page header use only the shared settings, date range and summaries.
+    'src/services/history/year.ts',
+    'src/services/library/api.ts',
+    'src/services/charts/model.ts',
+    'src/services/console/model.ts',
+    'src/services/jobs/list.ts',
+    'src/services/maintenance/health.ts',
+    'src/services/timelapse/model.ts',
+    'src/services/console/settings.ts',
+    'src/services/settings/general-page.ts',
+    'src/services/maintenance/live-probe.ts'
   ])('%s is fetched when it is used', file => {
     expect(existsSync(join(ROOT, file))).toBe(true)
     expect(files.has(file)).toBe(false)

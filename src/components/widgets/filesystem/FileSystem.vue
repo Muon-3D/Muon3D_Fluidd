@@ -1222,6 +1222,11 @@ export default class FileSystem extends Mixins(StateMixin, FilesMixin, ServicesM
 }
 </script>
 
+<style lang="scss">
+  @import 'vuetify/src/styles/styles.sass';
+  @import '@/scss/file-system';
+</style>
+
 <style lang="scss" scoped>
   .filesystem-wrapper--tile {
     background: transparent !important;
