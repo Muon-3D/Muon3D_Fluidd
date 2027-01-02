@@ -1,11 +1,11 @@
-import { enableAutoDestroy, mount as mountPage, shallowMount } from '@vue/test-utils'
+import { enableAutoDestroy, mount as mountPage } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import Setup from '../Setup.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import networks from '@/services/muon-setup/__tests__/fixtures/networks.eu-unit.json'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
-import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import type { SetupState } from '@/services/muon-setup/types'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
@@ -39,13 +39,25 @@ vi.mock('@/services/muon-setup/arrival', async importOriginal => ({
 }))
 
 const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
-vi.mock('@/plugins/i18n', () => ({ default: { t: (key: string) => key }, loadLocaleMessagesAsync: loadLocale }))
+vi.mock('@/plugins/i18n', () => ({ default: { t: (key: string) => key, mergeLocaleMessage: vi.fn() }, loadLocaleMessagesAsync: loadLocale }))
 
 const PHONE = '5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10'
 const copy = (fixture: unknown): SetupState => JSON.parse(JSON.stringify(fixture))
 
 const mount = async () => {
-  const wrapper = shallowMount(Setup, { stubs: { SetupStepCard }, mocks: { $t: (key: string) => key } })
+  const wrapper = mountPage(Setup, {
+    stubs: {
+      SetupStage: true,
+      SetupWifiSteps: {
+        name: 'SetupWifiSteps',
+        components: { SetupFrame },
+        props: ['checkPrinter'],
+        template: '<setup-frame view="hot"><template #main><slot name="start" /></template></setup-frame>'
+      },
+      SetupStop: true
+    },
+    mocks: { $t: (key: string) => key }
+  })
   await new Promise(resolve => setTimeout(resolve, 0))
   await wrapper.vm.$nextTick()
   return wrapper
@@ -78,10 +90,11 @@ describe('the /setup page shell', () => {
   it('keeps the Wi-Fi step instance across the connecting card', async () => {
     setupState.state = copy(networkPhone)
     const wrapper = mountPage(Setup, {
-      stubs: { SetupStop: true, SetupStepList: true, VIcon: true, AppBtn: true, VTextField: true, VBtn: true, VProgressCircular: true },
+      stubs: { SetupStop: true, SetupStage: true, VIcon: true, AppBtn: true, VTextField: true, VBtn: true, VProgressCircular: true },
       mocks: { $t: (key: string) => key }
     })
     await new Promise(resolve => setTimeout(resolve, 0))
+    await vi.dynamicImportSettled()
     await wrapper.get('[data-tid="wifi-HomeWiFi"]').trigger('click')
     const field = () => wrapper.get('[data-tid="wifi-key"]')
     field().vm.$emit('input', 'correct horse')
@@ -93,18 +106,6 @@ describe('the /setup page shell', () => {
     await wrapper.vm.$nextTick()
     expect((wrapper.findComponent(SetupWifiSteps).vm as SetupWifiSteps).password).toBe('correct horse')
     expect(field().attributes('type')).toBe('password')
-  })
-
-  it('counts only steps reached while the printer can still change the plan', async () => {
-    const state = copy(networkPhone)
-    setupState.state = state
-    const wrapper = await mount()
-    const ids = () => wrapper.vm.steps.map(step => step.id)
-    expect(ids()).toEqual(['welcome', 'network'])
-    state.steps.update.status = 'hidden'
-    state.cursor = 'remote'
-    await wrapper.vm.$nextTick()
-    expect(ids()).toEqual(['welcome', 'network', 'name', 'remote'])
   })
 
   it('starts its own client, and asks for the setup languages', async () => {
@@ -127,8 +128,8 @@ describe('the /setup page shell', () => {
     setupState.unavailable = true
     const wrapper = await mount()
 
-    expect(wrapper.text()).toContain('app.muon.setup.unavailable.title')
-    expect(wrapper.text()).not.toContain('app.muon.setup.connecting.title')
+    expect(wrapper.text()).toContain('app.muon.stage.unavailable.title')
+    expect(wrapper.text()).not.toContain('app.muon.stage.connecting.title')
     expect(openLink(wrapper).attributes('href')).toBe(`${window.location.origin}/`)
     // A plain link: captive-portal windows ignore new windows.
     expect(openLink(wrapper).attributes('target')).toBeUndefined()
@@ -146,7 +147,7 @@ describe('the /setup page shell', () => {
     setupState.state = copy(completeWithSkips)
     const wrapper = await mount()
 
-    expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
+    expect(wrapper.text()).toContain('app.muon.stage.done.ready')
     expect(openLink(wrapper).exists()).toBe(true)
   })
 
@@ -158,7 +159,7 @@ describe('the /setup page shell', () => {
     const wrapper = await mount()
 
     expect(move).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).not.toContain('app.muon.setup.set_up.title')
+    expect(wrapper.text()).not.toContain('app.muon.stage.done.ready')
     expect(openLink(wrapper).exists()).toBe(false)
     wrapper.destroy()
   })
@@ -167,7 +168,7 @@ describe('the /setup page shell', () => {
     setupState.state = copy(completeWithSkips)
     const wrapper = await mount()
 
-    expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
+    expect(wrapper.text()).toContain('app.muon.stage.done.ready')
     expect(button(wrapper)).toBe(true)
     wrapper.destroy()
   })
@@ -190,7 +191,7 @@ describe('the /setup page shell', () => {
 
     expect(client.get).toHaveBeenCalledTimes(1)
     expect(move).not.toHaveBeenCalled()
-    expect(wrapper.text()).not.toContain('app.muon.setup.set_up.title')
+    expect(wrapper.text()).not.toContain('app.muon.stage.done.ready')
     expect(button(wrapper)).toBe(false)
   })
 
@@ -208,12 +209,12 @@ describe('the /setup page shell', () => {
     vi.useFakeTimers()
     try {
       setupState.state = copy(completeWithSkips)
-      const wrapper = shallowMount(Setup, { stubs: { SetupStepCard }, mocks: { $t: (key: string) => key } })
+      const wrapper = mountPage(Setup, { stubs: { SetupStage: true, SetupWifiSteps: true, SetupStop: true, SetupMoving: true }, mocks: { $t: (key: string) => key } })
       await vi.advanceTimersByTimeAsync(4900)
       expect(button(wrapper)).toBe(false)
       await vi.advanceTimersByTimeAsync(200)
       expect(button(wrapper)).toBe(true)
-      expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
+      expect(wrapper.text()).toContain('app.muon.stage.done.ready')
       answer(copy(completeWithSkips))
       client.get.mockImplementation(async () => copy(completeWithSkips))
       await vi.advanceTimersByTimeAsync(6000)
@@ -467,7 +468,7 @@ describe('the /setup page while the printer is preparing (KAN-1504)', () => {
   })
 
   const mountNow = async () => {
-    const wrapper = shallowMount(Setup, { stubs: { SetupStepCard }, mocks: { $t: (key: string) => key } })
+    const wrapper = mountPage(Setup, { stubs: { SetupStage: true, SetupWifiSteps: true, SetupStop: true, SetupMoving: true }, mocks: { $t: (key: string) => key } })
     await vi.advanceTimersByTimeAsync(0)
     return wrapper
   }
@@ -479,7 +480,7 @@ describe('the /setup page while the printer is preparing (KAN-1504)', () => {
     setupState.undecidedSince = Date.now()
     setupState.pendingSince = Date.now()
     await vi.advanceTimersByTimeAsync(1000)
-    expect(wrapper.text()).toContain('app.muon.setup.connecting.preparing')
+    expect(wrapper.text()).toContain('app.muon.stage.connecting.preparing')
     expect(wrapper.text()).not.toContain('stay_on_wifi')
     expect(wrapper.find('[data-tid="setup-preparing-exit"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(10000)
@@ -490,8 +491,8 @@ describe('the /setup page while the printer is preparing (KAN-1504)', () => {
   it('keeps the stay-on-Wi-Fi hint, and offers no preparing exit, when the printer is silent or unknown', async () => {
     const wrapper = await mountNow()
     await vi.advanceTimersByTimeAsync(11000)
-    expect(wrapper.text()).toContain('app.muon.setup.connecting.title')
-    expect(wrapper.text()).toContain('app.muon.setup.connecting.stay_on_wifi')
+    expect(wrapper.text()).toContain('app.muon.stage.connecting.title')
+    expect(wrapper.text()).toContain('app.muon.stage.connecting.stay_on_wifi')
     expect(wrapper.find('[data-tid="setup-preparing-exit"]').exists()).toBe(false)
     wrapper.destroy()
   })

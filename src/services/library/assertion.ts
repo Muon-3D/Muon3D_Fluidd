@@ -9,7 +9,9 @@
 import consola from 'consola'
 import { CloudError, cloudApi, sessionStamp } from '@/services/muon-cloud/api'
 import { confirmedAccountId, onAccountCleared } from '@/services/muon-cloud/account-events'
-import { LibraryError, MODELS_AUDIENCE, notSignedIn, type AssertionProvider } from './api'
+import type { AssertionProvider } from './api'
+import { LibraryError, notSignedIn } from './errors'
+import { MODELS_AUDIENCE } from './transport'
 
 /** How long before its expiry an assertion is replaced. */
 export const REFRESH_BEFORE_MS = 60_000

@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { CHART_RANGES } from './model'
+import { CHART_RANGES } from './range'
 
 const RANGE_KEY = 'muon3d.charts.range.v3'
 

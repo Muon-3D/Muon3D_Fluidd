@@ -32,8 +32,8 @@ export async function checkPhoneField (page: Page, input: Locator, connect?: Loc
   await expect(input).toBeVisible()
   await checkMaskedKey(input)
   const widths = [320, 360, 390, 430]
-  // The Bluetooth sheet remains narrow even on a wide screen.
-  if (await page.getByTestId('ble-sheet').isVisible()) widths.push(1024)
+  // The Bluetooth form remains narrow even on a wide screen.
+  if (await page.getByTestId('ble-setup').isVisible()) widths.push(1024)
   for (const width of widths) {
     await page.setViewportSize({ width, height: 844 })
     // Allow a dialog to finish resizing before comparing the two rows.

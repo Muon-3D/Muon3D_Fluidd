@@ -168,7 +168,7 @@ export async function servedByNewPrinter (page: Page, printer = new NewPrinter()
 }
 
 /** Control on the web, with the new printer in reach of the radio only. `pick` in the chooser is this printer. */
-export async function newPrinterOverBluetooth (page: Page, printer = new NewPrinter(), options: { advertise?: boolean } = {}): Promise<NewPrinter> {
+export async function newPrinterOverBluetooth (page: Page, printer = new NewPrinter(), options: { advertise?: boolean, granted?: boolean } = {}): Promise<NewPrinter> {
   await page.exposeFunction('__newPrinterAsk', (method: string, path: string, body: string) => {
     const url = new URL(path, 'http://printer.invalid')
     const args = { ...Object.fromEntries(url.searchParams), ...(body ? JSON.parse(body) : {}) }

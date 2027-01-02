@@ -58,22 +58,22 @@ test('Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi setup for a ne
   else await icon.hover()
   await expect(card.getByRole('tooltip')).toContainText('Nearby over Bluetooth')
   await card.getByRole('button', { name: 'Set up Wi-Fi' }).click()
-  await expect(page.getByTestId('ble-sheet').getByTestId('setup-ble-compare')).toContainText("Look at the printer's screen")
+  await expect(page.getByTestId('ble-setup').getByTestId('setup-ble-compare')).toContainText('Look at the round screen on')
 })
 
-test('a printer that has never been set up opens the Bluetooth sheet and its code check, signed out', async ({ page, isMobile }) => {
+test('a printer that has never been set up opens Bluetooth set-up and its code check, signed out', async ({ page, isMobile }) => {
   await lookNearby(page, NEW_PRINTER)
-  const sheet = page.getByTestId('ble-sheet')
+  const sheet = page.getByTestId('ble-setup')
   await expect(sheet).toBeVisible()
-  await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 1 of 3')
-  await expect(sheet.getByTestId('setup-ble-compare')).toContainText("Look at the printer's screen")
-  await expect(sheet.getByTestId('ble-sas')).toHaveAttribute('aria-label', COMPARE.split('').join(' '))
+  await expect(sheet.getByRole('progressbar', { name: 'Yours' })).toBeVisible()
+  await expect(sheet.getByTestId('setup-ble-compare')).toContainText('Look at the round screen on')
+  await expect(sheet.getByTestId('ble-sas')).toHaveAttribute('aria-label', 'Characters: ' + COMPARE.split('').join(' '))
   if (isMobile) await expect.poll(async () => (await sheet.boundingBox())!.width).toBeGreaterThan(370)
   await expectNeverAskedToSignIn(page)
 
   await sheet.getByTestId('ble-sas-match').click()
   await expect(sheet.getByTestId('setup-ble-steps')).toBeVisible()
-  await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 2 of 3')
+  await expect(sheet.getByRole('progressbar', { name: 'Wi-Fi' })).toBeVisible()
   await expectNeverAskedToSignIn(page)
 })
 

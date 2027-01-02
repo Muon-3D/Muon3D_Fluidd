@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import type { HealthRow } from './health'
+import type { HealthRow } from './health-summary'
 
 /**
  * What the Maintenance header and the Checks tile share: the header's second

@@ -2,8 +2,8 @@
  * KAN-6283, Recommendation A and B (Jack, 25 Nov): the router's DNS rebinding protection drops
  * `<id>.muonlan.net`, so the secure name never resolves. Where the browser has Local Network Access (Chrome,
  * Edge 142+) Control connects to the printer's LAN address IN PLACE, on control.muon3d.com, and says "Connected
- * on your network, without encryption". Everywhere else, or if the person refuses the browser's question, the printer's own
- * page on this network is the primary button, with Bluetooth beside it.
+ * on your network, without encryption". Without that permission the list says what failed and
+ * offers the routes this browser can use.
  *
  * The page is served at an https origin the way connect-local-fallback-6283.spec.ts does. The printer's secure
  * name never resolves; the LAN address is the mock printer (e2e/fakes/lna.ts), and what the page asked of any
@@ -16,6 +16,7 @@ import { CONSOLE } from '../fakes/console'
 import { allowDirectHttp, expectOnlyWho, lna, lanAsks, type LnaMode } from '../fakes/lna'
 import { muon3dOutOfReach, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
+import { addressRoutes, expectBoxwoodFallback } from './address-fallback'
 import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
@@ -67,7 +68,7 @@ async function identity (page: Page, id: string, gate?: Promise<void>) {
  * 'hangs': the real client, whose dial of the test's relay gets no answer.
  */
 async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], mode: LnaMode, addrs: string[], who?: { id: string, gate?: Promise<void> }, muon3d?: 'fails' | 'hangs') {
-  await useAllRoutes(page, account)
+  const access = await addressRoutes(page, account, mode)
   account.printers[0].online = !muon3d
   ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
   // The name never resolves: the router drops it.
@@ -75,13 +76,14 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], m
   await nearby(page, addrs)
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   // After the mock printer's own socket route: the page's socket must reach it by the address it was rewritten to.
-  await lna(page, mode, IP)
+  await lna(page, access, IP)
   if (who) await identity(page, who.id, who.gate)
   await hostedPage(page)
   if (muon3d === 'fails') await muon3dOutOfReach(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
-  await allowDirectHttp(page)
+  if (access !== 'native') await allowDirectHttp(page)
+  return access
 }
 
 async function connectLocally (page: Page) {
@@ -147,8 +149,12 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   test('Chrome with Local Network Access: its page says why, explains the browser question, and connects by address after "Connect anyway" (KAN-13413)', async ({ page, context, account }) => {
     const seen = consoleOf(page)
     let release!: () => void
-    await start(page, account, 'supported', ['10.42.0.1', IP], { id: ROUTE_PRINTER.id, gate: new Promise<void>(resolve => { release = resolve }) })
+    const access = await start(page, account, 'supported', ['10.42.0.1', IP], { id: ROUTE_PRINTER.id, gate: new Promise<void>(resolve => { release = resolve }) })
     await connectLocally(page)
+    if (access === 'native') {
+      release()
+      return expectBoxwoodFallback(page, 'local')
+    }
     // The browser's question is open: the person is told what it is for before the request that causes it.
     await expect(page.getByTestId('printer-opening-plain-asking')).toContainText(PREPROMPT, { timeout: 30_000 })
     await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
@@ -181,8 +187,9 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   for (const [muon3d, how] of [['fails', 'out of reach'], ['hangs', 'not answering']] as const) {
     test(`already allowed, Auto, the name blocked and Muon3D ${how}: a click on the printer leads to its page, and "Connect anyway" connects by address, last`, async ({ page, account }) => {
       const seen = consoleOf(page)
-      await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id }, muon3d)
+      const access = await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id }, muon3d)
       await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
+      if (access === 'native') return expectBoxwoodFallback(page, 'auto')
       // Muon3D has fifteen seconds before the page asks; it is asked for all that time.
       await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 25_000 })
       await expect(page.getByTestId('printer-opening-still')).toBeVisible()
@@ -197,8 +204,9 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   }
 
   test('another printer answers at that address: it is never shown as this one, and its page says so without offering it', async ({ page, account }) => {
-    await start(page, account, 'granted', [IP], { id: 'cd34'.repeat(16) })
+    const access = await start(page, account, 'granted', [IP], { id: 'cd34'.repeat(16) })
     await connectLocally(page)
+    if (access === 'native') return expectBoxwoodFallback(page, 'local')
     await expect(page.getByTestId('printer-opening-insecure')).toBeVisible({ timeout: 30_000 })
     await expect(page.getByTestId('printer-opening-plain-said')).toContainText('another printer', { ignoreCase: true })
     await expect(page.getByTestId('printer-opening-anyway')).toHaveCount(0)
@@ -233,8 +241,9 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   })
 
   test('an address that is not private is never tried', async ({ page, account }) => {
-    await start(page, account, 'granted', ['8.8.8.8', '203.0.113.9', '10.42.0.1'])
+    const access = await start(page, account, 'granted', ['8.8.8.8', '203.0.113.9', '10.42.0.1'])
     await connectLocally(page)
+    if (access === 'native') return expectBoxwoodFallback(page, 'local')
     // Its own .local name is still a way in, so the list asks before that one is used.
     await expect(page.getByTestId('route-problem-line')).toContainText('There is no secure connection to')
     await expect(page.getByTestId('route-choice-retry')).toBeVisible()
