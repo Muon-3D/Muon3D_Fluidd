@@ -430,7 +430,7 @@ import { bluetoothWay, keyOf, mayBeKnown, type BluetoothOutcome, type WantedPrin
 import { bluetoothProgressText } from '@/services/muon-ble/progress'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { pageHead, PLAIN_RISK, plainKept, STOP_GOES, whyNotSecure, whyWords, type PageHead } from '@/services/muon-cloud/why-not-secure'
-import { LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
+import { LNA_PREPROMPT, lnaSupported } from '@/services/muon-cloud/direct-address'
 import { hotspotPossible, listingFailed, listingLabel, listingLimit, listingText, type LocalAccess } from '@/services/muon-cloud/listing'
 import { CLOUD_NEARBY_TTL_MS, hasLiveLocalEvidence, presenceClock } from '@/services/muon-cloud/local-presence'
 import { PAGE_AFTER_MS, triesOf } from '@/services/muon-cloud/secure-tries'
@@ -513,7 +513,9 @@ export default class PrinterOpening extends Vue {
     if (!row || row.linked || row.access === 'locked' || row.access === 'yours' ||
         discoveryState.found.some(p => p.endpointId?.toLowerCase() === id) ||
         hasLiveLocalEvidence({ active: null, beside: row }) || bluetoothLinkUp(id) || cloudState.status[id]?.reachable) return null
-    const access = discoveryState.lanAccess ?? this.linkAccess
+    const asked = discoveryState.lanAccess ?? this.linkAccess
+    // Safari's engine answers 'prompt' too, for a way it doesn't have: there is no question to wait for (KAN-13772).
+    const access = asked === 'prompt' && !lnaSupported() ? 'unknown' : asked
     const tried = triesOf(id)
     const now = presenceClock()
     if (access === 'granted' && !discoveryState.cloudFailed && discoveryState.cloudChecked && discoveryState.cloudAt &&
