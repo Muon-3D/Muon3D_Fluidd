@@ -7,7 +7,7 @@
     :style="{ '--panel': panel + 'px' }"
     @click.capture="skip"
     @focusin="keyboardChanged"
-    @input="sideways && revealField()"
+    @input="revealField"
     @animationend="arrived"
   >
     <setup-stage
@@ -178,6 +178,10 @@ export default class SetupFrame extends Vue {
   get connection () { return this.setupConnection?.() }
   /** More than the quiet line: what to do about the lost connection. */
   get reminder () { return (this.connection || this.unreachable || '').length > 40 }
+
+  /** Another box scrolls from now on: the field in use stays in view once. */
+  @Watch('reminder')
+  reminded () { this.$nextTick(this.revealField) }
 
   readonly prefix = 'app.muon.stage.'
   readonly steps = ['find', 'yours', 'wifi', 'name', 'account', 'ready']

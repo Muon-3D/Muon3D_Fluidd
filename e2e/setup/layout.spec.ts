@@ -152,12 +152,16 @@ test('the long reminder wraps, and its panel scrolls with large text', async ({ 
   await ready(page)
   await page.getByTestId('setup-start').click()
   await page.getByTestId('wifi-HomeWiFi').click()
+  await page.locator('.setup-frame input').first().focus()
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%'
     const frame = (document.querySelector('.setup-frame') as unknown as { __vue__: { setupConnection: () => string } }).__vue__
     frame.setupConnection = () => 'Reconnecting to Mallow. Check the printer’s screen. If this phone left its Wi-Fi, join Muon-mallow-8a7f again.'
   })
   await expect(page.locator('.setup-frame.reminder')).toBeVisible()
+  const slot = page.locator('.setup-frame .v-input__slot').first()
+  // The field in use is in view when the reminder comes, and again when typing goes on.
+  await expect(slot).toBeInViewport({ ratio: 0.9 })
   const line = page.locator('.setup-frame .connection')
   expect(await line.evaluate(el => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().right <= innerWidth])).toEqual([true, true])
   for (const part of [page.locator('.setup-frame input').first(), line, page.locator('.setup-primary button').first()]) {
@@ -176,4 +180,6 @@ test('the long reminder wraps, and its panel scrolls with large text', async ({ 
     await page.waitForTimeout(100)
   }
   expect(await panel.evaluate(el => el.scrollTop)).toBe(at)
+  await page.keyboard.type('a')
+  await expect(slot).toBeInViewport({ ratio: 0.9 })
 })
