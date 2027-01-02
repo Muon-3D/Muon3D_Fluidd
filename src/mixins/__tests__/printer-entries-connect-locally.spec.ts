@@ -9,6 +9,8 @@ import PrinterEntriesMixin from '../printer-entries'
 import { connectInPlace } from '@/services/muon-cloud/connect-in-place'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { rememberAddresses } from '@/services/muon-cloud/known-addresses'
+import { nearbyState } from '@/services/muon-ble/nearby'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { connectByAddress, LNA_PREPROMPT } from '@/services/muon-cloud/direct-address'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -63,6 +65,7 @@ const nav = vi.fn()
 beforeEach(() => {
   forgetSecureReach()
   sessionStorage.clear()
+  localStorage.removeItem('muonKnownLanAddrs')
   nav.mockReset()
   inPlace.mockReset()
   inPlace.mockResolvedValue({ ok: false, why: 'unreachable' })
@@ -95,6 +98,47 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['retry', 'cloud'])
     expect(c.connectCloud).not.toHaveBeenCalled()
     expect(c.accountDialog).toBe(false)
+  })
+
+  it.each([
+    ['unsupported', "Couldn't reach Boxwood from this browser."],
+    ['unreachable', "Couldn't find Boxwood on this network. Tried 192.168.137.178."]
+  ] as const)('a remembered address with no listing, %s', async (why, line) => {
+    const c = component()
+    const ip = '192.168.137.178'
+    const e = entry(NAME)
+    rememberAddresses('p1', [ip])
+    direct.mockResolvedValue(why === 'unsupported' ? { ok: false, why } : { ok: false, why, tried: [ip] })
+    await methods.connectLocal.call(c, e)
+    expect(inPlace.mock.invocationCallOrder[0]).toBeLessThan(direct.mock.invocationCallOrder[0])
+    expect(direct.mock.calls[0][0].addrs).toEqual([ip])
+    expect(c.routeProblem?.line).toBe(line)
+    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['retry', 'cloud'])
+    expect(c.connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('only suggests cloud and Bluetooth together when both are available', () => {
+    const c = component()
+    const e = { ...entry(null), host: '192.168.1.20' }
+    const unlinked = { ...e, cloud: undefined }
+    const before = nearbyState.support
+    try {
+      nearbyState.support = 'unsupported'
+      expect(action(c, unlinked)).toMatchObject({
+        disabled: true,
+        hint: 'Link it to your Muon3D account, use the Muon3D app, or open this page in Chrome on a computer.'
+      })
+      expect(action(c, e).hint).toBe('Use the Muon3D app, or open this page in Chrome on a computer.')
+      nearbyState.support = 'supported'
+      expect(action(c, unlinked).hint).not.toContain('Use the cloud')
+      expect(action(c, { ...e, cloud: { ...e.cloud!, online: false } }).hint).not.toContain('Use the cloud')
+      expect(action(c, e).hint).toBe('Needs its secure address. Use the cloud or Bluetooth')
+      vi.stubGlobal('navigator', { userAgent: 'Chrome/150.0' })
+      expect(action(c, unlinked)).toMatchObject({ disabled: false, hint: 'Connects on your network, in this tab' })
+    } finally {
+      nearbyState.support = before
+      vi.unstubAllGlobals()
+    }
   })
 
   it('picked, a secure name that does not answer for a printer beside this browser: the router blocks the name (KAN-6283)', async () => {

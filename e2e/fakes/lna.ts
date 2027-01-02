@@ -11,9 +11,8 @@
  * - `granted`: Chrome 150, already allowed.
  * - `denied`: Chrome 150, the person refused.
  * - `unsupported`: Chrome 130 with no `targetAddressSpace` (Local Network Access is not there): Safari and Firefox
- *   are the same to this page.
- *
- * `bluetooth` gives the page a `navigator.bluetooth` where the engine has none (it only needs to exist).
+ *   are different because they also lack the permission and Bluetooth.
+ * - `native`: watch plain requests without changing what the browser can do.
  */
 import { expect, type Page } from '@playwright/test'
 import NodeSocket from 'ws'
@@ -48,16 +47,23 @@ export function idle (text: string): string {
 }
 
 /** `identity`: who the printer says it is over the socket, where the test routes `/server/muon/identity` to another answer. */
-export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20', identity?: Record<string, string>) {
+export async function lna (page: Page, mode: LnaMode | 'native', printerIp = '192.168.1.20', identity?: Record<string, string>) {
+  // The test servers on loopback stand in for the site and relay.
+  const plain = mode === 'native' ? /^(?:http|ws):\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$))/i : PLAIN_ADDRESS
   const seen: LanAsk[] = []
   besides.set(page, seen)
   page.on('request', request => {
-    if (PLAIN_ADDRESS.test(request.url()) && !/^http:\/\/127\./.test(request.url())) seen.push({ method: request.method(), url: request.url(), space: null })
+    if (plain.test(request.url()) && !/^http:\/\/127\./.test(request.url())) seen.push({ method: request.method(), url: request.url(), space: null })
   })
+  if (mode === 'native') {
+    page.on('websocket', socket => {
+      if (plain.test(socket.url())) seen.push({ method: 'WS', url: socket.url(), space: null })
+    })
+  }
   // The mock printer is on loopback, which a public https page may not reach without the browser's own permission
   // (Chrome 142+). What the page asks of it is answered from here instead, so it never depends on that check. An
   // identity registered after this answers first. (`database: true` on usePrinter would be answered by this first: not used here.)
-  if (mode !== 'unsupported') {
+  if (mode !== 'native' && mode !== 'unsupported') {
     await page.route(new RegExp(`^http://localhost:${MOCK_PORT}/`), async route => {
       try {
         const response = await route.fetch()
@@ -73,8 +79,6 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
         await route.abort().catch(() => {})
       }
     })
-  }
-  if (mode !== 'unsupported') {
     // The page's socket to the printer's address: answered here, by the mock printer's own socket. (A page script that
     // rewrote it would reach the browser's real socket, which is the loopback check again.)
     await page.routeWebSocket(new RegExp(`^wss?://${printerIp.replace(/\./g, '\\.')}(?::80)?/websocket`), ws => {
@@ -95,44 +99,57 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
       ws.onClose(() => server.close())
     })
   }
-  await page.addInitScript(({ mode, ip, port }) => {
+  await page.addInitScript(({ mode, ip, port, plain }) => {
     const w = window as any
-    w.__lan = [] as Array<{ method: string, url: string, space: string | null }>
-    const chrome = (major: number) => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
-    Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => chrome(mode === 'unsupported' ? 130 : 150) })
-    if (mode === 'unsupported') {
-      try { delete (Request.prototype as any).targetAddressSpace } catch { /* not there */ }
+    w.__lan = []
+    if (mode !== 'native') {
+      const chrome = (major: number) => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => chrome(mode === 'unsupported' ? 130 : 150) })
+      if (mode === 'unsupported') {
+        try { delete (Request.prototype as any).targetAddressSpace } catch { /* not there */ }
+      }
+      if (!(navigator as any).bluetooth) {
+        Object.defineProperty(navigator, 'bluetooth', {
+          configurable: true,
+          value: { getDevices: async () => [], getAvailability: async () => true, requestDevice: async () => { throw new DOMException('cancelled', 'NotFoundError') } }
+        })
+      }
+      let state = mode === 'denied' ? 'denied' : mode === 'supported' ? 'prompt' : 'granted'
+      w.__lanGrant = () => { state = 'granted' }
+      const query = navigator.permissions.query.bind(navigator.permissions)
+      navigator.permissions.query = (d: PermissionDescriptor) =>
+        (d as { name: string }).name === 'local-network-access' ? Promise.resolve({ state } as PermissionStatus) : query(d)
     }
-    if (!(navigator as any).bluetooth) {
-      Object.defineProperty(navigator, 'bluetooth', {
-        configurable: true,
-        value: { getDevices: async () => [], getAvailability: async () => true, requestDevice: async () => { throw new DOMException('cancelled', 'NotFoundError') } }
-      })
-    }
-    let state = mode === 'denied' ? 'denied' : mode === 'supported' ? 'prompt' : 'granted'
-    w.__lanGrant = () => { state = 'granted' }
-    const query = navigator.permissions.query.bind(navigator.permissions)
-    navigator.permissions.query = (d: PermissionDescriptor) =>
-      (d as { name: string }).name === 'local-network-access' ? Promise.resolve({ state } as PermissionStatus) : query(d)
 
-    const lanHost = /^(?:https?|wss?):\/\/(?:\d{1,3}(?:\.\d{1,3}){3}|\[[^\]]+\])(?::\d+)?(?:\/|$)/
+    const lanHost = mode === 'native' ? new RegExp(plain, 'i') : /^(?:https?|wss?):\/\/(?:\d{1,3}(?:\.\d{1,3}){3}|\[[^\]]+\])(?::\d+)?(?:\/|$)/
     const ask = (method: string, url: string, space: string | null) => {
       if (lanHost.test(url)) w.__lan.push({ method: method.toUpperCase(), url, space })
     }
     const toMock = (url: string) => {
+      if (mode === 'native') return url
       const m = new RegExp(`^(https?|wss?)://${ip.replace(/\./g, '\\.')}(?::80)?(/.*)?$`).exec(url)
       return m ? `${m[1]}://localhost:${port}${m[2] ?? '/'}` : url
+    }
+
+    // A browser may block a socket before Playwright sees it.
+    if (mode === 'native') {
+      window.WebSocket = new Proxy(window.WebSocket, {
+        construct (target, args) {
+          ask('WS', String(args[0]), null)
+          return Reflect.construct(target, args)
+        }
+      })
     }
 
     const nativeFetch = window.fetch.bind(window)
     window.fetch = ((input: RequestInfo | URL, init?: RequestInit & { targetAddressSpace?: string }) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       ask(init?.method ?? (input instanceof Request ? input.method : 'GET'), url, init?.targetAddressSpace ?? null)
-      if (init && 'targetAddressSpace' in init) {
+      if (mode !== 'native' && init && 'targetAddressSpace' in init) {
         init = { ...init }
         delete init.targetAddressSpace
       }
-      return nativeFetch(toMock(url), init)
+      return nativeFetch(mode === 'native' ? input : toMock(url), init)
     }) as typeof window.fetch
 
     const open = XMLHttpRequest.prototype.open
@@ -140,12 +157,16 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
       ask(method, String(url), null)
       return (open as any).call(this, method, toMock(String(url)), ...rest)
     } as typeof open
-  }, { mode, ip: printerIp, port: MOCK_PORT })
+  }, { mode, ip: printerIp, port: MOCK_PORT, plain: plain.source })
 }
 
 /** What the page asked of LAN-looking addresses so far. */
 export function lanAsks (page: Page): Promise<LanAsk[]> {
   return page.evaluate(() => (window as any).__lan as LanAsk[])
+}
+
+export async function expectNoPlainRequests (page: Page) {
+  expect([...await lanAsks(page), ...(besides.get(page) ?? [])]).toEqual([])
 }
 
 /**

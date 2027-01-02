@@ -17,6 +17,7 @@ import { allowDirectHttp, expectOnlyWho, lna, lanAsks } from '../fakes/lna'
 import { CONSOLE } from '../fakes/console'
 import { muon3dOutOfReach, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
+import { addressRoutes, expectBoxwoodFallback } from './address-fallback'
 import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
@@ -85,10 +86,14 @@ async function chooseAnyway (page: Page, status = false) {
 
 const tileOf = (page: Page) => page.locator('article[data-tid^="printer-tile-"]').filter({ hasText: ROUTE_PRINTER.name }).first()
 
-async function expectOpeningThenReady (page: Page, release: () => void) {
+async function expectOpeningThenReady (page: Page, release: () => void, native: boolean) {
   const tile = tileOf(page)
   armed.on = true
   await tile.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).click()
+  if (native) {
+    release()
+    return expectBoxwoodFallback(page, 'auto')
+  }
   await chooseAnyway(page, true)
   // Muon3D lost it a moment ago, so the page may say that it reconnects.
   await expect(page.getByTestId('printer-opening')).toContainText(/(Opening .+|Reconnecting)…/)
@@ -108,14 +113,14 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
   test('by address: its page says it is opening while the printer is slow to answer, then the tile says Ready', async ({ page, account }) => {
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
-    await useAllRoutes(page, account)
+    const access = await addressRoutes(page, account)
     // Muon3D out of reach: the address is the last way in, never the first (KAN-12442).
     account.printers[0].online = false
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
     await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
     await nearby(page, [IP])
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    await lna(page, 'granted', IP)
+    await lna(page, access, IP)
     await page.route(`${MOCK}/server/muon/identity`, async route => {
       await gate
       await route.fulfill({
@@ -128,8 +133,8 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await muon3dOutOfReach(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
-    await allowDirectHttp(page)
-    await expectOpeningThenReady(page, release)
+    if (access !== 'native') await allowDirectHttp(page)
+    await expectOpeningThenReady(page, release, access === 'native')
   })
 
   test('by secure name: spinner while the probe is slow; when it fails, the page of the printer says why', async ({ page, account }) => {
@@ -160,7 +165,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
 
   test('the service lists no nearby row, but a known 192.168.137.x address (a Windows hotspot): the secure name fails, its page asks, then it connects by address', async ({ page, account }) => {
     const KNOWN = '192.168.137.178'
-    await useAllRoutes(page, account)
+    const access = await addressRoutes(page, account)
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
     await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
     await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
@@ -170,7 +175,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
       body: JSON.stringify({ printers: [] })
     }))
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    await lna(page, 'granted', KNOWN)
+    await lna(page, access, KNOWN)
     await page.route(`${MOCK}/server/muon/identity`, route => route.fulfill({
       json: { name: ROUTE_PRINTER.name, display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' },
       headers: { 'access-control-allow-origin': '*' }
@@ -181,8 +186,9 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
-    await allowDirectHttp(page)
+    if (access !== 'native') await allowDirectHttp(page)
     await connectLocally(page)
+    if (access === 'native') return expectBoxwoodFallback(page, 'remembered')
     await chooseAnyway(page)
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${KNOWN}/websocket`))).toBe(true)
     await expect(page.getByTestId('route-problem-line')).toHaveCount(0)
