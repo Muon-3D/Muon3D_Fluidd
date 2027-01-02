@@ -50,6 +50,7 @@ app:
         dark_link: "Draai de knop iets"
         getting: "Tekens opvragen bij {name}…"
         connecting_slow: "De eerste verbinding kan een minuut duren. Blijf dichtbij."
+        hint: "Om deze knop te activeren, scrol je door beide rijen tekens of verplaats je de focus naar de groep tekens."
         characters: "Tekens: {spelled}"
         cannot_title: "{name} kan hier geen tekens tonen"
         cannot_body: "De software heeft geen Bluetooth-tekens. Gebruik de wifi van de printer."

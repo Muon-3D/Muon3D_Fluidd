@@ -50,6 +50,7 @@ app:
         dark_link: "Dreh den Knopf etwas"
         getting: "Zeichen von {name} anfordern…"
         connecting_slow: "Die erste Verbindung kann eine Minute dauern. Bleib in der Nähe."
+        hint: "Um diese Schaltfläche zu aktivieren, scrolle durch beide Zeichenzeilen oder setze den Fokus auf die Zeichengruppe."
         characters: "Zeichen: {spelled}"
         cannot_title: "{name} kann hier keine Zeichen anzeigen"
         cannot_body: "Die Software unterstützt keine Bluetooth-Zeichen. Nutze das WLAN des Druckers."

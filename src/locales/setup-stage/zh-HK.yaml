@@ -50,6 +50,7 @@ app:
         dark_link: "輕轉旋鈕"
         getting: "正在向 {name} 請求字元…"
         connecting_slow: "首次連接可能需要一分鐘。請留在打印機附近。"
+        hint: "要啟用此按鈕，請捲動畫面查看兩行字元，或將焦點移至字元群組。"
         characters: "字元：{spelled}"
         cannot_title: "{name} 無法在此顯示字元"
         cannot_body: "軟件不支持藍牙字元。請通過打印機的 Wi-Fi 設定。"

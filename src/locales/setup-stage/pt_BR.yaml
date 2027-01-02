@@ -50,6 +50,7 @@ app:
         dark_link: "Gire um pouco o botão"
         getting: "Pedindo os caracteres a {name}…"
         connecting_slow: "A primeira conexão pode demorar um minuto. Fique perto."
+        hint: "Para ativar este botão, role pelas duas linhas de caracteres ou mova o foco para o grupo de caracteres."
         characters: "Caracteres: {spelled}"
         cannot_title: "{name} não pode mostrar caracteres"
         cannot_body: "O software não suporta caracteres Bluetooth. Use o Wi-Fi da impressora."

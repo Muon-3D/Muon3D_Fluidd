@@ -175,6 +175,29 @@ describe('a new printer over Bluetooth', () => {
     wrapper.destroy()
   })
 
+  it.each([true, false])('explains the wait and accepts focus on or inside the group (early %s)', async early => {
+    const disconnect = vi.fn()
+    vi.stubGlobal('IntersectionObserver', class {
+      observe = vi.fn()
+      disconnect = disconnect
+    })
+    const { wrapper, tid, settle } = open(new NewPrinter())
+    await settle(early ? 0 : 1000)
+    const button = tid('ble-sas-match')
+    const group = tid('ble-sas')
+    expect(group.attributes('tabindex')).toBe('0')
+    expect(button.attributes('aria-describedby')).toBe('ble-sas-hint')
+    expect(wrapper.get('#ble-sas-hint').text()).toContain('focus the character group')
+    await (early ? group : group.get('span')).trigger('focusin')
+    await settle(499)
+    expect(button.attributes('disabled')).toBeDefined()
+    await settle(100)
+    expect(button.attributes('disabled')).toBeUndefined()
+    expect(button.attributes('aria-describedby')).toBeUndefined()
+    expect(disconnect).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
   it('keeps the code on the drawing when the slow hint arrives', async () => {
     const { wrapper, settle, tid } = open(new NewPrinter())
     await settle()

@@ -86,6 +86,24 @@ it('reserves the entire movement warning and uses the frame button colours', asy
   expect(notice.get('button').classes()).not.toContain('lib-btn--pri')
 })
 
+it.each([true, false])('stacks the warning, characters and decisions in a single frame (light %s)', async light => {
+  frame = mount(SetupFrame, {
+    propsData: { view: 'code', characters: '0WZKVFJ9', light },
+    stubs: { SetupStage: true },
+    provide: { setupWarning: () => ({ canOpen: true, keyOpen: true, open: vi.fn() }) },
+    slots: { main: '<button>Match</button>', quiet: '<button>Different</button>' },
+    mocks: { $t: (key: string) => key }
+  })
+  await Vue.nextTick()
+  expect(frame.classes()).toContain('stacked')
+  expect(frame.find('setup-stage-stub').exists()).toBe(false)
+  const panel = frame.get('.setup-moving + main')
+  expect(panel.get('.copy .characters').text()).toBe('0WZKVFJ9')
+  expect(panel.findAll('.copy + footer button')).toHaveLength(2)
+  expect((panel.element as HTMLElement).style.getPropertyValue('--notice')).toBe('')
+  expect(panel.attributes('data-fit')).toBeUndefined()
+})
+
 it('spells zero once for readers and renders both copies with matching delays', async () => {
   frame = mount(SetupFrame, {
     propsData: { view: 'code', characters: '0WZKVFJ9' }, i18n

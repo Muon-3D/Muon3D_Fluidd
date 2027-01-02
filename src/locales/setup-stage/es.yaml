@@ -50,6 +50,7 @@ app:
         dark_link: "Gira un poco la rueda"
         getting: "Pidiendo los caracteres a {name}…"
         connecting_slow: "La primera conexión puede tardar un minuto. Quédate cerca."
+        hint: "Para activar este botón, desplázate por las dos filas de caracteres o coloca el foco en el grupo de caracteres."
         characters: "Caracteres: {spelled}"
         cannot_title: "{name} no puede mostrar caracteres"
         cannot_body: "Su software no admite caracteres por Bluetooth. Usa su Wi-Fi."

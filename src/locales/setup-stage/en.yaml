@@ -22,6 +22,7 @@ app:
         dark_link: "Turn the knob a little"
         getting: "Asking {name} for the characters…"
         connecting_slow: "Still connecting. The first time can take up to a minute; stay close to the printer."
+        hint: "To enable this button, scroll through both rows of characters or focus the character group."
         characters: "Characters: {spelled}"
         cannot_title: "{name} can’t show characters here"
         cannot_body: "Its software has no characters for Bluetooth. Set it up on its own Wi-Fi."

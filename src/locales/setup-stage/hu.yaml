@@ -50,6 +50,7 @@ app:
         dark_link: "Fordíts kicsit a gombon"
         getting: "Karakterek kérése: {name}…"
         connecting_slow: "Az első kapcsolat akár egy percig is tarthat. Maradj közel."
+        hint: "A gomb aktiválásához görgess végig mindkét karaktersoron, vagy helyezd a fókuszt a karaktercsoportra."
         characters: "Karakterek: {spelled}"
         cannot_title: "{name} nem tud karaktereket mutatni"
         cannot_body: "A szoftver nem támogatja a Bluetooth-karaktereket. Használd a nyomtató Wi-Fi-jét."

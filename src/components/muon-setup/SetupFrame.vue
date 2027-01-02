@@ -3,13 +3,14 @@
     class="setup-frame"
     :data-tid="tid"
     :data-screen="state"
-    :class="{ light: isLight, wide: characters, ready: view === 'ready', finishing }"
+    :class="{ light: isLight, wide: characters, stacked, ready: view === 'ready', finishing }"
     :style="{ '--panel': panel + 'px' }"
     @click.capture="skip"
     @focusin="revealField"
     @animationend="arrived"
   >
     <setup-stage
+      v-if="!stacked"
       ref="stage"
       v-bind="$attrs"
       :view="view"
@@ -77,6 +78,7 @@
             v-if="characters"
             :characters="characters"
             data-tid="ble-sas"
+            tabindex="0"
           />
         </slot>
       </div>
@@ -149,6 +151,7 @@ export default class SetupFrame extends Vue {
   declare readonly setupWarning: (() => { canOpen: boolean, keyOpen: boolean, open: () => void } | null) | null
 
   get warning () { return this.setupWarning?.() }
+  get stacked () { return !!(this.characters && this.warning) }
   get isLight () { return this.light ?? (this.$vuetify?.theme?.dark === false) }
 
   readonly prefix = 'app.muon.stage.'
@@ -215,7 +218,7 @@ export default class SetupFrame extends Vue {
     const panel = this.$refs.panel as HTMLElement
     if (!panel) return
     const notice = (this.$refs.notice as Vue | undefined)?.$el as HTMLElement | undefined
-    if (notice) {
+    if (notice && !this.stacked) {
       this.observer?.observe(notice)
       panel.style.setProperty('--notice', notice.offsetTop + notice.offsetHeight + 8 + 'px')
     } else panel.style.removeProperty('--notice')
@@ -225,7 +228,7 @@ export default class SetupFrame extends Vue {
     delete panel.dataset.fit
     panel.style.removeProperty('--available-row')
     const rows = panel.querySelector<HTMLElement>('.characters')
-    if (rows) {
+    if (rows && !this.stacked) {
       // A long translation can change the contents without resizing the panel.
       areas.forEach(el => this.observer?.observe(el))
       // Measure the space left for both rows without counting animated ink overflow.
@@ -241,6 +244,9 @@ export default class SetupFrame extends Vue {
       const available = room()
       if (available < rows.offsetHeight) panel.style.setProperty('--available-row', Math.max(38, Math.floor(available / 2)) + 'px')
       this.showMore(panel)
+    } else if (rows) {
+      panel.classList.remove('more')
+      panel.removeAttribute('tabindex')
     } else {
       areas.forEach(this.showMore)
       if (!this.suspended) this.revealField()
@@ -637,6 +643,29 @@ export default class SetupFrame extends Vue {
 @media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) {
   .setup-frame .setup-moving { top: 86px; left: 24px; right: max(43vw, 422px); max-height: calc(100% - 88px); overflow: auto; }
 }
+/* A moving printer takes precedence over the drawing. Scroll the whole comparison together. */
+.setup-frame.wide.stacked {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.setup-frame.stacked > * { flex: none; }
+.setup-frame.stacked header { position: static; order: -2; }
+.setup-frame.stacked .progress { position: static; order: -1; margin-bottom: 6px; }
+.setup-frame.wide.stacked .setup-moving, .setup-frame.wide.stacked main {
+  position: static;
+  transform: none;
+  overflow: visible;
+  width: 100%;
+  min-width: 0;
+  max-width: 660px;
+  max-height: none;
+  margin: 0 auto;
+}
+.setup-frame.wide.stacked main { padding: 16px; text-align: center; }
+.setup-frame.wide.stacked main footer { max-height: none; }
+.setup-frame.wide.stacked .actions { flex-direction: column; }
+.setup-frame.wide.stacked .actions button { width: 100%; }
 .setup-frame .copy > :not(.characters), .setup-frame footer { animation: setup-arrive .9s var(--arrival) both; }
 .setup-frame .copy > :nth-child(2) { animation-delay: .07s; }
 .setup-frame .copy > :nth-child(3), .setup-frame footer { animation-delay: .14s; }

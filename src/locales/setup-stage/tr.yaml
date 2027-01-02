@@ -50,6 +50,7 @@ app:
         dark_link: "Düğmeyi biraz çevir"
         getting: "{name} cihazından karakterler isteniyor…"
         connecting_slow: "İlk bağlantı bir dakika sürebilir. Yakında kal."
+        hint: "Bu düğmeyi etkinleştirmek için kaydırarak her iki karakter satırını da görüntüleyin veya odağı karakter grubuna taşıyın."
         characters: "Karakterler: {spelled}"
         cannot_title: "{name} karakterleri gösteremiyor"
         cannot_body: "Yazılım Bluetooth karakterlerini desteklemiyor. Yazıcının Wi-Fi ağını kullan."

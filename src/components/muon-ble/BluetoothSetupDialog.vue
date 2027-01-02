@@ -1,10 +1,12 @@
 <template>
   <v-dialog
+    ref="dialog"
     v-model="open"
     fullscreen
-    :persistent="phase === 'connecting' || phase === 'setup'"
+    persistent
     no-click-animation
     :transition="false"
+    @keydown.esc="escape"
   >
     <div
       class="ble-setup setup-shell"
@@ -134,13 +136,19 @@
           <button
             :key="primary.id"
             :data-tid="primary.id"
-            :disabled="primary.id === 'ble-sas-match' && !ready"
+            :disabled="waitingForMatch"
+            :aria-describedby="waitingForMatch ? 'ble-sas-hint' : undefined"
             @pointerdown="pressed = ready ? $event.currentTarget : null"
             @pointercancel="pressed = null"
             @click="primary.run($event)"
           >
             {{ word(primary.label) }}
           </button>
+          <span
+            v-if="waitingForMatch"
+            id="ble-sas-hint"
+            hidden
+          >{{ word('compare.hint') }}</span>
         </template>
         <template
           v-if="secondary"
@@ -358,6 +366,8 @@ export default class BluetoothSetupDialog extends Vue {
   ready = false
   pressed: EventTarget | null = null
 
+  get waitingForMatch () { return this.phase === 'compare' && !this.ready }
+
   private visibility?: IntersectionObserver
 
   comparisonRows () {
@@ -373,6 +383,8 @@ export default class BluetoothSetupDialog extends Vue {
     await this.$nextTick()
     const rows = this.comparisonRows()
     if (!rows || rows.querySelectorAll('span').length !== code.length) return
+    // Focus can reach the spoken group before the visual animation finishes.
+    const read = new Promise<void>(resolve => rows.addEventListener('focusin', () => resolve(), { once: true }))
     // Wait for the last glyph, including its stagger. Reduced motion has no animations.
     if (rows.getAnimations) {
       await Promise.allSettled(rows.getAnimations({ subtree: true }).map(animation => animation.finished))
@@ -387,15 +399,16 @@ export default class BluetoothSetupDialog extends Vue {
     if (rows !== this.comparisonRows() || this.code !== code) return
     if (typeof IntersectionObserver !== 'undefined') {
       const unseen = new Set(Array.from(rows.children))
-      await new Promise<void>(resolve => {
-        this.visibility = new IntersectionObserver((entries, observer) => {
+      const visible = new Promise<void>(resolve => {
+        this.visibility = new IntersectionObserver(entries => {
           for (const entry of entries) if (entry.intersectionRatio === 1) unseen.delete(entry.target)
-          if (unseen.size) return
-          observer.disconnect()
-          resolve()
+          if (!unseen.size) resolve()
         }, { threshold: 1 })
         unseen.forEach(row => this.visibility!.observe(row))
       })
+      await Promise.race([read, visible])
+      if (rows !== this.comparisonRows()) return
+      this.visibility?.disconnect()
     }
     await new Promise(resolve => setTimeout(resolve, DOUBLE_CLICK_MS))
     if (rows === this.comparisonRows() && this.code === code) this.ready = true
@@ -461,6 +474,12 @@ export default class BluetoothSetupDialog extends Vue {
       case 'lost': return { id: 'ble-back', label: 'bluetooth.back', run: this.finish }
       default: return null
     }
+  }
+
+  escape () {
+    if (this.phase === 'connecting' || this.phase === 'setup') return
+    const dialog = this.$refs.dialog as Vue & { getOpenDependents: () => Vue[] }
+    if (!dialog.getOpenDependents().length) this.open = false
   }
 
   cycle (event: KeyboardEvent) {

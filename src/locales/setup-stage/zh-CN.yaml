@@ -50,6 +50,7 @@ app:
         dark_link: "轻转旋钮"
         getting: "正在向 {name} 请求字符…"
         connecting_slow: "首次连接可能需要一分钟。请留在打印机附近。"
+        hint: "要启用此按钮，请滚动查看两行字符，或将焦点移到字符组上。"
         characters: "字符：{spelled}"
         cannot_title: "{name} 无法在此显示字符"
         cannot_body: "软件不支持蓝牙字符。请通过打印机的 Wi-Fi 设置。"

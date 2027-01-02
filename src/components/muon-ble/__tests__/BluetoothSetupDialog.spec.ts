@@ -1,5 +1,7 @@
 import { mount as mountPage } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+import Vuetify from 'vuetify'
 import BluetoothSetupDialog from '../BluetoothSetupDialog.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import type { BleSetupResult } from '@/services/muon-ble/setup'
@@ -9,6 +11,8 @@ import stage from '@/locales/setup-stage/en.yaml'
 import messages from '@/locales/en.yaml'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import completeState from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
+
+Vue.use(Vuetify)
 
 const WALNUT: NearbyPrinter = {
   deviceId: 'dev-walnut',
@@ -55,7 +59,19 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
 function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT, connectRequested = false, stubSteps = true) {
   return mountPage(BluetoothSetupDialog, {
     propsData: { value: true, printer, connector, connectRequested },
-    stubs: { VDialog: { name: 'VDialog', props: ['persistent'], template: '<div @keydown.esc="!persistent && $emit(\'input\', false)"><slot /></div>' }, AppBtn: true, SetupStage: true, SetupWifiSteps: stubSteps, SetupStop: true, SetupOwnWifi: true, SetupMoving: true },
+    stubs: {
+      VDialog: {
+        name: 'VDialog',
+        methods: { getOpenDependents: () => [] },
+        template: '<div @keydown="$emit(\'keydown\', $event)"><slot /></div>'
+      },
+      AppBtn: true,
+      SetupStage: true,
+      SetupWifiSteps: stubSteps,
+      SetupStop: true,
+      SetupOwnWifi: true,
+      SetupMoving: true
+    },
     mocks: { $t: (k: string, v?: Record<string, unknown>) => said(k, v) }
   })
 }
@@ -76,6 +92,41 @@ describe('setup over Bluetooth from the hosted page', () => {
     expect(dialog.attributes('fullscreen')).toBeDefined()
     expect(wrapper.get('[role=dialog]').attributes('aria-label')).toBe('Set up over Bluetooth')
     wrapper.destroy()
+  })
+
+  it('ignores clicks on an outside notice and leaves the first Escape to an open menu', async () => {
+    const app = document.body.appendChild(document.createElement('div'))
+    app.setAttribute('data-app', 'true')
+    const notice = app.appendChild(document.createElement('button'))
+    const wrapper = mountPage(BluetoothSetupDialog, {
+      vuetify: new Vuetify(),
+      attachTo: app.appendChild(document.createElement('div')),
+      propsData: { value: true, printer: WALNUT, connector: async () => session().result },
+      stubs: { SetupStage: true, SetupStop: true },
+      mocks: { $t: said }
+    })
+    try {
+      await flush(wrapper)
+      const dialog = wrapper.getComponent({ name: 'VDialog' })
+      const button = app.querySelector<HTMLButtonElement>('[data-tid="ble-sas-match"]')!
+      expect(button).toBeTruthy()
+      notice.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      notice.click()
+      await flush(wrapper)
+      expect(dialog.emitted('click:outside')).toHaveLength(1)
+      expect(wrapper.emitted('input')).toBeUndefined()
+      const menu = vi.spyOn(dialog.vm as Vue & { getOpenDependents: () => Vue[] }, 'getOpenDependents')
+      menu.mockReturnValue([wrapper.vm])
+      const escape = () => button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }))
+      escape()
+      expect(wrapper.emitted('input')).toBeUndefined()
+      menu.mockRestore()
+      escape()
+      expect(wrapper.emitted('input')).toEqual([[false]])
+    } finally {
+      wrapper.destroy()
+      app.remove()
+    }
   })
 
   it('dismisses on Escape during comparison but stays open during setup', async () => {

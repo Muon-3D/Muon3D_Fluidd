@@ -50,6 +50,7 @@ app:
         dark_link: "Draai die knop effens"
         getting: "Vra {name} vir die karakters…"
         connecting_slow: "Die eerste verbinding kan ’n minuut neem. Bly naby."
+        hint: "Om hierdie knoppie te aktiveer, blaai deur albei rye karakters of plaas die fokus op die groep karakters."
         characters: "Karakters: {spelled}"
         cannot_title: "{name} kan nie karakters wys nie"
         cannot_body: "Die sagteware het geen Bluetooth-karakters nie. Gebruik die drukker se Wi-Fi."

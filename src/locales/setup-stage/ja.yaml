@@ -50,6 +50,7 @@ app:
         dark_link: "つまみを少し回す"
         getting: "{name} に文字を要求中…"
         connecting_slow: "初回接続には最大 1 分かかります。近くでお待ちください。"
+        hint: "このボタンを有効にするには、スクロールして文字を両方の行とも表示するか、文字のグループにフォーカスを移してください。"
         characters: "文字：{spelled}"
         cannot_title: "{name} は文字を表示できません"
         cannot_body: "ソフトウェアが Bluetooth の文字確認に非対応です。本体の Wi-Fi で設定します。"

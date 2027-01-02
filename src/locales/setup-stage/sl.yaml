@@ -50,6 +50,7 @@ app:
         dark_link: "Rahlo zavrti gumb"
         getting: "Čakam na znake iz {name}…"
         connecting_slow: "Prva povezava lahko traja minuto. Ostani blizu."
+        hint: "Za vklop tega gumba se pomaknite čez obe vrstici znakov ali premaknite fokus na skupino znakov."
         characters: "Znaki: {spelled}"
         cannot_title: "{name} ne more prikazati znakov"
         cannot_body: "Programska oprema ne podpira znakov Bluetooth. Uporabi Wi-Fi tiskalnika."

@@ -50,6 +50,7 @@ app:
         dark_link: "Lekko obróć pokrętło"
         getting: "Pobieram znaki z {name}…"
         connecting_slow: "Pierwsze połączenie może potrwać minutę. Zostań blisko."
+        hint: "Aby włączyć ten przycisk, przewiń oba wiersze znaków lub przenieś fokus na grupę znaków."
         characters: "Znaki: {spelled}"
         cannot_title: "{name} nie może wyświetlić znaków"
         cannot_body: "Oprogramowanie nie obsługuje znaków Bluetooth. Użyj Wi-Fi drukarki."

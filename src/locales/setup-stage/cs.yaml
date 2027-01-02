@@ -50,6 +50,7 @@ app:
         dark_link: "Pootočte knoflíkem"
         getting: "Žádám {name} o znaky…"
         connecting_slow: "První spojení může trvat minutu. Zůstaňte poblíž."
+        hint: "Tlačítko aktivujete posunutím stránky přes oba řádky znaků nebo přesunutím fokusu na skupinu znaků."
         characters: "Znaky: {spelled}"
         cannot_title: "{name} nemůže zobrazit znaky"
         cannot_body: "Software nepodporuje znaky Bluetooth. Použijte Wi-Fi tiskárny."
