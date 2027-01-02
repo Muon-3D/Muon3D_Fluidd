@@ -25,6 +25,7 @@
 </template>
 
 <script lang="ts">
+import { watchSyncEffect } from 'vue'
 import { stopOnLanding } from '@/directives/stop-on-landing'
 import stopPress, { type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue } from 'vue-property-decorator'
@@ -32,6 +33,25 @@ import StopOctagon from './StopOctagon.vue'
 
 @Component({ components: { StopOctagon }, directives: { stopOnLanding, stopPress } })
 export default class HeaderStop extends Vue {
+  @Prop({ type: Function }) readonly hideWhen?: () => boolean
+
+  mounted () {
+    // Apply the observer's decision to the reserved button in the same microtask.
+    const button = this.$el as HTMLElement
+    watchSyncEffect(() => {
+      const hidden = !!this.hideWhen?.()
+      button.style.visibility = hidden ? 'hidden' : ''
+      button.toggleAttribute('inert', hidden)
+      if (hidden) {
+        button.setAttribute('tabindex', '-1')
+        button.setAttribute('aria-hidden', 'true')
+      } else {
+        button.removeAttribute('tabindex')
+        button.removeAttribute('aria-hidden')
+      }
+    })
+  }
+
   /** The printer a press goes to now. */
   @Prop({ type: Function, default: () => '' }) readonly nameOf!: () => string
 

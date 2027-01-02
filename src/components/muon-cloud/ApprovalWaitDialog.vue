@@ -72,7 +72,6 @@
 </template>
 
 <script lang="ts">
-import { showStopWhen } from '@/services/control/loading-page'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import { APPROVAL_WINDOW_S, APPROVAL_WORDS, type ApprovalOutcome, type ApprovalWatch } from '@/services/muon-cloud/approval'
 
@@ -114,7 +113,6 @@ export default class ApprovalWaitDialog extends Vue {
   }
 
   created () {
-    showStopWhen(() => this.visible)
     this.watch.pending.then(symbols => {
       if (this.gone || this.result) return
       this.symbols = symbols

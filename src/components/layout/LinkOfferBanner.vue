@@ -13,6 +13,7 @@
       </div>
       <span class="link-offer__actions">
         <app-btn
+          role="button"
           small
           color="primary"
           data-tid="link-offer-link"
@@ -21,6 +22,7 @@
           Link
         </app-btn>
         <app-btn
+          role="button"
           small
           text
           data-tid="link-offer-later"
@@ -41,7 +43,6 @@
 </template>
 
 <script lang="ts">
-import { showStopWhen } from '@/services/control/loading-page'
 import { Component, Mixins } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
@@ -55,10 +56,6 @@ import { dismissLinkOffer, linkOfferDismissed, shouldOfferLink } from '@/service
  */
 @Component({ components: { LinkPrinterDialog } })
 export default class LinkOfferBanner extends Mixins(PrinterEntriesMixin) {
-  created () {
-    showStopWhen(() => this.offered || this.linkDialog)
-  }
-
   /** Counts "Not now" presses, so the line re-reads the browser's stored choice. */
   dismissals = 0
 

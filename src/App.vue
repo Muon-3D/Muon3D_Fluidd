@@ -197,7 +197,6 @@ import { hostPower } from '@/services/system/restart'
 import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
-import UpdateBanner from './components/updates/UpdateBanner.vue'
 import { resetGates } from '@/services/gates/state'
 import { resetDevMode } from '@/services/dev-mode/state'
 import { refusedHere } from '@/services/wifi/panel-only'
@@ -279,7 +278,7 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
     UploadProgress,
     ConnectingScreen,
     UpdatingScreen,
-    UpdateBanner,
+    UpdateBanner: () => import('@/components/updates/UpdateBanner.vue'),
     PrinterOpening,
     BluetoothPairDialog: () => import('@/components/muon-ble/BluetoothPairDialog.vue'),
     ApprovalWaitHost: () => import('@/components/muon-cloud/ApprovalWaitHost.vue'),
@@ -343,7 +342,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   loaderHoldOver = false
 
   created () {
-    watchLoadingPage(() => {
+    watchLoadingPage(this, () => {
       if (this.routerReady && this.$route.name === 'Login') return { slug: activeSlug() ?? undefined, setup: false, loading: false }
       if (!this.routerReady || !this.printerFrame || this.foreignPrinterRoute) {
         return { setup: isSetupPage(this.$route.name), loading: false }

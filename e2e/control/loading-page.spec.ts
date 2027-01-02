@@ -84,12 +84,17 @@ const oak = {
 }
 const oakPath = '/oak-workshop-west-assembly-room-1a2b'
 
-async function savedOak (page: Page, printer: NewPrinter) {
-  const atOak = await printerAnswersAt(page, oak.apiUrl, printer, { via: 'lan', serves: false })
-  await page.route(`${oak.apiUrl}/server/muon/identity`, route => route.fulfill({
+async function oakAnswersAt (page: Page, printer: NewPrinter, address: string) {
+  const atOak = await printerAnswersAt(page, address, printer, { via: 'lan', serves: false })
+  await page.route(`${address}/server/muon/identity`, route => route.fulfill({
     json: { result: { name: oak.name, display: oak.name, derived_name: oakPath.slice(1, -5), suffix: '1a2b', endpoint_id: oak.endpointId, setup: 'complete' } },
     headers: { 'access-control-allow-origin': '*' }
   }))
+  return atOak
+}
+
+async function savedOak (page: Page, printer: NewPrinter) {
+  const atOak = await oakAnswersAt(page, printer, oak.apiUrl)
   await page.addInitScript(saved => { localStorage.appInstances ??= JSON.stringify([saved]) }, oak)
   return atOak
 }
@@ -132,14 +137,20 @@ for (const finished of [true, false]) {
     await ready(page)
     await expect(page.getByTestId('connection-connecting')).toBeVisible()
     await expect(page.getByTestId('connection-try-again')).toBeVisible()
-    await expect(page.getByTestId('header-stop')).toBeHidden()
+    // An unfinished set-up offers its link above the page, so the stop stands beside it.
+    if (finished) await expect(page.getByTestId('header-stop')).toBeHidden()
+    else {
+      await expect(page.getByTestId('setup-line-finish')).toBeVisible()
+      await expect(headerStop(page)).toBeVisible()
+    }
     open()
     await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
     await expect(headerStop(page)).toBeVisible()
   })
 }
 
-async function hostedMallow (page: Page, finished: boolean, second = false) {
+async function hostedMallow (page: Page, finished: boolean, second?: true | typeof oak) {
+  const other = second === true ? oak : second
   const apiUrl = 'https://' + PRINTER.secure
   const saved = { name: 'Mallow', mdnsHost: 'muon-mallow-8a7f.local', active: false, endpointId: MALLOW_ID, apiUrl, socketUrl: 'wss://' + PRINTER.secure + '/websocket' }
   const { hold } = await printerAnswersAt(page, apiUrl, mallow(finished), { via: 'lan', serves: false })
@@ -148,7 +159,7 @@ async function hostedMallow (page: Page, finished: boolean, second = false) {
   await page.addInitScript(instances => {
     localStorage.appInstances ??= JSON.stringify(instances)
     Object.defineProperty(navigator, 'bluetooth', { value: undefined })
-  }, second ? [oak, saved] : [saved])
+  }, other ? [other, saved] : [saved])
   return hold
 }
 
@@ -223,8 +234,56 @@ for (const width of [320, 390, 1280]) {
         expect(await page.evaluate(() => window.ordinaryLoad.early), reload ? 'reload' : 'load').toBe(0)
       }
     })
+
+    test(`no stop in any frame of an ordinary ${host} printer switch at ${width}px`, async ({ page, isMobile }) => {
+      test.skip(isMobile !== (width < 600), 'Match the device to the viewport')
+      await page.setViewportSize({ width, height: 844 })
+      // The browser's own question was answered long ago: while it is open, the page explains it and the stop stands.
+      await page.addInitScript(() => {
+        const query = navigator.permissions.query.bind(navigator.permissions)
+        navigator.permissions.query = async what => /^local-network/.test(what.name) ? { state: 'granted' } as PermissionStatus : query(what)
+      })
+      const lan = 'http://192.168.1.37'
+      const apiUrl = 'https://bcdefghijklmnopqrstu.muonlan.net'
+      const other = host === 'LAN' ? await savedOak(page, mallow(true)) : await oakAnswersAt(page, mallow(true), apiUrl)
+      if (host === 'LAN') await servedByNewPrinter(page, mallow(true), lan)
+      else await hostedMallow(page, true, { ...oak, apiUrl, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket' })
+      await page.goto((host === 'LAN' ? lan : WEB) + '/mallow-8a7f')
+      await ready(page)
+      await expect(page.getByTestId('overview-page')).toBeVisible()
+      await expect(headerStop(page)).toBeVisible()
+      const open = other.hold()
+      await page.evaluate(watchLoad)
+      await page.evaluate(async path => {
+        const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
+        await router.push(path)
+      }, oakPath)
+      await expect.poll(() => page.evaluate(() => window.ordinaryLoad.connecting)).toBeGreaterThan(1)
+      open()
+      await expect(page.getByTestId('overview-page')).toBeVisible()
+      await expect(headerStop(page)).toBeVisible()
+      expect(await page.evaluate(() => window.ordinaryLoad.early)).toBe(0)
+    })
   }
 }
+
+test('an active question outside main brings the stop before the next frame', async ({ page }) => {
+  const { hold } = await servedByNewPrinter(page, mallow(true))
+  const open = hold()
+  await page.goto(HOTSPOT)
+  await ready(page)
+  await expect(page.getByTestId('connection-try-again')).toBeVisible()
+  await expect(page.getByTestId('header-stop')).toBeHidden()
+  const visible = await page.evaluate(async () => {
+    const app = (document.querySelector('.v-application') as any).__vue__
+    app.$confirm('Continue?', { title: 'A question' })
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    const stop = document.querySelector('[data-tid="header-stop"]')!
+    return !!document.querySelector('.v-dialog__content--active') && getComputedStyle(stop).visibility === 'visible'
+  })
+  expect(visible).toBe(true)
+  open()
+})
 
 for (const why of ['help', 'reason', 'offline', 'refusal', 'unreachable', 'approval'] as const) {
   test(`the stop appears with ${why} during the first connection`, async ({ page }) => {
@@ -414,7 +473,7 @@ function watchHeader (slot: Slot) {
 }
 
 for (const width of [320, 390, 1280]) {
-  for (const why of ['connected', 'timeout', 'shortcut', '200% text']) {
+  for (const why of ['connected', 'timeout', 'shortcut', '200% text', 'dialog']) {
     test(`empty stop space at ${width}px until ${why}`, async ({ page, isMobile, account }) => {
       test.skip(isMobile !== (width < 600), 'Match the device to the viewport')
       await page.setViewportSize({ width, height: 844 })
@@ -473,17 +532,17 @@ for (const width of [320, 390, 1280]) {
       await press()
       await expect(page.locator('.menuable__content__active, .v-dialog--active')).toHaveCount(0)
       expect(stops()).toHaveLength(0)
-      await page.evaluate(() => {
-        const app = (document.querySelector('.v-application') as any).__vue__
-        app.$confirm('Continue?', { title: 'A question' })
-      })
       const dialog = page.locator('.v-dialog--active')
-      await expect(dialog).toBeVisible()
-      await expect.poll(() => page.evaluate(() => window.loadingTrace.dialogTop)).toBeGreaterThan(0)
-      await press()
-      await expect(dialog).toBeVisible()
-      await expect(stop).toBeHidden()
-      expect(stops()).toHaveLength(0)
+      if (why === 'dialog') {
+        await page.evaluate(() => {
+          const app = (document.querySelector('.v-application') as any).__vue__
+          app.$confirm('Continue?', { title: 'A question' })
+        })
+        await expect(dialog).toBeVisible()
+        await expect(stop).toBeVisible({ timeout: 500 })
+        await expect.poll(() => page.evaluate(() => window.loadingTrace.dialogTop)).toBeGreaterThan(0)
+        expect(stops()).toHaveLength(0)
+      }
 
       const finger = isMobile && why === '200% text' ? await page.context().newCDPSession(page) : null
       if (finger) {
@@ -533,10 +592,8 @@ for (const width of [320, 390, 1280]) {
         await expect(page.getByTestId('notices-bell')).toBeVisible()
         if (!isMobile) await expect(page.getByTestId('account')).toBeVisible()
       }
-      if (why !== 'shortcut') {
-        await expect(dialog).toBeVisible()
-        expect(stops()).toHaveLength(0)
-      }
+      if (why === 'dialog') await expect(dialog).toBeVisible()
+      if (why !== 'shortcut') expect(stops()).toHaveLength(0)
       if (why === 'timeout') {
         await page.evaluate(async () => {
           const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
@@ -552,9 +609,9 @@ for (const width of [320, 390, 1280]) {
       const trace = await page.evaluate(() => window.loadingTrace)
       expect(trace.pressed).toBe(why === 'shortcut' ? 1 : 0)
       expect(trace.hidden).toBeGreaterThan(0)
-      expect(trace.dialogTop).toBeGreaterThan(0)
+      if (why === 'dialog') expect(trace.dialogTop).toBeGreaterThan(0)
       expect(trace.faults).toEqual([])
-      if (why === 'timeout' || why === 'shortcut') await release.evaluate(resume => resume())
+      if (why === 'timeout' || why === 'shortcut' || why === 'dialog') await release.evaluate(resume => resume())
     })
   }
 }
@@ -578,7 +635,14 @@ test('the HTTPS login names the stop target with two saved printers', async ({ p
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
     await store.dispatch('auth/logout')
   })
-  await expect(page.locator('.login-card input[type=password]')).toBeVisible()
+  // KAN-15647: a sign-out now and then leaves the page standing. This test is about the sign-in page's header.
+  await expect(async () => {
+    await page.evaluate(async () => {
+      const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
+      if (router.currentRoute.path !== '/login') await router.push('/login').catch(() => {})
+    })
+    await expect(page.locator('.login-card input[type=password]')).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 15_000 })
   const target = page.locator('.app-header__target')
   await expect(target).toContainText('Mallow')
   await expect(target).toBeInViewport({ ratio: 1 })

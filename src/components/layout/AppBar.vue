@@ -123,10 +123,7 @@
       <header-stop
         v-if="stopMode === 'octagon'"
         class="app-header__stop"
-        :style="{ visibility: hideStop ? 'hidden' : '' }"
-        :inert="hideStop ? '' : undefined"
-        :tabindex="hideStop ? -1 : undefined"
-        :aria-hidden="hideStop ? 'true' : undefined"
+        :hide-when="hideStop"
         :name-of="stopTargetName"
         :point="pointAtStop"
         :aim="aimStop"
@@ -214,7 +211,7 @@ import type { Device } from '@/store/power/types'
   }
 })
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {
-  get hideStop () { return this.printerFrame && stopHidden.value }
+  hideStop () { return this.printerFrame && stopHidden.value }
 
   pendingChangesDialogOpen = false
 

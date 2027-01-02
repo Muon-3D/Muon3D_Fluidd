@@ -17,7 +17,9 @@ const zlib = require('zlib')
 
 // 672 with KAN-13103 (it was 670): /setup asks who is at its address before a Wi-Fi password goes and before the page moves
 // on, and says what to do at a wrong address. Measured 667.8 KB on a Mac, which is about 670.8 KB on GitHub's machines.
-const SETUP_BUDGET_KB = 672
+// 674 with KAN-15082: the header knows from the first frame whether a printer's page only connects, and the page is watched
+// for anything that asks. Measured 670.1 KB on a Mac, 673 KB on GitHub's machines.
+const SETUP_BUDGET_KB = 674
 const PRINTERS_BUDGET_KB = 740
 const FORBIDDEN = [/monaco/i, /look-viewer/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 

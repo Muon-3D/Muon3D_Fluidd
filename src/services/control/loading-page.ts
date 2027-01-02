@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, watchEffect } from 'vue'
+import { nextTick, onScopeDispose, ref, watch, watchEffect } from 'vue'
 import { nameOnPage, printerOnPage, printerPagesState, unsavedFor } from '@/services/printer-pages'
 import { routedFromSetup, takeSetupPage } from '@/services/muon-setup/page-from-setup'
 
@@ -9,7 +9,6 @@ export function showStop () {
   stopHidden.value = false
 }
 
-/** A banner or dialog can already be visible when another printer starts loading. */
 export function showStopWhen (visible: () => boolean) {
   watchEffect(() => {
     if (stopHidden.value && visible()) showStop()
@@ -35,7 +34,54 @@ function identity (slug: string) {
   }
 }
 
-export function watchLoadingPage (page: () => { slug?: string, setup: boolean, loading: boolean }) {
+function pressable (control: Element) {
+  if (control.closest('.conn-screen__card, .printer-opening, .app-page-header, [hidden], [inert]') ||
+    control.matches(':disabled, input[type=hidden], [aria-disabled=true]')) return false
+  const style = getComputedStyle(control)
+  if (style.visibility === 'hidden' || style.pointerEvents === 'none') return false
+  for (let el: Element | null = control; el; el = el.parentElement) {
+    if (getComputedStyle(el).display === 'none') return false
+  }
+  return true
+}
+
+interface Shell {
+  $el: Element
+  blankedForLanguage: boolean
+  printerFrame: boolean
+}
+
+function watchQuestions (app: Shell) {
+  watch(() => stopHidden.value && !app.blankedForLanguage && app.printerFrame, (hidden, _, cleanup) => {
+    if (!hidden) return
+    let cancelled = false
+    let observer: MutationObserver | undefined
+    cleanup(() => {
+      cancelled = true
+      observer?.disconnect()
+    })
+
+    // Inspect the new page after Vue removes the previous printer's controls.
+    nextTick(() => {
+      if (cancelled) return
+      const root = app.$el
+      const main = root.querySelector('.muon-main')
+      if (!main) return
+      const check = () => {
+        if (root.querySelector('.v-dialog__content--active') ||
+          Array.from(main.querySelectorAll('button, a[href], input, [role=button]')).some(pressable)) showStop()
+      }
+      observer = new MutationObserver(check)
+      const options = { childList: true, subtree: true }
+      observer.observe(root, { ...options, attributeFilter: ['class'] })
+      observer.observe(main, { ...options, attributeFilter: ['hidden', 'disabled', 'style', 'class', 'inert', 'href', 'role', 'type', 'aria-disabled'] })
+      check()
+    })
+  }, { flush: 'sync' })
+}
+
+export function watchLoadingPage (app: Shell, page: () => { slug?: string, setup: boolean, loading: boolean }) {
+  watchQuestions(app)
   const names = new Set<string>()
   const ids = new Set<string>()
   let previous: ReturnType<typeof page> | undefined
