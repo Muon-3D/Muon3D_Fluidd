@@ -59,7 +59,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import LiveMeshMixin from '@/mixins/live-mesh'
+import MaintenanceMixin from '@/mixins/maintenance'
 import ControlTaskFold from '@/components/control/ControlTaskFold.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 import TonePill from '@/components/printers/TonePill.vue'
@@ -73,7 +73,7 @@ import BedSurface from './BedSurface.vue'
  * writes each height on its cell; with no mesh it says the bed is not levelled.
  */
 @Component({ components: { ControlTaskFold, SegPicker, TonePill, MaintenanceTile, MeshMap, BedSurface } })
-export default class BedMeshTile extends Mixins(LiveMeshMixin) {
+export default class BedMeshTile extends Mixins(MaintenanceMixin) {
   get run () {
     return this.meshRun
   }

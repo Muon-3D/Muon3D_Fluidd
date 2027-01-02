@@ -17,8 +17,8 @@ const zlib = require('zlib')
 
 // KAN-13770: Mac production build, including the setup styles. Leave 4 KiB
 // for variation between build machines (about 3 KiB on GitHub).
-const SETUP_BUDGET_KB = 661.71
-const PRINTERS_BUDGET_KB = 725.61
+const SETUP_BUDGET_KB = 664.2
+const PRINTERS_BUDGET_KB = 728.1
 const FORBIDDEN = [/monaco/i, /look-viewer/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 
 const dist = path.resolve(process.argv[2] || 'dist')

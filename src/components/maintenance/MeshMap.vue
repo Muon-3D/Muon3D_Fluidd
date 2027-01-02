@@ -116,7 +116,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
-import LiveMeshMixin from '@/mixins/live-mesh'
+import MaintenanceMixin from '@/mixins/maintenance'
 import { meshValue } from '@/services/maintenance/model'
 import { heatColor, heatAlpha, heatGradient, heatInk, heatScale, signedMm, type HeatScale } from '@/services/maintenance/heatmap'
 import { backRowFirst } from '@/services/machine/orientation'
@@ -127,7 +127,7 @@ import { backRowFirst } from '@/services/machine/orientation'
  * the bed is measured, the grid fills in point by point from Klipper's probe lines.
  */
 @Component({})
-export default class MeshMap extends Mixins(LiveMeshMixin) {
+export default class MeshMap extends Mixins(MaintenanceMixin) {
   /** Write each point's height on its cell. */
   @Prop({ type: Boolean })
   readonly numbers?: boolean

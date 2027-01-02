@@ -56,7 +56,7 @@
 <script lang="ts">
 import { heaterWord, liveHeater } from '@/services/heater'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
-import LiveMeshMixin from '@/mixins/live-mesh'
+import MaintenanceMixin from '@/mixins/maintenance'
 import StageStill from '@/components/printers/StageStill.vue'
 import M1Parts from './M1Parts.vue'
 import { Waits } from '@/globals'
@@ -130,7 +130,7 @@ const PART_STATES = ['printing', 'paused', 'complete', 'cancelled', 'error']
  * one stays as it was last seen, pale (look/clips).
  */
 @Component({ components: { StageStill, M1Parts } })
-export default class M1Live extends Mixins(LiveMeshMixin) {
+export default class M1Live extends Mixins(MaintenanceMixin) {
   @Prop({ type: String, default: 'idle' })
   readonly state!: ThumbState
 
