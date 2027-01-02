@@ -107,7 +107,7 @@ test('a switch to another printer hides the stop while it only connects', async 
   }, oakPath)
   await expect(page.getByTestId('connection-try-again')).toBeVisible()
   await expect(page.getByTestId('header-stop')).toBeHidden()
-  await expect(page.getByTestId('header-stop')).toHaveAttribute('inert', '')
+  await expect(page.getByTestId('header-stop')).toHaveAttribute('inert', /^(inert)?$/)
   open()
   await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
   await expect(headerStop(page)).toBeVisible()
