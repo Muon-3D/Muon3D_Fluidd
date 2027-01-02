@@ -11,6 +11,7 @@
 import { test, expect } from '../../fixtures'
 import type { Page } from '@playwright/test'
 import { usePrinter, PRESETS, type PrinterHandle } from '../printer'
+import { shapeBox } from '../shape-box'
 
 type Json = Record<string, any>
 
@@ -79,7 +80,8 @@ function arrive (printer: PrinterHandle, z: number, base: Json = {}) {
 
 test.describe('Movement', () => {
   test('the page is the v4 tiles, and the bed and notch are drawn to scale from the config', async ({ page, open }) => {
-    await usePrinter(page, idle([150, 100, 10]))
+    // Low (Z 1): the notch is drawn only when the plate is low enough to hit it (KAN-9225).
+    await usePrinter(page, idle([150, 100, 1]))
     await open('/control')
     for (const tid of ['control-move', 'control-heat', 'control-printmode', 'control-filament', 'control-quick']) {
       await expect(page.getByTestId(tid)).toBeVisible()
@@ -87,13 +89,14 @@ test.describe('Movement', () => {
     await expect(page.getByTestId('control-move').getByText('Homed', { exact: true })).toBeVisible()
     const box = await padBox(page)
     expect(Math.abs(box.width / box.height - 1)).toBeLessThan(0.02)
-    const notch = await page.getByTestId('trackpad-notch').boundingBox()
+    // The outline's own geometry, not Playwright's boundingBox(), which a stroked path inflates by about 2 px a side (see shape-box.ts).
+    const notch = await shapeBox(page.getByTestId('trackpad-notch'))
     if (!notch) throw new Error('no notch drawn')
-    // x 75–125 on the Y=0 edge, which is the top (the back) as the jog keys say: Y− is up.
-    expect(Math.abs((notch.x - box.x) / box.width * BED - 75)).toBeLessThan(1)
-    expect(Math.abs(notch.width / box.width * BED - 50)).toBeLessThan(1)
+    // The slicer's outline, x 80.5–119.5 on the Y=0 edge (the top, the back, as the jog keys say: Y− is up), 27.084 mm deep.
+    expect(Math.abs((notch.x - box.x) / box.width * BED - 80.5)).toBeLessThan(1)
+    expect(Math.abs(notch.width / box.width * BED - 39)).toBeLessThan(1)
     expect(Math.abs(notch.y - box.y)).toBeLessThan(1)
-    expect(Math.abs(notch.height / box.height * BED - 34)).toBeLessThan(1)
+    expect(Math.abs(notch.height / box.height * BED - 27.084)).toBeLessThan(1)
     await expect(page.getByRole('button', { name: 'Head back (Y−)' })).toBeVisible()
   })
 

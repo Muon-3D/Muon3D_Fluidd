@@ -18,17 +18,29 @@
     @keydown="onKey"
   >
     <span class="tpad__watermark">MUON3D</span>
-    <template v-if="regions">
-      <span
-        v-for="(r, i) in regions"
-        :key="`notch-${i}`"
-        class="tpad__notch"
-        :style="r.rect"
-        data-tid="trackpad-notch"
+    <template v-if="shapes">
+      <svg
+        class="tpad__shapes"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
         aria-hidden="true"
       >
-        <span v-if="i === 0">notch</span>
-      </span>
+        <path
+          v-for="(s, i) in shapes"
+          :key="`notch-${i}`"
+          class="tpad__notch"
+          :d="s.d"
+          :data-tid="s.notch ? 'trackpad-notch' : 'trackpad-outcrop'"
+          vector-effect="non-scaling-stroke"
+        />
+      </svg>
+      <span
+        v-if="shapes.length && shapes[0].notch"
+        class="tpad__notch-label"
+        :style="{ left: `${shapes[0].centre.x}%`, top: `${shapes[0].centre.y}%` }"
+        data-tid="trackpad-notch-label"
+        aria-hidden="true"
+      >notch</span>
     </template>
     <svg
       v-if="headAt && targetAt"
@@ -66,14 +78,13 @@
 <script lang="ts">
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import PredictedHeadMixin from '@/mixins/predicted-head'
-import { aspectOf, bedToPixel, nudgeTarget, pixelToBed, regionRect, type Bed, type Point, type Rect } from '@/services/control/trackpad'
+import { aspectOf, bedToPixel, nudgeTarget, pixelToBed, type Bed, type Point } from '@/services/control/trackpad'
 import type { NoGoConfig } from '@/services/control/safe-move'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 
 /** Percentages of the trackpad: every drawing scales with it, desktop or phone. */
 const PERCENT = { width: 100, height: 100 }
 const MAX_HEIGHT = 540
-const pct = (r: Rect) => ({ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` })
 
 /** How far a pointer moves before a press becomes a drag, px. */
 const DRAG_SLOP = 6
@@ -97,6 +108,8 @@ export default class ControlTrackpad extends Mixins(PredictedHeadMixin) {
   @Prop({ type: Boolean }) readonly showHead!: boolean
   @Prop({ type: Object, default: null }) readonly target!: Point | null
   @Prop({ default: null }) readonly noGo!: NoGoConfig | null | 'invalid'
+  /** Draw the low notch (false: the plate is too high to hit it). The full-height outcrop is always drawn. */
+  @Prop({ type: Boolean, default: true }) readonly showNotch!: boolean
   @Prop({ type: Boolean }) readonly disabled!: boolean
   @Prop({ type: Boolean }) readonly targetBad!: boolean
   /** The Overview's Trackpad: lifting the pointer sends the one move, so there is no Move here to press. */
@@ -118,10 +131,29 @@ export default class ControlTrackpad extends Mixins(PredictedHeadMixin) {
     return 'The bed, to scale, seen from above. Tap to pick where the head should go, then press Move here; or drag, and the head follows. Arrow keys move the pick.'
   }
 
-  get regions () {
+  /**
+   * The real keep-out outlines (the slicer's rounded notch and curved outcrop),
+   * as SVG paths in percent of the pad. The printer's own no-go rectangle is
+   * a motion limit the planner clamps to; it is not drawn.
+   */
+  get shapes () {
     const noGo = this.noGo
-    if (!noGo || noGo === 'invalid') return null
-    return noGo.regions.map(r => ({ rect: pct(regionRect(r, this.bed, PERCENT)) }))
+    if (!noGo || noGo === 'invalid' || !(noGo.shapes || noGo.fullHeight)) return null
+    const outlines = [
+      ...(this.showNotch ? (noGo.shapes ?? []).map(o => ({ o, notch: true })) : []),
+      ...(noGo.fullHeight ?? []).map(o => ({ o, notch: false }))
+    ]
+    return outlines.map(({ o, notch }) => {
+      const pts = o.map(p => bedToPixel({ x: p[0], y: p[1] }, this.bed, PERCENT))
+      const at = (v: number) => Math.round(v * 100) / 100
+      const xs = pts.map(p => p.x)
+      const ys = pts.map(p => p.y)
+      return {
+        notch,
+        d: `M${pts.map(p => `${at(p.x)} ${at(p.y)}`).join('L')}Z`,
+        centre: { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }
+      }
+    })
   }
 
   /** Where the head is drawn: predicted between reports (services/control/position-predict). */
@@ -272,13 +304,25 @@ export default class ControlTrackpad extends Mixins(PredictedHeadMixin) {
     white-space: nowrap;
   }
 
+  .tpad__shapes {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
   .tpad__notch {
+    fill: color-mix(in srgb, var(--m3d-danger) 22%, transparent);
+    stroke: color-mix(in srgb, var(--m3d-danger) 60%, transparent);
+    stroke-width: 1;
+  }
+
+  .tpad__notch-label {
     position: absolute;
     pointer-events: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--m3d-danger) 30%, transparent) 0 6px, color-mix(in srgb, var(--m3d-danger) 12%, transparent) 6px 12px);
+    transform: translate(-50%, -50%);
     color: var(--m3d-text);
     font-size: 11px;
     font-weight: 600;

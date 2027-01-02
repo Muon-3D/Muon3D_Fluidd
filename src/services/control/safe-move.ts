@@ -25,6 +25,7 @@
  * which send moves directly, are no longer mounted by any page.)
  */
 import Vue from 'vue'
+import { leavesOutline, nearOutline, pathNearOutline, M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z, type Outline } from './notch-shape'
 import { bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
 
 export interface NoGoRegion {
@@ -33,7 +34,22 @@ export interface NoGoRegion {
 }
 
 export interface NoGoConfig {
+  /**
+   * The printer's own no-go rectangles (Klipper's [bed_mesh]): its motion limit.
+   * Always enforced as an extra safety clamp, never drawn.
+   */
   regions: NoGoRegion[]
+  /**
+   * The real keep-out outlines (the slicer's rounded notch and curved outcrop,
+   * m1-keep-out.ts): what Control draws, and also kept out of low down by a
+   * point-in-shape test, not a rectangle.
+   */
+  shapes?: ReadonlyArray<Outline>
+  /**
+   * Outlines that are full height (the slicer's outcrop, D-277/Q20): never
+   * entered at any Z, and a path across one is routed around, not lifted over.
+   */
+  fullHeight?: ReadonlyArray<Outline>
   /** bed_mesh's probe-snapping distance, mm. Not part of the notch. */
   tolerance: number
   /** Notch height: below this toolhead Z the nozzle must not be inside a region. */
@@ -71,6 +87,29 @@ const pair = (value: unknown): [number, number] | null => {
 export const NOTCH_MARGIN_MM = 2
 
 /**
+ * Display only (KAN-9225): does the low notch matter right now? The slicer keeps the nozzle out of the notch
+ * only below its Z ceiling (Z 0..6); planMove and zNudgeRefusal apply the same rule with the same `clear`
+ * height (traverseZ plus the mesh margin). The outcrop is full height and is never judged here. When the
+ * height, its homing, or the ceiling is unknown the notch is shown, as the planner keeps off it then; so it is
+ * while the head is over it, where lowering is refused. This never changes what a move may do.
+ */
+export function notchMatters (
+  noGo: NoGoConfig | null | 'invalid',
+  head: { x: number, y: number, z: number } | null,
+  zHomed: boolean,
+  margin = 0,
+  xyHomed = true
+): boolean {
+  if (!noGo || noGo === 'invalid') return true
+  if (!zHomed || !head || !Number.isFinite(head.z)) return true
+  const clear = noGo.traverseZ + margin
+  if (!Number.isFinite(clear) || head.z < clear) return true
+  return xyHomed && Number.isFinite(head.x) && Number.isFinite(head.y) && overNotch(noGo, head.x, head.y, NOTCH_MARGIN_MM)
+}
+
+const OUTCROP_REFUSAL = 'That spot or path is in the filament cutter’s outcrop area, which the head never enters or crosses, at any height.'
+
+/**
  * The no-go regions from `configfile.settings.bed_mesh`, or null when the
  * printer declares none. Every `no_go_region_N_min/max` pair present is read,
  * whatever its numbering. A region that does not parse (or has only one
@@ -80,8 +119,10 @@ export const NOTCH_MARGIN_MM = 2
  * counts as within it (traverseZ is Infinity: nothing crosses or ends low
  * over a region).
  */
-export function readNoGo (bedMesh: Record<string, unknown> | undefined | null): NoGoConfig | null | 'invalid' {
-  if (!bedMesh) return null
+export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, shapes: ReadonlyArray<Outline> = [], fullHeight: ReadonlyArray<Outline> = [], notchZ = Infinity): NoGoConfig | null | 'invalid' {
+  // Printers with the slicer's outlines (an M1) are enforced with or without Klipper's rectangle: it is only an extra clamp.
+  const outlinesOnly = (): NoGoConfig | null => shapes.length || fullHeight.length ? { regions: [], tolerance: 0, traverseZ: notchZ, ...(shapes.length ? { shapes } : {}), ...(fullHeight.length ? { fullHeight } : {}) } : null
+  if (!bedMesh) return outlinesOnly()
   const numbers = new Set<number>()
   for (const key of Object.keys(bedMesh)) {
     const m = /^no_go_region_(\d+)_(min|max)$/.exec(key)
@@ -97,13 +138,14 @@ export function readNoGo (bedMesh: Record<string, unknown> | undefined | null): 
       max: [Math.max(min[0], max[0]), Math.max(min[1], max[1])]
     })
   }
-  if (!regions.length) return null
+  if (!regions.length) return outlinesOnly()
   const tolerance = Number(bedMesh.no_go_boundary_tolerance ?? 0)
   const rawZ = bedMesh.no_go_traverse_z
   const z = rawZ === null || rawZ === undefined || (typeof rawZ === 'string' && rawZ.trim() === '') ? NaN : Number(rawZ)
-  const traverseZ = Number.isFinite(z) && z > 0 ? z : Infinity
+  // Never below the slicer's notch ceiling (when the outlines are given): Klipper's value can only raise it.
+  const traverseZ = Number.isFinite(z) && z > 0 ? (Number.isFinite(notchZ) ? Math.max(z, notchZ) : z) : Infinity
   if (!Number.isFinite(tolerance) || tolerance < 0) return 'invalid'
-  return { regions, tolerance, traverseZ }
+  return { regions, tolerance, traverseZ, ...(shapes.length ? { shapes } : {}), ...(fullHeight.length ? { fullHeight } : {}) }
 }
 
 /**
@@ -112,13 +154,25 @@ export function readNoGo (bedMesh: Record<string, unknown> | undefined | null): 
  * no settings yet, or, over Bluetooth, settings still the store's defaults while the printer's
  * arrive over HTTP (KAN-9668). One place, so no caller can skip a check.
  */
-export function noGoFromSettings (settings: Record<string, unknown> | undefined | null): NoGoConfig | null | 'invalid' {
+export function noGoFromSettings (settings: Record<string, unknown> | undefined | null, m1 = false): NoGoConfig | null | 'invalid' {
   if (!settings || !Object.keys(settings).length) return 'invalid'
   if (bluetoothSettings.pending) return 'invalid'
-  return readNoGo(settings.bed_mesh as Record<string, unknown> | undefined)
+  const bedMesh = settings.bed_mesh as Record<string, unknown> | undefined
+  // The slicer's outlines apply to an M1 by what the printer is, not by Klipper declaring a rectangle (which is only a clamp).
+  return m1 ? readNoGo(bedMesh, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) : readNoGo(bedMesh)
 }
 const inside = (x: number, y: number, r: NoGoRegion, pad: number) =>
   x >= r.min[0] - pad && x <= r.max[0] + pad && y >= r.min[1] - pad && y <= r.max[1] + pad
+
+/** Is the point over the printer's clamp rectangles or the real outlines (each grown by `pad`)? */
+export function overNotch (noGo: NoGoConfig, x: number, y: number, pad: number): boolean {
+  return noGo.regions.some(r => inside(x, y, r, pad)) || !!noGo.shapes?.some(o => nearOutline([x, y], o, pad))
+}
+
+/** Does the straight path a to b touch the printer's clamp rectangles or the real outlines (each grown by `pad`)? */
+export function pathCrossesNotch (noGo: NoGoConfig, a: [number, number], b: [number, number], pad: number): boolean {
+  return noGo.regions.some(r => segmentHits(a, b, r, pad)) || !!noGo.shapes?.some(o => pathNearOutline(a, b, o, pad))
+}
 
 /** Does the straight segment aâ†’b touch the region grown by `pad`? (Liangâ€“Barsky) */
 export function segmentHits (a: [number, number], b: [number, number], r: NoGoRegion, pad: number): boolean {
@@ -328,6 +382,9 @@ export function planMove (
     const v = [to.x, to.y, to.z][i]
     if (v < limits.min[i] || v > limits.max[i]) return { ok: false, reason: 'That spot is outside the machine.' }
   }
+  // The move is sent rounded to 0.001 mm: the keep-out is judged at the point that is actually sent.
+  const tx = round(to.x)
+  const ty = round(to.y)
   if (noGo === null) return { ok: true, steps: [{ X: round(to.x), Y: round(to.y), Z: round(to.z) }], lifted: false }
   if (!known([from.x, from.y, from.z, margin]) || margin < 0) return { ok: false, reason: 'The head position is not known.' }
   const movesXY = round(to.x) !== round(from.x) || round(to.y) !== round(from.y)
@@ -343,20 +400,33 @@ export function planMove (
   if (!xyHomed) return { ok: false, reason: 'Home X and Y first: until the head’s place is known, Control keeps it off the notch.' }
 
   const pad = NOTCH_MARGIN_MM
+  const full = noGo.fullHeight ?? []
+  if (full.length && movesXY) {
+    // Full height, at any Z: a move may not end in the outcrop or cross it. A head already beside it may leave (it is not trapped).
+    const start: [number, number] = [from.x, from.y]
+    const end: [number, number] = [tx, ty]
+    // A head already in or beside the outcrop that has no way out is told to home: homing is how it gets out.
+    const stuck = full.some(o => nearOutline(start, o, pad))
+    const refusal = { ok: false as const, reason: stuck ? `${OUTCROP_REFUSAL} If the head is stuck there, Home X and Y first.` : OUTCROP_REFUSAL }
+    if (full.some(o => nearOutline(end, o, pad))) return refusal
+    // Per outline: a head in or beside it may only go away from it (closed-set test); otherwise the path must clear it by the margin.
+    const bad = full.some(o => nearOutline(start, o, pad) ? !leavesOutline(start, end, o, pad) : pathNearOutline(start, end, o, pad))
+    if (bad) return refusal
+  }
   if (!zHomed) {
-    const touches = noGo.regions.some(r => inside(to.x, to.y, r, pad) || (movesXY && segmentHits([from.x, from.y], [to.x, to.y], r, pad)))
+    const touches = overNotch(noGo, tx, ty, pad) || (movesXY && pathCrossesNotch(noGo, [from.x, from.y], [tx, ty], pad))
     return touches ? { ok: false, reason: 'Home Z first: until the plate height is known, the head stays off the notch.' } : direct
   }
 
   const clear = noGo.traverseZ + margin
-  if (to.z < clear && noGo.regions.some(r => inside(to.x, to.y, r, pad))) {
+  if (to.z < clear && overNotch(noGo, tx, ty, pad)) {
     return { ok: false, reason: Number.isFinite(clear) ? `That spot is over the bed notch. Raise Z to ${round(clear)} mm first.` : 'That spot is over the bed notch, and the printer doesn’t say the notch height (no_go_traverse_z), so the head stays off it.' }
   }
   if (!movesXY) return direct
 
   // A combined move changes Z along the way, so judge it at its lowest point.
   const lowest = Math.min(from.z, to.z)
-  const crosses = noGo.regions.some(r => segmentHits([from.x, from.y], [to.x, to.y], r, pad))
+  const crosses = pathCrossesNotch(noGo, [from.x, from.y], [tx, ty], pad)
   if (lowest >= clear || !crosses) return direct
 
   const over = Math.max(clear, to.z)
@@ -407,8 +477,9 @@ export function zNudgeRefusal (
   if (noGo !== 'invalid' && !xyHomed) return 'Home X and Y first: until the head’s place is known, the nozzle will only be raised.'
   if (noGo === 'invalid') return 'The printer’s notch could not be read, so the nozzle will only be raised. Check [bed_mesh] in printer.cfg.'
   if (![head.x, head.y, head.z, margin].every(Number.isFinite)) return 'The head position is not known.'
+  if (noGo.fullHeight?.some(o => nearOutline([head.x, head.y], o, NOTCH_MARGIN_MM))) return 'The head is over the filament cutter’s outcrop. Move it away before lowering the nozzle.'
   const clear = noGo.traverseZ + margin
-  const over = noGo.regions.some(r => inside(head.x, head.y, r, NOTCH_MARGIN_MM))
+  const over = overNotch(noGo, head.x, head.y, NOTCH_MARGIN_MM)
   if (over && head.z + by < clear) return Number.isFinite(clear) ? `The head is over the bed notch. Move it away, or raise Z to ${round(clear)} mm, before lowering the nozzle.` : 'The head is over the bed notch. Move it away before lowering the nozzle.'
   return ''
 }
