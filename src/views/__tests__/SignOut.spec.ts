@@ -26,7 +26,7 @@ it('keeps a bookmarked sign-out page safe to load and puts other devices in acco
   expect(w.find('[data-tid="sign-out-everywhere"]').exists()).toBe(false)
   expect(w.find('a[href="/account/sessions"]').exists()).toBe(true)
   const header = w.get('header[data-muon-bar=control]')
-  expect(header.get('[data-tid=suite-selector]').text()).toContain('Control')
+  expect(header.get('[data-tid=suite-selector]').text()).toContain('Print')
   await header.get('[data-tid=account]').trigger('click')
   expect(header.get('[data-tid=account-card-name]').text()).toBe('Sample')
   expect(header.get('[data-tid=account-profile]').attributes('href')).toBe('https://accounts.muon3d.com/account')

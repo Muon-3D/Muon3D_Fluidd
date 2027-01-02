@@ -41,7 +41,7 @@ describe('the product button while its file is loading', () => {
   it('takes one early request, opens once, and hands focus back on Escape', async () => {
     const { bar, early, ready } = loading()
     expect(early.attributes('aria-label')).toBe('Muon3D Print: switch product')
-    expect(early.text().replace(/\s+/g, ' ')).toBe('MUON3D Control')
+    expect(early.text().replace(/\s+/g, ' ')).toBe('MUON3D Print')
     await early.trigger('click')
     await early.trigger('click')
     vi.advanceTimersByTime(2999)

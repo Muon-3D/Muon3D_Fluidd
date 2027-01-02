@@ -32,7 +32,7 @@ describe('the pages the console\'s emails open', () => {
     await settle()
     expect(verifyEmail).toHaveBeenCalledWith('t1')
     expect(w.find('header').exists()).toBe(false)
-    expect(w.get('main [aria-label="Muon3D home"]').text()).toBe('Back to Control')
+    expect(w.get('main [aria-label="Muon3D home"]').text()).toBe('Back to Muon3D Print')
     expect(w.find('[data-tid=suite-selector]').exists()).toBe(false)
     expect(tid(w, 'email-link-done').text()).toContain('new@muon3d.com is your Muon3D address now')
   })

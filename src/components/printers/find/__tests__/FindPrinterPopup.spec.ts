@@ -13,7 +13,7 @@ describe('printer discovery popup', () => {
     try {
       const status = wrapper.find('[data-tid="find-status"]')
       expect(wrapper.find('h2').text()).toBe("Don't see your printer?")
-      expect(wrapper.find('.find__intro').text()).toBe('Control looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.')
+      expect(wrapper.find('.find__intro').text()).toBe('Muon3D Print looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.')
       expect(status.attributes('data-phase')).toBe('searching')
       expect(wrapper.find('[data-tid="find-search-again"]').exists()).toBe(false)
 

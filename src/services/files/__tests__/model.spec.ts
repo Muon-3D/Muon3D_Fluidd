@@ -38,8 +38,8 @@ describe('saving', () => {
   })
 
   it('KAN-15342: during a print or a pause, Klipper\'s file is saved now and Control then asks; nothing is promised for later', () => {
-    expect(restartNote('klipper', 'Boxwood', 'printing')).toBe('Save the file now. Control then asks whether to restart Klipper during the print.')
-    expect(restartNote('klipper', 'Boxwood', 'paused')).toBe('Save the file now. Control then asks whether to restart Klipper while the print is paused.')
+    expect(restartNote('klipper', 'Boxwood', 'printing')).toBe('Save the file now. Muon3D Print then asks whether to restart Klipper during the print.')
+    expect(restartNote('klipper', 'Boxwood', 'paused')).toBe('Save the file now. Muon3D Print then asks whether to restart Klipper while the print is paused.')
     for (const state of ['printing', 'paused', 'idle'] as const) expect(restartNote('klipper', 'Boxwood', state)).not.toMatch(/once it's done/)
   })
 

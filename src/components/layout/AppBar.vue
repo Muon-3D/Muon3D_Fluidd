@@ -1136,7 +1136,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   @media (min-width: 960px) {
     .app-header:not(.app-header--phone) {
       :deep(.suite-switcher) {
-        flex: none;
+        flex-shrink: 0;
       }
 
       .app-header__cmd {

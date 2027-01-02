@@ -32,7 +32,7 @@ describe('AccessRequestDialog', () => {
     const wrapper = mount(client)
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(client.request).toHaveBeenCalledWith({ kind: 'join' }, 'Muon3D Fluidd')
+    expect(client.request).toHaveBeenCalledWith({ kind: 'join' }, 'Muon3D Print')
     expect(wrapper.find('[data-tid="access-code"]').text()).toBe('3F9A')
 
     await vi.advanceTimersByTimeAsync(4000)
