@@ -13,8 +13,9 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
-import { cacheModules, isModule } from '../module-cache'
+import { cacheModules, fetchHosted, isModule } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
+import { addressMode } from './address-fallback'
 import { lna } from '../fakes/lna'
 import { securePrinter } from '../fakes/secure-printer'
 import { useAllRoutes } from '../fakes/routes'
@@ -36,7 +37,7 @@ async function hostedPage (page: Page) {
     if (url.pathname !== '/config.json') {
       if (isModule(url.pathname + url.search)) return route.fallback()
       try {
-        const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+        const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
         return await route.fulfill({ response })
       } catch {
         return route.abort().catch(() => {})
@@ -50,8 +51,9 @@ async function hostedPage (page: Page) {
 }
 
 async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], path: string, nearbyDelayMs = 0) {
-  await lna(page, 'granted', NEWT.ip)
-  await useAllRoutes(page, account)
+  const access = await addressMode(page)
+  await lna(page, access, NEWT.ip)
+  await useAllRoutes(page, account, { bluetooth: access !== 'native' })
   // Every http address on the private networks is refused, and counted: the https page must not ask for one.
   const httpAsks: string[] = []
   await page.route(/^http:\/\/(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|[a-z0-9-]+\.local[/:])/i, route => {

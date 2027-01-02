@@ -13,6 +13,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
+import { fetchHosted } from '../module-cache'
 import { allowDirectHttp, expectOnlyWho, lna, lanAsks } from '../fakes/lna'
 import { CONSOLE } from '../fakes/console'
 import { muon3dOutOfReach, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
@@ -36,7 +37,7 @@ const MOCK = `http://localhost:${MOCK_PORT}`
 async function hostedPage (page: Page) {
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']

@@ -11,6 +11,7 @@ import type { Page, WebSocketRoute } from '@playwright/test'
 import NodeSocket from 'ws'
 import { NewPrinter, SETUP, type Ask, type Via } from '../../src/services/muon-setup/__tests__/new-printer'
 import { MALLOW_NEW, useNearbyPrinters } from '../fakes/blePair'
+import { fetchHosted } from '../module-cache'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 
 export { NewPrinter, SETUP }
@@ -135,7 +136,7 @@ export async function printerAnswersAt (page: Page, origin: string, printer = ne
 
 async function serveControl (route: import('@playwright/test').Route, url: URL) {
   try {
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+    const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
     if (url.pathname !== '/config.json') return await route.fulfill({ response })
     const config = await response.json()
     // As the printer serves it: Control is for the printer it came from.
@@ -152,7 +153,7 @@ export async function controlOnTheWeb (page: Page) {
     const url = new URL(route.request().url())
     if (url.pathname.startsWith('/v1/')) return route.fallback()
     try {
-      const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+      const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
       if (url.pathname !== '/config.json') return await route.fulfill({ response })
       const config = await response.json()
       await route.fulfill({ response, json: { ...config, hosted: true, blacklist: [url.hostname, 'localhost', '127.0.0.1'], endpoints: [] } })

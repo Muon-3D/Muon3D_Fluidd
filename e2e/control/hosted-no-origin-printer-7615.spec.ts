@@ -8,6 +8,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
+import { fetchHosted } from '../module-cache'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
 
@@ -20,7 +21,7 @@ const MOCK = `http://localhost:${MOCK_PORT}`
 async function hostedPage (page: Page) {
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), HOSTED_HOST, 'localhost', '127.0.0.1']
