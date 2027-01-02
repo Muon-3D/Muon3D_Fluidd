@@ -179,8 +179,8 @@ app:
         sub: "연결 페이지를 열고 코드를 확인하세요."
         open: "연결 페이지 열기"
         skip: "건너뛰기"
-        failed: "연결 실패. 다시 시도하거나 나중에 Control에서 {name}을 연결하세요."
-        late: "아직 코드가 없습니다. 기다리거나 나중에 Control에서 {name}을 연결하세요."
+        failed: "연결 실패. 다시 시도하거나 나중에 @:(app.product)에서 {name}을 연결하세요."
+        late: "아직 코드가 없습니다. 기다리거나 나중에 @:(app.product)에서 {name}을 연결하세요."
       calibration:
         title: "첫 보정"
         sub: "{name} 화면을 따르세요. 이 페이지는 자동으로 진행됩니다."

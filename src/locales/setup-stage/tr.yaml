@@ -179,8 +179,8 @@ app:
         sub: "Bağlantı sayfasını aç ve kodu karşılaştır."
         open: "Bağlantı sayfasını aç"
         skip: "Atla"
-        failed: "Bağlanamadı. Tekrar dene veya {name} yazıcısını sonra Control’den bağla."
-        late: "Henüz kod yok. Bekle veya {name} yazıcısını sonra Control’den bağla."
+        failed: "Bağlanamadı. Tekrar dene veya {name} yazıcısını sonra @:(app.product)’ten bağla."
+        late: "Henüz kod yok. Bekle veya {name} yazıcısını sonra @:(app.product)’ten bağla."
       calibration:
         title: "İlk kalibrasyon"
         sub: "{name} ekranını izle. Sayfa otomatik ilerler."

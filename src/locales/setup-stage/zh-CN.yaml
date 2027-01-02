@@ -179,8 +179,8 @@ app:
         sub: "打开关联页面，核对此代码。"
         open: "打开关联页面"
         skip: "跳过"
-        failed: "关联未完成。请重试或稍后在 Control 中关联 {name}。"
-        late: "尚无代码。请等待或稍后在 Control 中关联 {name}。"
+        failed: "关联未完成。请重试或稍后在 @:(app.product) 中关联 {name}。"
+        late: "尚无代码。请等待或稍后在 @:(app.product) 中关联 {name}。"
       calibration:
         title: "首次校准"
         sub: "请按 {name} 的屏幕提示操作。此页会自动继续。"

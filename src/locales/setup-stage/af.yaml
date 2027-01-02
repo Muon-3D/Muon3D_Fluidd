@@ -179,8 +179,8 @@ app:
         sub: "Maak die koppelbladsy oop en vergelyk die kode."
         open: "Maak koppelbladsy oop"
         skip: "Slaan oor"
-        failed: "Koppeling het misluk. Probeer weer of koppel {name} later in Control."
-        late: "Nog geen kode nie. Wag of koppel {name} later in Control."
+        failed: "Koppeling het misluk. Probeer weer of koppel {name} later in @:(app.product)."
+        late: "Nog geen kode nie. Wag of koppel {name} later in @:(app.product)."
       calibration:
         title: "Eerste kalibrasie"
         sub: "Volg {name} se skerm. Die bladsy gaan vanself voort."

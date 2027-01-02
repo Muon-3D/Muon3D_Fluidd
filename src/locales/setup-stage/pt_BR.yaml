@@ -179,8 +179,8 @@ app:
         sub: "Abra a página de associação e verifique o código."
         open: "Abrir página"
         skip: "Ignorar"
-        failed: "Falha na associação. Tente de novo ou associe {name} depois no Control."
-        late: "Sem código ainda. Aguarde ou associe {name} depois no Control."
+        failed: "Falha na associação. Tente de novo ou associe {name} depois no @:(app.product)."
+        late: "Sem código ainda. Aguarde ou associe {name} depois no @:(app.product)."
       calibration:
         title: "Primeira calibração"
         sub: "Siga a tela de {name}. A página avança automaticamente."

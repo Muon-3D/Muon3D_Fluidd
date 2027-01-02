@@ -306,6 +306,37 @@ test.describe('from Control on the web', () => {
     expect(stops(printer)).toBe(0)
   })
 
+  for (const [width, height] of [[320, 640], [390, 844], [800, 600], [1280, 800]]) {
+    test(`over a printer's page the Bluetooth window stands below its bar at ${width} px: Close closes it, and the stop is that page's`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      const open = await usePrinter(page, PRESETS.idleHomed())
+      open.state.answers['printer.emergency_stop'] = 'ok'
+      const printer = await newPrinterOverBluetooth(page)
+      await withOwnPrinter(page)
+      await page.goto('/boxwood-367a')
+      await ready(page)
+      await page.getByTestId('printer-switch').click()
+      await page.getByRole('link', { name: 'Look nearby' }).click()
+      await page.getByTestId('switcher-found').locator('.muon-card').click()
+      const sheet = page.getByTestId('ble-setup')
+      await expect(sheet.getByTestId('ble-sas')).toBeVisible()
+      if (process.env.CLOSE_PICTURES) {
+        await page.waitForTimeout(3000)
+        await page.screenshot({ path: `${process.env.CLOSE_PICTURES}/close-${width}.png` })
+      }
+      const bar = (await page.locator('.app-header--stop-space').first().boundingBox())!
+      const close = (await page.getByTestId('ble-setup-close').boundingBox())!
+      expect(close.y).toBeGreaterThanOrEqual(bar.y + bar.height)
+      const frame = (await sheet.boundingBox())!
+      expect(Math.round(frame.y + frame.height)).toBeLessThanOrEqual(height)
+      await page.mouse.click(close.x + close.width / 2, close.y + close.height / 2)
+      await expect(sheet).toBeHidden()
+      expect(open.called('printer.emergency_stop')).toHaveLength(0)
+      expect(stops(printer)).toBe(0)
+      await expect(page).toHaveURL(/boxwood-367a/)
+    })
+  }
+
   // Over the list the window's printer has the key while it is open, not the one Control has open.
   for (const own of [true, false]) {
     test(`Ctrl+Shift+E in the Bluetooth window stops the new printer, ${own ? 'not the app\'s own' : 'with no printer open'}; closed, the key is the page's again`, async ({ page }) => {

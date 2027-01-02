@@ -179,8 +179,8 @@ app:
         sub: "打開關聯頁面，核對此驗證碼。"
         open: "打開關聯頁面"
         skip: "跳過"
-        failed: "關聯未完成。請重試或稍後在 Control 中關聯 {name}。"
-        late: "尚無驗證碼。請等待或稍後在 Control 中關聯 {name}。"
+        failed: "關聯未完成。請重試或稍後在 @:(app.product) 中關聯 {name}。"
+        late: "尚無驗證碼。請等待或稍後在 @:(app.product) 中關聯 {name}。"
       calibration:
         title: "首次校准"
         sub: "請按 {name} 的螢幕提示操作。此頁會自動繼續。"

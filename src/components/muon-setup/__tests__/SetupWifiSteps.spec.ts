@@ -14,6 +14,7 @@ import wrongPassword from '@/services/muon-setup/__tests__/fixtures/state.05-net
 import euNetworks from '@/services/muon-setup/__tests__/fixtures/networks.eu-unit.json'
 import linkCode from '@/services/muon-setup/__tests__/fixtures/state.06-remote-link-code.json'
 import readySelfTest from '@/services/muon-setup/__tests__/fixtures/state.07-ready-self-test.json'
+import completeWithSkips from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
 import pickerOptions from '@/services/muon-setup/__tests__/fixtures/options.picker-eu.json'
 
 import stage from '@/locales/setup-parts/english'
@@ -729,6 +730,20 @@ describe('S6 and S7', () => {
     await tid(wrapper, 'ready-skip-load_filament').trigger('click')
     await flush(wrapper)
     expect(posts).toEqual([['ready', { action: 'skip', item: 'load_filament' }, undefined]])
+  })
+
+  it.each([
+    ['skipped', 'Its first calibration is still to do. Its screen offers it.'],
+    ['done', 'is ready for its first print.']
+  ] as const)('the last page says one thing: with the first calibration %s, "%s"', async (status, says) => {
+    setupState.state = copy(completeWithSkips)
+    setupState.state!.steps.ready.status = status as never
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    const page = (wrapper.vm as any).page
+    expect([page.screen, page.sub]).toEqual(['ready', says])
+    expect(wrapper.text()).toContain(says)
+    expect(['is ready for its first print.', 'still to do'].filter(words => wrapper.text().includes(words))).toHaveLength(1)
   })
 
   it("follows the printer's screen when it is in charge", async () => {

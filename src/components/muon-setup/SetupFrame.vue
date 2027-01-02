@@ -243,7 +243,7 @@ export default class SetupFrame extends Vue {
     if (!shell || !viewport) return this.revealField()
     shell.style.setProperty('--window-height', viewport.height + 'px')
     shell.style.setProperty('--window-top', viewport.offsetTop + 'px')
-    shell.classList.toggle('short-window', viewport.height < 430)
+    shell.classList.toggle('short-window', (shell.getBoundingClientRect().height || viewport.height) < 430)
     this.revealField()
   }
 
@@ -374,8 +374,10 @@ html.setup-open, html.setup-open body {
 html.setup-open .v-application--wrap { min-height: 100dvh; }
 .setup-shell {
   position: fixed;
-  inset: var(--window-top, 0px) 0 auto;
-  height: min(100dvh, var(--window-height, 100dvh));
+  /* --bar: what stays above the window (BluetoothSetupDialog.vue). A keyboard can have moved part of it out of sight. */
+  --under: max(0px, var(--bar, 0px) - var(--window-top, 0px));
+  inset: calc(var(--window-top, 0px) + var(--under)) 0 auto;
+  height: calc(min(100dvh, var(--window-height, 100dvh)) - var(--under));
   overscroll-behavior: none;
   overflow: auto;
   display: flex;

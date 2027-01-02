@@ -179,8 +179,8 @@ app:
         sub: "Otevřete stránku propojení a ověřte kód."
         open: "Otevřít stránku"
         skip: "Přeskočit"
-        failed: "Propojení selhalo. Opakujte nebo propojte {name} později v Control."
-        late: "Kód zatím chybí. Počkejte nebo propojte {name} později v Control."
+        failed: "Propojení selhalo. Opakujte nebo propojte {name} později v @:(app.product)."
+        late: "Kód zatím chybí. Počkejte nebo propojte {name} později v @:(app.product)."
       calibration:
         title: "První kalibrace"
         sub: "Řiďte se displejem {name}. Stránka sama pokračuje."

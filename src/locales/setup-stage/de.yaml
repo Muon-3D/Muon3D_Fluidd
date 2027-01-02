@@ -179,8 +179,8 @@ app:
         sub: "Öffne die Verknüpfungsseite und vergleiche den Code."
         open: "Seite öffnen"
         skip: "Überspringen"
-        failed: "Verknüpfung fehlgeschlagen. Versuch es erneut oder verknüpfe {name} später in Control."
-        late: "Noch kein Code. Warte oder verknüpfe {name} später in Control."
+        failed: "Verknüpfung fehlgeschlagen. Versuch es erneut oder verknüpfe {name} später in @:(app.product)."
+        late: "Noch kein Code. Warte oder verknüpfe {name} später in @:(app.product)."
       calibration:
         title: "Erste Kalibrierung"
         sub: "Folge dem Display von {name}. Hier geht es automatisch weiter."

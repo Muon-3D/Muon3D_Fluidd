@@ -179,8 +179,8 @@ app:
         sub: "Otwórz stronę łączenia i porównaj kod."
         open: "Otwórz stronę"
         skip: "Pomiń"
-        failed: "Nie udało się połączyć. Ponów lub połącz {name} później w Control."
-        late: "Brak kodu. Poczekaj lub połącz {name} później w Control."
+        failed: "Nie udało się połączyć. Ponów lub połącz {name} później w @:(app.product)."
+        late: "Brak kodu. Poczekaj lub połącz {name} później w @:(app.product)."
       calibration:
         title: "Pierwsza kalibracja"
         sub: "Wykonaj instrukcje na ekranie {name}. Strona sama przejdzie dalej."

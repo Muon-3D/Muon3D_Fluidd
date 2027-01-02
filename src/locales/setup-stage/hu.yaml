@@ -179,8 +179,8 @@ app:
         sub: "Nyisd meg a kapcsolási oldalt és ellenőrizd a kódot."
         open: "Oldal megnyitása"
         skip: "Kihagyás"
-        failed: "Sikertelen kapcsolás. Próbáld újra vagy kapcsold hozzá később a Controlban: {name}."
-        late: "Még nincs kód. Várj vagy kapcsold hozzá később a Controlban: {name}."
+        failed: "Sikertelen kapcsolás. Próbáld újra vagy kapcsold hozzá később a @:(app.product)ben: {name}."
+        late: "Még nincs kód. Várj vagy kapcsold hozzá később a @:(app.product)ben: {name}."
       calibration:
         title: "Első kalibrálás"
         sub: "Kövesd {name} kijelzőjét. Az oldal magától továbblép."

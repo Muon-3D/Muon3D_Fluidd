@@ -179,8 +179,8 @@ app:
         sub: "Abre la página de vinculación y comprueba el código."
         open: "Abrir la página"
         skip: "Omitir"
-        failed: "Error al vincular. Reintenta o vincula {name} luego desde Control."
-        late: "Aún no hay código. Espera o vincula {name} luego desde Control."
+        failed: "Error al vincular. Reintenta o vincula {name} luego desde @:(app.product)."
+        late: "Aún no hay código. Espera o vincula {name} luego desde @:(app.product)."
       calibration:
         title: "Primera calibración"
         sub: "Sigue la pantalla de {name}. Esta página avanzará sola."

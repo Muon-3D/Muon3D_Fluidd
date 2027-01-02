@@ -14,13 +14,17 @@ afterEach(() => {
   history.replaceState(null, '', '/')
 })
 
-async function landing (token = 'expired', canUsePasskeys = true) {
+async function landing (token = 'expired', canUsePasskeys = true, calls?: string) {
   const state = new AccountsFake()
   state.accounts.push({ ...remembered(1), verified: true, password: '', passkeys: [], twoStep: false })
   state.limits['POST /v1/auth/magic-link/resend'] = { remaining: 0, retry_after_s: 90 }
   vi.stubGlobal('PublicKeyCredential', canUsePasskeys ? class {} : undefined)
   const push = vi.fn()
-  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => answer(state, path, init)))
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    const response = await answer(state, path, init)
+    // What the server's own client list calls this product.
+    return calls && path.endsWith('/magic-link/info') ? new Response(JSON.stringify({ ...await response.json(), client_name: calls }), response) : response
+  }))
   history.replaceState(null, '', '/link#token=' + token + '&continue=' + encodeURIComponent(target))
   const page = mount(Link as unknown as ComponentOptions<Vue>, { mocks: { $router: { push } }, stubs: ['ArtPanel'] })
   await settle()
@@ -39,6 +43,16 @@ it('the masked landing uses the done scene and waits for Continue before redeemi
     expect(page.get('h1').text()).toBe("You're signed in to Muon3D Print")
     expect(state.seen).toContain('POST /v1/auth/magic-link/redeem')
     expect(page.find('.product__name').exists()).toBe(false)
+  } finally { page.destroy() }
+})
+
+it('names this product itself, whatever older name the server still sends', async () => {
+  const { page } = await landing('good', true, 'Muon3D Fluidd')
+  try {
+    expect(page.html()).not.toContain('Fluidd')
+    await button(page, 'Continue').trigger('click')
+    await settle()
+    expect(page.get('h1').text()).toBe("You're signed in to Muon3D Print")
   } finally { page.destroy() }
 })
 

@@ -179,8 +179,8 @@ app:
         sub: "連携ページを開き、コードが一致するか確認します。"
         open: "連携ページを開く"
         skip: "スキップ"
-        failed: "連携に失敗しました。再試行するか後で Control から {name} を連携します。"
-        late: "コード待ちです。待つか後で Control から {name} を連携します。"
+        failed: "連携に失敗しました。再試行するか後で @:(app.product) から {name} を連携します。"
+        late: "コード待ちです。待つか後で @:(app.product) から {name} を連携します。"
       calibration:
         title: "初回調整"
         sub: "{name} の画面に従います。このページは自動で進みます。"

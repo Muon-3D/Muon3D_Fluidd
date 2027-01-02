@@ -179,8 +179,8 @@ app:
         sub: "Odpri stran za povezavo in preveri kodo."
         open: "Odpri stran"
         skip: "Preskoči"
-        failed: "Povezava ni uspela. Poskusi znova ali poveži {name} pozneje v Control."
-        late: "Kode še ni. Počakaj ali poveži {name} pozneje v Control."
+        failed: "Povezava ni uspela. Poskusi znova ali poveži {name} pozneje v @:(app.product)."
+        late: "Kode še ni. Počakaj ali poveži {name} pozneje v @:(app.product)."
       calibration:
         title: "Prva kalibracija"
         sub: "Sledi zaslonu na {name}. Stran nadaljuje sama."

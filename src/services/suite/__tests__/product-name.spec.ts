@@ -12,6 +12,8 @@ import list from '../muon-products.json'
 
 const root = resolve(__dirname, '../../../..')
 const OLD = /\b(Control|CONTROL|Fluidd)\b/
+/** In a language file the name can carry an ending (Controlban, Control에서). Controlla and Controleren are words of their own. */
+const WITH_ENDING = /\bControl(?![a-z]*(?:la|er|eer|eren|e)\b)/
 
 /** Whole files that may say it. */
 const FILES: Record<string, string> = {
@@ -114,10 +116,10 @@ describe('the product name', () => {
   })
 
   it('no language file says the earlier name: they name the product as @:(app.product)', () => {
-    const locales = Object.entries(import.meta.glob<object>('@/locales/*.yaml', { import: 'default', eager: true }))
-    expect(locales.length).toBeGreaterThan(20)
+    const locales = Object.entries(import.meta.glob<object>('@/locales/**/*.yaml', { import: 'default', eager: true }))
+    expect(locales.length).toBeGreaterThan(40)
     const stray = locales.flatMap(([path, words]) => leaves(words)
-      .filter(text => OLD.test(text) || text.includes('Muon3D Print'))
+      .filter(text => OLD.test(text) || WITH_ENDING.test(text) || text.includes('Muon3D Print'))
       .map(text => `${path}: ${text}`))
       // app.product itself: plugins/i18n.ts writes it into the English words.
       .filter(text => text !== '/src/locales/en.yaml: Muon3D Print')

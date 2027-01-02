@@ -33,7 +33,7 @@ const joined: State = { step: 2, view: 'joined', title: 'joined.title', sub: 'jo
 const update: State = { step: 3, view: 'pass', display: 'name', title: 'update.title', sub: 'update.sub', main: ['update.install', 'updating'], quiet: ['update.later', 'account'] }
 const link: State = { step: 4, view: 'account', title: 'link.title', sub: 'link.sub', main: ['link.open', 'ready'], quiet: ['link.skip', 'ready'] }
 const press: State = { step: 4, view: 'knob', title: 'press.title', sub: 'press.sub', arrow: 'press', main: ['press.done', 'ready'] }
-const ready: State = { step: 5, view: 'ready', title: 'name', sub: 'done.ready', note: 'done.checks_left', main: ['done.print', 'start'], quiet: ['done.look', 'start'] }
+const ready: State = { step: 5, view: 'ready', title: 'name', sub: 'done.ready', main: ['done.print', 'start'], quiet: ['done.look', 'start'] }
 
 export const states: Record<string, State> = {
   start: { step: 0, view: 'find', title: 'start.title', sub: 'start.sub', main: ['start.search', 'searching'], quiet: ['start.own_wifi', 'nobt'] },
@@ -90,6 +90,7 @@ export const states: Record<string, State> = {
   waiting: { ...press, main: undefined, note: 'press.waiting' },
   press_late: { ...press, main: undefined, note: 'press.late' },
   ready,
+  ready_later: { ...ready, sub: 'done.checks_left' },
   calibrated: { ...ready, note: undefined },
   back_to_wifi: { ...ready, note: 'done.back_to_wifi' },
   online: { step: 3, view: 'joined', display: 'idle', line: 1, title: 'not_set_up.title', sub: 'not_set_up.sub', main: ['not_set_up.finish', 'named'], quiet: ['not_set_up.not_now', 'start'] },

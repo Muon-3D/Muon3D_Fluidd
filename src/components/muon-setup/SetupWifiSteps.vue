@@ -457,12 +457,6 @@
         </template>
         <template v-else-if="screen === 'S8' || screen === 'S10'">
           <div
-            v-if="checksLeft"
-            class="note"
-          >
-            {{ word('done.checks_left') }}
-          </div>
-          <div
             v-if="!overBluetooth && network.ssid && screen === 'S8'"
             class="note"
             data-tid="setup-back-to-wifi"
@@ -769,7 +763,7 @@ export default class SetupWifiSteps extends Vue {
       case 'S7': return show('calibration', 'hot', 4, this.word('calibration.title'), this.word('calibration.sub'))
       case 'S7f': return show('finishing', 'dark', 4, this.word('finishing.title'), this.finishFailed ? '' : this.word('finishing.sub'), 'setup-finishing')
       case 'S8':
-      case 'S10': return show('ready', 'ready', 5, this.name, this.word('done.ready'))
+      case 'S10': return show('ready', 'ready', 5, this.name, this.word(this.checksLeft ? 'done.checks_left' : 'done.ready'))
       default: return this.elsewhere
         ? show('elsewhere', 'region', 2, this.word('elsewhere.title'), this.word('elsewhere.body', { device: this.deviceName }), 'setup-elsewhere')
         : show('panel', 'region', 2, this.word('at_printer.title'), this.word('at_printer.body'))

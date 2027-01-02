@@ -757,6 +757,8 @@ export default class BluetoothSetupDialog extends Vue {
 </script>
 
 <style scoped>
+/* On a printer's page that page's bar stays on top, with its stop: the window starts below it. */
+body:has(.app-header--stop-space) .ble-setup { --bar: var(--muon-bar-height, 64px); }
 .ble-setup {
   position: fixed;
   overflow: auto;
