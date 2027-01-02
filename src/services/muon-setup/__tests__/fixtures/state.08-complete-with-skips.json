@@ -104,11 +104,6 @@
       "status": "skipped",
       "items": [
         {
-          "id": "transport_clips",
-          "status": "done",
-          "error": null
-        },
-        {
           "id": "self_test",
           "status": "pending",
           "error": null

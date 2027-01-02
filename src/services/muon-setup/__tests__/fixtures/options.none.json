@@ -31,14 +31,6 @@
     "version": 1,
     "items": [
       {
-        "id": "transport_clips",
-        "kind": "confirm",
-        "required": true,
-        "title_key": "setup.ready.transport_clips.title",
-        "body_key": "setup.ready.transport_clips.body",
-        "image": "transport_clips.webp"
-      },
-      {
         "id": "self_test",
         "kind": "macro",
         "required": true,

@@ -110,11 +110,6 @@
       "status": "pending",
       "items": [
         {
-          "id": "transport_clips",
-          "status": "pending",
-          "error": null
-        },
-        {
           "id": "self_test",
           "status": "pending",
           "error": null
