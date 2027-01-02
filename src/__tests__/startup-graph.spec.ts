@@ -88,7 +88,7 @@ describe('KAN-15204: what is not part of the first page', () => {
     'src/services/maintenance/health.ts',
     'src/services/timelapse/model.ts',
     'src/services/console/settings.ts',
-    'src/services/settings/general-page.ts',
+    'src/services/settings/general-page.ts'
   ])('%s is fetched when it is used', file => {
     expect(existsSync(join(ROOT, file))).toBe(true)
     expect(files.has(file)).toBe(false)
