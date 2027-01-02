@@ -183,9 +183,10 @@ function localHint (route: LocalRoute, e: DirectoryEntry, ble: RouteMenuFacts['b
     case 'secure': return 'Connects on your network, in this tab'
     case 'page':
       if (lnaSupported()) return 'Connects on your network, in this tab'
-      if (e.cloud?.online && !bluetoothReason(ble)) return 'Needs its secure address. Use the cloud or Bluetooth'
-      // The entry is greyed out: its line says what does work from here.
-      return i18n.t(e.cloud ? 'app.connect.other_ways_linked' : 'app.connect.other_ways').toString()
+      // The entry is greyed out: its line names what does work from here, and nothing else (KAN-13772).
+      if (e.cloud?.online) return `Needs its secure address. Use the cloud${bluetoothReason(ble) ? '' : ' or Bluetooth'}`
+      if (!bluetoothReason(ble)) return 'Needs its secure address. Use Bluetooth'
+      return i18n.t(idOf(e) && printerLinkState(e) === 'link' ? 'app.connect.other_ways' : 'app.connect.other_ways_linked').toString()
     case 'lan': return e.host ?? ''
     case 'none': return route.reason
   }
@@ -1504,8 +1505,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (why === 'blocked') return LOCAL_ACCESS_BLOCKED
         if (why === 'rebinding') return REBINDING_LINE
         if (why === 'weak') return weakLine(e.name)
-        if (why === 'elsewhere') return unsupported ? cantReachLine(e.name) : NOT_ON_YOUR_NETWORK
-        return "Couldn't connect locally."
+        // Not asked is not away: a browser without this way can't know where the printer is.
+        return why === 'elsewhere' && !unsupported ? NOT_ON_YOUR_NETWORK : "Couldn't connect locally."
       }
       if (picked) {
         if (await late()) return true

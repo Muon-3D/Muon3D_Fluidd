@@ -463,7 +463,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     default: label = 'Connecting'
   }
   // Safari and Firefox reach nothing unencrypted from this page: opening helps only a printer with a secure address (KAN-13772).
-  const opensHere = e.unasked !== 'unknown' || !!e.beside?.secureName || (e.saved ?? []).some(s => /^https:/i.test(s.apiUrl))
+  const opensHere = e.unasked !== 'unknown' || !!e.beside?.secureName || !!e.beside?.wt || (e.saved ?? []).some(s => /^https:/i.test(s.apiUrl))
   let detail: string
   const waits = state === 'new' && e.section !== 'found'
   if (stale) {

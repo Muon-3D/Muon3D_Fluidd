@@ -101,7 +101,7 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
   })
 
   it.each([
-    ['unsupported', "Couldn't reach Boxwood from this browser."],
+    ['unsupported', "Couldn't connect locally."],
     ['unreachable', "Couldn't find Boxwood on this network. Tried 192.168.137.178."]
   ] as const)('a remembered address with no listing, %s', async (why, line) => {
     const c = component()
@@ -117,10 +117,11 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     expect(c.connectCloud).not.toHaveBeenCalled()
   })
 
-  it('only suggests cloud and Bluetooth together when both are available', () => {
+  it('names exactly the ways that work from here', () => {
     const c = component()
     const e = { ...entry(null), host: '192.168.1.20' }
-    const unlinked = { ...e, cloud: undefined }
+    const unlinked = { ...e, cloud: undefined, linkedTo: 'none' } as DirectoryEntry
+    const row = { printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'], access: 'locked' as const }
     const before = nearbyState.support
     try {
       nearbyState.support = 'unsupported'
@@ -128,10 +129,16 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
         disabled: true,
         hint: 'Link it to your Muon3D account, use the Muon3D app, or open this page in Chrome on a computer.'
       })
-      expect(action(c, e).hint).toBe('Use the Muon3D app, or open this page in Chrome on a computer.')
+      expect(action(c, e).hint).toBe('Needs its secure address. Use the cloud')
+      const offline = { ...e, cloud: { ...e.cloud!, online: false } }
+      const noLink = 'Use the Muon3D app, or open this page in Chrome on a computer.'
+      expect(action(c, offline).hint).toBe(noLink)
+      // Somebody else's, or a printer whose key nobody knows: linking is not offered, so it is not advised.
+      expect(action(c, { ...unlinked, beside: row }).hint).toBe(noLink)
+      expect(action(c, { ...unlinked, endpointId: null }).hint).toBe(noLink)
       nearbyState.support = 'supported'
-      expect(action(c, unlinked).hint).not.toContain('Use the cloud')
-      expect(action(c, { ...e, cloud: { ...e.cloud!, online: false } }).hint).not.toContain('Use the cloud')
+      expect(action(c, unlinked).hint).toBe('Needs its secure address. Use Bluetooth')
+      expect(action(c, offline).hint).toBe('Needs its secure address. Use Bluetooth')
       expect(action(c, e).hint).toBe('Needs its secure address. Use the cloud or Bluetooth')
       vi.stubGlobal('navigator', { userAgent: 'Chrome/150.0' })
       expect(action(c, unlinked)).toMatchObject({ disabled: false, hint: 'Connects on your network, in this tab' })

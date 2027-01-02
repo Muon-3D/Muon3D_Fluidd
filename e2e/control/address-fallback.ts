@@ -48,7 +48,7 @@ export async function expectBoxwoodFallback (page: Page, way: 'local' | 'auto' |
   } else {
     await expect(page.getByTestId('route-choice-cloud')).toHaveText('Over the cloud')
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
-    if (way === 'remembered') await expect(line).toHaveText(`Couldn't reach ${ROUTE_PRINTER.name} from this browser.`)
+    if (way === 'remembered') await expect(line).toHaveText("Couldn't connect locally.")
     else {
       await expect(line).toContainText("router may be blocking the printer's secure address (DNS rebinding protection)")
       await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")

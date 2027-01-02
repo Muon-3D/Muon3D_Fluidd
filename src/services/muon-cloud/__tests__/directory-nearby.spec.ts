@@ -211,6 +211,10 @@ it('KAN-14760: a saved printer still says to open it while the browser has not b
   const secure = { ...saved(BOXWOOD), apiUrl: 'https://aaaaaaaaaaaaaaaaaaaa.muonlan.net' }
   const [named] = listing({ saved: [secure], lanAccess: 'unknown' }).groups[0].tiles
   expect(rowDetail(named, false)).toBe("This browser can't check · Open it to connect")
+  // With no name, the printer's own encrypted way opens it as well (KAN-9628).
+  const row = { printerId: BOXWOOD, name: 'Boxwood', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], wt: { port: 4434, cert_hashes: ['aa'] } }
+  const [wt] = listing({ saved: [saved(BOXWOOD)], cloudNearby: [row], lanAccess: 'unknown' }).groups[0].tiles
+  expect(rowDetail(wt, false)).toContain('Open it to connect')
   expect(rowDetail(tile('denied'), false)).toBe('Local access blocked')
 })
 
