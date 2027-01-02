@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, watch } from 'vue'
+import { onScopeDispose, ref, watchEffect } from 'vue'
 import { nameOnPage, printerOnPage, printerPagesState, unsavedFor } from '@/services/printer-pages'
 import { routedFromSetup, takeSetupPage } from '@/services/muon-setup/page-from-setup'
 
@@ -7,6 +7,13 @@ export const stopHidden = ref(false)
 
 export function showStop () {
   stopHidden.value = false
+}
+
+/** A banner or dialog can already be visible when another printer starts loading. */
+export function showStopWhen (visible: () => boolean) {
+  watchEffect(() => {
+    if (stopHidden.value && visible()) showStop()
+  })
 }
 
 function identity (slug: string) {
@@ -31,6 +38,7 @@ function identity (slug: string) {
 export function watchLoadingPage (page: () => { slug?: string, setup: boolean, loading: boolean }) {
   const names = new Set<string>()
   const ids = new Set<string>()
+  let previous: ReturnType<typeof page> | undefined
   let known = false
   let fromSetup = takeSetupPage()
   let deadline = 0
@@ -40,15 +48,16 @@ export function watchLoadingPage (page: () => { slug?: string, setup: boolean, l
     if (Date.now() >= deadline) showStop()
   }
 
-  watch(() => {
-    const current = page()
-    return { ...current, printer: current.slug && identity(current.slug) }
-  }, ({ slug, printer, loading }, previous) => {
-    if (!slug || !printer) return
+  watchEffect(() => {
+    const last = previous
+    previous = page()
+    const { slug, loading } = previous
+    if (!slug) return
+    const printer = identity(slug)
     // Only navigation starts another wait. Discovery can add names and ids at any time.
-    const different = slug !== previous?.slug && known && printer.known &&
+    const different = slug !== last?.slug && known && printer.known &&
       !printer.names.some(name => names.has(name)) && !(printer.id && ids.has(printer.id))
-    const hide = loading && !fromSetup && !previous?.setup && !routedFromSetup(slug)
+    const hide = loading && !fromSetup && !last?.setup && !routedFromSetup(slug)
     if (!names.size || different) {
       names.clear()
       ids.clear()
@@ -63,7 +72,7 @@ export function watchLoadingPage (page: () => { slug?: string, setup: boolean, l
     if (!hide) showStop()
     fromSetup = false
     checkTime()
-  }, { immediate: true })
+  })
 
   document.addEventListener('visibilitychange', checkTime)
   onScopeDispose(() => {

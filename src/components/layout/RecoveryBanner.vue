@@ -50,6 +50,7 @@
 </template>
 
 <script lang="ts">
+import { showStopWhen } from '@/services/control/loading-page'
 import { Component, Vue } from 'vue-property-decorator'
 import { recoveryController, recoveryState } from '@/services/recovery/controller'
 import { bannerText, canRunAction, VIEWER_NOTE, type RecoveryPhase } from '@/services/recovery/model'
@@ -62,6 +63,10 @@ import { bannerText, canRunAction, VIEWER_NOTE, type RecoveryPhase } from '@/ser
  */
 @Component({})
 export default class RecoveryBanner extends Vue {
+  created () {
+    showStopWhen(() => this.visible)
+  }
+
   busy = false
   readonly viewerNote = VIEWER_NOTE
 

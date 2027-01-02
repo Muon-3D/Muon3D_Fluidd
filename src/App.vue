@@ -348,7 +348,9 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (!this.routerReady || !this.printerFrame || this.foreignPrinterRoute) {
         return { setup: isSetupPage(this.$route.name), loading: false }
       }
-      const waiting = !this.deletionCloudView && this.otherPrinterRoute
+      // Overview loads its contents separately, after the route and socket are ready.
+      const waiting = !this.deletionCloudView && (this.otherPrinterRoute || this.connection.screen === 'connecting' ||
+        (this.connection.page && this.$route.name === 'Overview' && this.authenticated && !this.connection.banner))
       return { slug: this.$route.params.printer, setup: false, loading: stopState.phase === 'idle' && (this.blankedForLanguage || waiting) }
     })
 

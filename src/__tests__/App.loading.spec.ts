@@ -5,7 +5,18 @@ import { RouterLinkStub, shallowMount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Vue, { nextTick } from 'vue'
 import App from '@/App.vue'
+import OverviewRoute from '@/components/foreign/OverviewRoute.vue'
+import ConnectingScreen from '@/components/layout/ConnectingScreen.vue'
+import RecoveryBanner from '@/components/layout/RecoveryBanner.vue'
+import LinkOfferBanner from '@/components/layout/LinkOfferBanner.vue'
+import ApprovalWaitHost from '@/components/muon-cloud/ApprovalWaitHost.vue'
+import ApprovalWaitDialog from '@/components/muon-cloud/ApprovalWaitDialog.vue'
+import { recoveryState } from '@/services/recovery/controller'
+import { activationState } from '@/services/muon-cloud/activate'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { networkState } from '@/services/connection/network'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
+import { stillTryingLine } from '@/services/muon-cloud/ways-in'
 import { PAGE_AFTER_MS } from '@/services/muon-cloud/secure-tries'
 import PrinterOpening from '@/components/muon-cloud/PrinterOpening.vue'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -20,6 +31,15 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { moveToNormalPage, openOwnPage } from '@/services/muon-setup/arrival'
 import * as stopping from '@/services/control/emergency-stop'
 
+vi.mock('@/services/recovery/nearby-stop', () => ({ nearbyStopOffered: async () => false }))
+vi.mock('@/components/ui/AppDialog.vue', () => ({
+  default: {
+    functional: true,
+    props: { value: Boolean },
+    render: (h: Vue['$createElement'], ctx: import('vue').RenderContext) =>
+      h('div', ctx.props.value ? ctx.scopedSlots.actions?.({}) : [])
+  }
+}))
 vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
 vi.mock('@/services/printer-pages', async original => ({
   ...await original<object>(),
@@ -36,6 +56,11 @@ afterEach(() => {
   stopping.dismissStop()
   stopping.useStopRoutes(null)
   Object.assign(bluetoothWay, { phase: null, key: null })
+  networkState.online = true
+  localSession.refused = null
+  activationState.approval = null
+  Object.assign(recoveryState, { phase: 'idle', incident: null, canControl: false })
+  pages.printerPagesState.reason = null
   pages.printerPagesState.aliases = {}
   pages.printerPagesState.looking = null
   pages.printerPagesState.missing = null
@@ -46,8 +71,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// App's template, creation hook and connection decisions, with just the connecting screen and the routed page drawn.
-function visit ({ onReady = (ready: () => void) => ready(), width = 1280, opening = false } = {}) {
+// App's template and connection decisions with the header, loading screens and their banners.
+function visit ({ onReady = (ready: () => void) => ready(), width = 1280, opening = false, linked = true, pendingOverview = false } = {}) {
   const { render, staticRenderFns, components, created, computed, methods } = (App as any).options
   const route = Vue.observable({ name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' }, meta: { frame: 'printer' } })
   const state = Vue.observable({
@@ -95,7 +120,8 @@ function visit ({ onReady = (ready: () => void) => ready(), width = 1280, openin
     extends: AppBar,
     computed: {
       phone: () => width < 600,
-      printerFrame: () => true,
+      v3: () => true,
+      printerFrame: () => !!route.params.printer,
       sectionContext: () => ({ foreign: false }),
       authenticated: () => true,
       socketConnected: () => true,
@@ -132,13 +158,25 @@ function visit ({ onReady = (ready: () => void) => ready(), width = 1280, openin
     },
     stubs: {
       AppBar: top,
+      CloudAccountMenu: true,
       HeaderStop,
       NoWayLine,
       'v-app-bar': { template: '<header><slot /></header>' },
       'v-app': { template: '<div><slot /></div>' },
       'v-main': { template: '<main><slot /></main>' },
       'v-container': { template: '<div><slot /></div>' },
-      'router-view': { template: '<div data-page />' },
+      'router-view': pendingOverview ? { template: '<div data-pending />' } : { extends: OverviewRoute },
+      Overview: { template: '<div data-page />' },
+      RecoveryBanner: { extends: RecoveryBanner },
+      ApprovalWaitHost: { extends: ApprovalWaitHost },
+      ApprovalWaitDialog,
+      LinkOfferBanner: {
+        extends: LinkOfferBanner,
+        computed: {
+          account: () => ({}),
+          live: () => linked ? undefined : { endpointId: 'hazel', linkedTo: 'none' }
+        }
+      },
       PrinterOpening: { extends: PrinterOpening },
       ConnectingScreen: components.ConnectingScreen
     }
@@ -204,12 +242,13 @@ describe('the printer page and its header', () => {
     expect(stop()).toBe(true)
   })
 
-  it('shows the stop beside Try again even during a background attempt', async () => {
+  it('shows the stop when the opening page explains a delay during a background attempt', async () => {
     const { app, route, stop } = visit({ opening: true })
     await nextTick()
     expect(stop()).toBe(false)
-    pages.printerPagesState.notOpened = { slug: route.params.printer, trying: true, line: 'Opening…', ask: false }
+    pages.printerPagesState.notOpened = { slug: route.params.printer, trying: true, line: stillTryingLine('Hazel'), ask: false }
     await nextTick()
+    expect(app.text()).toContain(stillTryingLine('Hazel'))
     expect(app.find('[data-tid="printer-opening-retry"]').exists()).toBe(true)
     expect(stop()).toBe(true)
     pages.printerPagesState.notOpened = null
@@ -310,17 +349,153 @@ describe('the printer page and its header', () => {
     expect(stop()).toBe(true)
   })
 
-  // As in the browser: the first route is known only after the app is there, and its screens are drawn after the app itself.
-  it('shows the stop as soon as the connecting screen offers Try again', async () => {
-    let ready = () => {}
-    const { app, stop } = visit({ onReady: later => { ready = later } })
+  it.each([320, 390, 1280])('hides the stop throughout an ordinary load and reload at %i px', async width => {
+    for (const opening of [false, true]) {
+      let ready = () => {}
+      const { app, stop, connect } = visit({ width, opening, onReady: later => { ready = later } })
+      await nextTick()
+      ready()
+      await nextTick()
+      if (opening) {
+        expect(app.findComponent(PrinterOpening).exists()).toBe(true)
+        expect(stop()).toBe(false)
+        await connect(false)
+      }
+      expect(app.text()).toContain('Connecting to Hazel')
+      expect(app.find('[data-tid="connection-try-again"]').exists()).toBe(true)
+      expect(app.text()).toContain('Choose another printer')
+      expect(stop()).toBe(false)
+      await connect(true)
+      await nextTick()
+      expect(app.find('[data-page]').exists()).toBe(true)
+      expect(stop()).toBe(true)
+      app.destroy()
+    }
+  })
+
+  it('waits for the contents of Overview after the socket opens', async () => {
+    const { app, stop, connect } = visit({ pendingOverview: true })
+    await connect(true)
     await nextTick()
-    ready()
-    await nextTick()
-    expect(app.find('[data-tid="connection-try-again"]').exists()).toBe(true)
-    expect(app.find('[data-tid="connection-connecting"]').exists()).toBe(true)
+    expect(app.find('[data-pending]').exists()).toBe(true)
+    expect(stop()).toBe(false)
+  })
+
+  it('hides the stop on a switch to another printer while it only connects', async () => {
+    const { app, stop, connect, route } = visit()
+    await connect(true)
     expect(stop()).toBe(true)
+    route.params.printer = 'oak-5678'
+    await connect(false)
+    expect(app.find('[data-tid="connection-try-again"]').exists()).toBe(true)
+    expect(stop()).toBe(false)
+    await connect(true)
+    expect(stop()).toBe(true)
+  })
+
+  it('shows the stop with the help list', async () => {
+    vi.useFakeTimers()
+    const { app, stop } = visit()
     await nextTick()
+    await vi.advanceTimersByTimeAsync(7999)
+    expect(stop()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(app.find('[data-tid="connection-help"]').exists()).toBe(true)
+    expect(stop()).toBe(true)
+  })
+
+  it('shows the stop with No answer yet after the first failed try', async () => {
+    vi.useFakeTimers()
+    const { app, stop } = visit()
+    await nextTick()
+    expect(stop()).toBe(false)
+    const socket = { retryPending: true, nextRetryAt: Date.now() + 2000 }
+    Object.assign(app.findComponent(ConnectingScreen).vm, { $socket: socket })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(app.text()).toContain('No answer yet')
+    expect(stop()).toBe(true)
+    socket.retryPending = false
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(app.text()).not.toContain('No answer yet')
+    expect(stop()).toBe(true)
+  })
+
+  it('shows the stop with the reason line', async () => {
+    const { app, stop } = visit()
+    await nextTick()
+    expect(stop()).toBe(false)
+    pages.printerPagesState.reason = 'The address changed.'
+    await nextTick()
+    expect(app.get('[data-tid="connection-reason"]').text()).toBe('The address changed.')
+    expect(stop()).toBe(true)
+  })
+
+  it('shows the stop when the device goes offline', async () => {
+    const { app, stop } = visit()
+    await nextTick()
+    expect(stop()).toBe(false)
+    networkState.online = false
+    await nextTick()
+    expect(app.find('[data-tid="connection-offline"]').exists()).toBe(true)
+    expect(stop()).toBe(true)
+  })
+
+  it('shows the stop with a refusal while still connecting', async () => {
+    const { app, stop, state } = visit()
+    await nextTick()
+    expect(stop()).toBe(false)
+    localSession.refused = { apiUrl: state.config.apiUrl, printerId: 'hazel' }
+    await nextTick()
+    expect(app.find('[data-tid="access-status"]').exists()).toBe(true)
+    expect(stop()).toBe(true)
+  })
+
+  it('shows the target beside the stop on the printer sign-in page', async () => {
+    stopping.useStopRoutes({
+      connected: () => ({ id: 'hazel', savedName: 'Workshop' }),
+      pagePrinter: () => undefined,
+      whoIsAt: async () => ({ who: 'this' }),
+      ways: () => []
+    })
+    const { app, route, stop } = visit({ width: 320 })
+    await nextTick()
+    Object.assign(route, { path: '/login', name: 'Login', params: {}, meta: {} })
+    await app.setData({ authenticated: false, apiConnected: true })
+    expect(stop()).toBe(true)
+    expect(app.get('[data-tid="header-stop"]').element.previousElementSibling?.textContent?.trim()).toBe('Workshop')
+  })
+
+  it('shows the stop as soon as approval can be cancelled', async () => {
+    const { app, stop } = visit({ opening: true })
+    let pending!: (symbols: string) => void
+    activationState.approval = { pending: new Promise(resolve => { pending = resolve }), outcome: new Promise(() => {}), cancel: vi.fn() }
+    await nextTick()
+    expect(stop()).toBe(false)
+    pending('123456')
+    await Promise.resolve()
+    await nextTick()
+    expect(stop()).toBe(true)
+    await app.get('[data-tid="approval-cancel"]').trigger('click')
+    expect(stop()).toBe(true)
+  })
+
+  it.each(['link', 'recovery'])('keeps the stop when the %s banner stays across a switch', async banner => {
+    const { app, stop, connect, route } = visit({ linked: banner !== 'link' })
+    await connect(true)
+    if (banner === 'recovery') {
+      Object.assign(recoveryState, {
+        phase: 'held',
+        canControl: true,
+        incident: { kind: 'klippy_shutdown', action: 'firmware_restart', holdReason: 'estop', buttonLabel: 'Restart' }
+      })
+    }
+    await nextTick()
+    expect(stop()).toBe(true)
+    route.params.printer = 'oak-5678'
+    await app.setData({ otherPrinterRoute: true })
+    expect(app.findComponent(PrinterOpening).exists()).toBe(true)
+    if (banner === 'recovery') expect(app.text()).toContain('Stopped by the emergency stop')
+    expect(app.find(banner === 'link' ? '[data-tid="link-offer-later"]' : '[data-tid="recovery-restart"]').exists()).toBe(true)
     expect(stop()).toBe(true)
   })
 
@@ -332,7 +507,7 @@ describe('the printer page and its header', () => {
     client.connect('ws://printer/websocket')
     await app.setData({ socketConnecting: false })
     expect(app.find('[data-tid="connection-connecting"]').exists()).toBe(true)
-    expect(stop()).toBe(true)
+    expect(stop()).toBe(false)
   })
 
   it('recognizes a renamed printer by id but starts over for another id at the same address', async () => {
@@ -584,7 +759,10 @@ describe('the printer page and its header', () => {
 
   it('keeps a stop already shown on an unreachable screen when trying again', async () => {
     const { app, stop } = visit()
+    await nextTick()
+    expect(stop()).toBe(false)
     await app.setData({ socketConnecting: false })
+    expect(app.find('[data-tid="connection-unreachable"]').exists()).toBe(true)
     expect(stop()).toBe(true)
     await app.setData({ socketConnecting: true })
     expect(stop()).toBe(true)

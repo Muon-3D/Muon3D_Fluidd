@@ -58,14 +58,9 @@
       class="app-header__end"
       @touchstart.self.prevent
     >
-      <div
-        v-if="phone"
-        class="app-header__actions"
-      >
-        <!-- On a printer, Quick actions take the search icon's place; with none chosen, search stays. -->
-        <quick-actions-menu v-if="showQuickActions" />
+      <div class="app-header__actions">
         <button
-          v-else
+          v-if="phone && !showQuickActions"
           type="button"
           class="app-header__icon"
           :aria-label="searchText"
@@ -74,27 +69,15 @@
         >
           <frame-icon name="search" />
         </button>
-        <cloud-account-menu
-          v-if="!printerFrame"
-          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          :aim-stop="aimStop"
-        />
-        <notices-bell :printer="printerNotices" />
-      </div>
-
-      <div
-        v-else
-        class="app-header__actions"
-      >
         <app-save-config-and-restart-btn
-          v-if="!sectionContext.foreign && socketConnected && klippyReady && authenticated && showSaveConfigAndRestartForPendingChanges"
+          v-if="!phone && !sectionContext.foreign && socketConnected && klippyReady && authenticated && showSaveConfigAndRestartForPendingChanges"
           :loading="hasWait($waits.onSaveConfig)"
           :disabled="saveRestartBlocked"
           @click="saveConfigAndRestart"
         />
 
         <app-upload-and-print-btn
-          v-if="printerFrame && !sectionContext.foreign && authenticated && socketConnected && showUploadAndPrint"
+          v-if="!phone && printerFrame && !sectionContext.foreign && authenticated && socketConnected && showUploadAndPrint"
           :tooltip="uploadTooltip"
           @upload="handleUploadAndPrint"
         />
@@ -102,7 +85,7 @@
         <quick-actions-menu v-if="showQuickActions" />
 
         <v-tooltip
-          v-if="!sectionContext.foreign && printerFrame && authenticated && socketConnected && topNavPowerToggle"
+          v-if="!phone && !sectionContext.foreign && printerFrame && authenticated && socketConnected && topNavPowerToggle"
           bottom
         >
           <template #activator="{ on, attrs }">
@@ -125,6 +108,7 @@
         </v-tooltip>
 
         <cloud-account-menu
+          v-if="!phone || !printerFrame"
           :stop-name-of="stopInAccountMenu ? stopTargetName : null"
           :aim-stop="aimStop"
         />
@@ -132,6 +116,10 @@
         <notices-bell :printer="printerNotices" />
       </div>
 
+      <span
+        v-if="!printerFrame && stopMode === 'octagon'"
+        class="app-header__target"
+      >{{ stopTargetName() }}</span>
       <header-stop
         v-if="stopMode === 'octagon'"
         class="app-header__stop"
@@ -226,7 +214,7 @@ import type { Device } from '@/store/power/types'
   }
 })
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {
-  get hideStop () { return stopHidden.value }
+  get hideStop () { return this.printerFrame && stopHidden.value }
 
   pendingChangesDialogOpen = false
 
@@ -431,10 +419,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
 
     return true
-  }
-
-  get enableKeyboardShortcuts (): boolean {
-    return this.$store.state.config.uiSettings.general.enableKeyboardShortcuts
   }
 
   /** What U's picker takes: the G-code root's own list, as the header's upload button uses. */
@@ -675,11 +659,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  .app-header--phone :deep(.v-toolbar__content) {
-    gap: 6px;
-    padding: 0 8px 0 10px;
-  }
-
   // A phone's bar: the signed-out Sign in + ⋯ account items widened the actions
   // past what the wordmark can sit beside, so every item steps down a size
   // (the wordmark itself keeps its 18px).
@@ -700,10 +679,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       }
     }
 
-    .app-header__icon {
-      width: 36px;
-      height: 36px;
-    }
+    .app-header__icon { height: 36px; }
   }
 
   .app-header--suite.app-header--phone {
@@ -719,10 +695,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
     :deep(.printer-switch--phone .printer-switch__button) {
       overflow: hidden;
-    }
-
-    .app-header__actions {
-      gap: 2px;
     }
 
     .app-header__icon,
@@ -1012,11 +984,20 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     flex: none;
     align-items: center;
     gap: inherit;
+    grid-auto-flow: column;
 
-    .app-header__stop {
-      grid-area: 1 / 2;
-      z-index: 2;
+    .app-header__target {
+      max-width: clamp(68px, 100vw - 300px, 200px);
+      max-height: 44px;
+      overflow: auto;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      font-weight: 600;
     }
+
+    .app-header__stop { z-index: 2; }
+
+    .app-header__stop[inert] { grid-area: 1 / 2; }
 
     // Catch a press above the scrim in the exact cell sized by the hidden button.
     &:has([inert].app-header__stop)::after {

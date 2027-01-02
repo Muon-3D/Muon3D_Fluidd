@@ -410,7 +410,7 @@
 </template>
 
 <script lang="ts">
-import { showStop } from '@/services/control/loading-page'
+import { showStop, showStopWhen } from '@/services/control/loading-page'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import BluetoothWay from './BluetoothWay.vue'
@@ -605,10 +605,8 @@ export default class PrinterOpening extends Vue {
     return this.spinning && !this.offline && !this.listingHelp && this.presence !== 'reconnecting' && !this.offerBluetooth
   }
 
-  @Watch('loading', { immediate: true })
-  @Watch('slug')
-  onLoading () {
-    if (!this.loading) showStop()
+  created () {
+    showStopWhen(() => !this.loading)
   }
 
   beforeDestroy () {

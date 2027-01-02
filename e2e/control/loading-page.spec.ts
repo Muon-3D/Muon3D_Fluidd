@@ -94,7 +94,7 @@ async function savedOak (page: Page, printer: NewPrinter) {
   return atOak
 }
 
-test('a switch shows the stop as soon as the connecting screen offers Try again', async ({ page }) => {
+test('a switch to another printer hides the stop while it only connects', async ({ page }) => {
   const { printer } = await servedByNewPrinter(page, mallow(true))
   const atOak = await savedOak(page, printer)
   await page.goto(HOTSPOT)
@@ -106,7 +106,8 @@ test('a switch shows the stop as soon as the connecting screen offers Try again'
     await router.push(path)
   }, oakPath)
   await expect(page.getByTestId('connection-try-again')).toBeVisible()
-  await expect(headerStop(page)).toBeVisible({ timeout: 1000 })
+  await expect(page.getByTestId('header-stop')).toBeHidden()
+  await expect(page.getByTestId('header-stop')).toHaveAttribute('inert', '')
   open()
   await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
   await expect(headerStop(page)).toBeVisible()
@@ -125,29 +126,34 @@ for (const finished of [true, false]) {
     open()
     await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
     await expect(headerStop(page)).toBeVisible()
-    // A reload offers Try again from the first connecting screen too.
+    // The setup handoff applies only to the first load.
     open = hold()
     await page.reload()
     await ready(page)
     await expect(page.getByTestId('connection-connecting')).toBeVisible()
     await expect(page.getByTestId('connection-try-again')).toBeVisible()
-    await expect(headerStop(page)).toBeVisible({ timeout: 1000 })
+    await expect(page.getByTestId('header-stop')).toBeHidden()
     open()
-    await expect(headerStop(page)).toBeVisible()
     await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
+    await expect(headerStop(page)).toBeVisible()
   })
 }
 
-test('Open printer page from hosted setup keeps the stop during the in-app switch', async ({ page }) => {
+async function hostedMallow (page: Page, finished: boolean, second = false) {
   const apiUrl = 'https://' + PRINTER.secure
   const saved = { name: 'Mallow', mdnsHost: 'muon-mallow-8a7f.local', active: false, endpointId: MALLOW_ID, apiUrl, socketUrl: 'wss://' + PRINTER.secure + '/websocket' }
-  const { hold } = await printerAnswersAt(page, apiUrl, mallow(false), { via: 'lan', serves: false })
+  const { hold } = await printerAnswersAt(page, apiUrl, mallow(finished), { via: 'lan', serves: false })
   await listed(page, { printer_id: MALLOW_ID, name: 'Mallow · 8A7F', local_addrs: [] })
   await controlOnTheWeb(page)
-  await page.addInitScript(instance => {
-    localStorage.appInstances = JSON.stringify([instance])
+  await page.addInitScript(instances => {
+    localStorage.appInstances ??= JSON.stringify(instances)
     Object.defineProperty(navigator, 'bluetooth', { value: undefined })
-  }, saved)
+  }, second ? [oak, saved] : [saved])
+  return hold
+}
+
+test('Open printer page from hosted setup keeps the stop during the in-app switch', async ({ page }) => {
+  const hold = await hostedMallow(page, false)
   const open = hold()
   await page.goto(WEB + '/printers/new/8a7f')
   await ready(page)
@@ -175,7 +181,171 @@ interface Trace {
 }
 
 declare global {
-  interface Window { loadingTrace: Trace }
+  interface Window {
+    loadingTrace: Trace
+    ordinaryLoad: { connecting: number, early: number, ready: number }
+  }
+}
+
+// Installed before the application starts and again by the browser on reload.
+function watchLoad () {
+  const frames = window.ordinaryLoad = { connecting: 0, early: 0, ready: 0 }
+  function frame () {
+    const stop = document.querySelector('[data-tid="header-stop"]')
+    const visible = stop && stop.getClientRects().length && getComputedStyle(stop).visibility === 'visible'
+    if (document.querySelector('[data-tid="connection-connecting"]')) frames.connecting++
+    if (document.querySelector('[data-tid="overview-page"]')) frames.ready++
+    else if (visible) frames.early++
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+}
+
+for (const width of [320, 390, 1280]) {
+  for (const host of ['LAN', 'hosted']) {
+    test(`no stop in any frame before Overview on an ordinary ${host} load and reload at ${width}px`, async ({ page, isMobile }) => {
+      test.skip(isMobile !== (width < 600), 'Match the device to the viewport')
+      await page.setViewportSize({ width, height: 844 })
+      const lan = 'http://192.168.1.37'
+      const hold = host === 'LAN' ? (await servedByNewPrinter(page, mallow(true), lan)).hold : await hostedMallow(page, true)
+      await page.addInitScript(watchLoad)
+      for (const reload of [false, true]) {
+        const open = hold()
+        if (reload) await page.reload({ waitUntil: 'domcontentloaded' })
+        else await page.goto((host === 'LAN' ? lan : WEB) + '/mallow-8a7f', { waitUntil: 'domcontentloaded' })
+        await expect(page.getByTestId('connection-try-again')).toBeAttached({ timeout: 30_000 })
+        await expect.poll(() => page.evaluate(() => window.ordinaryLoad.connecting)).toBeGreaterThan(1)
+        open()
+        await ready(page)
+        await expect(page.getByTestId('overview-page')).toBeVisible()
+        await expect(headerStop(page)).toBeVisible()
+        await expect.poll(() => page.evaluate(() => window.ordinaryLoad.ready)).toBeGreaterThan(0)
+        expect(await page.evaluate(() => window.ordinaryLoad.early), reload ? 'reload' : 'load').toBe(0)
+      }
+    })
+  }
+}
+
+for (const why of ['help', 'reason', 'offline', 'refusal', 'unreachable', 'approval'] as const) {
+  test(`the stop appears with ${why} during the first connection`, async ({ page }) => {
+    const { hold } = await servedByNewPrinter(page, mallow(true))
+    const open = hold()
+    await page.goto(HOTSPOT)
+    await ready(page)
+    await expect(page.getByTestId('connection-try-again')).toBeVisible()
+    await expect(page.getByTestId('header-stop')).toBeHidden()
+    const tid = await page.evaluate(async ({ why, id }) => {
+      switch (why) {
+        case 'reason': {
+          const { printerPagesState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'printer-pages', 'index.ts'].join('/'))
+          printerPagesState.reason = 'The address changed.'
+          return 'connection-reason'
+        }
+        case 'offline':
+          window.dispatchEvent(new Event('offline'))
+          return 'connection-offline'
+        case 'refusal': {
+          const { localSession } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'local-session.ts'].join('/'))
+          const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+          localSession.refused = { apiUrl: store.state.config.apiUrl, printerId: id }
+          return 'access-status'
+        }
+        case 'unreachable': {
+          const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+          await store.dispatch('socket/onSocketConnecting', false)
+          return 'connection-unreachable'
+        }
+        case 'approval': {
+          const { activationState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'activate.ts'].join('/'))
+          activationState.approval = { pending: Promise.resolve('123456'), outcome: new Promise(() => {}), cancel () {} }
+          return 'approval-cancel'
+        }
+        case 'help': return 'connection-help'
+      }
+    }, { why, id: MALLOW_ID })
+    await expect(page.getByTestId(tid)).toBeVisible({ timeout: 10_000 })
+    await expect(headerStop(page)).toBeVisible({ timeout: 500 })
+    open()
+  })
+}
+
+test('the first failed try shows the stop with No answer yet', async ({ page }) => {
+  const { hold } = await servedByNewPrinter(page, mallow(true))
+  const open = hold()
+  await page.goto(HOTSPOT)
+  await ready(page)
+  await expect(page.getByTestId('connection-try-again')).toBeVisible()
+  await expect(page.getByTestId('header-stop')).toBeHidden()
+  await page.evaluate(() => {
+    const app = (document.querySelector('.v-application') as any).__vue__
+    app.$socket.connection.dispatchEvent(new CloseEvent('close', { code: 1006 }))
+  })
+  await expect(page.getByText('No answer yet.', { exact: false })).toBeVisible({ timeout: 1500 })
+  await expect(headerStop(page)).toBeVisible({ timeout: 500 })
+  open()
+  await expect(page.getByTestId('overview-page')).toBeVisible()
+})
+
+function holdOpening (page: Page, bluetooth = false) {
+  // Pause only the opening identity read. The shortcut's independent requests still get real replies.
+  return page.evaluateHandle(async ({ oak, path, bluetooth }) => {
+    const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
+    const { onStopPressed } = await import(/* @vite-ignore */ ['', 'src', 'services', 'print-start', 'interrupt.ts'].join('/'))
+    if (window.loadingTrace) onStopPressed(() => { window.loadingTrace.pressed++ })
+    if (bluetooth) {
+      const { bluetoothWay } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'bluetooth-way.ts'].join('/'))
+      Object.assign(bluetoothWay, { phase: 'connecting', key: oak.endpointId })
+    }
+    let resume!: () => void
+    const held = new Promise<void>(resolve => { resume = resolve })
+    const original = window.fetch
+    window.fetch = async (url, init) => {
+      if (url !== oak.apiUrl + '/server/muon/identity') return original(url, init)
+      window.fetch = original
+      const response = await original(url, { ...init, signal: null })
+      await held
+      return response
+    }
+    await router.push(path)
+    return resume
+  }, { oak, path: oakPath, bluetooth })
+}
+
+for (const why of ['Bluetooth', 'Connect anyway', 'stop advice']) {
+  test(`the stop appears with ${why} while opening a different printer`, async ({ page }) => {
+    const { printer } = await servedByNewPrinter(page, mallow(true))
+    await savedOak(page, printer)
+    await page.goto(HOTSPOT)
+    await ready(page)
+    await expect(headerStop(page)).toBeVisible()
+    const release = await holdOpening(page)
+    await expect(page.getByTestId('printer-opening')).toBeVisible()
+    await expect(page.getByTestId('header-stop')).toBeHidden()
+    if (why === 'Connect anyway') {
+      await page.evaluate(async oak => {
+        const { printerPagesState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'printer-pages', 'index.ts'].join('/'))
+        printerPagesState.notOpened = {
+          slug: location.pathname.slice(1),
+          trying: true,
+          line: 'Opening…',
+          ask: false,
+          action: 'Connect anyway',
+          plain: { id: oak.endpointId, label: oak.name, hosts: [], reach: 'yes', said: null, looking: true, gaveUp: false }
+        }
+      }, oak)
+      await expect(page.getByTestId('printer-opening-anyway')).toBeVisible()
+    } else if (why === 'stop advice') {
+      await page.evaluate(async () => {
+        const { stopRoutes } = await import(/* @vite-ignore */ ['', 'src', 'services', 'control', 'stop-ways.ts'].join('/'))
+        stopRoutes.noWay = () => true
+      })
+      await expect(page.getByTestId('stop-no-way')).toBeVisible({ timeout: 2500 })
+    } else {
+      await expect(page.getByTestId('printer-opening-long')).toBeVisible({ timeout: 7000 })
+    }
+    await expect(headerStop(page)).toBeVisible({ timeout: 500 })
+    await release.evaluate(resume => resume())
+  })
 }
 
 // The real button's box just before switching printers.
@@ -282,28 +452,7 @@ for (const width of [320, 390, 1280]) {
         if (!isMobile) await expect(page.getByTestId('account')).toBeVisible()
       } else if (!isMobile) await expect(page.getByTestId('topbar-more')).toBeVisible()
       await page.evaluate(watchHeader, slot)
-      // Pause only the opening identity read. The shortcut's independent requests still get real replies.
-      const release = await page.evaluateHandle(async ({ oak, path, bluetooth }) => {
-        const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
-        const { onStopPressed } = await import(/* @vite-ignore */ ['', 'src', 'services', 'print-start', 'interrupt.ts'].join('/'))
-        onStopPressed(() => { window.loadingTrace.pressed++ })
-        if (bluetooth) {
-          const { bluetoothWay } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'bluetooth-way.ts'].join('/'))
-          Object.assign(bluetoothWay, { phase: 'connecting', key: oak.endpointId })
-        }
-        let resume!: () => void
-        const held = new Promise<void>(resolve => { resume = resolve })
-        const original = window.fetch
-        window.fetch = async (url, init) => {
-          if (url !== oak.apiUrl + '/server/muon/identity') return original(url, init)
-          window.fetch = original
-          const response = await original(url, { ...init, signal: null })
-          await held
-          return response
-        }
-        await router.push(path)
-        return resume
-      }, { oak, path: oakPath, bluetooth: why === 'timeout' })
+      const release = await holdOpening(page, why === 'timeout')
       const opening = page.getByTestId('printer-opening')
       await expect(opening).toBeVisible()
       await expect(stop).toBeHidden()
@@ -417,4 +566,22 @@ test('a first token refusal asks for sign-in', async ({ page }) => {
   await ready(page)
   await expect(page.getByTestId('connection-unreachable')).toContainText('Mallow asks for a sign-in')
   await expect(headerStop(page)).toBeVisible()
+})
+
+test('the HTTPS login names the stop target with two saved printers', async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 844 })
+  await hostedMallow(page, true, true)
+  await page.goto(WEB + '/mallow-8a7f')
+  await ready(page)
+  await expect(page.getByTestId('overview-page')).toBeVisible()
+  await page.evaluate(async () => {
+    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    await store.dispatch('auth/logout')
+  })
+  await expect(page.locator('.login-card input[type=password]')).toBeVisible()
+  const target = page.locator('.app-header__target')
+  await expect(target).toContainText('Mallow')
+  await expect(target).toBeInViewport({ ratio: 1 })
+  await expect(headerStop(page)).toHaveAccessibleName(/Mallow/)
+  await expect(headerStop(page)).toBeInViewport({ ratio: 1 })
 })
