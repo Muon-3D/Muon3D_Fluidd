@@ -61,11 +61,11 @@
           {{ word('none.' + key) }}
         </li>
       </ul>
-      <ol v-if="state.view === 'hot' && !state.display">
-        <li>{{ word(id === 'nobt' ? 'own_wifi.join_any' : id === 'own_like' ? 'own_wifi.join_like' : 'own_wifi.join') }}</li>
-        <li>{{ word('own_wifi.opens') }}</li>
-        <li>{{ word('own_wifi.stay') }}</li>
-      </ol>
+      <setup-own-wifi
+        v-if="state.view === 'hot' && !state.display"
+        :name="name"
+        :hint="id === 'nobt' ? '' : id === 'own_like' ? '1234' : 'printer-1234'"
+      />
       <div
         v-if="id === 'wifi' || id === 'fixed'"
         class="rows"
@@ -190,6 +190,7 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
+import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import { states } from './states'
 
@@ -201,7 +202,7 @@ const address = () => {
   return Object.keys(states).includes(state) ? state : 'start'
 }
 
-@Component({ components: { SetupFrame } })
+@Component({ components: { SetupFrame, SetupOwnWifi } })
 export default class SetupHarness extends Vue {
   id = address()
   light = query.get('theme') === 'light'

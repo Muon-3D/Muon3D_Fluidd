@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Usar o Wi-Fi da impressora"
         sub: "Este navegador não suporta Bluetooth."
-        join: "Ligue este dispositivo à rede Wi-Fi {ssid} sem palavra-passe."
-        join_any: "Ligue este dispositivo à rede Wi-Fi cujo nome começa por Muon-. Não tem palavra-passe."
-        join_like: "Ligue este dispositivo à rede Wi-Fi cujo nome começa por Muon- e termina em {end}. Não tem palavra-passe."
-        open_at: "A configuração abre automaticamente. Caso contrário, abra"
-        opens: "A configuração abre automaticamente. Caso contrário, abra {address}"
         stay: "Mantenha a ligação mesmo sem internet."
         use_bluetooth: "Pesquisar por Bluetooth"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "O software não suporta caracteres Bluetooth. Use o Wi-Fi da impressora."
         failed_title: "{name} não enviou os caracteres"
         failed_body: "Aproxime-se e tente de novo ou use o Wi-Fi dela."
-      asleep:
-        title: "Rode um pouco o botão"
-        sub: "O ecrã está em repouso. O botão fica de lado, abaixo do ecrã."
-        see: "Já vejo"
-        stays: "Continua escuro"
       mismatch:
         title: "Pode ser outra impressora"
-        sub: "A palavra-passe não foi enviada. Pesquise perto da sua impressora."
-        again: "Pesquisar de novo"
-        look: "Verificar de novo"
+        sub: "A palavra-passe não foi enviada."
+        again: "Tentar novamente com a mesma impressora"
       expired:
         title: "Os caracteres expiraram"
         sub: "Verifique novamente. {name} mostra novos caracteres aqui e no ecrã."

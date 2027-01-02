@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "プリンターの Wi-Fi を使う"
         sub: "このブラウザーでは Bluetooth を使えません。"
-        join: "この端末を Wi-Fi {ssid} に接続します。パスワードは不要です。"
-        join_any: "この端末で、名前が Muon- で始まる Wi-Fi に接続してください。パスワードは不要です。"
-        join_like: "この端末で、名前が Muon- で始まり、末尾が {end} の Wi-Fi に接続してください。パスワードは不要です。"
-        open_at: "設定が自動で開かない場合はこちらを開きます"
-        opens: "設定が自動で開かない場合はこちらを開きます {address}"
         stay: "インターネットなしと表示されても接続を維持してください。"
         use_bluetooth: "Bluetooth で探す"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "ソフトウェアが Bluetooth の文字確認に非対応です。本体の Wi-Fi で設定します。"
         failed_title: "{name} から文字が届きません"
         failed_body: "近くで再試行するか、本体の Wi-Fi を使ってください。"
-      asleep:
-        title: "つまみを少し回す"
-        sub: "画面はスリープ中です。つまみは画面下の側面にあります。"
-        see: "見えました"
-        stays: "まだ暗い"
       mismatch:
         title: "別のプリンターかもしれません"
-        sub: "パスワードは送信していません。お使いのプリンターの近くで再検索してください。"
-        again: "再検索"
-        look: "再確認"
+        sub: "パスワードは送信していません。"
+        again: "同じプリンターで再試行"
       expired:
         title: "文字の期限切れ"
         sub: "再確認すると {name} がここにも本体にも新しい文字を表示します。"

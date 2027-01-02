@@ -6,7 +6,6 @@
     :class="{ light: isLight, wide: characters, ready: view === 'ready', finishing }"
     :style="{ '--panel': panel + 'px' }"
     @focusin="revealField"
-    @click.capture="skip"
     @animationend="arrived"
   >
     <setup-stage
@@ -122,6 +121,8 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { DOUBLE_CLICK_PX } from '@/services/control/card-stop'
+import { dropPressAt } from '@/services/control/second-press'
 import SetupMoving from './SetupMoving.vue'
 import SetupCharacters from './SetupCharacters.vue'
 import type SetupStage from './SetupStage.vue'
@@ -181,7 +182,7 @@ export default class SetupFrame extends Vue {
       this.observer.observe(this.$el.querySelector('.progress')!)
       this.observer.observe(this.$el.querySelector('header span')!)
     }
-    document.addEventListener('keydown', this.key)
+    document.addEventListener('click', this.press, true)
     window.visualViewport?.addEventListener('resize', this.viewport)
     window.visualViewport?.addEventListener('scroll', this.viewport)
     this.viewport()
@@ -225,9 +226,11 @@ export default class SetupFrame extends Vue {
     panel.style.removeProperty('--available-row')
     const rows = panel.querySelector<HTMLElement>('.characters')
     if (rows) {
+      // A long translation can change the contents without resizing the panel.
+      this.observer?.observe(areas[0])
       // Animated glyphs can extend the scroll bounds even when both lines fit.
       // Compare layout boxes, independent of animation and fractional rounding.
-      const fits = () => rows.offsetTop + rows.offsetHeight <= areas[0].clientHeight + 1 &&
+      const fits = () => rows.offsetTop + rows.offsetHeight <= areas[0].clientHeight &&
         areas.slice(1).every(el => el.scrollHeight <= el.clientHeight + 1)
       for (const fit of ['room', 'compact', 'small', 'minimum']) {
         if (fits()) break
@@ -269,36 +272,28 @@ export default class SetupFrame extends Vue {
     this.finishing = false
     this.$nextTick(() => {
       this.measure()
-      const heading = this.$refs.heading as HTMLElement
-      heading?.focus({ preventScroll: true })
+      const target = this.$el.querySelector<HTMLElement>('.muon-setup-steps__join input') ?? this.$refs.heading as HTMLElement
+      target?.focus({ preventScroll: true })
     })
   }
 
-  skip () {
-    (this.$refs.stage as SetupStage | undefined)?.skip?.()
-  }
-
-  key (event: KeyboardEvent) {
-    if (this.suspended || this.$el.closest('[inert]') || event.keyCode === 229 || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
-    if (event.key === 'Escape' && this.closable) {
-      event.preventDefault()
-      this.skip()
-      this.$emit('close')
-    } else if (event.key === 'Enter') {
-      if (event.repeat) return
-      if (event.target instanceof Element && event.target.closest('button, a, textarea, select, [contenteditable]')) return
-      if (event.target instanceof Element && !this.$el.contains(event.target) && event.target !== document.body) return
-      const button = this.$el.querySelector<HTMLElement>('.setup-primary button, .setup-primary a')
-      if (button) {
-        event.preventDefault()
-        button.click()
-      }
+  press (event: MouseEvent) {
+    // The next press can reach a different screen, even after this frame is gone.
+    const target = event.target
+    if (!(target instanceof Element) || (!this.$el.contains(target) && !(this.suspended && target.closest('[data-tid=plain-send]')))) return
+    const control = target.closest('button, a')
+    // The eye stays in place. A second press can always mask the key again.
+    if (event.detail && !control?.matches('.muon-setup-steps__join [aria-pressed]')) {
+      const { clientX: x, clientY: y } = event
+      dropPressAt(control?.getBoundingClientRect() ?? { left: x - DOUBLE_CLICK_PX, right: x + DOUBLE_CLICK_PX, top: y - DOUBLE_CLICK_PX, bottom: y + DOUBLE_CLICK_PX })
     }
+    const stage = this.$refs.stage as SetupStage | undefined
+    stage?.skip?.()
   }
 
   beforeDestroy () {
     this.observer?.disconnect()
-    document.removeEventListener('keydown', this.key)
+    document.removeEventListener('click', this.press, true)
     window.visualViewport?.removeEventListener('resize', this.viewport)
     window.visualViewport?.removeEventListener('scroll', this.viewport)
   }
@@ -588,7 +583,7 @@ export default class SetupFrame extends Vue {
   .setup-frame.wide .progress { top: 52px; }
 }
 .setup-frame.wide main[data-fit] { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-.setup-frame.wide main[data-fit] footer { margin-top: 10px; max-height: none; }
+.setup-frame.wide main[data-fit] footer { margin-top: 10px; max-height: calc(100% - 100px); }
 .setup-frame.wide main[data-fit] .links { margin-top: 6px; }
 .setup-frame.wide main[data-fit] .characters { margin-block: 6px 0; }
 .setup-frame.wide main[data-fit]:not([data-fit="room"]) h1 { font-size: min(1.6875rem, 30px); }
@@ -619,27 +614,29 @@ export default class SetupFrame extends Vue {
   position: absolute;
   inset: 78px 12px auto;
   z-index: 1;
-  max-height: max(44%, calc(100% - 310px));
-  overflow: auto;
+  overflow-wrap: anywhere;
   margin: 0 auto;
   max-width: 660px;
   background: #191c1d;
   color: var(--ink);
-  font-size: min(.9375rem, 20px);
+  font-size: .9375rem;
   line-height: 1.35;
 }
-.setup-frame .setup-moving button { min-height: 40px; padding: 4px 8px; color: var(--accent); white-space: normal; font-size: inherit; }
+.setup-frame .setup-moving button { min-height: 44px; padding: 4px 8px; border-radius: 8px; background: var(--accent); color: var(--on-accent); white-space: normal; font-size: inherit; }
 @media (max-height: 699px) {
-  .setup-frame .setup-moving { top: 62px; padding: 6px 10px; gap: 4px; font-size: min(.9375rem, 18px); }
+  .setup-frame .setup-moving { top: 60px; inset-inline: 6px; padding: 6px; gap: 4px; font-size: .875rem; line-height: 1.15; }
 }
 @media (max-width: 899px), (orientation: portrait) {
+  .setup-frame:has(.setup-moving) { overflow-y: auto; }
   .setup-frame .setup-moving ~ main {
-    max-height: calc(100% - var(--notice));
+    top: max(var(--notice), 100% - var(--panel));
+    bottom: auto;
+    max-height: max(220px, 100% - var(--notice));
   }
   .setup-frame .setup-moving ~ main footer { max-height: min(48vh, max(56px, 100dvh - var(--notice) - 120px)); }
 }
 @media (min-width: 900px) and (orientation: landscape) {
-  .setup-frame .setup-moving { top: 86px; left: 24px; right: max(43vw, 422px); max-height: calc(100% - 164px); }
+  .setup-frame .setup-moving { top: 86px; left: 24px; right: max(43vw, 422px); max-height: calc(100% - 88px); overflow: auto; }
 }
 .setup-frame .copy > :not(.characters), .setup-frame footer { animation: setup-arrive .9s var(--arrival) both; }
 .setup-frame .copy > :nth-child(2) { animation-delay: .07s; }

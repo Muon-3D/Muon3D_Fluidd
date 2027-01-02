@@ -175,6 +175,15 @@ describe('S3 Wi-Fi', () => {
     wrapper.destroy()
   })
 
+  it('keeps the cable address outside the action', async () => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await wrapper.setData({ cable: '192.0.2.1' })
+    expect(wrapper.text()).toContain('Connected by cable · 192.0.2.1')
+    expect(tid(wrapper, 'wifi-cable').text()).toBe('Use this connection')
+    wrapper.destroy()
+  })
+
   it('keeps an unsent key masked through a lost state and a failed rescan', async () => {
     const { client } = fakeClient()
     const wrapper = mount(client)

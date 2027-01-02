@@ -24,7 +24,7 @@ const search: State = { step: 0, view: 'search', title: 'search.title', sub: 'se
 const own: State = { step: 0, view: 'hot', title: 'own_wifi.title', sub: 'own_wifi.sub', quiet: ['own_wifi.use_bluetooth', 'start'] }
 const failed: State = { step: 0, view: 'none', title: 'failed.unreachable_title', sub: 'failed.unreachable', main: ['failed.retry', 'searching'], quiet: ['failed.use_wifi', 'nobt'] }
 const connecting: State = { step: 0, view: 'search', title: 'connecting.title' }
-const compare: State = { step: 1, view: 'code', title: 'compare.title', sub: 'compare.sub', characters: true, main: ['compare.yes', 'wifi'], quiet: ['compare.no', 'codeno'], link: ['compare.dark_link', 'asleep'] }
+const compare: State = { step: 1, view: 'code', title: 'compare.title', sub: 'compare.sub', characters: true, main: ['compare.yes', 'wifi'], quiet: ['compare.no', 'codeno'], link: ['failed.use_wifi', 'nobt'] }
 const gate: State = { step: 1, view: 'code', title: 'gate.ask.title', sub: 'gate.ask.body', bar: 'wait', note: 'gate.ask.left', quiet: ['expired.cancel', 'start'] }
 const wifi: State = { step: 2, view: 'wifi', title: 'wifi.title', line: 0, link: ['region.change', 'pick'] }
 const pass: State = { step: 2, view: 'pass', title: 'ssid', field: 'password', main: ['wifi.join', 'joining'], quiet: ['wifi.other', 'wifi'] }
@@ -49,8 +49,7 @@ export const states: Record<string, State> = {
   code: compare,
   getting: { step: 1, view: 'found', title: 'compare.getting' },
   slow: { step: 1, view: 'found', title: 'compare.getting', sub: 'compare.connecting_slow' },
-  asleep: { step: 1, view: 'knob', title: 'asleep.title', sub: 'asleep.sub', characters: true, arrow: 'turn', main: ['asleep.see', 'code'], quiet: ['asleep.stays', 'nobt'] },
-  codeno: { step: 1, view: 'found', title: 'mismatch.title', sub: 'mismatch.sub', main: ['mismatch.again', 'searching'], quiet: ['mismatch.look', 'code'] },
+  codeno: { step: 1, view: 'found', title: 'mismatch.title', sub: 'mismatch.sub', main: ['mismatch.again', 'searching'], quiet: ['failed.use_wifi', 'nobt'] },
   expired: { ...compare, title: 'expired.title', sub: 'expired.sub', display: 'expired', main: ['expired.again', 'code'], quiet: ['expired.cancel', 'start'], link: undefined },
   gate,
   no_code: { ...failed, title: 'compare.failed_title', sub: 'compare.failed_body' },

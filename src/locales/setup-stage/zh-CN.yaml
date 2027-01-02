@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "使用打印机的 Wi-Fi"
         sub: "此浏览器不支持蓝牙。"
-        join: "用本设备连接 Wi-Fi {ssid}，无需密码。"
-        join_any: "在此设备上连接名称以 Muon- 开头的 Wi-Fi 网络。无需密码。"
-        join_like: "在此设备上连接名称以 Muon- 开头、以 {end} 结尾的 Wi-Fi 网络。无需密码。"
-        open_at: "设置页面会自动打开。否则请打开"
-        opens: "设置页面会自动打开。否则请打开 {address}"
         stay: "即使提示无法上网，也请保持连接。"
         use_bluetooth: "改用蓝牙搜索"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "软件不支持蓝牙字符。请通过打印机的 Wi-Fi 设置。"
         failed_title: "{name} 未发送字符"
         failed_body: "靠近后重试，或使用它的 Wi-Fi。"
-      asleep:
-        title: "轻转旋钮"
-        sub: "屏幕已休眠。旋钮在侧面，位于屏幕下方。"
-        see: "看到了"
-        stays: "仍然黑屏"
       mismatch:
         title: "这可能不是你的打印机"
-        sub: "未发送 Wi-Fi 密码。请靠近自己的打印机重新搜索。"
-        again: "重新搜索"
-        look: "再看一次"
+        sub: "未发送 Wi-Fi 密码。"
+        again: "重试同一台打印机"
       expired:
         title: "字符已过期"
         sub: "再次查看，{name} 会在这里和屏幕上显示新字符。"

@@ -7,7 +7,6 @@
     data-tid="setup-own-wifi"
   >
     <hotspot-steps
-      staged
       :hint="charactersOnly ? end : hint"
       :ssid="charactersOnly ? '' : ssid"
     />

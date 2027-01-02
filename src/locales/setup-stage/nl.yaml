@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Wifi van de printer gebruiken"
         sub: "Deze browser ondersteunt geen Bluetooth."
-        join: "Verbind dit apparaat met wifi {ssid} zonder wachtwoord."
-        join_any: "Verbind dit apparaat met het wifinetwerk waarvan de naam begint met Muon-. Er is geen wachtwoord."
-        join_like: "Verbind dit apparaat met het wifinetwerk waarvan de naam begint met Muon- en eindigt op {end}. Er is geen wachtwoord."
-        open_at: "De installatie opent vanzelf. Zo niet, open dan"
-        opens: "De installatie opent vanzelf. Zo niet, open dan {address}"
         stay: "Blijf verbonden, ook zonder internet."
         use_bluetooth: "Zoeken via Bluetooth"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "De software heeft geen Bluetooth-tekens. Gebruik de wifi van de printer."
         failed_title: "{name} stuurde geen tekens"
         failed_body: "Kom dichterbij en probeer opnieuw of gebruik zijn wifi."
-      asleep:
-        title: "Draai de knop iets"
-        sub: "Het scherm slaapt. De knop zit aan de zijkant onder het scherm."
-        see: "Ik zie ze"
-        stays: "Het blijft donker"
       mismatch:
         title: "Dit is misschien een andere printer"
-        sub: "Je wifiwachtwoord is niet verstuurd. Zoek opnieuw bij je eigen printer."
-        again: "Opnieuw zoeken"
-        look: "Nog eens kijken"
+        sub: "Je wifiwachtwoord is niet verstuurd."
+        again: "Dezelfde printer opnieuw proberen"
       expired:
         title: "Tekens verlopen"
         sub: "Kijk opnieuw. {name} toont hier en op zijn scherm nieuwe tekens."

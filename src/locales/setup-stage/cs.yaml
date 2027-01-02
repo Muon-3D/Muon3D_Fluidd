@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Použít Wi-Fi tiskárny"
         sub: "Prohlížeč nepodporuje Bluetooth."
-        join: "Připojte toto zařízení k Wi-Fi {ssid} bez hesla."
-        join_any: "Připojte toto zařízení k síti Wi-Fi, jejíž název začíná na Muon-. Heslo není potřeba."
-        join_like: "Připojte toto zařízení k síti Wi-Fi, jejíž název začíná na Muon- a končí na {end}. Heslo není potřeba."
-        open_at: "Nastavení se otevře samo. Pokud ne, otevřete"
-        opens: "Nastavení se otevře samo. Pokud ne, otevřete {address}"
         stay: "Zůstaňte připojeni i bez internetu."
         use_bluetooth: "Hledat přes Bluetooth"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "Software nepodporuje znaky Bluetooth. Použijte Wi-Fi tiskárny."
         failed_title: "{name} neposlala znaky"
         failed_body: "Přibližte se a zkuste to znovu nebo použijte její Wi-Fi."
-      asleep:
-        title: "Pootočte knoflíkem"
-        sub: "Displej spí. Knoflík je na boku pod displejem."
-        see: "Vidím je"
-        stays: "Stále tmavý"
       mismatch:
         title: "Možná to není vaše tiskárna"
-        sub: "Heslo Wi-Fi se neodeslalo. Hledejte znovu u své tiskárny."
-        again: "Hledat znovu"
-        look: "Ještě zkontrolovat"
+        sub: "Heslo Wi-Fi se neodeslalo."
+        again: "Zkusit znovu stejnou tiskárnu"
       expired:
         title: "Platnost znaků vypršela"
         sub: "Zkuste to znovu. {name} ukáže nové znaky zde i na displeji."

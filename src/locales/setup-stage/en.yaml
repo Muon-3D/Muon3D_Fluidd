@@ -11,11 +11,6 @@ app:
       own_wifi:
         title: "Use the printer’s own Wi-Fi"
         sub: "This browser can’t use Bluetooth."
-        join: "On this device, join the Wi-Fi network {ssid}. It has no password."
-        join_any: "On this device, join the Wi-Fi network that starts with Muon-. It has no password."
-        join_like: "On this device, join the Wi-Fi network that starts with Muon- and ends with {end}. It has no password."
-        open_at: "Its set-up opens by itself. If it doesn’t, open"
-        opens: "Its set-up opens by itself. If it doesn’t, open {address}."
         stay: "If your device says there is no internet, stay on it."
         use_bluetooth: "Search over Bluetooth instead"
       compare:
@@ -32,8 +27,7 @@ app:
         cannot_body: "Its software has no characters for Bluetooth. Set it up on its own Wi-Fi."
         failed_title: "{name} didn’t send its characters"
         failed_body: "Stay close to it and try again, or set it up on its own Wi-Fi."
-      asleep: {title: "Turn the knob a little", sub: "The screen is asleep. The knob is on the side, under the screen.", see: "I see them", stays: "It stays dark"}
-      mismatch: {title: "This may not be your printer", sub: "Your Wi-Fi password has not been sent. Search again, close to your own printer.", again: "Search again", look: "Look once more"}
+      mismatch: {title: "This may not be your printer", sub: "Your Wi-Fi password has not been sent.", again: "Retry the same printer"}
       expired: {title: "Those characters have expired", sub: "Look again, and {name} shows new ones here and on its screen.", again: "Look again", cancel: "Cancel"}
       gate:
         ask: {title: "Say yes on {name}", body: "Another device began to set {name} up, so {name} asks about this one. Turn its knob to Let it, then press.", left: "Waiting for the answer at the printer. {n} s left."}

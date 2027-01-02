@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "WLAN des Druckers nutzen"
         sub: "Dieser Browser unterstützt kein Bluetooth."
-        join: "Verbinde dieses Gerät mit dem WLAN {ssid} ohne Passwort."
-        join_any: "Verbinde dieses Gerät mit dem WLAN, dessen Name mit Muon- beginnt. Es hat kein Passwort."
-        join_like: "Verbinde dieses Gerät mit dem WLAN, dessen Name mit Muon- beginnt und mit {end} endet. Es hat kein Passwort."
-        open_at: "Die Einrichtung öffnet sich automatisch. Falls nicht, öffne"
-        opens: "Die Einrichtung öffnet sich automatisch. Falls nicht, öffne {address}"
         stay: "Bleib verbunden, auch ohne Internet."
         use_bluetooth: "Über Bluetooth suchen"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "Die Software unterstützt keine Bluetooth-Zeichen. Nutze das WLAN des Druckers."
         failed_title: "{name} hat keine Zeichen gesendet"
         failed_body: "Versuch es in der Nähe erneut oder nutze sein WLAN."
-      asleep:
-        title: "Dreh den Knopf etwas"
-        sub: "Das Display schläft. Der Knopf sitzt seitlich darunter."
-        see: "Ich sehe sie"
-        stays: "Es bleibt dunkel"
       mismatch:
         title: "Vielleicht ist das ein anderer Drucker"
-        sub: "Das WLAN-Passwort wurde nicht gesendet. Suche erneut neben deinem Drucker."
-        again: "Erneut suchen"
-        look: "Noch mal prüfen"
+        sub: "Das WLAN-Passwort wurde nicht gesendet."
+        again: "Denselben Drucker erneut versuchen"
       expired:
         title: "Zeichen abgelaufen"
         sub: "Prüfe erneut. {name} zeigt hier und am Display neue Zeichen."

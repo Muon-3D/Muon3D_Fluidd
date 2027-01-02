@@ -1,21 +1,27 @@
 <template>
-  <div
-    v-show="open"
-    class="ble-setup setup-shell"
-    data-tid="ble-setup"
-    @keydown.esc.stop.prevent="open = false"
-    @keydown.tab="cycle"
+  <v-dialog
+    :value="open"
+    fullscreen
+    persistent
+    no-click-animation
+    :transition="false"
+    @keydown.esc.stop="escape"
   >
-    <setup-stop
-      over-page
-      :button="setUpAlready && stopConnected"
-      :client="stopClient"
-      :lan="lan"
-      :printer-id="differed ? '' : printer.endpointId || ''"
-      :active="open"
-      :name="shortName"
-    />
-    <template v-if="open">
+    <div
+      class="ble-setup setup-shell"
+      data-tid="ble-setup"
+      @keydown.tab="cycle"
+      @click.capture="blockWhileClosing"
+    >
+      <setup-stop
+        over-page
+        :button="setUpAlready && stopConnected"
+        :client="stopClient"
+        :lan="lan"
+        :printer-id="differed ? '' : printer.endpointId || ''"
+        :active="open"
+        :name="shortName"
+      />
       <div
         v-if="phase === 'setup' && client"
         class="walk"
@@ -30,7 +36,7 @@
         <setup-wifi-steps
           :client="client"
           over-bluetooth
-          @close="open = false"
+          @close="close"
           @installing="installing = true"
           @pressed="finish"
         >
@@ -58,7 +64,7 @@
         :busy="asking"
         close-tid="ble-setup-close"
         data-tid="setup-ble-gate"
-        @close="open = false"
+        @close="close"
         @again="compare"
       >
         <template #footer>
@@ -72,16 +78,16 @@
       </setup-gate-card>
       <setup-frame
         v-else
+        ref="frame"
         :view="page.view"
         :screen="page.title"
         :name="shortName"
         :step="phase === 'compare' || phase === 'mismatch' || phase === 'no-code' ? 1 : 0"
         :characters="phase === 'compare' && code || null"
-        :arrow="page.view === 'knob' ? 'turn' : 'none'"
         :waves="page.title === 'search.title'"
         :tid="'setup-ble-' + phase"
         close-tid="ble-setup-close"
-        @close="open = false"
+        @close="close"
       >
         <template #title>
           <span
@@ -125,8 +131,12 @@
           #main
         >
           <button
+            :key="primary.id"
             :data-tid="primary.id"
-            @click="primary.run()"
+            :disabled="primary.id === 'ble-sas-match' && !ready"
+            @pointerdown="pressed = ready ? $event.currentTarget : null"
+            @pointercancel="pressed = null"
+            @click="primary.run($event)"
           >
             {{ word(primary.label) }}
           </button>
@@ -144,25 +154,26 @@
           </button>
         </template>
         <template
-          v-if="phase === 'compare' && code && !asleep"
+          v-if="phase === 'compare' && code"
           #links
         >
-          {{ word('compare.dark_q') }}
+          <span v-if="slow">{{ word('compare.dark_link') }}</span>
           <button
             data-tid="ble-sas-dark"
-            @click="asleep = true"
+            @click="useOtherWay"
           >
-            {{ word('compare.dark_link') }}
+            {{ word('compare.dark_q') }} {{ word('failed.use_wifi') }}
           </button>
         </template>
       </setup-frame>
-    </template>
-  </div>
+    </div>
+  </v-dialog>
 </template>
 
 <script lang="ts">
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import '@/components/muon-setup/stage-words'
+import { DOUBLE_CLICK_MS } from '@/services/control/card-stop'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import type { View } from '@/components/muon-setup/stage'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
@@ -301,10 +312,10 @@ export default class BluetoothSetupDialog extends Vue {
     return normalPageFor({ id: this.printer.endpointId ?? '', suffix: suffixOf(name), apiUrl: '' })
   }
 
-  openPrinterPage () {
+  async openPrinterPage () {
     const page = this.listPage
     if (!page) return
-    this.open = false
+    await this.close()
     this.$router.push(page).catch(() => undefined)
   }
 
@@ -343,10 +354,35 @@ export default class BluetoothSetupDialog extends Vue {
     return setupState.gate
   }
 
-  // The late hint points to the knob without changing either decision under the pointer.
-  asleep = false
+  ready = false
+  pressed: EventTarget | null = null
+
+  comparisonRows () {
+    return (this.$refs.frame as Vue | undefined)?.$el.querySelector('main .characters')
+  }
+
   @Watch('code')
-  wake () { this.asleep = false }
+  async showCode (code: string) {
+    this.ready = false
+    this.pressed = null
+    if (!code) return
+    await this.$nextTick()
+    const rows = this.comparisonRows()
+    if (!rows || rows.querySelectorAll('span').length !== code.length) return
+    // Wait for the last glyph, including its stagger. Reduced motion has no animations.
+    if (rows.getAnimations) {
+      await Promise.allSettled(rows.getAnimations({ subtree: true }).map(animation => animation.finished))
+    } else {
+      const last = rows.querySelector('div:last-child span:last-child')!
+      const style = getComputedStyle(last)
+      if (style.animationName && style.animationName !== 'none') {
+        await new Promise(resolve => last.addEventListener('animationend', resolve, { once: true }))
+      }
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await new Promise(resolve => setTimeout(resolve, DOUBLE_CLICK_MS))
+    if (rows === this.comparisonRows() && this.code === code) this.ready = true
+  }
 
   word (key: string): string {
     return this.$t('app.muon.stage.' + key, { name: this.shortName, ssid: key === 'bluetooth.joined' ? this.joinedWifi : '' }).toString()
@@ -356,9 +392,7 @@ export default class BluetoothSetupDialog extends Vue {
     switch (this.phase) {
       case 'compare':
         if (!this.code) return { view: 'found', title: 'compare.getting', sub: this.slow ? 'compare.connecting_slow' : undefined }
-        return this.asleep
-          ? { view: 'knob', title: 'asleep.title', sub: 'asleep.sub' }
-          : { view: this.slow ? 'knob' : 'code', title: 'compare.title', sub: 'compare.sub' }
+        return { view: 'code', title: 'compare.title', sub: 'compare.sub' }
       case 'mismatch': return { view: 'found', title: 'mismatch.title', sub: 'mismatch.sub', error: true }
       case 'hotspot': return { view: 'hot', title: 'own_wifi.title' }
       case 'no-code': return { view: 'none', title: `compare.${this.noCode}_title`, sub: `compare.${this.noCode}_body`, error: true }
@@ -382,9 +416,7 @@ export default class BluetoothSetupDialog extends Vue {
     switch (this.phase) {
       case 'compare':
         if (!this.code) return null
-        return this.asleep
-          ? { id: 'ble-sas-see', label: 'asleep.see', run: this.wake }
-          : { id: 'ble-sas-match', label: 'compare.yes', run: this.theyMatch }
+        return { id: 'ble-sas-match', label: 'compare.yes', run: this.match }
       case 'mismatch': return { id: 'ble-retry', label: 'mismatch.again', run: this.connect }
       case 'no-code': return { id: 'ble-code-wifi', label: 'failed.use_wifi', run: this.useOtherWay }
       case 'failed':
@@ -405,9 +437,7 @@ export default class BluetoothSetupDialog extends Vue {
       case 'connecting': return { id: 'ble-use-other', label: 'failed.use_wifi', run: this.useOtherWay }
       case 'compare':
         if (!this.code) return null
-        return this.asleep
-          ? { id: 'ble-sas-stays', label: 'asleep.stays', run: this.useOtherWay }
-          : { id: 'ble-sas-mismatch', label: 'compare.no', run: this.theyDiffer }
+        return { id: 'ble-sas-mismatch', label: 'compare.no', run: this.theyDiffer }
       case 'no-code': return this.canRetry ? { id: 'ble-code-again', label: 'failed.retry', run: this.connect } : null
       case 'mismatch': return { id: 'ble-use-wifi', label: 'failed.use_wifi', run: this.useOtherWay }
       case 'failed': return this.failure === 'set-up' || this.failure === 'unsupported' ? null : this.wifi
@@ -416,14 +446,21 @@ export default class BluetoothSetupDialog extends Vue {
     }
   }
 
-  // A switcher or print panel can create a stacking context smaller than the window.
-  mounted () {
-    this.$el.closest('.v-application')?.appendChild(this.$el)
-    this.$el.querySelector('h1')?.focus()
+  blockWhileClosing (event: MouseEvent) {
+    if (this.closing && !(event.target as Element).closest('.setup-stop')) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
+
+  escape () {
+    if (this.phase === 'connecting' || this.phase === 'compare' || this.phase === 'setup' || this.asking) return
+    if (this.phase === 'gate' && (this.gate?.kind === 'wait' || this.gate?.kind === 'ask')) return
+    this.close()
   }
 
   cycle (event: KeyboardEvent) {
-    const controls = Array.from(this.$el.querySelectorAll<HTMLElement>('button:enabled, a[href], input:enabled, select:enabled, [tabindex="0"]'))
+    const controls = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('button:enabled, a[href], input:enabled, select:enabled, [tabindex="0"]'))
       .filter(el => el.offsetWidth && el.tabIndex >= 0)
     const first = controls[0]
     const last = controls[controls.length - 1]
@@ -437,12 +474,7 @@ export default class BluetoothSetupDialog extends Vue {
     return network && network.addresses.length ? network.ssid ?? this.$t('app.muon.stage.bluetooth.network').toString() : null
   }
 
-  created () {
-    this.connect()
-  }
-
   destroyed () {
-    this.$el.remove()
     this.hangUp()
   }
 
@@ -467,19 +499,40 @@ export default class BluetoothSetupDialog extends Vue {
 
   get printerCode () { return setupState.state?.nearby?.code } @Watch('printerCode') onPrinterCode (now?: string) { if (!now && this.phase === 'compare' && this.code.length === 8 && !this.asking) this.compare() }
 
-  @Watch('open')
-  async onOpen (value: boolean) {
-    if (value) return
-    // Closed before anything was set: the printer is as new as it was, and free for the next device.
-    if (setupState.state?.state === 'new') await this.client?.release()
+  private claiming: ReturnType<SetupClient['claimDriver']> | null = null
+  closing = false
+
+  @Watch('open', { immediate: true })
+  onOpen (value: boolean) {
+    if (value) {
+      this.closing = false
+      this.connect()
+    } else if (!this.closing) this.leave()
+  }
+
+  // Some parents remove this dialog as soon as they receive input.
+  async close () {
+    if (this.closing) return
+    await this.leave()
+    this.open = false
+  }
+
+  private async leave () {
+    this.closing = true
+    if (this.claiming) await this.claiming
+    if (this.session && (this.phase === 'hotspot' || setupState.state?.state === 'new')) await this.client?.release()
     await this.hangUp()
   }
 
   /** `redial` carries the undecided clock on; a person's own try starts it again. */
   async connect (redial: boolean | Event = false) {
     if (redial !== true) this.settle = { from: null, pending: false }
-    await this.hangUp()
-    const attempt = ++this.attempt
+    const closing = this.hangUp()
+    const attempt = this.attempt
+    await closing
+    if (attempt !== this.attempt || this.closing) return
+    this.client = null
+    this.reached = false
     this.installing = false
     this.updateRestart = false
     this.phase = 'connecting'
@@ -561,14 +614,16 @@ export default class BluetoothSetupDialog extends Vue {
   /** Claims the set-up, which the printer wants first, and gets the characters its screen then shows. */
   async compare () {
     const { client, session, attempt } = this
-    if (!client || !session || this.asking) return
+    if (!client || !session || this.asking || this.closing) return
     this.asking = true
     this.code = ''
     if (this.phase !== 'gate') this.phase = 'compare'
     this.waits(true)
     try {
-      const claimed = await client.claimDriver().catch(() => null)
-      if (attempt !== this.attempt) return
+      this.claiming = client.claimDriver().catch(() => null)
+      const claimed = await this.claiming
+      if (attempt !== this.attempt || this.closing) return
+      this.claiming = null
       if (!claimed?.ok) {
         this.canRetry = true
         this.phase = setupState.gate ? 'gate' : 'no-code'
@@ -576,7 +631,7 @@ export default class BluetoothSetupDialog extends Vue {
       }
       this.phase = 'compare'
       const compared = await client.compare({ printer: session.printerId, page: session.pageId })
-      if (attempt !== this.attempt) return
+      if (attempt !== this.attempt || this.closing) return
       if (compared.ok) {
         this.code = compared.code
         this.waits(true)
@@ -591,15 +646,19 @@ export default class BluetoothSetupDialog extends Vue {
     }
   }
 
-  /**
-   * The printer's own Wi-Fi, which needs nothing from its screen. This page lets go of the set-up first: nothing was set, so
-   * whichever device goes on there is not asked about.
-   */
   async useOtherWay () {
-    const client = this.client
+    if (this.closing) return
     this.phase = 'hotspot'
-    await client?.release()
-    await this.hangUp()
+    await this.leave()
+    this.closing = false
+  }
+
+  match (event: MouseEvent) {
+    const pressed = this.pressed
+    this.pressed = null
+    if (!this.ready || this.closing || !this.code || this.phase !== 'compare') return
+    if (event.currentTarget !== (event.detail ? pressed : document.activeElement)) return
+    this.theyMatch()
   }
 
   theyMatch () {
@@ -655,6 +714,8 @@ export default class BluetoothSetupDialog extends Vue {
 
   async hangUp () {
     this.attempt++
+    this.code = ''
+    this.claiming = null
     this.asking = false
     this.connected()
     this.waits(false)
@@ -669,8 +730,8 @@ export default class BluetoothSetupDialog extends Vue {
     await session?.close().catch(() => {})
   }
 
-  finish () {
-    this.open = false
+  async finish () {
+    await this.close()
     this.$emit('finished')
   }
 
@@ -686,7 +747,6 @@ export default class BluetoothSetupDialog extends Vue {
 <style scoped>
 .ble-setup {
   position: fixed;
-  z-index: 205;
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--m3d-bg, #07090a);

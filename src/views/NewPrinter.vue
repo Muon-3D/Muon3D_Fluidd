@@ -50,7 +50,6 @@
       </template>
       <template #body>
         <div
-          v-if="!mismatch && (!route || route.kind === 'origin')"
           class="note"
         >
           {{ $t('app.muon.new_printer.footer') }}
@@ -198,7 +197,7 @@
       </setup-wifi-steps>
     </div>
     <bluetooth-setup-dialog
-      v-if="btPrinter"
+      v-if="btOpen && btPrinter"
       v-model="btOpen"
       :printer="btPrinter"
       :lan="wayClient"
@@ -585,7 +584,14 @@ export default class NewPrinter extends Vue {
     return { view: 'find', title: 'start.title', sub: this.route?.kind === 'bluetooth' && !this.mismatch ? 'start.sub' : undefined }
   }
 
-  close () { this.$router.push('/').catch(() => undefined) }
+  private closing = false
+
+  async close () {
+    if (this.closing) return
+    this.closing = true
+    if (this.started && setupState.state?.state === 'new') await this.client.release()
+    await this.$router.push('/').catch(() => { this.closing = false })
+  }
 
   get client (): SetupClient {
     return setupClientFor(this.route)
@@ -783,7 +789,7 @@ export default class NewPrinter extends Vue {
     this.reader = null
     this.lookup?.abort()
     // Left before anything was set: the printer is as new as it was, and free for the next device.
-    if (this.started && setupState.state?.state === 'new') this.client.release()
+    if (!this.closing && this.started && setupState.state?.state === 'new') this.client.release()
   }
 
   destroyed () {

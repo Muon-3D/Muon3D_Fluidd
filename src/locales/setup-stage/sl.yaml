@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Uporabi Wi-Fi tiskalnika"
         sub: "Brskalnik ne podpira Bluetootha."
-        join: "Poveži to napravo z omrežjem {ssid} brez gesla."
-        join_any: "Poveži to napravo z omrežjem Wi-Fi, katerega ime se začne z Muon-. Geslo ni potrebno."
-        join_like: "Poveži to napravo z omrežjem Wi-Fi, katerega ime se začne z Muon- in konča z {end}. Geslo ni potrebno."
-        open_at: "Nastavitev se odpre sama. Če ne, odpri"
-        opens: "Nastavitev se odpre sama. Če ne, odpri {address}"
         stay: "Ostani povezan tudi brez interneta."
         use_bluetooth: "Išči prek Bluetootha"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "Programska oprema ne podpira znakov Bluetooth. Uporabi Wi-Fi tiskalnika."
         failed_title: "{name} ni poslal znakov"
         failed_body: "Približaj se in poskusi znova ali uporabi njegov Wi-Fi."
-      asleep:
-        title: "Rahlo zavrti gumb"
-        sub: "Zaslon spi. Gumb je ob strani pod zaslonom."
-        see: "Vidim jih"
-        stays: "Še vedno je temen"
       mismatch:
         title: "Morda to ni tvoj tiskalnik"
-        sub: "Geslo ni bilo poslano. Išči znova ob svojem tiskalniku."
-        again: "Išči znova"
-        look: "Preveri še enkrat"
+        sub: "Geslo ni bilo poslano."
+        again: "Poskusi znova z istim tiskalnikom"
       expired:
         title: "Znaki so potekli"
         sub: "Preveri znova. {name} pokaže nove znake tu in na zaslonu."

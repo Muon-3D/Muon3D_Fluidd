@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Użyj Wi-Fi drukarki"
         sub: "Ta przeglądarka nie obsługuje Bluetooth."
-        join: "Połącz to urządzenie z Wi-Fi {ssid} bez hasła."
-        join_any: "Połącz to urządzenie z siecią Wi-Fi, której nazwa zaczyna się od Muon-. Hasło nie jest potrzebne."
-        join_like: "Połącz to urządzenie z siecią Wi-Fi, której nazwa zaczyna się od Muon- i kończy na {end}. Hasło nie jest potrzebne."
-        open_at: "Konfiguracja otworzy się sama. Jeśli nie, otwórz"
-        opens: "Konfiguracja otworzy się sama. Jeśli nie, otwórz {address}"
         stay: "Pozostań w sieci nawet bez internetu."
         use_bluetooth: "Szukaj przez Bluetooth"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "Oprogramowanie nie obsługuje znaków Bluetooth. Użyj Wi-Fi drukarki."
         failed_title: "{name} nie wysłała znaków"
         failed_body: "Podejdź bliżej i spróbuj ponownie lub użyj jej Wi-Fi."
-      asleep:
-        title: "Lekko obróć pokrętło"
-        sub: "Ekran śpi. Pokrętło jest z boku pod ekranem."
-        see: "Widzę znaki"
-        stays: "Nadal ciemno"
       mismatch:
         title: "To może być inna drukarka"
-        sub: "Nie wysłano hasła Wi-Fi. Szukaj ponownie przy swojej drukarce."
-        again: "Szukaj ponownie"
-        look: "Sprawdź jeszcze raz"
+        sub: "Nie wysłano hasła Wi-Fi."
+        again: "Spróbuj ponownie z tą samą drukarką"
       expired:
         title: "Znaki wygasły"
         sub: "Sprawdź ponownie. {name} pokaże nowe znaki tutaj i na ekranie."

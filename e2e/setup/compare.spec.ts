@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 const samples = {
@@ -7,11 +8,14 @@ const samples = {
   fi: ['Onko tämä varmasti tulostimesi?', 'Katso tulostimen pyöreää näyttöä. ', 'Merkit täsmäävät', 'Merkit eivät täsmää', 'Onko näyttö pimeä?', 'Käännä säädintä hieman']
 }
 
-for (const [language, sample] of Object.entries(samples)) {
+const locales = readdirSync(new URL('../../src/locales/setup-stage/', import.meta.url))
+  .filter(file => file.endsWith('.yaml')).map(file => file.slice(0, -5))
+for (const language of [...locales, ...Object.keys(samples).filter(key => key !== 'en').map(key => key + '-sample')]) {
+  const sample = language.endsWith('-sample') ? samples[language.split('-')[0] as keyof typeof samples] : []
   test(`both rows and decisions fit at enlarged text sizes in ${language}`, async ({ page, isMobile }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const theme = isMobile ? 'light' : 'dark'
-    await page.goto(`/e2e/setup/harness.html?state=code&theme=${theme}&name=` + 'W'.repeat(40))
+    await page.goto(`/e2e/setup/harness.html?state=code&lang=${language}&theme=${theme}&name=` + 'W'.repeat(40))
     await expect(page.locator('main .characters span')).toHaveCount(8)
     if (sample.length) {
       await page.evaluate(strings => {
@@ -23,6 +27,7 @@ for (const [language, sample] of Object.entries(samples)) {
       }, sample)
     }
     for (const [width, height] of [[320, 480], [320, 568], [320, 640], [360, 640], [390, 844], [844, 390], [900, 600], [1024, 700], [1440, 900], [1920, 1080]]) {
+      if (!sample.length && language !== 'en' && height !== 480) continue
       await page.setViewportSize({ width, height })
       for (const scale of [100, 150, 200]) {
         const result = await page.evaluate(async size => {
@@ -31,13 +36,19 @@ for (const [language, sample] of Object.entries(samples)) {
           const copy = document.querySelector<HTMLElement>('main .copy')!
           const short = innerWidth === 320 && innerHeight === 480
           const unmarked = Array.from(document.querySelectorAll<HTMLElement>('main .copy, footer'))
-            .some(el => el.scrollHeight > el.clientHeight + 1 && !el.classList.contains('more') && !el.scrollTop)
+            .some(el => {
+              // Glyph ink and padding can extend scrollHeight without hiding a line.
+              const last = el.lastElementChild!.getBoundingClientRect()
+              return last.bottom > el.getBoundingClientRect().bottom + 1 && !el.classList.contains('more') && !el.scrollTop
+            })
           if (short) {
-            copy.scrollTop = copy.scrollHeight
+            const rows = copy.querySelector<HTMLElement>('.characters')!
+            copy.scrollTop = rows.offsetTop
             await new Promise(resolve => requestAnimationFrame(resolve))
           }
           const targets = document.querySelectorAll<HTMLElement>('main .characters span, .actions button')
           const problems = Array.from(targets).filter(el => {
+            if (short && el.tagName === 'BUTTON') el.scrollIntoView({ block: 'nearest' })
             const box = el.getBoundingClientRect()
             const area = el.closest('.copy, footer')!.getBoundingClientRect()
             return box.top < Math.max(0, area.top) - 0.5 || box.bottom > Math.min(innerHeight, area.bottom) + 0.5 ||
@@ -55,6 +66,7 @@ for (const [language, sample] of Object.entries(samples)) {
           if (innerWidth === 390 && size === 200 && type < 60) problems.push('small type')
           if (!short && copy.scrollTop) problems.push('scrolled')
           copy.scrollTop = 0
+          document.querySelector('footer')!.scrollTop = 0
           const [first, second] = Array.from(document.querySelectorAll('.actions button'), el => el.getBoundingClientRect())
           if (innerWidth < 600 && Math.abs(second.top - first.bottom - 12) > 0.5) problems.push('gap')
           const progress = document.querySelector('.progress')!

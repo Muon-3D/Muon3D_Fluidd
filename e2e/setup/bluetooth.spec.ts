@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
 import { capture, expect, ready, test } from './screens'
-import { VITE_PORT } from '../ports'
+import { serveFakeSlicer } from '../fakes/print-many'
+import { PRESETS, usePrinter } from '../control/printer'
+import { MOCK_PORT, VITE_PORT } from '../ports'
 import { carryOn, controlOnTheWeb, newPrinterOverBluetooth, WEB } from '../control/new-printer-fake'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
@@ -44,10 +46,16 @@ test('keyboard from search through comparison, Wi-Fi and the final press', async
     await expect(page.getByTestId('setup-ble-compare').locator('h1')).toBeFocused()
     await capture(page)
     await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('ble-sas')).toBeVisible()
+    expect(printer.posts).not.toContain('driver/live')
+    await press(page, 'ble-sas-match')
     await press(page, 'wifi-HomeWiFi')
     await tabTo(page, 'wifi-key')
     await page.keyboard.type('correct horse battery staple')
     await capture(page)
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('region-pick')).toBeVisible()
     await page.keyboard.press('Enter')
     await tabTo(page, 'region-pick')
     await expect(page.getByTestId('region-pick')).toHaveValue('DE')
@@ -71,23 +79,67 @@ test('keyboard from search through comparison, Wi-Fi and the final press', async
   }
 })
 
-test('back from the knob keeps the comparison, leaving releases the claim', async ({ page }) => {
+test('closing a comparison releases the claim and starts a fresh comparison next time', async ({ page }) => {
   const printer = await open(page)
   await press(page, 'new-printer-start')
   await expect(page.getByTestId('ble-sas')).toBeVisible()
   const code = printer.onScreen
-  const posts = [...printer.posts]
-  await press(page, 'ble-sas-dark')
-  await press(page, 'ble-sas-see')
-  await expect(page.getByTestId('ble-sas-match')).toBeVisible()
-  expect(printer.onScreen).toBe(code)
-  expect(printer.posts).toEqual(posts)
-  await capture(page)
-  await page.keyboard.press('Escape')
+  await press(page, 'ble-setup-close')
   await expect(page.getByTestId('ble-setup')).toBeHidden()
-  await expect(page.getByTestId('new-printer-start')).toBeEnabled()
-  await expect.poll(() => printer.doc.driver).toBeNull()
-  expect(printer.doc.state).toBe('new')
+  expect(printer.doc.driver).toBeNull()
+  await press(page, 'new-printer-start')
+  await expect(page.getByTestId('ble-sas')).toBeVisible()
+  expect(printer.onScreen).not.toBe(code)
+})
+
+test('the printer list cannot remove the page before release', async ({ page }) => {
+  const printer = await newPrinterOverBluetooth(page)
+  await page.goto('/')
+  await ready(page)
+  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await page.getByTestId('found-set-up').click()
+  const yes = page.getByTestId('ble-sas-match')
+  await expect(yes).toBeDisabled()
+  await expect(yes).toBeEnabled()
+  await yes.dispatchEvent('click', { detail: 1 })
+  await expect(yes).toBeVisible()
+  expect(printer.posts).not.toContain('driver/live')
+  await yes.click()
+  await expect(page.getByTestId('wifi-HomeWiFi')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('wifi-HomeWiFi')).toBeVisible()
+  await press(page, 'ble-setup-close')
+  await expect(page.getByTestId('ble-setup')).toBeHidden()
+  expect(printer.posts).toContain('driver/release')
+  expect(printer.doc.driver).toBeNull()
+})
+
+test('Tab and the key field stay in setup over the slicer printer picker', async ({ page, open }) => {
+  await serveFakeSlicer(page)
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  const printer = await newPrinterOverBluetooth(page, undefined, { granted: true, advertise: true })
+  await page.route('**/config.json', async route => {
+    const config = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...config, hosted: false, endpoints: [`http://localhost:${MOCK_PORT}`], blacklist: [] } })
+  })
+  await open('/slice')
+  const slicer = page.frameLocator('iframe[title="Muon3D Slicer"]')
+  await expect(slicer.locator('#status')).toHaveText('ready')
+  await slicer.locator('#send-print').click()
+  const picker = page.getByTestId('print-many-dialog')
+  await picker.getByTestId('found-set-up').click()
+  await tabTo(page, 'ble-sas-match')
+  await page.keyboard.press('Space')
+  await press(page, 'wifi-HomeWiFi')
+  const field = page.getByTestId('wifi-key')
+  await expect(field).toBeFocused()
+  await page.keyboard.type('example key')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('example key')
+  await press(page, 'ble-setup-close')
+  await expect(page.getByTestId('ble-setup')).toBeHidden()
+  expect(printer.doc.driver).toBeNull()
+  await expect(picker).toBeVisible()
 })
 
 test('reduced motion keeps stills and omits films, waves and stagger', async ({ page }) => {
@@ -100,8 +152,43 @@ test('reduced motion keeps stills and omits films, waves and stagger', async ({ 
   await expect(page.getByTestId('ble-sas')).toBeVisible()
   await expect(page.locator('.setup-stage img')).toHaveAttribute('src', /code\.avif$/)
   await press(page, 'ble-sas-dark')
-  await expect(page.locator('.setup-stage img')).toHaveAttribute('src', /knob\.avif$/)
+  await expect(page.getByTestId('setup-own-wifi-name')).toContainText("printer's screen shows this name")
+  await expect(page.getByTestId('ble-sas-match')).toHaveCount(0)
   await expect(page.locator('.setup-stage video')).toHaveCount(0)
   expect(await page.locator('.setup-frame').evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
   expect(films).toEqual([])
+})
+
+test('Escape during connection leaves Close available and the next Start dials again', async ({ page }) => {
+  const printer = await open(page)
+  await page.evaluate(() => {
+    const radio = window as unknown as { __newPrinterAsk: (...args: string[]) => Promise<unknown> }
+    const ask = radio.__newPrinterAsk
+    radio.__newPrinterAsk = async (...args) => {
+      radio.__newPrinterAsk = ask
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      return ask(...args)
+    }
+  })
+  await press(page, 'new-printer-start')
+  await expect(page.getByTestId('setup-ble-connecting')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('ble-setup')).toBeVisible()
+  await press(page, 'ble-setup-close')
+  await press(page, 'new-printer-start')
+  await expect(page.getByTestId('ble-sas')).toBeVisible()
+  expect(printer.onScreen).toHaveLength(8)
+})
+
+test('a second press at Continue cannot choose an account on the next screen', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/e2e/setup/harness.html?state=named')
+  const main = page.locator('.setup-primary button')
+  await main.click()
+  await expect(page.locator('.setup-frame')).toHaveAttribute('data-screen', 'account')
+  await main.click()
+  await expect(page.locator('.setup-frame')).toHaveAttribute('data-screen', 'account')
+  await main.press('Enter')
+  await expect(page.locator('.setup-frame')).toHaveAttribute('data-screen', 'ready')
 })

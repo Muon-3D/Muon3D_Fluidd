@@ -47,15 +47,45 @@ it('focuses the heading even when different screens share a view', async () => {
   }
 })
 
-it('submits from a field, preserves native button activation and closes on Escape', async () => {
+it('leaves Return and Escape to the focused control and its dialog', async () => {
   frame = show()
   const main = vi.fn()
-  frame.find('.setup-primary button').element.addEventListener('click', main)
-  await frame.find('input').trigger('keydown', { key: 'Enter' })
-  await frame.find('header button').trigger('keydown', { key: 'Enter' })
-  expect(main).toHaveBeenCalledTimes(1)
-  await frame.find('input').trigger('keydown', { key: 'Escape' })
-  expect(frame.emitted('close')).toHaveLength(1)
+  frame.get('.setup-primary button').element.addEventListener('click', main)
+  for (const target of ['input', 'header button', 'h1']) {
+    await frame.get(target).trigger('keydown', { key: 'Enter' })
+  }
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await frame.get('input').trigger('keydown', { key: 'Escape' })
+  expect(main).not.toHaveBeenCalled()
+  expect(frame.emitted('close')).toBeUndefined()
+})
+
+it.each([true, false])('drops a second press after a screen or button change (new screen %s)', async screen => {
+  frame = show()
+  const button = () => frame.get('.setup-primary button')
+  button().element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  if (screen) await frame.setProps({ screen: 'next' })
+  else button().element.textContent = 'Next'
+  const next = vi.fn()
+  button().element.addEventListener('click', next)
+  button().element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+  expect(next).not.toHaveBeenCalled()
+  await button().trigger('click')
+  expect(next).toHaveBeenCalledOnce()
+})
+
+it('reserves the entire movement warning and uses the frame button colours', async () => {
+  frame = mount(SetupFrame, {
+    propsData: { view: 'hot' },
+    stubs: { SetupStage: true },
+    provide: { setupWarning: () => ({ canOpen: true, keyOpen: true, open: vi.fn() }) },
+    mocks: { $t: (key: string) => key }
+  })
+  const notice = frame.get('.setup-moving')
+  Object.defineProperties(notice.element, { offsetTop: { value: 60 }, offsetHeight: { value: 308 } })
+  frame.vm.measure()
+  expect((frame.get('main').element as HTMLElement).style.getPropertyValue('--notice')).toBe('376px')
+  expect(notice.get('button').classes()).not.toContain('lib-btn--pri')
 })
 
 it('spells zero once for readers and renders both copies with matching delays', async () => {
@@ -94,6 +124,10 @@ it('measures the two rows independently of animated overflow and restores full s
   const measure = () => frame.vm.measure()
   measure()
   expect(panel.dataset.fit).toBeUndefined()
+  // A row extending one pixel beyond the copy is clipped, even at rest.
+  height = 487
+  measure()
+  expect(panel.dataset.fit).toBe('compact')
   height = 460
   measure()
   expect(panel.dataset.fit).toBe('compact')

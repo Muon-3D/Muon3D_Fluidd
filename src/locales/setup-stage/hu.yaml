@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "A nyomtató Wi-Fi-je"
         sub: "Ez a böngésző nem támogatja a Bluetooth-t."
-        join: "Csatlakozz ezen az eszközön a(z) {ssid} Wi-Fi-hez jelszó nélkül."
-        join_any: "Azon a Wi-Fi-hálózaton csatlakozz, amelynek neve így kezdődik: Muon-. Nem kell jelszó."
-        join_like: "Azon a Wi-Fi-hálózaton csatlakozz, amelynek neve így kezdődik: Muon- és így végződik: {end}. Nem kell jelszó."
-        open_at: "A beállítás magától megnyílik. Ha mégsem, nyisd meg ezt:"
-        opens: "A beállítás magától megnyílik. Ha mégsem, nyisd meg ezt: {address}"
         stay: "Internet nélkül is maradj csatlakoztatva."
         use_bluetooth: "Keresés Bluetoothon"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "A szoftver nem támogatja a Bluetooth-karaktereket. Használd a nyomtató Wi-Fi-jét."
         failed_title: "{name} nem küldött karaktereket"
         failed_body: "Menj közelebb és próbáld újra, vagy használd a saját Wi-Fi-jét."
-      asleep:
-        title: "Fordíts kicsit a gombon"
-        sub: "A kijelző alszik. A gomb oldalt van, a kijelző alatt."
-        see: "Látom"
-        stays: "Még sötét"
       mismatch:
         title: "Lehet, hogy másik nyomtató"
-        sub: "A jelszót nem küldtük el. Keress újra a saját nyomtatód mellett."
-        again: "Új keresés"
-        look: "Új ellenőrzés"
+        sub: "A jelszót nem küldtük el."
+        again: "Újra ezzel a nyomtatóval"
       expired:
         title: "A karakterek lejártak"
         sub: "Nézd meg újra. {name} újakat mutat itt és a kijelzőjén."

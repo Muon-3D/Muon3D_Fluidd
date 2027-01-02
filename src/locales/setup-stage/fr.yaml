@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Utiliser le Wi-Fi de l’imprimante"
         sub: "Ce navigateur ne prend pas en charge le Bluetooth."
-        join: "Connectez cet appareil au Wi-Fi {ssid} sans mot de passe."
-        join_any: "Connectez cet appareil au réseau Wi-Fi dont le nom commence par Muon-. Aucun mot de passe requis."
-        join_like: "Connectez cet appareil au réseau Wi-Fi dont le nom commence par Muon- et finit par {end}. Aucun mot de passe requis."
-        open_at: "La configuration s’ouvre seule. Sinon, ouvrez"
-        opens: "La configuration s’ouvre seule. Sinon, ouvrez {address}"
         stay: "Restez connecté même sans Internet."
         use_bluetooth: "Rechercher par Bluetooth"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "Son logiciel ne gère pas les caractères Bluetooth. Utilisez son Wi-Fi."
         failed_title: "{name} n’a pas envoyé les caractères"
         failed_body: "Rapprochez-vous et réessayez ou utilisez son Wi-Fi."
-      asleep:
-        title: "Tournez un peu le bouton"
-        sub: "L’écran est en veille. Le bouton est sur le côté, sous l’écran."
-        see: "Je les vois"
-        stays: "Toujours noir"
       mismatch:
         title: "Ce n’est peut-être pas votre imprimante"
-        sub: "Mot de passe Wi-Fi non envoyé. Relancez la recherche près de votre imprimante."
-        again: "Rechercher à nouveau"
-        look: "Revérifier"
+        sub: "Mot de passe Wi-Fi non envoyé."
+        again: "Réessayer avec la même imprimante"
       expired:
         title: "Caractères expirés"
         sub: "Vérifiez à nouveau. {name} affichera de nouveaux caractères ici et sur son écran."

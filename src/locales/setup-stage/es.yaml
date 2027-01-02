@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Usar la Wi-Fi de la impresora"
         sub: "Este navegador no admite Bluetooth."
-        join: "Conecta este dispositivo a la red {ssid} sin contraseña."
-        join_any: "Conecta este dispositivo a la red Wi-Fi cuyo nombre empieza por Muon-. No tiene contraseña."
-        join_like: "Conecta este dispositivo a la red Wi-Fi cuyo nombre empieza por Muon- y termina en {end}. No tiene contraseña."
-        open_at: "La configuración se abre sola. Si no, abre"
-        opens: "La configuración se abre sola. Si no, abre {address}"
         stay: "Sigue conectado aunque no haya internet."
         use_bluetooth: "Buscar por Bluetooth"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "Su software no admite caracteres por Bluetooth. Usa su Wi-Fi."
         failed_title: "{name} no envió los caracteres"
         failed_body: "Acércate y vuelve a intentarlo o usa su Wi-Fi."
-      asleep:
-        title: "Gira un poco la rueda"
-        sub: "La pantalla está en reposo. La rueda está al lado, debajo de la pantalla."
-        see: "Ya los veo"
-        stays: "Sigue oscura"
       mismatch:
         title: "Puede ser otra impresora"
-        sub: "No se envió la contraseña. Vuelve a buscar junto a tu impresora."
-        again: "Volver a buscar"
-        look: "Revisar otra vez"
+        sub: "No se envió la contraseña."
+        again: "Reintentar con la misma impresora"
       expired:
         title: "Caracteres caducados"
         sub: "Vuelve a mirar. {name} mostrará otros aquí y en su pantalla."

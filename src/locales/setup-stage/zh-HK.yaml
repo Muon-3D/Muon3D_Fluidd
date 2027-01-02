@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "使用打印機的 Wi-Fi"
         sub: "此瀏覽器不支持藍牙。"
-        join: "用本裝置連接 Wi-Fi {ssid}，無需密碼。"
-        join_any: "在此裝置上連接名稱以 Muon- 開頭的 Wi-Fi 網絡。無需密碼。"
-        join_like: "在此裝置上連接名稱以 Muon- 開頭、以 {end} 結尾的 Wi-Fi 網絡。無需密碼。"
-        open_at: "設定頁面會自動打開。否則請打開"
-        opens: "設定頁面會自動打開。否則請打開 {address}"
         stay: "即使提示無法上網，也請保持連接。"
         use_bluetooth: "改用藍牙搜尋"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "軟件不支持藍牙字元。請通過打印機的 Wi-Fi 設定。"
         failed_title: "{name} 未發送字元"
         failed_body: "靠近後重試，或使用它的 Wi-Fi。"
-      asleep:
-        title: "輕轉旋鈕"
-        sub: "螢幕已休眠。旋鈕在側面，位於螢幕下方。"
-        see: "看到了"
-        stays: "仍然黑屏"
       mismatch:
         title: "這可能不是你的打印機"
-        sub: "未發送 Wi-Fi 密碼。請靠近自己的打印機重新搜尋。"
-        again: "重新搜尋"
-        look: "再看一次"
+        sub: "未發送 Wi-Fi 密碼。"
+        again: "重試同一部打印機"
       expired:
         title: "字元已過期"
         sub: "再次查看，{name} 會在這裡和螢幕上顯示新字元。"

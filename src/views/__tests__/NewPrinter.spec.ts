@@ -220,6 +220,25 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     wrapper.destroy()
   })
 
+  it('waits for the local claim to be returned before routing away', async () => {
+    const router = new VueRouter()
+    const push = vi.spyOn(router, 'push').mockResolvedValue(undefined)
+    const wrapper = mountPage({ id: '8987' }, router)
+    await settled(wrapper)
+    await wrapper.get('[data-tid="new-printer-start"]').trigger('click')
+    setupState.state = { state: 'new' } as never
+    let done!: () => void
+    client.release.mockReturnValueOnce(new Promise<void>(resolve => { done = resolve }))
+    const leaving = wrapper.vm.close()
+    expect(client.release).toHaveBeenCalledOnce()
+    expect(push).not.toHaveBeenCalled()
+    done()
+    await leaving
+    expect(push).toHaveBeenCalledWith('/')
+    wrapper.destroy()
+    expect(client.release).toHaveBeenCalledOnce()
+  })
+
   it('Start set-up starts the muon-setup client and shows the walkthrough', async () => {
     const wrapper = mountPage()
     await settled(wrapper)
@@ -343,6 +362,7 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
       await settled(wrapper)
       expect(wrapper.text()).toContain('Connected on this network')
       expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+      expect(wrapper.get('[data-tid="setup-own-wifi-name"]').text()).toContain(t('app.muon.setup.own_wifi.password'))
       expect(wrapper.find('[data-tid="setup-own-wifi-name"]').text()).toContain('starts with Muon- and ends with 8987')
       setupState.state = { printer: { name: 'Walnut' }, hotspot: { ssid: 'Muon-walnut-8987' } } as never
       await wrapper.vm.$nextTick()
@@ -356,6 +376,7 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
       hosted.route = { kind: 'bluetooth', printer }
       const wrapper = mountPage({ id: '8987' })
       await settled(wrapper)
+      expect(wrapper.text()).toContain('Anyone nearby can set up a new printer.')
       expect(wrapper.text()).toContain('Found nearby, just now')
       expect(wrapper.text()).not.toContain('Connected over Bluetooth')
       printer.held = true

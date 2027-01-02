@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Gebruik die drukker se Wi-Fi"
         sub: "Hierdie blaaier kan nie Bluetooth gebruik nie."
-        join: "Verbind hierdie toestel met Wi-Fi {ssid} sonder ’n wagwoord."
-        join_any: "Koppel hierdie toestel aan die Wi-Fi-netwerk wat met Muon- begin. Geen wagwoord is nodig nie."
-        join_like: "Koppel hierdie toestel aan die Wi-Fi-netwerk wat met Muon- begin en op {end} eindig. Geen wagwoord is nodig nie."
-        open_at: "Opstelling maak vanself oop. Indien nie, maak oop"
-        opens: "Opstelling maak vanself oop. Indien nie, maak oop {address}"
         stay: "Bly verbind, selfs sonder internet."
         use_bluetooth: "Soek via Bluetooth"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "Die sagteware het geen Bluetooth-karakters nie. Gebruik die drukker se Wi-Fi."
         failed_title: "{name} het geen karakters gestuur nie"
         failed_body: "Kom nader en probeer weer of gebruik sy Wi-Fi."
-      asleep:
-        title: "Draai die knop effens"
-        sub: "Die skerm slaap. Die knop is aan die kant onder die skerm."
-        see: "Ek sien dit"
-        stays: "Dit bly donker"
       mismatch:
         title: "Dit is dalk ’n ander drukker"
-        sub: "Jou wagwoord is nie gestuur nie. Soek weer naby jou eie drukker."
-        again: "Soek weer"
-        look: "Kyk nog eens"
+        sub: "Jou wagwoord is nie gestuur nie."
+        again: "Probeer dieselfde drukker weer"
       expired:
         title: "Karakters verval"
         sub: "Kyk weer. {name} wys nuwe karakters hier en op die skerm."

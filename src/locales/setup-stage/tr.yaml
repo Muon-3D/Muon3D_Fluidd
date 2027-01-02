@@ -39,11 +39,6 @@ app:
       own_wifi:
         title: "Yazıcının Wi-Fi ağını kullan"
         sub: "Bu tarayıcı Bluetooth kullanamıyor."
-        join: "Bu cihazı şifresiz {ssid} Wi-Fi ağına bağla."
-        join_any: "Bu cihazı adı Muon- ile başlayan Wi-Fi ağına bağla. Şifre gerekmez."
-        join_like: "Bu cihazı adı Muon- ile başlayan ve {end} ile biten Wi-Fi ağına bağla. Şifre gerekmez."
-        open_at: "Kurulum otomatik açılmazsa şu adresi aç"
-        opens: "Kurulum otomatik açılmazsa şu adresi aç {address}"
         stay: "İnternet olmasa da bağlı kal."
         use_bluetooth: "Bluetooth ile ara"
       compare:
@@ -60,16 +55,10 @@ app:
         cannot_body: "Yazılım Bluetooth karakterlerini desteklemiyor. Yazıcının Wi-Fi ağını kullan."
         failed_title: "{name} karakterleri göndermedi"
         failed_body: "Yaklaşıp tekrar dene veya yazıcının Wi-Fi ağını kullan."
-      asleep:
-        title: "Düğmeyi biraz çevir"
-        sub: "Ekran uykuda. Düğme yanda, ekranın altında."
-        see: "Görüyorum"
-        stays: "Hâlâ karanlık"
       mismatch:
         title: "Bu başka bir yazıcı olabilir"
-        sub: "Wi-Fi şifresi gönderilmedi. Kendi yazıcının yanında tekrar ara."
-        again: "Tekrar ara"
-        look: "Tekrar kontrol et"
+        sub: "Wi-Fi şifresi gönderilmedi."
+        again: "Aynı yazıcıyla tekrar dene"
       expired:
         title: "Karakterlerin süresi doldu"
         sub: "Tekrar bak. {name} yeni karakterleri burada ve ekranında gösterir."

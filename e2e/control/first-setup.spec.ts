@@ -381,7 +381,6 @@ test.describe('from Control on the web', () => {
     const printer = await nearby(page)
     await page.getByTestId('found-set-up').click()
     await clickStep(page, 'ble-sas-dark')
-    await clickStep(page, 'ble-sas-stays')
     await expect(page.getByTestId('setup-own-wifi-name')).toContainText('starts with Muon- and ends with 8a7f')
     await expect(page.getByTestId('setup-own-wifi-name')).not.toContainText(/mallow/i)
     await shot(page, '3-dark-screen')

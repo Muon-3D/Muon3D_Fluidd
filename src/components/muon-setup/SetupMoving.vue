@@ -9,7 +9,6 @@
     <button
       v-if="canOpen"
       type="button"
-      class="lib-btn lib-btn--pri"
       data-tid="setup-moving-open"
       @click="$emit('open')"
     >

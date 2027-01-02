@@ -147,15 +147,19 @@
               {{ word('wifi.scan') }}
             </button>
           </div>
-          <button
+          <div
             v-if="cable"
-            class="choice"
-            :disabled="busy"
-            data-tid="wifi-cable"
-            @click="useCable"
+            class="scan"
           >
-            {{ word('wifi.cable', { cable }) }} <small>{{ word('wifi.use_cable') }}</small>
-          </button>
+            {{ word('wifi.cable', { cable }) }}
+            <button
+              :disabled="busy"
+              data-tid="wifi-cable"
+              @click="useCable"
+            >
+              {{ word('wifi.use_cable') }}
+            </button>
+          </div>
           <div
             v-if="scanError"
             role="alert"
@@ -1308,7 +1312,7 @@ export default class SetupWifiSteps extends Vue {
     this.$nextTick(() => {
       const copy = this.$el.querySelector('.copy')
       if (copy) copy.scrollTop = 0
-      this.$el.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
+      this.$el.querySelector<HTMLElement>(this.needsPassword(n) ? '.muon-setup-steps__join input' : 'h1')?.focus({ preventScroll: true })
     })
   }
 
