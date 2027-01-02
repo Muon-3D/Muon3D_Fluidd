@@ -384,6 +384,12 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
 .setup-shell.short-window .setup-frame:has(input) header { padding-block: 4px; }
 .setup-shell.short-window .setup-frame:has(input) .progress { top: 42px; }
 .setup-shell.short-window .setup-frame:has(input) footer { margin-top: 6px; }
+/* A small phone with its keyboard open: the whole form scrolls, no field is squeezed. */
+@media (max-height: 699px) {
+  .setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) { flex: 1 0 auto; }
+  .setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) main { position: relative; inset: auto; max-height: none; margin-top: 52px; }
+  .setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) :is(.copy, footer) { max-height: none; overflow: visible; }
+}
 .setup-frame {
   --ink: #f4f6f6;
   z-index: 1;
@@ -505,12 +511,11 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
 .setup-frame footer { flex-shrink: 0; max-height: 48vh; margin-top: 22px; }
 .setup-frame .connection {
   flex: none;
-  height: 1.375rem;
+  min-height: 1.375rem;
   font-size: .875rem;
   line-height: 1.375rem;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: auto hidden;
+  overflow-wrap: anywhere;
 }
 .setup-frame main .connection + footer { margin-top: 4px; }
 .setup-frame .actions { display: flex; flex-direction: column; gap: 12px; }
@@ -701,7 +706,7 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
     overflow: visible;
   }
   .setup-frame.sideways header { padding-block: 4px; }
-  .setup-frame.sideways .connection { height: 1.125rem; line-height: 1.125rem; }
+  .setup-frame.sideways .connection { min-height: 1.125rem; line-height: 1.125rem; }
   .setup-frame.sideways footer { padding-block: 0; margin-top: 10px; }
   .setup-frame.sideways .setup-moving { max-width: calc(100% - 16px); font-size: min(.875rem, 22px); line-height: 1.2; }
   .setup-frame.stacked.sideways main { padding: 10px 20px max(12px, env(safe-area-inset-bottom)); }

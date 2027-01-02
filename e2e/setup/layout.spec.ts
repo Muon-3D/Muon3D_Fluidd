@@ -97,3 +97,36 @@ test('closing Bluetooth setup restores the list background and browser tint', as
   await page.getByTestId('ble-setup-close').click()
   await expect.poll(() => edges(page)).toEqual(original)
 })
+
+test('a small upright phone with its keyboard open keeps the name field whole, and a long status wraps', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const printer = await setupPrinter(page)
+  printer.state.capabilities.app_setup = true
+  await page.goto('/setup')
+  await ready(page)
+  await page.getByTestId('setup-start').click()
+  await page.getByTestId('wifi-HomeWiFi').click()
+  const field = page.locator('.setup-frame input').first()
+  // The keyboard leaves 240 px.
+  await page.setViewportSize({ width: 320, height: 240 })
+  await field.focus()
+  await field.scrollIntoViewIfNeeded()
+  await expect(field).toBeInViewport({ ratio: 1 })
+  const free = await field.evaluate(el => {
+    const slot = el.closest('.v-input__slot')!
+    const box = slot.getBoundingClientRect()
+    return [box.top + 2, box.bottom - 2].every(y => slot.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+  })
+  expect(free).toBe(true)
+  const join = page.locator('.setup-primary button').first()
+  await join.scrollIntoViewIfNeeded()
+  await expect(join).toBeInViewport({ ratio: 0.98 })
+
+  await page.setViewportSize({ width: 320, height: 568 })
+  const line = page.locator('.setup-frame .connection').first()
+  const fits = await line.evaluate(el => {
+    el.textContent = 'Reconnecting to Mallow. Check the printer’s screen. If this phone left its Wi-Fi, join Muon-mallow-8a7f again.'
+    return [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().right <= innerWidth, el.clientHeight > 40]
+  })
+  expect(fits).toEqual([true, true, true])
+})
