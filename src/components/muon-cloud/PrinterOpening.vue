@@ -4,8 +4,10 @@
     data-tid="printer-opening"
   >
     <no-way-line
+      :key="slug"
       :target="stopTarget"
       :name="short"
+      @shown="showStop"
     />
     <!-- The person's press on "Connect over Bluetooth", from the choice to the open printer: it stands above every other word. -->
     <template v-if="overBluetooth">
@@ -398,7 +400,7 @@
       </p>
       <!-- The search goes on; nobody has to wait for its end to choose the way that needs no network. -->
       <bluetooth-way
-        v-if="wanted && takesLong && !locked"
+        v-if="offerBluetooth"
         :want="wanted"
         data-tid="printer-opening-long"
         @done="onBluetooth"
@@ -408,6 +410,7 @@
 </template>
 
 <script lang="ts">
+import { showStop, showStopWhen } from '@/services/control/loading-page'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import BluetoothWay from './BluetoothWay.vue'
@@ -587,6 +590,23 @@ export default class PrinterOpening extends Vue {
     if (this.longTimer) clearTimeout(this.longTimer)
     this.takesLong = false
     this.longTimer = this.spinning ? setTimeout(() => { this.takesLong = true }, PAGE_AFTER_MS) : null
+  }
+
+  get offerBluetooth (): boolean {
+    return this.takesLong && !!this.wanted && !this.locked && mayBeKnown(this.wanted)
+  }
+
+  showStop = showStop
+
+  get loading (): boolean {
+    if (this.overBluetooth) return true
+    if (this.unreadable) return false
+    if (this.looking) return true
+    return this.spinning && !this.offline && !this.listingHelp && this.presence !== 'reconnecting' && !this.offerBluetooth
+  }
+
+  created () {
+    showStopWhen(() => !this.loading)
   }
 
   beforeDestroy () {

@@ -41,6 +41,7 @@ import { askOwnName } from '@/services/muon-ble/own-name'
 import { bluetoothStep, bluetoothTimed, errorWords } from '@/services/muon-ble/trace'
 import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
+import { beingOpened, loadOver } from '@/services/connection/being-opened'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
 import { isBackOnOpen, noteBackOnOpen, noteOpenStarted } from '@/services/printer-pages/generation'
@@ -693,6 +694,7 @@ export async function activateLocalPrinter (instance: InstanceConfig, printerId?
   } finally {
     move?.signal.removeEventListener('abort', cancel!)
     localOpens--
+    loadOver(mine)
     clearTimeout(timer)
   }
 }
@@ -791,6 +793,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       setActiveCloudPrinter(null)
       forgetManagedInstance()
       Vue.$socket?.close()
+      beingOpened.load = mine
       localSession.instance = { ...instance, active: true, ...(!instance.endpointId && printerId ? { endpointId: printerId } : {}) }
       // The same id goes to appInit, so the store marks this printer's entry at a shared address (KAN-9809).
       const config = await appInit(!instance.endpointId && printerId ? localSession.instance : instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })
@@ -884,6 +887,7 @@ export async function activateWebTransportPrinter (
   } finally {
     o.move?.signal.removeEventListener('abort', cancel!)
     localOpens--
+    loadOver(mine)
     clearTimeout(timer)
   }
 }
@@ -951,6 +955,7 @@ async function openLanPrinter (
         authKey: wtAuthKey(o.printerId)
       }
       // `temporary` here is the list's: opened from "found", not kept. The store never saves one of these.
+      beingOpened.load = mine
       localSession.instance = { ...instance, ...(o.temporary ? { temporary: true } : {}) }
       const config = await appInit({ ...instance, temporary: true } as InstanceConfig, store.state.config.hostConfig, { isCurrent: () => !superseded() })
       if (superseded()) throw new SwitchSuperseded()

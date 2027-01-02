@@ -197,7 +197,6 @@ import { hostPower } from '@/services/system/restart'
 import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
-import UpdateBanner from './components/updates/UpdateBanner.vue'
 import { resetGates } from '@/services/gates/state'
 import { resetDevMode } from '@/services/dev-mode/state'
 import { refusedHere } from '@/services/wifi/panel-only'
@@ -211,6 +210,8 @@ import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
 import { printerNameParts, shownPrinterName } from '@/util/printer-name'
 import { cameraPage } from '@/services/camera/page-state'
+import { beingOpened } from '@/services/connection/being-opened'
+import { watchLoadingPage } from '@/services/control/loading-page'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
@@ -236,7 +237,7 @@ import ControlBanner from '@/components/layout/ControlBanner.vue'
 import StopNotice from '@/components/layout/StopNotice.vue'
 import { isPrinterPage, isSetupPage, setupStopForKey, withWindowsWays } from '@/services/muon-setup/stop-key'
 import SetupLine from '@/components/muon-setup/SetupLine.vue'
-import { klipperShutdowns, openPrinter, sendStop, useStopRoutes } from '@/services/control/emergency-stop'
+import { klipperShutdowns, openPrinter, sendStop, stopState, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { stopRoutes } from '@/services/control/stop-ways'
 
@@ -277,7 +278,7 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
     UploadProgress,
     ConnectingScreen,
     UpdatingScreen,
-    UpdateBanner,
+    UpdateBanner: () => import('@/components/updates/UpdateBanner.vue'),
     PrinterOpening,
     BluetoothPairDialog: () => import('@/components/muon-ble/BluetoothPairDialog.vue'),
     ApprovalWaitHost: () => import('@/components/muon-cloud/ApprovalWaitHost.vue'),
@@ -341,6 +342,17 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   loaderHoldOver = false
 
   created () {
+    watchLoadingPage(this, () => {
+      if (this.routerReady && this.$route.name === 'Login') return { slug: activeSlug() ?? undefined, setup: false, loading: false }
+      if (!this.routerReady || !this.printerFrame || this.foreignPrinterRoute) {
+        return { setup: isSetupPage(this.$route.name), loading: false }
+      }
+      // Overview loads its contents separately, after the route and socket are ready.
+      const waiting = !this.deletionCloudView && (this.otherPrinterRoute || this.connection.screen === 'connecting' ||
+        (this.connection.page && this.$route.name === 'Overview' && this.authenticated && !this.connection.banner))
+      return { slug: this.$route.params.printer, setup: false, loading: stopState.phase === 'idle' && (this.blankedForLanguage || waiting) }
+    })
+
     const ready = () => { this.routerReady = true }
     this.$router.onReady(ready, ready)
   }
@@ -818,7 +830,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       authenticated: this.authenticated,
       // A cloud printer being opened is connecting for the whole switch: its
       // first reads take seconds over Iroh, and "Can't reach" showed meanwhile.
-      socketConnecting: this.socketConnecting || (!!activationState.switching && activationState.switching === cloudState.activePrinterId),
+      socketConnecting: beingOpened.token !== 'refused' && (this.socketConnecting || !!beingOpened.load ||
+        beingOpened.token === 'pending' || (!!activationState.switching && activationState.switching === cloudState.activePrinterId)),
       wasConnected: this.wasConnected,
       stalled: this.socketStalled,
       printerIndependent: this.managedConsoleRoute || this.printerIndependentRoute,

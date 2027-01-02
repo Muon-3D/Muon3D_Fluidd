@@ -232,6 +232,7 @@ import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
 import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { OPENS_WITHIN_MS, READ_AGAIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, normalPageFor, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { leaveSetup } from '@/services/muon-setup/page-from-setup'
 import type { SetupClient } from '@/services/muon-setup/client'
 import type { SetupState } from '@/services/muon-setup/types'
 import { anotherId, anotherSighting, bluetoothPrinterFor, isMeant, readWho, resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
@@ -359,7 +360,7 @@ export default class NewPrinter extends Vue {
       if (to.path === page && this.stays && !this.pressed) next(false)
       else next()
     })
-    const opened = await this.$router.replace(page).then(() => true, error => {
+    const opened = await leaveSetup(page, this.$router, 'replace').then(() => true, error => {
       // It would ask who signs in: as at the printer's own address, this page then stays. The way there is taken back.
       if (isNavigationFailure(error, NavigationFailureType.redirected)) this.$router.replace(this.$route.fullPath).catch(() => undefined)
       return false
@@ -425,7 +426,7 @@ export default class NewPrinter extends Vue {
     const page = this.listPage
     this.pressed = true
     if (this.route?.kind === 'origin') openOwnPage(this.itself)
-    else if (page) this.$router.push(page).catch(() => { this.unopened = page })
+    else if (page) leaveSetup(page, this.$router).catch(() => { this.unopened = page })
   }
 
   /** "Open" on a page that stays: inside Control where the list has its page, so that a stop's notice stays. Else a plain link. */

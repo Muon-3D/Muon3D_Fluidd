@@ -54,12 +54,18 @@ export interface Served {
   printer: NewPrinter;
   /** Every request that was refused, with the page's own address. */
   refused: () => string[];
+  /** Ends the page's WebSockets, and refuses new ones. Requests are answered as before. */
+  drop: () => void;
+  /** The page's own connection (it carries a token; the look at the start has none) opens only once what this returns is called. */
+  hold: () => () => void;
 }
 
 /** Answers for the printer at `origin`: its requests and its WebSocket. */
 export async function printerAnswersAt (page: Page, origin: string, printer = new NewPrinter(), options: { via?: Via, serves?: boolean, idle?: boolean } = {}): Promise<Served> {
   const via = options.via ?? (origin === HOTSPOT || /muon3d\.local/.test(origin) ? 'hotspot' : 'lan')
   const sockets = new Set<WebSocketRoute>()
+  let dropped = false
+  let held: Promise<void> | null = null
   printer.onChange = () => {
     for (const ws of sockets) ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'notify_muon_setup_changed', params: [printer.state({ via, origin: `${via}:laptop` } as never)] }))
   }
@@ -88,7 +94,9 @@ export async function printerAnswersAt (page: Page, origin: string, printer = ne
     } catch { await route.abort().catch(() => {}) }
   })
 
-  await page.routeWebSocket(new RegExp(`^${origin.replace(/^http/, 'ws').replace(/\./g, '\\.')}/websocket`), ws => {
+  await page.routeWebSocket(new RegExp(`^${origin.replace(/^http/, 'ws').replace(/\./g, '\\.')}/websocket`), async ws => {
+    if (dropped) return ws.close()
+    if (held && /[?&]token=/.test(ws.url())) await held
     sockets.add(ws)
     const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
     const waiting: string[] = []
@@ -109,7 +117,20 @@ export async function printerAnswersAt (page: Page, origin: string, printer = ne
     })
     ws.onClose(() => { sockets.delete(ws); server.close() })
   })
-  return { printer, refused: () => printer.asked.filter(a => a.status === 403).map(a => `${a.method} ${a.path}`) }
+  return {
+    printer,
+    refused: () => printer.asked.filter(a => a.status === 403).map(a => `${a.method} ${a.path}`),
+    drop: () => {
+      dropped = true
+      for (const ws of sockets) ws.close().catch(() => {})
+      sockets.clear()
+    },
+    hold: () => {
+      let open = () => {}
+      held = new Promise(resolve => { open = resolve })
+      return open
+    }
+  }
 }
 
 async function serveControl (route: import('@playwright/test').Route, url: URL) {
