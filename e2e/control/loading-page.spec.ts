@@ -38,9 +38,9 @@ for (const dropped of [true, false]) {
     const stop = headerStop(page)
     await expect(stop).toBeVisible()
     expect(await page.evaluate(async () => {
-      const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
-      await store.dispatch('config/onLocaleChange', 'fr')
-      const { default: i18n } = await import(/* @vite-ignore */ ['', 'src', 'plugins', 'i18n.ts'].join('/'))
+      // Only on this page: the store's own change would save it on the printer that all tests share.
+      const { default: i18n, loadLocaleMessagesAsync } = await import(/* @vite-ignore */ ['', 'src', 'plugins', 'i18n.ts'].join('/'))
+      await loadLocaleMessagesAsync('fr')
       return i18n.locale
     })).toBe('fr')
     await expect(stop).toBeVisible()
