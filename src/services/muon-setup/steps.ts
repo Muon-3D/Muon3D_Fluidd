@@ -1,6 +1,7 @@
 /**
- * Use the printer's step order for the spoken progress indicator.
- * Hidden steps do not count.
+ * The step list the `/setup` frame shows (v3 setup storyboard): the steps the
+ * printer runs, in its order, each done, current or still to do. Hidden steps
+ * are left out. Like `screenFor`, it only reads the printer's state.
  */
 import { STEP_ORDER, type ScreenId } from './screen'
 import type { SetupState, StepId } from './types'
@@ -9,7 +10,19 @@ export type FrameStepId = 'welcome' | StepId | 'finish'
 
 export interface FrameStep {
   id: FrameStepId;
+  label: string;
   status: 'done' | 'skipped' | 'on' | 'todo';
+}
+
+export const STEP_LABELS: Record<FrameStepId, string> = {
+  welcome: 'Welcome',
+  language: 'Language',
+  network: 'Wi-Fi',
+  name: 'Name your printer',
+  update: 'Updates',
+  remote: 'Your account',
+  ready: 'First calibration',
+  finish: 'Finish'
 }
 
 /** Screens drawn before this page holds the driver: the Welcome step. */
@@ -45,6 +58,7 @@ export const frameSteps = (state: SetupState | null, screen: ScreenId): FrameSte
   const at = ids.indexOf(on)
   return ids.map((id, i) => ({
     id,
+    label: STEP_LABELS[id],
     status: i < at ? earlier(state, id) : i === at ? 'on' : 'todo'
   }))
 }

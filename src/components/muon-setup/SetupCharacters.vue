@@ -42,10 +42,6 @@ export default class SetupCharacters extends Vue {
 }
 </script>
 
-<style>
-:root { --setup-characters: 1; }
-</style>
-
 <style scoped>
 .characters {
   --cell: 70px;

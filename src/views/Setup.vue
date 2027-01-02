@@ -149,7 +149,6 @@ import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import '@/components/muon-setup/stage-words'
-import { walkReady } from '@/components/muon-setup/load-walk'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { OPENS_WITHIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
@@ -408,7 +407,7 @@ export default class Setup extends Vue {
   created () {
     // The page's own client, not Fluidd's socket: it must never run appInit
     // or switch printers (05 §2).
-    setupClient().start(walkReady)
+    setupClient().start()
     setupClient().learnPrinter?.()
     this.opened = readWho('')
     this.loadLanguages()

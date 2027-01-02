@@ -34,7 +34,6 @@
     <setup-frame
       v-else-if="!showWalk && !btOpen"
       tid="new-printer-intro"
-      :load-failed="parts.failed && route?.kind === 'origin' && !mismatch"
       :view="intro.view"
       :screen="intro.title"
       :waves="choosing"
@@ -215,7 +214,6 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import '@/components/muon-setup/stage-words'
-import { walk, walkReady } from '@/components/muon-setup/load-walk'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import type { View } from '@/components/muon-setup/stage'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
@@ -241,8 +239,6 @@ import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble
   }
 })
 export default class NewPrinter extends Vue {
-  parts = walk
-
   @Prop({ type: String, default: '' })
   readonly id!: string
 
@@ -742,7 +738,7 @@ export default class NewPrinter extends Vue {
     if (this.route.kind === 'bluetooth') return this.startBluetooth(this.route.printer)
     if (this.route.kind === 'lan') return
     this.started = true
-    this.client.start(walkReady)
+    this.client.start()
   }
 
   /** A page that was reloaded goes on where it was; and one set up, with only the first press of its knob missing, listens. */
@@ -751,7 +747,7 @@ export default class NewPrinter extends Vue {
     const mine = !this.complete && holdsSetup(this.itsState, setupState.local)
     if (!mine && !(this.complete && this.itsState?.needs_press)) return
     this.started = true
-    this.client.start(walkReady)
+    this.client.start()
   }
 
   /** From the click (the browser's chooser needs one): the printer heard already, or the one the person picks. */

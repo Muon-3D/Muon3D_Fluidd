@@ -83,7 +83,6 @@
       <setup-frame
         v-else
         ref="frame"
-        :load-failed="phase === 'compare' && parts.failed"
         :view="page.view"
         :screen="page.title"
         :name="shortName"
@@ -186,7 +185,6 @@ import { comparison } from '@/components/muon-setup/comparison'
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import '@/components/muon-setup/stage-words'
 import { DOUBLE_CLICK_MS } from '@/services/control/card-stop'
-import { loadWalk, walk, walkReady } from '@/components/muon-setup/load-walk'
 import { setupPage } from '@/components/muon-setup/setup-page'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import type { View } from '@/components/muon-setup/stage'
@@ -253,7 +251,6 @@ export default class BluetoothSetupDialog extends Vue {
   canRetry = false
   /** The claim is on its way. */
   asking = false
-  parts = walk
   /** This wait has gone on for a while. */
   slow = false
   private slowTimer: ReturnType<typeof setTimeout> | null = null
@@ -616,7 +613,7 @@ export default class BluetoothSetupDialog extends Vue {
     this.client = client
     this.stopClient = client
     // Reads only, every 2 s: they carry the code to the printer's screen.
-    client.start(walkReady)
+    client.start()
     session.closed.then(() => this.onDropped(attempt))
     if (session.state.capabilities?.compare_required) return this.compare()
     // A printer from before that shows the six characters of the connection itself.
@@ -634,8 +631,6 @@ export default class BluetoothSetupDialog extends Vue {
     if (this.phase !== 'gate') this.phase = 'compare'
     this.waits(true)
     try {
-      await loadWalk()
-      if (!walkReady() || attempt !== this.attempt || session !== this.session || !this.open) return
       const claimed = await client.claimDriver().catch(() => null)
       if (attempt !== this.attempt) return
       if (!claimed?.ok) {

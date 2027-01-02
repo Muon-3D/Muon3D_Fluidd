@@ -2,12 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import first from '@/locales/en.yaml'
-import stage from '@/locales/setup-stage/en.yaml'
 import codePage from '@/locales/setup-code/en.yaml'
-import nearby from '@/locales/setup-parts/nearby.yaml'
 
 /** All of them: the ones every page loads first, and the ones the page behind the printer's code brings itself. */
-const messages = { app: { muon: { setup: { ...(first as any).app.muon.setup, ...(stage as any).app.muon.setup, ...(nearby as any).app.muon.setup, ...(codePage as any).app.muon.setup } } } }
+const messages = { app: { muon: { setup: { ...(first as any).app.muon.setup, ...(codePage as any).app.muon.setup } } } }
 
 /** Every sentence of set-up is there, and none lies about that no page says any more. */
 const FOLDERS = ['src/components/muon-setup', 'src/components/muon-ble', 'src/services/muon-setup', 'src/services/wifi', 'src/views', 'src/components/widgets/wifi', 'src/components/printers', 'src/services/printers-page']
@@ -23,10 +21,11 @@ const used = [...source.matchAll(/app\.muon\.setup\.([\w.${}]+?)['"`]/g)].map(m 
 
 describe('the words of set-up', () => {
   it('tells the waiting device when it goes on by itself', () => {
-    const setup = (stage as any).app.muon.stage
-    expect(setup.elsewhere.free).toContain('about a minute')
-    expect(setup.gate.held.body).toContain('about a minute')
-    expect(setup.gate.held.body).toContain('this page goes on by itself')
+    const setup = (messages as any).app.muon.setup
+    for (const line of [setup.elsewhere.free, setup.gate.held.body]) {
+      expect(line).toContain('about a minute')
+      expect(line).toContain('this page goes on by itself')
+    }
   })
 
   it('asks for Start where the page does not go on by itself', () => {

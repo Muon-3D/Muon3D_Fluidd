@@ -1,3 +1,4 @@
+import './comparison.css'
 import SetupCharacters from './SetupCharacters.vue'
 
 // Only the Bluetooth comparison needs the two rows or their sizing.

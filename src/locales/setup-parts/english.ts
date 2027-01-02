@@ -3,6 +3,5 @@ import { merge } from 'lodash-es'
 import shared from '../en.yaml'
 import first from '../setup-stage/en.yaml'
 import nearby from './nearby.yaml'
-import walk from './walk.yaml'
 
-export default merge({}, shared, first, nearby, walk)
+export default merge({}, shared, first, nearby)

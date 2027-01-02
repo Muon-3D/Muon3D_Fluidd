@@ -346,20 +346,6 @@ describe('setup client', () => {
     expect(setupState.state?.cursor).toBe('ready')
   })
 
-  it('cannot renew a restored claim on a timer or return to the page until the steps are ready', async () => {
-    let ready = false
-    make().start(() => ready)
-    await vi.advanceTimersByTimeAsync(20000)
-    doc.setVisible(false)
-    doc.setVisible(true)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(setupState.state?.driver?.client_id).toBe(PHONE)
-    expect(calls('/server/muon/setup/driver', 'POST')).toHaveLength(0)
-    ready = true
-    await vi.advanceTimersByTimeAsync(10000)
-    expect(calls('/server/muon/setup/driver', 'POST')).toHaveLength(1)
-  })
-
   it('renews its driver claim every 10 s, only while the page is visible', async () => {
     routes['POST /server/muon/setup/driver'] = () => json({ result: { ok: true, error: null, state: copy(networkPhone) } })
     make().start()

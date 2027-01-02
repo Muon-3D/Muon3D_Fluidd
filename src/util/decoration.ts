@@ -5,13 +5,12 @@
 const asked = new Set<string>()
 
 /** `name` is the file's own name in the build, before its hash. A failure still reaches the caller. */
-export async function loadDecoration<T> (name: string | string[], load: () => Promise<T>): Promise<T> {
-  const names = Array.isArray(name) ? name : [name]
-  names.forEach(file => asked.add(file))
+export async function loadDecoration<T> (name: string, load: () => Promise<T>): Promise<T> {
+  asked.add(name)
   try {
     return await load()
   } finally {
-    names.forEach(file => asked.delete(file))
+    asked.delete(name)
   }
 }
 

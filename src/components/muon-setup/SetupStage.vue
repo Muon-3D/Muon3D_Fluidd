@@ -44,8 +44,9 @@
         :class="{ ready: face === 'ready' }"
         :style="{ transform: matrix, opacity: brightness }"
       >
-        <template v-if="face === 'code' && characters">
-          <setup-characters
+        <template v-if="face === 'code' && characters && comparison">
+          <component
+            :is="comparison.rows"
             :characters="characters"
             lcd
           />
@@ -131,7 +132,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { urls } from './setup-media'
 import { liteViews } from './lite'
 import pictures from '@/assets/setup/meta.json'
-import SetupCharacters from './SetupCharacters.vue'
+import type { comparison } from './comparison'
 import { nextFilm, ringPath, screenMatrix, stageBox, travel, type Arrow, type Box, type Display, type Film, type View } from './stage'
 
 interface Layer {
@@ -146,8 +147,9 @@ const faces: Partial<Record<View, Display>> = {
   none: 'dark', dark: 'dark', hot: 'hotspot', join: 'joining', joined: 'joined', name: 'name', account: 'name', ready: 'ready'
 }
 
-@Component({ components: { SetupCharacters } })
+@Component({ inject: { comparison: { default: null } } })
 export default class SetupStage extends Vue {
+  declare readonly comparison: typeof comparison | null
   @Prop({ type: String, required: true }) readonly view!: View
   @Prop({ type: String, default: null }) readonly characters!: string | null
   @Prop({ type: String, default: '' }) readonly name!: string
@@ -455,10 +457,6 @@ export default class SetupStage extends Vue {
   }
 }
 </script>
-
-<style>
-:root { --setup-stage: 1; }
-</style>
 
 <style scoped>
 .setup-stage, .veil { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }

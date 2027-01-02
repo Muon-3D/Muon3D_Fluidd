@@ -52,32 +52,12 @@
       @open="warning.open"
     />
     <main
-      :key="loadFailed ? 'failed' : characters || ''"
+      :key="characters || ''"
       ref="panel"
       aria-live="polite"
       @scroll="fade"
     >
-      <template v-if="loadFailed">
-        <div class="copy">
-          <h1
-            ref="heading"
-            tabindex="-1"
-            role="alert"
-          >
-            Couldn't load the set-up.
-          </h1>
-        </div>
-        <footer class="setup-primary">
-          <button
-            type="button"
-            @click="reload"
-          >
-            {{ $t(prefix + 'gate.again') }}
-          </button>
-        </footer>
-      </template>
       <div
-        v-else
         :key="state"
         class="copy"
         @scroll="fade"
@@ -106,7 +86,7 @@
         </slot>
       </div>
       <div
-        v-if="!loadFailed && (setupConnection || unreachable !== undefined)"
+        v-if="setupConnection || unreachable !== undefined"
         class="connection"
         role="status"
         :data-tid="connection ? 'setup-reconnecting' : unreachable ? 'setup-unreachable' : null"
@@ -114,7 +94,7 @@
         {{ connection || unreachable }}
       </div>
       <footer
-        v-if="!loadFailed && ($slots.main || $slots.quiet || $slots.links)"
+        v-if="$slots.main || $slots.quiet || $slots.links"
         :key="'actions-' + state"
         @scroll="fade"
       >
@@ -157,8 +137,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { loadStage, loadWalk } from './load-walk'
-import { leavePageAfterStops } from '@/services/control/leave-page'
+import { loadDecoration } from '@/util/decoration'
 import SetupMoving from './SetupMoving.vue'
 import type { comparison } from './comparison'
 import type SetupStage from './SetupStage.vue'
@@ -167,7 +146,11 @@ import type { View } from './stage'
 @Component({
   inheritAttrs: false,
   inject: { setupConnection: { default: null }, comparison: { default: null }, setupWarning: { default: null } },
-  components: { SetupMoving, SetupStage: async () => (await loadStage())?.default ?? Vue.extend({ render: h => h() }) }
+  components: {
+    SetupMoving,
+    SetupStage: () => loadDecoration('SetupStage', () => import('./SetupStage.vue'))
+      .catch(() => Vue.extend({ render: h => h() }))
+  }
 })
 export default class SetupFrame extends Vue {
   @Prop({ type: String, required: true }) readonly view!: View
@@ -190,17 +173,9 @@ export default class SetupFrame extends Vue {
   get stacked () { return this.sideways || !!(this.characters && this.warning) }
   get isLight () { return this.light ?? (this.$vuetify?.theme?.dark === false) }
 
-  @Prop(Boolean) readonly loadFailed!: boolean
   @Prop(String) readonly unreachable?: string
   declare readonly setupConnection: (() => string) | null
   get connection () { return this.setupConnection?.() }
-
-  private gone = false
-
-  reload () {
-    // A new document forgets Safari's failed module and picks up a new deploy.
-    leavePageAfterStops(() => window.location.reload(), () => !this.gone && this.loadFailed)
-  }
 
   readonly prefix = 'app.muon.stage.'
   readonly steps = ['find', 'yours', 'wifi', 'name', 'account', 'ready']
@@ -222,10 +197,9 @@ export default class SetupFrame extends Vue {
     } catch { /* The bundled English copy is always usable. */ }
   }
 
-  get state () { return this.loadFailed ? 'failed' : this.screen || this.view }
+  get state () { return this.screen || this.view }
 
   mounted () {
-    loadWalk()
     this.measure()
     this.focus()
     if (typeof ResizeObserver !== 'undefined') {
@@ -371,7 +345,6 @@ export default class SetupFrame extends Vue {
   }
 
   beforeDestroy () {
-    this.gone = true
     window.clearTimeout(this.keyboardTimer)
     this.landscape?.removeEventListener?.('change', this.rotate)
     this.observer?.disconnect()
@@ -411,9 +384,6 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
 .setup-shell.short-window .setup-frame:has(input) header { padding-block: 4px; }
 .setup-shell.short-window .setup-frame:has(input) .progress { top: 42px; }
 .setup-shell.short-window .setup-frame:has(input) footer { margin-top: 6px; }
-@media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) {
-  .setup-frame.wide:not(.light) main[data-fit] { max-height: calc(100% - 150px); }
-}
 .setup-frame {
   --ink: #f4f6f6;
   z-index: 1;
@@ -511,7 +481,6 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
   scrollbar-width: thin;
 }
 .setup-frame .copy { margin-top: -6px; }
-.setup-frame.wide .copy { padding-block: 0; margin-block: 0; }
 .setup-frame:not(.wide, .stacked) .more.fade:not(:has(:is(button, a, input, select):focus)) {
   -webkit-mask-image: linear-gradient(black 0 calc(100% - 22px), transparent);
   mask-image: linear-gradient(black 0 calc(100% - 22px), transparent);
@@ -622,7 +591,6 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
     text-align: left;
     padding: 0;
   }
-  .setup-frame.wide main { right: 4.1667vw; width: min(45.8333vw, 660px); }
   .setup-frame h1 { font-size: clamp(2.5rem, 3.62vw, 3.25rem); letter-spacing: -.032em; }
   .setup-frame .sub { font-size: 1.1875rem; margin-top: 16px; }
   .setup-frame footer { margin-top: 36px; }
@@ -643,8 +611,6 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
     border-radius: 30px;
   }
   .setup-frame.light .progress { right: max(42.36vw, 416px); }
-  .setup-frame.light.wide main { width: min(calc(48.611vw - 16px), 700px); padding-inline: min(calc(1.389vw - 8px), 20px); }
-  .setup-frame.light.wide .progress { right: 50%; }
   .setup-frame.ready main {
     inset: auto 16px 74px;
     width: auto;
@@ -654,7 +620,7 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
   }
   .setup-frame.ready h1 { font-size: 7rem; }
   .setup-frame.ready .sub { font-size: 1.5rem; margin-top: 6px; }
-  .setup-frame.ready footer, .setup-frame.wide footer { margin-top: 28px; }
+  .setup-frame.ready footer { margin-top: 28px; }
   .setup-frame.ready .actions { justify-content: center; gap: 22px; }
   .setup-frame.light.ready main { bottom: 16px; min-height: 37.33%; padding: 20px; }
   .setup-frame.light.ready h1 { font-size: 7rem; }
@@ -673,34 +639,6 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
   .setup-frame main { padding-bottom: 10px; }
   .setup-frame.light:not(.ready) main { padding-top: 12px; }
   .setup-frame footer { max-height: 38vh; margin-top: 8px; }
-}
-@media (max-width: 899px), (orientation: portrait) {
-  .setup-frame.wide main { max-height: calc(100% - 82px); }
-  .setup-frame.wide main[data-fit] { max-height: calc(100% - 64px); }
-  .setup-frame.wide header { padding-block: 10px; }
-  .setup-frame.wide .progress { top: 52px; }
-}
-.setup-frame.wide main { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.setup-frame.wide main > :is(.copy, footer) { flex: none; overflow: visible; max-height: none; margin-bottom: 0; }
-.setup-frame.wide main[data-fit] { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-.setup-frame.wide main[data-fit] footer { margin-top: 10px; }
-.setup-frame.wide main[data-fit] .links { margin-top: 6px; }
-.setup-frame.wide main[data-fit] .characters { margin-block: 6px 0; }
-.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) h1 { font-size: min(1.6875rem, 30px); }
-.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .sub { font-size: min(1rem, 19px); line-height: 1.25; margin-top: 6px; }
-.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .links { font-size: min(.875rem, 18px); }
-.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .actions button { font-size: min(1.0625rem, 24px); padding: 6px 10px; }
-.setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) h1 { font-size: 21px; }
-.setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) .sub { font-size: 15px; }
-
-.setup-frame.wide main[data-fit="minimum"] .actions button { font-size: 17px; min-height: 44px; }
-.setup-frame.wide main[data-fit="minimum"] .links { font-size: 14px; }
-@media (max-height: 500px) and (max-width: 500px) {
-  .setup-frame.wide main[data-fit="minimum"] { max-height: calc(100% - 48px); padding: 4px 12px; }
-  .setup-frame.wide main[data-fit="minimum"] h1 { font-size: 18px; }
-  .setup-frame.wide main[data-fit="minimum"] .sub { font-size: 14px; }
-  .setup-frame.wide .progress { top: 43px; }
-  .setup-frame.wide header { padding-block: 4px; }
 }
 /* The live warning overlays the stage. Only constrain the copy if it would overlap. */
 .setup-frame .setup-moving {
@@ -767,11 +705,6 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
   .setup-frame.sideways footer { padding-block: 0; margin-top: 10px; }
   .setup-frame.sideways .setup-moving { max-width: calc(100% - 16px); font-size: min(.875rem, 22px); line-height: 1.2; }
   .setup-frame.stacked.sideways main { padding: 10px 20px max(12px, env(safe-area-inset-bottom)); }
-  .setup-frame.sideways.wide main { --available-row: 48px; }
-  .setup-frame.sideways.wide h1 { font-size: min(1.6875rem, 30px); }
-  .setup-frame.sideways.wide .sub { font-size: min(1rem, 19px); }
-  .setup-frame.sideways.wide header + main .actions { flex-flow: row wrap; justify-content: center; }
-  .setup-frame.sideways.wide header + main .actions button.setup-secondary { width: auto; }
   .setup-frame.sideways.knob {
     display: grid;
     grid-template-columns: min(32%, 220px) minmax(0, 1fr);
