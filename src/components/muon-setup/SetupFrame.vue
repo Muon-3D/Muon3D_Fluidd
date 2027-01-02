@@ -389,17 +389,17 @@ html.setup-open .v-application--wrap { min-height: 100dvh; }
   flex: 1 0 0;
   min-height: 0;
 }
-.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) main {
+.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input, [role="radiogroup"]) main {
   max-height: calc(100% - 46px);
   padding-block: 8px;
 }
-.setup-shell.short-window .setup-frame:has(input) header { padding-block: 4px; }
-.setup-shell.short-window .setup-frame:has(input) .progress { top: 42px; }
-.setup-shell.short-window .setup-frame:has(input) footer { margin-top: 6px; }
-/* With the keyboard open, or with the long reminder, the whole panel scrolls. Nothing in it is squeezed. */
-.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) main,
+.setup-shell.short-window .setup-frame:has(input, [role="radiogroup"]) header { padding-block: 4px; }
+.setup-shell.short-window .setup-frame:has(input, [role="radiogroup"]) .progress { top: 42px; }
+.setup-shell.short-window .setup-frame:has(input, [role="radiogroup"]) footer { margin-top: 6px; }
+/* In a low window, as with the keyboard open, or with the long reminder, the whole panel scrolls. Nothing in it is squeezed. */
+.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input, [role="radiogroup"]) main,
 .setup-frame.reminder:not(.sideways) main { overflow-y: auto; overscroll-behavior: contain; }
-.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) main > *,
+.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input, [role="radiogroup"]) main > *,
 .setup-frame.reminder:not(.sideways) main > * { flex-shrink: 0; max-height: none; overflow: visible; }
 .setup-frame {
   --ink: #f4f6f6;

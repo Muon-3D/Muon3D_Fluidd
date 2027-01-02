@@ -96,7 +96,7 @@
         {{ printerName }}
       </template>
       <template #sub>
-        {{ $t('app.muon.stage.done.ready') }}
+        {{ $t(checksLeft ? 'app.muon.stage.done.checks_left' : 'app.muon.stage.done.ready') }}
       </template>
       <template #main>
         <a
@@ -311,6 +311,11 @@ export default class Setup extends Vue {
 
   openPrinterPage () {
     openOwnPage(this.itself)
+  }
+
+  /** The first calibration was left for later. */
+  get checksLeft (): boolean {
+    return this.state?.steps?.ready?.status === 'skipped'
   }
 
   /** Set up already, and this address cannot open its page: said here, with the stop. */

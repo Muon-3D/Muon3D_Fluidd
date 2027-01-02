@@ -165,7 +165,9 @@ test.describe('over the printer\'s hotspot', () => {
     await noComplaint(page)
     printer.press()
     await expect(title(page)).toHaveText('Mallow')
-    await expect(page.locator('.setup-frame .sub')).toHaveText('is ready for its first print.')
+    // Its first calibration was left for later: that is what the page says, and nothing about being ready.
+    await expect(page.locator('.setup-frame .sub')).toHaveText('Its first calibration is still to do. Its screen offers it.')
+    await expect(page.locator('.setup-frame')).not.toContainText('ready for its first print')
     await shot(page, '5-set-up')
     await clickStep(page, 'new-printer-open')
     await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 60_000 })

@@ -143,11 +143,13 @@ describe('the /setup page shell', () => {
     expect(openLink(wrapper).text()).toBe('app.muon.setup.open')
   })
 
-  it('says a set-up printer is set up, and links to it, on S10', async () => {
+  it.each([['skipped', 'checks_left', 'ready'], ['done', 'ready', 'checks_left']] as const)('says what a set-up printer is ready for, and links to it, on S10: first calibration %s', async (status, says, never) => {
     setupState.state = copy(completeWithSkips)
+    setupState.state!.steps.ready.status = status as never
     const wrapper = await mount()
 
-    expect(wrapper.text()).toContain('app.muon.stage.done.ready')
+    expect(wrapper.text()).toContain('app.muon.stage.done.' + says)
+    expect(wrapper.text()).not.toContain('app.muon.stage.done.' + never)
     expect(openLink(wrapper).exists()).toBe(true)
   })
 
@@ -159,7 +161,7 @@ describe('the /setup page shell', () => {
     const wrapper = await mount()
 
     expect(move).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).not.toContain('app.muon.stage.done.ready')
+    expect(wrapper.text()).not.toContain('app.muon.stage.done.')
     expect(openLink(wrapper).exists()).toBe(false)
     wrapper.destroy()
   })
@@ -168,7 +170,7 @@ describe('the /setup page shell', () => {
     setupState.state = copy(completeWithSkips)
     const wrapper = await mount()
 
-    expect(wrapper.text()).toContain('app.muon.stage.done.ready')
+    expect(wrapper.text()).toContain('app.muon.stage.done.checks_left')
     expect(button(wrapper)).toBe(true)
     wrapper.destroy()
   })
@@ -214,7 +216,7 @@ describe('the /setup page shell', () => {
       expect(button(wrapper)).toBe(false)
       await vi.advanceTimersByTimeAsync(200)
       expect(button(wrapper)).toBe(true)
-      expect(wrapper.text()).toContain('app.muon.stage.done.ready')
+      expect(wrapper.text()).toContain('app.muon.stage.done.checks_left')
       answer(copy(completeWithSkips))
       client.get.mockImplementation(async () => copy(completeWithSkips))
       await vi.advanceTimersByTimeAsync(6000)
