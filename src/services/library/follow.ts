@@ -10,6 +10,7 @@
  * The service names no owner on a collection, so none is shown.
  */
 import { MODELS_URL, type CommunityCollection, type CommunityCollectionDetail } from './api'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** A collection that is missing, private, or whose owner has gone: the one "not available" state. */
 export class CollectionUnavailable extends Error {
@@ -31,7 +32,7 @@ export async function loadPublicCollection (id: string, fetcher: typeof fetch = 
   if (!response.ok) throw new Error('The Library didn\'t answer. Try again.')
   const body = await response.json().catch(() => null) as CommunityCollectionDetail | null
   if (!body || typeof body.id !== 'string' || typeof body.name !== 'string' || !Array.isArray(body.items)) {
-    throw new Error('The Library sent an answer this version of Control can\'t read.')
+    throw new Error(`The Library sent an answer this version of ${PRODUCT_FULL} can't read.`)
   }
   return body
 }

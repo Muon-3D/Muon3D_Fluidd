@@ -59,7 +59,7 @@ app:
     linked: "Linked"
     linked_elsewhere: "Linked to another account"
     unlink: "Unlink printer from account"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -366,9 +366,9 @@ app:
       reload_waits: This page has to load again. It waits because of the stop. Reload once the printer is safe.
       pending_configuration_sections_deleted: The following sections are marked for deletion
       rolledover_logs: 'The following application logs have been rolled over: %{applications}'
-      not_valid_fluidd_backup_file: That isn't a Control backup file.
-      fluidd_settings_backup_failed: Control's settings couldn't be backed up.
-      fluidd_settings_restore_failed: Control's settings couldn't be restored.
+      not_valid_fluidd_backup_file: That isn't a @:(app.product) backup file.
+      fluidd_settings_backup_failed: "@:(app.product)'s settings couldn't be backed up."
+      fluidd_settings_restore_failed: "@:(app.product)'s settings couldn't be restored."
     simple_form:
       error:
         arrayofnums: Only numbers
@@ -570,7 +570,7 @@ app:
       updates_available: Updates are available
       old_component_version: >-
         You are using an old version of %{name} that does not support all
-        features of Control.<br>Update %{name} to at least %{version}.
+        features of @:(app.product).<br>Update %{name} to at least %{version}.
     status:
       finished: Updates finished
       updating: Updating...
@@ -803,7 +803,7 @@ app:
       sent: Sent
       bad_link: This link isn't valid. Scan the code on the printer's screen again.
       unreachable: Couldn't reach the printer. Check this phone is on the same network, then scan again.
-      sign_in: Sign in to Muon3D Control on this phone, then scan the code again.
+      sign_in: Sign in to @:(app.product) on this phone, then scan the code again.
       not_in_list: This printer isn't in your Muon3D account. Sign in with the account that has it, or join the printer's own Wi-Fi.
       forbidden: This phone isn't allowed to type on this printer.
       too_long: That's too long for this field.
@@ -907,7 +907,7 @@ app:
         label: Region
         pick: Choose where the printer stands. It decides which Wi-Fi channels it may use.
       join_late: "This takes longer than it should. {name} gives up by itself after a minute and a half; then you can choose again."
-      link_late: "No code yet. Wait a little longer, or skip this and link {name} later from Control."
+      link_late: "No code yet. Wait a little longer, or skip this and link {name} later from @:(app.product)."
       calibration_later: Do this later
       finishing:
         title: "Finishing {name}'s set-up"

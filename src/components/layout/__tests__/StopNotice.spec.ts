@@ -148,7 +148,7 @@ describe('KAN-12607 what became of the stop', () => {
     const text = show({ phase: 'failed', why: 'taken', trying: true, socketOther: true, there: 'Wellie' }).get(NOTICE).text()
     expect(text).toContain('NOT stopped: nothing was sent to Hazel')
     expect(text).toContain("Wellie was the last to answer at Hazel's address, and has its own stop under All printers. To stop Hazel, use the stop on its own screen if it shows one, or switch it off at the power.")
-    expect(text).toContain('Control is still asking there for Hazel.')
+    expect(text).toContain('Muon3D Print is still asking there for Hazel.')
     expect(text).not.toMatch(/not confirmed|different printer/i)
     expect(show({ phase: 'failed', why: 'taken' }).get(NOTICE).text()).toContain("Another printer was the last to answer at Hazel's address")
   })

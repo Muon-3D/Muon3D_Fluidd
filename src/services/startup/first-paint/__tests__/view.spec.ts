@@ -40,7 +40,7 @@ describe('first paint, on screen', () => {
     const s = setup()
     expect(s.loader.classList.contains('muon-loader--first-paint')).toBe(true)
     expect(s.box().querySelector('canvas')).not.toBeNull()
-    expect(s.label()).toBe('Opening Control')
+    expect(s.label()).toBe('Opening Muon3D Print')
     s.push(starting)
     vi.advanceTimersByTime(50)
     expect(s.label()).toBe('Starting Klipper')

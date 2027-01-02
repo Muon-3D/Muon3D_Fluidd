@@ -17,7 +17,7 @@
       :href="control"
       variant="primary"
     >
-      Go to Control
+      Go to {{ product }}
       <AIcon name="arrow-right" />
     </AButton>
     <router-link
@@ -38,6 +38,7 @@ import { controlOrigin } from '../services/links'
 import { confirmReturn, staffSite } from '../services/return'
 import AButton from '../ui/AButton.vue'
 import AIcon from '../ui/AIcon.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const heading = 'This area is for Muon3D staff'
 
@@ -65,7 +66,7 @@ export default defineComponent({
         // Both links are available even without an active session.
       }
     })
-    return { heading, context, control: controlOrigin(), switchAccount }
+    return { product: PRODUCT_FULL, heading, context, control: controlOrigin(), switchAccount }
   }
 })
 </script>

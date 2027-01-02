@@ -32,6 +32,7 @@ import { refreshServiceWorker } from '@/util/service-worker-update'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { ACCOUNTS_ORIGIN, accountsOrigin, accountsSignInEnabled } from './accounts'
 import { readSignedOut } from '@/services/account/signed-out-note'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const PENDING_KEY = 'muon.cloud.authorize'
 const SILENT_KEY = 'muon.cloud.silent'
@@ -542,7 +543,7 @@ export function takeCallbackOnce (): CallbackResult {
 }
 
 /** What a printer's address says when the console refuses the account for that printer. */
-export const ACCESS_DENIED_MESSAGE = 'This account cannot use this printer. Sign in with the printer\'s owner account, or open Muon Control.'
+export const ACCESS_DENIED_MESSAGE = `This account cannot use this printer. Sign in with the printer's owner account, or open ${PRODUCT_FULL}.`
 
 /** Least time between a return from sign-in and the next automatic trip. */
 export const RESIGNIN_GAP_MS = 60000

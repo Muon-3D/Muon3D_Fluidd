@@ -192,8 +192,8 @@ describe('KAN-15342: the editor\'s own question before Save and restart says wha
   }
 
   it.each([
-    ['printing', '1 line changed in printer.cfg. Save the file now. Control then asks whether to restart Klipper during the print.'],
-    ['paused', '1 line changed in printer.cfg. Save the file now. Control then asks whether to restart Klipper while the print is paused.'],
+    ['printing', '1 line changed in printer.cfg. Save the file now. Muon3D Print then asks whether to restart Klipper during the print.'],
+    ['paused', '1 line changed in printer.cfg. Save the file now. Muon3D Print then asks whether to restart Klipper while the print is paused.'],
     ['idle', "1 line changed in printer.cfg. Restarting Klipper stops a print. Boxwood isn't printing, so it's safe now."]
   ] as const)('Klipper\'s file while %s', async (state, words) => {
     expect(await question('klipper', state)).toBe(words)

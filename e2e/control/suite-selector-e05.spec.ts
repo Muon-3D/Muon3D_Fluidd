@@ -105,7 +105,7 @@ test.describe('cloud printer header', () => {
     const badge = bell.getByTestId('notices-count')
     const header = page.locator('.app-header')
     const suite = selector(page)
-    await expect(suite).toHaveAccessibleName('Muon3D Control: switch product')
+    await expect(suite).toHaveAccessibleName('Muon3D Print: switch product')
 
     for (const width of [412, 390, 360, 320]) {
       await test.step(`${width} px`, async () => {
@@ -146,7 +146,7 @@ test.describe('cloud', () => {
   })
 
   test('2.1 the selector is plain text at rest', async ({ page, isMobile }) => {
-    await expect(selector(page)).toHaveText(/MUON3D\s+Control/)
+    await expect(selector(page)).toHaveText(/MUON3D\s+Print/)
     await expect(selector(page)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(chevron(page)).toHaveCSS('opacity', isMobile ? '0.6' : '0')
   })
@@ -296,7 +296,7 @@ test.describe('cloud', () => {
   test('a direct Slice link still embeds the slicer within Control', async ({ page }) => {
     await visit(page, '/slice')
     await expect(page).toHaveURL(/\/slice$/)
-    await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
+    await expect(selector(page)).toHaveAccessibleName('Muon3D Print: switch product')
     await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
   })
 
@@ -366,7 +366,7 @@ test.describe('signed in', () => {
       const suite = selector(page)
       await expect(suite.locator('.suite__mark')).toBeVisible()
       const product = suite.locator('.suite__product')
-      await expect(product).toHaveText('Control')
+      await expect(product).toHaveText('Print')
       await expect.soft(product).toBeVisible()
       await expect.soft(suite.locator('.suite__rule')).toBeVisible()
     })
@@ -442,7 +442,7 @@ test.describe('printerHosted', () => {
       await expect(library).toHaveAttribute('target', '_blank')
       const [tab] = await Promise.all([context.waitForEvent('page'), library.click()])
       await expect(page).toHaveURL(original)
-      await expect(selector(page)).toHaveAccessibleName('Muon3D Control: switch product')
+      await expect(selector(page)).toHaveAccessibleName('Muon3D Print: switch product')
       await expect(menu(page)).toHaveCount(0)
       await expect(page.getByText('These need the internet.', { exact: true })).toHaveCount(0)
       await stop.click({ trial: true })

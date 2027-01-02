@@ -20,7 +20,7 @@
     <div
       role="radiogroup"
       class="connection-submenu__rows"
-      aria-label="How Control reaches this printer"
+      :aria-label="`How ${product} reaches this printer`"
     >
       <connection-row
         :auto-row="model.auto"
@@ -48,6 +48,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import ConnectionRow from './ConnectionRow.vue'
 import LostConnectionBanner from './LostConnectionBanner.vue'
 import { connectionModel, type ConnectionModel, type ConnectionRowsInput } from './connection-rows'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * Card ⋯ › Connection (2.16, 2.16a to 2.16h): Auto, then a row per way in, each
@@ -60,6 +61,8 @@ import { connectionModel, type ConnectionModel, type ConnectionRowsInput } from 
  */
 @Component({ components: { ConnectionRow, LostConnectionBanner } })
 export default class ConnectionSubmenu extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: Object, required: true }) readonly facts!: ConnectionRowsInput
   @Prop({ type: String, default: 'menu' }) readonly variant!: 'menu' | 'page'

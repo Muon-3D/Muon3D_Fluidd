@@ -36,7 +36,7 @@ it('the masked landing uses the done scene and waits for Continue before redeemi
     expect(page.text()).not.toContain(state.accounts[0].email)
     await button(page, 'Continue').trigger('click')
     await settle()
-    expect(page.get('h1').text()).toBe("You're signed in to Muon3D Control")
+    expect(page.get('h1').text()).toBe("You're signed in to Muon3D Print")
     expect(state.seen).toContain('POST /v1/auth/magic-link/redeem')
     expect(page.find('.product__name').exists()).toBe(false)
   } finally { page.destroy() }
@@ -144,7 +144,7 @@ it('returns from a spent email handoff to a fresh sign-in for the same client', 
     await button(page, 'Continue').trigger('click')
     await settle()
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 401 })))
-    await button(page, 'Open Muon3D Control').trigger('click')
+    await button(page, 'Open Muon3D Print').trigger('click')
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith({
       name: 'SignIn', params: { continueTo: target }, query: { error: 'handoff_expired' }
     }))

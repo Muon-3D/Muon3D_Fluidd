@@ -422,7 +422,7 @@ test('a camera from moonraker.conf opens read-only, with a lock note and no Save
 
   const detail = page.getByTestId('camera-detail')
   await expect(page.getByTestId('camera-locked')).toContainText('Managed by your Moonraker configuration.')
-  await expect(page.getByTestId('camera-locked')).toContainText('Change it in moonraker.conf; Control can only show it.')
+  await expect(page.getByTestId('camera-locked')).toContainText('Change it in moonraker.conf; Muon3D Print can only show it.')
   await expect(page.getByTestId('camera-name')).toBeDisabled()
   await expect(page.getByTestId('camera-type')).toBeDisabled()
   await expect(detail.getByRole('radio', { name: '90°' })).toBeDisabled()

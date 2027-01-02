@@ -48,14 +48,14 @@
     >
       <AEmpty
         title="No printers on your account yet"
-        line="Add one in Control: it finds printers on your network and over Bluetooth."
+        :line="`Add one in ${product}: it finds printers on your network and over Bluetooth.`"
       >
         <AButton
           :href="controlUrl + '/'"
           external
           size="sm"
         >
-          Open Control
+          Open {{ product }}
         </AButton>
       </AEmpty>
     </ACard>
@@ -210,7 +210,7 @@
               <span
                 v-else
                 class="pl-status pl-sub"
-              >Status in Control</span>
+              >Status in {{ product }}</span>
               <span class="pl-job">
                 <span
                   class="pl-sub"
@@ -270,7 +270,7 @@
                   :href="row.controlHref"
                   class="prs-opt"
                   @click="close"
-                >Open in Control</a>
+                >Open in {{ product }}</a>
                 <button
                   type="button"
                   class="prs-opt prs-opt--danger"
@@ -344,7 +344,7 @@
             <span
               v-else
               class="pl-sub"
-            >Status in Control</span>
+            >Status in {{ product }}</span>
           </div>
           <p class="pc-tenure">
             {{ row.shared ? `${row.sinceText} · ${row.role === 'viewer' ? 'can watch' : 'can print'}` : `${row.sinceText} · shared with ${row.sharedWithText}` }}
@@ -364,7 +364,7 @@
             :href="row.controlHref"
             external
           >
-            Open in Control
+            Open in {{ product }}
           </AButton>
           <AButton
             variant="danger"
@@ -519,6 +519,7 @@ import ASheet from '../../ui/ASheet.vue'
 import PrinterState from './PrinterState.vue'
 import { showToast } from '../../ui/toast'
 import { useAccountPage, useReadingClock } from './page-state'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export default defineComponent({
   name: 'AccountPrintersPage',
@@ -627,7 +628,7 @@ export default defineComponent({
         { value: 'idle', label: 'Idle' },
         { value: 'offline', label: 'Offline' },
         { value: 'error', label: 'Needs attention' },
-        { value: 'unknown', label: 'In Control' }
+        { value: 'unknown', label: `In ${PRODUCT_FULL}` }
       ].filter(o => !['error', 'unknown'].includes(o.value) || rows.value.some(r => r.pill === o.value))
         .map(o => ({ ...o, count: matches.value.filter(r => r.pill === o.value).length }))
     ])
@@ -741,6 +742,7 @@ export default defineComponent({
     }
 
     return {
+      product: PRODUCT_FULL,
       m1Light,
       m1Dark,
       m1Small,

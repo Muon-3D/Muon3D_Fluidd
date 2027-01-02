@@ -22,7 +22,7 @@ for (const printerHosted of [false, true]) {
         try {
           await page.goto(`${PRINTER}/jobs`, { waitUntil: 'commit' })
           await ready(page)
-          await expect(early).toHaveAccessibleName('Muon3D Control: switch product')
+          await expect(early).toHaveAccessibleName('Muon3D Print: switch product')
           await stop.click({ trial: true })
           await early.evaluate(button => {
             button.addEventListener('click', () => performance.mark('product-press'), { once: true })

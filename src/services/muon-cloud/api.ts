@@ -17,6 +17,7 @@ import { noSessionAnswered, noteNoSession } from './session-answer'
 import { announceToOtherTabs, cookieMode, cookieSignedIn, isStamp, markCookieSignedIn, markCookieSignedOut, sessionGeneration, setCookieMode, STAMP_PREFIX } from './session'
 import { rememberRelayUrl } from './relay'
 import { noteCloudReached, noteCloudUnreachable } from './outage'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 export { deletionState } from './deletion'
 export type { CloudAccount } from './cloud-account'
 
@@ -294,7 +295,7 @@ export function controlUrl (route = '/'): string {
 }
 
 /** What every refused account call on a plain-HTTP page says. */
-export const INSECURE_ORIGIN_MESSAGE = 'This page is not encrypted, so it cannot sign in to Muon3D. Open Muon Control to use your account.'
+export const INSECURE_ORIGIN_MESSAGE = `This page is not encrypted, so it cannot sign in to Muon3D. Open ${PRODUCT_FULL} to use your account.`
 
 function refuseOnInsecureOrigin (): never {
   throw new CloudError(INSECURE_ORIGIN_MESSAGE, 0, 'insecure_origin')

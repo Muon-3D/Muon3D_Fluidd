@@ -23,6 +23,7 @@ import type { TimeEstimates } from '@/store/printer/types'
 import { liveForeign } from '@/services/foreign-printers/live'
 import { blocksForeignHttp } from '@/util/browser-family'
 import { pageBlocksPrinter } from '@/util/page-blocks-printer'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** Outside reactive data: it is written while the page model is computed. */
 const routeHold = new RouteLabelHold()
@@ -46,7 +47,7 @@ function placesOf (page: object): Places {
  */
 @Component
 export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
-  readonly mixedContentNote = "Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open Control in Chrome."
+  readonly mixedContentNote = `Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open ${PRODUCT_FULL} in Chrome.`
 
   private readonly heaterHistory = new Map<string, HeaterHistory>()
 

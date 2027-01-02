@@ -22,6 +22,7 @@
  */
 import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { classifyRefusal } from '@/services/wifi/panel-only'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export const AUX_UPDATE_PREFIX = '/server/aux/update'
 export const LINK_UPDATE_PREFIX = '/muon-link/update'
@@ -75,7 +76,7 @@ export function notOfferedLine (route: UpdateRoute, why: NotOfferedWhy, printer:
   const { name, verb } = WHAT[route]
   // Only WebTransport has a route that never will: the person is on the printer's Wi-Fi already, and what works is
   // the printer itself or Control opened at its own address.
-  if (why === 'way') return `${name} can't be changed over this connection. Do it at the printer, or open Control at its own address.`
+  if (why === 'way') return `${name} can't be changed over this connection. Do it at the printer, or open ${PRODUCT_FULL} at its own address.`
   return `${name} ${verb} a newer version on ${printer}.`
 }
 

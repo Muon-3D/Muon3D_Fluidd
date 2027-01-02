@@ -164,7 +164,7 @@ describe('a restart the printer refuses over this connection (KAN-13070)', () =>
   it('says where it can be done, in the words the page agreed', () => {
     expect(atPrinterLine('managed')).toBe('At the printer or on its Wi-Fi')
     // Over WebTransport the person is on that Wi-Fi already: what works is the printer or its own address.
-    expect(atPrinterLine('wt')).toBe('At the printer, or open Control at its own address')
+    expect(atPrinterLine('wt')).toBe('At the printer, or open Muon3D Print at its own address')
     expect(atPrinterLine('wt')).not.toContain('Wi-Fi')
   })
   it('only a 401 or 403 is a refusal: a printer that does not answer is not one', () => {

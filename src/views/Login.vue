@@ -18,7 +18,7 @@
             {{ printerName }} asks for a sign-in
           </h1>
           <p class="login-note">
-            Control is connected to it on your network without encryption, so it does not ask for a password here.
+            {{ product }} is connected to it on your network without encryption, so it does not ask for a password here.
             Use one of these instead.
           </p>
           <printer-access-request
@@ -52,7 +52,7 @@
           />
         </div>
         <p v-else-if="!canSignIn">
-          Open Control over HTTPS to sign in to this printer.
+          Open {{ product }} over HTTPS to sign in to this printer.
         </p>
         <v-form
           v-else
@@ -162,6 +162,7 @@ import { openMuonLocal } from '@/services/muon-cloud/muon-local'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerNameParts } from '@/util/printer-name'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 @Component({
   components: {
@@ -171,6 +172,8 @@ import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
   }
 })
 export default class Login extends Vue {
+  readonly product = PRODUCT_FULL
+
   accountDialog = false
   linkDialog = false
   openMuonLocal = openMuonLocal

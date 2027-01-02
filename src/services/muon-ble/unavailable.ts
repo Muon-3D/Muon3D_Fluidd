@@ -6,6 +6,7 @@
  * what to do, not just what is missing.
  */
 
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 export type BluetoothWhyKind = 'ios' | 'insecure' | 'iframe' | 'radio-off' | 'unsupported'
 
 export interface BluetoothWhy {
@@ -32,7 +33,7 @@ export const SECURE_CONTROL_URL = 'https://control.muon3d.com/'
 
 export const WHY_IOS = "iPhone and iPad browsers can't use Bluetooth. Use the Muon app, or join the printer's hotspot."
 export const WHY_INSECURE = 'Bluetooth needs a secure page. Open control.muon3d.com to connect over Bluetooth.'
-export const WHY_IFRAME = 'Bluetooth is blocked inside this embedded page. Open Control in its own tab.'
+export const WHY_IFRAME = `Bluetooth is blocked inside this embedded page. Open ${PRODUCT_FULL} in its own tab.`
 export const WHY_RADIO_OFF = 'Turn on Bluetooth on this device, and allow Chrome to use it (Android: Settings › Apps › Chrome › Permissions › Nearby devices).'
 export const WHY_UNSUPPORTED = "This browser can't use Bluetooth. Use Chrome, Edge, Opera or Samsung Internet, or the Muon app."
 

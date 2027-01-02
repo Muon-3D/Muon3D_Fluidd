@@ -43,7 +43,7 @@ test('the /library route still loads when opened directly', async ({ page }) => 
   await ready(page)
   await expect(page).toHaveURL(/\/library$/)
   // The printer that is open is printing: its progress stands first, on every page, as it did in the tab's icon.
-  await expect(page).toHaveTitle(/^\d+% · Control · Library$/)
+  await expect(page).toHaveTitle(/^\d+% · Print · Library$/)
   await expect(page.getByTestId('library-page')).toBeVisible()
 })
 

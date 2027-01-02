@@ -642,7 +642,7 @@ test.describe('System', () => {
     printer.state.dropOn['server.info'] = true
     await ok(page)
     await expect(page.getByTestId('system-checking')).toHaveText('Asking the printer…')
-    await expect(page.getByText(/Control can't reach .+, so nothing was sent\. Try again when it answers\./)).toBeVisible()
+    await expect(page.getByText(/Muon3D Print can't reach .+, so nothing was sent\. Try again when it answers\./)).toBeVisible()
     await expect(page.getByTestId('system-checking')).toHaveCount(0)
     expect(sent(printer)).toEqual([])
     // It answers again: the yes is over.
@@ -659,7 +659,7 @@ test.describe('System', () => {
     await haltKlipper(page, printer)
     await page.getByTestId('system-shutdown').click()
     await expect(dialog(page).getByRole('heading', { name: /^Shut down .+\?$/ })).not.toContainText('print')
-    await expect(dialog(page)).toContainText("Control can't see how hot it is.")
+    await expect(dialog(page)).toContainText("Muon3D Print can't see how hot it is.")
     await expect(dialog(page)).not.toContainText('M1_bracket')
     await ok(page)
     await expect.poll(() => sent(printer)).toEqual(['machine.shutdown'])

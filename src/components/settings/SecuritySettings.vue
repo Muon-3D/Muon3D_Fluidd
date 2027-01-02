@@ -67,7 +67,7 @@
     >
       <div class="sec__titles">
         <h3>Switch to the secure address automatically</h3>
-        <p>On this browser. When this printer has a secure address that works here, Control opens it by itself.</p>
+        <p>On this browser. When this printer has a secure address that works here, {{ product }} opens it by itself.</p>
       </div>
       <toggle-switch
         :value="autoSwitch"
@@ -290,6 +290,7 @@ import { applyChanges, saveNoteFor, type ApplyResult, type ConfirmationInfo } fr
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
 import { cloudState } from '@/services/muon-cloud/state'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * Settings > Security (KAN-1926, KAN-2189): one row for each setting the
@@ -302,6 +303,8 @@ import { cloudState } from '@/services/muon-cloud/state'
  */
 @Component({ components: { CanManageAccess, LockedRow, ToggleSwitch } })
 export default class SecuritySettings extends Mixins(MuonGatesMixin) {
+  readonly product = PRODUCT_FULL
+
   knobs: PermissionKnob[] | null = null
   switches: PermissionSwitch[] = []
   claimed: boolean | null = null

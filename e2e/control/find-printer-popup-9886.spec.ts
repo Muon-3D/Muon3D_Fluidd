@@ -273,7 +273,7 @@ storyboardTest('matches the discovery layout while searching and with no printer
     await expect(sheet.getByTestId('find-top-bar')).toHaveCSS('height', '64px')
     const intro = sheet.locator('p.find__intro')
     await expect(intro).toBeVisible()
-    await expect(intro).toHaveText('Control looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.')
+    await expect(intro).toHaveText('Muon3D Print looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.')
     const back = sheet.getByRole('button', { name: 'Printers', exact: true })
     await expect(back).toHaveText('‹ Printers')
     await back.click()

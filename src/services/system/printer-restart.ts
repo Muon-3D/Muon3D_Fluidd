@@ -26,6 +26,7 @@
  *   POST /machine/shutdown   (every way; through muon-link the owner's devices only)
  * No body on any. The answer comes before the restart.
  */
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 export const RESTART_COMPONENT = 'muon_restart'
 export const RESTART_PATH = '/machine/reboot'
 export const LINK_RESTART_PATH = '/muon-link/restart'
@@ -164,8 +165,8 @@ export const RESTART_WORDS = {
   noAnswerLine: 'Look at the printer before you try again: it may have done it all the same.',
   connectedAgain: 'Connected again',
   connectedAgainLine: "This page can't tell whether it restarted. Look at the printer.",
-  unseen: "Control can't see how hot it is. It may still be hot. If it is, its cooling fan can stop.",
-  unseenNow: 'Control can no longer see what the printer is doing or how hot it is, so nothing was sent. Press it again.',
+  unseen: `${PRODUCT_FULL} can't see how hot it is. It may still be hot. If it is, its cooling fan can stop.`,
+  unseenNow: `${PRODUCT_FULL} can no longer see what the printer is doing or how hot it is, so nothing was sent. Press it again.`,
   startedSomething: 'The printer started something, so nothing was sent. Press it again.',
   questionStands: 'Answer the question first.',
   pageSlept: 'The page was asleep, so nothing was sent. Press it again.',
@@ -180,7 +181,7 @@ export const RESTART_WORDS = {
   busyKlipper: 'The printer is busy or heating. A Klipper restart stops what it is doing and turns the heaters off.',
   otherPrint: 'Another print is on the printer now, so nothing was sent.',
   cancelledNotOff: (name: string) => `The print was told to stop. ${name} wasn't shut down.`,
-  cancelUnseen: (name: string) => `Control can't tell whether the print has stopped. ${name} wasn't shut down. Look at the printer.`,
+  cancelUnseen: (name: string) => `${PRODUCT_FULL} can't tell whether the print has stopped. ${name} wasn't shut down. Look at the printer.`,
   heatersToldNotOff: (name: string) => `The heaters were told to turn off. ${name} wasn't shut down. Look at the printer.`,
   notStopping: "The print hasn't stopped. Look at the printer.",
   keepOpen: (name: string) => `Keep this page open until ${name} has shut down.`,
@@ -188,7 +189,7 @@ export const RESTART_WORDS = {
   leaveAsked: (name: string) => `${name} was already asked to shut down. Leave anyway?`,
   heatersOff: 'Its heaters are off.',
   heaterSet: (heater: string, target: number) => `${heater} is still set to ${target} °C.`,
-  heatersUnseen: 'Control can\'t see whether its heaters are off.',
+  heatersUnseen: `${PRODUCT_FULL} can't see whether its heaters are off.`,
   backgrounded: (name: string) => `The page was in the background, so ${name} was not shut down.`,
   choseLeave: (name: string) => `You chose to leave, so ${name} was not shut down.`,
   alreadySent: (name: string) => `${name} was already sent the shut-down.`,
@@ -205,20 +206,20 @@ export const RESTART_WORDS = {
   heatedAgain: (name: string) => `A heater was set again, so ${name} wasn't shut down. Press Shut down again if you still want to.`,
   updateStarted: (name: string) => `An update has started, so ${name} wasn't shut down. Press Shut down again if you still want to.`,
   onTrial: (name: string) => `This update isn't confirmed yet. If you restart now, ${name} may go back to the old version.`,
-  unreadable: (name: string) => `Control can't read ${name}'s temperature, so nothing was sent. Look at the printer, then try again.`,
-  coolingUnreadable: (name: string) => `Control can't read ${name}'s temperature, so it waits. Nothing is sent until it can.`,
+  unreadable: (name: string) => `${PRODUCT_FULL} can't read ${name}'s temperature, so nothing was sent. Look at the printer, then try again.`,
+  coolingUnreadable: (name: string) => `${PRODUCT_FULL} can't read ${name}'s temperature, so it waits. Nothing is sent until it can.`,
   coolingHeaterLine: 'Waiting for the heaters to be off.',
   goingOff: 'Switching off',
   goingOffLine: 'It stays off until somebody switches it off and on at the printer.',
   notOff: 'Not switched off',
   notOffLine: 'It is still on and works as before. Try again, or switch it off at the printer.',
   wayChanged: (name: string) => `The connection to ${name} changed while it cooled, so nothing was sent. Try again.`,
-  unreachable: (name: string) => `Control can't reach ${name}, so nothing was sent. Try again when it answers.`,
+  unreachable: (name: string) => `${PRODUCT_FULL} can't reach ${name}, so nothing was sent. Try again when it answers.`,
   notSent: (asked: string, now: string) => asked === now
     ? `The connection to ${asked} changed, so nothing was sent. Try again.`
     : `You switched to ${now}, so nothing was sent to ${asked}.`,
   sentOff: 'Shut down sent',
-  sentOffLine: (name: string) => `Control can't confirm that ${name} is off. Look at the printer.`,
+  sentOffLine: (name: string) => `${PRODUCT_FULL} can't confirm that ${name} is off. Look at the printer.`,
   notStarted: "The printer didn't restart",
   notStartedLine: 'It is still on and works as before. Try again, or switch it off and on at the printer.',
   notBack: 'Not back yet',

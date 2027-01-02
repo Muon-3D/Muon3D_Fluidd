@@ -42,7 +42,7 @@ describe('nearby printer state after signing out', () => {
     const w = open(true)
     await settle()
     const header = w.get('header[data-muon-bar=control]')
-    expect(w.get('[aria-label="Muon3D home"]').text()).toBe('Back to Control')
+    expect(w.get('[aria-label="Muon3D home"]').text()).toBe('Back to Muon3D Print')
     expect(header.find('[data-tid=account]').exists()).toBe(false)
     await header.get('[data-tid=suite-selector]').trigger('click')
     expect(header.findAll('[role=menuitem]').length).toBe(6)
@@ -124,9 +124,9 @@ describe('the line after the console ended the session (KAN-2509)', () => {
 
   it.each([
     ['account_deleted', 'deleted', 'Your account is being deleted'],
-    ['signed_out', 'browser', 'signed out of Control and Slice in this browser'],
-    ['session_expired', 'browser', 'signed out of Control and Slice in this browser'],
-    ['a_reason_from_a_newer_console', 'browser', 'signed out of Control and Slice in this browser']
+    ['signed_out', 'browser', 'signed out of Muon3D Print and Slice in this browser'],
+    ['session_expired', 'browser', 'signed out of Muon3D Print and Slice in this browser'],
+    ['a_reason_from_a_newer_console', 'browser', 'signed out of Muon3D Print and Slice in this browser']
   ])('says the existing or generic text for %s, never the raw key', async (reason, scope, part) => {
     sessionStorage.setItem('muon.account.signedOut', JSON.stringify({ at: Date.now(), scope, reason }))
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('blocked') }))

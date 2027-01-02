@@ -3,11 +3,12 @@ import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import { calledOffSince, leadPress, openKeyNow, type LeadPress } from './press'
 import { askOnSystemPage, hostPower, PRINTER_CHANGED, STOP_PRESSED, SYSTEM_NOT_OPENED, type RestartRowId } from './restart'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export { PRINTER_CHANGED, STOP_PRESSED, SYSTEM_NOT_OPENED }
 export { calledOffSince, leadPress, openKeyNow, type LeadPress }
 
-export const WHICH_PRINTER = "Control doesn't know which printer this is yet. Try again in a moment."
+export const WHICH_PRINTER = `${PRODUCT_FULL} doesn't know which printer this is yet. Try again in a moment.`
 
 /** The guard of the latest way to the System page. A newer one takes it away: an old press never cancels a new one. */
 let latestGuard: (() => void) | null = null

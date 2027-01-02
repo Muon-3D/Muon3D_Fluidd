@@ -1,5 +1,6 @@
 import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { AUTO_ORDER, type Route } from '@/services/muon-cloud/route-choice'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export type ConnectionKind = 'wifi' | 'bt' | 'cloud' | 'shared' | 'self'
 
@@ -28,7 +29,7 @@ export const CONNECTION_COPY = {
   self: {
     icon: 'printer',
     label: 'This printer',
-    description: 'Control is served by the printer itself (as it does today). Works with no internet, and needs no sign-in.'
+    description: `${PRODUCT_FULL} is served by the printer itself (as it does today). Works with no internet, and needs no sign-in.`
   }
 } as const
 

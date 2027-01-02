@@ -51,6 +51,7 @@ import { computed, defineComponent, onBeforeUnmount, onMounted, ref, type PropTy
 import { type ConfirmContext } from '../services/confirm'
 import { providerNames } from '../services/providers'
 import AccountChip from './AccountChip.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const methods = new Map(Object.entries({
   ...providerNames,
@@ -91,7 +92,7 @@ export default defineComponent({
       if (props.mode === 'staff-only') {
         const name = props.context?.account.display_name || props.context?.account.email
         const intro = name ? `You're signed in as ${name}, which isn't a Muon3D staff account. ` : ''
-        return intro + 'Your own printers, files and sharing are all in Control.'
+        return intro + `Your own printers, files and sharing are all in ${PRODUCT_FULL}.`
       }
       if (props.mode === 'ended') return 'Confirm with your passkey to continue.'
       if (props.mode === 'fresh') return ''

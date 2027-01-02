@@ -10,7 +10,7 @@ import { usePrinter, PRESETS } from '../control/printer'
 import { allPixels, rimPixels, watch, watched } from './helpers'
 
 const box = '[data-tid=first-paint]'
-const STEP_NAMES = ['Opening Control', 'Connecting', 'Asking the printer', 'Starting Klipper', 'Loading the printer', 'Nearly there', 'Ready']
+const STEP_NAMES = ['Opening Muon3D Print', 'Connecting', 'Asking the printer', 'Starting Klipper', 'Loading the printer', 'Nearly there', 'Ready']
 
 test.beforeEach(async ({ page }) => {
   await watch(page)

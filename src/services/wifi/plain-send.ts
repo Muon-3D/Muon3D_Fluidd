@@ -7,13 +7,14 @@
  */
 import { lanFetch } from '@/services/muon-cloud/discovery'
 import { blocksForeignHttp } from '@/util/browser-family'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export const PLAIN_SEND_TITLE = 'Send the Wi-Fi password without encryption?'
 export const plainSendText = (printer: string): string =>
   `This connection to ${printer} isn't encrypted. Someone on this network could read the Wi-Fi password.`
 export const PLAIN_SEND_ANYWAY = 'Send anyway'
 export const PLAIN_SEND_BLOCKED = "This browser won't send it over this connection. Use Chrome or Edge on a computer, or the printer's own screen."
-export const unconfirmedText = (printer: string): string => `Control couldn't confirm this is ${printer}.`
+export const unconfirmedText = (printer: string): string => `${PRODUCT_FULL} couldn't confirm this is ${printer}.`
 export const USE_BLUETOOTH = 'Use Bluetooth instead'
 export const USE_SECURE_ADDRESS = 'Use the secure address instead'
 

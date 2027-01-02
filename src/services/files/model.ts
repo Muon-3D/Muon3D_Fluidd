@@ -1,4 +1,5 @@
 /** Logs are downloaded, not opened: they run to megabytes. */
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 export function downloadsOnly (root: string): boolean {
   return root === 'logs'
 }
@@ -31,8 +32,8 @@ export function restartNote (service: string | null, printerName: string, state:
   if (!service) return ''
   const what = service === 'klipper' ? 'Klipper' : service === 'moonraker' ? 'Moonraker' : service
   if (service !== 'klipper') return `Saving and restarting restarts ${what}.`
-  if (state === 'printing') return 'Save the file now. Control then asks whether to restart Klipper during the print.'
-  if (state === 'paused') return 'Save the file now. Control then asks whether to restart Klipper while the print is paused.'
+  if (state === 'printing') return `Save the file now. ${PRODUCT_FULL} then asks whether to restart Klipper during the print.`
+  if (state === 'paused') return `Save the file now. ${PRODUCT_FULL} then asks whether to restart Klipper while the print is paused.`
   return `Restarting Klipper stops a print. ${printerName} isn't printing, so it's safe now.`
 }
 

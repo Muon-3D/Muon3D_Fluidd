@@ -56,7 +56,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Connection"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -214,7 +214,7 @@ app:
       copy: Kopieren
     error:
       app_setup_link: >-
-        Die Anforderungen für die Einrichtung von Fluidd finden Sie <a
+        Die Anforderungen für die Einrichtung von @:(app.product) finden Sie <a
         target="_blank" href="%{url}">hier.</a>
       app_warnings_found: '%{appName}-Warnungen gefunden.'
       components_config: >-
@@ -344,13 +344,13 @@ app:
         Klicken Sie andernfalls auf <b>Akzeptieren</b>, um fortzufahren.
       needs_refresh: Neue Inhalte verfügbar, bitte klicken Sie den <b>Aktualisieren</b>-Button
         um zu aktualisieren.
-      offline_ready: Fluidd ist jetzt bereit, offline zu arbeiten.
+      offline_ready: "@:(app.product) ist jetzt bereit, offline zu arbeiten."
       pending_configuration_sections_deleted: Die folgenden Sektionen sind zur Löschung
         markiert
       rolledover_logs: 'Die folgenden Applikations-Protokolle wurden erneuert: %{applications}'
-      fluidd_settings_backup_failed: Konnte kein Backup der Fluidd-Einstellungen erstellen!
-      not_valid_fluidd_backup_file: Keine gültige Fluidd-Backupdatei!
-      fluidd_settings_restore_failed: Konnte das Backup der Fluidd-Einstellungen nicht
+      fluidd_settings_backup_failed: Konnte kein Backup der @:(app.product)-Einstellungen erstellen!
+      not_valid_fluidd_backup_file: Keine gültige @:(app.product)-Backupdatei!
+      fluidd_settings_restore_failed: Konnte das Backup der @:(app.product)-Einstellungen nicht
         wiederherstellen!
     simple_form:
       error:
@@ -573,7 +573,7 @@ app:
     label:
       updates_available: Updates sind verfügbar
       old_component_version: Sie verwenden eine veraltete Version von %{name}, welche
-        nicht alle Features von Fluidd unterstützt.<b>Aktualisieren Sie %{name} auf
+        nicht alle Features von @:(app.product) unterstützt.<b>Aktualisieren Sie %{name} auf
         mindestens %{version}.
     status:
       finished: Aktualisierung abgeschlossen

@@ -1,3 +1,4 @@
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
 
 /** HTTPS and browser loopback only. The printer's open HTTP page needs no credentials. */
@@ -28,7 +29,7 @@ export function allowsCredentialsTo (url: string | null | undefined): boolean {
 }
 
 /** Said instead of sending a secret to a plain address. */
-export const PLAIN_NO_SECRETS = "Control is connected to this printer without encryption, so it won't send a password or key from here. " +
+export const PLAIN_NO_SECRETS = `${PRODUCT_FULL} is connected to this printer without encryption, so it won't send a password or key from here. ` +
   "Do this on the printer's screen, or link the printer to your account."
 
 export class PlainAddressRefused extends Error {

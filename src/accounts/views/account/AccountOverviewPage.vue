@@ -65,14 +65,14 @@
       <AEmpty
         v-else-if="!allRows.length"
         title="No printers on your account yet"
-        line="Add one in Control: it finds printers on your network and over Bluetooth."
+        :line="`Add one in ${product}: it finds printers on your network and over Bluetooth.`"
       >
         <AButton
           :href="controlUrl + '/'"
           external
           size="sm"
         >
-          Open Control
+          Open {{ product }}
         </AButton>
       </AEmpty>
 
@@ -129,13 +129,13 @@
               <span
                 class="pr-status"
                 data-tid="overview-printer-status"
-              >Status in Control</span>
+              >Status in {{ product }}</span>
               <a
                 :href="row.controlHref"
                 class="pr-open"
-                :aria-label="`Open ${row.name} in Control`"
+                :aria-label="`Open ${row.name} in ${product}`"
                 data-tid="overview-printer-open"
-              >Open in Control</a>
+              >Open in {{ product }}</a>
             </span>
             <span class="pr-conn">
               <template v-if="row.hasConnection">
@@ -498,7 +498,7 @@
               Activity appears as your printers report it
             </div>
             <p class="sp-empty-line">
-              Control sends each day's printing time when it connects to a printer you own.
+              {{ product }} sends each day's printing time when it connects to a printer you own.
             </p>
           </template>
           <template v-else-if="selectedDay">
@@ -697,6 +697,7 @@ import { words } from '../../services/words'
 import { enrollPasskey } from './enroll-passkey'
 import { useAccountPage, useReadingClock } from './page-state'
 import PrinterState from './PrinterState.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const LEVEL_TONES = [0, 28, 52, 78, 100]
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -992,6 +993,7 @@ export default defineComponent({
     watch(() => page.reloadKey.value, loadSecondary)
 
     return {
+      product: PRODUCT_FULL,
       staffAdded,
       words,
       m1Small,

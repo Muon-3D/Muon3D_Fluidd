@@ -28,6 +28,7 @@ import { forgetOwnRecents } from './recents'
 import { syncFeed } from './feed'
 import { libraryPromise } from './promise'
 import { cleanName, saveToLibrary, type SaveProgress, type SaveRequest } from './save'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export interface LibraryState {
   /** The account the rest belongs to. */
@@ -410,6 +411,6 @@ export function libraryStatus (state: LibraryState = libraryState): LibraryStatu
 function requireCurrentPromise (version: string) {
   if (!libraryState.account) throw notSignedIn()
   if (!libraryState.checked || !libraryPromise(version) || libraryState.promiseVersion !== version) {
-    throw new LibraryError('promise_changed', "The Library's promise has changed. Settings › Library shows the new one, or says to update Control.", 409)
+    throw new LibraryError('promise_changed', `The Library's promise has changed. Settings › Library shows the new one, or says to update ${PRODUCT_FULL}.`, 409)
   }
 }

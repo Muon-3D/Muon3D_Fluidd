@@ -65,7 +65,7 @@
         :email="email"
         :approval="challenge.approval"
         :can-start-passkey="hasWebAuthn && !staff"
-        :client="clientId === 'fluidd' ? 'Control' : clientName"
+        :client="clientId === 'fluidd' ? product : clientName"
         @scene="challenge.scene = $event"
         @passkey="startPasskeyInstead(fadeOutAndGo)"
         @back="endChallenge"
@@ -642,6 +642,7 @@ import {
   clearPendingSession, finishSignIn, handoffEnded, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
 } from '../services/session'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export interface KnownAccount {
   handle: string
@@ -1342,6 +1343,7 @@ export default defineComponent({
     }
 
     return {
+      product: PRODUCT_FULL,
       offerRound,
       completeOffer,
       anotherAccount,

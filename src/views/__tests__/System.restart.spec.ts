@@ -643,7 +643,7 @@ describe('Shut down', () => {
   it('that an older printer gives no answer to is said to be sent, never off', async () => {
     const ctx = page({ checksItself: false })
     await ctx.shutDown()
-    expect(ctx.runs.shutdown).toMatchObject({ title: 'Shut down sent', line: "Control can't confirm that Walnut is off. Look at the printer." })
+    expect(ctx.runs.shutdown).toMatchObject({ title: 'Shut down sent', line: "Muon3D Print can't confirm that Walnut is off. Look at the printer." })
     expect(hostPower.offAt).toBeNull()
   })
 })
@@ -1678,7 +1678,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       return p
     }
 
-    const CANT_TELL = "Control can't tell whether the print has stopped. Walnut wasn't shut down. Look at the printer."
+    const CANT_TELL = "Muon3D Print can't tell whether the print has stopped. Walnut wasn't shut down. Look at the printer."
 
     it.each([
       ['the printer is lost with it', (p: any) => { p.ctx.socketConnected = false }, CANT_TELL],
@@ -2540,7 +2540,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
     })
 
     it.each(HOST)('%s: that the fan can stop, where the heat is not seen', row => {
-      expect(asked(row, PRINT(), p => { p.info.klippy_state = 'shutdown' })).toContain("Control can't see how hot it is. It may still be hot. If it is, its cooling fan can stop.")
+      expect(asked(row, PRINT(), p => { p.info.klippy_state = 'shutdown' })).toContain("Muon3D Print can't see how hot it is. It may still be hot. If it is, its cooling fan can stop.")
     })
 
     it.each(['computer', 'klipper', 'boards'] as const)('%s: that the nozzle is being heated, before it is hot', row => {
@@ -2971,7 +2971,7 @@ describe('KAN-15200: a yes is for what its question said', () => {
       p.ctx.onSocketConnected(false)
       await done
       await wait(1_000)
-      const line = "Control can't tell whether the print has stopped. Walnut wasn't shut down. Look at the printer."
+      const line = "Muon3D Print can't tell whether the print has stopped. Walnut wasn't shut down. Look at the printer."
       expect(words()).toEqual([line])
       expect(p.ctx.runs.shutdown.line).toBe(line)
     })

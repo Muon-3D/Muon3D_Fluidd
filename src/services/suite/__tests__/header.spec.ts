@@ -32,7 +32,7 @@ describe('one header', () => {
   it.each(sites)('offers the same ordered destinations, theme and actions in %s', product => {
     draw({ product })
     const title = by('suite-selector')
-    expect(title.textContent?.toLowerCase()).toBe(`muon3d ${product}`)
+    expect(title.textContent?.toLowerCase()).toBe(`muon3d ${product === 'control' ? 'print' : product}`)
     title.click()
     expect(rows()).toEqual(publicRows.map(id => 'suite-item-' + id))
     expect(by('suite-item-account')).toBeNull()

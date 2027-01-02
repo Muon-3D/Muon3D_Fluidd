@@ -240,6 +240,7 @@ import SetupLine from '@/components/muon-setup/SetupLine.vue'
 import { klipperShutdowns, openPrinter, sendStop, stopState, useStopRoutes } from '@/services/control/emergency-stop'
 import { onStopPressed } from '@/services/print-start/interrupt'
 import { stopRoutes } from '@/services/control/stop-ways'
+import { PRODUCT, PRODUCT_FULL } from '@/services/suite/product-name'
 
 useStopRoutes(stopRoutes)
 
@@ -255,7 +256,7 @@ const shortcutsKey = (event: KeyboardEvent, store: { state: any }) =>
     return {
       // Let the slicer own its file title. Other standalone pages can
       // supply a translated title and still share the product prefix.
-      ...(this.sliceRoute ? {} : { title: this.pageTitle, titleTemplate: 'Control · %s' }),
+      ...(this.sliceRoute ? {} : { title: this.pageTitle, titleTemplate: `${PRODUCT} · %s` }),
       link: this.pageIcon,
       meta: this.pageMeta
     }
@@ -663,7 +664,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     const say = (text: string) => { EventBus.bus.$emit('flashMessage', { text, type: 'warning', open: true, timeout: 15000 }) }
     const question = unseen
       // The same words as before "Restart now to update": the person's yes counts (KAN-13065).
-      ? 'I can\'t see whether the printer is busy. Control can\'t read its temperature right now. The printer may still be hot. Restart anyway? "Don\'t install" or closing this removes the queued update.'
+      ? `I can't see whether the printer is busy. ${PRODUCT_FULL} can't read its temperature right now. The printer may still be hot. Restart anyway? "Don't install" or closing this removes the queued update.`
       : `${version === queued.to ? '' : `The version on offer is now ${version}. `}You asked for it to install after a print. "Don't install" or closing this removes it from the queue; you can still install it from Software.`
     const shutdowns = klipperShutdowns()
     try {
@@ -698,7 +699,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (afterPrintDue(queued, this.printerState, updateWatch.status, Date.now()) === 'drop') return
       // While the printer can be seen, what it says outranks the yes.
       if (this.klippyConnected && printerAtWork(this.printerState, this.printJob, this.idleState)) return say('The printer is busy, so the update wasn\'t installed.')
-      if (this.klippyConnected && this.heatersHot) return say(this.heatUnknown ? 'Control can\'t see how hot the printer is, so the update wasn\'t installed.' : 'The printer started heating, so the update wasn\'t installed.')
+      if (this.klippyConnected && this.heatersHot) return say(this.heatUnknown ? `${PRODUCT_FULL} can't see how hot the printer is, so the update wasn't installed.` : 'The printer started heating, so the update wasn\'t installed.')
       if (updateWatch.status?.target_version !== version) return say('Another version is on offer now, so nothing was installed.')
       cancelAfterPrint()
       this.afterPrintRunner.run({ ...queued, to: version ?? queued.to }).catch(() => undefined)

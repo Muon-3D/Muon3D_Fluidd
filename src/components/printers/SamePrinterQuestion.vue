@@ -17,7 +17,7 @@
       </template>
       <template v-else>
         <b>Is this the same printer?</b>
-        You saved {{ savedAs }}. Control also knows {{ question.name }}, at another address.
+        You saved {{ savedAs }}. {{ product }} also knows {{ question.name }}, at another address.
       </template>
     </p>
     <button
@@ -43,10 +43,13 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import { savedName } from '@/services/muon-cloud/directory'
 import { notSameAs, sameAs, type SamePrinterQuestion as Question } from '@/services/muon-cloud/same-printer'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** KAN-13412: an old saved entry that may be a printer in the list. One at a time, and never again once answered. */
 @Component({})
 export default class SamePrinterQuestion extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: Array, default: () => [] })
   readonly questions!: Question[]
 

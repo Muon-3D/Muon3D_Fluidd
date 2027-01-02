@@ -491,7 +491,7 @@
       :eyebrow="eyebrow"
       :flat="overBluetooth"
       title="Name your printer"
-      sub="It shows up with this name in Control and on your network."
+      :sub="`It shows up with this name in ${product} and on your network.`"
     >
       <form @submit.prevent="saveName">
         <v-text-field
@@ -718,7 +718,7 @@
         class="muon-setup-steps__error"
         data-tid="link-failed"
       >
-        Linking didn't finish. Try again, or skip and link {{ name }} later from Control.
+        Linking didn't finish. Try again, or skip and link {{ name }} later from {{ product }}.
       </p>
       <template v-else>
         <v-progress-circular
@@ -958,6 +958,7 @@ import { browserForbidsPlain, unconfirmedText, type EncryptedWay } from '@/servi
 import SetupStepCard from './SetupStepCard.vue'
 import SetupGateCard from './SetupGateCard.vue'
 import SetupPressCard from './SetupPressCard.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export type PrinterCheck = 'match' | 'mismatch' | 'unknown'
 
@@ -985,6 +986,8 @@ const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'interne
  */
 @Component({ components: { WifiEye, SetupStepCard, SetupGateCard, SetupPressCard, PlainSendDialog: () => import('@/components/widgets/wifi/PlainSendDialog.vue') } })
 export default class SetupWifiSteps extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: Object, required: true })
   readonly client!: SetupClient
 

@@ -102,7 +102,7 @@ describe('All printers (6.1″ and 6.5)', () => {
   it('uses a truthful fallback when the list includes no job or route', async () => {
     const { page } = await memberPage(AccountPrintersPage, printers())
     await page.get(search).setValue('Printer G')
-    expect(page.get(row).text()).toContain('Status in Control')
+    expect(page.get(row).text()).toContain('Status in Muon3D Print')
     expect(page.get(row).text()).not.toMatch(/Cloud|Idle|Ready/)
     expect(page.get(row).find('[role="progressbar"]').exists()).toBe(false)
   })
@@ -149,7 +149,7 @@ describe('All printers (6.1″ and 6.5)', () => {
       expect(page.findAll(card).at(1).text()).toContain('Printing')
       expect(page.findAll(card).at(1).text()).toContain('1:01:35 left')
       expect(page.findAll(card).at(2).text()).toContain('Paused')
-      expect(page.findAll(card).at(6).text()).toContain('Status in Control')
+      expect(page.findAll(card).at(6).text()).toContain('Status in Muon3D Print')
       expect(page.get(card).text()).toContain('Manage sharing')
       expect(page.get(card).text()).toContain('Remove')
       expect(localStorage.getItem(storageKey)).toBe('cards')

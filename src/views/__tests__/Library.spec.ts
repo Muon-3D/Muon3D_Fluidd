@@ -406,7 +406,7 @@ describe('Library: turning it on is the person\'s own act (KAN-12605)', () => {
     try {
       await flush()
       const panel = wrapper.find('[data-tid="library-off"]')
-      expect(panel.text()).toContain('Update Control to use your Library')
+      expect(panel.text()).toContain('Update Muon3D Print to use your Library')
       expect(panel.find('button').exists()).toBe(false)
       expect(panel.find('[data-tid="library-promise"]').exists()).toBe(false)
       expect(turnLibraryOn).not.toHaveBeenCalled()
@@ -550,7 +550,7 @@ describe('Library: always on (KAN-735), if it is ever switched on again', () => 
       const off = wrapper.find('[data-tid="library-off"]')
       expect(off.exists()).toBe(true)
       // Nothing it could do: it says to update, with no button.
-      expect(off.text()).toContain('Update Control to use your Library')
+      expect(off.text()).toContain('Update Muon3D Print to use your Library')
       expect(off.find('button').exists()).toBe(false)
     } finally {
       wrapper.destroy()
