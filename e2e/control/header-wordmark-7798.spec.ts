@@ -183,6 +183,21 @@ test('on a printer the product button keeps the lock-up and Control goes to All 
   await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
 })
 
+// KAN-14819: on the computer's bar the name is never cut short.
+for (const width of [960, 1024, 1280]) {
+  test(`on a printer page at ${width} px the name is drawn whole`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'the widths are set here')
+    await page.setViewportSize({ width, height: 800 })
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await page.goto(PRINTER)
+    await ready(page)
+    const name = page.locator('.app-header .suite__product')
+    await expect(name).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    expect(await name.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  })
+}
+
 // KAN-14819: the name is short enough to stay on a printer's page held sideways.
 test('on a printer page held sideways the name stays, drawn whole beside the stop', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the widths are set here')

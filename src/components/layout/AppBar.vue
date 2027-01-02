@@ -1132,6 +1132,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
+  // On the computer's bar the search and the printer's name give way, never the product's name (KAN-14819).
+  @media (min-width: 960px) {
+    .app-header:not(.app-header--phone) :deep(.suite-switcher) {
+      flex: none;
+    }
+  }
+
   // On a printer's page held sideways (700 to 959 px) the product's own name stays, without MUON3D (KAN-14819).
   @media (width >= 700px) and (width < 960px) and (orientation: landscape) {
     .app-header--printer:not(.app-header--phone) {
