@@ -134,7 +134,8 @@ describe('the top bar', () => {
     expect(selectorSource).toMatch(/--suite-narrow-mark: none;\s+--suite-narrow-product: inline;/)
     // No rule of the bar hides the name by itself.
     expect(barSource).not.toMatch(/\.suite__product\) \{\s+display: none/)
-    expect(barSource.match(/@include narrow-lockup;/g)).toHaveLength(5)
+    // The sixth is a printer's page held sideways, where the product's name stays (KAN-14819).
+    expect(barSource.match(/@include narrow-lockup;/g)).toHaveLength(6)
   })
 
   it('lets the names give way beside the stop on a phone, never a button (KAN-13411)', () => {

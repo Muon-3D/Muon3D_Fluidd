@@ -12,7 +12,7 @@ import { headerStop } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
 
-const WIDTHS = [320, 360, 568, 600, 640, 667, 700, 736, 768, 800, 1280]
+const WIDTHS = [320, 360, 568, 600, 640, 667, 700, 736, 768, 800, 960, 1024, 1200, 1280]
 
 /** A change to save and a power switch, so the bar carries every button it can. */
 async function crowdTheBar (page: Page, report: (next: Record<string, unknown>) => void) {

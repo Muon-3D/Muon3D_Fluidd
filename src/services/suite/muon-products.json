@@ -3,7 +3,7 @@
   "library": { "name": "Library", "description": "Your files and projects", "address": "https://library.muon3d.com/",
     "icon": "m16 6 4 14M12 6v14M8 8v12M4 4v16" },
   "products": [
-    { "id": "control", "name": "Control", "description": "Your printers", "address": "https://control.muon3d.com/",
+    { "id": "control", "name": "Print", "description": "Your printers", "address": "https://control.muon3d.com/",
       "icon": "M6 3v13M6 3h12M18 3v6M3 21h18l-2-5H5zM10 9h6v4h-6z" },
     { "id": "discover", "name": "Discover", "description": "Models to print", "address": "https://library.muon3d.com/discover",
       "icon": "m16 6 4 14M12 6v14M8 8v12M4 4v16" },

@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
-import { cacheModules, isModule } from '../module-cache'
+import { cacheModules, fetchHosted, isModule } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
 import { allowDirectHttp, expectOnlyWho, lna, lanAsks } from '../fakes/lna'
 import { securePrinter } from '../fakes/secure-printer'
@@ -62,7 +62,7 @@ async function hostedPage (page: Page) {
     if (url.pathname !== '/config.json') {
       if (isModule(url.pathname + url.search)) return route.fallback()
       try {
-        const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+        const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
         return await route.fulfill({ response })
       } catch {
         // The page was reloaded or the test ended while this was in flight (the fetched response is disposed and the

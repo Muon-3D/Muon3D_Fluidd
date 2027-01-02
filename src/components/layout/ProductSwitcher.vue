@@ -9,7 +9,7 @@
         type="button"
         class="suite"
         data-tid="suite-selector-loading"
-        aria-label="Muon3D Control: switch product"
+        :aria-label="`${productFull}: switch product`"
         aria-haspopup="menu"
         aria-expanded="false"
         @pointerdown.left="request(0)"
@@ -20,7 +20,7 @@
           <span class="suite__mark">MUON3D</span>
           {{ ' ' }}
           <span class="suite__rule" />
-          <span class="suite__product">Control</span>
+          <span class="suite__product">{{ product }}</span>
         </span>
         <svg
           class="suite__chevron"
@@ -40,6 +40,7 @@
 
 <script lang="ts">
 import { defineComponent, nextTick, onBeforeUnmount, ref } from 'vue'
+import { PRODUCT, PRODUCT_FULL } from '@/services/suite/product-name'
 
 const WAIT_MS = 3000
 
@@ -99,7 +100,7 @@ export default defineComponent({
     }
 
     onBeforeUnmount(() => pending?.cancel())
-    return { loading, button, request, onKey, ready }
+    return { loading, button, request, onKey, ready, product: PRODUCT, productFull: PRODUCT_FULL }
   }
 })
 </script>

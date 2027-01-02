@@ -326,7 +326,7 @@ test('while printing Klipper\'s file is still saved with a restart, which the Sy
   await open('/configure')
   await config(page).getByText('printer.cfg').click()
   await editorOpen(page)
-  await expect(page.getByTestId('files-restart-note')).toContainText('Save the file now. Control then asks whether to restart Klipper during the print.')
+  await expect(page.getByTestId('files-restart-note')).toContainText('Save the file now. Muon3D Print then asks whether to restart Klipper during the print.')
   await typeAtEnd(page, 'x: 1')
   await page.getByRole('button', { name: 'Save & Restart', exact: true }).click()
   await expect(page.getByTestId('confirm-message').last()).toContainText('1 line changed in printer.cfg.')

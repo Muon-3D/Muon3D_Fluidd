@@ -183,7 +183,7 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
-  it.each([['/', 'Control'], ['/slice', 'Control']])('at %s the bar names the product the menu ticks: %s', async (path, name) => {
+  it.each([['/', 'Print'], ['/slice', 'Print']])('at %s the bar names the product the menu ticks: %s', async (path, name) => {
     const { wrapper, trigger, row } = selector(path)
     // Two words, not "MUON3DControl": the button's name has to hold the words people see.
     const seen = trigger.text().replace(/\s+/g, ' ')
@@ -191,7 +191,7 @@ describe('SuiteSelector', () => {
     expect(trigger.attributes('aria-label')).toBe(`Muon3D ${name}: switch product`)
     expect(trigger.attributes('aria-label')!.toLowerCase()).toContain(seen.toLowerCase())
     await trigger.trigger('click')
-    expect(row(name.toLowerCase()).attributes('aria-current')).toBe('page')
+    expect(row('control').attributes('aria-current')).toBe('page')
     wrapper.destroy()
   })
 
@@ -203,7 +203,7 @@ describe('SuiteSelector', () => {
       Object.assign(route, { name, path, fullPath: path })
       await Vue.nextTick()
       expect(wrapper.find('[role=menu]').exists()).toBe(false)
-      expect(button().attributes('aria-label')).toBe('Muon3D Control: switch product')
+      expect(button().attributes('aria-label')).toBe('Muon3D Print: switch product')
       await button().trigger('click')
       expect(row('control').attributes('aria-current')).toBe('page')
       await button().trigger('click')

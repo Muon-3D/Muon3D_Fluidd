@@ -7,7 +7,7 @@
     class="footer justify-end"
   >
     <span class="secondary--text">
-      {{ $globals.PRODUCT_NAME }} Control v{{ version }}-{{ hash }} &middot;
+      {{ product }} v{{ version }}-{{ hash }} &middot;
       <!-- The GPL notice for Fluidd, which Control is based on, lives on this page. -->
       <a
         :href="licencesUrl"
@@ -22,9 +22,12 @@
 <script lang="ts">
 import Vue from 'vue'
 import { Component } from 'vue-property-decorator'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 @Component({})
 export default class AppFooter extends Vue {
+  readonly product = PRODUCT_FULL
+
   get version () {
     return import.meta.env.VERSION
   }

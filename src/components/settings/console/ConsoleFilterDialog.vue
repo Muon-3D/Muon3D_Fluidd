@@ -75,7 +75,7 @@
         </div>
       </div>
       <p class="cfd__note">
-        Hidden lines are hidden only in Control; the printer's log keeps them.
+        Hidden lines are hidden only in {{ product }}; the printer's log keeps them.
       </p>
       <button
         v-if="filter && filter.id"
@@ -115,10 +115,13 @@ import SegPicker from '@/components/control/SegPicker.vue'
 import type { ConsoleEntry, ConsoleFilter, ConsoleFilterType } from '@/store/console/types'
 import { FILTER_TYPES, filterProblem, previewFilter, type FilterPreview } from '@/services/console/settings'
 import { entryText } from '@/services/console/model'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** One "hide lines" filter, with a live preview on the last 200 console lines. */
 @Component({ components: { M3Dialog, SegPicker } })
 export default class ConsoleFilterDialog extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: Boolean })
   readonly value!: boolean
 

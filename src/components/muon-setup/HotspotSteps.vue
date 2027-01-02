@@ -25,9 +25,13 @@
 </template>
 
 <script lang="ts">
+import i18n from '@/plugins/i18n'
+import nearby from '@/locales/setup-parts/nearby.yaml'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import { thisDevice } from '@/services/muon-setup/device'
 import { OWN_HOTSPOT } from '@/services/muon-cloud/private-address'
+
+i18n.mergeLocaleMessage('en', nearby)
 
 @Component({})
 export default class HotspotSteps extends Vue {

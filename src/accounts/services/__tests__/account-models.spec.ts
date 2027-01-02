@@ -84,7 +84,7 @@ describe('account-models', () => {
 
   it('excludes first-party Muon3D apps from Connected apps (6.4a/6.4b)', () => {
     const visible = filterExternalApps([
-      { client_id: 'fluidd', name: 'Muon3D Control', scopes: ['printers:read'], first_party: true, approved_at: 100 },
+      { client_id: 'fluidd', name: 'Muon3D Print', scopes: ['printers:read'], first_party: true, approved_at: 100 },
       { client_id: 'slicer', name: 'Muon3D Slicer', scopes: ['printers:read'], approved_at: 100 },
       { client_id: 'library', name: 'Muon3D Library', scopes: ['profile'], approved_at: 100 },
       { client_id: 'octoprint-bridge', name: 'OctoBridge', scopes: ['printers:read'], approved_at: 100 }
@@ -211,7 +211,7 @@ describe('account-models', () => {
       formatActivityEvent({ id: 'x', kind, at, device, detail }, id => id, at * 1000)
 
     it('words the known kinds as the table says', () => {
-      expect(f('sign_in', { client: 'control', method: 'passkey' })?.sentence).toBe('Signed in to Muon3D Control with a passkey')
+      expect(f('sign_in', { client: 'control', method: 'passkey' })?.sentence).toBe('Signed in to Muon3D Print with a passkey')
       expect(f('email_links_on')?.sentence).toBe('Turned on emailed sign-in links')
       expect(f('token_created', { name: 'CI' })?.sentence).toBe('Created a token: CI')
       expect(f('token_rotated', { name: 'CI' })?.icon).toBe('rotate-cw')

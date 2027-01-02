@@ -12,6 +12,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
+import { fetchHosted } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
 import { allowDirectHttp, expectOnlyWho, lna, lanAsks, type LnaMode } from '../fakes/lna'
 import { muon3dOutOfReach, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
@@ -31,7 +32,7 @@ const item = (page: Page, name: string) => page.locator('.v-list-item').getByTex
 async function hostedPage (page: Page) {
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+    const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
@@ -217,8 +218,9 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   })
 
   test('a browser without Local Network Access: Bluetooth is the first button, another try is offered; nothing is dialled', async ({ page, context, account }) => {
-    await start(page, account, 'unsupported', [IP])
+    const access = await start(page, account, 'unsupported', [IP])
     await connectLocally(page)
+    if (access === 'native') return expectBoxwoodFallback(page, 'local')
     await expect(page.getByTestId('route-problem-line')).toContainText('DNS rebinding protection')
     await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
     await expectFallbackButtons(page)
@@ -231,8 +233,9 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   })
 
   test('the person refused the browser question: the permission line, another try and Bluetooth; nothing is dialled', async ({ page, account }) => {
-    await start(page, account, 'denied', [IP])
+    const access = await start(page, account, 'denied', [IP])
     await connectLocally(page)
+    if (access === 'native') return expectBoxwoodFallback(page, 'local')
     await expect(page.getByTestId('route-problem-line')).toHaveText(`Your browser is set to keep control.e2e.test away from devices on your network, so it can't reach ${ROUTE_PRINTER.name}.`)
     await expect(page.getByTestId('route-problem-detail')).toContainText('Allow "Local network access" for control.e2e.test')
     await expect(page.getByTestId('route-choice-plain')).toHaveCount(0)

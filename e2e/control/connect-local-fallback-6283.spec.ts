@@ -2,17 +2,17 @@
  * KAN-6283 (Jack, 24 Nov, BT Home Hub): the router's DNS rebinding protection returns nothing for
  * `<id>.muonlan.net`, so the in-place probe of the printer's secure name fails although the printer is right here.
  *
- * An https page cannot fall back to the printer's IP in place (http://<ip> is mixed content, https://<ip> has no
- * certificate), so Control says what is wrong, offers the other routes, and opens the printer's own page only when
- * the person clicks for it, in a new tab. A printer on another network says so and never sends anyone to sign in.
+ * Control offers other routes on the hosted page. A printer on another network says so and never sends anyone to sign in.
  *
  * The page is served at an https origin the way connect-local-same-tab.spec.ts does; the printer's secure origin
  * is a stub that refuses the connection (what a name that does not resolve looks like to the page).
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
+import { fetchHosted } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
 import { allowDirectHttp, lna, type LnaMode } from '../fakes/lna'
+import { addressRoutes, expectBoxwoodFallback, expectNoPlainChoice } from './address-fallback'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 
@@ -26,7 +26,7 @@ const item = (page: Page, name: string) => page.locator('.v-list-item').getByTex
 async function hostedPage (page: Page) {
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
@@ -53,16 +53,17 @@ async function unresolvedName (page: Page) {
   await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
 }
 
-/** `mode`: what the browser has of Local Network Access. Not there by default: the printer's own page is what these specs are about. */
+/** A missing or refused permission in Chromium, and the native browser elsewhere. */
 async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], beside: boolean, mode: LnaMode = 'unsupported') {
-  await lna(page, mode, IP)
-  await useAllRoutes(page, account)
+  const access = await addressRoutes(page, account, mode)
+  await lna(page, access, IP)
   ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
   await nearby(page, beside ? [{ id: ROUTE_PRINTER.id, name: ROUTE_PRINTER.name, addrs: [IP], secure: SECURE }] : [])
   await hostedPage(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
-  await allowDirectHttp(page)
+  if (access !== 'native') await allowDirectHttp(page)
+  return access
 }
 
 async function connectLocally (page: Page) {
@@ -78,7 +79,7 @@ test.describe('Connect locally when the secure name does not answer', () => {
     await context.route(new RegExp(`^http://${IP.replace(/\./g, '\\.')}/`), route =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '<title>printer</title>' }))
     await unresolvedName(page)
-    await start(page, account, true)
+    const access = await start(page, account, true)
     await connectLocally(page)
     await expect(page.getByTestId('route-problem-line')).toContainText("Your network's router may be blocking the printer's secure address (DNS rebinding protection)")
     await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
@@ -92,6 +93,7 @@ test.describe('Connect locally when the secure name does not answer', () => {
     await page.getByTestId('route-choice-retry').click()
     await expect(page.getByTestId('route-problem-line')).toContainText('DNS rebinding protection')
     expect(context.pages()).toHaveLength(1)
+    if (access === 'native') await expectNoPlainChoice(page)
   })
 
   test('Auto: the click tries the secure name first, then carries on without leaving the page or signing in', async ({ page, context, account }) => {
@@ -100,18 +102,19 @@ test.describe('Connect locally when the secure name does not answer', () => {
       asked.push(new URL(route.request().url()).pathname)
       return route.abort('namenotresolved')
     })
-    await start(page, account, true)
+    const access = await start(page, account, true)
     await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
     await expect.poll(() => asked).toContain('/server/info')
     await expect(page.getByRole('heading', { name: /sign-in/i })).toHaveCount(0)
     expect(context.pages()).toHaveLength(1)
+    if (access === 'native') await expectNoPlainChoice(page)
   })
 
   test('another network: "This printer isn\'t on your network", the other routes, and never the sign-in page', async ({ page, context, account }) => {
     const pages: string[] = []
     context.on('page', p => pages.push(p.url()))
     await unresolvedName(page)
-    await start(page, account, false)
+    const access = await start(page, account, false)
     await connectLocally(page)
     await expect(page.getByTestId('route-problem-line')).toContainText("This printer isn't on your network")
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
@@ -120,12 +123,14 @@ test.describe('Connect locally when the secure name does not answer', () => {
     await expect(page.getByTestId('account-dialog')).toHaveCount(0)
     await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(pages).toEqual([])
+    if (access === 'native') await expectNoPlainChoice(page)
   })
 
   test('local network access refused: that is the reason, with what allows it', async ({ page, account }) => {
     await unresolvedName(page)
-    await start(page, account, true, 'denied')
+    const access = await start(page, account, true, 'denied')
     await connectLocally(page)
+    if (access === 'native') return expectBoxwoodFallback(page, 'local')
     await expect(page.getByTestId('route-problem-line')).toHaveText(`Your browser is set to keep control.e2e.test away from devices on your network, so it can't reach ${ROUTE_PRINTER.name}.`)
     await expect(page.getByTestId('route-problem-detail')).toContainText('Allow "Local network access" for control.e2e.test')
   })

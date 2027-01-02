@@ -8,6 +8,7 @@ import Vue from 'vue'
 import { HEATER_HOT_WARN_C } from '@/services/heater'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 import { isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export type RestartRowId = 'klipper' | 'boards' | 'computer' | 'shutdown'
 
@@ -73,7 +74,7 @@ export const ANSWER_TOO_LATE = 'Nothing was sent: the answer came too late. Pres
 export const ANOTHER_PRINTER = 'This is another printer now. Nothing was sent. To restart this one, choose Restart here.'
 
 /** The System page did not open, or the way to it did not load. Here so that the typed-commands mixin can say it without loading that way. */
-export const SYSTEM_NOT_OPENED = "Control couldn't open the System page. Try again."
+export const SYSTEM_NOT_OPENED = `${PRODUCT_FULL} couldn't open the System page. Try again.`
 
 /** The stop was pressed while the System page loaded: the page stays where it is (KAN-15204). */
 export const STOP_PRESSED = 'Nothing was sent. The emergency stop was pressed.'
@@ -319,7 +320,7 @@ export function takeAsked (isIt: (printer: string) => boolean, now = Date.now(),
  * WebTransport they are on it already: what works there is the printer itself, or Control opened at its own address.
  */
 export const atPrinterLine = (way: 'plain' | 'managed' | 'wt'): string =>
-  way === 'wt' ? 'At the printer, or open Control at its own address' : 'At the printer or on its Wi-Fi'
+  way === 'wt' ? `At the printer, or open ${PRODUCT_FULL} at its own address` : 'At the printer or on its Wi-Fi'
 
 /** The printer refused a restart or shut down over `connection`: it is not offered there again. */
 export function markHostRefused (connection: string) {

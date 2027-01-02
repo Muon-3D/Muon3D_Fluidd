@@ -15,9 +15,9 @@ const sec = (days: number) => Math.floor(NOW / 1000) + days * 86_400
 
 describe('summaryText', () => {
   it.each([
-    [{ apps: ['control'], permissions: ['printers:read'] }, 'Works in Control · can read printers'],
-    [{ apps: ['control', 'slicer'], permissions: ['printers:read', 'files:read'] }, 'Works in Control and Slicer · can read printers and read files'],
-    [{ apps: ['control', 'slicer', 'cli'], permissions: ['printers:read', 'printers:control', 'files:write'] }, 'Works in Control, Slicer and CLI or script · can read printers, control printers and write files'],
+    [{ apps: ['control'], permissions: ['printers:read'] }, 'Works in Muon3D Print · can read printers'],
+    [{ apps: ['control', 'slicer'], permissions: ['printers:read', 'files:read'] }, 'Works in Muon3D Print and Slicer · can read printers and read files'],
+    [{ apps: ['control', 'slicer', 'cli'], permissions: ['printers:read', 'printers:control', 'files:write'] }, 'Works in Muon3D Print, Slicer and CLI or script · can read printers, control printers and write files'],
     [{ apps: [], permissions: ['printers:read'] }, 'Works in no app yet · can read printers'],
     [{ apps: ['cli'], permissions: [] }, 'Works in CLI or script · can do nothing yet']
   ] as const)('%j reads %s', (choice, text) => {

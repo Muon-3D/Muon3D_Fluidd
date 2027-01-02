@@ -99,7 +99,7 @@ it.each([
   ['ready', ControlActions, 'restart-klipper', 'klipper'],
   ['ready', ControlQuickCommands, 'qc-FIRMWARE_RESTART', 'boards'],
   ['loading', ControlActions, 'restart-firmware', 'boards']
-] as const)('KAN-15200: %s, a restart from Control leads to the System page\'s question (%#): nothing is asked or sent here', async (state, component, tid, row) => {
+] as const)('KAN-15200: %s, a restart from Muon3D Print leads to the System page\'s question (%#): nothing is asked or sent here', async (state, component, tid, row) => {
   const store = panelStore()
   if (state !== 'hot') { store.getters['printer/getHeaters'] = cold; store.getters['printer/getPrinterState'] = state }
   Object.assign(store.getters, { 'macros/getVisibleMacros': [], 'macros/getMacros': [] })
@@ -139,7 +139,7 @@ it.each([
   const wrapper = mount(component as any, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: vi.fn() }, stubs: panelStubs })
   Object.defineProperty(wrapper.vm, '$router', { value: { push, currentRoute: { params: { printer: 'mock' } } } })
   await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await arrived()
-  expect(wrapper.text()).toContain("Control doesn't know which printer this is yet. Try again in a moment.")
+  expect(wrapper.text()).toContain("Muon3D Print doesn't know which printer this is yet. Try again in a moment.")
   expect(push).not.toHaveBeenCalled()
   expect(takeAsked(() => true)).toBeNull()
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
@@ -155,7 +155,7 @@ it.each([
   const wrapper = mount(component as any, { mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: vi.fn() }, stubs: panelStubs })
   Object.defineProperty(wrapper.vm, '$router', { value: { push: vi.fn(async () => { throw new Error('Navigation aborted') }), currentRoute: { path: '/mock', params: {} } } })
   await wrapper.find(`[data-tid="${tid}"]`).trigger('click'); await arrived()
-  expect(wrapper.text()).toContain("Control couldn't open the System page. Try again.")
+  expect(wrapper.text()).toContain("Muon3D Print couldn't open the System page. Try again.")
   expect(takeAsked(() => true)).toBeNull()
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   wrapper.destroy()

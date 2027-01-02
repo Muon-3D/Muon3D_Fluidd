@@ -11,7 +11,7 @@ const SECTIONS = ['General', 'Wi-Fi and network', 'Materials', 'Quick commands',
 test('the page has a title, a line saying what it is for and a search', async ({ page, open, isMobile }) => {
   await open('/settings')
   await expect(page.getByTestId('page-title')).toHaveText('Settings')
-  if (!isMobile) await expect(page.locator('.app-page-header__subtitle')).toHaveText('How Control looks and behaves on this printer')
+  if (!isMobile) await expect(page.locator('.app-page-header__subtitle')).toHaveText('How Muon3D Print looks and behaves on this printer')
   await expect(page.getByRole('searchbox', { name: 'Search settings' })).toBeVisible()
   if (isMobile) await expect(page.getByTestId('settings-pane')).toHaveCount(0)
 })

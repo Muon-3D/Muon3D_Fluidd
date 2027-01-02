@@ -74,7 +74,7 @@ describe('the sign-in client', () => {
     const result = login.takeCallback({ search: `?error=access_denied&state=s1&iss=${encodeURIComponent(CONSOLE)}` }, CONSOLE)
     expect(result).toEqual({
       outcome: 'error',
-      message: 'This account cannot use this printer. Sign in with the printer\'s owner account, or open Muon Control.',
+      message: 'This account cannot use this printer. Sign in with the printer\'s owner account, or open Muon3D Print.',
       returnTo: '/'
     })
   })

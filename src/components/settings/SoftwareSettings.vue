@@ -497,6 +497,7 @@ import {
 import { classifyRefusal, isPanelOnlyRefusal, permissionMessage } from '@/services/wifi/panel-only'
 import { cloudState } from '@/services/muon-cloud/state'
 import type { Heater } from '@/store/printer/types'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 interface InstallSnapshot {
   target: unknown;
@@ -636,7 +637,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get heroSub (): string {
-    if (!this.status) return "The printer's system, Klipper, its screen and Control, updated together."
+    if (!this.status) return `The printer's system, Klipper, its screen and ${PRODUCT_FULL}, updated together.`
     const have = versionLabel(this.status.current_version).text.split(' · ')[0]
     return this.available ? `You have ${have} · checked ${this.checkedText}` : `Up to date · checked ${this.checkedText}`
   }
@@ -839,7 +840,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     const fromVersion = this.status?.current_version ?? null
     const toVersion = this.status?.target_version ?? null
     const unseen = this.heatUnknown
-    const heat = unseen ? " Control can't read its temperature right now. The printer may still be hot. Restart anyway?" : ''
+    const heat = unseen ? ` ${PRODUCT_FULL} can't read its temperature right now. The printer may still be hot. Restart anyway?` : ''
     const ok = await this.$confirm(
       `${this.printerName} restarts into the new version now, which takes a few minutes. Don't turn it off until it is back.${heat}`,
       { title: 'Restart now to update?', buttonTrueText: 'Restart', buttonFalseText: 'Not now' }
@@ -850,7 +851,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     else if (toVersion !== (this.status?.target_version ?? null)) this.installRefusal = 'Not sent. The staged update changed. Check again.'
     else if (!this.restartReady || this.restartWhy) this.installRefusal = `Not sent. ${this.restartWhy || 'The update is no longer staged.'}`
     // The yes was to a question that did not say this.
-    else if (!unseen && this.heatUnknown) this.installRefusal = 'Not sent. Control can\'t read the temperature right now. Press it again.'
+    else if (!unseen && this.heatUnknown) this.installRefusal = `Not sent. ${PRODUCT_FULL} can't read the temperature right now. Press it again.`
     if (this.installRefusal) return
     // The printer's own install route: it activates the staged slot and
     // restarts, and keeps its presence gate (a knob press) when that is on.
@@ -891,7 +892,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     if (!problem) return 'Asking the printer…'
     if (problem.kind === 'not-offered') return problem.line ?? `${this.printerName} doesn't give its update details to this connection.`
     if (problem.kind === 'refused') return `${this.printerName} didn't let this connection see its updates. Ask its owner.`
-    return `${this.printerName} isn't answering. Control keeps trying.`
+    return `${this.printerName} isn't answering. ${PRODUCT_FULL} keeps trying.`
   }
 
   /** What was remembered, but an install "under way" only if the printer has confirmed it in this page and it is within its time: a stale entry never blocks or badges anything. */

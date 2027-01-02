@@ -1,0 +1,43 @@
+.setup-frame.wide .copy { padding-block: 0; margin-block: 0; }
+@media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) {
+  .setup-frame.wide:not(.light) main[data-fit] { max-height: calc(100% - 150px); }
+  .setup-frame.wide:where(:not(.stacked)) main { right: 4.1667vw; width: min(45.8333vw, 660px); }
+  .setup-frame.light.wide:where(:not(.stacked)) main { width: min(calc(48.611vw - 16px), 700px); padding-inline: min(calc(1.389vw - 8px), 20px); }
+  .setup-frame.light.wide .progress { right: 50%; }
+  .setup-frame.wide footer { margin-top: 28px; }
+}
+@media (max-width: 899px), (orientation: portrait) {
+  .setup-frame.wide main { max-height: calc(100% - 82px); }
+  .setup-frame.wide main[data-fit] { max-height: calc(100% - 64px); }
+  .setup-frame.wide header { padding-block: 10px; }
+  .setup-frame.wide .progress { top: 52px; }
+}
+.setup-frame.wide main { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.setup-frame.wide main > :is(.copy, footer) { flex: none; overflow: visible; max-height: none; margin-bottom: 0; }
+.setup-frame.wide main[data-fit] { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+.setup-frame.wide main[data-fit] footer { margin-top: 10px; }
+.setup-frame.wide main[data-fit] .links { margin-top: 6px; }
+.setup-frame.wide main[data-fit] .characters { margin-block: 6px 0; }
+.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) h1 { font-size: min(1.6875rem, 30px); }
+.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .sub { font-size: min(1rem, 19px); line-height: 1.25; margin-top: 6px; }
+.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .links { font-size: min(.875rem, 18px); }
+.setup-frame.wide main[data-fit]:not(:where([data-fit="room"])) .actions button { font-size: min(1.0625rem, 24px); padding: 6px 10px; }
+.setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) h1 { font-size: 21px; }
+.setup-frame.wide main:is([data-fit="small"], [data-fit="minimum"]) .sub { font-size: 15px; }
+
+.setup-frame.wide main[data-fit="minimum"] .actions button { font-size: 17px; min-height: 44px; }
+.setup-frame.wide main[data-fit="minimum"] .links { font-size: 14px; }
+@media (max-height: 500px) and (max-width: 500px) {
+  .setup-frame.wide main[data-fit="minimum"] { max-height: calc(100% - 48px); padding: 4px 12px; }
+  .setup-frame.wide main[data-fit="minimum"] h1 { font-size: 18px; }
+  .setup-frame.wide main[data-fit="minimum"] .sub { font-size: 14px; }
+  .setup-frame.wide .progress { top: 43px; }
+  .setup-frame.wide header { padding-block: 4px; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .setup-frame.sideways.wide main { --available-row: 48px; }
+  .setup-frame.sideways.wide h1 { font-size: min(1.6875rem, 30px); }
+  .setup-frame.sideways.wide .sub { font-size: min(1rem, 19px); }
+  .setup-frame.sideways.wide header + main .actions { flex-flow: row wrap; justify-content: center; }
+  .setup-frame.sideways.wide header + main .actions button.setup-secondary { width: auto; }
+}

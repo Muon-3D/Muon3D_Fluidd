@@ -176,6 +176,7 @@ import InlineAlert from '../components/InlineAlert.vue'
 import ProductTile from '../components/ProductTile.vue'
 import TwoStepScreen from '../components/screens/TwoStepScreen.vue'
 import { ApiProblem, apiFetch } from '../services/api'
+import { clientName } from '../services/clients'
 import { HELP_URL } from '../services/links'
 import { setCancelTicket } from '../services/link-cancel'
 import { parseReturn, safeReturn } from '../services/return'
@@ -280,7 +281,7 @@ export default defineComponent({
       try {
         const result = await apiFetch<LinkInfo>('/v1/auth/magic-link/info', { method: 'POST', body: { token } })
         if (!mounted) return
-        info.value = result
+        info.value = { ...result, client_name: clientName(result.client_id, result.client_name) }
         state.value = 'card'
       } catch (error) {
         if (!mounted) return

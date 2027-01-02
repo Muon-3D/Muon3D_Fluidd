@@ -9,6 +9,7 @@ import { CONSOLE } from '../fakes/console'
 import { answersStop, expectOnlyWho, expectStopSent, idle, lna } from '../fakes/lna'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
+import { addressMode } from './address-fallback'
 import { headerStop, pressStop, stopOnTop } from './stop-press'
 
 test.use({ serviceWorkers: 'block' })
@@ -245,8 +246,8 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
 
   test('its page says so beside the stop, and a press says at once that it did not reach', async ({ page, account }) => {
     account.printers = []
-    // As Safari and Firefox are to this page: no local network access.
-    await lna(page, 'unsupported', IP)
+    // The older Chrome stand-in reports a grant. Leave Firefox and Safari's permission queries alone.
+    await lna(page, await addressMode(page, 'unsupported'), IP)
     await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
     await page.goto(`${HOSTED}/${SLUG}`)
     const line = page.getByTestId('stop-no-way')
@@ -585,7 +586,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await expect(notice).not.toContainText(/stopped/i)
       // After 6 s: given up, in words. Where the browser cannot tell whether anything left, it is "not confirmed".
       await expect(notice).toContainText(/(The stop did NOT reach Boxwood( 367a)?|Boxwood( 367a)?'s stop is not confirmed)\. Use the stop on the printer's screen if it shows one, or switch it off at the power\./, { timeout: 12_000 })
-      await expect(notice).toContainText('Control has given up on this stop. It will not be sent later.')
+      await expect(notice).toContainText('Muon3D Print has given up on this stop. It will not be sent later.')
       await expect(notice).not.toContainText(/stopped/i)
     } finally {
       release()

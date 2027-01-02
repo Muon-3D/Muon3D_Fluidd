@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
-import { cacheModules, isModule } from '../module-cache'
+import { cacheModules, fetchHosted, isModule } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
 import { expectOnlyWho, lna, type LnaMode } from '../fakes/lna'
 import { useAllRoutes } from '../fakes/routes'
@@ -37,7 +37,7 @@ async function hostedPage (page: Page) {
     if (url.pathname !== '/config.json') {
       if (isModule(url.pathname + url.search)) return route.fallback()
       try {
-        const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+        const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
         return await route.fulfill({ response })
       } catch {
         return route.abort().catch(() => {})
@@ -190,9 +190,10 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
   })
 
   test('access refused in the browser: that is what is said, with another try one tap away', async ({ page, account }) => {
-    await start(page, account, { mode: 'denied' })
+    const access = await start(page, account, { mode: 'denied' })
     await goToAllPrinters(page)
     await card(page).click()
+    if (access === 'native') return expectSavedFallback(page, true)
     await expect(page.getByTestId('route-problem-line')).toContainText('keep control.e2e.test away from devices on your network')
     await expect(page.getByTestId('route-choice-retry')).toBeVisible()
   })

@@ -82,7 +82,7 @@ e2e/control/bluetooth-on-its-page-13413.spec.ts :: KAN-13413: after a reload the
 e2e/control/bluetooth-on-its-page-13413.spec.ts :: KAN-13413: all of it fits a small phone, and the emergency stop and what the press risks stay in sight with "Why?" open
 e2e/control/bluetooth-on-its-page-13413.spec.ts :: KAN-13413: another printer chosen in the list is named and not opened
 e2e/control/bluetooth-signed-out.spec.ts :: Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi setup for a new printer
-e2e/control/bluetooth-signed-out.spec.ts :: a printer that has never been set up opens the Bluetooth sheet and its code check, signed out
+e2e/control/bluetooth-signed-out.spec.ts :: a printer that has never been set up opens Bluetooth set-up and its code check, signed out
 e2e/control/bluetooth-signed-out.spec.ts :: a printer that is set up and was never paired here is paired over Bluetooth, signed out, and opens
 e2e/control/bluetooth-signed-out.spec.ts :: a printer this browser was paired with before opens from Pair over Bluetooth with no code, signed out
 e2e/control/bluetooth-signed-out.spec.ts :: a set-up printer heard nearby is paired from its tile: Pair over Bluetooth, and a reload stays on its page

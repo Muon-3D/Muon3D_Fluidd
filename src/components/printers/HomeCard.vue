@@ -236,6 +236,7 @@ import { currentReading } from '@/util/last-reading'
 import { canResume, canStart, jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
@@ -445,7 +446,7 @@ async function homePrint (view: CardActionHandlers, tile: PrinterTile, action: '
 }
 
 function confirmHomeRemoval (tile: PrinterTile, confirm: Vue['$confirm']) {
-  return confirm(`Control forgets ${tile.name} in this browser.`, {
+  return confirm(`${PRODUCT_FULL} forgets ${tile.name} in this browser.`, {
     title: `Remove ${tile.name}?`, buttonTrueText: 'Remove', danger: true
   })
 }
@@ -490,7 +491,7 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
   const progress = `Unlinking ${name}…`
   try {
     const confirmed = await view.$confirm(
-      `This removes ${name} from your account and saved printers in Control. Everyone you shared it with loses access. Files and settings on the printer stay intact. You can link it again.` + (printing ? ` ${name} is printing: unlinking closes Control's connection to it, so you can't stop this print from here. Use the printer's own screen.` : ''),
+      `This removes ${name} from your account and saved printers in ${PRODUCT_FULL}. Everyone you shared it with loses access. Files and settings on the printer stay intact. You can link it again.` + (printing ? ` ${name} is printing: unlinking closes ${PRODUCT_FULL}'s connection to it, so you can't stop this print from here. Use the printer's own screen.` : ''),
       { title: `Unlink ${name} from your account?`, buttonTrueText: 'Unlink printer', danger: true }
     )
     if (!confirmed || view.account !== account) return
@@ -501,7 +502,7 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
     if (view.account !== account) return
     switch (result) {
       case 'unlinked': view.notice = `${name} was unlinked from your account. You can link it again.`; break
-      case 'storage': view.notice = `${name} was unlinked, but Control couldn't clear this browser's saved entry.`; break
+      case 'storage': view.notice = `${name} was unlinked, but ${PRODUCT_FULL} couldn't clear this browser's saved entry.`; break
       case 'stopping': view.notice = STOP_STILL_SENT; break
       case 'refused': view.notice = `Could not unlink ${name}. Check that you still own it and try again.`; break
       case 'changed': view.notice = `The link for ${name} changed. Check your printer list.`

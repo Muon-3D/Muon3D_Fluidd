@@ -5,8 +5,10 @@
 import type { Page } from '@playwright/test'
 import NodeSocket from 'ws'
 import { test, expect } from '../fixtures'
+import { fetchHosted } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
-import { answersStop, expectOnlyWho, expectStopSent, idle, lna, lanAsks } from '../fakes/lna'
+import { addressMode } from './address-fallback'
+import { answersStop, expectNoPlainRequests, expectOnlyWho, expectStopSent, idle, lna, lanAsks } from '../fakes/lna'
 import { ROUTE_PRINTER, routeCounts, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
@@ -28,7 +30,7 @@ async function hosted (page: Page) {
     const url = new URL(route.request().url())
     // The relay stand-in (fakes/routes) answers for the client's own module.
     if (/muon_link_web\.js$/.test(url.pathname)) return route.fallback()
-    const response = await route.fetch({ url: `http://127.0.0.1:${VITE_PORT}${url.pathname}${url.search}` })
+    const response = await fetchHosted(route, `http://127.0.0.1:${VITE_PORT}${url.pathname}${url.search}`)
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
@@ -194,7 +196,9 @@ test.describe('saved by its secure name, on a network that hides the name', () =
   })
 
   test('an account printer is opened over the cloud, with no plain request', async ({ page, account }) => {
-    await useAllRoutes(page, account, { printer: BEHIND_RELAY })
+    const access = await addressMode(page)
+    await useAllRoutes(page, account, { printer: BEHIND_RELAY, bluetooth: access !== 'native' })
+    await lna(page, 'native')
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await relayReachesMock(page)
@@ -204,6 +208,7 @@ test.describe('saved by its secure name, on a network that hides the name', () =
     await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
     expect(Date.now() - name.askedAt).toBeLessThan(LIMIT_MS)
     expect((await routeCounts(page)).routes).toContain('cloud')
+    await expectNoPlainRequests(page)
     await expect(page.getByText(BY_ADDRESS)).toHaveCount(0)
   })
 

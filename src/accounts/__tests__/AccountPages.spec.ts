@@ -133,7 +133,7 @@ function stubFetch () {
     if (url.includes('/v1/me/connected-apps')) {
       return new Response(JSON.stringify({
         apps: [
-          { client_id: 'fluidd', name: 'Muon3D Control', scopes: ['printers:read'], first_party: true, approved_at: 1_790_000_000 },
+          { client_id: 'fluidd', name: 'Muon3D Fluidd', scopes: ['printers:read'], first_party: true, approved_at: 1_790_000_000 },
           { client_id: 'third-party-1', name: 'PrintMetrics', scopes: ['printers:read'], approved_at: 1_795_000_000 }
         ]
       }))
@@ -192,9 +192,9 @@ describe('accounts.muon3d.com Account pages', () => {
     })
     await settled(fetch)
     // Never a false state: no live word, no connection badge, a labelled link to Control.
-    expect(w.text()).toContain('Status in Control')
+    expect(w.text()).toContain('Status in Muon3D Print')
     expect(w.text()).not.toMatch(/Ready|Offline|Printing\b(?! activity)|Cloud|Wi-Fi|Bluetooth/)
-    expect(w.find('[data-tid="overview-printer-open"]').attributes('aria-label')).toBe('Open Studio M1 in Control')
+    expect(w.find('[data-tid="overview-printer-open"]').attributes('aria-label')).toBe('Open Studio M1 in Muon3D Print')
     expect(w.find('[data-tid="spool-announce"]').exists()).toBe(true)
     expect(w.text()).toContain('Security check-up')
     expect(w.text()).toContain('Printing activity')
@@ -220,7 +220,7 @@ describe('accounts.muon3d.com Account pages', () => {
     expect(rows.at(1).text()).toContain('Paused')
     expect(rows.at(2).text()).toContain('Printer 0')
     expect(rows.at(2).text()).toContain('Bluetooth')
-    expect(rows.at(2).text()).toContain('Status in Control')
+    expect(rows.at(2).text()).toContain('Status in Muon3D Print')
     expect(w.text()).toContain('5 of 12 · printing first, then most recently used')
     expect(w.find('[data-tid="overview-printers-more"]').text()).toBe('View all 12 printers')
     expect(w.find('[data-tid="account-find-printer"]').text()).toBe('Add a printer')
@@ -387,7 +387,7 @@ describe('accounts.muon3d.com Account pages', () => {
     const apps = mountInShell(AccountAppsPage, ctx)
     await shown(() => expect(apps.text()).toContain('PrintMetrics'))
     await settled(fetch)
-    expect(apps.text()).not.toContain('Muon3D Control')
+    expect(apps.text()).not.toContain('Muon3D Fluidd')
     apps.destroy()
 
     const printers = mountInShell(AccountPrintersPage, ctx)
@@ -475,7 +475,7 @@ describe('accounts.muon3d.com Account pages', () => {
     for (const file of files) {
       const text = readFileSync(file, 'utf8')
       expect(text, `forbidden import in ${file}`).not.toMatch(/from\s+['"][^'"]*(?:vuetify|moonraker|\/store\/|@\/store)/i)
-      expect(text, `Control sign-out imported in ${file}`).not.toMatch(/beginSignOut|signOutNow/)
+      expect(text, `Muon3D Print sign-out imported in ${file}`).not.toMatch(/beginSignOut|signOutNow/)
       if (file.includes(`${join('views', 'account')}`) || file.includes(`${join('accounts', 'ui')}`)) {
         expect(text, `hardcoded hex colour in ${file}`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
       }

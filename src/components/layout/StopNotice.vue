@@ -96,6 +96,7 @@ import { dismissStop, stopNotMine, stopShown, stopState, tryStopAgain } from '@/
 import { STRANGER_THERE, agreedWords, notConfirmedYet, otherAtAddress, savedThereNow, stripVerdict } from './stop-words'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { allowsCredentialsTo } from '@/services/printer-credentials'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** "Stopped" and "No printer is open" go by themselves; a failure, or another printer that has not answered, stays until it is read. */
 const SHOWS_MS = 6000
@@ -223,8 +224,8 @@ export default class StopNotice extends Vue {
   get after (): string {
     if (this.state.noWay && this.loud && (this.state.phase === 'sending' || this.state.trying) && this.state.why !== 'elsewhere') return 'Still trying.'
     if (!this.failed || this.state.why === 'unsent' || (this.savedThere && this.state.trying && this.state.why !== 'taken')) return ''
-    if (!this.state.trying) return 'Control has given up on this stop. It will not be sent later.'
-    if (this.state.why === 'taken') return `Control is still asking there for ${this.state.printerName}.`
+    if (!this.state.trying) return `${PRODUCT_FULL} has given up on this stop. It will not be sent later.`
+    if (this.state.why === 'taken') return `${PRODUCT_FULL} is still asking there for ${this.state.printerName}.`
     // Already said in the headline where that is all there is to say.
     return this.state.why === 'unconfirmed' ? '' : notConfirmedYet(this.state.printerName, this.state.nothingSent)
   }

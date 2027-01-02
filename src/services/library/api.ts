@@ -15,6 +15,7 @@
 import { LibraryError, libraryErrorFrom } from './errors'
 import { limitedBytes } from './bytes'
 import { MODELS_URL, isUnderBase, modelsResourceUrl } from './transport'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 export { LibraryError, libraryErrorFrom, notSignedIn } from './errors'
 export { MODELS_URL, MODELS_AUDIENCE } from './transport'
 
@@ -303,7 +304,7 @@ export function describeLibraryError (error: unknown): string {
     case 'offline': return 'Your Library can\'t be reached. Check this computer\'s internet connection.'
     case 'consent_required': return 'Your Library is off. Turn it on in Settings › Library.'
     case 'quota_exceeded': return `Your Library is full. ${error.message}`
-    case 'promise_changed': return 'The Library\'s promise has changed. Settings › Library shows the new one, or says to update Control.'
+    case 'promise_changed': return `The Library's promise has changed. Settings › Library shows the new one, or says to update ${PRODUCT_FULL}.`
     default: return error.message
   }
 }

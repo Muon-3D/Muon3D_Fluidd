@@ -15,7 +15,7 @@ function show (questions: unknown[]) {
 describe('Is this the same printer? (KAN-13412)', () => {
   it('names both, and changes nothing before the press', () => {
     const { w, dispatch } = show([q])
-    expect(w.text().replace(/\s+/g, ' ')).toContain('Is this the same printer? You saved Maple at 192.168.1.50. Control also knows Maple · E5CA, at another address.')
+    expect(w.text().replace(/\s+/g, ' ')).toContain('Is this the same printer? You saved Maple at 192.168.1.50. Muon3D Print also knows Maple · E5CA, at another address.')
     expect(dispatch).not.toHaveBeenCalled()
     const there = (over: object) => show([{ ...q, why: 'there', ...over }]).w.text().replace(/\s+/g, ' ')
     expect(there({ saved: { ...saved, name: 'fluidd' } })).toContain("Is this Maple · E5CA? You saved 192.168.1.50. An address can pass to another printer, and the one there now says it's Maple · E5CA.")

@@ -4,6 +4,7 @@ import { localCameraUrl } from '../address'
 import { uploadChecksum } from '@/utils/uploadChecksum'
 import { guardedStart, QUEUE_STATUS_PATH, START_CHECK_MS, START_CHECK_QUERY } from '@/services/print-start/guard'
 import { notePrintInterrupted } from '@/services/print-start/interrupt'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export const MOONRAKER_CAPABILITIES: ForeignCapabilities = {
   pauseResume: true,
@@ -48,7 +49,7 @@ export default class MoonrakerAdapter extends SocketAdapter {
     socket.send(JSON.stringify({
       jsonrpc: '2.0',
       method: 'server.connection.identify',
-      params: { client_name: 'Muon3D Fluidd', version: '1', type: 'web', url: 'https://github.com/Muon-3D/Muon3D_Fluidd', ...(this.credentials?.apiKey ? { api_key: this.credentials.apiKey } : {}) },
+      params: { client_name: PRODUCT_FULL, version: '1', type: 'web', url: 'https://github.com/Muon-3D/Muon3D_Fluidd', ...(this.credentials?.apiKey ? { api_key: this.credentials.apiKey } : {}) },
       id: this.requestId++
     }))
     socket.send(JSON.stringify({

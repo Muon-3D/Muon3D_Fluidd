@@ -85,7 +85,7 @@
             <h2 class="m3-set__title">
               {{ $tc('app.setting.title.camera', 2) }} · {{ cameras.length }}
             </h2>
-            <span>The cameras Control shows, in the order you switch between them</span>
+            <span>The cameras {{ product }} shows, in the order you switch between them</span>
           </div>
           <div class="m3-set__control">
             <button
@@ -216,7 +216,7 @@
         <div class="m3-set__row">
           <div class="m3-set__label">
             <b>{{ $t('app.setting.label.camera_fullscreen_action.title') }}</b>
-            <span>Embed keeps Control's controls on top. Raw stream opens the camera's own address.</span>
+            <span>Embed keeps {{ product }}'s controls on top. Raw stream opens the camera's own address.</span>
           </div>
           <div class="m3-set__control">
             <seg-picker
@@ -265,6 +265,7 @@ import SegPicker from '@/components/control/SegPicker.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import CameraDetail from './CameraDetail.vue'
 import CameraThumb from './CameraThumb.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * Camera management (KAN-9232), opened from the camera page: the cameras, each with a live thumbnail, in an order
@@ -274,6 +275,8 @@ import CameraThumb from './CameraThumb.vue'
  */
 @Component({ components: { CameraDetail, CameraThumb, SegPicker, ToggleSwitch } })
 export default class CameraSettings extends Vue {
+  readonly product = PRODUCT_FULL
+
   get fullscreen () {
     return [
       { value: 'embed', label: this.$t('app.setting.label.camera_fullscreen_action.embed') as string },
@@ -350,7 +353,7 @@ export default class CameraSettings extends Vue {
     const { current } = settingsPrinter(this.$store)
     const camera = this.editing as WebcamConfig | null
     if (!camera?.uid) return
-    const sure = await this.$confirm(`${camera.name} is removed from Control. The camera itself isn't touched, and you can add it again by its address.`, {
+    const sure = await this.$confirm(`${camera.name} is removed from ${PRODUCT_FULL}. The camera itself isn't touched, and you can add it again by its address.`, {
       title: `Remove ${camera.name}?`,
       buttonTrueText: 'Remove',
       danger: true

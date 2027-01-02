@@ -6,6 +6,7 @@
  * - always: Save and restart saves and restarts without asking. During a print, or while it's hot, Control still asks.
  * - never: there is no Save and restart; Save only writes the file.
  */
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 export type SaveAndRestart = 'ask' | 'always' | 'never'
 export type EditorTextSize = 'small' | 'normal' | 'large'
 
@@ -38,7 +39,7 @@ export function editorFontPx (value: unknown): number {
 
 /** What the Save and restart setting says it does, under its name. */
 export function saveAndRestartLine (mode: SaveAndRestart): string {
-  if (mode === 'always') return "Restarts without asking. During a print, or while it's hot, Control still asks."
+  if (mode === 'always') return `Restarts without asking. During a print, or while it's hot, ${PRODUCT_FULL} still asks.`
   if (mode === 'never') return 'Save only writes the file. Restart yourself when you are ready.'
   return 'Save and restart shows what changes, then asks before it restarts.'
 }

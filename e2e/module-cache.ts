@@ -8,10 +8,15 @@
  * HMR is off under e2e (vite.config.ts), so a module never changes during a run and caching it is safe. Only GETs for
  * modules and static assets under vite's own paths are cached; the mock printer, the fakes and config.json are not.
  */
-import type { BrowserContext } from '@playwright/test'
+import type { BrowserContext, Route } from '@playwright/test'
 
 interface Entry { status: number; headers: Record<string, string>; body: Buffer }
 const cache = new Map<string, Entry>()
+
+/** Firefox forwards the hosted page's Host too. Only Vite should see the local host (KAN-13772). */
+export function fetchHosted (route: Route, url: string) {
+  return route.fetch({ url, headers: { ...route.request().headers(), host: new URL(url).host }, maxRetries: 3 })
+}
 
 /** What vite serves from source: never an API call, never config.json. */
 const MODULE = /^\/(src\/|node_modules\/|@vite\/|@fs\/|@id\/|assets\/|fonts\/|img\/)|\.(css|svg|woff2?|png|webp|bin)(\?|$)/
@@ -37,7 +42,7 @@ export async function cacheModules (context: BrowserContext, origin: string, as 
       if (hit) return await route.fulfill(hit)
       // A reset connection (vite busy) is not this test's failure: let the browser ask vite itself, uncached.
       // (For a page under another origin there is no such second route: the browser would ask the hosted name.)
-      const response = await route.fetch({ url: key, maxRetries: as === origin ? 0 : 3 }).catch(() => null)
+      const response = await (as === origin ? route.fetch({ url: key }) : fetchHosted(route, key)).catch(() => null)
       if (!response) return await route.fallback()
       if (response.status() !== 200) return await route.fulfill({ response })
       const entry = { status: response.status(), headers: response.headers(), body: await response.body() }

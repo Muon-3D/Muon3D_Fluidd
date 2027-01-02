@@ -12,6 +12,7 @@ import type { Page, WebSocketRoute } from '@playwright/test'
 import NodeSocket from 'ws'
 import { CONSOLE } from '../fakes/console'
 import { idle } from '../fakes/lna'
+import { fetchHosted } from '../module-cache'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 
 export const HOSTED = 'https://control.e2e.test'
@@ -32,7 +33,7 @@ export async function hostedControl (page: Page) {
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
     try {
-      const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+      const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
       if (url.pathname !== '/config.json') return await route.fulfill({ response })
       const config = await response.json()
       config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']

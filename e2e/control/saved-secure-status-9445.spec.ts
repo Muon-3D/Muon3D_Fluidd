@@ -8,8 +8,10 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
+import { fetchHosted } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
-import { lna } from '../fakes/lna'
+import { expectNoPlainRequests, lna } from '../fakes/lna'
+import { addressMode } from './address-fallback'
 import { VITE_PORT } from '../ports'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
@@ -26,7 +28,7 @@ const PRINTERS = [
 async function hostedPage (page: Page) {
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
@@ -53,8 +55,8 @@ async function seed (page: Page, refuse: string[] = []) {
     const printer = PRINTERS.find(p => url.hostname.startsWith(p.secure))
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
     if (!printer || !url.pathname.startsWith('/printer/objects/query')) return route.fulfill({ status: 404, headers: CORS })
-    if (refuse.includes(printer.name)) return route.abort('connectionrefused')
     asked[printer.name] = (asked[printer.name] ?? 0) + 1
+    if (refuse.includes(printer.name)) return route.abort('connectionrefused')
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -67,18 +69,32 @@ async function seed (page: Page, refuse: string[] = []) {
       name: p.name, apiUrl: `https://${p.secure}.muonlan.net`, socketUrl: `wss://${p.secure}.muonlan.net/websocket`, active: false, endpointId: p.id
     }))))
   }, PRINTERS)
-  await lna(page, 'granted')
+  const access = await addressMode(page)
+  await lna(page, access)
   await hostedPage(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
-  return asked
+  return { asked, access }
 }
 
 const tile = (page: Page, name: string) => page.locator('.tile').filter({ hasText: name }).first()
 
+/** Without a grant the list never polls, even for a secure name. Opening one is still possible. */
+async function expectUnchecked (page: Page, asked: Record<string, number>) {
+  for (const p of PRINTERS) {
+    const card = tile(page, p.name)
+    await expect(card).toContainText("This browser can't check")
+    await expect(card).toContainText('Open it to connect')
+    await expect(card).not.toContainText(/Connecting|Not reachable|Permission needed/)
+  }
+  expect(asked).toEqual({})
+  await expectNoPlainRequests(page)
+}
+
 test.describe('Saved secure-name printers get a status read on the https page (KAN-9445)', () => {
   test('three saved printers, none open: every tile shows its real state within 15 s, none on Connecting', async ({ page }) => {
-    const asked = await seed(page)
+    const { asked, access } = await seed(page)
+    if (access === 'native') return expectUnchecked(page, asked)
     await expect(tile(page, 'Newt')).toContainText('Ready', { timeout: 15_000 })
     await expect(tile(page, 'Bradawl')).toContainText('Paused', { timeout: 15_000 })
     await expect(tile(page, 'Cutter')).toContainText(/Printing|\d+%/, { timeout: 15_000 })
@@ -89,7 +105,8 @@ test.describe('Saved secure-name printers get a status read on the https page (K
   })
 
   test('one printer refuses its status read: it reads Not reachable within 8 s (before the 20 s Connecting limit), never On this network for ever', async ({ page }) => {
-    await seed(page, ['Cutter'])
+    const { asked, access } = await seed(page, ['Cutter'])
+    if (access === 'native') return expectUnchecked(page, asked)
     await expect(tile(page, 'Newt')).toContainText('Ready', { timeout: 15_000 })
     await expect(tile(page, 'Bradawl')).toContainText('Paused', { timeout: 15_000 })
     await expect(tile(page, 'Cutter')).toContainText('Not reachable', { timeout: 8_000 })

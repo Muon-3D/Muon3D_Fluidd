@@ -4,6 +4,7 @@ import { SupportedLocales } from '@/globals'
 import getBrowserLocale from '@/util/get-browser-locale'
 import messages from '@/locales/en.yaml'
 import { I18nLocales } from '@/dynamicImports'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 Vue.use(VueI18n)
 
@@ -29,8 +30,14 @@ const i18n = new VueI18n({
   messages: {}
 })
 
+// A language's words name the product as `@:(app.product)` (services/suite/product-name.ts).
+const install = (locale: Locale, words: VueI18n.LocaleMessageObject) => {
+  i18n.setLocaleMessage(locale, words)
+  i18n.mergeLocaleMessage(locale, { app: { product: PRODUCT_FULL } })
+}
+
 // Pre apply the en language for fallback.
-i18n.setLocaleMessage('en', messages)
+install('en', messages)
 
 const loading = new Map<Locale, Promise<void>>()
 let requested = 0
@@ -46,7 +53,7 @@ export const loadLocaleMessagesAsync = async (locale: Locale) => {
       let ready = loading.get(locale)
       if (!ready) {
         ready = I18nLocales[locale]()
-          .then(messages => i18n.setLocaleMessage(locale, messages))
+          .then(messages => install(locale, messages))
           .finally(() => loading.delete(locale))
         loading.set(locale, ready)
       }

@@ -129,7 +129,7 @@ test.describe('restore from a copy', () => {
     // One flash message shows at a time, and the offline-ready notice can land on top of it: pick again until it is seen.
     await expect(async () => {
       await page.getByTestId('settings-restore-file').setInputFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') })
-      await expect(page.getByText("That isn't a Control backup file.").first()).toBeVisible({ timeout: 3000 })
+      await expect(page.getByText("That isn't a Muon3D Print backup file.").first()).toBeVisible({ timeout: 3000 })
     }).toPass()
     await expect(page.getByTestId('settings-restore-dialog').getByText('Restore these settings?')).toHaveCount(0)
     expect(writes).toEqual([])

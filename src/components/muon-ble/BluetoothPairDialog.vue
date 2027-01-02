@@ -87,7 +87,7 @@
       v-else-if="state.phase === 'waiting'"
       flat
       title="Confirm on the printer"
-      sub="Check its six characters are these, choose what Control may do, and press Confirm."
+      :sub="`Check its six characters are these, choose what ${product} may do, and press Confirm.`"
       data-tid="pair-waiting"
     >
       <bluetooth-code-boxes
@@ -156,6 +156,7 @@ import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
 import BluetoothSheet from './BluetoothSheet.vue'
 import BluetoothCodeBoxes from './BluetoothCodeBoxes.vue'
 import BluetoothPrinterRow from './BluetoothPrinterRow.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * Pairs this browser with a printer over Bluetooth (KAN-1253; SEC-7). The
@@ -164,6 +165,8 @@ import BluetoothPrinterRow from './BluetoothPrinterRow.vue'
  */
 @Component({ components: { BluetoothSheet, BluetoothCodeBoxes, BluetoothPrinterRow, SetupStepCard } })
 export default class BluetoothPairDialog extends Vue {
+  readonly product = PRODUCT_FULL
+
   code = ''
 
   get state () {

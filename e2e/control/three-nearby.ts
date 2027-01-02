@@ -35,7 +35,9 @@ export async function threeNearby (page: Page, view: string, nearby = NEARBY) {
       return route.fulfill({ json: { result: 'ok' }, headers: CORS })
     })
   }
-  await page.goto(`/?view=${view}`)
+  // Firefox counts the HomeCard import in 'load'. places-still holds it until the simple menu opens (KAN-14111).
+  const heldCards = view === 'cards' && page.context().browser()?.browserType().name() === 'firefox'
+  await page.goto(`/?view=${view}`, { waitUntil: heldCards ? 'domcontentloaded' : 'load' })
   await ready(page)
   for (const p of nearby) await expect(page.getByRole('button', { name: new RegExp(`^(More actions for|Options for) ${p.name}$`) }).first()).toBeAttached()
   await expect(page.getByText(/Looking for it on this network/)).toHaveCount(0)

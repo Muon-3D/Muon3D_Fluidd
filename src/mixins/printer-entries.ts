@@ -85,6 +85,7 @@ import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/
 import type { RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import { noPermissionProblem, permissionRefused, PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { printerName } from '@/services/secure-origin'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * The longest a row stays busy with one open. The slowest open is bounded
@@ -880,7 +881,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       case 'pair-bluetooth': return this.pairNearby(e, true)
       case 'link': return this.link(e)
       case 'remove':
-        if (await this.$confirm(`Control forgets ${e.name} in this browser.`, {
+        if (await this.$confirm(`${PRODUCT_FULL} forgets ${e.name} in this browser.`, {
           title: `Remove ${e.name}?`, buttonTrueText: 'Remove', danger: true
         })) return this.remove(e)
         return

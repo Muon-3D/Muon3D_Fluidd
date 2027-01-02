@@ -518,3 +518,28 @@ it('KAN-14835: newer local work vetoes an older idle observation and vice versa'
     discoveryState.lanAccess = access
   }
 })
+
+// KAN-13772: Safari's engine answers 'prompt' for local network access it doesn't have, and never asks.
+it.each([
+  ['a browser that asks', true, 'Permission needed', "This browser can't check"],
+  ['a browser with no such question', false, "This browser can't check", 'Permission needed']
+] as const)('KAN-13772: the heading for an unanswered permission in %s', async (_what, asks, heading, never) => {
+  const before = page.target
+  const access = discoveryState.lanAccess
+  if (asks) Object.defineProperty(Request.prototype, 'targetAddressSpace', { configurable: true, value: 'local' })
+  page.target = null as never
+  page.state.notOpened = null
+  discoveryState.lanAccess = 'prompt'
+  const w = show()
+  try {
+    await Vue.nextTick()
+    expect(w.find('h2').text()).toBe(heading)
+    expect(w.text()).not.toContain(never)
+    expect(page.open).not.toHaveBeenCalled()
+  } finally {
+    w.destroy()
+    delete (Request.prototype as unknown as { targetAddressSpace?: string }).targetAddressSpace
+    page.target = before
+    discoveryState.lanAccess = access
+  }
+})

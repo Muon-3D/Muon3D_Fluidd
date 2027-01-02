@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test'
 import NodeSocket from 'ws'
 import { test, expect } from '../fixtures'
+import { fetchHosted } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
 import { idle, lna, lanAsks } from '../fakes/lna'
 import { ROUTE_PRINTER, routeCounts, useAllRoutes } from '../fakes/routes'
@@ -36,7 +37,7 @@ async function hosted (page: Page, shape: Shape) {
     const url = new URL(route.request().url())
     // The relay stand-in (fakes/routes) answers for the client's own module.
     if (/muon_link_web\.js$/.test(url.pathname)) return route.fallback()
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    const response = await fetchHosted(route, `http://localhost:${VITE_PORT}${url.pathname}${url.search}`)
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']

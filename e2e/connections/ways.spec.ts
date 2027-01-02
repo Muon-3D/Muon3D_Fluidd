@@ -8,6 +8,7 @@ import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { lna, lanAsks } from '../fakes/lna'
 import { OPEN_PRINTER, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 import { useAllRoutes } from '../fakes/routes'
+import { addressMode } from '../control/address-fallback'
 import { PRESETS, usePrinter } from '../control/printer'
 import { BUDGET_MS } from './budgets'
 import { HOSTED, PRINTER, hostedControl, listed, standInPrinter } from './printer'
@@ -39,7 +40,7 @@ async function nothingUnencrypted (page: Page) {
 async function printersPage (page: Page) {
   const printer = await standInPrinter(page)
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-  await lna(page, 'granted', PRINTER.address)
+  await lna(page, await addressMode(page), PRINTER.address)
   await listed(page)
   await hostedControl(page)
   await page.goto(`${HOSTED}/`)
@@ -89,7 +90,7 @@ test.describe('secure name', () => {
   test('KAN-9809: a printer page asks who is there before it opens a connection to it', async ({ page }) => {
     const printer = await standInPrinter(page)
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    await lna(page, 'granted', PRINTER.address)
+    await lna(page, await addressMode(page), PRINTER.address)
     await listed(page)
     await hostedControl(page)
     await page.goto(`${HOSTED}/${PRINTER.slug}`)
@@ -114,7 +115,7 @@ test.describe('secure name', () => {
     test(`${is === 'silent' ? 'the address never answers' : 'the name does not resolve'}: the page says so in time, and sends nothing unencrypted by itself`, async ({ page }) => {
       const printer = await standInPrinter(page)
       printer.is = is
-      await lna(page, 'granted', PRINTER.address)
+      await lna(page, await addressMode(page), PRINTER.address)
       await listed(page)
       await hostedControl(page)
       await within(BUDGET_MS.nothingAnswers, async () => {

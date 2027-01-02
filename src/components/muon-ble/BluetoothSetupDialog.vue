@@ -1,398 +1,196 @@
 <template>
-  <bluetooth-sheet
-    :value="open"
-    :step="step"
-    :persistent="phase === 'connecting' || phase === 'setup'"
-    label="Set up over Bluetooth"
-    close-tid="ble-setup-close"
-    @close="open = false"
+  <v-dialog
+    ref="dialog"
+    v-model="open"
+    fullscreen
+    persistent
+    no-click-animation
+    :transition="false"
+    @keydown.esc="escape"
   >
-    <!--
-      No button in a first set-up. A printer that is set up already is none: the stop is drawn for it, while this window
-      has a way to it. The stop key is this window's while it is open, but not over a printer's own page (stop-key.ts).
-    -->
-    <setup-stop
-      over-page
-      :button="setUpAlready && stopConnected"
-      :client="stopClient"
-      :lan="lan"
-      :printer-id="differed ? '' : printer.endpointId || ''"
-      :active="open"
-      :name="shortName"
-    />
-    <p
-      v-if="setUpAlready && !stopConnected"
-      class="muon-ble-setup__body"
-      data-tid="ble-stop-by-hand"
-    >
-      {{ $t('app.muon.setup.moving.hand') }}
-    </p>
-    <setup-moving
-      v-if="moving"
-      :can-open="answers && !!listPage"
-      :key-open="answers && !!stopClient && !overPrinterPage"
-      key-too
-      @open="openPrinterPage"
-    />
-    <!-- setup-ble-connecting -->
     <div
-      v-if="phase === 'connecting'"
-      data-tid="setup-ble-connecting"
+      v-setup-page="open"
+      class="ble-setup setup-shell"
+      data-tid="ble-setup"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Set up over Bluetooth"
+      @keydown.tab="cycle"
     >
-      <setup-step-card
-        flat
-        :title="settle.pending ? $t('app.muon.setup.connecting.preparing').toString() : 'Find your printer'"
-        sub="Turn the printer on and keep it within a few metres of this device."
+      <setup-stop
+        over-page
+        :button="setUpAlready && stopConnected"
+        :client="stopClient"
+        :lan="lan"
+        :printer-id="differed ? '' : printer.endpointId || ''"
+        :active="open"
+        :name="shortName"
+      />
+      <div
+        v-if="phase === 'setup' && client"
+        class="walk"
+        data-tid="setup-ble-steps"
       >
-        <bluetooth-printer-row
-          :name="printerName"
-          line="New, not set up"
-          :busy="settle.pending ? $t('app.muon.setup.connecting.preparing').toString() : 'Connecting…'"
-        />
-        <p class="muon-ble-setup__body muon-ble-setup__after">
-          {{ slow ? $t('app.muon.setup.compare.connecting_slow') : `This computer stays on its own network and talks to ${shortName} over Bluetooth.` }}
+        <p
+          v-if="setUpAlready && !stopConnected"
+          data-tid="ble-stop-by-hand"
+        >
+          {{ $t('app.muon.setup.moving.hand') }}
         </p>
+        <setup-wifi-steps
+          :client="client"
+          over-bluetooth
+          @close="open = false"
+          @installing="installing = true"
+          @pressed="finish"
+        >
+          <template #done-note>
+            <div class="note">
+              {{ word('bluetooth.done') }}
+            </div>
+          </template>
+          <template #done>
+            <button @click="finish">
+              {{ word('bluetooth.back') }}
+            </button>
+          </template>
+          <template #elsewhere>
+            <button @click="finish">
+              {{ word('bluetooth.back') }}
+            </button>
+          </template>
+        </setup-wifi-steps>
+      </div>
+      <setup-gate-card
+        v-else-if="phase === 'gate' && gate"
+        :gate="gate"
+        :name="shortName"
+        :busy="asking"
+        close-tid="ble-setup-close"
+        data-tid="setup-ble-gate"
+        @close="open = false"
+        @again="compare"
+      >
         <template #footer>
-          <app-btn
-            text
-            class="setup-step__back"
-            data-tid="ble-use-other"
+          <button
+            data-tid="ble-gate-wifi"
             @click="useOtherWay"
           >
-            Use the network or a code instead
-          </app-btn>
+            {{ word('failed.use_wifi') }}
+          </button>
         </template>
-      </setup-step-card>
-    </div>
-
-    <!-- The printer has not let this page set it up yet. -->
-    <setup-gate-card
-      v-else-if="phase === 'gate' && gate"
-      flat
-      :gate="gate"
-      :name="shortName"
-      :busy="asking"
-      data-tid="setup-ble-gate"
-      @again="compare"
-    >
-      <template #footer>
-        <v-btn
-          text
-          data-tid="ble-gate-wifi"
-          @click="useOtherWay"
-        >
-          Use its Wi-Fi instead
-        </v-btn>
-      </template>
-    </setup-gate-card>
-
-    <!-- setup-ble-compare: the person looks at the printer's screen, and says what is there -->
-    <div
-      v-else-if="phase === 'compare'"
-      data-tid="setup-ble-compare"
-    >
-      <setup-step-card
-        v-if="!code"
-        flat
-        :title="$t('app.muon.setup.compare.title').toString()"
-      >
-        <p
-          class="muon-ble-setup__body"
-          role="status"
-          data-tid="ble-sas-getting"
-        >
-          <v-progress-circular
-            indeterminate
-            size="14"
-            width="2"
-          />
-          {{ $t('app.muon.setup.compare.getting', { name: shortName }) }}
-        </p>
-      </setup-step-card>
-      <setup-step-card
+      </setup-gate-card>
+      <setup-frame
         v-else
-        flat
-        :title="$t('app.muon.setup.compare.title').toString()"
-        :sub="$t(code.length === 6 ? 'app.muon.setup.compare.waiting_six' : 'app.muon.setup.compare.waiting', { name: shortName }).toString()"
+        ref="frame"
+        :view="page.view"
+        :screen="page.title"
+        :name="shortName"
+        :step="phase === 'compare' || phase === 'mismatch' || phase === 'no-code' ? 1 : 0"
+        :characters="phase === 'compare' && code || null"
+        :waves="page.title === 'search.title'"
+        :tid="'setup-ble-' + phase"
+        close-tid="ble-setup-close"
+        @close="open = false"
       >
-        <setup-screen-picture
-          code
-          :lines="shownCode.split(' ')"
-          :label="$t('app.muon.setup.compare.picture', { code: shownCode }).toString()"
-        />
-        <p
-          class="muon-ble-setup__question"
-          data-tid="ble-sas"
-          role="img"
-          :aria-label="code.split('').join(' ')"
+        <template #title>
+          <span
+            :data-tid="phase === 'compare' && !code ? 'ble-sas-getting' : null"
+            :role="page.error ? 'alert' : undefined"
+          >
+            {{ word(page.title) }}
+          </span>
+        </template>
+        <template
+          v-if="page.sub"
+          #sub
         >
-          {{ $t('app.muon.setup.compare.ask', { code: shownCode }) }}
-        </p>
-        <p class="muon-ble-setup__body">
-          {{ slow ? $t('app.muon.setup.compare.late') : $t('app.muon.setup.compare.why') }}
-        </p>
-        <template #footer>
-          <v-btn
-            text
-            class="setup-step__back"
+          {{ word(page.sub) }}
+        </template>
+        <template
+          v-if="phase !== 'compare'"
+          #body
+        >
+          <div
+            v-if="phase === 'connecting'"
+            class="note"
+          >
+            {{ printerName }}
+          </div>
+          <p
+            v-if="setUpAlready && !stopConnected"
+            data-tid="ble-stop-by-hand"
+          >
+            {{ $t('app.muon.setup.moving.hand') }}
+          </p>
+          <setup-own-wifi
+            v-if="phase === 'hotspot'"
+            :name="shortName"
+            :hint="printer.localName"
+            :characters-only="!link.compared"
+          />
+        </template>
+        <template
+          v-if="primary"
+          #main
+        >
+          <button
+            :key="primary.id"
+            :data-tid="primary.id"
+            :disabled="waitingForMatch"
+            :aria-describedby="waitingForMatch ? 'ble-sas-hint' : undefined"
+            @pointerdown="pressed = ready ? $event.currentTarget : null"
+            @pointercancel="pressed = null"
+            @click="primary.run($event)"
+          >
+            {{ word(primary.label) }}
+          </button>
+          <span
+            v-if="waitingForMatch"
+            id="ble-sas-hint"
+            hidden
+          >{{ word('compare.hint') }}</span>
+        </template>
+        <template
+          v-if="secondary"
+          #quiet
+        >
+          <button
+            :data-tid="secondary.id"
+            :class="{ 'setup-secondary': phase === 'compare' }"
+            @click="secondary.run()"
+          >
+            {{ word(secondary.label) }}
+          </button>
+        </template>
+        <template
+          v-if="phase === 'compare' && code"
+          #links
+        >
+          <span v-if="slow">{{ word('compare.dark_link') }}</span>
+          <button
             data-tid="ble-sas-dark"
             @click="useOtherWay"
           >
-            {{ $t('app.muon.setup.compare.dark') }}
-          </v-btn>
-          <v-btn
-            text
-            data-tid="ble-sas-mismatch"
-            @click="theyDiffer"
-          >
-            {{ $t('app.muon.setup.compare.no') }}
-          </v-btn>
-          <app-btn
-            color="primary"
-            data-tid="ble-sas-match"
-            @click="theyMatch"
-          >
-            {{ $t('app.muon.setup.compare.yes') }}
-          </app-btn>
+            {{ word('compare.dark_q') }} {{ word('failed.use_wifi') }}
+          </button>
         </template>
-      </setup-step-card>
+      </setup-frame>
     </div>
-
-    <!-- No characters: this way ends here, and the printer's own Wi-Fi is the way on. -->
-    <div
-      v-else-if="phase === 'no-code'"
-      data-tid="setup-ble-no-code"
-    >
-      <setup-step-card
-        flat
-        :title="$t(`app.muon.setup.compare.${noCode}_title`, { name: shortName }).toString()"
-      >
-        <p class="muon-ble-setup__body">
-          {{ $t(`app.muon.setup.compare.${noCode}_body`) }}
-        </p>
-        <template #footer>
-          <v-btn
-            v-if="canRetry"
-            text
-            data-tid="ble-code-again"
-            @click="connect"
-          >
-            {{ $t('app.muon.setup.gate.again') }}
-          </v-btn>
-          <app-btn
-            color="primary"
-            data-tid="ble-code-wifi"
-            @click="useOtherWay"
-          >
-            Use its Wi-Fi instead
-          </app-btn>
-        </template>
-      </setup-step-card>
-    </div>
-
-    <!-- setup-ble-mismatch -->
-    <div
-      v-else-if="phase === 'mismatch'"
-      data-tid="setup-ble-mismatch"
-    >
-      <setup-step-card
-        flat
-        title="That wasn't your printer"
-        sub="The codes were different, so this page hung up and sent nothing."
-      >
-        <p class="muon-ble-setup__body">
-          Set {{ shortName }} up through its own Wi-Fi instead, where what answers over Bluetooth
-          doesn't matter.
-        </p>
-        <template #footer>
-          <v-btn
-            text
-            @click="connect"
-          >
-            Try Bluetooth again
-          </v-btn>
-          <app-btn
-            color="primary"
-            @click="useOtherWay"
-          >
-            Use its Wi-Fi instead
-          </app-btn>
-        </template>
-      </setup-step-card>
-    </div>
-
-    <!-- setup-ble-failed, and the other reasons a session did not start -->
-    <div
-      v-else-if="phase === 'failed'"
-      data-tid="setup-ble-failed"
-    >
-      <setup-step-card
-        flat
-        :title="failure === 'set-up' ? `${shortName} is set up already` : failure === 'unsupported'
-          ? `This page can't set printers up over Bluetooth yet` : failure === 'busy' ? `${shortName} is connected to another device`
-            : failure === 'dropped' ? `The Bluetooth connection to ${shortName} dropped` : failure === 'not-ready' ? `${shortName} isn't ready yet` : `Couldn't reach ${shortName}`"
-      >
-        <p class="muon-ble-setup__body">
-          <template v-if="failure === 'set-up'">
-            {{ shortName }} only takes a new connection over Bluetooth before it is set up. Join the
-            network it's on, or link it to your account at the printer.
-          </template>
-          <template v-else-if="failure === 'unsupported'">
-            The Muon3D console hasn't been updated for Bluetooth yet. Use {{ shortName }}'s Wi-Fi
-            instead.
-          </template>
-          <template v-else-if="failure === 'busy'">
-            Only one device at a time can use {{ shortName }}'s Bluetooth. Disconnect the other one, then
-            try again, or use {{ shortName }}'s Wi-Fi instead.
-          </template>
-          <template v-else-if="failure === 'dropped'">
-            Another device may be connected to {{ shortName }}: only one at a time can use its Bluetooth.
-            Check that, then try again, or use {{ shortName }}'s Wi-Fi instead.
-          </template>
-          <template v-else-if="failure === 'not-ready'">
-            {{ shortName }} is near, but it isn't answering yet. It may still be starting. Wait a minute,
-            then try again.
-          </template>
-          <template v-else>
-            {{ shortName }} stopped answering over Bluetooth. Bring this computer closer, or use
-            {{ shortName }}'s Wi-Fi instead.
-          </template>
-        </p>
-        <template
-          v-if="failure === 'set-up' && printer.endpointId"
-          #footer
-        >
-          <!-- Set up already: not for setup, but this browser can pair with it over Bluetooth, signed in or not. -->
-          <app-btn
-            color="primary"
-            data-tid="ble-pair-instead"
-            @click="pairInstead"
-          >
-            Pair over Bluetooth
-          </app-btn>
-        </template>
-        <template
-          v-else-if="failure !== 'set-up'"
-          #footer
-        >
-          <v-btn
-            :text="failure !== 'unsupported'"
-            :color="failure === 'unsupported' ? 'primary' : undefined"
-            data-tid="ble-use-wifi"
-            @click="phase = 'hotspot'"
-          >
-            Use its Wi-Fi instead
-          </v-btn>
-          <app-btn
-            v-if="failure !== 'unsupported'"
-            color="primary"
-            data-tid="ble-retry"
-            @click="connect"
-          >
-            Try again
-          </app-btn>
-        </template>
-      </setup-step-card>
-    </div>
-
-    <!-- The hotspot route: it does not depend on what answers over Bluetooth. -->
-    <div
-      v-else-if="phase === 'hotspot'"
-      data-tid="setup-ble-hotspot"
-    >
-      <setup-own-wifi
-        flat
-        :name="shortName"
-        :hint="printer.localName"
-        :characters-only="!link.compared"
-      />
-    </div>
-
-    <!-- After "They match": the steps, over the same connection. -->
-    <div
-      v-else-if="phase === 'setup' && client"
-      data-tid="setup-ble-steps"
-    >
-      <setup-wifi-steps
-        :client="client"
-        over-bluetooth
-        @installing="installing = true"
-        @pressed="finish"
-      >
-        <template #done>
-          <p class="muon-ble-setup__body">
-            {{ shortName }} is on its Wi-Fi. Search again to open it from this page.
-          </p>
-          <app-btn
-            color="primary"
-            @click="finish"
-          >
-            Back to the list
-          </app-btn>
-        </template>
-        <template #elsewhere>
-          <app-btn
-            text
-            @click="finish"
-          >
-            Back to the list
-          </app-btn>
-        </template>
-      </setup-wifi-steps>
-    </div>
-
-    <!-- The connection ended before setup finished. -->
-    <div
-      v-else-if="phase === 'lost'"
-      data-tid="setup-ble-lost"
-    >
-      <setup-step-card
-        flat
-        :title="updateRestart ? `${shortName} is restarting to finish its update` : `The Bluetooth connection to ${shortName} dropped`"
-      >
-        <p class="muon-ble-setup__body">
-          <template v-if="updateRestart">
-            The Bluetooth link ends while it restarts. Carry on at its screen, or search again in a
-            few minutes to find it.
-          </template>
-          <template v-else-if="joinedWifi">
-            {{ shortName }} is on {{ joinedWifi }}. Search again to find it there, or carry on at its
-            screen.
-          </template>
-          <template v-else>
-            Bring this computer closer and try again, or use {{ shortName }}'s Wi-Fi instead.
-          </template>
-        </p>
-        <template #footer>
-          <v-btn
-            text
-            @click="finish"
-          >
-            Back to the list
-          </v-btn>
-          <app-btn
-            v-if="!joinedWifi && !updateRestart"
-            color="primary"
-            @click="connect"
-          >
-            Try again
-          </app-btn>
-        </template>
-      </setup-step-card>
-    </div>
-  </bluetooth-sheet>
+  </v-dialog>
 </template>
 
 <script lang="ts">
+import { comparison } from '@/components/muon-setup/comparison'
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
-import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
-import BluetoothSheet from './BluetoothSheet.vue'
-import BluetoothPrinterRow from './BluetoothPrinterRow.vue'
+import '@/components/muon-setup/stage-words'
+import { DOUBLE_CLICK_MS } from '@/services/control/card-stop'
+import { setupPage } from '@/components/muon-setup/setup-page'
+import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
+import type { View } from '@/components/muon-setup/stage'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import SetupGateCard from '@/components/muon-setup/SetupGateCard.vue'
 import SetupOwnWifi from '@/components/muon-setup/SetupOwnWifi.vue'
-import SetupScreenPicture from '@/components/muon-setup/SetupScreenPicture.vue'
-import SetupMoving from '@/components/muon-setup/SetupMoving.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { sameSuffix, suffixOf } from '@/services/muon-setup/route'
 import { isPrinterPage } from '@/services/muon-setup/stop-key'
@@ -403,7 +201,6 @@ import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/s
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
 import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
-import { groupedCharacters } from '@/services/muon-setup/compare'
 import { applyState, resetSetupState, setLocal, setupState, type SetupGate } from '@/services/muon-setup/state'
 import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, type SetupState } from '@/services/muon-setup/types'
 
@@ -414,18 +211,11 @@ const CONNECT_LIMIT_MS = 75000
 /** A wait this long gets a line on what to expect, or on what else to do. */
 const SLOW_AFTER_MS = 15000
 
-/**
- * Setup over Bluetooth from the hosted page (ADR 0032 D7; WS-16 batch 8's
- * `setup-ble-*` screens, in Fluidd's dialog). The computer stays on its own
- * network. Until the person has said that the characters are the same on the
- * printer's screen, the printer hears only that this page is there: reads, its
- * claim and the comparison itself. Nothing of the person, and no step.
- *
- * Laid out as the Bluetooth sheet (v3 `bluetooth` storyboard): step 1 finds
- * the printer and checks the code, step 2 is setup's own steps over the same
- * connection, step 3 is the printer set up.
- */
-@Component({ components: { BluetoothSheet, BluetoothPrinterRow, SetupGateCard, SetupMoving, SetupOwnWifi, SetupScreenPicture, SetupStepCard, SetupStop, SetupWifiSteps } })
+@Component<BluetoothSetupDialog>({
+  provide () { return { comparison, setupWarning: this.warning } },
+  directives: { setupPage },
+  components: { SetupFrame, SetupGateCard, SetupOwnWifi, SetupStop, SetupWifiSteps }
+})
 export default class BluetoothSetupDialog extends Vue {
   @VModel({ type: Boolean })
     open!: boolean
@@ -502,6 +292,16 @@ export default class BluetoothSetupDialog extends Vue {
   }
 
   /** Of the printer this window reached: nothing is carried over from one looked at before. */
+  warning () {
+    return this.moving
+      ? {
+          canOpen: this.answers && !!this.listPage,
+          keyOpen: this.answers && !!this.stopClient && !this.overPrinterPage,
+          open: this.openPrinterPage
+        }
+      : null
+  }
+
   get moving (): boolean {
     if (this.setUpAlready || this.phase === 'mismatch' || !this.reached) return false
     return mayBeMoving(this.itsState)
@@ -552,16 +352,11 @@ export default class BluetoothSetupDialog extends Vue {
   private abort: AbortController | null = null
 
   get printerName (): string {
-    return this.itsState?.printer?.display || this.printer.display || this.printer.localName || 'Printer'
+    return this.itsState?.printer?.display || this.printer.display || this.printer.localName || this.$t('app.muon.stage.printer').toString()
   }
 
-  /** "Walnut", as the screens say it. */
   get shortName (): string {
     return this.itsState?.printer?.name || this.printerName.split(' · ')[0]
-  }
-
-  get shownCode (): string {
-    return groupedCharacters(this.code)
   }
 
   /** Why there are no characters: they did not come, or this printer has none here. */
@@ -573,14 +368,138 @@ export default class BluetoothSetupDialog extends Vue {
     return setupState.gate
   }
 
-  get step (): number {
-    if (this.phase === 'setup') return setupState.state?.state === 'complete' ? 3 : 2
-    return this.phase === 'lost' ? 2 : 1
+  ready = false
+  pressed: EventTarget | null = null
+
+  get waitingForMatch () { return this.phase === 'compare' && !this.ready }
+
+  private visibility?: IntersectionObserver
+
+  comparisonRows () {
+    return (this.$refs.frame as Vue | undefined)?.$el.querySelector('main .characters')
+  }
+
+  @Watch('code')
+  async showCode (code: string) {
+    this.visibility?.disconnect()
+    this.ready = false
+    this.pressed = null
+    if (!code) return
+    await this.$nextTick()
+    const rows = this.comparisonRows()
+    if (!rows || rows.querySelectorAll('span').length !== code.length) return
+    // Focus can reach the spoken group before the visual animation finishes.
+    const read = new Promise<void>(resolve => rows.addEventListener('focusin', () => resolve(), { once: true }))
+    // Wait for the last glyph, including its stagger. Reduced motion has no animations.
+    if (rows.getAnimations) {
+      await Promise.allSettled(rows.getAnimations({ subtree: true }).map(animation => animation.finished))
+    } else {
+      const last = rows.querySelector('div:last-child span:last-child')!
+      const style = getComputedStyle(last)
+      if (style.animationName && style.animationName !== 'none') {
+        await new Promise(resolve => last.addEventListener('animationend', resolve, { once: true }))
+      }
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    if (rows !== this.comparisonRows() || this.code !== code) return
+    if (typeof IntersectionObserver !== 'undefined') {
+      const unseen = new Set(Array.from(rows.children))
+      const visible = new Promise<void>(resolve => {
+        this.visibility = new IntersectionObserver(entries => {
+          for (const entry of entries) if (entry.intersectionRatio === 1) unseen.delete(entry.target)
+          if (!unseen.size) resolve()
+        }, { threshold: 1 })
+        unseen.forEach(row => this.visibility!.observe(row))
+      })
+      await Promise.race([read, visible])
+      if (rows !== this.comparisonRows()) return
+      this.visibility?.disconnect()
+    }
+    await new Promise(resolve => setTimeout(resolve, DOUBLE_CLICK_MS))
+    if (rows === this.comparisonRows() && this.code === code) this.ready = true
+  }
+
+  word (key: string): string {
+    return this.$t('app.muon.stage.' + key, { name: this.shortName, ssid: key === 'bluetooth.joined' ? this.joinedWifi : '' }).toString()
+  }
+
+  get page (): { view: View, title: string, sub?: string, error?: boolean } {
+    switch (this.phase) {
+      case 'compare':
+        if (!this.code) return { view: 'found', title: 'compare.getting', sub: this.slow ? 'compare.connecting_slow' : undefined }
+        return { view: 'code', title: 'compare.title', sub: 'compare.sub' }
+      case 'mismatch': return { view: 'found', title: 'mismatch.title', sub: 'mismatch.sub', error: true }
+      case 'hotspot': return { view: 'hot', title: 'own_wifi.title' }
+      case 'no-code': return { view: 'none', title: `compare.${this.noCode}_title`, sub: `compare.${this.noCode}_body`, error: true }
+      case 'failed': {
+        const reason = 'failed.' + (this.failure || 'unreachable').replace('-', '_')
+        return { view: 'none', title: reason + '_title', sub: reason, error: true }
+      }
+      case 'lost':
+        return this.updateRestart
+          ? { view: 'join', title: 'bluetooth.restarting', sub: 'bluetooth.restart' }
+          : { view: 'join', title: 'failed.dropped_title', sub: this.joinedWifi ? 'bluetooth.joined' : 'bluetooth.lost', error: true }
+      default: return {
+        view: 'search',
+        title: this.settle.pending ? 'connecting.preparing' : 'search.title',
+        sub: this.slow ? 'compare.connecting_slow' : 'search.sub'
+      }
+    }
+  }
+
+  get primary () {
+    switch (this.phase) {
+      case 'compare':
+        if (!this.code) return null
+        return { id: 'ble-sas-match', label: 'compare.yes', run: this.match }
+      case 'mismatch': return { id: 'ble-retry', label: 'mismatch.again', run: this.connect }
+      case 'no-code': return { id: 'ble-code-wifi', label: 'failed.use_wifi', run: this.useOtherWay }
+      case 'failed':
+        if (this.failure === 'set-up') return this.printer.endpointId ? { id: 'ble-pair-instead', label: 'failed.pair', run: this.pairInstead } : null
+        if (this.failure === 'unsupported') return this.wifi
+        return { id: 'ble-retry', label: 'failed.retry', run: this.connect }
+      case 'lost': return this.joinedWifi || this.updateRestart ? null : { id: 'ble-retry', label: 'failed.retry', run: this.connect }
+      default: return null
+    }
+  }
+
+  get wifi () {
+    return { id: 'ble-use-wifi', label: 'failed.use_wifi', run: () => { this.phase = 'hotspot' } }
+  }
+
+  get secondary () {
+    switch (this.phase) {
+      case 'connecting': return { id: 'ble-use-other', label: 'failed.use_wifi', run: this.useOtherWay }
+      case 'compare':
+        if (!this.code) return null
+        return { id: 'ble-sas-mismatch', label: 'compare.no', run: this.theyDiffer }
+      case 'no-code': return this.canRetry ? { id: 'ble-code-again', label: 'failed.retry', run: this.connect } : null
+      case 'mismatch': return { id: 'ble-use-wifi', label: 'failed.use_wifi', run: this.useOtherWay }
+      case 'failed': return this.failure === 'set-up' || this.failure === 'unsupported' ? null : this.wifi
+      case 'lost': return { id: 'ble-back', label: 'bluetooth.back', run: this.finish }
+      default: return null
+    }
+  }
+
+  escape () {
+    if (this.phase === 'connecting' || this.phase === 'setup') return
+    const dialog = this.$refs.dialog as Vue & { getOpenDependents: () => Vue[] }
+    if (!dialog.getOpenDependents().length) this.open = false
+  }
+
+  cycle (event: KeyboardEvent) {
+    const controls = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('button:enabled, a[href], input:enabled, select:enabled, [tabindex="0"]'))
+      .filter(el => el.offsetWidth && el.tabIndex >= 0)
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+    if (!first || event.target !== (event.shiftKey ? first : last)) return
+    event.preventDefault()
+    ;(event.shiftKey ? last : first).focus()
   }
 
   get joinedWifi (): string | null {
     const network = setupState.state?.steps.network
-    return network && network.addresses.length ? network.ssid ?? 'its network' : null
+    return network && network.addresses.length ? network.ssid ?? this.$t('app.muon.stage.bluetooth.network').toString() : null
   }
 
   created () {
@@ -588,6 +507,7 @@ export default class BluetoothSetupDialog extends Vue {
   }
 
   destroyed () {
+    this.visibility?.disconnect()
     this.hangUp()
   }
 
@@ -747,6 +667,14 @@ export default class BluetoothSetupDialog extends Vue {
     await this.hangUp()
   }
 
+  match (event: MouseEvent) {
+    const pressed = this.pressed
+    this.pressed = null
+    if (!this.ready || !this.code || this.phase !== 'compare') return
+    if (event.currentTarget !== (event.detail ? pressed : document.activeElement)) return
+    this.theyMatch()
+  }
+
   theyMatch () {
     this.link.compared = true
     this.client?.keepToken()
@@ -828,24 +756,16 @@ export default class BluetoothSetupDialog extends Vue {
 }
 </script>
 
-<style lang="scss" scoped>
-.muon-ble-setup {
-  &__body {
-    font-size: var(--m3d-text-sm);
-    color: var(--m3d-text-muted);
-    margin: 0 0 12px;
-  }
-
-  &__after {
-    margin: 12px 0 0;
-  }
-
-  &__question {
-    margin: 0 0 12px;
-    color: var(--m3d-text);
-    font-size: 20px;
-    font-weight: var(--m3d-weight-semibold);
-    text-align: center;
-  }
+<style scoped>
+/* On a printer's page that page's bar stays on top, with its stop: the window starts below it. */
+body:has(.app-header--stop-space) .ble-setup { --bar: var(--muon-bar-height, 64px); }
+.ble-setup {
+  position: fixed;
+  overflow: auto;
+  color: var(--m3d-text);
+  overflow-wrap: anywhere;
 }
+.walk { display: flex; flex-direction: column; color: #f4f6f6; flex: 1 0 0; min-height: 0; }
+.setup-stop { box-sizing: border-box; width: min(100%, 680px); margin: 0 auto; padding: 16px; }
+.setup-stop { position: relative; display: flex; z-index: 2; background: var(--m3d-surface); }
 </style>

@@ -73,14 +73,14 @@ test('loading names the printer only with its name, and never says offline while
   for (const t of titles) {
     expect(t).not.toMatch(/null|Dashboard|muon-boxwood-367a/)
   }
-  await expect(page).toHaveTitle(/^\d+% · Control · Boxwood · Overview$/)
+  await expect(page).toHaveTitle(/^\d+% · Print · Boxwood · Overview$/)
 })
 
 test('the tab title uses the page names people see', async ({ page, open }) => {
   await open('/history')
-  await expect(page).toHaveTitle(/^\d+% · Control · Boxwood · History$/)
+  await expect(page).toHaveTitle(/^\d+% · Print · Boxwood · History$/)
   await open('/settings')
-  await expect(page).toHaveTitle(/^\d+% · Control · Boxwood · Settings$/)
+  await expect(page).toHaveTitle(/^\d+% · Print · Boxwood · Settings$/)
 })
 
 test('a printer that never answers is named from its address and said not to be connected, not left connecting', async ({ page }) => {
@@ -94,5 +94,5 @@ test('a printer that never answers is named from its address and said not to be 
   await expect(page.locator('[data-tid="printer-name-pending"]:visible')).toHaveCount(0)
   // Its page is not the open printer's: not "Offline", which nobody knows of a printer that was never opened (KAN-13817).
   await expect(page.locator('.printer-switch__status-text:visible').first()).toHaveText('Not connected')
-  await expect(page).toHaveTitle('Control · Boxwood · Overview')
+  await expect(page).toHaveTitle('Print · Boxwood · Overview')
 })

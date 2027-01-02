@@ -98,7 +98,7 @@ describe('the account in words', () => {
   })
 
   it('names the central login\'s clients as people know them', () => {
-    expect(clientName('fluidd')).toBe('Control')
+    expect(clientName('fluidd')).toBe('Muon3D Print')
     expect(clientName('slicer')).toBe('Slice')
     expect(clientName(null)).toBeNull()
   })
@@ -113,12 +113,12 @@ describe('devices from sessions', () => {
   it('makes a browser\'s sign-in and the Control and Slice sessions it opened one device', () => {
     const devices = devicesFrom([
       session({ id: 'b1', kind: 'browser', device: 'Web browser', device_label: 'Chrome on Windows', created_at: at(2026, 10, 13, 0, 41) }),
-      session({ id: 'r1', kind: 'rotating', client_id: 'fluidd', device: 'Muon3D Fluidd', parent_id: 'b1', current: true, last_used_at: NOW / 1000 }),
+      session({ id: 'r1', kind: 'rotating', client_id: 'fluidd', device: 'Muon3D Print', parent_id: 'b1', current: true, last_used_at: NOW / 1000 }),
       session({ id: 'r2', kind: 'rotating', client_id: 'slicer', device: 'Muon3D Slicer (web)', parent_id: 'b1' }),
       session({ id: 'p1', kind: 'rotating', device: "Jack's iPhone", endpoint_id: '7c1e00000000000000000000a94f' })
     ])
     expect(devices).toHaveLength(2)
-    expect(devices[0]).toMatchObject({ label: 'Chrome on Windows', uses: 'Control and Slice', current: true, sessionIds: ['b1', 'r1', 'r2'] })
+    expect(devices[0]).toMatchObject({ label: 'Chrome on Windows', uses: 'Muon3D Print and Slice', current: true, sessionIds: ['b1', 'r1', 'r2'] })
     expect(devices[1]).toMatchObject({ label: "Jack's iPhone", kind: 'phone', uses: 'Muon3D app', phoneKey: '7c1e…a94f' })
     expect(devicesLine(devices)).toBe("This browser and Jack's iPhone.")
   })

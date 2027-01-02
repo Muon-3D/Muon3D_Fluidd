@@ -344,7 +344,7 @@ describe('palette command safety', () => {
     const row = (wrapper.vm as CommandBar).doCommands.find(c => c.id === 'restart-klipper')!
     open.slug = null
     await (wrapper.vm as CommandBar).runCommand(row)
-    expect(wrapper.find('[role="alert"]').text()).toContain("Control doesn't know which printer this is yet. Try again in a moment.")
+    expect(wrapper.find('[role="alert"]').text()).toContain("Muon3D Print doesn't know which printer this is yet. Try again in a moment.")
     expect(go).not.toHaveBeenCalled()
     expect(takeAsked(() => true)).toBeNull()
     expect((wrapper.vm as CommandBar).open).toBe(true)
@@ -357,7 +357,7 @@ describe('palette command safety', () => {
     await wrapper.setData({ open: true })
     const row = (wrapper.vm as CommandBar).doCommands.find(c => c.id === 'restart-klipper')!
     await (wrapper.vm as CommandBar).runCommand(row)
-    expect(wrapper.find('[role="alert"]').text()).toContain("Control couldn't open the System page. Try again.")
+    expect(wrapper.find('[role="alert"]').text()).toContain("Muon3D Print couldn't open the System page. Try again.")
     expect((wrapper.vm as CommandBar).open).toBe(true)
     expect(takeAsked(() => true)).toBeNull()
     wrapper.destroy()

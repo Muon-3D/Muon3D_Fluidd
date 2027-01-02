@@ -45,6 +45,8 @@ interface ImportMeta {
 }
 
 interface Window {
+  muonSetupPaint?: (active: boolean) => void
+  muonEndSetupPaint?: () => void
   /** index.html starts the config.json request while parsing (KAN-2011); init.ts takes it. */
   __muonHostConfig?: Promise<import("@/store/config/types").HostConfig | null>
   /** Built pages only (vite.config.startup.ts): settles once the loader is drawn and the styles are in. */

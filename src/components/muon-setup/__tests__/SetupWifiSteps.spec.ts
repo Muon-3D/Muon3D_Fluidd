@@ -1,12 +1,11 @@
-import { shallowMount } from '@vue/test-utils'
+import { mount as mountPage, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SetupWifiSteps from '../SetupWifiSteps.vue'
-import SetupStepCard from '../SetupStepCard.vue'
 import SetupGateCard from '../SetupGateCard.vue'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
 import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
 import { createSetupClient, SetupHttpError, type SetupClient } from '@/services/muon-setup/client'
-import type { SetupState } from '@/services/muon-setup/types'
+import type { SetupResult, SetupState } from '@/services/muon-setup/types'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import networkPhone from '@/services/muon-setup/__tests__/fixtures/state.02-network-phone-driver.json'
 import joining from '@/services/muon-setup/__tests__/fixtures/state.04-joining.json'
@@ -15,7 +14,10 @@ import wrongPassword from '@/services/muon-setup/__tests__/fixtures/state.05-net
 import euNetworks from '@/services/muon-setup/__tests__/fixtures/networks.eu-unit.json'
 import linkCode from '@/services/muon-setup/__tests__/fixtures/state.06-remote-link-code.json'
 import readySelfTest from '@/services/muon-setup/__tests__/fixtures/state.07-ready-self-test.json'
+import completeWithSkips from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
 import pickerOptions from '@/services/muon-setup/__tests__/fixtures/options.picker-eu.json'
+
+import stage from '@/locales/setup-parts/english'
 
 // The fixtures' driver is this tab.
 const PHONE = '5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10'
@@ -28,7 +30,7 @@ function fakeClient () {
     start: vi.fn(),
     stop: vi.fn(),
     get: vi.fn(async () => null),
-    post: vi.fn(async (path: string, body?: Record<string, unknown>, opts?: unknown) => {
+    post: vi.fn(async (path: string, body?: Record<string, unknown>, opts?: unknown): Promise<SetupResult> => {
       posts.push([path, body, opts])
       order.push(path)
       return { ok: true, error: null, state: null }
@@ -47,11 +49,14 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
   await wrapper.vm.$nextTick()
 }
 
-// Real buttons, so a test presses what the owner presses (disabled, type and click all work).
-const Btn = { inheritAttrs: false, render (this: any, h: any) { return h('button', { attrs: this.$attrs, on: this.$listeners }, this.$slots.default) } }
+function translate (key: string, values: Record<string, unknown> = {}) {
+  if (!key.startsWith('app.muon.stage.')) return key
+  const text = key.split('.').reduce((node: any, part) => node?.[part], stage)
+  return typeof text === 'string' ? text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? '')) : key
+}
 
 function mount (client: SetupClient) {
-  return shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true }, stubs: { SetupStepCard, PlainSendDialog: true, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
+  return mountPage(SetupWifiSteps, { propsData: { client, overBluetooth: true }, stubs: { VTextField: true, VIcon: true, VProgressCircular: true, VProgressLinear: true, PlainSendDialog: true, SetupStage: true }, mocks: { $t: translate } })
 }
 
 const tid = (wrapper: ReturnType<typeof mount>, id: string) => wrapper.find(`[data-tid="${id}"]`)
@@ -141,6 +146,29 @@ describe('a printer that cannot be reached', () => {
 })
 
 describe('S1 Start', () => {
+  it('reserves the same line above Start for reconnecting and the later reminder', async () => {
+    setupState.state = copy(newState)
+    const page = mountPage(SetupWifiSteps, {
+      propsData: { client: fakeClient().client, saysReconnecting: true },
+      stubs: { SetupStage: true },
+      mocks: { $t: translate }
+    })
+    try {
+      const line = page.get('main .connection').element
+      expect(line.nextElementSibling?.querySelector('[data-tid=setup-start]')).toBeTruthy()
+      setupState.disconnectedSince = page.vm.now - 5000
+      await page.vm.$nextTick()
+      expect(tid(page, 'setup-reconnecting').element).toBe(line)
+      expect(line.textContent?.trim()).toBe('Reconnecting to Walnut')
+      setupState.disconnectedSince -= 10000
+      await page.vm.$nextTick()
+      expect(line.textContent).toContain('Check the printer')
+    } finally {
+      setupState.disconnectedSince = null
+      page.destroy()
+    }
+  })
+
   it("claims the driver first, then posts the owner's clock, and leaves the language for the first thing the person sets", async () => {
     setupState.state = copy(newState)
     const { client, order, posts } = fakeClient()
@@ -169,6 +197,15 @@ describe('S3 Wi-Fi', () => {
     await wrapper.setData({ networks: euNetworks.networks.slice(0, count) })
     expect(wrapper.text()).toContain(expected)
     expect(tid(wrapper, 'wifi-none').exists()).toBe(count === 0)
+    wrapper.destroy()
+  })
+
+  it('keeps the cable address outside the action', async () => {
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    await wrapper.setData({ cable: '192.0.2.1' })
+    expect(wrapper.text()).toContain('Connected by cable · 192.0.2.1')
+    expect(tid(wrapper, 'wifi-cable').text()).toBe('Use this connection')
     wrapper.destroy()
   })
 
@@ -438,7 +475,7 @@ describe('S4 and S4r', () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
-    expect(tid(wrapper, 'join-error').text()).toBe("the network didn't accept that password.")
+    expect(tid(wrapper, 'join-error').text()).toBe('That password didn’t work. Check it and try again.')
     await tid(wrapper, 'join-retry').trigger('click')
     expect((wrapper.vm as any).screen).toBe('S3')
   })
@@ -453,6 +490,7 @@ describe('S4 and S4r', () => {
     await tid(wrapper, 'join-retry').trigger('click')
     await flush(wrapper)
     expect(tid(wrapper, 'wifi-key').attributes('type')).toBe('password')
+    expect(wrapper.get('h1').text()).toBe('HomeWiFi')
     // Revealed by the owner, then another row opens: hidden again.
     ;(wrapper.vm as any).showPassword = true
     await tid(wrapper, 'wifi-BT-Hub-8JX2').trigger('click')
@@ -476,7 +514,7 @@ describe('S4 and S4r', () => {
     const { client, posts } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
-    expect(tid(wrapper, 'join-done').text()).toContain('is on HomeWiFi')
+    expect(tid(wrapper, 'join-done').text()).toContain('is on HomeWiFi now.')
     expect(wrapper.text()).toContain('United Kingdom')
     await (wrapper.vm as any).confirmRegion()
     expect(posts).toEqual([['region', { country: 'GB' }, undefined]])
@@ -489,22 +527,22 @@ describe('the step card', () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
-    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 2')
-    expect(wrapper.find('h1').text()).toBe('Choose Wi-Fi')
+    expect(wrapper.find('.progress').attributes('aria-valuetext')).toBe('Step 2')
+    expect(wrapper.find('h1').text()).toBe('Choose your Wi-Fi')
     const state = copy(networkPhone)
     state.cursor = 'remote'
     state.steps.update.status = 'hidden'
     setupState.state = state
     await flush(wrapper)
-    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 4')
+    expect(wrapper.find('.progress').attributes('aria-valuetext')).toBe('Step 4')
     state.steps.update.status = 'skipped'
     await flush(wrapper)
-    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 5')
+    expect(wrapper.find('.progress').attributes('aria-valuetext')).toBe('Step 5')
     state.state = 'complete'
     state.cursor = 'finish'
     setLocal({ droveSetup: true })
     await flush(wrapper)
-    expect(tid(wrapper, 'step-eyebrow').text()).toBe('Step 7 of 7')
+    expect(wrapper.find('.progress').attributes('aria-valuetext')).toBe('Step 7 of 7')
     wrapper.destroy()
   })
 
@@ -576,7 +614,7 @@ describe('S5 name, updates and your account', () => {
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
-    expect(tid(wrapper, 'update-ble-warning').text()).toMatch(/restarts.*Bluetooth link will drop/s)
+    expect(tid(wrapper, 'update-ble-warning').text()).toMatch(/restarts.*Bluetooth link drops/s)
     await wrapper.setProps({ overBluetooth: false })
     expect(tid(wrapper, 'update-ble-warning').exists()).toBe(false)
   })
@@ -694,13 +732,27 @@ describe('S6 and S7', () => {
     expect(posts).toEqual([['ready', { action: 'skip', item: 'load_filament' }, undefined]])
   })
 
+  it.each([
+    ['skipped', 'Its first calibration is still to do. Its screen offers it.'],
+    ['done', 'is ready for its first print.']
+  ] as const)('the last page says one thing: with the first calibration %s, "%s"', async (status, says) => {
+    setupState.state = copy(completeWithSkips)
+    setupState.state!.steps.ready.status = status as never
+    const wrapper = mount(fakeClient().client)
+    await flush(wrapper)
+    const page = (wrapper.vm as any).page
+    expect([page.screen, page.sub]).toEqual(['ready', says])
+    expect(wrapper.text()).toContain(says)
+    expect(['is ready for its first print.', 'still to do'].filter(words => wrapper.text().includes(words))).toHaveLength(1)
+  })
+
   it("follows the printer's screen when it is in charge", async () => {
     setupState.state = copy(readySelfTest)
     const { client } = fakeClient()
     const wrapper = mount(client)
     await flush(wrapper)
     expect((wrapper.vm as any).screen).toBe('S9')
-    expect(wrapper.find('h1').text()).toBe("Carry on at Walnut's screen")
+    expect(wrapper.find('h1').text()).toBe('Carry on at Walnut’s screen')
   })
 })
 
@@ -730,7 +782,7 @@ describe('S0 waiting for the printer (KAN-9496)', () => {
 })
 
 const mountAuto = (client: SetupClient, autoStart: boolean) =>
-  shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true, autoStart }, stubs: { SetupStepCard, PlainSendDialog: true, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
+  mountPage(SetupWifiSteps, { propsData: { client, overBluetooth: true, autoStart }, stubs: { VTextField: true, VIcon: true, VProgressCircular: true, VProgressLinear: true, PlainSendDialog: true, SetupStage: true }, mocks: { $t: translate } })
 
 describe('autoStart (KAN-9496)', () => {
   it('presses Start once, after the language list, with no click', async () => {
@@ -814,7 +866,7 @@ describe('S0 and unavailable (KAN-9496)', () => {
     const wrapper = mount(client)
     expect(tid(wrapper, 'setup-unavailable').exists()).toBe(true)
     expect(tid(wrapper, 'setup-connecting').exists()).toBe(false)
-    expect(wrapper.text()).toContain("can't be set up from a phone yet")
+    expect(wrapper.text()).toContain('can’t be set up from a phone yet')
   })
 
   it('adds what to check after 15 s of silence', async () => {
@@ -901,7 +953,7 @@ describe('a Wi-Fi password this page cannot send encrypted (KAN-12698)', () => {
 
 describe('a printer that keeps its owner\u2019s email to itself (KAN-12833)', () => {
   const sub = Object.getOwnPropertyDescriptor((SetupWifiSteps as any).options.computed, 'linkSub')!.value
-  const say = (link: object) => (sub.get ?? sub).call({ link, name: 'Elm' })
+  const say = (link: object) => (sub.get ?? sub).call({ link, word: (key: string, values: object) => translate('app.muon.stage.' + key, { ...values }) })
   it('says to confirm on the screen, and that it is linked', () => {
     expect(say({ phase: 'offer', account: '' })).toBe("Confirm on the printer's screen.")
     expect(say({ phase: 'linked', account: '' })).toBe('Linked to an account.')
@@ -913,7 +965,7 @@ describe('a printer another device holds, on a page that does not go on by itsel
   const held = (phase: 'new' | 'in_progress', pressStart: boolean) => {
     const base = copy(newState)
     setupState.state = { ...base, state: phase, capabilities: { ...base.capabilities, app_setup: 1 }, driver: { kind: 'phone', client_id: 'another', since: 1, renewed: 1, device: 'iphone', lapsed: false } }
-    return shallowMount(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart }, stubs: { SetupStepCard }, mocks: { $t: (k: string) => k } })
+    return mountPage(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart }, stubs: { SetupStage: true }, mocks: { $t: translate } })
   }
 
   it('asks for Start where nothing was set yet', () => {
@@ -928,12 +980,12 @@ describe('a printer another device holds, on a page that does not go on by itsel
   it('says the same where the printer turned the claim down', () => {
     setupState.state = copy(newState)
     setupState.gate = { kind: 'held', until: null }
-    const wrapper = shallowMount(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart: true }, mocks: { $t: (k: string) => k } })
+    const wrapper = shallowMount(SetupWifiSteps, { propsData: { client: fakeClient().client, pressStart: true }, mocks: { $t: translate } })
     expect(wrapper.findComponent(SetupGateCard).props('body')).toBe('app.muon.setup.elsewhere.start')
   })
 
   it('keeps its words on every other page', () => {
-    expect(held('in_progress', false).text()).toContain('app.muon.setup.elsewhere.free')
+    expect(held('in_progress', false).text()).toContain('To carry on here, close the page there. It is free again in about a minute.')
   })
 })
 
@@ -963,4 +1015,44 @@ describe('set-up at the wrong address', () => {
     expect(new SetupHttpError(403, raw).message).not.toContain(raw)
     expect(writeErrorCopy({ code: 'other', message: raw }, 'Walnut')).not.toContain(raw)
   })
+})
+
+it('keeps a chosen region through refreshes and a refusal, and sends it only on confirmation', async () => {
+  setupState.state = copy(regionConfirm)
+  const { client } = fakeClient()
+  const wrapper = mount(client)
+  await flush(wrapper)
+  const picker = () => tid(wrapper, 'region-pick')
+  await picker().setValue('DE')
+  setupState.state = copy(regionConfirm)
+  await flush(wrapper)
+  expect((picker().element as HTMLSelectElement).value).toBe('DE')
+  expect(client.post).not.toHaveBeenCalled()
+  client.post.mockResolvedValueOnce({ ok: false, error: { code: 'region_not_offered', message: '' }, state: null })
+  await tid(wrapper, 'region-confirm').trigger('click')
+  await flush(wrapper)
+  expect(client.post.mock.calls).toEqual([['region', { country: 'DE' }, undefined]])
+  expect(tid(wrapper, 'write-error').text()).toContain("can't use that region")
+  expect((picker().element as HTMLSelectElement).value).toBe('DE')
+  wrapper.destroy()
+})
+
+it('keeps the first press at the printer and adds advice after thirty seconds', async () => {
+  vi.useFakeTimers()
+  const { client, posts } = fakeClient()
+  setupState.state = { ...copy(newState), state: 'complete', needs_press: true }
+  const wrapper = mount(client)
+  try {
+    await wrapper.setProps({ overBluetooth: false })
+    expect(tid(wrapper, 'setup-press-waiting').exists()).toBe(true)
+    expect(tid(wrapper, 'setup-press-done').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(29999)
+    expect(tid(wrapper, 'setup-press-late').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(tid(wrapper, 'setup-press-late').text()).toContain('Press once more')
+    expect(posts).toEqual([])
+  } finally {
+    wrapper.destroy()
+    vi.useRealTimers()
+  }
 })

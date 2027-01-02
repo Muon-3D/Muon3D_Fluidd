@@ -1,5 +1,6 @@
 import { setFilamentOk } from '@/services/control/filament-record'
 import type { Verb, AuxMethod } from './protocol'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * What the embedded printer screen (MuonUI's embed build, loaded from the
@@ -132,7 +133,7 @@ const PLAIN: ReadonlyArray<readonly [RegExp, string]> = [
 export function refusalNote (what: string): string {
   const hit = PLAIN.find(([re]) => re.test(what))
   const name = hit ? hit[1] : 'That'
-  return `${name} is done on the printer itself. Control can't do it for you.`
+  return `${name} is done on the printer itself. ${PRODUCT_FULL} can't do it for you.`
 }
 
 export type Verdict = 'forward' | 'local' | 'refuse'
@@ -172,7 +173,7 @@ export const GCODE_WORDS: ReadonlySet<string> = new Set([
   'M106', 'M107', 'M220', 'M221', 'SET_FAN_SPEED', 'SET_LED', 'SAVE_VARIABLE', 'MUON_SET_FILAMENT', 'MUON_CLEAR_FILAMENT'
 ])
 
-const GCODE_REFUSED = "Control doesn't run that G-code from the screen. Use the screen's own buttons."
+const GCODE_REFUSED = `${PRODUCT_FULL} doesn't run that G-code from the screen. Use the screen's own buttons.`
 
 /** A line's command word: comment and line number and checksum off, upper case, "G 1" and "G01" as G1; '' for a blank line. */
 export function gcodeWord (line: string): string {
@@ -203,7 +204,7 @@ function clearFilamentOk (line: string): boolean {
 
 /** Why a raw G-code script from the screen is not run, '' when it may: every line's command word must be in GCODE_WORDS. */
 export function gcodeRefusal (script: unknown): string {
-  if (typeof script !== 'string' || !script.trim() || script.length > 500) return 'That is not a G-code line Control can run.'
+  if (typeof script !== 'string' || !script.trim() || script.length > 500) return `That is not a G-code line ${PRODUCT_FULL} can run.`
   const lines = script.split(/[\r\n]+/)
   if (lines.length > 8) return GCODE_REFUSED
   // A filament macro runs alone: one line, nothing chained with it.

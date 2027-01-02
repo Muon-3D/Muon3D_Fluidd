@@ -3,7 +3,7 @@
 //   node tools/check-setup-budget.cjs [dist]
 //
 // 1. /setup, the first-run setup page (specs/m1-first-run-setup/05-phone-setup-page.md §2 in Muon-3D/OrcaSlicer): the
-//    entry and the app, plus the setup chunk and everything that chunk imports statically.
+//    entry and the app, plus the scripts and styles awaited by the setup route.
 // 2. The list of printers on the hosted Control (KAN-13770): the entry, the app, and the files the page itself names for
 //    the address `/`.
 //
@@ -15,47 +15,33 @@ const fs = require('fs')
 const path = require('path')
 const zlib = require('zlib')
 
-// KAN-13770: Mac production build, including the setup styles. Leave 4 KiB
-// for variation between build machines (about 3 KiB on GitHub).
-const SETUP_BUDGET_KB = 664.2
-const PRINTERS_BUDGET_KB = 728.1
+// Mac production build, counting every file the route awaits (also shared styles
+// with a hash of their own): 666.3 KB for /setup, 722.8 KB for the printer list.
+// Leave 4 KB for variation between build machines (about 3 KB on GitHub).
+const SETUP_BUDGET_KB = 670.3
+const PRINTERS_BUDGET_KB = 726.8
 const FORBIDDEN = [/monaco/i, /look-viewer/i, /echarts/i, /GcodePreview/i, /Hlsstream/i, /muon_link_web/i]
 
 const dist = path.resolve(process.argv[2] || 'dist')
-const assets = path.join(dist, 'assets')
 const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8')
 
 // Vite writes absolute asset paths (base '/'); older builds wrote ./assets/.
 const entry = [...html.matchAll(/(?:src|href)="(?:\.)?\/(assets\/[^"]+\.(?:js|css))"/g)].map(m => m[1])
-const assetNames = fs.readdirSync(assets)
-const setupChunk = assetNames.find(f => /^Setup-[\w-]+\.js$/.test(f))
-if (!setupChunk) {
-  console.error('No Setup-*.js chunk in dist/assets: is /setup still a lazy route?')
-  process.exit(1)
-}
 
-// Static imports only; a dynamic import() loads later, on demand.
-const staticImports = (file) => {
-  const code = fs.readFileSync(path.join(dist, file), 'utf8')
-  return [...code.matchAll(/(?:\bimport|\bexport)\s*(?:[\w$*{}\s,]*?\bfrom\s*)?["']\.\/([^"']+\.js)["']/g)]
-    .map(m => `assets/${m[1]}`)
+// All steps are static dependencies of the route. Vite lists the files awaited
+// by its import(), including shared CSS with a different hash from the JS.
+// Use that list, and fail closed if the build stops providing it.
+const main = entry.find(file => /^assets\/main-[\w-]+\.js$/.test(file))
+const code = fs.readFileSync(path.join(dist, main), 'utf8')
+const table = /\.f=(\["assets\/[^\]]+\])/.exec(code)
+const setup = /import\("\.\/(Setup-[\w-]+\.js)"\),__vite__mapDeps\((\[[\d,]+\])\)/.exec(code)
+if (!table || !setup) throw new Error('Cannot read the /setup import and its Vite dependencies')
+const dependencies = JSON.parse(table[1])
+const route = JSON.parse(setup[2]).map(index => dependencies[index])
+if (!route.includes(`assets/${setup[1]}`) || !route.some(file => file.endsWith('.css'))) {
+  throw new Error('Missing /setup script or styles in the Vite dependency list')
 }
-
-// Vite hashes styles separately from scripts. Include the stylesheet for each
-// setup dependency, even when its hash differs from the script's.
-const chunkName = file => path.basename(file).replace(/-[\w-]{8}\.(?:js|css)$/, '')
-const styles = assetNames.filter(file => file.endsWith('.css'))
-const files = new Set(entry)
-const queue = [`assets/${setupChunk}`]
-while (queue.length) {
-  const file = queue.shift()
-  if (files.has(file)) continue
-  files.add(file)
-  for (const css of styles) {
-    if (chunkName(css) === chunkName(file)) files.add(`assets/${css}`)
-  }
-  queue.push(...staticImports(file))
-}
+const files = new Set([...entry, ...route])
 
 let failed = false
 function check (page, needed, budgetKb) {
@@ -65,8 +51,8 @@ function check (page, needed, budgetKb) {
     total += gz
     return { file, kb: gz / 1024 }
   })
-  rows.sort((a, b) => b.kb - a.kb).filter(r => r.kb >= 1).forEach(r => console.log(`${r.kb.toFixed(0).padStart(6)} KB  ${r.file}`))
-  console.log(`${(total / 1024).toFixed(2).padStart(6)} KB  total gzipped for ${page} in ${rows.length} files (budget ${budgetKb} KB)\n`)
+  rows.sort((a, b) => b.kb - a.kb).forEach(r => console.log(`${r.kb.toFixed(3).padStart(8)} KB  ${r.file}`))
+  console.log(`${(total / 1024).toFixed(3).padStart(8)} KB  total gzipped for ${page} in ${rows.length} files (budget ${budgetKb} KB)\n`)
   const forbidden = [...needed].filter(f => FORBIDDEN.some(re => re.test(f)))
   if (forbidden.length) {
     console.error(`${page} must not load: ${forbidden.join(', ')}`)

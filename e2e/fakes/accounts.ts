@@ -477,7 +477,7 @@ function approvalResponse (state: AccountsFake, call: string, data: Record<strin
       id: request.id,
       choices,
       email: account.email,
-      client: 'Muon Control',
+      client: 'Muon3D Print',
       browser: approvalBrowser,
       place: approvalPlace,
       sent_at: request.sent,
@@ -684,7 +684,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
         return json(200, {
           masked_email: 't•••@example.test',
           client_id: 'fluidd',
-          client_name: 'Muon3D Control',
+          client_name: 'Muon3D Print',
           requested_at: state.linkRequestedAt ?? new Date(Date.now() - 120_000).toISOString(),
           requested_from: { label: 'Chrome on Windows', place: 'London' }
         })
@@ -916,7 +916,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       state.clientEvents.push(body)
       return { status: 204 }
     case 'GET /v1/auth/clients/fluidd':
-      return json(200, { id: 'fluidd', name: 'Muon3D Control', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
+      return json(200, { id: 'fluidd', name: 'Muon3D Fluidd', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
     case 'GET /v1/auth/clients/accounts':
       return json(200, { id: 'accounts', name: 'your MUON3D account', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
     case 'GET /v1/auth/providers':

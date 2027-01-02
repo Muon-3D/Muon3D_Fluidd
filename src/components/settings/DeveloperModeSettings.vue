@@ -208,6 +208,7 @@ import {
   type DevModeAsking
 } from '@/services/dev-mode/request'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /** How often the browser asks whether the printer's screen has been answered. */
 const CONSENT_POLL_MS = 1500
@@ -547,7 +548,7 @@ export default class DeveloperModeSettings extends Vue {
       await this.refreshAsking()
     } else if (err.code === 'panel_only') {
       // An older MuonOS that wants this change made at its own screen (KAN-1739).
-      this.errorMessage = "This printer's software only takes this at its own screen: System, then Protection, then Developer mode. Control can't do it for it yet."
+      this.errorMessage = `This printer's software only takes this at its own screen: System, then Protection, then Developer mode. ${PRODUCT_FULL} can't do it for it yet.`
     }
   }
 

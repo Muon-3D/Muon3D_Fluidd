@@ -12,14 +12,14 @@
       <p class="msheet__over">
         {{ sectionName }}
       </p>
-      <app-setting title="Name in Control">
+      <app-setting :title="`Name in ${product}`">
         <v-text-field
           :value="macro.alias"
           :placeholder="macro.name.toUpperCase()"
           dense
           filled
           hide-details
-          aria-label="Name in Control"
+          :aria-label="`Name in ${product}`"
           data-tid="macro-sheet-alias"
           :disabled="readOnly"
           @change="save({ alias: $event })"
@@ -139,6 +139,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { Macro } from '@/store/macros/types'
 import type { MacroPlace } from '@/services/macros/locate'
 import type { MacroSection } from './macro-sections'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * A macro, opened from Settings › Macros: what Control calls it, its
@@ -148,6 +149,8 @@ import type { MacroSection } from './macro-sections'
  */
 @Component({})
 export default class MacroSheet extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: Object, required: true })
   readonly macro!: Macro
 

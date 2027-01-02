@@ -17,7 +17,7 @@ it('a page that started the set-up and saw it end is judged anew on coming back'
   let state: object = { rev: 1, state: 'in_progress', cursor: 'finish', driver: null, op: null, printer: { name: 'Mallow', display: 'Mallow · 8987' }, steps: { language: { status: 'done' } } }
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: state }))))
   vi.stubGlobal('WebSocket', class { close () {} send () {} })
-  const wrapper = mount(NewPrinter, { propsData: { id: '8987' }, router: new VueRouter(), mocks: { $t: (key: string) => key }, stubs: { SetupWifiSteps: true, FrameIcon: true, BluetoothSetupDialog: true, VProgressCircular: true, StopOctagon: true } })
+  const wrapper = mount(NewPrinter, { propsData: { id: '8987' }, router: new VueRouter(), mocks: { $t: (key: string) => key }, stubs: { SetupStage: true, SetupWifiSteps: true, FrameIcon: true, BluetoothSetupDialog: true, VProgressCircular: true, StopOctagon: true } })
   const settle = async () => {
     for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0))
     await wrapper.vm.$nextTick()

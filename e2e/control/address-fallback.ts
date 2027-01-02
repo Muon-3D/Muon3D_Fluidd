@@ -3,10 +3,10 @@ import { expect } from '../fixtures'
 import { expectNoPlainRequests, type LnaMode } from '../fakes/lna'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 
-/** Check before the fakes run. Some browsers accept the permission but don't expose the field on Request. */
-export async function addressRoutes (page: Page, account: Parameters<typeof useAllRoutes>[1], mode: LnaMode = 'granted') {
-  // Keep the tests that deliberately model an older browser or a refusal.
-  const simulate = mode === 'unsupported' || mode === 'denied' || await page.evaluate(async () => {
+// Check before installing any radio or permission stand-ins. Always exercise the full Chromium scenarios.
+export async function addressMode (page: Page, mode: LnaMode = 'granted') {
+  if (page.context().browser()?.browserType().name() === 'chromium') return mode
+  const supported = await page.evaluate(async () => {
     if ('targetAddressSpace' in Request.prototype) return true
     try {
       await navigator.permissions.query({ name: 'local-network-access' as PermissionName })
@@ -15,8 +15,13 @@ export async function addressRoutes (page: Page, account: Parameters<typeof useA
       return false
     }
   })
-  await useAllRoutes(page, account, { bluetooth: simulate })
-  return simulate ? mode : 'native'
+  return supported ? mode : 'native'
+}
+
+export async function addressRoutes (page: Page, account: Parameters<typeof useAllRoutes>[1], mode: LnaMode = 'granted') {
+  const access = await addressMode(page, mode)
+  await useAllRoutes(page, account, { bluetooth: access !== 'native' })
+  return access
 }
 
 export async function expectNoPlainChoice (page: Page) {
@@ -50,6 +55,7 @@ export async function expectBoxwoodFallback (page: Page, way: 'local' | 'auto' |
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
     if (way === 'remembered') await expect(line).toHaveText("Couldn't connect locally.")
     else {
+      await expect(page.getByTestId('route-problem').locator('button').first()).toHaveAttribute('data-tid', 'route-choice-retry')
       await expect(line).toContainText("router may be blocking the printer's secure address (DNS rebinding protection)")
       await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
     }

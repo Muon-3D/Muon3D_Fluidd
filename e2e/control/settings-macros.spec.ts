@@ -76,7 +76,7 @@ test('a click selects; a double-click opens a sheet with the code read-only, and
   await load.dblclick()
   const sheet = page.getByRole('dialog')
   await expect(sheet).toContainText('LOAD_FILAMENT · macros.cfg line 1')
-  for (const label of ['Name in Control', 'Section', 'Colour', 'Shown', 'Not while printing', 'What it does']) {
+  for (const label of ['Name in Muon3D Print', 'Section', 'Colour', 'Shown', 'Not while printing', 'What it does']) {
     await expect(sheet).toContainText(label)
   }
   await expect(page).toHaveURL(/\/settings/)
@@ -350,6 +350,6 @@ test('Settings › Macros (KAN-1970, OV-30): one panel holding every section and
 
   // The sheet a double-click opens says it too.
   await row(page, 'load_filament').dblclick()
-  await expect(page.getByRole('dialog')).toContainText('Name in Control')
+  await expect(page.getByRole('dialog')).toContainText('Name in Muon3D Print')
   expect((await macroWords(page)).filter(w => w !== 'Macros')).toEqual([])
 })
