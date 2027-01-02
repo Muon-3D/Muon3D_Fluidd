@@ -18,6 +18,8 @@ import { cacheModules, isModule } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
 import { expectOnlyWho, lna, type LnaMode } from '../fakes/lna'
 import { useAllRoutes } from '../fakes/routes'
+import { addressRoutes, expectNoPlainChoice } from './address-fallback'
+import { headerStop } from './stop-press'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
@@ -51,8 +53,8 @@ async function hostedPage (page: Page) {
 interface Scene { mode?: LnaMode, path?: string, ferretAt?: string | null, listed?: boolean, taken?: boolean, mdnsHost?: string }
 
 async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], { mode = 'granted', path = '/', ferretAt = FERRET.ip, listed = true, taken = false, mdnsHost }: Scene = {}) {
-  await lna(page, mode, ferretAt ?? '192.0.2.1')
-  await useAllRoutes(page, account)
+  const access = await addressRoutes(page, account, mode)
+  await lna(page, access, ferretAt ?? '192.0.2.1')
   // What nothing answers at. The printer itself is the mock, where lna() sends its address.
   await page.route(/^http:\/\/(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|[a-z0-9-]+\.local[/:])/i, route => route.abort('connectionrefused'))
   await page.route(`${MOCK}/server/muon/identity`, route => route.fulfill({
@@ -77,6 +79,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], {
   await hostedPage(page)
   await page.goto(`${HOSTED}${path}`)
   await ready(page)
+  return access
 }
 
 const card = (page: Page) => page.locator('.tile, .hcard').filter({ hasText: 'Ferret' }).first()
@@ -90,12 +93,31 @@ async function openAt (page: Page, host: string) {
   }), { timeout: 30_000 }).toBe(`http://${host}|true`)
 }
 
+async function expectSavedFallback (page: Page, listed: boolean, mdnsHost?: string) {
+  await expect(page).toHaveURL(`${HOSTED}/ferret-80ed`)
+  const opening = page.getByTestId('printer-opening')
+  await expect(opening).toContainText(listed ? 'it has no certificate for a secure connection' : "Muon3D doesn't see Ferret", { timeout: 30_000 })
+  await expect(opening).toContainText("This browser can't connect without one from control.e2e.test.")
+  await expect(opening).toContainText('Link it to your Muon3D account, use the Muon3D app, or open this page in Chrome on a computer.')
+  await expect(opening).not.toContainText(/another printer|Cutter|guest Wi-Fi|without encryption/i)
+  await expect(page.getByTestId('printer-opening-link')).toBeVisible()
+  await expect(page.getByTestId('printer-opening-retry')).toHaveText('Try again')
+  await expect(page.getByTestId('muon-local-open')).toBeVisible()
+  await expect(page.getByTestId('bluetooth-way-why')).toContainText("can't use Bluetooth")
+  await expect(headerStop(page)).toBeVisible()
+  await expect(headerStop(page)).toHaveAccessibleName('Emergency stop Ferret')
+  await expect(headerStop(page)).toBeEnabled()
+  expect(await saved(page)).toEqual([[`http://${STALE}`, mdnsHost]])
+  await expectNoPlainChoice(page)
+}
+
 test.describe('A saved printer with a stale address and no secure name (KAN-12442)', () => {
   test('from the list: its state is read by itself, a click opens it in place, and the entry follows it', async ({ page, account }) => {
-    await start(page, account)
+    const access = await start(page, account)
     await goToAllPrinters(page)
     await expect(card(page)).not.toContainText(/Reading its status|Not reachable/)
     await card(page).click()
+    if (access === 'native') return expectSavedFallback(page, true)
     // Its page says why it is not secure, and asks (KAN-13413).
     await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
     await expectOnlyWho(page, { status: true })
@@ -108,9 +130,10 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
   })
 
   test('not on the service\'s list: found by its own .local name', async ({ page, account }) => {
-    await start(page, account, { ferretAt: FERRET.mdns, listed: false })
+    const access = await start(page, account, { ferretAt: FERRET.mdns, listed: false })
     await goToAllPrinters(page)
     await card(page).click()
+    if (access === 'native') return expectSavedFallback(page, false)
     await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
     await expectOnlyWho(page, { status: true })
     await page.getByTestId('printer-opening-anyway').click()
@@ -119,8 +142,26 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
   })
 
   test('another printer has its old address and it is off: that one is never opened, and the page says where it looked', async ({ page, account }) => {
-    await start(page, account, { ferretAt: null, listed: false, taken: true })
+    const access = await start(page, account, { ferretAt: null, listed: false, taken: true })
     await goToAllPrinters(page)
+    if (access === 'native') {
+      // No secure name and no way to ask the old address. The card itself still opens.
+      await page.getByTestId('view-list').click()
+      // The card is also a button. Its name includes the name of the menu button.
+      await page.getByRole('button', { name: 'Options for Ferret', exact: true }).click()
+      const menu = page.locator('.menuable__content__active:visible')
+      const local = menu.locator('[data-action="connect-local"]')
+      await expect(local).toHaveClass(/v-list-item--disabled/)
+      const hint = local.locator('.v-list-item__subtitle')
+      await expect(hint).toHaveText('Link it to your Muon3D account, use the Muon3D app, or open this page in Chrome on a computer.')
+      expect(await hint.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'the hint is read whole').toBe(true)
+      await expect(menu.locator('[data-action="connect-cloud"]')).toHaveCount(0)
+      await expect(menu.locator('[data-action="connect-bluetooth"]')).toHaveClass(/v-list-item--disabled/)
+      await page.keyboard.press('Escape')
+      await page.getByTestId('view-grid').click()
+      await card(page).click()
+      return expectSavedFallback(page, false)
+    }
     // Off and not listed, it is a row in the Offline group: opened from its menu.
     await page.getByRole('button', { name: 'Options for Ferret' }).first().click()
     await page.locator('.v-list-item').getByText('Connect locally', { exact: true }).click()
@@ -131,8 +172,14 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
   })
 
   test('before the browser\'s question is answered the card says to open it, and opening it works', async ({ page, account }) => {
-    await start(page, account, { mode: 'supported' })
+    const access = await start(page, account, { mode: 'supported' })
     await goToAllPrinters(page)
+    if (access === 'native') {
+      await expect(card(page).getByTestId('card-state-pill')).toHaveText("This browser can't check")
+      await expect(card(page)).not.toContainText(/Permission needed|Open it to connect/)
+      await card(page).click()
+      return expectSavedFallback(page, true)
+    }
     await expect(card(page)).toContainText('Open it to connect')
     await page.evaluate(() => (window as any).__lanGrant())
     await card(page).click()
@@ -151,7 +198,13 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
   })
 
   test('its own page address: asks for the click, then opens; a reload comes back to it', async ({ page, account }) => {
-    await start(page, account, { path: '/ferret-80ed', mdnsHost: FERRET.mdns })
+    const access = await start(page, account, { path: '/ferret-80ed', mdnsHost: FERRET.mdns })
+    if (access === 'native') {
+      await expectSavedFallback(page, true, FERRET.mdns)
+      await page.reload()
+      await ready(page)
+      return expectSavedFallback(page, true, FERRET.mdns)
+    }
     await expect(page.getByTestId('printer-opening-anyway')).toBeVisible({ timeout: 30_000 })
     await expectOnlyWho(page, { status: true })
     await page.getByTestId('printer-opening-anyway').click()

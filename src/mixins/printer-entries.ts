@@ -1,5 +1,6 @@
 import { isNewPrinter, noteFoundNew, openSetup, setupPage } from '@/services/muon-setup/waiting'
 import Vue from 'vue'
+import i18n from '@/plugins/i18n'
 import { deferred } from '@/services/muon-cloud/deferred-open'
 import { spokenName } from '@/services/control/real-name'
 import { namesAnotherAccount, stillLinked, wasJustUnlinked } from '@/services/muon-cloud/just-unlinked'
@@ -66,7 +67,7 @@ import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
 import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { beginOpen, chooseRouteMode, endOpen, retryAuto, routeMode, type AutoMove, type Route, type RouteMode } from '@/services/muon-cloud/route-choice'
-import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
+import { bluetoothReason, routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, noWayHere, probeSecureApi, QUICK_MS, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure, type SecureReach } from '@/services/muon-cloud/connect-in-place'
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
@@ -78,6 +79,7 @@ import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { stopAsking } from '@/services/muon-cloud/secure-head-start'
 import { cantReachLine, lnaSupported, noWayHereLine, otherWaysLine, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
+import { isPrivateAddress } from '@/services/muon-cloud/private-address'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
 import type { RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
@@ -175,12 +177,17 @@ function plainWaysOf (e: DirectoryEntry): string[] {
 }
 
 /** The line under Connect locally: where it goes, or why it cannot. */
-function localHint (route: LocalRoute, e: DirectoryEntry): string {
+function localHint (route: LocalRoute, e: DirectoryEntry, ble: RouteMenuFacts['ble']): string {
   // KAN-9628: the way without a name needs no permission this browser may lack.
   if (route.kind === 'page' && wtTargetById(idOf(e))) return 'Connects on your network, in this tab'
   switch (route.kind) {
     case 'secure': return 'Connects on your network, in this tab'
-    case 'page': return lnaSupported() ? 'Connects on your network, in this tab' : 'Needs its secure address. Use the cloud or Bluetooth'
+    case 'page':
+      if (lnaSupported()) return 'Connects on your network, in this tab'
+      // The entry is greyed out: its line names what does work from here, and nothing else (KAN-13772).
+      if (e.cloud?.online) return `Needs its secure address. Use the cloud${bluetoothReason(ble) ? '' : ' or Bluetooth'}`
+      if (!bluetoothReason(ble)) return 'Needs its secure address. Use Bluetooth'
+      return i18n.t(idOf(e) && printerLinkState(e) === 'link' ? 'app.connect.other_ways' : 'app.connect.other_ways_linked').toString()
     case 'lan': return e.host ?? ''
     case 'none': return route.reason
   }
@@ -235,12 +242,13 @@ export function routeButtonsOf (e: DirectoryEntry): Array<{ route: Route, id: st
 /** What the route menu needs to know about this printer, from the live state. */
 function routeFactsOf (e: DirectoryEntry): RouteMenuFacts {
   const route = localRouteOf(e)
+  const ble = { support: nearbyState.support, heard: !!e.nearby, identified: !!idOf(e), why: whyNoBluetooth()?.text ?? null }
   return {
     mode: routeMode(idOf(e)),
     live: liveRouteOf(e),
-    local: { usable: route.kind === 'secure' || route.kind === 'lan' || (route.kind === 'page' && (lnaSupported() || !!wtTargetById(idOf(e)))), hint: localHint(route, e) },
+    local: { usable: route.kind === 'secure' || route.kind === 'lan' || (route.kind === 'page' && (lnaSupported() || !!wtTargetById(idOf(e)))), hint: localHint(route, e, ble) },
     cloud: { listed: !!e.cloud, online: !!e.cloud?.online },
-    ble: { support: nearbyState.support, heard: !!e.nearby, identified: !!idOf(e), why: whyNoBluetooth()?.text ?? null }
+    ble
   }
 }
 
@@ -614,7 +622,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // 0 until its search was through). On an https page the service's list is all there is to look in.
       looked: !this.deletionPending && (!!discoveryState.finishedAt || location.protocol === 'https:') && (!!discoveryState.cloudAt || discoveryState.cloudChecked) &&
         (cloudState.printersAsOf > 0 || (!!cloudState.ready && !hasSession())),
-      lanAccess: discoveryState.lanAccess,
+      // Safari's engine answers 'prompt' too, for a way it doesn't have: there is no question to wait for (KAN-13772).
+      lanAccess: discoveryState.lanAccess === 'prompt' && !lnaSupported() ? 'unknown' : discoveryState.lanAccess,
       unread: discoveryState.unread
     })
   }
@@ -1464,7 +1473,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         }
         if (this.notice === LNA_PREPROMPT) this.notice = null
         if (direct.why === 'stale') return
-        unsupported = direct.why === 'unsupported'
+        // Only where there was an address on a network to ask. With none, the service's word stands: another network.
+        unsupported = direct.why === 'unsupported' && plainWaysOf(e).some(a => isPrivateAddress(a))
         if (direct.why === 'blocked') why = 'blocked'
         // The secure name has its own words for the router blocking it; without one, this was the whole attempt.
         // "Connect anyway" is asked with its own reason, whatever became of the name (KAN-13413).
@@ -1497,7 +1507,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (why === 'blocked') return LOCAL_ACCESS_BLOCKED
         if (why === 'rebinding') return REBINDING_LINE
         if (why === 'weak') return weakLine(e.name)
-        return why === 'elsewhere' ? NOT_ON_YOUR_NETWORK : "Couldn't connect locally."
+        // Not asked is not away: a browser without this way can't know where the printer is.
+        return why === 'elsewhere' && !unsupported ? NOT_ON_YOUR_NETWORK : "Couldn't connect locally."
       }
       if (picked) {
         if (await late()) return true
