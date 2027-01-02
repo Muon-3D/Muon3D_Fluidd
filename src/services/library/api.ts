@@ -12,8 +12,11 @@
  * service's own route and `needs_auth` says to send the assertion.
  */
 
+import { LibraryError, libraryErrorFrom } from './errors'
 import { limitedBytes } from './bytes'
 import { MODELS_URL, isUnderBase, modelsResourceUrl } from './transport'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
+export { LibraryError, libraryErrorFrom, notSignedIn } from './errors'
 export { MODELS_URL, MODELS_AUDIENCE } from './transport'
 
 export interface Transfer {
@@ -293,30 +296,6 @@ export function isAvailable (card: CommunitySave['card']): boolean {
   return card.availability ? card.availability === 'available' : card.available === true
 }
 
-/**
- * A refusal or a failure, by the service's stable code (`consent_required`,
- * `quota_exceeded`, `not_found`, …), or one of Fluidd's own: `not-signed-in`
- * (no account, or the service refused the assertion twice), `offline` (no
- * answer at all), `console` (the console would not give an assertion).
- */
-export class LibraryError extends Error {
-  constructor (readonly code: string, message: string, readonly status = 0, /** The service's own reason code when it gave one (`insufficient_scope`). */ readonly reason?: string) {
-    super(message)
-    this.name = 'LibraryError'
-  }
-}
-
-export const notSignedIn = () => new LibraryError('not-signed-in', 'Sign in to Muon3D to use your Library.', 401)
-
-/** The service's answer to a request that failed, as a LibraryError. */
-export function libraryErrorFrom (status: number, body: unknown): LibraryError {
-  if (status === 401) return notSignedIn()
-  const error = (body as { error?: { code?: unknown, message?: unknown } } | null)?.error
-  const code = typeof error?.code === 'string' && error.code ? error.code : `http-${status}`
-  const message = typeof error?.message === 'string' && error.message ? error.message : `The Library answered ${status}.`
-  return new LibraryError(code, message, status)
-}
-
 /** What a person reads when a Library request fails. */
 export function describeLibraryError (error: unknown): string {
   if (!(error instanceof LibraryError)) return error instanceof Error ? error.message : String(error)
@@ -325,7 +304,7 @@ export function describeLibraryError (error: unknown): string {
     case 'offline': return 'Your Library can\'t be reached. Check this computer\'s internet connection.'
     case 'consent_required': return 'Your Library is off. Turn it on in Settings › Library.'
     case 'quota_exceeded': return `Your Library is full. ${error.message}`
-    case 'promise_changed': return 'The Library\'s promise has changed. Settings › Library shows the new one, or says to update Control.'
+    case 'promise_changed': return `The Library's promise has changed. Settings › Library shows the new one, or says to update ${PRODUCT_FULL}.`
     default: return error.message
   }
 }

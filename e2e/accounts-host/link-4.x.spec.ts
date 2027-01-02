@@ -115,9 +115,9 @@ function linkCases () {
   test('4.2 to 4.5 Continue signs in and Open hands off with the link continuation', async ({ page }) => {
     const state = await open(page, '/link#token=good&continue=' + encodeURIComponent('/authorize?client_id=fluidd&state=s'))
     await button(page, 'Continue').click()
-    await expect(title(page, "You're signed in to Muon3D Control")).toBeVisible()
+    await expect(title(page, "You're signed in to Muon3D Print")).toBeVisible()
     await expect(page.getByText('You can close this tab.')).toBeVisible()
-    await button(page, 'Open Muon3D Control').click()
+    await button(page, 'Open Muon3D Print').click()
     await expect.poll(() => state.handoffs.length).toBe(1)
     expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe('/authorize?client_id=fluidd&state=s')
   })

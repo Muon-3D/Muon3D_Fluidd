@@ -2,6 +2,7 @@ import { allowsCredentials } from '@/services/printer-credentials'
 import type { ForeignCredentials, ForeignKind, ForeignPrinterRecord, FormFactor } from './types'
 import { localHost } from './address'
 import { v4 as uuidv4 } from 'uuid'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const DB_NAME = 'muon3d-foreign-printers'
 const DB_VERSION = 1
@@ -149,7 +150,7 @@ export async function saveForeign (
   creds: ForeignCredentials | null,
   opts: { remember: boolean }
 ): Promise<ForeignPrinterRecord> {
-  if (hasCredentials(creds) && !allowsCredentials()) throw new Error('Open Control over HTTPS to use a key.')
+  if (hasCredentials(creds) && !allowsCredentials()) throw new Error(`Open ${PRODUCT_FULL} over HTTPS to use a key.`)
   const host = localHost(rec.host)
   if (hasCredentials(creds) && opts.remember && !crypto.subtle) {
     throw new Error('Remembering encrypted keys needs HTTPS. Leave Remember off to use this session.')

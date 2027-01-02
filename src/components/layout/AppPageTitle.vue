@@ -174,7 +174,7 @@ import OverviewActions from '@/components/overview/OverviewActions.vue'
 import PrinterPageMenu from '@/components/overview/PrinterPageMenu.vue'
 import MaintenanceActions from '@/components/maintenance/MaintenanceActions.vue'
 import { maintenancePage } from '@/services/maintenance/page-state'
-import { healthSummary } from '@/services/maintenance/health'
+import { healthSummary } from '@/services/maintenance/health-summary'
 import { scopedPath } from '@/router/printerPagePaths'
 import ConsoleActions from '@/components/console/ConsoleActions.vue'
 import FilesActions from '@/components/files/FilesActions.vue'
@@ -183,13 +183,13 @@ import { cameraPage } from '@/services/camera/page-state'
 import JobsActions from '@/components/jobs/JobsActions.vue'
 import TimelapseActions from '@/components/timelapse/TimelapseActions.vue'
 import PreviewActions from '@/components/gcode-preview/PreviewActions.vue'
-import { timelapseSummary } from '@/services/timelapse/model'
+import { timelapseSummary } from '@/services/timelapse/summary'
 import { fileSize } from '@/services/jobs/model'
 import { activeSlug, foreignRecordForSlug, isActiveSlug, isForeignSlug } from '@/services/printer-pages'
 import type { AppFile, FileBrowserEntry } from '@/store/files/types'
 import ChartsActions from '@/components/charts/ChartsActions.vue'
 import { chartsPage } from '@/services/charts/page-state'
-import { effectiveRange, rangeText } from '@/services/charts/model'
+import { effectiveRange, rangeText } from '@/services/charts/range'
 import { jobsPage } from '@/services/jobs/page-state'
 import TonePill from '@/components/printers/TonePill.vue'
 import { RouteTooltip } from '@/components/printers/RouteIcons.vue'
@@ -203,6 +203,7 @@ import type { TileTone } from '@/services/printers-page/model'
 import { liveForeign } from '@/services/foreign-printers/live'
 import { emptyStatus } from '@/services/foreign-printers/adapters/base'
 import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@/services/foreign-printers/types'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 /**
  * A printer page's title on the left and its own actions on the right,
@@ -419,7 +420,7 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     }
     if (this.currentPage === '/settings') {
       const section = this.settingsSection
-      return section && section.id !== 'general' ? section.blurb : 'How Control looks and behaves on this printer'
+      return section && section.id !== 'general' ? section.blurb : `How ${PRODUCT_FULL} looks and behaves on this printer`
     }
     if (this.currentPage === '/history') {
       return `Every print ${printerNameParts(this.displayName).name} has made`

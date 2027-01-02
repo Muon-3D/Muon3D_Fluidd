@@ -2,6 +2,7 @@ import { bearerFor, cloudBaseUrl, cloudHeaders, refreshSession, sessionStamp } f
 import { cookieMode } from '@/services/muon-cloud/session'
 import { usePasskey } from '@/services/account/webauthn'
 import { MODELS_AUDIENCE, MODELS_SERVICE_URL } from '@/services/library/transport'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export interface StaffSession { actor: string; staff_expires_at: number }
 export interface AdminAccount {
@@ -45,7 +46,7 @@ async function send<T> (origin: string, path: string, token: string | null, body
     throw new AdminError(expired
       ? 'Confirm staff access again.'
       : response.status === 403
-        ? 'Staff access is required on Control.'
+        ? `Staff access is required on ${PRODUCT_FULL}.`
         : response.status === 429
           ? 'Too many requests. Try again in a minute.'
           : 'The request could not be completed. Check your details and try again.', response.status, expired)
@@ -54,7 +55,7 @@ async function send<T> (origin: string, path: string, token: string | null, body
 }
 
 async function consoleRequest<T> (path: string, body: unknown, retry401 = true): Promise<T> {
-  if (!adminAvailable()) throw new AdminError('Open staff tools on Control.', 403)
+  if (!adminAvailable()) throw new AdminError(`Open staff tools on ${PRODUCT_FULL}.`, 403)
   let token = sessionStamp()
   if (!token) throw new AdminError('Sign in to use staff tools.', 401, true)
   try { return await send<T>(cloudBaseUrl(), path, bearerFor(token), body, cookieMode()) } catch (error) {

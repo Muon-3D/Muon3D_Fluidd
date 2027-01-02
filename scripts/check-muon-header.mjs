@@ -19,7 +19,7 @@ export const files = [
   'public/img/muon/v1/light.svg',
   'public/img/muon/v1/dark.svg'
 ]
-export const release = 'eb733a242503f6561c817e6b05720a1dcc2016ffd8dc40073041b1cdcba0efea'
+export const release = 'a140d24006821f1abff1d24af2a4197af986798dd0218664d81c8b5e46782645'
 
 export const react = 'src/services/suite/react.tsx'
 export const adapter = 'c9805d579878a3156186ef97780295ccccf93de2a47c910748960656407cee44'

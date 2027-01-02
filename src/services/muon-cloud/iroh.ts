@@ -25,6 +25,7 @@ import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist, hasSession } from './api'
 import { cloudRouteOpen, endpointBusy, NO_CLOUD_ROUTE, notifyEndpointRebound, notifyEndpointReplacing } from './endpoint-hooks'
 import bundledWasmUrl from './vendor/muon-link-web/2c5e3b1/muon_link_web_bg.wasm?url'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const KEY_STORAGE = 'muon.cloud.key'
 // Remove after one release. Normal loads never depend on the console's files.
@@ -517,7 +518,7 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
   // An explicit Bluetooth choice is held as the route: "auto" includes the relay, which offline stalls.
   // Auto could select the still-live radio again after a cloud switch.
   const route = wantsBluetoothFor(printerId) ? 'bluetooth' : backgroundBluetoothFor(printerId) ? 'cloud' : undefined
-  const dial = async () => await connectWithApproval(endpoint, printerId, 'Muon3D Control', route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))
+  const dial = async () => await connectWithApproval(endpoint, printerId, `${PRODUCT_FULL}`, route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))
   const printer = await (link ? bluetoothTimed('secure connection to the printer', dial()) : dial())
   if (link) {
     if (!link.isOpen()) {

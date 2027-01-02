@@ -1,5 +1,6 @@
 import { sensorCommand, type SensorConfigFile } from '@/services/control/model'
 import { pyFirstWord, pyStrip } from './python-space'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export interface TypedBatch {
   refusal: string | null;
@@ -103,10 +104,10 @@ export function inspectTypedGcode (script: string, configfile?: SensorConfigFile
     }
     const args = parameters(line.slice(start, end))
     if (!args?.SENSOR || !/^[+-]?\d+$/.test(args.ENABLE ?? '')) {
-      return { refusal: 'Not sent. Check the sensor name and ENABLE value. Control cannot safely check this sensor command.', restarts, onlyRestarts, savesConfig, namesRestart, firmware, onlyRecovery }
+      return { refusal: `Not sent. Check the sensor name and ENABLE value. ${PRODUCT_FULL} cannot safely check this sensor command.`, restarts, onlyRestarts, savesConfig, namesRestart, firmware, onlyRecovery }
     }
     if (!sensorCommand(args.SENSOR, Number(args.ENABLE) !== 0, configfile)) {
-      return { refusal: 'Not sent. This sensor starts the automatic filament load, or its settings have not loaded yet. Control keeps it on.', restarts, onlyRestarts, savesConfig, namesRestart, firmware, onlyRecovery }
+      return { refusal: `Not sent. This sensor starts the automatic filament load, or its settings have not loaded yet. ${PRODUCT_FULL} keeps it on.`, restarts, onlyRestarts, savesConfig, namesRestart, firmware, onlyRecovery }
     }
   }
   // A script with nothing to run (only comments) is not a recovery one.

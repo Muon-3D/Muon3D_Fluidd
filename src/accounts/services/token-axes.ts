@@ -3,9 +3,10 @@
  * sentence, and how long it lasts. The ids are the console's (`pat_axes.rs`); the words are the page's.
  */
 import { shortAgo } from './account-models'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export const TOKEN_APPS = [
-  { id: 'control', label: 'Control' },
+  { id: 'control', label: `${PRODUCT_FULL}` },
   { id: 'slicer', label: 'Slicer' },
   { id: 'library', label: 'Library' },
   { id: 'app', label: 'Muon3D app' },

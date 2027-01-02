@@ -28,7 +28,7 @@ describe('typed G-code hardening branches', () => {
 
   it('preflights every line and reports restart state before a later refusal', () => {
     expect(inspectTypedGcode('RESTART\nSET_FILAMENT_SENSOR SENSOR=runout ENABLE=no', runout)).toEqual({
-      refusal: 'Not sent. Check the sensor name and ENABLE value. Control cannot safely check this sensor command.',
+      refusal: 'Not sent. Check the sensor name and ENABLE value. Muon3D Print cannot safely check this sensor command.',
       restarts: true,
       onlyRestarts: false,
       savesConfig: false,

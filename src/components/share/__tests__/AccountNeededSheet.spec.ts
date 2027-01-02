@@ -16,7 +16,7 @@ describe('the account-needed sheet (frame 2.2, KAN-9366)', () => {
     expect(w.text()).toContain('Watch the camera, pause a print and get alerts away from this network.')
     expect(w.text()).toContain('Share it with people you choose')
     expect(w.text()).toContain('Invite by email and pick what each person can do.')
-    expect(w.text()).toContain('Everything else in Control works without an account.')
+    expect(w.text()).toContain('Everything else in Muon3D Print works without an account.')
     expect(w.find('[data-tid="account-needed-route"]').text()).toBe('Wi-Fi · this network')
   })
 

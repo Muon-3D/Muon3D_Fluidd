@@ -98,7 +98,7 @@
         >What we read and keep, in full</a>
       </div>
       <p v-else>
-        The Library has a promise this version of Control cannot show. Update Control before turning it on.
+        The Library has a promise this version of {{ product }} cannot show. Update {{ product }} before turning it on.
       </p>
       <p
         v-if="error"
@@ -214,7 +214,7 @@
         </div>
       </section>
       <p class="acct-gh">
-        The same in Control, Slice and the app on every device.
+        The same in {{ product }}, Slice and the app on every device.
       </p>
 
       <router-link
@@ -256,6 +256,7 @@ import {
   turnLibraryOn,
   watchLibraryAccount
 } from '@/services/library/store'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 type Switch = 'autosave' | 'ask' | 'save_from_print_check'
 
@@ -277,6 +278,8 @@ const KINDS: Array<{ kind: StorageKind, label: string }> = [
  */
 @Component({ components: { ToggleSwitch, CloudAccountDialog } })
 export default class LibrarySettings extends Vue {
+  readonly product = PRODUCT_FULL
+
   busy = false
   error = ''
   accountDialog = false

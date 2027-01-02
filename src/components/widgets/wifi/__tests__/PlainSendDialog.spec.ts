@@ -26,7 +26,7 @@ describe('PlainSendDialog', () => {
     const wrapper = make({ unconfirmed: true })
     const described = wrapper.attributes('aria-describedby')!
     expect(wrapper.find(`#${described}`).text()).toContain('could read the Wi-Fi password.')
-    expect(wrapper.find(`#${described}`).text()).toContain("Control couldn't confirm this is Example printer.")
+    expect(wrapper.find(`#${described}`).text()).toContain("Muon3D Print couldn't confirm this is Example printer.")
   })
 
   it('gives the focus back when it closes', () => {

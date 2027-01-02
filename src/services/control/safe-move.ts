@@ -26,6 +26,7 @@
  */
 import Vue from 'vue'
 import { bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export interface NoGoRegion {
   min: [number, number]
@@ -336,11 +337,11 @@ export function planMove (
   if (!movesXY && to.z >= from.z) return direct
 
   if (noGo === 'invalid') {
-    return { ok: false, reason: 'The printer’s notch could not be read, so Control will only raise the head. Check [bed_mesh] in printer.cfg.' }
+    return { ok: false, reason: `The printer’s notch could not be read, so ${PRODUCT_FULL} will only raise the head. Check [bed_mesh] in printer.cfg.` }
   }
 
   // X or Y not homed: the head's place is unknown, so it may be over the notch and low. Only raising Z (above) goes.
-  if (!xyHomed) return { ok: false, reason: 'Home X and Y first: until the head’s place is known, Control keeps it off the notch.' }
+  if (!xyHomed) return { ok: false, reason: `Home X and Y first: until the head’s place is known, ${PRODUCT_FULL} keeps it off the notch.` }
 
   const pad = NOTCH_MARGIN_MM
   if (!zHomed) {

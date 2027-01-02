@@ -586,7 +586,7 @@ test.describe('a browser with no way to the printer (KAN-14730)', () => {
       await expect(notice).not.toContainText(/stopped/i)
       // After 6 s: given up, in words. Where the browser cannot tell whether anything left, it is "not confirmed".
       await expect(notice).toContainText(/(The stop did NOT reach Boxwood( 367a)?|Boxwood( 367a)?'s stop is not confirmed)\. Use the stop on the printer's screen if it shows one, or switch it off at the power\./, { timeout: 12_000 })
-      await expect(notice).toContainText('Control has given up on this stop. It will not be sent later.')
+      await expect(notice).toContainText('Muon3D Print has given up on this stop. It will not be sent later.')
       await expect(notice).not.toContainText(/stopped/i)
     } finally {
       release()

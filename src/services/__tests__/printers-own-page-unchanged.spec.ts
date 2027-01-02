@@ -34,5 +34,5 @@ it.each(PAGES)('Control served by the printer at %s', async (_name, origin) => {
   expect(sent.some(s => s.startsWith('ws-send') && s.includes('printer.emergency_stop'))).toBe(true)
   // The sign-in form's own rule there, as it was: Control asks for no password on plain http.
   const { default: store } = await import('@/store')
-  await expect(store.dispatch('auth/login', { username: 'u', password: CANARY, source: 'moonraker' })).rejects.toThrow('Open Control over HTTPS to sign in.')
+  await expect(store.dispatch('auth/login', { username: 'u', password: CANARY, source: 'moonraker' })).rejects.toThrow('Open Muon3D Print over HTTPS to sign in.')
 })

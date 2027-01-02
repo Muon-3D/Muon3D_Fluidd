@@ -558,6 +558,7 @@ import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 type View = PrintersViewMode
 
@@ -1051,7 +1052,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   async forgetForeignPrinter (tile: PrinterTile) {
     const name = tile.entry.foreign!.record.name
-    if (await this.$confirm(`Control forgets ${name} in this browser.`, { title: `Forget ${name}?`, buttonTrueText: 'Forget', danger: true })) {
+    if (await this.$confirm(`${PRODUCT_FULL} forgets ${name} in this browser.`, { title: `Forget ${name}?`, buttonTrueText: 'Forget', danger: true })) {
       await forgetForeign(tile.entry.foreign!.record.id)
     }
   }

@@ -93,7 +93,7 @@ function signInCases () {
     await open(page)
     await expect(page.getByText('MUON3D', { exact: true })).toBeVisible({ timeout: 12_000 })
     await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
-    await expect(page.getByText('to continue to', { exact: false })).toContainText('Muon3D Control')
+    await expect(page.getByText('to continue to', { exact: false })).toContainText('Muon3D Print')
     await expect(button(page, 'Sign in with a passkey')).toBeVisible()
     const providers = page.getByRole('group', { name: 'Sign-in providers' })
     const boxes = await Promise.all(['Google', 'GitHub', 'Microsoft', 'Apple'].map(async provider => {
@@ -136,7 +136,7 @@ function signInCases () {
   test('2.3 Continue sends no request', async ({ page }) => {
     const state = await open(page)
     await expect(button(page, 'Continue')).toBeVisible({ timeout: 12_000 })
-    await expect(page.getByText('Muon3D Control', { exact: true })).toBeVisible()
+    await expect(page.getByText('Muon3D Print', { exact: true })).toBeVisible()
     const before = [...state.seen]
     await chooseEmail(page, ' ' + account.email + ' ')
     expect(state.seen).toEqual(before)

@@ -46,7 +46,7 @@ it('keeps Continue disabled until the client lookup answers, then names the clie
   await flush()
   await flush()
   expect(continueButton(wrapper).attributes('disabled')).toBeUndefined()
-  expect(continueButton(wrapper).text()).toContain('Continue to Muon3D Control')
+  expect(continueButton(wrapper).text()).toContain('Continue to Muon3D Print')
   wrapper.destroy()
 })
 

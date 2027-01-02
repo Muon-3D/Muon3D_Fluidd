@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import type { MutationTree } from 'vuex'
 import { defaultState } from './state'
-import { dayKey } from '@/services/history/year'
+import { dayKey } from '@/services/history/year-range'
 import type { HistoryItem, HistoryState } from './types'
 
 // Jobs are replaced by id. Only the list needs to be reactive, not the metadata on each row.

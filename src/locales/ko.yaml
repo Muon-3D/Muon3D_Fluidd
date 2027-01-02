@@ -56,7 +56,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Connection"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -200,7 +200,7 @@ app:
       abort: 중단
       multiply: 곱하기
     error:
-      app_setup_link: <a target="_blank" href="%{url}">여기서</a> Fluidd 설치 요구조건을 찾을
+      app_setup_link: <a target="_blank" href="%{url}">여기서</a> @:(app.product) 설치 요구조건을 찾을
         수 있습니다
       app_warnings_found: '%{appName} 경고 발견.'
       components_config: <a target="_blank" href="%{url}">여기서</a> Moonraker 플러그인 설정을
@@ -320,7 +320,7 @@ app:
       bed_screws_adjust: 현재 나사를 크게 조정해야 하는 경우 조정됨을 <b>클릭</b>하고, 그렇지 않은 경우 <b>수락</b>을
         클릭하여 계속합니다.
       rolledover_logs: '다음 애플리케이션 로그가 롤오버되었습니다: %{applications}'
-      offline_ready: 이제 Fluidd가 오프라인에서 작동할 준비가 되었습니다.
+      offline_ready: 이제 @:(app.product)가 오프라인에서 작동할 준비가 되었습니다.
       pending_configuration_sections_deleted: 삭제 대상으로 표시된 섹션은 다음과 같습니다
       needs_refresh: 새로운 콘텐츠를 사용하려면 <b>리로드</b> 버튼을 클릭하여 업데이트하세요.
     simple_form:

@@ -56,7 +56,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Connection"
-    remove: "Remove from Control"
+    remove: "Remove from @:(app.product)"
     leave: "Leave"
     save: "Save to this browser"
     ask: "Ask for access"
@@ -197,7 +197,7 @@ app:
       copied: Copiado
     error:
       app_setup_link: >-
-        Os requisitos de configuração do Fluidd podem ser encontrados <a
+        Os requisitos de configuração do @:(app.product) podem ser encontrados <a
         target="_blank" href="%{url}"> aqui. </a>
       app_warnings_found: '%{appName} avisos encontrados.'
       components_config: >-

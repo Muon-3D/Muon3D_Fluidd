@@ -588,6 +588,7 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import TonePill from '@/components/printers/TonePill.vue'
 import { interfaceIp, signalWord } from '@/services/system/model'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 // The quick menu and the settings card can open on the same route together.
 // Share only concurrent reads, never a cached result or a write.
@@ -1482,7 +1483,7 @@ export default class WifiManagerCard extends Vue {
       const verdict = await this.whoIsAt(ask.url)
       if (verdict === 'mismatch' || verdict === 'refused') throw new NotSent(`${DIFFERENT_PRINTER_LINE} The password was not sent.`)
       if (verdict !== 'match' && !ask.unconfirmed) throw new NotSent(`${unconfirmedText(this.printerLabel)} The password was not sent.`)
-      if (!same()) throw new NotSent('Control moved to another connection. The password was not sent.')
+      if (!same()) throw new NotSent(`${PRODUCT_FULL} moved to another connection. The password was not sent.`)
       return postPlain(ask.url, ask.body)
     }
     await this.join(ask.body, send, [])

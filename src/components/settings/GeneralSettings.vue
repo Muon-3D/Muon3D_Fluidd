@@ -353,7 +353,7 @@
             Save a copy
           </div>
           <div class="gs__s">
-            All of your Control settings for {{ printerName }}, as one file.
+            All of your {{ product }} settings for {{ printerName }}, as one file.
           </div>
         </div>
         <button
@@ -419,7 +419,7 @@
             Restart on its own after a fault
           </div>
           <div class="gs__s">
-            When Klipper or a board stops, Control tries to restart it automatically. Emergency stops and heater faults always wait for you.
+            When Klipper or a board stops, {{ product }} tries to restart it automatically. Emergency stops and heater faults always wait for you.
           </div>
         </div>
         <toggle-switch
@@ -549,11 +549,13 @@ import { activeSlug } from '@/services/printer-pages'
 import { LAYOUT_PAGES, hasSavedLayout, layoutContext, layoutDefs, layoutIsDefault, layoutSavedAt, resetLayout, type LayoutPage } from '@/services/layout/layout-access'
 import { scopedPath } from '@/router/printerPagePaths'
 import { slugify } from '@/services/printer-pages/slug'
+import { serialFromIdentity } from '@/services/settings/general'
 import {
   copyFileName, etaChoiceOf, etaStoredFor, modelLine, progressChoiceOf, progressStoredFor,
-  restoreChanges, serialFromIdentity,
+  restoreChanges,
   type EtaChoice, type ProgressChoice, type RestoreChange
-} from '@/services/settings/general'
+} from '@/services/settings/general-page'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 interface PendingRestore {
   fileName: string;
@@ -566,6 +568,8 @@ interface PendingRestore {
   components: { PanelBrightness, ToggleSwitch, SegPicker, M3Dialog }
 })
 export default class GeneralSettings extends Mixins(StateMixin) {
+  readonly product = PRODUCT_FULL
+
   serial: string | null = null
   restore: PendingRestore | null = null
   restoring = false

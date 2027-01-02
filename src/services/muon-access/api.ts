@@ -13,6 +13,7 @@
  */
 import Vue from 'vue'
 import { lanFetch } from '@/services/muon-cloud/discovery'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export type AccessLevel = 'signed-out-guest' | 'signed-in-guest' | 'member' | 'admin'
 export type AccessRole = 'operator' | 'viewer'
@@ -100,7 +101,7 @@ const viaFluidd: Send = async (method, path, body) => {
 }
 
 /** What a blocked or failed request to another printer says. */
-export const UNREACHED = "This page couldn't reach that printer to ask. Ask at the printer's own screen, or open Control from control.muon3d.com."
+export const UNREACHED = `This page couldn't reach that printer to ask. Ask at the printer's own screen, or open ${PRODUCT_FULL} from control.muon3d.com.`
 
 /** Straight to another printer on this network. */
 function viaLan (apiUrl: string): Send {

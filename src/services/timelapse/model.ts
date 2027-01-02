@@ -1,6 +1,7 @@
 import { jobTitle } from '@/services/jobs/model'
+import { VIDEO } from './summary'
+export { timelapseSummary } from './summary'
 
-const VIDEO = /\.(mp4|webm|mkv|mov|gif)$/i
 /** The pictures moonraker-timelapse (or a person) may leave beside a video, the usual first. */
 const PICTURE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp']
 const FRAMES = /\.zip$/i
@@ -61,14 +62,6 @@ export function renderText (status: { status: string, progress?: number, count?:
   if (status.status === 'started') return `Starting to render${status.count ? ` ${status.count} frames` : ''}…`
   if (status.status === 'running') return `Rendering… ${Math.round(status.progress ?? 0)}%`
   return null
-}
-
-/** For the Timelapse header: how many videos the printer keeps, and the space the folder takes. */
-export function timelapseSummary (files: Array<{ filename: string, size: number }>): { videos: number, bytes: number } {
-  return {
-    videos: files.filter(f => VIDEO.test(f.filename)).length,
-    bytes: files.reduce((sum, f) => sum + (f.size || 0), 0)
-  }
 }
 
 /** A video's new file name, its extension kept, and the picture saved beside it renamed to match. */

@@ -15,6 +15,7 @@ import type {
   AccountSession,
   PrinterJob
 } from './account-api'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -234,12 +235,12 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
   } else if (printer.last_route === 'lan') {
     connIcon = 'wifi'
     connLabel = 'Wi-Fi'
-    connTitle = 'Control last reached it directly on its network'
+    connTitle = `${PRODUCT_FULL} last reached it directly on its network`
     connKind = 'lan'
   } else if (printer.last_route === 'ble') {
     connIcon = 'bluetooth'
     connLabel = 'Bluetooth'
-    connTitle = 'Control last reached it over Bluetooth'
+    connTitle = `${PRODUCT_FULL} last reached it over Bluetooth`
     connKind = 'ble'
   }
 
@@ -400,8 +401,8 @@ export function mapActivityToSpool (
 /* ---------------- Activity & Sign-ins (E04-SPEC 3.5 & 3.7) ---------------- */
 
 const CLIENTS: Record<string, string> = {
-  control: 'Muon3D Control',
-  fluidd: 'Muon3D Control',
+  control: `${PRODUCT_FULL}`,
+  fluidd: `${PRODUCT_FULL}`,
   slicer: 'the slicer',
   library: 'the Library',
   models: 'the Library',

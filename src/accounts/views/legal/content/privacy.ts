@@ -1,4 +1,5 @@
 import { DRAFT_SECTION, type LegalDoc } from './types'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 const privacy: LegalDoc = {
   title: 'Privacy notice',
@@ -11,7 +12,7 @@ const privacy: LegalDoc = {
     {
       id: 'who-we-are',
       heading: '1. Who we are',
-      paragraphs: ['MUON3D makes the M1 printer and runs Muon Control, the Library, the slicer and the Muon app. This notice explains what we collect when you use them, why we collect it, and the choices you have.']
+      paragraphs: [`MUON3D makes the M1 printer and runs ${PRODUCT_FULL}, the Library, the slicer and the Muon app. This notice explains what we collect when you use them, why we collect it, and the choices you have.`]
     },
     {
       id: 'what-we-collect',
@@ -19,7 +20,7 @@ const privacy: LegalDoc = {
       paragraphs: ['We keep as little as we can. What we collect depends on what you use:'],
       list: [
         'Your account: your name, your email address and how you sign in (passkey, password or a provider such as Google).',
-        'Printers you add: their name, model, serial number and status, so Control can show them to you and to people you share them with.',
+        `Printers you add: their name, model, serial number and status, so ${PRODUCT_FULL} can show them to you and to people you share them with.`,
         'Reports you send: logs and a description, only when you choose to send one.'
       ]
     },

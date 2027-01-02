@@ -38,7 +38,7 @@ async function setupSheet (page: Page, patch: { phase?: string, code?: string, f
       page.setupDialog = true
     }
   })
-  await expect(page.getByTestId('ble-sheet')).toBeVisible()
+  await expect(page.getByTestId('ble-setup')).toBeVisible()
   await page.evaluate(async ({ p, fixture }) => {
     const page = (document.querySelector('.printers') as any).__vue__
     const find = (vm: any): any => vm.$options.name === 'BluetoothSetupDialog' ? vm : vm.$children.map(find).find(Boolean)
@@ -96,22 +96,22 @@ test.describe('setting a printer up over Bluetooth', () => {
   test('the Wi-Fi key has a full row even in a narrow sheet on desktop', async ({ page }) => {
     await openPrinters(page)
     await setupSheet(page, { phase: 'setup', fixture: 'state.02-network-phone-driver' })
-    const sheet = page.getByTestId('ble-sheet')
+    const sheet = page.getByTestId('ble-setup')
     await sheet.getByTestId('wifi-HomeWiFi').click()
     await checkPhoneField(page, sheet.getByTestId('wifi-key'), sheet.getByTestId('wifi-connect'))
   })
 
-  test('find and check is step 1 of 3, Wi-Fi step 2, set up step 3', async ({ page, isMobile }) => {
+  test('progress follows finding, checking, Wi-Fi and completion', async ({ page, isMobile }) => {
     await openPrinters(page)
     await setupSheet(page, {})
-    const sheet = page.getByTestId('ble-sheet')
+    const sheet = page.getByTestId('ble-setup')
     await expect(sheet).toBeVisible()
-    await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 1 of 3')
-    await expect(sheet.getByTestId('ble-sheet-dots').locator('i')).toHaveCount(3)
+    await expect(sheet.getByRole('progressbar', { name: 'Find' })).toBeVisible()
+    await expect(sheet.locator('.progress span')).toHaveCount(6)
 
     await setupSheet(page, { phase: 'compare', code: 'F6QTDH' })
-    await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 1 of 3')
-    await expect(sheet.getByTestId('ble-sas')).toHaveAttribute('aria-label', 'F 6 Q T D H')
+    await expect(sheet.getByRole('progressbar', { name: 'Yours' })).toBeVisible()
+    await expect(sheet.getByTestId('ble-sas')).toHaveAttribute('aria-label', 'Characters: F 6 Q T D H')
     if (isMobile) {
       // At its full width once it has opened: it grows into place.
       await expect.poll(async () => (await sheet.boundingBox())!.width).toBeGreaterThan(370)
@@ -119,12 +119,12 @@ test.describe('setting a printer up over Bluetooth', () => {
     await page.screenshot({ path: `test-results/ble-setup-code-${isMobile ? 'phone' : 'desktop'}.png` })
 
     await setupSheet(page, { phase: 'setup', fixture: 'state.01-new' })
-    await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 2 of 3')
+    await expect(sheet.getByRole('progressbar', { name: 'Wi-Fi' })).toBeVisible()
     await expect(sheet.getByTestId('setup-ble-steps')).toBeVisible()
     await page.screenshot({ path: `test-results/ble-setup-wifi-${isMobile ? 'phone' : 'desktop'}.png` })
 
     await setupSheet(page, { fixture: 'state.08-complete-with-skips' })
-    await expect(sheet.getByTestId('ble-sheet-step')).toHaveText('Step 3 of 3')
+    await expect(sheet.getByRole('progressbar', { name: 'Ready' })).toBeVisible()
     await page.screenshot({ path: `test-results/ble-setup-ready-${isMobile ? 'phone' : 'desktop'}.png` })
   })
 })

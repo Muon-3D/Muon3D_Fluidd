@@ -31,7 +31,7 @@
     <template v-if="screen === 'done'">
       <p class="auth-text">
         Approved on your {{ offer.device }}{{ approvedTime ? ' at ' + approvedTime : '' }}.
-        Signing you in to {{ client === 'Control' ? 'Muon Control' : client }}{{ offer.browser ? ' from ' + offer.browser : '' }}.
+        Signing you in to {{ client }}{{ offer.browser ? ' from ' + offer.browser : '' }}.
       </p>
       <AuthButton
         :disabled="finished"

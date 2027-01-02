@@ -1,5 +1,5 @@
 import type { EditorTextSize, SaveAndRestart } from '@/services/settings/editor'
-import type { ConsoleConfig } from '@/services/console/settings'
+import type { ConsoleConfig } from '@/services/console/config'
 import type { AppTablePartialHeader } from '@/types/tableheaders'
 import type { FileFilterType } from '../files/types'
 

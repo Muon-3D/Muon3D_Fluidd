@@ -49,9 +49,9 @@ it.each([
   await trigger.trigger('keydown', { key: 'ArrowDown', keyCode: 40 })
   const menu = shell.get('[data-tid="suite-menu"]')
   const links = menu.findAll('a')
-  const expected = ['Control', 'Discover', 'Design', 'Slicer', 'Phone app', 'Store', ...more]
+  const expected = ['Print', 'Discover', 'Design', 'Slicer', 'Phone app', 'Store', ...more]
   expect(links.wrappers.map(link => link.get('.suite-menu__name').text())).toEqual(expected)
-  expect(links.wrappers.map(link => link.attributes('data-tid'))).toEqual(expected.map(name => 'suite-item-' + (name === 'Phone app' ? 'app' : name.toLowerCase())))
+  expect(links.wrappers.map(link => link.attributes('data-tid'))).toEqual(expected.map(name => 'suite-item-' + (name === 'Phone app' ? 'app' : name === 'Print' ? 'control' : name.toLowerCase())))
   expect(shell.findAll('[data-tid="suite-selector"]')).toHaveLength(1)
   expect(links.wrappers.every(link => link.attributes('href')!.startsWith('https://'))).toBe(true)
   expect(document.activeElement).toBe(links.at(0).element)

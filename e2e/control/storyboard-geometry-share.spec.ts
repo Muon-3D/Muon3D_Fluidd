@@ -267,7 +267,7 @@ test.describe('Share printers, signed out: the account-needed sheet (2.2)', () =
     near(share.y - cloud.y, 67, 'reasons are one 36 px icon row and 14 px apart')
     boxNear(await within(panel, page.getByTestId('account-needed-why-cloud').locator('.sacct__icon')), { x: 28, w: 36, h: 36 }, 'reason icon')
     near((await within(panel, page.getByTestId('account-needed-why-cloud').locator('strong'))).x, 76, 'reason text left')
-    await expect(page.getByTestId('account-needed-foot')).toHaveText('Everything else in Control works without an account.')
+    await expect(page.getByTestId('account-needed-foot')).toHaveText('Everything else in Muon3D Print works without an account.')
     const foot = await at('account-needed-foot')
     near(foot.x, 28, 'footnote left')
     // The reasons wrap on a 390 px phone, so the footnote's offset is the storyboard's only at its width.

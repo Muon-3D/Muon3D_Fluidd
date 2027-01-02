@@ -1,71 +1,74 @@
 <template>
   <!-- Set up, and nobody has pressed the printer's knob since it was new: it opens with the first press. -->
-  <setup-step-card
-    :flat="flat"
-    :eyebrow="eyebrow"
-    :title="$t('app.muon.setup.press.title', { name }).toString()"
-    :sub="$t('app.muon.setup.press.sub', { name }).toString()"
-    data-tid="setup-press"
+  <setup-frame
+    view="knob"
+    screen="press"
+    arrow="press"
+    :step="5"
+    :closable="closable"
+    :close-tid="closeTid"
+    tid="setup-press"
+    @close="$emit('close')"
   >
-    <setup-screen-picture
-      press
-      :label="$t('app.muon.setup.press.picture').toString()"
-    />
-    <p
-      v-if="watched"
-      class="setup-press__line"
-      role="status"
-      data-tid="setup-press-waiting"
-    >
-      <v-progress-circular
-        indeterminate
-        size="14"
-        width="2"
-      />
-      {{ $t('app.muon.setup.press.waiting') }}
-    </p>
-    <p class="setup-press__line">
-      {{ $t('app.muon.setup.press.dark') }}
-    </p>
-    <p
-      v-if="late"
-      class="setup-press__line"
-      data-tid="setup-press-late"
-    >
-      {{ $t('app.muon.setup.press.late', { name }) }}
-    </p>
+    <template #title>
+      {{ $t('app.muon.stage.press.title', { name }) }}
+    </template>
+    <template #sub>
+      {{ $t('app.muon.stage.press.sub') }}
+    </template>
+    <template #body>
+      <div class="note">
+        {{ $t('app.muon.stage.extra.press', { name }) }}
+      </div>
+      <div
+        v-if="watched"
+        class="note"
+        role="status"
+        data-tid="setup-press-waiting"
+      >
+        <v-progress-circular
+          indeterminate
+          size="14"
+          width="2"
+        />
+        {{ $t('app.muon.stage.press.waiting') }}
+      </div>
+      <div
+        v-if="late"
+        class="note"
+        data-tid="setup-press-late"
+      >
+        {{ $t('app.muon.stage.press.late') }}
+      </div>
+    </template>
     <template
       v-if="!watched"
-      #footer
+      #main
     >
-      <app-btn
-        color="primary"
+      <button
         data-tid="setup-press-done"
         @click="$emit('pressed')"
       >
-        {{ $t('app.muon.setup.press.done') }}
-      </app-btn>
+        {{ $t('app.muon.stage.press.done') }}
+      </button>
     </template>
-  </setup-step-card>
+  </setup-frame>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import SetupStepCard from './SetupStepCard.vue'
+import SetupFrame from './SetupFrame.vue'
 
 /** After this long without a press the card says what else to try. */
 const LATE_AFTER_MS = 30000
 
-@Component({ components: { SetupStepCard, SetupScreenPicture: () => import('./SetupScreenPicture.vue') } })
+@Component({ components: { SetupFrame } })
 export default class SetupPressCard extends Vue {
   @Prop({ type: String, required: true })
   readonly name!: string
 
-  @Prop({ type: String, default: '' })
-  readonly eyebrow!: string
-
-  @Prop({ type: Boolean })
-  readonly flat!: boolean
+  @Prop({ type: Boolean, default: true }) readonly closable!: boolean
+  @Prop(String) readonly closeTid?: string
 
   /** The page hears of the press by itself. Not over Bluetooth, which ends with the set-up: then the person says so. */
   @Prop({ type: Boolean, default: true })
@@ -83,7 +86,3 @@ export default class SetupPressCard extends Vue {
   }
 }
 </script>
-
-<style lang="scss" scoped>
-.setup-press__line { margin: 0 0 8px; color: var(--m3d-text-muted); font-size: var(--m3d-text-sm); }
-</style>

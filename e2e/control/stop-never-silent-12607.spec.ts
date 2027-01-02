@@ -253,7 +253,7 @@ test.describe('two printers: only the one it was pressed for', () => {
   /** So many over the sockets there, the page's own and the stop's, and still so many when the press is over: never confirmed. */
   const exactly = async (page: Page, printer: Awaited<ReturnType<typeof usePrinter>>, sent: number, toWalnut: string[]) => {
     await expect.poll(() => overSocket(printer)).toBe(sent)
-    await expect(notice(page)).toContainText('Control has given up on this stop', { timeout: 9000 })
+    await expect(notice(page)).toContainText('Muon3D Print has given up on this stop', { timeout: 9000 })
     expect(overSocket(printer), 'when the press is over').toBe(sent)
     await expect(notice(page)).toContainText(/not confirmed/i)
     const said = await page.evaluate(() => (window as any).__said as string[])

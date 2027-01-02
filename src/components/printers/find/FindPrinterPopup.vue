@@ -43,7 +43,7 @@
         v-if="$vuetify.breakpoint.xsOnly"
         class="find__intro"
       >
-        Control looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.
+        {{ product }} looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.
       </p>
 
       <div
@@ -165,6 +165,7 @@ import { APP_LANDING_URL } from '@/services/suite/app-links'
 import { HELP_URL } from '@/accounts/services/links'
 import FindChecks from './FindChecks.vue'
 import { bluetoothAction, findPhase, findStatus, type FindPhase } from './find-state'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 export interface FindFound {
   key: string;
@@ -183,6 +184,8 @@ const SETTLE_MS = 1500
  */
 @Component({ components: { FindChecks, FrameIcon } })
 export default class FindPrinterPopup extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ type: Boolean })
   readonly value?: boolean
 

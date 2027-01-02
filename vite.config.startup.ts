@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { liteViews } from './src/components/muon-setup/lite'
 import type { Plugin } from 'vite'
 import type { OutputBundle, OutputChunk } from 'rollup'
 
@@ -383,8 +386,40 @@ function filesOf (bundle: OutputBundle, module: string): string[] {
 }
 
 const vitePluginStartup = (): Plugin => {
+  const printer = process.env.PRINTER_ZIP_VERIFY === '1'
   return {
     name: 'muon-startup',
+    config () {
+      // The page opened via the printer's code has two independent CSS backgrounds.
+      const alias = printer
+        ? ['find', 'hot'].map(view => ({
+            find: `../assets/m1/${view}.avif`,
+            replacement: resolve(__dirname, `src/assets/setup/lite-${view === 'hot' ? 'knob' : 'find'}.avif?no-inline`)
+          }))
+        : []
+      return { define: { 'import.meta.env.PRINTER_ZIP': printer }, resolve: { alias } }
+    },
+    // Vite can emit URLs in an eager glob even when it discards the importing chunk.
+    load (id) {
+      if (id.endsWith('/muon-setup/setup-media.ts')) {
+        if (!printer) {
+          return `export const urls = import.meta.glob(['/src/assets/setup/*.{avif,mp4}', '!/src/assets/setup/lite-*'], {
+            eager: true, query: '?url', import: 'default'
+          })`
+        }
+        return `export const urls = import.meta.glob('/src/assets/setup/lite-*.avif', {
+          eager: true, query: '?url&no-inline', import: 'default'
+        })`
+      }
+      if (printer && id.endsWith('/assets/setup/meta.json')) {
+        const { still } = JSON.parse(readFileSync(id, 'utf8'))
+        const entries = [...new Set(Object.values(liteViews))].map(view => {
+          const { quad, knob, box, ring, hidden } = still[view]
+          return [view, { quad, knob, box, ...(view === 'join' && { ring, hidden }) }]
+        })
+        return JSON.stringify({ still: Object.fromEntries(entries) })
+      }
+    },
     apply: 'build',
     transformIndexHtml: {
       order: 'post',

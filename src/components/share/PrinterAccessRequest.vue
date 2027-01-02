@@ -19,7 +19,7 @@
       target="_blank"
       rel="noopener noreferrer"
       data-tid="request-in-control"
-    >Request access in Muon Control</a>
+    >Request access in {{ product }}</a>
     <button
       v-else-if="printerId && state !== 'allowed' && state !== 'refused'"
       type="button"
@@ -41,6 +41,7 @@ import type { JoinApproval } from '@/services/account/api'
 import { onAccountCleared } from '@/services/muon-cloud/account-events'
 import { cloudSessionAllowed, controlUrl } from '@/services/muon-cloud/api'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
+import { PRODUCT_FULL } from '@/services/suite/product-name'
 
 interface AccessRequest {
   id: string;
@@ -77,7 +78,7 @@ function forbiddenReason (e: { message?: string, body?: Record<string, unknown> 
     return 'Verify your email address before requesting access.'
   }
   if (said.includes('ask for access from the app or the browser')) {
-    return 'Sign in to Muon3D Control in a browser to request access.'
+    return `Sign in to ${PRODUCT_FULL} in a browser to request access.`
   }
   return null
 }
@@ -93,6 +94,8 @@ function errorMessage (error: unknown, checking: boolean) {
 
 @Component({})
 export default class PrinterAccessRequest extends Vue {
+  readonly product = PRODUCT_FULL
+
   @Prop({ default: null }) readonly printerId!: string | null
 
   get request (): AccessRequest | undefined {

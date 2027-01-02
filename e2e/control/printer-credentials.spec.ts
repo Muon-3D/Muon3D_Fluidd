@@ -36,7 +36,7 @@ for (const secure of [false, true]) {
     await expect(login.locator('input[type=password]')).toHaveCount(secure ? 1 : 0)
     await expect(login.locator('input[autocomplete=username]')).toHaveCount(secure ? 1 : 0)
     await expect(login.locator('button[type=submit]')).toHaveCount(secure ? 1 : 0)
-    if (!secure) await expect(login).toContainText('Open Control over HTTPS to sign in to this printer.')
+    if (!secure) await expect(login).toContainText('Open Muon3D Print over HTTPS to sign in to this printer.')
   })
 
   test(`${label} Add printer keeps open printers usable and gates keys`, async ({ page, baseURL }) => {
@@ -52,7 +52,7 @@ for (const secure of [false, true]) {
       await dialog.getByRole('button', { name: brand }).click()
       await expect(dialog.locator('input[type=password]')).toHaveCount(secure ? 1 : 0)
       await expect(dialog.getByRole('checkbox', { name: 'Remember on this device' })).toHaveCount(secure ? 1 : 0)
-      await expect(dialog.getByText('Open Control over HTTPS to use a printer key.')).toHaveCount(secure ? 0 : 1)
+      await expect(dialog.getByText('Open Muon3D Print over HTTPS to use a printer key.')).toHaveCount(secure ? 0 : 1)
       await expect(dialog.getByRole('button', { name: 'Ask OctoPrint for a key' })).toHaveCount(secure && brand === 'OctoPrint' ? 1 : 0)
     }
     let identified = false

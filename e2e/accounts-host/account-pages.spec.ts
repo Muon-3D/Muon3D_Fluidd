@@ -65,7 +65,7 @@ function seedAccount (state: AccountsFake, overrides: { passkeys?: boolean, pass
   ]
 
   state.connectedApps = [
-    { client_id: 'fluidd', name: 'Muon3D Control', scopes: ['printers:read'], first_party: true, approved_at: NOW - 86_400 * 100 },
+    { client_id: 'fluidd', name: 'Muon3D Fluidd', scopes: ['printers:read'], first_party: true, approved_at: NOW - 86_400 * 100 },
     { client_id: 'slicer', name: 'Muon3D Slicer', scopes: ['printers:read'], approved_at: NOW - 86_400 * 100 },
     ...(withApps
       ? [
@@ -193,7 +193,7 @@ forEachTheme(theme => {
   test(`6.1 Overview: an account with no printing activity says what to expect (${theme})`, async ({ page }) => {
     await openAccount(page, '/account', state => { state.activity = null })
     await expect(page.locator('[data-tid="overview-spool"]')).toContainText('Activity appears as your printers report it')
-    await expect(page.locator('[data-tid="overview-spool"]')).toContainText("Control sends each day's printing time")
+    await expect(page.locator('[data-tid="overview-spool"]')).toContainText("Muon3D Print sends each day's printing time")
   })
 
   test(`6.1″ & 6.5 Printers switches between list and cards view and opens Sharing sheet (${theme})`, async ({ page }, info) => {
@@ -248,7 +248,7 @@ forEachTheme(theme => {
 
   test(`6.4a & 6.4b Connected apps hides first-party Muon3D apps and shows empty state after disconnect (${theme})`, async ({ page }, info) => {
     await openAccount(page, '/account/apps')
-    await expect(page.getByText('Muon3D Control')).toHaveCount(0)
+    await expect(page.getByText('Muon3D Fluidd')).toHaveCount(0)
     await expect(page.getByText('Muon3D Slicer')).toHaveCount(0)
     await expect(page.getByText('Home Assistant')).toBeVisible()
     await attachShot(page, info, `account-apps-${theme}`)
@@ -518,7 +518,7 @@ forEachTheme(() => {
     const menu = page.locator('[data-tid="suite-menu"]')
     await expect(menu.getByRole('menuitem').first()).toBeFocused()
     await expect(menu.getByRole('menuitem')).toHaveCount(6)
-    await expect(menu.locator('.suite-menu__name')).toHaveText(['Control', 'Discover', 'Design', 'Slicer', 'Phone app', 'Store'])
+    await expect(menu.locator('.suite-menu__name')).toHaveText(['Print', 'Discover', 'Design', 'Slicer', 'Phone app', 'Store'])
     await page.keyboard.press('Escape')
     await expect(selector).toBeFocused()
     const banner = page.getByRole('button', { name: 'Change profile banner' })
