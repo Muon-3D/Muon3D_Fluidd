@@ -285,6 +285,27 @@ test('an active question outside main brings the stop before the next frame', as
   open()
 })
 
+test('Network, opened from the rail while the page connects, brings the stop; a hint does not', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'The rail is the desktop\'s')
+  const { hold } = await servedByNewPrinter(page, mallow(true))
+  const open = hold()
+  await page.goto(HOTSPOT)
+  await ready(page)
+  await expect(page.getByTestId('connection-try-again')).toBeVisible()
+  await expect(page.getByTestId('header-stop')).toBeHidden()
+  await page.evaluate(() => {
+    const hint = document.createElement('div')
+    hint.className = 'v-tooltip__content menuable__content__active'
+    document.querySelector('.v-application')!.append(hint)
+  })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(page.getByTestId('header-stop')).toBeHidden()
+  await page.getByTestId('rail-route').click()
+  await expect(page.getByTestId('network-quick')).toBeVisible()
+  await expect(headerStop(page)).toBeVisible({ timeout: 500 })
+  open()
+})
+
 for (const why of ['help', 'reason', 'offline', 'refusal', 'unreachable', 'approval'] as const) {
   test(`the stop appears with ${why} during the first connection`, async ({ page }) => {
     const { hold } = await servedByNewPrinter(page, mallow(true))
@@ -631,15 +652,13 @@ test('the HTTPS login names the stop target with two saved printers', async ({ p
   await page.goto(WEB + '/mallow-8a7f')
   await ready(page)
   await expect(page.getByTestId('overview-page')).toBeVisible()
-  await page.evaluate(async () => {
-    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
-    await store.dispatch('auth/logout')
-  })
-  // KAN-15647: a sign-out now and then leaves the page standing. This test is about the sign-in page's header.
+  // From here on the printer asks for a sign-in. One that needs none lets the person straight back in.
+  await page.route(`https://${PRINTER.secure}/access/**`, route => route.fulfill({ status: 401, json: {}, headers: { 'access-control-allow-origin': '*' } }))
+  // An opening that is still under way can sign in after the first sign-out.
   await expect(async () => {
     await page.evaluate(async () => {
-      const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
-      if (router.currentRoute.path !== '/login') await router.push('/login').catch(() => {})
+      const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+      await store.dispatch('auth/logout')
     })
     await expect(page.locator('.login-card input[type=password]')).toBeVisible({ timeout: 2000 })
   }).toPass({ timeout: 15_000 })

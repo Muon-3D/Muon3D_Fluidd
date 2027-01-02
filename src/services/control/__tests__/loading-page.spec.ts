@@ -131,6 +131,17 @@ describe('choices during a printer load', () => {
     expect(stopHidden.value).toBe(false)
   })
 
+  it('notices a menu opening outside main, and no hint', async () => {
+    const { root } = await loading()
+    const box = root.appendChild(document.createElement('div'))
+    box.className = 'v-tooltip__content menuable__content__active'
+    await Promise.resolve()
+    expect(stopHidden.value).toBe(true)
+    box.className = 'v-menu__content menuable__content__active'
+    await Promise.resolve()
+    expect(stopHidden.value).toBe(false)
+  })
+
   it.each([
     ['<section hidden><button>Go</button></section>', 'hidden'],
     ['<input disabled>', 'disabled'],

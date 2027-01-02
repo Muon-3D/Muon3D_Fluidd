@@ -68,7 +68,8 @@ function watchQuestions (app: Shell) {
       const main = root.querySelector('.muon-main')
       if (!main) return
       const check = () => {
-        if (root.querySelector('.v-dialog__content--active') ||
+        // A dialog, or a menu the person opened; a hint that shows on pointing is neither.
+        if (root.querySelector('.v-dialog__content--active, .menuable__content__active:not(.v-tooltip__content)') ||
           Array.from(main.querySelectorAll('button, a[href], input, [role=button]')).some(pressable)) showStop()
       }
       observer = new MutationObserver(check)
