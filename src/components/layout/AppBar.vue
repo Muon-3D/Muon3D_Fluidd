@@ -54,7 +54,10 @@
       </button>
     </template>
 
-    <div class="app-header__end">
+    <div
+      class="app-header__end"
+      @touchstart.self.prevent
+    >
       <div
         v-if="phone"
         class="app-header__actions"

@@ -1,8 +1,23 @@
+import type VueRouter from 'vue-router'
+
 const KEY = 'muon.setup.opening'
 // main.ts can replace / with the printer's slug before App mounts.
 const entry = typeof window === 'undefined' ? '' : window.location.href
 
-export function leaveSetup (page: string, go: () => void) {
+let pending: { page: string } | null = null
+
+export const routedFromSetup = (slug: string) => pending?.page === `/${slug}`
+
+export function leaveSetup (page: string, go: () => void): void
+export function leaveSetup (page: string, go: VueRouter, method?: 'push' | 'replace'): Promise<unknown>
+export function leaveSetup (page: string, go: VueRouter | (() => void), method: 'push' | 'replace' = 'push'): void | Promise<unknown> {
+  if (typeof go !== 'function') {
+    const visit = { page }
+    pending = visit
+    return go[method](page).finally(() => {
+      if (pending === visit) pending = null
+    })
+  }
   try {
     sessionStorage.setItem(KEY, page)
   } catch { /* Navigation still works without storage. */ }

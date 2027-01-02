@@ -1,6 +1,6 @@
 import { onScopeDispose, ref, watch } from 'vue'
-import { printerOnPage, printerPagesState, unsavedFor } from '@/services/printer-pages'
-import { takeSetupPage } from '@/services/muon-setup/page-from-setup'
+import { nameOnPage, printerOnPage, printerPagesState, unsavedFor } from '@/services/printer-pages'
+import { routedFromSetup, takeSetupPage } from '@/services/muon-setup/page-from-setup'
 
 const WAIT_MS = 20_000
 export const stopHidden = ref(false)
@@ -17,7 +17,8 @@ function identity (slug: string) {
   try {
     const target = printerOnPage(slug)
     if (target) names.push(target.slug)
-    if (target?.kind === 'local' && target.instance.name) names.push(target.instance.name)
+    const name = target?.kind === 'local' ? target.instance.name : nameOnPage(slug)
+    if (name) names.push(name)
     const id = target?.kind === 'local'
       ? target.instance.endpointId
       : target?.kind === 'cloud' ? target.printerId : unsavedFor(slug)?.id
@@ -29,7 +30,7 @@ function identity (slug: string) {
 
 export function watchLoadingPage (page: () => { slug?: string, setup: boolean, loading: boolean }) {
   const names = new Set<string>()
-  let id: string | undefined
+  const ids = new Set<string>()
   let known = false
   let fromSetup = takeSetupPage()
   let deadline = 0
@@ -42,25 +43,24 @@ export function watchLoadingPage (page: () => { slug?: string, setup: boolean, l
   watch(() => {
     const current = page()
     return { ...current, printer: current.slug && identity(current.slug) }
-  }, ({ printer, loading }, previous) => {
-    if (!printer) return
-    // A replacement may have no identity yet. Only a different known printer gets a new wait.
-    const different = id && printer.id
-      ? id !== printer.id
-      : known && printer.known && !printer.names.some(name => names.has(name))
+  }, ({ slug, printer, loading }, previous) => {
+    if (!slug || !printer) return
+    // Only navigation starts another wait. Discovery can add names and ids at any time.
+    const different = slug !== previous?.slug && known && printer.known &&
+      !printer.names.some(name => names.has(name)) && !(printer.id && ids.has(printer.id))
+    const hide = loading && !fromSetup && !previous?.setup && !routedFromSetup(slug)
     if (!names.size || different) {
       names.clear()
-      id = undefined
-      known = false
+      ids.clear()
       clearTimeout(timer)
       deadline = Date.now() + WAIT_MS
-      stopHidden.value = loading && !fromSetup && !previous?.setup
-      if (stopHidden.value) timer = setTimeout(showStop, WAIT_MS)
+      stopHidden.value = hide
+      if (hide) timer = setTimeout(showStop, WAIT_MS)
     }
     printer.names.forEach(name => names.add(name))
-    id ||= printer.id
-    known ||= printer.known
-    if (!loading || previous?.setup) showStop()
+    if (printer.id) ids.add(printer.id)
+    known = printer.known
+    if (!hide) showStop()
     fromSetup = false
     checkTime()
   }, { immediate: true })

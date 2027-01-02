@@ -117,7 +117,6 @@
 </template>
 
 <script lang="ts">
-import { showStop } from '@/services/control/loading-page'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import NearbyStop from '@/components/share/NearbyStop.vue'
@@ -157,13 +156,6 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
     if (beingOpened.token === 'refused') return `${this.printerName} asks for a sign-in`
     if (this.offline) return this.offlineText
     return this.state === 'unreachable' ? `Can't reach ${this.printerName}` : `Connecting to ${this.printerName}`
-  }
-
-  @Watch('offline', { immediate: true })
-  @Watch('refusal')
-  @Watch('$route.params.printer')
-  onLoading () {
-    if (this.refusal || this.offline) showStop()
   }
 
   get refusal () {

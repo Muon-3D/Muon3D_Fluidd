@@ -344,10 +344,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   created () {
     watchLoadingPage(() => {
+      if (this.routerReady && this.$route.name === 'Login') return { slug: activeSlug() ?? undefined, setup: false, loading: false }
       if (!this.routerReady || !this.printerFrame || this.foreignPrinterRoute) {
         return { setup: isSetupPage(this.$route.name), loading: false }
       }
-      const waiting = !this.deletionCloudView && (this.otherPrinterRoute || this.connection.screen === 'connecting')
+      const waiting = !this.deletionCloudView && this.otherPrinterRoute
       return { slug: this.$route.params.printer, setup: false, loading: stopState.phase === 'idle' && (this.blankedForLanguage || waiting) }
     })
 

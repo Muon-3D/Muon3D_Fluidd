@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
 import { listed, PRINTER } from '../connections/printer'
 import { HOTSPOT, MALLOW_ID, NewPrinter, SETUP, WEB, controlOnTheWeb, printerAnswersAt, servedByNewPrinter } from './new-printer-fake'
@@ -73,38 +74,42 @@ for (const dropped of [true, false]) {
   })
 }
 
-test('another printer opened from an open one has no stop in the header until its own page stands', async ({ page }) => {
-  const { printer } = await servedByNewPrinter(page, mallow(true))
-  const oak = { name: 'Oak', apiUrl: 'http://192.168.1.38', socketUrl: 'ws://192.168.1.38/websocket', active: false, endpointId: '0a1b2c3d'.repeat(8), mdnsHost: 'muon-oak-1a2b.local' }
+const oak = {
+  name: 'Oak Workshop West Assembly Room',
+  apiUrl: 'http://192.168.1.38',
+  socketUrl: 'ws://192.168.1.38/websocket',
+  active: false,
+  endpointId: '0a1b2c3d'.repeat(8),
+  mdnsHost: 'muon-oak-workshop-west-assembly-room-1a2b.local'
+}
+const oakPath = '/oak-workshop-west-assembly-room-1a2b'
+
+async function savedOak (page: Page, printer: NewPrinter) {
   const atOak = await printerAnswersAt(page, oak.apiUrl, printer, { via: 'lan', serves: false })
   await page.route(`${oak.apiUrl}/server/muon/identity`, route => route.fulfill({
-    json: { result: { name: 'Oak', display: 'Oak', derived_name: 'oak', suffix: '1a2b', endpoint_id: oak.endpointId, setup: 'complete' } },
+    json: { result: { name: oak.name, display: oak.name, derived_name: oakPath.slice(1, -5), suffix: '1a2b', endpoint_id: oak.endpointId, setup: 'complete' } },
     headers: { 'access-control-allow-origin': '*' }
   }))
   await page.addInitScript(saved => { localStorage.appInstances ??= JSON.stringify([saved]) }, oak)
+  return atOak
+}
+
+test('a switch shows the stop as soon as the connecting screen offers Try again', async ({ page }) => {
+  const { printer } = await servedByNewPrinter(page, mallow(true))
+  const atOak = await savedOak(page, printer)
   await page.goto(HOTSPOT)
   await ready(page)
   await expect(headerStop(page)).toBeVisible()
   const open = atOak.hold()
-  // Every frame of the opening: what stands, and whether the stop is in the header.
-  await page.evaluate(async () => {
-    const seen = (window as never as { __seen: string[] }).__seen = []
-    const look = () => {
-      const shown = (id: string) => !!document.querySelector(`[data-tid="${id}"]:not([inert])`)
-      const now = [location.pathname, shown('printer-opening') || shown('connection-connecting') ? 'loading' : 'page', shown('header-stop') ? 'stop' : 'no stop'].join(', ')
-      if (seen[seen.length - 1] !== now) seen.push(now)
-      requestAnimationFrame(look)
-    }
+  await page.evaluate(async path => {
     const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
-    await router.push('/oak-1a2b')
-    requestAnimationFrame(look)
-  })
-  await expect(page.getByTestId('connection-connecting')).toBeVisible()
-  await expect(headerStop(page)).toHaveCount(0)
+    await router.push(path)
+  }, oakPath)
+  await expect(page.getByTestId('connection-try-again')).toBeVisible()
+  await expect(headerStop(page)).toBeVisible({ timeout: 1000 })
   open()
-  await expect(headerStop(page)).toBeVisible()
   await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
-  await expect.poll(() => page.evaluate(() => (window as never as { __seen: string[] }).__seen)).toEqual(['/oak-1a2b, loading, no stop', '/oak-1a2b, page, stop'])
+  await expect(headerStop(page)).toBeVisible()
 })
 
 for (const finished of [true, false]) {
@@ -120,12 +125,13 @@ for (const finished of [true, false]) {
     open()
     await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
     await expect(headerStop(page)).toBeVisible()
-    // The next load of the same page is any other: a loading page, and the stop with the printer's page.
+    // A reload offers Try again from the first connecting screen too.
     open = hold()
     await page.reload()
     await ready(page)
     await expect(page.getByTestId('connection-connecting')).toBeVisible()
-    await expect(headerStop(page)).toHaveCount(0)
+    await expect(page.getByTestId('connection-try-again')).toBeVisible()
+    await expect(headerStop(page)).toBeVisible({ timeout: 1000 })
     open()
     await expect(headerStop(page)).toBeVisible()
     await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
@@ -172,7 +178,7 @@ declare global {
   interface Window { loadingTrace: Trace }
 }
 
-// Record from the first header frame. The slot is the real button's box on the same page before reload.
+// The real button's box just before switching printers.
 function watchHeader (slot: Slot) {
   const trace: Trace = window.loadingTrace = { faults: [], hidden: 0, visible: 0, pressed: 0, sends: [] }
   const controls = 'button, a[href], input, select, textarea, [role="button"], [tabindex="0"]'
@@ -183,12 +189,13 @@ function watchHeader (slot: Slot) {
   const frame = () => {
     requestAnimationFrame(frame)
     const bar = document.querySelector('.app-header')
-    if (!bar || !location.pathname.startsWith('/mallow-')) return
+    if (!bar || !location.pathname.startsWith('/oak-')) return
     trace.started ??= performance.now()
     const stop = bar.querySelector('[data-tid="header-stop"]')
     if (!stop) return fail('missing button')
     const box = stop.getBoundingClientRect()
     if (Math.abs(box.x - slot.x) > 1 || Math.abs(box.y - slot.y) > 1 || Math.abs(box.width - slot.width) > 1) fail('stop moved')
+    if (box.left < 0 || box.right > innerWidth) fail('stop outside viewport')
     const visible = getComputedStyle(stop).visibility === 'visible'
     if (visible) {
       trace.shown ??= performance.now()
@@ -198,6 +205,9 @@ function watchHeader (slot: Slot) {
       if (!stop.matches('[inert][aria-hidden="true"][tabindex="-1"]')) fail('hidden stop accessible')
       trace.hidden++
     }
+    const bell = bar.querySelector('[data-tid="notices-bell"]')?.getBoundingClientRect()
+    const account = bar.querySelector('[data-tid="account"]')?.getBoundingClientRect()
+    if (bell && account && bell.left < account.right && account.left < bell.right) fail('bell overlaps account')
     for (const control of bar.querySelectorAll(controls)) {
       if (stop.contains(control)) continue
       const r = control.getBoundingClientRect()
@@ -234,11 +244,12 @@ function watchHeader (slot: Slot) {
 }
 
 for (const width of [320, 390, 1280]) {
-  for (const why of ['connected', 'timeout', 'shortcut', ...(width === 1280 ? ['200% text'] : [])]) {
+  for (const why of ['connected', 'timeout', 'shortcut', '200% text']) {
     test(`empty stop space at ${width}px until ${why}`, async ({ page, isMobile, account }) => {
       test.skip(isMobile !== (width < 600), 'Match the device to the viewport')
       await page.setViewportSize({ width, height: 844 })
-      const { hold, printer } = await servedByNewPrinter(page, mallow(true))
+      const { printer } = await servedByNewPrinter(page, mallow(true))
+      await savedOak(page, printer)
       if (why === '200% text') {
         await page.addInitScript(() => {
           document.addEventListener('DOMContentLoaded', () => {
@@ -257,18 +268,12 @@ for (const width of [320, 390, 1280]) {
       await ready(page)
       const stop = page.getByTestId('header-stop')
       await expect(stop).toBeVisible()
+      await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
+      await expect(page.getByTestId('notices-bell')).toBeVisible()
       await page.evaluate(() => document.fonts.ready.then(() => {}))
       const slot = (await stop.boundingBox())!
-      if (why === '200% text') expect(slot.width).toBeGreaterThan(186)
-      const open = hold()
-      await page.addInitScript(watchHeader, slot)
-      await page.reload()
-      await ready(page)
-      const connecting = page.getByTestId('connection-connecting')
-      await expect(connecting).toBeVisible()
-      await expect(stop).toBeHidden()
+      if (why === '200% text' && !isMobile) expect(slot.width).toBeGreaterThan(186)
       if (why === 'timeout' || why === '200% text') {
-        // Keep the account bell present on both sides of the deadline, even with no printer connection.
         await page.evaluate(async account => {
           const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
           cloudState.account = account
@@ -276,6 +281,42 @@ for (const width of [320, 390, 1280]) {
         await expect(page.getByTestId('notices-bell')).toBeVisible()
         if (!isMobile) await expect(page.getByTestId('account')).toBeVisible()
       } else if (!isMobile) await expect(page.getByTestId('topbar-more')).toBeVisible()
+      await page.evaluate(watchHeader, slot)
+      // Pause only the opening identity read. The shortcut's independent requests still get real replies.
+      const release = await page.evaluateHandle(async ({ oak, path, bluetooth }) => {
+        const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
+        const { onStopPressed } = await import(/* @vite-ignore */ ['', 'src', 'services', 'print-start', 'interrupt.ts'].join('/'))
+        onStopPressed(() => { window.loadingTrace.pressed++ })
+        if (bluetooth) {
+          const { bluetoothWay } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'bluetooth-way.ts'].join('/'))
+          Object.assign(bluetoothWay, { phase: 'connecting', key: oak.endpointId })
+        }
+        let resume!: () => void
+        const held = new Promise<void>(resolve => { resume = resolve })
+        const original = window.fetch
+        window.fetch = async (url, init) => {
+          if (url !== oak.apiUrl + '/server/muon/identity') return original(url, init)
+          window.fetch = original
+          const response = await original(url, { ...init, signal: null })
+          await held
+          return response
+        }
+        await router.push(path)
+        return resume
+      }, { oak, path: oakPath, bluetooth: why === 'timeout' })
+      const opening = page.getByTestId('printer-opening')
+      await expect(opening).toBeVisible()
+      await expect(stop).toBeHidden()
+      if (why === 'timeout') await expect(page.getByTestId('printer-opening-bluetooth')).toBeVisible()
+      if (why === '200% text') {
+        await expect(page.getByTestId('printer-switch')).toContainText(oak.name)
+        expect(await page.locator('.printer-switch__name').evaluate(el => getComputedStyle(el).fontSize)).toBe('30px')
+        await expect(page.getByTestId('notices-bell')).toBeVisible()
+        if (isMobile) {
+          await expect(page.locator('.app-header').getByTestId('account')).toHaveCount(0)
+          await expect(page.getByTestId('quick-actions')).toBeVisible()
+        } else await expect(page.getByTestId('account')).toBeVisible()
+      }
       const stops = () => printer.asked.filter(a => a.path === '/printer/emergency_stop')
       const press = () => isMobile
         ? page.touchscreen.tap(slot.x + slot.width / 2, slot.y + slot.height / 2)
@@ -295,13 +336,16 @@ for (const width of [320, 390, 1280]) {
       await expect(stop).toBeHidden()
       expect(stops()).toHaveLength(0)
 
-      if (why === 'connected' || why === '200% text') open()
+      const finger = isMobile && why === '200% text' ? await page.context().newCDPSession(page) : null
+      if (finger) {
+        await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: slot.x + slot.width / 2, y: slot.y + slot.height / 2 }] })
+        await expect(stop).toBeHidden()
+      }
+      if (why === 'connected' || why === '200% text') await release.evaluate(resume => resume())
       if (why === 'shortcut') {
         await page.evaluate(async () => {
-          const { onStopPressed } = await import(/* @vite-ignore */ ['', 'src', 'services', 'print-start', 'interrupt.ts'].join('/'))
           const { stopRoutes } = await import(/* @vite-ignore */ ['', 'src', 'services', 'control', 'stop-ways.ts'].join('/'))
           const trace = window.loadingTrace
-          onStopPressed(() => { trace.pressed++ })
           const ways = stopRoutes.ways
           stopRoutes.ways = (target: unknown) => {
             // Count the initial dispatch. An id learned later can add a filtered set of extra ways.
@@ -324,9 +368,15 @@ for (const width of [320, 390, 1280]) {
       await expect(stop).toBeVisible({ timeout: 21_000 })
       await expect.poll(() => page.evaluate(() => window.loadingTrace.visible)).toBeGreaterThan(2)
       if (why === 'connected' || why === '200% text') {
-        await expect(connecting).toHaveCount(0)
+        if (finger) {
+          await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+          await finger.detach()
+        }
+        await expect(opening).toHaveCount(0)
+        await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
         await expect(page.getByTestId('notices-bell')).toBeVisible()
-      } else await expect(connecting).toBeVisible()
+        if (why === '200% text' && !isMobile) await expect(page.getByTestId('account')).toBeVisible()
+      } else await expect(opening).toBeVisible()
       if (why === 'timeout') {
         const elapsed = await page.evaluate(() => window.loadingTrace.shown! - window.loadingTrace.started!)
         expect(elapsed).toBeGreaterThan(19_000)
@@ -342,19 +392,20 @@ for (const width of [320, 390, 1280]) {
         await page.evaluate(async () => {
           const { default: router } = await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))
           const { printerPagesState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'printer-pages', 'index.ts'].join('/'))
-          const alias = 'mallow-renamed-8a7f'
+          const alias = 'oak-renamed-1a2b'
           printerPagesState.aliases = { ...printerPagesState.aliases, [alias]: router.currentRoute.params.printer }
           await router.replace('/' + alias)
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         })
-        await expect(connecting).toBeVisible()
+        await expect(opening).toBeVisible()
         await expect(stop).toBeVisible({ timeout: 1000 })
       }
       const trace = await page.evaluate(() => window.loadingTrace)
+      expect(trace.pressed).toBe(why === 'shortcut' ? 1 : 0)
       expect(trace.hidden).toBeGreaterThan(0)
       expect(trace.dialogTop).toBeGreaterThan(0)
       expect(trace.faults).toEqual([])
-      open()
+      if (why === 'timeout' || why === 'shortcut') await release.evaluate(resume => resume())
     })
   }
 }

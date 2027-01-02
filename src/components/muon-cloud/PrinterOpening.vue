@@ -4,8 +4,10 @@
     data-tid="printer-opening"
   >
     <no-way-line
+      :key="slug"
       :target="stopTarget"
       :name="short"
+      @shown="showStop"
     />
     <!-- The person's press on "Connect over Bluetooth", from the choice to the open printer: it stands above every other word. -->
     <template v-if="overBluetooth">
@@ -398,7 +400,7 @@
       </p>
       <!-- The search goes on; nobody has to wait for its end to choose the way that needs no network. -->
       <bluetooth-way
-        v-if="wanted && takesLong && !locked"
+        v-if="offerBluetooth"
         :want="wanted"
         data-tid="printer-opening-long"
         @done="onBluetooth"
@@ -502,7 +504,7 @@ export default class PrinterOpening extends Vue {
   }
 
   // Saved and unsaved printers can both change network. Keep the existing routing, retry, permission and consent decisions independent of this text.
-  get listingHelp (): { title: string, line: string, unreachable: boolean } | null {
+  get listingHelp (): { title: string, line: string } | null {
     if ((activationState.error && !this.plain) || this.noNetwork || this.plain?.reach === 'yes' || activationState.mismatch) return null
     const listed = printerOnPage(this.slug) ? null : unsavedFor(this.slug)
     const id = (listed?.id ?? this.wanted?.id)?.toLowerCase()
@@ -525,14 +527,13 @@ export default class PrinterOpening extends Vue {
       const idle = status?.state === 'standby' || status?.state === 'idle'
       const lastIdle = !status ? local?.idle : !!at && (!local || at > local.at ? idle : local.idle && (local.at > at || idle))
       const line = lastIdle ? [listingText('moved'), listingText('restartIdle')].join(' ') : listingText('moved')
-      return { title: listingText('title', this.short), line, unreachable: true }
+      return { title: listingText('title', this.short), line }
     }
     if (!listed) return null
     const failed = this.plain?.reach === 'no' || listingFailed(row)
-    const limit = listingLimit(id, access)
-    const title = limit ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
+    const title = listingLimit(id, access) ?? (access === null || !failed ? listingLabel(row, access) : listingText('title', listed.name.split(/\s*·\s*/)[0]))
     const hint = hotspotPossible(row.localAddrs) ? listingText('hotspot') : ''
-    return { title, line: [hint, listingText('help')].filter(Boolean).join(' '), unreachable: !!limit || failed }
+    return { title, line: [hint, listingText('help')].filter(Boolean).join(' ') }
   }
 
   get short (): string {
@@ -591,12 +592,17 @@ export default class PrinterOpening extends Vue {
     this.longTimer = this.spinning ? setTimeout(() => { this.takesLong = true }, PAGE_AFTER_MS) : null
   }
 
+  get offerBluetooth (): boolean {
+    return this.takesLong && !!this.wanted && !this.locked && mayBeKnown(this.wanted)
+  }
+
+  showStop = showStop
+
   get loading (): boolean {
     if (this.overBluetooth) return true
     if (this.unreadable) return false
     if (this.looking) return true
-    if (this.stands || this.offline) return false
-    return this.listingHelp ? !this.listingHelp.unreachable : this.presence !== 'reconnecting'
+    return this.spinning && !this.offline && !this.listingHelp && this.presence !== 'reconnecting' && !this.offerBluetooth
   }
 
   @Watch('loading', { immediate: true })
