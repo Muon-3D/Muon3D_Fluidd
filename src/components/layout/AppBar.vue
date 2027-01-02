@@ -1132,10 +1132,16 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // On the computer's bar the search and the printer's name give way, never the product's name (KAN-14819).
+  // On the computer's bar the search gives way first, never the product's name (KAN-14819).
   @media (min-width: 960px) {
-    .app-header:not(.app-header--phone) :deep(.suite-switcher) {
-      flex: none;
+    .app-header:not(.app-header--phone) {
+      :deep(.suite-switcher) {
+        flex: none;
+      }
+
+      .app-header__cmd {
+        flex-shrink: 100;
+      }
     }
   }
 

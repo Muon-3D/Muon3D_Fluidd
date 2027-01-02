@@ -195,6 +195,12 @@ for (const width of [960, 1024, 1280]) {
     await expect(name).toBeVisible()
     await page.evaluate(() => document.fonts.ready)
     expect(await name.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    // The printer's switch keeps its arrow clear of the search: the search is what gives way.
+    expect(await page.evaluate(() => {
+      const search = document.querySelector('[data-tid="command-bar-open"]')!.getBoundingClientRect()
+      const parts = [...document.querySelectorAll('.app-header [data-tid="printer-switch"], .app-header [data-tid="printer-switch"] *')]
+      return Math.max(...parts.map(el => el.getBoundingClientRect().right)) - search.left
+    })).toBeLessThanOrEqual(0)
   })
 }
 
