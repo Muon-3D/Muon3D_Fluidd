@@ -9,6 +9,7 @@
     @keydown.esc="escape"
   >
     <div
+      v-setup-page="open"
       class="ble-setup setup-shell"
       data-tid="ble-setup"
       role="dialog"
@@ -183,6 +184,7 @@
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import '@/components/muon-setup/stage-words'
 import { DOUBLE_CLICK_MS } from '@/services/control/card-stop'
+import { setupPage } from '@/components/muon-setup/setup-page'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import type { View } from '@/components/muon-setup/stage'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
@@ -209,6 +211,7 @@ const SLOW_AFTER_MS = 15000
 
 @Component<BluetoothSetupDialog>({
   provide () { return { setupWarning: this.warning } },
+  directives: { setupPage },
   components: { SetupFrame, SetupGateCard, SetupOwnWifi, SetupStop, SetupWifiSteps }
 })
 export default class BluetoothSetupDialog extends Vue {
@@ -755,12 +758,10 @@ export default class BluetoothSetupDialog extends Vue {
 .ble-setup {
   position: fixed;
   overflow: auto;
-  overscroll-behavior: contain;
-  background: var(--m3d-bg, #07090a);
   color: var(--m3d-text);
   overflow-wrap: anywhere;
 }
-.walk { display: flex; flex-direction: column; flex: 1 0 280px; min-height: 0; }
+.walk { display: flex; flex-direction: column; color: #f4f6f6; flex: 1 0 0; min-height: 0; }
 .setup-stop { box-sizing: border-box; width: min(100%, 680px); margin: 0 auto; padding: 16px; }
 .setup-stop { position: relative; display: flex; z-index: 2; background: var(--m3d-surface); }
 </style>

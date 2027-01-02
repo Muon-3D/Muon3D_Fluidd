@@ -61,8 +61,4 @@ export default class SetupMoving extends Vue {
 
   p { flex: 1 1 240px; margin: 0; }
 }
-@media (max-height: 460px) and (orientation: landscape) {
-  p { display: flex; flex-direction: column; }
-  span { order: -1; }
-}
 </style>

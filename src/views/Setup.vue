@@ -1,5 +1,8 @@
 <template>
-  <div class="muon-setup setup-shell">
+  <div
+    v-setup-page
+    class="muon-setup setup-shell"
+  >
     <header class="muon-setup__header">
       <label
         v-if="languages.length > 1"
@@ -159,6 +162,7 @@ import { screenFor, type ScreenId } from '@/services/muon-setup/screen'
 import { setupState } from '@/services/muon-setup/state'
 import type { SetupOptions, SetupState } from '@/services/muon-setup/types'
 import '@/components/muon-setup/stage-words'
+import { setupPage } from '@/components/muon-setup/setup-page'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import SetupStop from '@/components/muon-setup/SetupStop.vue'
 import { OPENS_WITHIN_MS, SetupVisit, frontPage, mayBeMoving, moveToNormalPage, openOwnPage, ownPage, readUntilAnswered, type SetupPrinter, type SetupVisitIs } from '@/services/muon-setup/arrival'
@@ -174,6 +178,7 @@ const S0_HINT_AFTER_MS = 10000
 
 @Component<Setup>({
   provide () { return { setupWarning: this.warning } },
+  directives: { setupPage },
   components: { SetupFrame, SetupStop, SetupWifiSteps },
   metaInfo () {
     return {

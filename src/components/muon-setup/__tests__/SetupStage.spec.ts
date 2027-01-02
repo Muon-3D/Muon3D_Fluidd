@@ -140,6 +140,67 @@ describe('set-up stage', () => {
   })
 })
 
+it.each(['ended', 'press'])('keeps the paused film through a slow decode and a paint on %s', async end => {
+  stage = show('joined')
+  await go('name')
+  const camera = stage.get('.camera')
+  const still = stage.get('img')
+  let release!: () => void
+  const decode = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
+  Object.defineProperty(still.element, 'decode', { value: decode })
+  if (end === 'ended') await camera.trigger('ended')
+  else stage.vm.skip()
+  expect(pause).toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1600)
+  expect(decode).toHaveBeenCalledOnce()
+  expect(stage.get('.camera').element).toBe(camera.element)
+  expect(camera.classes()).not.toContain('concealed')
+  release()
+  await vi.advanceTimersByTimeAsync(16)
+  expect(still.classes()).not.toContain('concealed')
+  expect(stage.get('.camera').element).toBe(camera.element)
+  await vi.advanceTimersByTimeAsync(16)
+  expect(stage.get('.camera').attributes('src')).toMatch(/name-account\.mp4$/)
+  expect(stage.get('.camera').classes()).toContain('concealed')
+})
+
+it('ignores a late decode after another film starts', async () => {
+  stage = show('joined')
+  await go('name')
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  Object.defineProperty(stage.get('img').element, 'decode', { value: () => slow })
+  stage.vm.skip()
+  await go('account')
+  release()
+  await vi.advanceTimersByTimeAsync(50)
+  expect(stage.get('.camera').attributes('src')).toMatch(/name-account\.mp4$/)
+  expect(stage.get('.camera').classes()).not.toContain('concealed')
+  expect(stage.get('img').classes()).toContain('concealed')
+})
+
+it('can still settle if the browser rejects decode', async () => {
+  stage = show('name')
+  await go('account')
+  Object.defineProperty(stage.get('img').element, 'decode', { value: () => Promise.reject(new Error()) })
+  await stage.get('.camera').trigger('ended')
+  await Vue.nextTick()
+  expect(stage.get('img').classes()).not.toContain('concealed')
+})
+
+it('never requests the joining film from a zero-size key picture', async () => {
+  stage = show('pass')
+  expect(stage.find('video').exists()).toBe(false)
+  await stage.setData({ width: 390, height: 300 })
+  await stage.setProps({ panel: 280 })
+  expect(stage.vm.box.size).toBe(0)
+  await stage.setProps({ view: 'join', panel: 125 })
+  await Vue.nextTick()
+  expect(stage.vm.box.size).toBeGreaterThan(0)
+  expect(stage.get('video').attributes('src')).toMatch(/join-joined\.mp4$/)
+  expect(play).not.toHaveBeenCalled()
+})
+
 it('uses only the six still cameras without video on the printer', async () => {
   vi.stubEnv('PRINTER_ZIP', '1')
   stage = show()

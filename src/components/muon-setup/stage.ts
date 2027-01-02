@@ -45,12 +45,13 @@ interface Layout {
   width: number
   height: number
   panel: number
+  beside?: boolean
   light?: boolean
   ring?: boolean
   characters?: boolean
 }
 
-export function stageBox (view: View, { width, height, panel, light, ring, characters }: Layout): Box {
+export function stageBox (view: View, { width, height, panel, light, ring, characters, beside }: Layout): Box {
   const desktop = width >= 900 && width > height
   const scale = Math.min(width / 1440, height / 900, 1.25)
   const top = height < 700 ? 66 : 86
@@ -61,6 +62,11 @@ export function stageBox (view: View, { width, height, panel, light, ring, chara
   if (view === 'code' || view === 'knob') {
     const knob = view === 'knob'
     const [a, b, c] = quad
+    if (beside && knob) {
+      // Centre the small landscape crop between the display and the knob.
+      const size = Math.min(width / 0.46, height / 0.44)
+      return { x: (width - size) / 2, y: height / 2 - 0.49 * size, size }
+    }
     const diameter = desktop
       ? Math.min(characters ? 400 : 370, width * 0.35, height * 0.55)
       : Math.min(width * 0.56, free * (knob ? 0.56 : 0.76))

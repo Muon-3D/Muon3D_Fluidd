@@ -39,12 +39,21 @@ for (const path of ['/setup', '/printers/new/8a7f']) {
         })
         expect(contrast).toBeGreaterThanOrEqual(4.5)
       }
-      for (const [width, height] of [[844, 390], [900, 320]]) {
+      for (const [width, height] of [[844, 390], [667, 375], [568, 320], [844, 230], [900, 320]]) {
         await page.setViewportSize({ width, height })
         const stop = notice.locator('p span')
         await expect(stop).toContainText('To stop it')
         await expect(stop).toBeInViewport({ ratio: 1 })
-        expect(await stop.evaluate(el => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top)).toBeCloseTo(0)
+        await expect(notice).toBeInViewport({ ratio: 1 })
+        await expect(button).toBeInViewport({ ratio: 1 })
+        await expect(notice.locator('p')).toHaveText(/^The printer may move and heat up now. To stop it/)
+        expect(await stop.evaluate(el => {
+          const first = document.createRange()
+          first.selectNodeContents(el.parentElement!.firstChild!)
+          const a = first.getClientRects()[0]
+          const b = el.getClientRects()[0]
+          return a.top < b.top || (a.top === b.top && a.left < b.left)
+        })).toBe(true)
       }
       await page.setViewportSize({ width: 320, height: 320 })
       expect(await notice.evaluate(el => el.getBoundingClientRect().top)).toBeLessThan(160)

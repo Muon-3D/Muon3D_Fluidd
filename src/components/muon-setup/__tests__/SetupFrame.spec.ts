@@ -184,3 +184,46 @@ it('only indicates overflow while content remains below the visible area', async
   await copy.trigger('scroll')
   expect(copy.classes()).not.toContain('more')
 })
+
+it('removes the stage sideways except for the knob and restores it on rotation', async () => {
+  const landscape = Object.assign(new EventTarget(), { matches: true })
+  vi.stubGlobal('matchMedia', () => landscape)
+  try {
+    frame = mount(SetupFrame, { propsData: { view: 'pass' }, stubs: { SetupStage: true }, i18n })
+    expect(frame.classes()).toContain('stacked')
+    expect(frame.find('setupstage-stub').exists()).toBe(false)
+    await frame.setProps({ view: 'knob' })
+    expect(frame.get('setupstage-stub').attributes('beside')).toBeTruthy()
+    await frame.setProps({ view: 'code', characters: '0WZKVFJ9' })
+    expect(frame.find('setupstage-stub').exists()).toBe(false)
+    expect(frame.get('main .characters').text()).toBe('0WZKVFJ9')
+    landscape.matches = false
+    landscape.dispatchEvent(new Event('change'))
+    await Vue.nextTick()
+    expect(frame.classes()).not.toContain('stacked')
+    expect(frame.find('setupstage-stub').exists()).toBe(true)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('returns to the full warning when calibration starts on a scrolled page', async () => {
+  const state = Vue.observable({ moving: false })
+  frame = mount(SetupFrame, {
+    propsData: { view: 'hot' },
+    stubs: { SetupStage: true },
+    provide: { setupWarning: () => state.moving ? { canOpen: true, keyOpen: true, open: vi.fn() } : null },
+    mocks: { $t: (key: string) => key }
+  })
+  const shell = document.createElement('div')
+  shell.className = 'setup-shell'
+  shell.append(frame.element)
+  shell.scrollTop = 120
+  frame.element.scrollTop = 60
+  state.moving = true
+  await Vue.nextTick()
+  await Vue.nextTick()
+  expect(shell.scrollTop).toBe(0)
+  expect(frame.element.scrollTop).toBe(0)
+  expect(frame.get('.setup-moving p + button').exists()).toBe(true)
+})

@@ -85,3 +85,17 @@ describe('setup pictures', () => {
     expect(travel(1.1)).toBe(1)
   })
 })
+
+it('keeps the display and knob inside the small sideways picture regardless of text height', () => {
+  const { quad, knob } = meta.still.knob
+  for (const [width, height] of [[220, 195], [182, 160], [220, 128], [115, 160]]) {
+    const { x, y, size } = stageBox('knob', { width, height, beside: true, panel: 500 })
+    expect(size).toBeGreaterThan(0)
+    for (const [a, b] of [...quad, knob]) {
+      expect(x + a * size).toBeGreaterThan(0)
+      expect(x + a * size).toBeLessThan(width)
+      expect(y + b * size).toBeGreaterThan(0)
+      expect(y + b * size).toBeLessThan(height)
+    }
+  }
+})

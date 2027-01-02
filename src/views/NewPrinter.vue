@@ -1,5 +1,6 @@
 <template>
   <div
+    v-setup-page
     class="new-printer setup-shell"
     data-tid="new-printer"
   >
@@ -214,6 +215,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import '@/components/muon-setup/stage-words'
+import { setupPage } from '@/components/muon-setup/setup-page'
 import SetupFrame from '@/components/muon-setup/SetupFrame.vue'
 import type { View } from '@/components/muon-setup/stage'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
@@ -233,6 +235,7 @@ import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble
 
 @Component<NewPrinter>({
   provide () { return { setupWarning: this.warning } },
+  directives: { setupPage },
   components: { SetupFrame, SetupOwnWifi, SetupStop, SetupWifiSteps, BluetoothSetupDialog },
   metaInfo () {
     return { title: this.$t('app.muon.stage.start.title').toString() }
@@ -795,12 +798,12 @@ export default class NewPrinter extends Vue {
 </script>
 
 <style scoped>
-.new-printer { color: var(--m3d-text); background: var(--m3d-bg, #07090a); }
+.new-printer { color: var(--m3d-text); }
 .new-printer__top { display: flex; align-items: center; }
 .new-printer__top > * { margin-block: 16px; margin-inline: 24px; }
 .new-printer__top p, .new-printer__stop { position: relative; z-index: 2; background: var(--m3d-surface); }
 .new-printer__stop { margin-left: auto; }
-.new-printer__walk { display: flex; flex-direction: column; flex: 1 0 280px; min-height: 0; }
+.new-printer__walk { display: flex; flex-direction: column; color: #f4f6f6; flex: 1 0 0; min-height: 0; }
 .new-printer__walk > a, .new-printer__open { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
 .new-printer__walk:has(.setup-frame) > a { display: none; }
 .note span { display: block; }

@@ -1,6 +1,7 @@
 <template>
   <div
     class="setup-stage"
+    :class="{ password: view === 'pass', beside }"
     aria-hidden="true"
   >
     <div
@@ -8,9 +9,10 @@
       :style="{ transform: placement }"
     >
       <img
+        ref="destination"
         :src="still(view)"
         alt=""
-        :class="{ concealed: film }"
+        :class="{ concealed: film && !stillReady }"
       >
       <img
         v-if="previous"
@@ -148,6 +150,7 @@ export default class SetupStage extends Vue {
   @Prop({ type: String, default: 'none' }) readonly arrow!: Arrow
   @Prop(Boolean) readonly waves!: boolean
   @Prop(Boolean) readonly amber!: boolean
+  @Prop(Boolean) readonly beside!: boolean
   @Prop(Boolean) readonly light!: boolean
   @Prop(String) readonly display?: Display
   @Prop(String) readonly ssid?: string
@@ -160,12 +163,14 @@ export default class SetupStage extends Vue {
   reduced = !!this.motion?.matches
   from: View | null = null
   origin: Box | null = null
+  stillReady = false
   seconds = 0
   amount = this.line ?? 0
   private frame = 0
   private deadline = 0
   private interval = 0
   private generation = 0
+  private settling = false
 
   word (key: string) { return this.$t('app.muon.stage.' + key) }
   urls: Record<string, string> = {}
@@ -192,7 +197,12 @@ export default class SetupStage extends Vue {
   get closeup () { return this.cameraView === 'code' || this.cameraView === 'knob' }
   get film () { return !import.meta.env.PRINTER_ZIP && this.from && nextFilm(this.from, this.view) }
   get previous () { return !this.film && this.from }
-  get source () { return !import.meta.env.PRINTER_ZIP && !this.reduced && (this.film || nextFilm(this.view)) }
+  get source () {
+    if (import.meta.env.PRINTER_ZIP || this.reduced || !this.box.size) return null
+    // The keyboard can leave no stage at all. Only request pass-join on a visible transition.
+    return this.film || (this.view !== 'pass' && nextFilm(this.view))
+  }
+
   get showWaves () { return !import.meta.env.PRINTER_ZIP && this.waves && !this.reduced && !this.from && !!this.movie('wave') }
   get path () { return ringPath(this.cameraView) }
   get knob () { return `translate(${pictures.still[this.cameraView].knob.map(n => n * 1600).join(' ')})` }
@@ -220,6 +230,7 @@ export default class SetupStage extends Vue {
       width: this.width,
       height: this.height,
       panel: this.panel,
+      beside: this.beside,
       ring: this.line !== null,
       light: this.light,
       characters: !!this.characters
@@ -298,7 +309,7 @@ export default class SetupStage extends Vue {
   async change (view: View, old: View) {
     this.cancel()
     this.$emit('finishing', false)
-    if (import.meta.env.PRINTER_ZIP || this.reduced) return this.updateLine()
+    if (import.meta.env.PRINTER_ZIP || this.reduced || !this.box.size || !this.lastBox?.size) return this.updateLine()
     this.from = old
     this.origin = this.lastBox
     const token = this.generation
@@ -340,16 +351,51 @@ export default class SetupStage extends Vue {
     else this.skip()
   }
 
+  private pause () {
+    const video = this.$refs.camera as HTMLVideoElement | undefined
+    video?.pause()
+  }
+
   private cancel () {
+    this.settling = false
     this.generation++
     window.clearTimeout(this.deadline)
     cancelAnimationFrame(this.frame)
-    if (this.from) (this.$refs.camera as HTMLVideoElement | undefined)?.pause()
+    if (this.from) this.pause()
     this.from = null
+    this.stillReady = false
     this.seconds = 0
   }
 
-  private settle () {
+  private async settle () {
+    if (this.settling) return
+    const still = this.$refs.destination as HTMLImageElement
+    if (this.film && still.decode) {
+      this.settling = true
+      // Freeze the current frame, including on a press. A newer view owns its own handoff.
+      const token = ++this.generation
+      window.clearTimeout(this.deadline)
+      cancelAnimationFrame(this.frame)
+      this.pause()
+      try {
+        await still.decode()
+        if (token !== this.generation) return
+        this.stillReady = true
+        // Give the decoded image a paint under the camera before removing the video.
+        this.frame = requestAnimationFrame(() => {
+          this.frame = requestAnimationFrame(() => {
+            if (token === this.generation) this.finish()
+          })
+        })
+        return
+      } catch {
+        if (token !== this.generation) return
+      }
+    }
+    this.finish()
+  }
+
+  private finish () {
     this.cancel()
     this.updateLine()
   }
@@ -375,6 +421,18 @@ export default class SetupStage extends Vue {
 <style scoped>
 .setup-stage, .veil { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .setup-stage, .picture { background: #07090a; }
+.setup-stage { z-index: 0; }
+.setup-stage.password {
+  --top: 80px;
+  clip-path: inset(var(--top) 0 var(--panel));
+  --crop: linear-gradient(transparent var(--top), black calc(var(--top) + 14px) var(--fade-start), transparent calc(100% - var(--panel)));
+  -webkit-mask-image: var(--crop);
+  mask-image: var(--crop);
+}
+@media (max-height: 699px) {
+  .setup-stage.password { --top: 62px; }
+}
+.beside .veil { display: none; }
 .picture, .picture > * {
   position: absolute;
   left: 0;
@@ -388,7 +446,7 @@ export default class SetupStage extends Vue {
   -webkit-mask-image: linear-gradient(90deg, transparent, black 6% 94%, transparent);
   mask-image: linear-gradient(90deg, transparent, black 6% 94%, transparent);
 }
-.camera { mix-blend-mode: lighten; }
+.concealed ~ .camera { mix-blend-mode: lighten; }
 .wave, .display { mix-blend-mode: screen; }
 .concealed { opacity: 0; }
 .outgoing { animation: dissolve .9s cubic-bezier(.62,0,.18,1) both; }
@@ -435,6 +493,11 @@ path { fill: none; stroke: #80d6d1; stroke-width: 9; stroke-linecap: round; stro
 .veil { background: linear-gradient(transparent 46%, #07090a8c 58%, transparent 70%); }
 .veil.closeup { background: linear-gradient(transparent var(--fade-start), #07090a var(--fade-end)); }
 @media (min-width: 900px) and (orientation: landscape) {
+  .setup-stage.password {
+    --edge: max(43%, 430px);
+    clip-path: inset(0 var(--edge) 0 0);
+    --crop: linear-gradient(to left, transparent var(--edge), black calc(var(--edge) + 60px));
+  }
   .veil { opacity: 0; transition: opacity .9s cubic-bezier(.62,0,.18,1); }
   .veil.closeup, .veil.half { opacity: 1; background: linear-gradient(90deg,transparent 50%,#07090ad1 60%,#07090a 70%); }
   .veil.wide { background: linear-gradient(90deg,transparent 40%,#07090acc 50%,#07090a 60%); }

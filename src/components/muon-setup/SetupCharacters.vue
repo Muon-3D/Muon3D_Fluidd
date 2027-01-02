@@ -71,7 +71,7 @@ span {
 @media (max-width: 340px) {
   .characters { --cell: 58px; --type: 62px; --row: 64px; }
 }
-@media (min-width: 900px) and (orientation: landscape) {
+@media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) {
   .characters {
     --cell: min(146px, 22.22%);
     --type: min(170px, 25.778cqw);
@@ -81,7 +81,7 @@ span {
   }
   .characters > div { justify-content: flex-start; }
 }
-@media (min-width: 1440px) and (orientation: landscape) {
+@media (min-width: 1440px) and (min-height: 461px) and (orientation: landscape) {
   .characters { --type: 170px; }
 }
 .characters.lcd { --cell: 96px; --type: 112px; --row: 132px; margin: 8px 0 0; container-type: normal; }

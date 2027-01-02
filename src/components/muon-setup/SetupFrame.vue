@@ -3,19 +3,20 @@
     class="setup-frame"
     :data-tid="tid"
     :data-screen="state"
-    :class="{ light: isLight, wide: characters, stacked, ready: view === 'ready', finishing }"
+    :class="{ light: isLight, wide: characters, stacked, sideways, knob: view === 'knob', ready: view === 'ready', finishing }"
     :style="{ '--panel': panel + 'px' }"
     @click.capture="skip"
     @focusin="revealField"
     @animationend="arrived"
   >
     <setup-stage
-      v-if="!stacked"
+      v-if="!stacked || view === 'knob'"
       ref="stage"
       v-bind="$attrs"
       :view="view"
       :characters="characters"
       :panel="panel"
+      :beside="sideways"
       :light="isLight"
       @finishing="finishing = $event"
     />
@@ -151,7 +152,9 @@ export default class SetupFrame extends Vue {
   declare readonly setupWarning: (() => { canOpen: boolean, keyOpen: boolean, open: () => void } | null) | null
 
   get warning () { return this.setupWarning?.() }
-  get stacked () { return !!(this.characters && this.warning) }
+  private landscape = window.matchMedia?.('(max-height: 460px) and (orientation: landscape)')
+  sideways = !!this.landscape?.matches
+  get stacked () { return this.sideways || !!(this.characters && this.warning) }
   get isLight () { return this.light ?? (this.$vuetify?.theme?.dark === false) }
 
   readonly prefix = 'app.muon.stage.'
@@ -186,12 +189,18 @@ export default class SetupFrame extends Vue {
       this.observer.observe(this.$el.querySelector('.progress')!)
       this.observer.observe(this.$el.querySelector('header span')!)
     }
+    this.landscape?.addEventListener?.('change', this.rotate)
     window.visualViewport?.addEventListener('resize', this.viewport)
     window.visualViewport?.addEventListener('scroll', this.viewport)
     this.viewport()
   }
 
   updated () { this.measure() }
+
+  rotate () {
+    this.sideways = !!this.landscape?.matches
+    this.finishing = false
+  }
 
   viewport () {
     const viewport = window.visualViewport
@@ -209,6 +218,7 @@ export default class SetupFrame extends Vue {
     const group = input.closest<HTMLElement>('.muon-setup-steps__join, form')
     const copy = group?.closest<HTMLElement>('.copy')
     if (!copy || !group) return
+    if (this.sideways) return input.scrollIntoView?.({ block: 'nearest' })
     const bottom = group.getBoundingClientRect().bottom - copy.getBoundingClientRect().bottom
     if (bottom > 0) copy.scrollTop += bottom + 24
     if (input.getBoundingClientRect().top < copy.getBoundingClientRect().top) input.scrollIntoView?.({ block: 'nearest' })
@@ -244,9 +254,11 @@ export default class SetupFrame extends Vue {
       const available = room()
       if (available < rows.offsetHeight) panel.style.setProperty('--available-row', Math.max(38, Math.floor(available / 2)) + 'px')
       this.showMore(panel)
-    } else if (rows) {
-      panel.classList.remove('more')
-      panel.removeAttribute('tabindex')
+    } else if (this.stacked) {
+      for (const el of [panel, ...areas]) {
+        el.classList.remove('more')
+        el.removeAttribute('tabindex')
+      }
     } else {
       areas.forEach(this.showMore)
       if (!this.suspended) this.revealField()
@@ -275,10 +287,22 @@ export default class SetupFrame extends Vue {
     else el.removeAttribute('tabindex')
   }
 
+  @Watch('warning')
+  showNotice (notice: unknown, previous: unknown) {
+    if (notice && !previous) this.$nextTick(this.scrollToTop)
+  }
+
+  scrollToTop () {
+    this.$el.scrollTop = 0
+    const shell = this.$el.closest('.setup-shell')
+    if (shell) shell.scrollTop = 0
+  }
+
   @Watch('state')
   focus () {
     this.finishing = false
     this.$nextTick(() => {
+      if (this.sideways) this.scrollToTop()
       this.measure()
       const target = this.$el.querySelector<HTMLElement>('.muon-setup-steps__join input') ?? this.$refs.heading as HTMLElement
       target?.focus({ preventScroll: true })
@@ -291,6 +315,7 @@ export default class SetupFrame extends Vue {
   }
 
   beforeDestroy () {
+    this.landscape?.removeEventListener?.('change', this.rotate)
     this.observer?.disconnect()
     window.visualViewport?.removeEventListener('resize', this.viewport)
     window.visualViewport?.removeEventListener('scroll', this.viewport)
@@ -299,10 +324,18 @@ export default class SetupFrame extends Vue {
 </script>
 
 <style>
+html.setup-open, html.setup-open body {
+  height: 100dvh;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  background: #07090a !important;
+}
+html.setup-open .v-application--wrap { min-height: 100dvh; }
 .setup-shell {
   position: fixed;
   inset: var(--window-top, 0px) 0 auto;
-  height: var(--window-height, 100dvh);
+  height: min(100dvh, var(--window-height, 100dvh));
+  overscroll-behavior: none;
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -310,10 +343,10 @@ export default class SetupFrame extends Vue {
 }
 .setup-shell .setup-frame {
   position: relative;
-  flex: 1 0 280px;
+  flex: 1 0 0;
   min-height: 0;
 }
-.setup-shell.short-window .setup-frame:not(.wide):has(input) main {
+.setup-shell.short-window .setup-frame:not(.wide, .stacked):has(input) main {
   max-height: calc(100% - 46px);
   padding-block: 8px;
 }
@@ -421,9 +454,7 @@ export default class SetupFrame extends Vue {
 }
 .setup-frame .copy { margin-top: -6px; }
 .setup-frame.wide .copy { padding-block: 0; margin-block: 0; }
-.setup-frame .more { box-shadow: inset -2px 0 var(--accent); }
-.setup-frame:not(.wide) .more.fade:not(:has(:is(button, a, input, select):focus)) {
-  box-shadow: none;
+.setup-frame:not(.wide, .stacked) .more.fade:not(:has(:is(button, a, input, select):focus)) {
   -webkit-mask-image: linear-gradient(black 0 calc(100% - 22px), transparent);
   mask-image: linear-gradient(black 0 calc(100% - 22px), transparent);
 }
@@ -466,6 +497,7 @@ export default class SetupFrame extends Vue {
 .setup-frame.light.ready h1 { font-size: 3.75rem; }
 .setup-frame .progress {
   position: absolute;
+  z-index: 1;
   display: flex;
   justify-content: center;
   left: 0;
@@ -511,7 +543,7 @@ export default class SetupFrame extends Vue {
 @media (max-width: 340px) {
   .setup-frame main { padding-left: 16px; padding-right: 16px; }
 }
-@media (min-width: 900px) and (orientation: landscape) {
+@media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) {
   .setup-frame header { padding: 34px 44px; font-size: .875rem; }
   .setup-frame header button { width: 40px; height: 40px; }
   .setup-frame main {
@@ -561,7 +593,7 @@ export default class SetupFrame extends Vue {
   .setup-frame.light.ready .progress { inset: 44px 14% auto; }
   .setup-frame.light.ready header button { color: #8d999b; }
 }
-@media (min-width: 900px) and (orientation: landscape) and (max-height: 520px) {
+@media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) and (max-height: 520px) {
   .setup-frame header { padding: 12px 24px; }
   .setup-frame main { max-height: calc(100% - 120px); }
   .setup-frame.light main { padding-block: 44px 24px; }
@@ -595,13 +627,6 @@ export default class SetupFrame extends Vue {
 
 .setup-frame.wide main[data-fit="minimum"] .actions button { font-size: 17px; min-height: 44px; }
 .setup-frame.wide main[data-fit="minimum"] .links { font-size: 14px; }
-@media (max-height: 460px) and (orientation: landscape) {
-  .setup-frame.wide main, .setup-frame.wide.light main, .setup-frame.wide main[data-fit] { inset: 54px 12px 6px; width: auto; transform: none; padding: 6px 12px; justify-content: safe center; max-height: none; }
-  .setup-frame.wide .setup-stage { display: none; }
-  .setup-frame.wide .progress { top: 24px; bottom: auto; }
-  .setup-frame.wide .actions { flex-direction: row; justify-content: center; }
-  .setup-frame.wide .actions button.setup-secondary { width: auto; }
-}
 @media (max-height: 500px) and (max-width: 500px) {
   .setup-frame.wide main[data-fit="minimum"] { max-height: calc(100% - 48px); padding: 4px 12px; }
   .setup-frame.wide main[data-fit="minimum"] h1 { font-size: 18px; }
@@ -627,32 +652,28 @@ export default class SetupFrame extends Vue {
   .setup-frame .setup-moving { top: 60px; inset-inline: 6px; padding: 6px; gap: 4px; font-size: .875rem; line-height: 1rem; }
 }
 @media (max-width: 899px), (orientation: portrait), (max-height: 460px) {
-  .setup-frame:has(.setup-moving) { flex-basis: 0; overflow-y: auto; scroll-padding-bottom: 12px; }
-  .setup-frame .setup-moving ~ main {
+  .setup-frame:not(.stacked):has(.setup-moving) { flex-basis: 0; overflow-y: auto; scroll-padding-bottom: 12px; }
+  .setup-frame:not(.stacked) .setup-moving ~ main {
     top: max(var(--notice), 100% - var(--panel));
     bottom: auto;
     max-height: max(220px, 100% - var(--notice));
   }
-  .setup-frame .setup-moving ~ main footer { max-height: min(48vh, max(56px, 100dvh - var(--notice) - 120px)); }
-}
-@media (max-height: 460px) and (orientation: landscape) {
-  .setup-frame .setup-moving { max-width: none; }
-  .setup-frame .setup-moving ~ main { inset: var(--notice) 0 auto; transform: none; width: auto; padding: 10px 20px; }
-  .setup-frame .setup-moving ~ .progress { top: 52px; bottom: auto; }
+  .setup-frame:not(.stacked) .setup-moving ~ main footer { max-height: min(48vh, max(56px, 100dvh - var(--notice) - 120px)); }
 }
 @media (min-width: 900px) and (min-height: 461px) and (orientation: landscape) {
   .setup-frame .setup-moving { top: 86px; left: 24px; right: max(43vw, 422px); max-height: calc(100% - 88px); overflow: auto; }
 }
-/* A moving printer takes precedence over the drawing. Scroll the whole comparison together. */
-.setup-frame.wide.stacked {
+/* Keep the warning and comparison together. Short landscape pages use the same flow. */
+.setup-frame.stacked {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
 }
 .setup-frame.stacked > * { flex: none; }
-.setup-frame.stacked header { position: static; order: -2; }
-.setup-frame.stacked .progress { position: static; order: -1; margin-bottom: 6px; }
-.setup-frame.wide.stacked .setup-moving, .setup-frame.wide.stacked main {
+.setup-frame.stacked header { position: static; order: -3; }
+.setup-frame.stacked .progress { position: static; order: -2; margin-bottom: 6px; }
+.setup-frame.stacked .setup-moving { order: -1; }
+.setup-frame.stacked .setup-moving, .setup-frame.stacked:is(.wide, .sideways) main {
   position: static;
   transform: none;
   overflow: visible;
@@ -662,10 +683,35 @@ export default class SetupFrame extends Vue {
   max-height: none;
   margin: 0 auto;
 }
-.setup-frame.wide.stacked main { padding: 16px; text-align: center; }
-.setup-frame.wide.stacked main footer { max-height: none; }
-.setup-frame.wide.stacked .actions { flex-direction: column; }
-.setup-frame.wide.stacked .actions button { width: 100%; }
+.setup-frame.stacked:is(.wide, .sideways) main { padding: 16px; text-align: center; }
+.setup-frame.stacked main > :is(.copy, footer) { flex: none; overflow: visible; max-height: none; margin-bottom: 0; }
+.setup-frame.stacked .actions { flex-direction: column; }
+.setup-frame.stacked .actions button { width: 100%; }
+
+@media (max-height: 460px) and (orientation: landscape) {
+  /* Include the language picker and any status lines in the same scroll. */
+  .setup-shell .setup-frame.sideways, .setup-shell .walk, .setup-shell .new-printer__walk {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .setup-frame.sideways header { padding-block: 4px; }
+  .setup-frame.sideways footer { padding-block: 0; margin-top: 10px; }
+  .setup-frame.sideways .setup-moving { max-width: calc(100% - 16px); font-size: min(.875rem, 22px); line-height: 1.2; }
+  .setup-frame.stacked.sideways main { padding: 10px 20px max(12px, env(safe-area-inset-bottom)); }
+  .setup-frame.sideways.wide main { --available-row: 48px; }
+  .setup-frame.sideways.wide h1 { font-size: min(1.6875rem, 30px); }
+  .setup-frame.sideways.wide .sub { font-size: min(1rem, 19px); }
+  .setup-frame.sideways.wide header + main .actions { flex-flow: row wrap; justify-content: center; }
+  .setup-frame.sideways.wide header + main .actions button.setup-secondary { width: auto; }
+  .setup-frame.sideways.knob {
+    display: grid;
+    grid-template-columns: min(32%, 220px) minmax(0, 1fr);
+    align-content: start;
+  }
+  .setup-frame.sideways.knob > :is(header, .progress, .setup-moving) { grid-column: 1 / -1; }
+  .setup-frame.sideways.knob .setup-stage { position: relative; height: clamp(128px, 50dvh, 200px); }
+  .setup-frame.sideways.knob main { grid-column: 2; }
+}
 .setup-frame .copy > :not(.characters), .setup-frame footer { animation: setup-arrive .9s var(--arrival) both; }
 .setup-frame .copy > :nth-child(2) { animation-delay: .07s; }
 .setup-frame .copy > :nth-child(3), .setup-frame footer { animation-delay: .14s; }
