@@ -154,10 +154,10 @@ test('the long reminder wraps, and its panel scrolls with large text', async ({ 
   await page.getByTestId('wifi-HomeWiFi').click()
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%'
-    const frame = document.querySelector('.setup-frame')!
-    frame.classList.add('reminder')
-    frame.querySelector('.connection')!.textContent = 'Reconnecting to Mallow. Check the printer’s screen. If this phone left its Wi-Fi, join Muon-mallow-8a7f again.'
+    const frame = (document.querySelector('.setup-frame') as unknown as { __vue__: { setupConnection: () => string } }).__vue__
+    frame.setupConnection = () => 'Reconnecting to Mallow. Check the printer’s screen. If this phone left its Wi-Fi, join Muon-mallow-8a7f again.'
   })
+  await expect(page.locator('.setup-frame.reminder')).toBeVisible()
   const line = page.locator('.setup-frame .connection')
   expect(await line.evaluate(el => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().right <= innerWidth])).toEqual([true, true])
   for (const part of [page.locator('.setup-frame input').first(), line, page.locator('.setup-primary button').first()]) {
@@ -165,4 +165,15 @@ test('the long reminder wraps, and its panel scrolls with large text', async ({ 
     await expect(part).toBeInViewport({ ratio: 0.5 })
     expect(await part.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(20)
   }
+  // The page is drawn again every second. Whoever reads the reminder stays there, also with the field in use.
+  await page.locator('.setup-frame input').first().focus()
+  await page.waitForTimeout(400)
+  const panel = page.locator('.setup-frame main')
+  const at = await panel.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop })
+  expect(at).toBeGreaterThan(0)
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => (document.querySelector('.setup-frame') as unknown as { __vue__: { $forceUpdate (): void } }).__vue__.$forceUpdate())
+    await page.waitForTimeout(100)
+  }
+  expect(await panel.evaluate(el => el.scrollTop)).toBe(at)
 })

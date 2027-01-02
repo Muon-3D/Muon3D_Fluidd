@@ -295,9 +295,10 @@ export default class SetupFrame extends Vue {
       }
     } else {
       areas.forEach(this.showMore)
-      if (!this.suspended) this.revealField()
+      // The reminder counts on every second: it must not pull a reader back to the field.
+      if (!this.suspended && !this.reminder) this.revealField()
     }
-    if (this.sideways && !this.suspended) this.revealField()
+    if (this.sideways && !this.suspended && !this.reminder) this.revealField()
     this.panel = panel.offsetHeight
     const progress = this.$el.querySelector<HTMLElement>('.progress')!
     const clipped = Array.from(progress.children).some(el => el.scrollWidth > el.clientWidth)
