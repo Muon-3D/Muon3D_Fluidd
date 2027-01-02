@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  ACCENTS, accentFor, copyFileName, etaChoiceOf, etaStoredFor, isPersonalPath, mergePersonal, modelLine,
-  pickPersonal, progressChoiceOf, progressStoredFor, restoreChanges, serialFromIdentity, themeModeOf
-} from '../general'
+import { ACCENTS, accentFor, isPersonalPath, mergePersonal, pickPersonal, serialFromIdentity, themeModeOf } from '../general'
+import { copyFileName, etaChoiceOf, etaStoredFor, modelLine, progressChoiceOf, progressStoredFor, restoreChanges } from '../general-page'
 
 describe('accents', () => {
   it('are the five from the storyboard, teal first', () => {

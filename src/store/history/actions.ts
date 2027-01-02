@@ -3,7 +3,7 @@ import type { HistoryItem, HistoryState } from './types'
 import type { RootState } from '../types'
 import { SocketActions } from '@/api/socketActions'
 import { Globals } from '@/globals'
-import { YEAR_LIMIT, dayKey, yearSince } from '@/services/history/year'
+import { YEAR_LIMIT, dayKey, yearSince } from '@/services/history/year-range'
 
 const YEAR_TIMEOUT_MS = 15_000
 

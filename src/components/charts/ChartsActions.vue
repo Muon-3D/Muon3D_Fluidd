@@ -56,7 +56,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import BrowserMixin from '@/mixins/browser'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 import { chartsPage, setChartsRange } from '@/services/charts/page-state'
-import { chartRanges, effectiveRange } from '@/services/charts/model'
+import { chartRanges, effectiveRange } from '@/services/charts/range'
 import { chartPresets } from '@/store/layout/state'
 
 /** The Charts header: one time range for every chart, and Add chart (a menu of charts to start from, or a custom one). */

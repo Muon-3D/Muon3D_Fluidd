@@ -26,7 +26,7 @@
 import { Component, Vue } from 'vue-property-decorator'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 import { consoleView } from '@/services/console/view'
-import { entryKind } from '@/services/console/model'
+import { entryKind } from '@/services/console/entry'
 import type { ConsoleEntry } from '@/store/console/types'
 
 /** The Console's page-header actions: what to show (All, Commands, Warnings, Errors) and Clear. */
