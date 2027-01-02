@@ -72,9 +72,12 @@ export default class NoWayLine extends Vue {
     return noWayLine(this.name)
   }
 
-  @Watch('none')
+  @Watch('none', { immediate: true })
   onNone (none: boolean) {
-    if (none && this.open === null) this.stood = true
+    if (none && this.open === null) {
+      this.stood = true
+      this.$emit('shown')
+    }
   }
 
   /** Another printer on the same page is another line. */
@@ -91,7 +94,7 @@ export default class NoWayLine extends Vue {
   }
 
   created () {
-    if (this.open !== false) this.stood = this.none
+    if (this.open) this.stood = this.none
     this.timer = window.setInterval(() => { this.looked += 1 }, LOOK_MS)
   }
 

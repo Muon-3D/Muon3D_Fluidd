@@ -4,62 +4,26 @@
     clipped-left
     flat
     class="app-header app-header--suite"
-    :class="{ 'app-header--phone': phone, 'app-header--printer': printerFrame }"
+    :class="{
+      'app-header--phone': phone,
+      'app-header--printer': printerFrame,
+      'app-header--stop-space': stopMode !== 'none',
+      'app-header--octagon': stopMode === 'octagon'
+    }"
     color="transparent"
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
   >
     <cloud-suite-selector />
 
-    <!-- A phone: the printer you're on, its alerts, and the emergency stop. -->
-    <template v-if="phone">
-      <printer-switch-button
-        v-if="printerFrame"
-        phone
-      />
+    <printer-switch-button
+      v-if="printerFrame"
+      :phone="phone"
+    />
 
-      <div class="app-header__actions">
-        <!-- On a printer, Quick actions take the search icon's place; with none chosen, search stays. -->
-        <quick-actions-menu v-if="showQuickActions" />
-        <button
-          v-else
-          type="button"
-          class="app-header__icon"
-          :aria-label="searchText"
-          data-tid="command-bar-open"
-          @click="openCommands"
-        >
-          <frame-icon name="search" />
-        </button>
-        <cloud-account-menu
-          v-if="!printerFrame"
-          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          :aim-stop="aimStop"
-        />
-        <notices-bell :printer="printerNotices" />
-      </div>
-
-      <header-stop
-        v-if="stopMode === 'octagon'"
-        class="app-header__stop"
-        :name-of="stopTargetName"
-        :point="pointAtStop"
-        :aim="aimStop"
-      />
-      <stop-menu
-        v-else-if="stopMode === 'menu' && !stopInAccountMenu"
-        class="app-header__stop"
-        :name-of="stopTargetName"
-        :point="pointAtStop"
-        :aim="aimStop"
-      />
-    </template>
-
-    <!-- A computer: where you are, what the printer is doing, the emergency stop. -->
-    <template v-else>
-      <printer-switch-button v-if="printerFrame" />
+    <template v-if="!phone">
       <nav
-        v-else-if="!v3 && !onHome"
+        v-if="!printerFrame && !v3 && !onHome"
         class="app-header__places"
         aria-label="Muon3D"
         data-tid="header-places"
@@ -88,17 +52,32 @@
         <span class="app-header__cmd-text">{{ searchText }}</span>
         <kbd class="app-header__cmd-keys">{{ commandKeys }}</kbd>
       </button>
+    </template>
 
+    <div
+      class="app-header__end"
+      @touchstart.self.prevent
+    >
       <div class="app-header__actions">
+        <button
+          v-if="phone && !showQuickActions"
+          type="button"
+          class="app-header__icon"
+          :aria-label="searchText"
+          data-tid="command-bar-open"
+          @click="openCommands"
+        >
+          <frame-icon name="search" />
+        </button>
         <app-save-config-and-restart-btn
-          v-if="!sectionContext.foreign && socketConnected && klippyReady && authenticated && showSaveConfigAndRestartForPendingChanges"
+          v-if="!phone && !sectionContext.foreign && socketConnected && klippyReady && authenticated && showSaveConfigAndRestartForPendingChanges"
           :loading="hasWait($waits.onSaveConfig)"
           :disabled="saveRestartBlocked"
           @click="saveConfigAndRestart"
         />
 
         <app-upload-and-print-btn
-          v-if="printerFrame && !sectionContext.foreign && authenticated && socketConnected && showUploadAndPrint"
+          v-if="!phone && printerFrame && !sectionContext.foreign && authenticated && socketConnected && showUploadAndPrint"
           :tooltip="uploadTooltip"
           @upload="handleUploadAndPrint"
         />
@@ -106,7 +85,7 @@
         <quick-actions-menu v-if="showQuickActions" />
 
         <v-tooltip
-          v-if="!sectionContext.foreign && printerFrame && authenticated && socketConnected && topNavPowerToggle"
+          v-if="!phone && !sectionContext.foreign && printerFrame && authenticated && socketConnected && topNavPowerToggle"
           bottom
         >
           <template #activator="{ on, attrs }">
@@ -129,6 +108,7 @@
         </v-tooltip>
 
         <cloud-account-menu
+          v-if="!phone || !printerFrame"
           :stop-name-of="stopInAccountMenu ? stopTargetName : null"
           :aim-stop="aimStop"
         />
@@ -136,9 +116,14 @@
         <notices-bell :printer="printerNotices" />
       </div>
 
+      <span
+        v-if="!printerFrame && stopMode === 'octagon'"
+        class="app-header__target"
+      >{{ stopTargetName() }}</span>
       <header-stop
         v-if="stopMode === 'octagon'"
         class="app-header__stop"
+        :hide-when="hideStop"
         :name-of="stopTargetName"
         :point="pointAtStop"
         :aim="aimStop"
@@ -150,7 +135,7 @@
         :point="pointAtStop"
         :aim="aimStop"
       />
-    </template>
+    </div>
 
     <input
       ref="uploadInput"
@@ -177,6 +162,7 @@ import { activeSlug } from '@/services/printer-pages'
 import { printerAtWork } from '@/services/updates/after-print'
 import CloudAccountMenu, { signedOut } from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
+import { stopHidden } from '@/services/control/loading-page'
 import { Component, Mixins } from 'vue-property-decorator'
 import HeaderStop from './HeaderStop.vue'
 import StopMenu from './StopMenu.vue'
@@ -225,6 +211,8 @@ import type { Device } from '@/store/power/types'
   }
 })
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {
+  hideStop () { return this.printerFrame && stopHidden.value }
+
   pendingChangesDialogOpen = false
 
   get v3 () {
@@ -430,10 +418,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     return true
   }
 
-  get enableKeyboardShortcuts (): boolean {
-    return this.$store.state.config.uiSettings.general.enableKeyboardShortcuts
-  }
-
   /** What U's picker takes: the G-code root's own list, as the header's upload button uses. */
   get gcodeAccept (): string {
     const root = this.$store.getters['files/getRootProperties']('gcodes') as { accepts?: string[] } | undefined
@@ -599,14 +583,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     to { outline-offset: 5px; }
   }
 
-  // Nothing may cover STOP or take its first press (KAN-12698). Only while STOP is in the bar does the bar stand above
-  // every dialog and hand-made panel; a page without it keeps its dialogs, titles and close buttons, on top.
-  body:has(.v-dialog--active, .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__stop) {
+  // Reserve the same space above dialogs even before the button appears.
+  body:has(.v-dialog--active, .sshare, .sacct, .lpp) .v-app-bar.app-header.app-header--stop-space {
     z-index: 3001 !important;
   }
 
   // Under one, only STOP is live in the bar; a press elsewhere still goes to the scrim, as before.
-  body:has(.v-dialog--active:not(.v-bottom-sheet), .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__stop) {
+  body:has(.v-dialog--active:not(.v-bottom-sheet), .sshare, .sacct, .lpp) .v-app-bar.app-header.app-header--stop-space {
     pointer-events: none;
 
     .app-header__stop {
@@ -614,7 +597,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  body:has(.app-header .app-header__stop) {
+  body:has(.app-header--stop-space) {
     .v-dialog__content:not(:has(> .v-bottom-sheet)) {
       top: var(--muon-bar-height, 64px);
       height: calc(100% - var(--muon-bar-height, 64px));
@@ -673,11 +656,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  .app-header--phone :deep(.v-toolbar__content) {
-    gap: 6px;
-    padding: 0 8px 0 10px;
-  }
-
   // A phone's bar: the signed-out Sign in + ⋯ account items widened the actions
   // past what the wordmark can sit beside, so every item steps down a size
   // (the wordmark itself keeps its 18px).
@@ -698,10 +676,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       }
     }
 
-    .app-header__icon {
-      width: 36px;
-      height: 36px;
-    }
+    .app-header__icon { height: 36px; }
   }
 
   .app-header--suite.app-header--phone {
@@ -717,10 +692,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
     :deep(.printer-switch--phone .printer-switch__button) {
       overflow: hidden;
-    }
-
-    .app-header__actions {
-      gap: 2px;
     }
 
     .app-header__icon,
@@ -986,16 +957,66 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // The emergency stop stays at the right edge of the screen whatever else is in the bar, and
-  // however wide it is (KAN-12783, KAN-13126).
-  .app-header :deep(.app-header__stop) {
+  // Signed out, the bell appears on connection. Reserve both flex items (Vuetify's menu and its detached button).
+  .app-header--octagon .app-header__actions:not(:has(.muon-notices__bell)) {
+    &::before,
+    &::after {
+      content: '';
+      order: 1;
+    }
+
+    &::after { width: 40px; }
+  }
+
+  .app-header--octagon.app-header--phone .app-header__actions:not(:has(.muon-notices__bell))::after {
+    width: 36px;
+  }
+
+  .app-header__end {
+    display: contents;
+  }
+
+  .app-header--octagon .app-header__end {
+    display: grid;
+    flex: none;
+    align-items: center;
+    gap: inherit;
+    grid-auto-flow: column;
+
+    .app-header__target {
+      max-width: clamp(68px, 100vw - 300px, 200px);
+      max-height: 44px;
+      overflow: auto;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .app-header__stop { z-index: 2; }
+
+    .app-header__stop[inert] { grid-area: 1 / 2; }
+
+    // Catch a press above the scrim in the exact cell sized by the hidden button.
+    &:has([inert].app-header__stop)::after {
+      content: '';
+      grid-area: 1 / 2;
+      align-self: stretch;
+      pointer-events: auto;
+    }
+  }
+
+  .app-header--octagon :deep(.v-toolbar__content) {
+    justify-content: flex-end;
+  }
+
+  .app-header:not(.app-header--octagon) :deep(.app-header__stop) {
     position: absolute;
     right: 16px;
     z-index: 2;
     transition-property: background-color;
   }
 
-  .app-header.app-header--phone :deep(.app-header__stop) {
+  .app-header.app-header--phone:not(.app-header--octagon) :deep(.app-header__stop) {
     right: 4px;
   }
 
@@ -1021,31 +1042,23 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     clip-path: inset(-100vh 0);
   }
 
-  .app-header:has(.app-header__stop) :deep(.v-toolbar__content) {
+  .app-header.app-header--stop-space:not(.app-header--octagon) :deep(.v-toolbar__content) {
     padding-right: 72px;
   }
 
-  .app-header.app-header--phone:has(.app-header__stop) :deep(.v-toolbar__content) {
-    // Over the narrow-phone rules above, which set both sides at once: STOP's place is never given away.
+  .app-header.app-header--phone.app-header--stop-space:not(.app-header--octagon) :deep(.v-toolbar__content) {
     padding-right: 54px !important;
   }
 
-  // Where the stop carries its words (HeaderStop.vue) it needs their room too.
-  @media (min-width: 1264px) {
-    .app-header:not(.app-header--phone):has(.header-stop) :deep(.v-toolbar__content) {
-      padding-right: 186px;
-    }
-  }
-
   // The octagon stands only beside the printer's name, so the name keeps room for its first letters (KAN-13215).
-  .app-header.app-header--phone:has(.header-stop) :deep(.printer-switch--phone) {
+  .app-header.app-header--phone.app-header--octagon :deep(.printer-switch--phone) {
     min-width: 96px;
   }
 
   // On a phone only the names give way, so that every button beside STOP stays pressable (KAN-12783): the printer's
   // name takes what is left, down to its own least width, and then the title shrinks to an ellipsis, down to the
   // switch's arrow. The buttons never shrink.
-  .app-header.app-header--phone:has(.app-header__stop) {
+  .app-header.app-header--phone.app-header--stop-space {
     :deep(.suite-switcher) {
       flex: 0 1 auto;
       min-width: 32px;
@@ -1078,12 +1091,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   @media (max-width: 420px) {
     // The printer's picture and the start of its name: less than on a wider phone, so that the one name of the lock-up,
     // which gives way last, is drawn whole from 320 px (KAN-13411).
-    .app-header--suite.app-header--phone:has(.header-stop) :deep(.printer-switch--phone) {
+    .app-header--suite.app-header--phone.app-header--octagon :deep(.printer-switch--phone) {
       min-width: 80px;
     }
 
     // Every button takes a press over 44 px of height, whatever height it is drawn at.
-    .app-header--suite.app-header--phone:has(.app-header__stop) {
+    .app-header--suite.app-header--phone.app-header--stop-space {
       .app-header__icon,
       :deep(.suite),
       :deep(.quick-actions__btn),

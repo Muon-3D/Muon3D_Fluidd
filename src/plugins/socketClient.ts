@@ -27,6 +27,7 @@ import { numberDrafts } from '@/services/control/number-drafts'
 import { noteSocketRequest } from '@/services/print-start/interrupt'
 import { notOpenYet, pageWaitsFor } from '@/router/printerSlugSource'
 import { EventBus } from '@/eventBus'
+import { beingOpened } from '@/services/connection/being-opened'
 
 /** What starts, heats, moves or restarts a printer, or changes its print. The emergency stop is not among them. A queued job may warm the bed. */
 const ACTS = /^(printer\.(gcode\.script|print\.(start|resume|pause|cancel)|restart|firmware_restart)|server\.job_queue\.(start|post_job)|machine\.(reboot|shutdown|device_power\.(on|off)))$/
@@ -225,8 +226,13 @@ export class WebSocketClient {
     if (this.connection && this.lastFrameAt <= since) this.giveUp(this.connection)
   }
 
+  private nextAttempt (): number {
+    beingOpened.token = 'idle'
+    return ++this.attempt
+  }
+
   close () {
-    this.attempt++
+    this.nextAttempt()
     this.purgeRequests()
     this.cancelRetry()
     clearTimeout(this.pingTimeout)
@@ -246,7 +252,7 @@ export class WebSocketClient {
       // would otherwise set the wait here. Automatic retries give no address and keep theirs.
       this.reconnectCount = 0
     }
-    const attempt = ++this.attempt
+    const attempt = this.nextAttempt()
     this.purgeRequests()
     const target = this.url
     this.cache = null
@@ -268,14 +274,19 @@ export class WebSocketClient {
     let token: string | null = null
     // A one-time token would travel in the address, for anyone to read: a plain socket opens without one, or not at all.
     if (!plain) {
+      if (url) beingOpened.token = 'pending'
       try {
         const response = await httpClientActions.accessOneshotTokenGet({ timeout: TOKEN_TIMEOUT_MS })
         token = response.data.result
       } catch (error: unknown) {
         if (attempt !== this.attempt) return
+        beingOpened.token = 'idle'
         const status = axios.isAxiosError(error) ? error.response?.status : undefined
         // Bad. If this is a 401, then don't retry.
-        if (status === 401) return
+        if (status === 401) {
+          beingOpened.token = 'refused'
+          return
+        }
         if (!tokenNotOffered(status)) {
           this.reconnect()
           return
@@ -296,6 +307,7 @@ export class WebSocketClient {
 
     // Good. Move on with setting up the socket.
     if (this.store) this.store.dispatch('socket/onSocketConnecting', true)
+    beingOpened.token = 'idle'
     let socket: WebSocket
     try {
       socket = new WebSocket(token === null ? this.url : `${this.url}?token=${token}`)
@@ -360,7 +372,7 @@ export class WebSocketClient {
     connection: PrinterSocket,
     reconnect?: () => Promise<PrinterSocket>
   ) {
-    this.attempt++
+    this.nextAttempt()
     this.purgeRequests()
     this.cancelRetry()
     // A new route (auto mode failing over, or a chosen route) starts its own backoff:
@@ -374,7 +386,7 @@ export class WebSocketClient {
   releaseTransportSocket (closeConnection = true) {
     // A printer switch or a released transport: the head position held is the old one's.
     headStatus.fresh = false
-    this.attempt++
+    this.nextAttempt()
     this.purgeRequests()
     this.cancelRetry()
     const connection = this.connection

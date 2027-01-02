@@ -13,6 +13,7 @@
       </div>
       <span class="link-offer__actions">
         <app-btn
+          role="button"
           small
           color="primary"
           data-tid="link-offer-link"
@@ -21,6 +22,7 @@
           Link
         </app-btn>
         <app-btn
+          role="button"
           small
           text
           data-tid="link-offer-later"

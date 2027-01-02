@@ -196,6 +196,7 @@ import { sameSuffix, suffixOf } from '@/services/muon-setup/route'
 import { isPrinterPage } from '@/services/muon-setup/stop-key'
 import { statedSuffix } from '@/services/muon-setup/waiting'
 import { SetupVisit, mayBeMoving, normalPageFor, type SetupVisitIs } from '@/services/muon-setup/arrival'
+import { leaveSetup } from '@/services/muon-setup/page-from-setup'
 import { connectForSetup, type BleSetupFailure, type BleSetupSession } from '@/services/muon-ble/setup'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
@@ -329,7 +330,7 @@ export default class BluetoothSetupDialog extends Vue {
     const page = this.listPage
     if (!page) return
     this.open = false
-    this.$router.push(page).catch(() => undefined)
+    leaveSetup(page, this.$router).catch(() => undefined)
   }
 
   /** What the stop is told: the last connection that was open. */
