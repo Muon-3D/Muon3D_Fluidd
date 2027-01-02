@@ -1,5 +1,6 @@
 import { expect, ready, test } from '../fixtures'
-import { HOTSPOT, MALLOW_ID, NewPrinter, SETUP, printerAnswersAt, servedByNewPrinter } from './new-printer-fake'
+import { listed, PRINTER } from '../connections/printer'
+import { HOTSPOT, MALLOW_ID, NewPrinter, SETUP, WEB, controlOnTheWeb, printerAnswersAt, servedByNewPrinter } from './new-printer-fake'
 import { headerStop } from './stop-press'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
@@ -22,6 +23,10 @@ for (const dropped of [true, false]) {
     const { printer, drop } = await servedByNewPrinter(page, mallow(true))
     const lan = 'http://192.168.1.37'
     const atLan = await printerAnswersAt(page, lan, printer, { via: 'lan', serves: false })
+    await page.route(lan + '/server/database/item?namespace=fluidd', route => route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { result: { namespace: 'fluidd', value: { uiSettings: { general: { locale: 'de' } } } } }
+    }))
     await page.goto(HOTSPOT)
     await ready(page)
     await expect(page).toHaveURL(`${HOTSPOT}/mallow-8a7f`)
@@ -30,6 +35,13 @@ for (const dropped of [true, false]) {
       return store.state.printer.printer.print_stats?.state
     })).toBe('printing')
     const stop = headerStop(page)
+    await expect(stop).toBeVisible()
+    expect(await page.evaluate(async () => {
+      const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+      await store.dispatch('config/onLocaleChange', 'fr')
+      const { default: i18n } = await import(/* @vite-ignore */ ['', 'src', 'plugins', 'i18n.ts'].join('/'))
+      return i18n.locale
+    })).toBe('fr')
     await expect(stop).toBeVisible()
     if (dropped) {
       drop()
@@ -43,6 +55,11 @@ for (const dropped of [true, false]) {
       return activateLocalPrinter({ name: 'Mallow', apiUrl, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: true, endpointId: id }, id)
     }, { apiUrl: lan, id: MALLOW_ID })
     await expect(page.getByTestId('connection-connecting')).toBeVisible()
+    await expect.poll(() => page.evaluate(async () => {
+      const { default: i18n } = await import(/* @vite-ignore */ ['', 'src', 'plugins', 'i18n.ts'].join('/'))
+      return i18n.locale
+    })).toBe('de')
+    await expect(stop).toBeVisible({ timeout: 1500 })
     const stops = () => printer.asked.filter(a => a.path === '/printer/emergency_stop').length
     const before = stops()
     await stop.click({ timeout: 3000 })
@@ -73,7 +90,7 @@ test('another printer opened from an open one has no stop in the header until it
   await page.evaluate(async () => {
     const seen = (window as never as { __seen: string[] }).__seen = []
     const look = () => {
-      const shown = (id: string) => !!document.querySelector(`[data-tid="${id}"]`)
+      const shown = (id: string) => !!document.querySelector(`[data-tid="${id}"]:not([inert])`)
       const now = [location.pathname, shown('printer-opening') || shown('connection-connecting') ? 'loading' : 'page', shown('header-stop') ? 'stop' : 'no stop'].join(', ')
       if (seen[seen.length - 1] !== now) seen.push(now)
       requestAnimationFrame(look)
@@ -115,6 +132,30 @@ for (const finished of [true, false]) {
   })
 }
 
+test('Open printer page from hosted setup keeps the stop during the in-app switch', async ({ page }) => {
+  const apiUrl = 'https://' + PRINTER.secure
+  const saved = { name: 'Mallow', mdnsHost: 'muon-mallow-8a7f.local', active: false, endpointId: MALLOW_ID, apiUrl, socketUrl: 'wss://' + PRINTER.secure + '/websocket' }
+  const { hold } = await printerAnswersAt(page, apiUrl, mallow(false), { via: 'lan', serves: false })
+  await listed(page, { printer_id: MALLOW_ID, name: 'Mallow · 8A7F', local_addrs: [] })
+  await controlOnTheWeb(page)
+  await page.addInitScript(instance => {
+    localStorage.appInstances = JSON.stringify([instance])
+    Object.defineProperty(navigator, 'bluetooth', { value: undefined })
+  }, saved)
+  const open = hold()
+  await page.goto(WEB + '/printers/new/8a7f')
+  await ready(page)
+  const started = await page.evaluate(() => performance.timeOrigin)
+  await page.getByTestId('setup-moving-open').click()
+  await expect(page).toHaveURL(WEB + '/mallow-8a7f')
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(started)
+  await expect(page.getByTestId('connection-connecting')).toBeVisible()
+  await headerStop(page).click({ trial: true, timeout: 1500 })
+  open()
+  await expect(page.getByTestId('connection-connecting')).toHaveCount(0)
+  await expect(headerStop(page)).toBeVisible()
+})
+
 type Slot = { x: number, y: number, width: number, height: number }
 interface Trace {
   faults: string[]
@@ -145,19 +186,24 @@ function watchHeader (slot: Slot) {
     if (!bar || !location.pathname.startsWith('/mallow-')) return
     trace.started ??= performance.now()
     const stop = bar.querySelector('[data-tid="header-stop"]')
-    if (!stop && trace.visible) fail('stop disappeared')
-    if (stop) {
+    if (!stop) return fail('missing button')
+    const box = stop.getBoundingClientRect()
+    if (Math.abs(box.x - slot.x) > 1 || Math.abs(box.y - slot.y) > 1 || Math.abs(box.width - slot.width) > 1) fail('stop moved')
+    const visible = getComputedStyle(stop).visibility === 'visible'
+    if (visible) {
       trace.shown ??= performance.now()
       trace.visible++
-      const r = stop.getBoundingClientRect()
-      if (Math.abs(r.x - slot.x) > 1 || Math.abs(r.y - slot.y) > 1 || Math.abs(r.width - slot.width) > 1) fail('stop moved')
-    } else trace.hidden++
+    } else {
+      if (trace.visible) fail('stop disappeared')
+      if (!stop.matches('[inert][aria-hidden="true"][tabindex="-1"]')) fail('hidden stop accessible')
+      trace.hidden++
+    }
     for (const control of bar.querySelectorAll(controls)) {
-      if (stop?.contains(control)) continue
+      if (stop.contains(control)) continue
       const r = control.getBoundingClientRect()
       if (!r.width || !r.height) continue
       const id = control.getAttribute('data-tid') ?? control.tagName
-      if (r.right > slot.x && r.left < slot.x + slot.width && r.bottom > slot.y && r.top < slot.y + slot.height) fail(id + ' overlaps')
+      if (r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom) fail(id + ' overlaps')
       if (['notices-bell', 'account', 'topbar-more'].includes(id)) {
         const box = [r.x, r.y, r.width, r.height].join(',')
         if (positions.has(id) && positions.get(id) !== box) fail(id + ' moved from ' + positions.get(id) + ' to ' + box)
@@ -172,7 +218,7 @@ function watchHeader (slot: Slot) {
       trace.dialogTop = top
     }
     if (document.getElementById('muon-loader')) return
-    if (stop) {
+    if (visible) {
       const hit = document.elementFromPoint(slot.x + slot.width / 2, slot.y + slot.height / 2)
       if (!stop.contains(hit)) fail('stop covered')
       return
@@ -188,25 +234,40 @@ function watchHeader (slot: Slot) {
 }
 
 for (const width of [320, 390, 1280]) {
-  for (const why of ['connected', 'timeout', 'shortcut']) {
+  for (const why of ['connected', 'timeout', 'shortcut', ...(width === 1280 ? ['200% text'] : [])]) {
     test(`empty stop space at ${width}px until ${why}`, async ({ page, isMobile, account }) => {
       test.skip(isMobile !== (width < 600), 'Match the device to the viewport')
       await page.setViewportSize({ width, height: 844 })
       const { hold, printer } = await servedByNewPrinter(page, mallow(true))
+      if (why === '200% text') {
+        await page.addInitScript(() => {
+          document.addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style')
+            style.textContent = `
+              .header-stop__label, .muon-account__initials, .suite__product { font-size: 26px !important }
+              .printer-switch__name, .suite__mark { font-size: 30px !important }
+              .printer-switch__status { font-size: 24px !important }
+              .app-header__cmd { font-size: 28px !important }
+            `
+            document.head.appendChild(style)
+          })
+        })
+      }
       await page.goto(HOTSPOT)
       await ready(page)
       const stop = page.getByTestId('header-stop')
       await expect(stop).toBeVisible()
       await page.evaluate(() => document.fonts.ready.then(() => {}))
       const slot = (await stop.boundingBox())!
+      if (why === '200% text') expect(slot.width).toBeGreaterThan(186)
       const open = hold()
       await page.addInitScript(watchHeader, slot)
       await page.reload()
       await ready(page)
       const connecting = page.getByTestId('connection-connecting')
       await expect(connecting).toBeVisible()
-      await expect(stop).toHaveCount(0)
-      if (why === 'timeout') {
+      await expect(stop).toBeHidden()
+      if (why === 'timeout' || why === '200% text') {
         // Keep the account bell present on both sides of the deadline, even with no printer connection.
         await page.evaluate(async account => {
           const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
@@ -231,10 +292,10 @@ for (const width of [320, 390, 1280]) {
       await expect.poll(() => page.evaluate(() => window.loadingTrace.dialogTop)).toBeGreaterThan(0)
       await press()
       await expect(dialog).toBeVisible()
-      await expect(stop).toHaveCount(0)
+      await expect(stop).toBeHidden()
       expect(stops()).toHaveLength(0)
 
-      if (why === 'connected') open()
+      if (why === 'connected' || why === '200% text') open()
       if (why === 'shortcut') {
         await page.evaluate(async () => {
           const { onStopPressed } = await import(/* @vite-ignore */ ['', 'src', 'services', 'print-start', 'interrupt.ts'].join('/'))
@@ -262,7 +323,7 @@ for (const width of [320, 390, 1280]) {
       }
       await expect(stop).toBeVisible({ timeout: 21_000 })
       await expect.poll(() => page.evaluate(() => window.loadingTrace.visible)).toBeGreaterThan(2)
-      if (why === 'connected') {
+      if (why === 'connected' || why === '200% text') {
         await expect(connecting).toHaveCount(0)
         await expect(page.getByTestId('notices-bell')).toBeVisible()
       } else await expect(connecting).toBeVisible()

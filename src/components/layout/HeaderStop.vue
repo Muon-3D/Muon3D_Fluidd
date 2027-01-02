@@ -1,12 +1,12 @@
 <template>
   <button
+    v-stop-on-landing
+    v-stop-press="aim"
     type="button"
     class="header-stop"
     :aria-label="words"
     :title="words"
     data-tid="header-stop"
-    v-stop-on-landing
-    v-stop-press="aim"
     @mousedown.prevent
     @pointerenter="look"
     @focus="look"
@@ -30,10 +30,6 @@ import stopPress, { type Shot } from '@/directives/stop-press'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import StopOctagon from './StopOctagon.vue'
 
-/**
- * The emergency stop in the top bar of a printer's page, beside the bell (KAN-13215): one press, never asked about, and
- * never disabled or hidden, whatever the connection or the sign-in says.
- */
 @Component({ components: { StopOctagon }, directives: { stopOnLanding, stopPress } })
 export default class HeaderStop extends Vue {
   /** The printer a press goes to now. */

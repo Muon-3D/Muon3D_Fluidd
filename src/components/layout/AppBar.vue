@@ -16,55 +16,14 @@
   >
     <cloud-suite-selector />
 
-    <!-- A phone: the printer you're on, its alerts, and the emergency stop. -->
-    <template v-if="phone">
-      <printer-switch-button
-        v-if="printerFrame"
-        phone
-      />
+    <printer-switch-button
+      v-if="printerFrame"
+      :phone="phone"
+    />
 
-      <div class="app-header__actions">
-        <!-- On a printer, Quick actions take the search icon's place; with none chosen, search stays. -->
-        <quick-actions-menu v-if="showQuickActions" />
-        <button
-          v-else
-          type="button"
-          class="app-header__icon"
-          :aria-label="searchText"
-          data-tid="command-bar-open"
-          @click="openCommands"
-        >
-          <frame-icon name="search" />
-        </button>
-        <cloud-account-menu
-          v-if="!printerFrame"
-          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
-          :aim-stop="aimStop"
-        />
-        <notices-bell :printer="printerNotices" />
-      </div>
-
-      <header-stop
-        v-if="stopMode === 'octagon' && !hideStop"
-        class="app-header__stop"
-        :name-of="stopTargetName"
-        :point="pointAtStop"
-        :aim="aimStop"
-      />
-      <stop-menu
-        v-else-if="stopMode === 'menu' && !stopInAccountMenu"
-        class="app-header__stop"
-        :name-of="stopTargetName"
-        :point="pointAtStop"
-        :aim="aimStop"
-      />
-    </template>
-
-    <!-- A computer: where you are, what the printer is doing, the emergency stop. -->
-    <template v-else>
-      <printer-switch-button v-if="printerFrame" />
+    <template v-if="!phone">
       <nav
-        v-else-if="!v3 && !onHome"
+        v-if="!printerFrame && !v3 && !onHome"
         class="app-header__places"
         aria-label="Muon3D"
         data-tid="header-places"
@@ -93,8 +52,37 @@
         <span class="app-header__cmd-text">{{ searchText }}</span>
         <kbd class="app-header__cmd-keys">{{ commandKeys }}</kbd>
       </button>
+    </template>
 
-      <div class="app-header__actions">
+    <div class="app-header__end">
+      <div
+        v-if="phone"
+        class="app-header__actions"
+      >
+        <!-- On a printer, Quick actions take the search icon's place; with none chosen, search stays. -->
+        <quick-actions-menu v-if="showQuickActions" />
+        <button
+          v-else
+          type="button"
+          class="app-header__icon"
+          :aria-label="searchText"
+          data-tid="command-bar-open"
+          @click="openCommands"
+        >
+          <frame-icon name="search" />
+        </button>
+        <cloud-account-menu
+          v-if="!printerFrame"
+          :stop-name-of="stopInAccountMenu ? stopTargetName : null"
+          :aim-stop="aimStop"
+        />
+        <notices-bell :printer="printerNotices" />
+      </div>
+
+      <div
+        v-else
+        class="app-header__actions"
+      >
         <app-save-config-and-restart-btn
           v-if="!sectionContext.foreign && socketConnected && klippyReady && authenticated && showSaveConfigAndRestartForPendingChanges"
           :loading="hasWait($waits.onSaveConfig)"
@@ -142,8 +130,12 @@
       </div>
 
       <header-stop
-        v-if="stopMode === 'octagon' && !hideStop"
+        v-if="stopMode === 'octagon'"
         class="app-header__stop"
+        :style="{ visibility: hideStop ? 'hidden' : '' }"
+        :inert="hideStop ? '' : undefined"
+        :tabindex="hideStop ? -1 : undefined"
+        :aria-hidden="hideStop ? 'true' : undefined"
         :name-of="stopTargetName"
         :point="pointAtStop"
         :aim="aimStop"
@@ -155,7 +147,7 @@
         :point="pointAtStop"
         :aim="aimStop"
       />
-    </template>
+    </div>
 
     <input
       ref="uploadInput"
@@ -182,7 +174,8 @@ import { activeSlug } from '@/services/printer-pages'
 import { printerAtWork } from '@/services/updates/after-print'
 import CloudAccountMenu, { signedOut } from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
-import { Component, Mixins, Prop } from 'vue-property-decorator'
+import { stopHidden } from '@/services/control/loading-page'
+import { Component, Mixins } from 'vue-property-decorator'
 import HeaderStop from './HeaderStop.vue'
 import StopMenu from './StopMenu.vue'
 import { headerStopMode, type HeaderStopMode } from '@/services/control/header-stop-mode'
@@ -230,7 +223,7 @@ import type { Device } from '@/store/power/types'
   }
 })
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {
-  @Prop({ type: Boolean, default: false }) readonly hideStop!: boolean
+  get hideStop () { return stopHidden.value }
 
   pendingChangesDialogOpen = false
 
@@ -1007,16 +1000,42 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     width: 36px;
   }
 
-  // The emergency stop stays at the right edge of the screen whatever else is in the bar, and
-  // however wide it is (KAN-12783, KAN-13126).
-  .app-header :deep(.app-header__stop) {
+  .app-header__end {
+    display: contents;
+  }
+
+  .app-header--octagon .app-header__end {
+    display: grid;
+    flex: none;
+    align-items: center;
+    gap: inherit;
+
+    .app-header__stop {
+      grid-area: 1 / 2;
+      z-index: 2;
+    }
+
+    // Catch a press above the scrim in the exact cell sized by the hidden button.
+    &:has([inert].app-header__stop)::after {
+      content: '';
+      grid-area: 1 / 2;
+      align-self: stretch;
+      pointer-events: auto;
+    }
+  }
+
+  .app-header--octagon :deep(.v-toolbar__content) {
+    justify-content: flex-end;
+  }
+
+  .app-header:not(.app-header--octagon) :deep(.app-header__stop) {
     position: absolute;
     right: 16px;
     z-index: 2;
     transition-property: background-color;
   }
 
-  .app-header.app-header--phone :deep(.app-header__stop) {
+  .app-header.app-header--phone:not(.app-header--octagon) :deep(.app-header__stop) {
     right: 4px;
   }
 
@@ -1042,32 +1061,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     clip-path: inset(-100vh 0);
   }
 
-  .app-header.app-header--stop-space :deep(.v-toolbar__content) {
-    --stop-space: 72px;
-    padding-right: var(--stop-space);
+  .app-header.app-header--stop-space:not(.app-header--octagon) :deep(.v-toolbar__content) {
+    padding-right: 72px;
   }
 
-  // A press in the empty space must not fall through to the dialog's scrim.
-  .app-header.app-header--octagon :deep(.v-toolbar__content::after) {
-    content: '';
-    position: absolute;
-    right: 0;
-    width: var(--stop-space);
-    height: 48px;
-    pointer-events: auto;
-  }
-
-  .app-header.app-header--phone.app-header--stop-space :deep(.v-toolbar__content) {
-    // Over the narrow-phone rules above, which set both sides at once: STOP's place is never given away.
-    --stop-space: 54px;
-    padding-right: var(--stop-space) !important;
-  }
-
-  // Where the stop carries its words (HeaderStop.vue) it needs their room too.
-  @media (min-width: 1264px) {
-    .app-header:not(.app-header--phone).app-header--octagon :deep(.v-toolbar__content) {
-      --stop-space: 186px;
-    }
+  .app-header.app-header--phone.app-header--stop-space:not(.app-header--octagon) :deep(.v-toolbar__content) {
+    padding-right: 54px !important;
   }
 
   // The octagon stands only beside the printer's name, so the name keeps room for its first letters (KAN-13215).

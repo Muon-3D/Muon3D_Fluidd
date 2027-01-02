@@ -408,6 +408,7 @@
 </template>
 
 <script lang="ts">
+import { showStop } from '@/services/control/loading-page'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import BluetoothWay from './BluetoothWay.vue'
@@ -572,10 +573,7 @@ export default class PrinterOpening extends Vue {
     const active = activeSlug()
     // Only from that page still: one who has gone elsewhere meanwhile stays there.
     const onThatPage = this.$route?.params?.printer === this.slug
-    if (outcome === 'opened' && active && active !== this.slug && onThatPage) {
-      this.$emit('same-printer', active)
-      this.$router?.replace(printerPath(active)).catch(() => {})
-    }
+    if (outcome === 'opened' && active && active !== this.slug && onThatPage) this.$router?.replace(printerPath(active)).catch(() => {})
     // The press ended the search over the network, and the page doesn't say that it goes on.
     const plain = this.notOpened?.plain
     if (outcome === 'failed' && plain) Object.assign(plain, { looking: false, gaveUp: true })
@@ -597,13 +595,14 @@ export default class PrinterOpening extends Vue {
     if (this.overBluetooth) return true
     if (this.unreadable) return false
     if (this.looking) return true
-    if (this.choices || this.missing || this.refusal || (this.plain && !this.noNetwork) || this.error) return false
+    if (this.stands || this.offline) return false
     return this.listingHelp ? !this.listingHelp.unreachable : this.presence !== 'reconnecting'
   }
 
   @Watch('loading', { immediate: true })
-  onLoading (loading: boolean) {
-    this.$emit('loading', loading)
+  @Watch('slug')
+  onLoading () {
+    if (!this.loading) showStop()
   }
 
   beforeDestroy () {

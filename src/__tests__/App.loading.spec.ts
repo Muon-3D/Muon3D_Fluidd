@@ -6,10 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import Vue, { nextTick } from 'vue'
 import App from '@/App.vue'
 import PrinterOpening from '@/components/muon-cloud/PrinterOpening.vue'
+import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothWay, keyOf } from '@/services/muon-cloud/bluetooth-way'
 import * as pages from '@/services/printer-pages'
 import AppBar from '@/components/layout/AppBar.vue'
 import HeaderStop from '@/components/layout/HeaderStop.vue'
+import { HttpClientPlugin } from '@/plugins/httpClient'
 import { WebSocketClient } from '@/plugins/socketClient'
 import { httpClientActions } from '@/api/httpClientActions'
 import { moveToNormalPage, openOwnPage } from '@/services/muon-setup/arrival'
@@ -19,6 +21,7 @@ vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
 vi.mock('@/services/printer-pages', async original => ({
   ...await original<object>(),
   activeSlug: () => 'hazel-1234',
+  printerOnPage: (slug: string) => ['hazel-1234', 'oak-5678'].includes(slug) ? { kind: 'cloud', printerId: slug, slug } : null,
   resolveSlug: () => null
 }))
 
@@ -31,6 +34,9 @@ afterEach(() => {
   stopping.useStopRoutes(null)
   Object.assign(bluetoothWay, { phase: null, key: null })
   pages.printerPagesState.aliases = {}
+  pages.printerPagesState.missing = null
+  pages.printerPagesState.notOpened = null
+  cloudState.ready = false
   vi.useRealTimers()
   sessionStorage.clear()
   vi.restoreAllMocks()
@@ -62,9 +68,6 @@ function visit (onReady = (ready: () => void) => ready(), width = 1280) {
       afterPrintWaitText: '',
       spoolDialogAsked: false,
       routerReady: false,
-      openingLoading: true,
-      connectingLoading: true,
-      hideHeaderStop: true,
       otherPrinterRoute: false,
       foreignPrinterRoute: false,
       managedConsoleRoute: false,
@@ -139,7 +142,7 @@ function visit (onReady = (ready: () => void) => ready(), width = 1280) {
   const connect = (connected: boolean, wasConnected = connected) => app.setData({
     socketConnected: connected, apiConnected: connected, socketConnecting: !connected, wasConnected
   })
-  return { app, route, state, connect, stop: () => app.find('[data-tid="header-stop"]').exists() }
+  return { app, route, state, connect, stop: () => app.find('[data-tid="header-stop"]:not([inert])').exists() }
 }
 
 describe('the printer page and its header', () => {
@@ -150,9 +153,16 @@ describe('the printer page and its header', () => {
     expect(stop()).toBe(false)
     const before = app.find('header').classes()
     expect(before).toEqual(expect.arrayContaining(['app-header--stop-space', 'app-header--octagon']))
-    expect(app.find('.app-header__stop').exists()).toBe(false)
+    const button = app.get('[data-tid="header-stop"]')
+    expect(button.element.hasAttribute('inert')).toBe(true)
+    expect(button.attributes()).toMatchObject({ tabindex: '-1', 'aria-hidden': 'true' })
+    expect(button.text()).toContain('Emergency stop')
+    expect((button.element as HTMLElement).style.visibility).toBe('hidden')
     await connect(true)
     expect(app.find('header').classes()).toEqual(before)
+    expect(app.get('[data-tid="header-stop"]').element).toBe(button.element)
+    for (const attr of ['inert', 'tabindex', 'aria-hidden']) expect(button.attributes(attr)).toBeUndefined()
+    expect((button.element as HTMLElement).style.visibility).toBe('')
     expect(app.find('[data-page]').exists()).toBe(true)
     expect(stop()).toBe(true)
     await connect(false)
@@ -249,6 +259,96 @@ describe('the printer page and its header', () => {
     expect(stop()).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     expect(stop()).toBe(true)
+  })
+
+  it('keeps the original deadline through an unknown replacement while still opening', async () => {
+    vi.useFakeTimers()
+    const { app, route, stop } = visit()
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(8000)
+    route.params.printer = 'unlisted'
+    pages.printerPagesState.notOpened = { slug: 'unlisted', trying: true, line: 'Opening…', ask: false }
+    await app.setData({ otherPrinterRoute: true })
+    await vi.advanceTimersByTimeAsync(11999)
+    expect(stop()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(stop()).toBe(true)
+  })
+
+  it('keeps the stop through a language load and a slow change of address', async () => {
+    const { app, connect, state, stop } = visit()
+    await connect(true)
+    await nextTick()
+    await app.setData({ blankedForLanguage: true })
+    expect(app.find('header').exists()).toBe(false)
+    state.config.apiUrl = 'https://hazel.local'
+    await connect(false)
+    await app.setData({ blankedForLanguage: false })
+    expect(app.find('[data-tid="connection-connecting"]').exists()).toBe(true)
+    expect(stop()).toBe(true)
+  })
+
+  it('counts the time spent loading a language, including a suspended tab', async () => {
+    vi.useFakeTimers()
+    const { app, stop } = visit()
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(8000)
+    await app.setData({ blankedForLanguage: true })
+    await app.setData({ blankedForLanguage: false })
+    expect(stop()).toBe(false)
+    vi.setSystemTime(Date.now() + 12000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await nextTick()
+    expect(stop()).toBe(true)
+  })
+
+  it('keeps the stop when Bluetooth replaces an unknown name before the chooser reports', async () => {
+    const { app, route, state, stop } = visit()
+    state.socket.connecting = false
+    cloudState.ready = true
+    pages.printerPagesState.missing = route.params.printer = 'unlisted'
+    await app.setData({ otherPrinterRoute: true })
+    await nextTick()
+    expect(app.text()).toContain('No printer called unlisted')
+    expect(stop()).toBe(true)
+    Object.assign(bluetoothWay, { phase: 'connecting', key: keyOf({ name: 'unlisted', id: null }) })
+    await nextTick()
+    expect(app.find('[data-tid="printer-opening-bluetooth"]').exists()).toBe(true)
+    route.params.printer = 'hazel-1234'
+    await app.setData({ otherPrinterRoute: false })
+    expect(app.findComponent(PrinterOpening).exists()).toBe(false)
+    expect(stop()).toBe(true)
+  })
+
+  it('shows the stop immediately after an in-app navigation from setup', async () => {
+    const { route, stop } = visit()
+    Object.assign(route, { name: 'new-printer', path: '/printers/new/1234', params: {} })
+    await nextTick()
+    Object.assign(route, { name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' } })
+    await nextTick()
+    expect(stop()).toBe(true)
+  })
+
+  it('remembers a first token refusal when the HTTP interceptor closes the socket on logout', async () => {
+    const { app, state, stop } = visit()
+    const client = new WebSocketClient({ url: 'ws://printer/websocket' } as never)
+    const dispatch = vi.fn((action: string) => { if (action === 'auth/logout') client.close() })
+    const previous = Vue.$httpClient
+    HttpClientPlugin.install(Vue, { store: { state, dispatch } as never })
+    try {
+      Vue.$httpClient.defaults.baseURL = state.config.apiUrl
+      Vue.$httpClient.defaults.adapter = async config => {
+        throw Object.assign(new Error(), { config, isAxiosError: true, response: { status: 401, data: {} } })
+      }
+      await client.connect('ws://printer/websocket')
+      await app.setData({ socketConnecting: false })
+      expect(dispatch).toHaveBeenCalledWith('auth/logout')
+      expect(app.text()).toContain('Hazel asks for a sign-in')
+      expect(stop()).toBe(true)
+    } finally {
+      client.close()
+      Vue.$httpClient = Vue.prototype.$httpClient = previous
+    }
   })
 
   it('sends one press over every available way while loading and shows the stop immediately', async () => {

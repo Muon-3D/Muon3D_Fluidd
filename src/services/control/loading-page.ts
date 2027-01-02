@@ -1,75 +1,74 @@
-import { nextTick, onScopeDispose, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import { printerOnPage, printerPagesState, unsavedFor } from '@/services/printer-pages'
+import { takeSetupPage } from '@/services/muon-setup/page-from-setup'
 
-function printerIdentity (slug: string) {
+const WAIT_MS = 20_000
+export const stopHidden = ref(false)
+
+export function showStop () {
+  stopHidden.value = false
+}
+
+function identity (slug: string) {
   const names = [slug]
-  const aliases = printerPagesState.aliases
-  if (aliases[slug]) names.push(aliases[slug])
-  for (const alias in aliases) {
-    if (aliases[alias] === slug) names.push(alias)
+  for (const [before, after] of Object.entries(printerPagesState.aliases)) {
+    if (before === slug || after === slug) names.push(before, after)
   }
   try {
     const target = printerOnPage(slug)
     if (target) names.push(target.slug)
-    if (target?.kind === 'local') names.push(target.instance.apiUrl.replace(/\/+$/, '').toLowerCase())
+    if (target?.kind === 'local' && target.instance.name) names.push(target.instance.name)
     const id = target?.kind === 'local'
       ? target.instance.endpointId
       : target?.kind === 'cloud' ? target.printerId : unsavedFor(slug)?.id
-    return { names, id: id?.toLowerCase() }
+    return { names, id: id?.toLowerCase(), known: !!target || !!id }
   } catch {
-    // Damaged saved data must not prevent the route's timer from starting.
-    return { names, id: undefined }
+    return { names, id: undefined, known: false }
   }
 }
 
-interface Page {
-  slug: string
-  loading: boolean
-}
+export function watchLoadingPage (page: () => { slug?: string, setup: boolean, loading: boolean }) {
+  const names = new Set<string>()
+  let id: string | undefined
+  let known = false
+  let fromSetup = takeSetupPage()
+  let deadline = 0
+  let timer: ReturnType<typeof setTimeout>
 
-export function watchLoadingPage (page: () => Page | null, hide: (hidden: boolean) => void, fromSetup: string | null) {
-  const visit = new Set(fromSetup ? [fromSetup] : [])
-  let printerId: string | undefined
-  let shown = !!fromSetup
-  let timer: ReturnType<typeof setTimeout> | undefined
-
-  function show () {
-    clearTimeout(timer)
-    timer = undefined
-    shown = true
-    hide(false)
+  function checkTime () {
+    if (Date.now() >= deadline) showStop()
   }
 
   watch(() => {
     const current = page()
-    return current && { ...current, ...printerIdentity(current.slug) }
-  }, (current, _, cleanup) => {
-    const same = current && (printerId && current.id
-      ? printerId === current.id
-      : current.names.some(name => visit.has(name)))
-    if (!same) {
-      printerId = undefined
+    return { ...current, printer: current.slug && identity(current.slug) }
+  }, ({ printer, loading }, previous) => {
+    if (!printer) return
+    // A replacement may have no identity yet. Only a different known printer gets a new wait.
+    const different = id && printer.id
+      ? id !== printer.id
+      : known && printer.known && !printer.names.some(name => names.has(name))
+    if (!names.size || different) {
+      names.clear()
+      id = undefined
+      known = false
       clearTimeout(timer)
-      timer = undefined
-      visit.clear()
-      shown = false
+      deadline = Date.now() + WAIT_MS
+      stopHidden.value = loading && !fromSetup && !previous?.setup
+      if (stopHidden.value) timer = setTimeout(showStop, WAIT_MS)
     }
-    if (!current) return
-    printerId ??= current.id
-    current.names.forEach(name => visit.add(name))
-    if (shown) return hide(false)
-    hide(current.loading)
-    if (!timer) timer = setTimeout(show, 20_000)
-    // The screens in the layout's slots can report their state after the parent renders.
-    // Only remember a visible stop once that handover has finished.
-    if (!current.loading) {
-      let cancelled = false
-      cleanup(() => { cancelled = true })
-      nextTick(() => { if (!cancelled && page()?.loading === false) show() })
-    }
-  }, { flush: 'post' })
+    printer.names.forEach(name => names.add(name))
+    id ||= printer.id
+    known ||= printer.known
+    if (!loading || previous?.setup) showStop()
+    fromSetup = false
+    checkTime()
+  }, { immediate: true })
 
-  onScopeDispose(() => clearTimeout(timer))
-  // Bluetooth can replace an unsaved name with a slug that shares no other identifier.
-  return (slug: string) => { visit.add(slug) }
+  document.addEventListener('visibilitychange', checkTime)
+  onScopeDispose(() => {
+    document.removeEventListener('visibilitychange', checkTime)
+    clearTimeout(timer)
+    showStop()
+  })
 }

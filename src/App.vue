@@ -18,10 +18,7 @@
       :inert="coveredByCamera ? '' : undefined"
     />
 
-    <app-bar
-      v-if="!managedConsoleRoute"
-      :hide-stop="hideHeaderStop"
-    />
+    <app-bar v-if="!managedConsoleRoute" />
 
     <flash-message
       v-if="!managedConsoleRoute && flashMessageState"
@@ -101,8 +98,6 @@
         <printer-opening
           v-else-if="otherPrinterRoute"
           :slug="$route.params.printer"
-          @loading="openingLoading = $event"
-          @same-printer="samePrinter"
         />
 
         <router-view
@@ -123,7 +118,6 @@
       <connecting-screen
         v-else-if="connection.screen"
         :state="connection.screen"
-        @loading="connectingLoading = $event"
       />
 
       <template v-if="!managedConsoleRoute">
@@ -189,7 +183,6 @@ import {
   foreignRecordForSlug,
   isActiveSlug,
   isForeignSlug,
-  isPrintersOwnPage,
   printerHomePath,
   printerPageNeedsLogin,
   samePageFor,
@@ -220,7 +213,6 @@ import { printerNameParts, shownPrinterName } from '@/util/printer-name'
 import { cameraPage } from '@/services/camera/page-state'
 import { beingOpened } from '@/services/connection/being-opened'
 import { watchLoadingPage } from '@/services/control/loading-page'
-import { takeSetupPage } from '@/services/muon-setup/page-from-setup'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
@@ -350,23 +342,14 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   /** Those 6 s are up. Kept here as the clock is watched by nothing: the remembered `loaderReady` would stand (KAN-14243). */
   loaderHoldOver = false
 
-  openingLoading = true
-  connectingLoading = true
-  hideHeaderStop = true
-  samePrinter: (slug: string) => void = () => {}
-
   created () {
-    const setup = takeSetupPage()
-    const fromSetup = setup === window.location.origin
-      ? (isPrintersOwnPage(this.$store.state.config.apiUrl) ? activeSlug() : null)
-      : setup
-    this.samePrinter = watchLoadingPage(() => {
-      if (!this.routerReady || this.blankedForLanguage || this.managedConsoleRoute || !this.printerFrame || this.foreignPrinterRoute) return null
-      const loading = this.otherPrinterRoute
-        ? !this.deletionCloudView && this.openingLoading
-        : this.connection.screen === 'connecting' && this.connectingLoading
-      return { slug: this.$route.params.printer, loading: loading && stopState.phase === 'idle' }
-    }, hidden => { this.hideHeaderStop = hidden }, fromSetup)
+    watchLoadingPage(() => {
+      if (!this.routerReady || !this.printerFrame || this.foreignPrinterRoute) {
+        return { setup: isSetupPage(this.$route.name), loading: false }
+      }
+      const waiting = !this.deletionCloudView && (this.otherPrinterRoute || this.connection.screen === 'connecting')
+      return { slug: this.$route.params.printer, setup: false, loading: stopState.phase === 'idle' && (this.blankedForLanguage || waiting) }
+    })
 
     const ready = () => { this.routerReady = true }
     this.$router.onReady(ready, ready)

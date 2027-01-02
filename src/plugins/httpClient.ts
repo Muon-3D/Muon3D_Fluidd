@@ -12,6 +12,7 @@ import type { RootState } from '@/store/types'
 import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 import { isNetworkError, noteNetworkAnswer, noteNetworkError } from '@/services/connection/network'
+import { beingOpened } from '@/services/connection/being-opened'
 import { guardPlainRequest, PlainAddressRefused } from '@/services/printer-credentials'
 
 const createHttpClient = (store: Store<RootState>) => {
@@ -195,8 +196,11 @@ const createHttpClient = (store: Store<RootState>) => {
         break
       case 401:
         if (error.config?.withAuth) {
-        // logout.
+          const firstToken = url === '/access/oneshot_token' && beingOpened.token === 'pending' &&
+            current(error.config) && (error.config.baseURL ?? store.state.config.apiUrl) === store.state.config.apiUrl
           store.dispatch('auth/logout')
+          // Logout closes the socket and clears its pending attempt.
+          if (firstToken) beingOpened.token = 'refused'
         }
         break
       case 404:
